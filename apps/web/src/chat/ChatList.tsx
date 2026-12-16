@@ -6,7 +6,6 @@ import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
@@ -62,20 +61,22 @@ import { AssistantStartRow } from "./assistant/AssistantStartRow";
 import { ChatAvatar } from "./ChatAvatar";
 import { ClearChatDialog, MuteChatDialog } from "./ChatDialogs";
 import { roomAvatarUrl } from "./chatIcon";
-import { chatIconButton, ListPanelHeader } from "./ChatControls";
+import { chatIconButton, ListPanelHeader, SearchBox } from "./ChatControls";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
-import { listTime, messageTime, plainPreview } from "./chatFormat";
+import {
+  formatPersonSubline,
+  listTime,
+  messageTime,
+  plainPreview,
+} from "./chatFormat";
 import { ChatListSkeleton } from "./ChatSkeletons";
 import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
 import { usePullToRefresh } from "./usePullToRefresh";
+import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
 import type { DraftChatPerson } from "./useStartDirectChat";
-import {
-  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
-  SearchShortcutHint,
-} from "../searchShortcut";
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
@@ -88,71 +89,6 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "direct", label: "Direct" },
   { id: "requests", label: "Requests" },
 ];
-
-/** The rounded search box at the top of the list panels. */
-function SearchBox({
-  id,
-  value,
-  placeholder,
-  label,
-  autoFocus = false,
-  onChange,
-  onEnter,
-  onEscape,
-  shortcut = false,
-}: {
-  id?: string;
-  value: string;
-  placeholder: string;
-  label: string;
-  autoFocus?: boolean;
-  onChange: (value: string) => void;
-  onEnter?: () => void;
-  onEscape?: () => void;
-  /** The chat list's own search: Ctrl+K (⌘K on a Mac) jumps to it. */
-  shortcut?: boolean;
-}) {
-  return (
-    <label className="mx-3 mb-2 flex h-10 shrink-0 items-center gap-3 rounded-full bg-(--chat-input) px-4 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)">
-      <MagnifyingGlass
-        size={18}
-        className="shrink-0 text-(--muted)"
-        aria-hidden="true"
-      />
-      <span className="sr-only">{label}</span>
-      <input
-        id={id}
-        autoFocus={autoFocus}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        data-search-shortcut-target={shortcut ? "" : undefined}
-        aria-keyshortcuts={
-          shortcut ? SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS : undefined
-        }
-        className="min-w-0 flex-1 border-0 bg-transparent text-[0.9rem] text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            if (value) onChange("");
-            else onEscape?.();
-          }
-          if (event.key === "Enter") onEnter?.();
-        }}
-      />
-      {shortcut && !value ? <SearchShortcutHint /> : null}
-      {value ? (
-        <button
-          type="button"
-          onClick={() => onChange("")}
-          aria-label="Clear search"
-          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
-        >
-          <X size={16} />
-        </button>
-      ) : null}
-    </label>
-  );
-}
 
 export function ChatList({
   rooms,
@@ -976,15 +912,6 @@ function ChatRow({
   );
 }
 
-function formatPersonSubline(
-  username: string | null | undefined,
-  roleLabel: string,
-): string {
-  return [username ? `@${username}` : null, roleLabel]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function formatPersonTooltip(
   name: string,
   username: string | null | undefined,
@@ -1137,8 +1064,6 @@ function NewChatPanel({
   );
 }
 
-type GroupPerson = { id: string; name: string; avatarUrl: string | null };
-
 /** WhatsApp's "New group": pick people, then name the group. */
 function NewGroupPanel({
   onBack,
@@ -1147,34 +1072,10 @@ function NewGroupPanel({
   onBack: () => void;
   onCreated: (roomId: string) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState<GroupPerson[]>([]);
+  const { picked, toggle } = usePickedPeople();
   const [naming, setNaming] = useState(false);
   const [title, setTitle] = useState("");
   const create = useCreateTeamRoom();
-  const term = useDebounce(search.trim(), 250);
-  const candidates = useChatCandidates(term, true);
-  const people: Array<GroupPerson & { note: string }> = [
-    ...(term.length >= 2 ? (candidates.data?.results ?? []) : []),
-    ...(candidates.data?.staff ?? []),
-  ]
-    // A teacher can be in both lists; show each person once.
-    .filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      avatarUrl: p.avatarUrl,
-      note: formatPersonSubline(
-        p.username,
-        teamBadge(p.role, p.title) ?? "Learner",
-      ),
-    }));
-  const toggle = (p: GroupPerson) =>
-    setPicked((list) =>
-      list.some((x) => x.id === p.id)
-        ? list.filter((x) => x.id !== p.id)
-        : [...list, { id: p.id, name: p.name, avatarUrl: p.avatarUrl }],
-    );
   const submit = () => {
     if (!title.trim() || create.isPending) return;
     create.mutate(
@@ -1240,72 +1141,7 @@ function NewGroupPanel({
           Next
         </button>
       </ListPanelHeader>
-      {picked.length > 0 ? (
-        <ul className="m-0 flex max-h-28 shrink-0 list-none flex-wrap gap-1.5 overflow-y-auto px-3 pb-2">
-          {picked.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                onClick={() => toggle(p)}
-                aria-label={`Remove ${p.name}`}
-                className="flex h-8 max-w-48 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-(--chat-input) pr-2 pl-3 text-[0.82rem] text-(--text) hover:bg-(--chat-hover)"
-              >
-                <span className="truncate">{p.name}</span>
-                <X size={14} className="shrink-0" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <SearchBox
-        autoFocus
-        value={search}
-        onChange={setSearch}
-        label="Search name"
-        placeholder="Search name"
-        onEscape={onBack}
-      />
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {candidates.isLoading ? <ChatListSkeleton /> : null}
-        <ul className="m-0 list-none p-0">
-          {people.map((p) => {
-            const on = picked.some((x) => x.id === p.id);
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggle(p)}
-                  className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
-                >
-                  <ChatAvatar name={p.name} url={p.avatarUrl} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[0.98rem]">
-                      {p.name}
-                    </span>
-                    <span className="block truncate text-[0.8rem] text-(--muted)">
-                      {p.note}
-                    </span>
-                  </span>
-                  {on ? (
-                    <Check
-                      size={20}
-                      weight="bold"
-                      className="shrink-0 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {candidates.data && people.length === 0 ? (
-          <p className="m-0 px-4 pt-1 pb-2 text-[0.8rem] text-(--muted)">
-            Type a name, @username, mobile number or email to find people.
-          </p>
-        ) : null}
-      </div>
+      <PeoplePicker picked={picked} onToggle={toggle} onEscape={onBack} />
     </div>
   );
 }

@@ -96,7 +96,7 @@ export function WhoReactedModal({
         e.preventDefault();
         closeDialog();
       }}
-      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl touch-none overscroll-contain backdrop:bg-black/60"
+      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl touch-none overscroll-contain backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-(--border) px-5 py-3.5">

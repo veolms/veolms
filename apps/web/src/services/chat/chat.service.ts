@@ -484,6 +484,12 @@ export const chatService = {
     api.post<ChatStartDirectResponse>("/chat/direct", input),
   createTeamRoom: (input: ChatCreateTeamRoomRequest) =>
     api.post<{ room: ChatRoomDetail }>("/chat/team-rooms", input),
+  addTeamMembers: (roomId: string, userIds: string[]) =>
+    api.post<{ room: ChatRoomDetail }>(`/chat/rooms/${roomId}/members`, {
+      userIds,
+    }),
+  removeTeamMember: (roomId: string, userId: string) =>
+    api.delete<{ ok: true }>(`/chat/rooms/${roomId}/members/${userId}`),
   acceptDirect: (roomId: string) =>
     api.post<{ room: ChatRoomDetail }>(`/chat/direct/${roomId}/accept`),
   declineDirect: (roomId: string) =>
