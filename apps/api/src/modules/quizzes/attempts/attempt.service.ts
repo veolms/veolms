@@ -156,6 +156,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         "ASSIGNMENT_NOT_FOUND",
         "Quiz assignment not found.",
       );
+    // Raw findAssignment stays for the grading of attempts already submitted.
+    if (assignment.deleted_at)
+      throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
     return assignment;
   }
 
