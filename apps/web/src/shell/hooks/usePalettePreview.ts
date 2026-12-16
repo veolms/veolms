@@ -24,6 +24,8 @@ export interface UsePalettePreviewArgs {
   setReadingModeMenu: Dispatch<SetStateAction<"desktop" | "mobile" | null>>;
   setMobilePaletteMenu: Dispatch<SetStateAction<boolean>>;
   paletteStyleRequestRef: RefObject<number>;
+  paletteSelectionRequestRef: RefObject<number>;
+  paletteSelectionPendingRef: RefObject<boolean>;
   revertPalettePreviewRef: RefObject<
     ((origin?: ThemeRevealOrigin) => void) | null
   >;
@@ -68,6 +70,8 @@ export function usePalettePreview({
   setReadingModeMenu,
   setMobilePaletteMenu,
   paletteStyleRequestRef,
+  paletteSelectionRequestRef,
+  paletteSelectionPendingRef,
   revertPalettePreviewRef,
   activateAppearanceOptionRef,
   appearanceModeTriggerRef,
@@ -115,7 +119,14 @@ export function usePalettePreview({
   // swatch's center; other dismissals pass nothing for the corner
   // fallback.
   const revertPalettePreview = (origin?: ThemeRevealOrigin) => {
+    // Cancelling a preview invalidates a pending preview load, never the
+    // confirmed selection that is still loading its own stylesheet.
     paletteStyleRequestRef.current += 1;
+    if (paletteSelectionPendingRef.current) {
+      // The confirmed choice owns the palette until it commits; a menu close
+      // or hidden controls must not paint the old theme back over it.
+      return;
+    }
     if (!palettePreviewTheme || palettePreviewTheme === academyTheme) {
       setPalettePreviewTheme(null);
       // The built-in palette was already on screen; a still-selected custom

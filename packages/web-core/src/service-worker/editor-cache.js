@@ -54,21 +54,31 @@
     return now - at >= EVICTION_MS;
   }
 
+  /** A scope protects one cache's URLs from expiry, never another's. */
+  function isInProtectedScope(entry, protectedScope) {
+    return Boolean(
+      protectedScope &&
+      protectedScope.urls &&
+      entry.cache === protectedScope.cacheName &&
+      protectedScope.urls.has(entry.url),
+    );
+  }
+
   /**
    * The resources a cleanup may drop: unused for seven days and not part of
-   * an operation in progress.
+   * an operation in progress. One or several cache scopes may be protected.
    */
   function expiredEntries(entries, now, activeUrls, protectedScope) {
     const active = activeUrls || new Set();
+    const scopes = Array.isArray(protectedScope)
+      ? protectedScope.filter(Boolean)
+      : protectedScope
+        ? [protectedScope]
+        : [];
     return entries.filter((entry) => {
       if (!entry || !entry.url || !entry.cache) return false;
       if (active.has(entry.url)) return false;
-      if (
-        protectedScope &&
-        protectedScope.urls &&
-        entry.cache === protectedScope.cacheName &&
-        protectedScope.urls.has(entry.url)
-      ) {
+      if (scopes.some((scope) => isInProtectedScope(entry, scope))) {
         return false;
       }
       return isExpired(entry, now);
@@ -139,6 +149,8 @@
       warmed: false,
       /** Cache named by the manifest last confirmed saved in IndexedDB. */
       savedCacheName: null,
+      /** Asset URLs of that saved manifest, the restart fallback. */
+      savedUrls: new Set(),
       /** Whether old builds may be pruned for the current active manifest. */
       canPruneOldCaches: false,
     };
@@ -146,6 +158,13 @@
     const activeUrls = new Set();
     /** Build caches whose warm is running; cleanup must not prune them. */
     const warmingCaches = new Set();
+    /**
+     * Each running warm's protected URLs, by cache name. Quota recovery in
+     * any path (warm or page request) must leave them alone until the warm
+     * settles. A count keeps overlapping warms from dropping each other's
+     * protection when one of them finishes first.
+     */
+    const warmProtections = new Map();
     /** One fetch per URL even when warm and a page request overlap. */
     const inFlight = new Map();
     let manifestRequest = null;
@@ -173,7 +192,13 @@
       resetAssets(manifest.version, manifest.paths);
       state.warmed = warmed;
       state.canPruneOldCaches = persisted;
-      if (persisted) state.savedCacheName = state.cacheName;
+      if (persisted) {
+        state.savedCacheName = state.cacheName;
+        // The saved build is the copy a restarted worker falls back to, so
+        // its assets stay protected from expiry until a later save replaces
+        // them.
+        state.savedUrls = new Set(state.assets);
+      }
     }
 
     async function readSavedManifest() {
@@ -204,6 +229,12 @@
         // Losing the saved manifest only means a restart needs the network.
         return false;
       }
+    }
+
+    /** The saved build's assets, for expiry cleanup that must not lose them. */
+    function savedExpiryProtection() {
+      if (!state.savedCacheName || state.savedUrls.size === 0) return null;
+      return { cacheName: state.savedCacheName, urls: state.savedUrls };
     }
 
     async function restoreSavedManifest() {
@@ -354,10 +385,15 @@
         return false;
       }
       const mine = entries.filter((entry) => entry.cache === cacheName);
+      // A running warm owns this cache's manifest assets until it settles,
+      // whichever write path hits the quota limit. Page requests therefore
+      // cannot trade away the build the warm is still assembling.
+      const warm = warmProtections.get(cacheName);
       const protectedSet = new Set([
         ...activeUrls,
         url,
         ...(protectedUrls || []),
+        ...(warm ? warm.urls : []),
       ]);
       // Give up some of the cache, not all of it, so the editor still opens.
       const victims = quotaVictims(
@@ -518,6 +554,15 @@
       // the cache eligible for eviction.
       const protectedUrls = new Set(urls);
       const verifiedUrls = new Set();
+      // Every quota-recovery path looks this up by cache name until the warm
+      // settles, so a page request cannot evict what this warm still needs.
+      const runningProtection = warmProtections.get(cacheName);
+      if (runningProtection) {
+        runningProtection.count += 1;
+        for (const url of urls) runningProtection.urls.add(url);
+      } else {
+        warmProtections.set(cacheName, { urls: new Set(urls), count: 1 });
+      }
       let cached = 0;
       let rejected = 0;
       try {
@@ -568,16 +613,38 @@
         // Expiry cleanup during promotion must keep the assets just verified
         // for this build, scoped to this build's own cache.
         const expiryProtection = { cacheName, urls: verifiedUrls };
+        // Until a replacement is saved, the previous saved build is still
+        // the restart fallback, so its assets must not expire either.
+        const withSavedProtection = () => {
+          const scopes = [expiryProtection];
+          const saved = savedExpiryProtection();
+          // Even the same cache can hold saved assets this warm failed to
+          // verify, so its scope is merged rather than skipped.
+          if (saved) scopes.push(saved);
+          return scopes;
+        };
         if (rejected === 0) {
           const persisted = await saveManifest(manifest);
           applyManifest(manifest, true, persisted);
-          if (persisted) await cleanup(expiryProtection);
-          else await evictExpired(expiryProtection);
+          if (persisted) {
+            // The replacement is saved, so the previous build may be pruned
+            // and expired normally.
+            await cleanup(expiryProtection);
+          } else {
+            await evictExpired(withSavedProtection());
+          }
         } else {
-          await evictExpired(expiryProtection);
+          // A failed warm leaves the previous build routed; protect both it
+          // and whatever this build managed to verify.
+          await evictExpired(withSavedProtection());
         }
       } finally {
         warmingCaches.delete(cacheName);
+        const runningProtection = warmProtections.get(cacheName);
+        if (runningProtection) {
+          runningProtection.count -= 1;
+          if (runningProtection.count <= 0) warmProtections.delete(cacheName);
+        }
       }
       return { cached, rejected, version: manifest.version };
     }

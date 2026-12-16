@@ -66,6 +66,8 @@ export interface UseAppearanceControlsArgs {
   setIsFullscreen: Dispatch<SetStateAction<boolean>>;
   appliedPaletteRef: RefObject<string | null>;
   paletteStyleRequestRef: RefObject<number>;
+  paletteSelectionRequestRef: RefObject<number>;
+  paletteSelectionPendingRef: RefObject<boolean>;
   themeRevealOriginRef: RefObject<ThemeRevealOrigin | null>;
   revertPalettePreviewRef: RefObject<
     ((origin?: ThemeRevealOrigin) => void) | null
@@ -132,6 +134,8 @@ export function useAppearanceControls({
   setIsFullscreen,
   appliedPaletteRef,
   paletteStyleRequestRef,
+  paletteSelectionRequestRef,
+  paletteSelectionPendingRef,
   themeRevealOriginRef,
   revertPalettePreviewRef,
   appearanceControlsRef,
@@ -432,10 +436,25 @@ export function useAppearanceControls({
     // Choosing a built-in palette is choosing to leave a custom theme, but
     // only once its stylesheet is actually ready: a failed or superseded load
     // must leave the current custom theme in place.
-    const requestId = ++paletteStyleRequestRef.current;
+    //
+    // A confirmed choice uses its own token. Dismissing the menu also cancels
+    // an unconfirmed preview through the preview token; that must not cancel
+    // the selection the learner just confirmed.
+    const requestId = ++paletteSelectionRequestRef.current;
+    paletteSelectionPendingRef.current = true;
+    // A preview still loading behind this choice must not paint over it later.
+    paletteStyleRequestRef.current += 1;
+    // Only the newest confirmed choice may clear the pending marker, so
+    // closing the menu may revert previews again once it has settled.
+    const releaseSelection = () => {
+      if (paletteSelectionRequestRef.current === requestId) {
+        paletteSelectionPendingRef.current = false;
+      }
+    };
     // Selecting what is already displayed runs no transition; plain state
     // updates keep the committed selection and preview in sync.
     if (nextTheme === displayedAcademyTheme) {
+      releaseSelection();
       deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
@@ -444,7 +463,7 @@ export function useAppearanceControls({
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
-        if (paletteStyleRequestRef.current !== requestId) return;
+        if (paletteSelectionRequestRef.current !== requestId) return;
         deactivateCustomTheme();
         applyWithThemeViewTransition(
           () =>
@@ -452,13 +471,22 @@ export function useAppearanceControls({
               setAcademyTheme(nextTheme);
               setPalettePreviewTheme(null);
               commitPalette(nextTheme);
+              // The confirmed choice is now the committed theme, so a later
+              // close may revert previews normally.
+              releaseSelection();
             }),
           "palette",
           origin,
         );
         syncSettingsFile(nextTheme);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // The stylesheet never arrived, so the confirmed choice cannot apply.
+        // Release it before restoring whatever preview was on screen.
+        if (paletteSelectionRequestRef.current !== requestId) return;
+        paletteSelectionPendingRef.current = false;
+        revertPalettePreviewRef.current?.();
+      });
   };
   return {
     changeAppearanceMode,
