@@ -187,7 +187,7 @@ export function PictureRow({
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[0.84375rem] leading-snug font-semibold text-(--text)">
+          <p className="m-0 text-[calc(0.84375rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
             {name}
             {required ? (
               <span className="ml-1.5 text-xs font-normal text-(--le-text-3)">
@@ -198,7 +198,7 @@ export function PictureRow({
           {error ? (
             <p
               role="alert"
-              className="m-0 mt-0.5 flex items-center gap-1 text-[0.78125rem] leading-normal text-(--danger)"
+              className="m-0 mt-0.5 flex items-center gap-1 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--danger)"
             >
               <WarningCircle size={13} weight="fill" aria-hidden="true" />
               {error}
@@ -206,7 +206,7 @@ export function PictureRow({
           ) : upload ? (
             <UploadProgress percent={upload.percent} />
           ) : (
-            <p className="m-0 mt-0.5 text-[0.78125rem] leading-normal break-words text-(--le-text-3)">
+            <p className="m-0 mt-0.5 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal break-words text-(--le-text-3)">
               {detail}
             </p>
           )}
@@ -258,7 +258,7 @@ export function UploadProgress({ percent }: { percent: number | null }) {
   return (
     <div className="mt-1.5 flex items-center gap-2.5" role="status">
       {percent === null ? (
-        <span className="text-[0.78125rem] text-(--le-text-3)">
+        <span className="text-[calc(0.78125rem*var(--le-scale,1))] text-(--le-text-3)">
           Processing…
         </span>
       ) : (
@@ -272,7 +272,7 @@ export function UploadProgress({ percent }: { percent: number | null }) {
               style={{ width: `${percent}%` }}
             />
           </span>
-          <span className="text-[0.78125rem] text-(--le-text-2) tabular-nums">
+          <span className="text-[calc(0.78125rem*var(--le-scale,1))] text-(--le-text-2) tabular-nums">
             {percent}%
           </span>
         </>

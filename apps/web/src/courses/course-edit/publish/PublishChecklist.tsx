@@ -141,11 +141,11 @@ export function PublishChecklist({
               <div
                 className={`min-w-0 flex-1 ${problem ? "max-[480px]:basis-[calc(100%-2.25rem)]" : ""}`}
               >
-                <p className="m-0 text-[0.875rem] leading-snug font-semibold text-(--text)">
+                <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
                   {part.label}
                 </p>
                 <p
-                  className={`m-0 mt-0.5 flex items-start gap-1.5 text-[0.8125rem] leading-normal ${
+                  className={`m-0 mt-0.5 flex items-start gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal ${
                     problem
                       ? "font-medium text-(--status-changes)"
                       : "text-(--le-text-2)"

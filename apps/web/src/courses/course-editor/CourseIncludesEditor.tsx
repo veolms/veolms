@@ -338,7 +338,10 @@ export function CourseIncludesEditor({
             <span id="course-includes-picker" className={SUBHEAD}>
               Pick what this course includes
             </span>
-            <span className="text-[0.75rem] text-(--muted)" aria-live="polite">
+            <span
+              className="text-[calc(0.75rem*var(--le-scale,1))] text-(--muted)"
+              aria-live="polite"
+            >
               {full
                 ? `All ${MAX_COURSE_INCLUDES} lines are used. Remove one to pick another.`
                 : "One click adds it to this course. Click again to take it off."}
@@ -374,32 +377,32 @@ export function CourseIncludesEditor({
             <>
               <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                 <span className={SUBHEAD}>Your own options</span>
-                <span className="text-[0.75rem] text-(--muted)">
+                <span className="text-[calc(0.75rem*var(--le-scale,1))] text-(--muted)">
                   Kept for all your courses
                 </span>
               </div>
               {ownOptionsQuery.isError ? (
                 <p
                   role="alert"
-                  className="m-0 flex flex-wrap items-center gap-2 text-[0.78rem] font-semibold text-red-500"
+                  className="m-0 flex flex-wrap items-center gap-2 text-[calc(0.78rem*var(--le-scale,1))] font-semibold text-red-500"
                 >
                   Your own options could not be loaded.
                   <button
                     type="button"
                     disabled={ownOptionsQuery.isFetching}
                     onClick={() => void ownOptionsQuery.refetch()}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.78rem] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.78rem*var(--le-scale,1))] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
                   >
                     Try again
                   </button>
                 </p>
               ) : ownOptionsQuery.isSuccess && ownOptions.length === 0 ? (
-                <p className="m-0 text-[0.78rem] text-(--muted)">
+                <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
                   None yet. Write your own below; it stays here for every course
                   you make.
                 </p>
               ) : ownOptions.length === 0 ? (
-                <p className="m-0 text-[0.78rem] text-(--muted)">
+                <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
                   Loading your own options…
                 </p>
               ) : (
@@ -451,7 +454,7 @@ export function CourseIncludesEditor({
                                     setDeleteError(error.message),
                                 });
                               }}
-                              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-red-500/12 px-2.5 text-[0.78rem] font-bold text-red-500 max-sm:h-11 disabled:opacity-50"
+                              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-red-500/12 px-2.5 text-[calc(0.78rem*var(--le-scale,1))] font-bold text-red-500 max-sm:h-11 disabled:opacity-50"
                             >
                               Delete option
                             </button>
@@ -462,7 +465,7 @@ export function CourseIncludesEditor({
                                 setConfirmDeleteId(null);
                                 setDeleteError(null);
                               }}
-                              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.78rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
+                              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.78rem*var(--le-scale,1))] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
                             >
                               Keep
                             </button>
@@ -503,7 +506,7 @@ export function CourseIncludesEditor({
               {deleteError ? (
                 <p
                   role="alert"
-                  className="m-0 text-[0.78rem] font-semibold text-red-500"
+                  className="m-0 text-[calc(0.78rem*var(--le-scale,1))] font-semibold text-red-500"
                 >
                   {deleteError}
                 </p>
@@ -514,7 +517,7 @@ export function CourseIncludesEditor({
 
         {formFor ? (
           <div className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,var(--surface))]">
-            <p className="m-0 px-3.5 pt-3 text-[0.875rem] font-semibold text-(--text)">
+            <p className="m-0 px-3.5 pt-3 text-[calc(0.875rem*var(--le-scale,1))] font-semibold text-(--text)">
               {formFor === "new" ? "New option" : "Edit option"} (for all your
               courses)
             </p>
@@ -554,7 +557,7 @@ export function CourseIncludesEditor({
             type="button"
             disabled={busy || ownFull}
             onClick={() => openForm()}
-            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed whitespace-nowrap max-sm:h-11 border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[0.84rem] font-bold text-(--accent) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed whitespace-nowrap max-sm:h-11 border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[calc(0.84rem*var(--le-scale,1))] font-bold text-(--accent) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus size={15} weight="bold" />
             {ownFull
@@ -567,21 +570,21 @@ export function CourseIncludesEditor({
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <span className={SUBHEAD}>Learners see on the course page</span>
-          <span className="text-[0.75rem] text-(--muted)">
+          <span className="text-[calc(0.75rem*var(--le-scale,1))] text-(--muted)">
             {items.length} of {MAX_COURSE_INCLUDES}
           </span>
         </div>
         {failedRestore ? (
           <p
             role="alert"
-            className="m-0 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/8 px-3 py-2 text-[0.82rem] font-semibold text-red-500"
+            className="m-0 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/8 px-3 py-2 text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-red-500"
           >
             <span>“{failedRestore.label}” could not be put back.</span>
             <button
               type="button"
               disabled={failedRestore.retrying || busy}
               onClick={failedRestore.onRetry}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.82rem] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.82rem*var(--le-scale,1))] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
             >
               {failedRestore.retrying ? "Putting back…" : "Try again"}
             </button>
@@ -589,7 +592,7 @@ export function CourseIncludesEditor({
               type="button"
               disabled={failedRestore.retrying}
               onClick={failedRestore.onDismiss}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[0.82rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text) disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text) disabled:opacity-50"
             >
               Dismiss
             </button>
@@ -597,7 +600,7 @@ export function CourseIncludesEditor({
         ) : null}
         <ul ref={listRef} className="m-0 flex list-none flex-col gap-2 p-0">
           {items.length === 0 ? (
-            <li className="rounded-xl border border-dashed border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-5 text-center text-[0.82rem] text-(--muted)">
+            <li className="rounded-xl border border-dashed border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-5 text-center text-[calc(0.82rem*var(--le-scale,1))] text-(--muted)">
               Nothing picked yet. Pick from the options above, or write your
               own.
             </li>
@@ -654,11 +657,11 @@ export function CourseIncludesEditor({
                       size="sm"
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[0.875rem] leading-snug font-semibold text-(--text)">
+                      <span className="text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
                         {title || "Untitled line"}
                       </span>
                       {detail ? (
-                        <span className="text-[0.78125rem] leading-snug text-(--muted)">
+                        <span className="text-[calc(0.78125rem*var(--le-scale,1))] leading-snug text-(--muted)">
                           {detail}
                         </span>
                       ) : null}
@@ -736,7 +739,8 @@ const EMPTY_OPTION: OptionDraft = {
   color: FALLBACK_INCLUDE_COLOR,
 };
 
-const SUBHEAD = "text-[0.8125rem] font-semibold text-(--le-text-2)";
+const SUBHEAD =
+  "text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--le-text-2)";
 
 const ICON_BUTTON =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) transition-colors max-sm:size-11 hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text)";
@@ -768,7 +772,7 @@ function OptionChip({
       disabled={disabled}
       title={hint}
       onClick={onClick}
-      className={`inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border py-1.5 pr-2.5 pl-1.5 text-[0.8rem] font-semibold transition-colors max-sm:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-45 ${
+      className={`inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border py-1.5 pr-2.5 pl-1.5 text-[calc(0.8rem*var(--le-scale,1))] font-semibold transition-colors max-sm:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-45 ${
         picked
           ? "border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--text) hover:bg-[color-mix(in_srgb,var(--accent)_18%,var(--surface))]"
           : "border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] text-(--text-secondary) hover:border-(--accent) hover:text-(--text)"
@@ -859,12 +863,13 @@ function IncludeLineEditor({
     colorTimer.current = setTimeout(() => onStyle({ color: value }), 350);
   };
   const fieldClasses =
-    "w-full min-w-0 rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] px-3 py-2 text-[0.88rem] text-(--text) outline-none transition-[border-color] focus:border-(--accent) disabled:opacity-60";
-  const labelClasses = "text-[0.8125rem] font-semibold text-(--le-text-2)";
+    "w-full min-w-0 rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] px-3 py-2 text-[calc(0.88rem*var(--le-scale,1))] text-(--text) outline-none transition-[border-color] focus:border-(--accent) disabled:opacity-60";
+  const labelClasses =
+    "text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--le-text-2)";
   return (
     <div className="flex flex-col gap-4 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3.5 pt-3.5 pb-4">
       {isVideo ? (
-        <p className="m-0 rounded-lg bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2 text-[0.8rem] text-(--muted)">
+        <p className="m-0 rounded-lg bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2 text-[calc(0.8rem*var(--le-scale,1))] text-(--muted)">
           This line is written from your curriculum (video length, sections and
           lessons), so it stays right as the course grows. Its icon and colour
           are yours.
@@ -874,7 +879,7 @@ function IncludeLineEditor({
           {accessTitle !== null ? (
             <div className="flex flex-col gap-1.5">
               <span className={labelClasses}>Title</span>
-              <p className="m-0 rounded-[10px] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2 text-[0.84rem] text-(--muted)">
+              <p className="m-0 rounded-[10px] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2 text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
                 <span className="font-semibold text-(--text)">
                   {accessTitle}
                 </span>
@@ -983,7 +988,7 @@ function IncludeLineEditor({
       {error ? (
         <p
           role="alert"
-          className="m-0 text-[0.8rem] font-semibold text-red-500"
+          className="m-0 text-[calc(0.8rem*var(--le-scale,1))] font-semibold text-red-500"
         >
           {error}
         </p>
@@ -994,7 +999,7 @@ function IncludeLineEditor({
             type="button"
             disabled={disabled}
             onClick={onCancel}
-            className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-3 text-[0.8rem] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
+            className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-3 text-[calc(0.8rem*var(--le-scale,1))] font-semibold text-(--muted) max-sm:h-11 hover:text-(--text)"
           >
             Cancel
           </button>
@@ -1003,7 +1008,7 @@ function IncludeLineEditor({
           type="button"
           disabled={disabled}
           onClick={onDone}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-none bg-(--accent) px-3.5 whitespace-nowrap max-sm:h-11 text-[0.8rem] font-bold text-(--on-accent)"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-none bg-(--accent) px-3.5 whitespace-nowrap max-sm:h-11 text-[calc(0.8rem*var(--le-scale,1))] font-bold text-(--on-accent)"
         >
           <Check size={14} weight="bold" />
           {doneLabel}

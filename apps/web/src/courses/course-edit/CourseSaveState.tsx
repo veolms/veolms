@@ -21,7 +21,7 @@ export function CourseSaveRetry({ state }: { state: CourseSaveStateValue }) {
     <button
       type="button"
       onClick={state.retry}
-      className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-[0.8125rem] font-semibold whitespace-nowrap text-(--accent) transition-colors duration-150 motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:h-11"
+      className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--accent) transition-colors duration-150 motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:h-11"
     >
       Try again
     </button>

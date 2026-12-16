@@ -52,7 +52,7 @@ function Chip({
   };
   return (
     <span
-      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[0.6875rem] font-bold ${tones[tone]}`}
+      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[calc(0.6875rem*var(--le-scale,1))] font-bold ${tones[tone]}`}
     >
       {children}
     </span>
