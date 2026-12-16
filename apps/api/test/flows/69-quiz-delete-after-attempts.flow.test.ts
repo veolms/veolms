@@ -338,7 +338,8 @@ await test("a learner who passed keeps the lesson finished after the quiz is del
     `/v1/courses/${course.id}/lessons/${lessonId}/contents/video`,
     { mediaId: other.lessons[0]!.mediaId },
   );
-  assert.equal(attached.status, 200, failure(attached));
+  // 202: the attach starts processing of the new video.
+  assert.equal(attached.status, 202, failure(attached));
   const lesson = await flow.database
     .selectFrom("course_lessons")
     .select(["content_type", "content_media_id"])
