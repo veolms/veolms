@@ -28,7 +28,7 @@ export function NextPartButton({
       {offReason ? (
         <span
           id={reasonId}
-          className="text-[0.8125rem] font-medium text-(--muted) max-sm:text-center"
+          className="text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--muted) max-sm:text-center"
         >
           {offReason}
         </span>

@@ -134,7 +134,8 @@
 
 .discussion-hub__sticky-region {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  /* Stuck, it stays below the status bar (0 where the screen has none). */
+  top: var(--page-tabs-sticky-top, var(--app-inset-top));
   z-index: 26;
   margin-top: 23px;
   margin-bottom: 0;
@@ -159,7 +160,7 @@
 
 .discussion-hub__tabs {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--app-inset-top));
   z-index: 26;
   display: flex;
   flex-wrap: nowrap;

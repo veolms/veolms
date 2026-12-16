@@ -145,7 +145,11 @@ export function LessonPlayerSlot({
       // covered. It never shrinks: on a phone its column scrolls, and the
       // overflow a minimize swipe puts on it would otherwise let it shrink
       // to nothing, hiding the player positioned on it mid-swipe.
-      className={`learning-workspace__player-wrap shrink-0 ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0" : ""}`}
+      // In the iOS app the phone's status bar sits over the top of the
+      // slot: a black band of that height (a border, as the slot's own
+      // background is kept transparent) puts the video and its controls
+      // below it, and the band stays above the video when it sticks.
+      className={`learning-workspace__player-wrap shrink-0 max-[640px]:border-t-(length:--app-inset-top) max-[640px]:border-t-black ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0" : ""}`}
       data-learning-player-motion-target=""
     >
       {showingQuiz ? (

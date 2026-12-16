@@ -36,10 +36,10 @@ export function SectionBar({
     >
       <IconTile colour={colour} icon={icon} size="md" />
       <div className="min-w-0 flex-1">
-        <Heading className="m-0 text-[0.9375rem] leading-snug font-bold text-(--text)">
+        <Heading className="m-0 text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold text-(--text)">
           {title}
         </Heading>
-        <p className="m-0 mt-0.5 text-[0.84375rem] leading-normal text-(--le-text-2)">
+        <p className="m-0 mt-0.5 text-[calc(0.84375rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           {purpose}
         </p>
       </div>

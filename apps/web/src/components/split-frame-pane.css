@@ -250,11 +250,21 @@
     & [data-split-frame-pane] {
       position: fixed;
       z-index: 40;
-      top: 12px;
-      right: var(--split-frame-gap);
+      top: var(--shell-frame-block-start, 12px);
+      /* plus the Dynamic Island's strip on this side (landscape iPhone) */
+      right: calc(var(--split-frame-gap) + var(--app-inset-right));
       width: var(--split-frame-width);
       height: calc(100dvh - var(--shell-frame-block-space, 22px));
       border-radius: 18px;
+    }
+
+    /* Compact, it ends 4px short of the screen's bottom as it always has,
+       or at the home indicator's inset where that is more. */
+    :root[data-compact-layout="true"] & [data-split-frame-pane] {
+      height: calc(
+        100dvh - var(--shell-frame-block-start, 12px) -
+          max(4px, var(--app-inset-bottom))
+      );
     }
 
     /* The card is the pane itself, or an element inside it that moves on

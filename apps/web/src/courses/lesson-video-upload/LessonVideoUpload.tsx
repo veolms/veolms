@@ -112,7 +112,7 @@ const BUSY_PHASES = new Set<UploadPhase>([
 
 // 3D design system surface tokens: 0 borders, pure tactile depth via theme-adaptive shadows & highlights
 const MODAL_FRAME_CLASS =
-  "relative flex max-h-[calc(100dvh-16px)] w-full max-w-[680px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-32px)]";
+  "relative flex max-h-[calc(100dvh-max(0.5rem,var(--app-inset-top))-max(0.5rem,var(--app-inset-bottom)))] w-full max-w-[680px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))]";
 
 // The lesson studio's own standalone card (its Thumbnail card when no video
 // sits above it): an import has no local file to preview, so its status row
@@ -127,10 +127,10 @@ const INSET_WELL_CLASS =
   "rounded-[14px] sm:rounded-[16px] border-none bg-[linear-gradient(155deg,color-mix(in_srgb,var(--canvas)_80%,var(--surface))_0%,color-mix(in_srgb,var(--surface)_65%,var(--canvas))_100%)] shadow-[inset_0_2px_6px_color-mix(in_srgb,black_28%,transparent),inset_0_1px_2px_color-mix(in_srgb,var(--text)_10%,transparent),inset_0_-1px_0_color-mix(in_srgb,var(--surface)_90%,transparent)]";
 
 const PRIMARY_ACTION_CLASS =
-  "inline-flex h-10 items-center justify-center rounded-[10px] border-none bg-(--accent) px-5 text-[0.82rem] font-bold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)] transition-all duration-150 hover:bg-(--accent-hover,var(--accent)) active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap";
+  "inline-flex h-10 items-center justify-center rounded-[10px] border-none bg-(--accent) px-5 text-[calc(0.82rem*var(--le-scale,1))] font-bold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)] transition-all duration-150 hover:bg-(--accent-hover,var(--accent)) active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap";
 
 const SECONDARY_ACTION_CLASS =
-  "inline-flex h-10 items-center justify-center rounded-[10px] border-none bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))] hover:bg-[color-mix(in_srgb,var(--text)_13%,var(--surface))] active:bg-[color-mix(in_srgb,var(--text)_5%,var(--surface))] px-5 text-[0.82rem] font-semibold text-(--text) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))] transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap";
+  "inline-flex h-10 items-center justify-center rounded-[10px] border-none bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))] hover:bg-[color-mix(in_srgb,var(--text)_13%,var(--surface))] active:bg-[color-mix(in_srgb,var(--text)_5%,var(--surface))] px-5 text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-(--text) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))] transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap";
 
 export const LessonVideoUpload = forwardRef<
   LessonVideoUploadHandle,
@@ -1319,10 +1319,10 @@ export const LessonVideoUpload = forwardRef<
             <CheckCircle size={16} weight="fill" />
           </div>
           <div className="min-w-0">
-            <p className="m-0 truncate text-[0.78rem] sm:text-[0.8rem] font-semibold text-(--text)">
+            <p className="m-0 truncate text-[calc(0.78rem*var(--le-scale,1))] sm:text-[calc(0.8rem*var(--le-scale,1))] font-semibold text-(--text)">
               Replacing current video
             </p>
-            <p className="m-0 mt-0.5 truncate text-[0.7rem] sm:text-[0.72rem] text-(--muted)">
+            <p className="m-0 mt-0.5 truncate text-[calc(0.7rem*var(--le-scale,1))] sm:text-[calc(0.72rem*var(--le-scale,1))] text-(--muted)">
               Your active video stays live until the replacement completes.
             </p>
           </div>
@@ -1334,7 +1334,7 @@ export const LessonVideoUpload = forwardRef<
             setSelectedFile(null);
             setIsReplacingVideo(false);
           }}
-          className="shrink-0 cursor-pointer rounded-[7px] border-none bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2.5 py-1 text-[0.72rem] font-semibold text-(--text) transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] active:scale-95"
+          className="shrink-0 cursor-pointer rounded-[7px] border-none bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-2.5 py-1 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-(--text) transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] active:scale-95"
         >
           Keep current
         </button>
@@ -1413,7 +1413,6 @@ export const LessonVideoUpload = forwardRef<
               disabled={disabled}
               onClick={openModal}
               style={{
-                fontSize: "0.80rem",
                 fontWeight: 700,
                 height: "34px",
                 borderRadius: "8px",
@@ -1421,7 +1420,7 @@ export const LessonVideoUpload = forwardRef<
                 paddingLeft: "16px",
                 paddingRight: "16px",
               }}
-              className={`${stackStatusBelow ? "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[8px] border-none bg-(--accent) text-(--on-accent,#ffffff) shadow-[0_3px_10px_var(--accent-shadow)] text-[0.8rem] font-bold" : "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[8px] border-none bg-(--accent) px-4 text-[0.8rem] font-bold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)]"} transition-all duration-150 hover:bg-(--accent-hover,var(--accent)) active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 max-[768px]:flex-1 cursor-pointer`}
+              className={`${stackStatusBelow ? "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[8px] border-none bg-(--accent) text-(--on-accent,#ffffff) shadow-[0_3px_10px_var(--accent-shadow)] text-[calc(0.8rem*var(--le-scale,1))] font-bold" : "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[8px] border-none bg-(--accent) px-4 text-[calc(0.8rem*var(--le-scale,1))] font-bold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)]"} transition-all duration-150 hover:bg-(--accent-hover,var(--accent)) active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 max-[768px]:flex-1 cursor-pointer`}
             >
               {hasVideo ? <PlayCircle size={15} /> : <UploadSimple size={15} />}
               <span>{hasVideo ? attachedActionLabel : uploadLabel}</span>
@@ -1430,7 +1429,7 @@ export const LessonVideoUpload = forwardRef<
           {isReplacementFlow && mediaAssetId ? (
             <span
               aria-live="polite"
-              className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.76rem] text-(--muted)"
+              className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[calc(0.76rem*var(--le-scale,1))] text-(--muted)"
             >
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle
@@ -1448,7 +1447,7 @@ export const LessonVideoUpload = forwardRef<
             activeMediaId && (
               <span
                 aria-live="polite"
-                className="inline-flex items-center gap-1.5 text-[0.76rem] text-(--muted)"
+                className="inline-flex items-center gap-1.5 text-[calc(0.76rem*var(--le-scale,1))] text-(--muted)"
               >
                 {phase === "transcoding" && (
                   <CircleNotch
@@ -1484,7 +1483,7 @@ export const LessonVideoUpload = forwardRef<
           data-inline-video-upload="true"
         >
           {isReplacementFlow && phase !== "idle" && (
-            <div className="flex items-start gap-2.5 rounded-[12px] border-none bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] p-3.5 text-[0.74rem] leading-relaxed text-(--text-secondary) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_8%,transparent))]">
+            <div className="flex items-start gap-2.5 rounded-[12px] border-none bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] p-3.5 text-[calc(0.74rem*var(--le-scale,1))] leading-relaxed text-(--text-secondary) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_8%,transparent))]">
               <CheckCircle
                 size={18}
                 weight="fill"
@@ -1508,7 +1507,7 @@ export const LessonVideoUpload = forwardRef<
                   weight="fill"
                   className="shrink-0 text-amber-400"
                 />
-                <p className="m-0 break-words text-[0.82rem] font-semibold leading-snug text-(--text)">
+                <p className="m-0 break-words text-[calc(0.82rem*var(--le-scale,1))] font-semibold leading-snug text-(--text)">
                   {displayErrorMessage}
                 </p>
               </div>
@@ -1517,7 +1516,7 @@ export const LessonVideoUpload = forwardRef<
                   type="button"
                   disabled={isRetrying}
                   onClick={() => void handleRetry()}
-                  className="inline-flex h-8.5 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_10%,transparent)] px-3.5 text-[0.74rem] font-semibold text-(--text) transition-all hover:bg-[color-mix(in_srgb,var(--text)_16%,transparent)] active:scale-95 disabled:opacity-50"
+                  className="inline-flex h-8.5 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_10%,transparent)] px-3.5 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--text) transition-all hover:bg-[color-mix(in_srgb,var(--text)_16%,transparent)] active:scale-95 disabled:opacity-50"
                 >
                   <ArrowsClockwise
                     size={14}
@@ -1546,7 +1545,7 @@ export const LessonVideoUpload = forwardRef<
         ? createPortal(
             <ModalOverlay
               padding="tight"
-              className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs"
+              className="le-scale-text z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs"
               role="dialog"
               aria-modal="true"
               aria-labelledby="lesson-video-upload-title"
@@ -1563,7 +1562,7 @@ export const LessonVideoUpload = forwardRef<
                     <div className="min-w-0">
                       <h2
                         id="lesson-video-upload-title"
-                        className="m-0 truncate text-[0.98rem] sm:text-[1.05rem] font-semibold tracking-[-0.01em] text-(--text)"
+                        className="m-0 truncate text-[calc(0.98rem*var(--le-scale,1))] sm:text-[calc(1.05rem*var(--le-scale,1))] font-semibold tracking-[-0.01em] text-(--text)"
                       >
                         {isReplacingVideo
                           ? `Replace ${toTitleCase(videoNoun)}`
@@ -1586,7 +1585,7 @@ export const LessonVideoUpload = forwardRef<
 
                 <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3 sm:px-6 sm:py-4">
                   {isReplacementFlow && (
-                    <div className="mb-3.5 flex items-start gap-2.5 rounded-[12px] border-none bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] p-3.5 text-[0.74rem] leading-relaxed text-(--text-secondary) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_8%,transparent))]">
+                    <div className="mb-3.5 flex items-start gap-2.5 rounded-[12px] border-none bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] p-3.5 text-[calc(0.74rem*var(--le-scale,1))] leading-relaxed text-(--text-secondary) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_8%,transparent))]">
                       <CheckCircle
                         size={18}
                         weight="fill"
@@ -1610,10 +1609,10 @@ export const LessonVideoUpload = forwardRef<
                           <WarningCircle size={19} weight="fill" />
                         </div>
                         <div className="min-w-0">
-                          <p className="m-0 break-words text-[0.82rem] font-semibold leading-snug text-(--text) sm:text-[0.85rem]">
+                          <p className="m-0 break-words text-[calc(0.82rem*var(--le-scale,1))] font-semibold leading-snug text-(--text) sm:text-[calc(0.85rem*var(--le-scale,1))]">
                             {displayErrorMessage}
                           </p>
-                          <p className="m-0 mt-0.5 text-[0.7rem] text-(--muted) sm:text-[0.72rem]">
+                          <p className="m-0 mt-0.5 text-[calc(0.7rem*var(--le-scale,1))] text-(--muted) sm:text-[calc(0.72rem*var(--le-scale,1))]">
                             {canRetryAttachment
                               ? "The lesson update did not save. Retry attaching the video."
                               : canRetryTranscoding
@@ -1631,7 +1630,7 @@ export const LessonVideoUpload = forwardRef<
                           type="button"
                           disabled={isRetrying}
                           onClick={() => void handleRetry()}
-                          className="inline-flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_10%,transparent)] px-3.5 text-[0.74rem] font-semibold text-(--text) shadow-none transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--text)_16%,transparent)] active:scale-95 disabled:opacity-50 sm:w-auto sm:text-[0.76rem]"
+                          className="inline-flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_10%,transparent)] px-3.5 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--text) shadow-none transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--text)_16%,transparent)] active:scale-95 disabled:opacity-50 sm:w-auto sm:text-[calc(0.76rem*var(--le-scale,1))]"
                         >
                           <ArrowsClockwise
                             size={14}
@@ -1647,7 +1646,7 @@ export const LessonVideoUpload = forwardRef<
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-center rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-3.5 text-[0.74rem] font-semibold text-(--text) shadow-none transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--text)_13%,transparent)] active:scale-95 sm:w-auto sm:text-[0.76rem]"
+                          className="inline-flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-center rounded-[9px] border-none bg-[color-mix(in_srgb,var(--text)_7%,transparent)] px-3.5 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--text) shadow-none transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--text)_13%,transparent)] active:scale-95 sm:w-auto sm:text-[calc(0.76rem*var(--le-scale,1))]"
                         >
                           Choose another video
                         </button>
@@ -1663,10 +1662,10 @@ export const LessonVideoUpload = forwardRef<
                         <CheckCircle size={19} weight="fill" />
                       </div>
                       <div className="min-w-0">
-                        <p className="m-0 break-words text-[0.82rem] font-semibold leading-snug text-(--text) sm:text-[0.85rem]">
+                        <p className="m-0 break-words text-[calc(0.82rem*var(--le-scale,1))] font-semibold leading-snug text-(--text) sm:text-[calc(0.85rem*var(--le-scale,1))]">
                           Video is ready
                         </p>
-                        <p className="m-0 mt-0.5 text-[0.7rem] text-(--muted) sm:text-[0.72rem]">
+                        <p className="m-0 mt-0.5 text-[calc(0.7rem*var(--le-scale,1))] text-(--muted) sm:text-[calc(0.72rem*var(--le-scale,1))]">
                           This video is ready and can be used when publishing
                           the course.
                         </p>
@@ -1781,7 +1780,7 @@ function SelectVideoStage({
   return (
     <div className="min-w-0 space-y-3.5 sm:space-y-4">
       {!minimal && (
-        <p className="m-0 break-words text-[0.78rem] sm:text-[0.8rem] leading-relaxed text-(--muted)">
+        <p className="m-0 break-words text-[calc(0.78rem*var(--le-scale,1))] sm:text-[calc(0.8rem*var(--le-scale,1))] leading-relaxed text-(--muted)">
           {isReplacement
             ? "Choose a replacement video. Your current video stays available until the new one is ready."
             : "Upload a video for this lesson."}{" "}
@@ -1838,18 +1837,18 @@ function SelectVideoStage({
             <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] sm:h-16 sm:w-16">
               <CloudArrowUp size={34} weight="duotone" />
             </div>
-            <p className="m-0 mt-3 text-[0.88rem] font-semibold text-(--text) sm:mt-4 sm:text-[0.92rem]">
+            <p className="m-0 mt-3 text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text) sm:mt-4 sm:text-[calc(0.92rem*var(--le-scale,1))]">
               {isReplacement
                 ? "Drag and drop the replacement video here"
                 : "Drag and drop your video here"}
             </p>
-            <p className="m-0 mt-1 text-[0.72rem] font-medium text-(--muted) sm:text-[0.74rem]">
+            <p className="m-0 mt-1 text-[calc(0.72rem*var(--le-scale,1))] font-medium text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
               <span>or </span>
               <span className="text-(--accent) underline-offset-4 hover:underline">
                 click to browse
               </span>
             </p>
-            <p className="m-0 mt-2 text-[0.70rem] text-(--muted) sm:text-[0.74rem]">
+            <p className="m-0 mt-2 text-[calc(0.70rem*var(--le-scale,1))] text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
               Supports MP4, MOV, AVI, WebM.
             </p>
             <button
@@ -1870,7 +1869,7 @@ function SelectVideoStage({
         ))}
 
       {selectedFile && resumeAvailable && (
-        <p className="m-0 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.72rem] leading-relaxed text-(--text-secondary)">
+        <p className="m-0 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[calc(0.72rem*var(--le-scale,1))] leading-relaxed text-(--text-secondary)">
           An interrupted upload of{" "}
           <span className="font-semibold text-(--text)">
             {selectedFile.name}
@@ -1923,14 +1922,14 @@ function UploadProgressStage({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="m-0 text-[0.84rem] sm:text-[0.86rem] font-semibold text-(--text)">
+            <h3 className="m-0 text-[calc(0.84rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] font-semibold text-(--text)">
               Uploading video
             </h3>
-            <p className="m-0 mt-0.5 sm:mt-1 text-[0.72rem] sm:text-[0.74rem] text-(--muted)">
+            <p className="m-0 mt-0.5 sm:mt-1 text-[calc(0.72rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--muted)">
               If this is interrupted, choose the same file again to resume.
             </p>
           </div>
-          <span className="shrink-0 text-[0.88rem] sm:text-[0.92rem] font-bold text-(--text) tabular-nums">
+          <span className="shrink-0 text-[calc(0.88rem*var(--le-scale,1))] sm:text-[calc(0.92rem*var(--le-scale,1))] font-bold text-(--text) tabular-nums">
             {progress}%
           </span>
         </div>
@@ -1944,7 +1943,7 @@ function UploadProgressStage({
             Cancel upload
           </button>
         )}
-        <div className="mt-2.5 flex items-center justify-between gap-3 text-[0.7rem] sm:text-[0.72rem] text-(--muted) font-medium">
+        <div className="mt-2.5 flex items-center justify-between gap-3 text-[calc(0.7rem*var(--le-scale,1))] sm:text-[calc(0.72rem*var(--le-scale,1))] text-(--muted) font-medium">
           <span>
             {formatBytes(loadedBytes)} of {formatBytes(file?.size ?? 0)}
           </span>
@@ -2034,7 +2033,7 @@ function TranscodingProgressStage({
         <button
           type="button"
           onClick={onReplaceFromYoutube}
-          className="cursor-pointer border-none bg-transparent px-1 text-[0.74rem] font-semibold text-(--accent) underline-offset-4 hover:underline"
+          className="cursor-pointer border-none bg-transparent px-1 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--accent) underline-offset-4 hover:underline"
         >
           Import a replacement from YouTube
         </button>
@@ -2132,12 +2131,12 @@ function VideoFileSummary({
       <VideoThumbnail file={file} />
       <div className="min-w-0 flex-1">
         <p
-          className="m-0 truncate text-[0.78rem] sm:text-[0.82rem] font-medium text-(--text)"
+          className="m-0 truncate text-[calc(0.78rem*var(--le-scale,1))] sm:text-[calc(0.82rem*var(--le-scale,1))] font-medium text-(--text)"
           title={name}
         >
           {name}
         </p>
-        <p className="m-0 mt-0.5 text-[0.7rem] sm:text-[0.72rem] text-(--muted)">
+        <p className="m-0 mt-0.5 text-[calc(0.7rem*var(--le-scale,1))] sm:text-[calc(0.72rem*var(--le-scale,1))] text-(--muted)">
           {file
             ? `${formatBytes(file.size)}${videoDimensions ? ` • ${videoDimensions}` : ""}`
             : (labels?.meta ?? `Existing ${videoNoun}`)}
@@ -2150,7 +2149,7 @@ function VideoFileSummary({
           aria-label={
             mediaAttached ? "Choose Replacement Video" : "Replace video"
           }
-          className="inline-flex h-7.5 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border-none bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 text-[0.72rem] font-semibold text-(--text) shadow-none transition-all hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] active:scale-95"
+          className="inline-flex h-7.5 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border-none bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-(--text) shadow-none transition-all hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] active:scale-95"
         >
           <ArrowsClockwise size={13} weight="bold" />
           <span>Replace</span>
@@ -2161,7 +2160,7 @@ function VideoFileSummary({
           type="button"
           onClick={onUpload}
           aria-label={`${uploadLabel} video`}
-          className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border-none bg-(--accent) px-3.5 text-[0.76rem] font-semibold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)] transition-all hover:bg-(--accent-hover,var(--accent)) active:scale-95 ${uploadTextOnly ? "" : "gap-1.5"}`}
+          className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border-none bg-(--accent) px-3.5 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-(--on-accent,#ffffff) shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(0,0,0,0.2)] transition-all hover:bg-(--accent-hover,var(--accent)) active:scale-95 ${uploadTextOnly ? "" : "gap-1.5"}`}
         >
           {!uploadTextOnly && <CloudArrowUp size={15} weight="bold" />}
           <span>{uploadLabel}</span>
@@ -2174,7 +2173,7 @@ function VideoFileSummary({
           aria-describedby={processingTooltipId}
         >
           <span
-            className={`block rounded-[8px] border-none px-2 py-0.5 sm:px-2.5 sm:py-1 text-[0.68rem] sm:text-[0.7rem] font-semibold ${badgeClasses}`}
+            className={`block rounded-[8px] border-none px-2 py-0.5 sm:px-2.5 sm:py-1 text-[calc(0.68rem*var(--le-scale,1))] sm:text-[calc(0.7rem*var(--le-scale,1))] font-semibold ${badgeClasses}`}
           >
             {badge}
           </span>
@@ -2191,7 +2190,7 @@ function VideoFileSummary({
       ) : (
         badge && (
           <span
-            className={`shrink-0 rounded-[8px] border-none px-2 py-0.5 sm:px-2.5 sm:py-1 text-[0.68rem] sm:text-[0.7rem] font-semibold ${badgeClasses}`}
+            className={`shrink-0 rounded-[8px] border-none px-2 py-0.5 sm:px-2.5 sm:py-1 text-[calc(0.68rem*var(--le-scale,1))] sm:text-[calc(0.7rem*var(--le-scale,1))] font-semibold ${badgeClasses}`}
           >
             {badge}
           </span>

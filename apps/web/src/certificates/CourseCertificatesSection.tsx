@@ -80,12 +80,12 @@ export function CourseCertificatesSection({
           {bare ? null : (
             <h3
               id="course-certificates-title"
-              className="m-0 mb-1 text-[1.05rem] font-bold text-(--text)"
+              className="m-0 mb-1 text-[calc(1.05rem*var(--le-scale,1))] font-bold text-(--text)"
             >
               Issued certificates
             </h3>
           )}
-          <p className="m-0 text-[0.83rem] text-(--muted)">
+          <p className="m-0 text-[calc(0.83rem*var(--le-scale,1))] text-(--muted)">
             {issuedCount === 1
               ? "1 learner holds this course's certificate."
               : `${issuedCount} learners hold this course's certificate.`}
@@ -122,13 +122,19 @@ export function CourseCertificatesSection({
       </div>
 
       {issuedNote ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-emerald-600" role="status">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-emerald-600"
+          role="status"
+        >
           {issuedNote}
         </p>
       ) : null}
 
       {rowError ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-rose-500" role="alert">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-rose-500"
+          role="alert"
+        >
           {rowError}
         </p>
       ) : null}
@@ -167,7 +173,7 @@ export function CourseCertificatesSection({
               className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"
             >
               <div className="min-w-0 flex-1">
-                <p className="m-0 truncate text-[0.92rem] font-semibold text-(--text)">
+                <p className="m-0 truncate text-[calc(0.92rem*var(--le-scale,1))] font-semibold text-(--text)">
                   {item.recipientName}
                   {item.learner && item.learner.name !== item.recipientName ? (
                     <span className="font-normal text-(--muted)">
@@ -176,7 +182,7 @@ export function CourseCertificatesSection({
                     </span>
                   ) : null}
                 </p>
-                <p className="m-0 truncate text-[0.78rem] text-(--muted)">
+                <p className="m-0 truncate text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
                   {item.learner?.email ?? "Account deleted"} ·{" "}
                   {formatCertificateDate(item.issuedOn)} ·{" "}
                   <Link
@@ -189,7 +195,7 @@ export function CourseCertificatesSection({
               </div>
               {item.status === "revoked" ? (
                 <span
-                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[0.72rem] font-semibold text-rose-500"
+                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-rose-500"
                   title={item.revokeReason ?? undefined}
                 >
                   Revoked

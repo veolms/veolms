@@ -83,7 +83,7 @@ export function WhoReactedModal({
         e.preventDefault();
         closeDialog();
       }}
-      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-xs"
+      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl overscroll-contain backdrop:bg-black/60"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-(--border) px-5 py-3.5">
@@ -142,7 +142,7 @@ export function WhoReactedModal({
       </div>
 
       {/* User list */}
-      <div className="flex-1 overflow-y-auto p-3">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-3">
         {isError ? (
           <div className="flex h-40 flex-col items-center justify-center gap-3 text-center text-sm text-(--muted)">
             <p>Failed to load reactions.</p>

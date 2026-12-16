@@ -359,12 +359,12 @@ export function DiscussionPageBar({
       // stands on the bottom menu and drops with it when the menu hides.
       className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex items-center justify-between gap-x-4 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-2 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
         bottomNavHidden
-          ? "max-[640px]:bottom-[env(safe-area-inset-bottom,0px)]"
-          : "max-[640px]:bottom-[calc(58px+env(safe-area-inset-bottom,0px))]"
+          ? "max-[640px]:bottom-(--app-inset-bottom)"
+          : "max-[640px]:bottom-[calc(58px+var(--app-inset-bottom))]"
       } ${
         // Slides down behind the bottom menu (which sits above it).
         tuckedAway
-          ? "max-[640px]:translate-y-[calc(100%+58px+env(safe-area-inset-bottom,0px))]"
+          ? "max-[640px]:translate-y-[calc(100%+58px+var(--app-inset-bottom))]"
           : ""
       }`}
       aria-label="Discussion pages"

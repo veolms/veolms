@@ -50,7 +50,7 @@ export const FieldSaveFailedMark = ({
   return (
     <span
       data-testid={testId}
-      className={`inline-flex gap-1 text-[0.75rem] font-medium text-rose-500 ${reason ? "items-start" : "items-center"}`}
+      className={`inline-flex gap-1 text-[calc(0.75rem*var(--le-scale,1))] font-medium text-rose-500 ${reason ? "items-start" : "items-center"}`}
       role="alert"
     >
       <WarningCircle

@@ -57,7 +57,7 @@ export function QuizSubmitDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
@@ -70,7 +70,7 @@ export function QuizSubmitDialog({
         aria-describedby="submit-quiz-description"
         // Never taller than the screen: a long list of missing answers
         // scrolls inside, and the buttons stay in reach on a phone.
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
+        className="flex max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
       >
         <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
           {firstIncomplete ? (

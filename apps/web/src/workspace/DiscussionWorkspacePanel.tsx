@@ -346,13 +346,13 @@ function PhonePanel({
       showSwipeHandle
       // Over the content, as on the lesson's thread sheet, so the top row
       // (and its hover) reaches the sheet's top edge.
-      swipeHandleClassName="absolute inset-x-0 top-0 z-30 pt-2.5"
+      swipeHandleClassName="absolute inset-x-0 top-(--app-inset-top) z-30 pt-2.5"
       dismissThenRef={dismissThenRef}
     >
       <DrawerContent
         aria-label="Discussion details"
         finalFocus={false}
-        className="bg-(--surface) data-[swipe-direction=down]:rounded-none data-[swipe-axis=y]:[--drawer-content-height:100dvh] data-[swipe-axis=y]:[--drawer-content-max-height:100dvh]"
+        className="bg-(--surface) pt-(--app-inset-top) data-[swipe-direction=down]:rounded-none data-[swipe-axis=y]:[--drawer-content-height:100dvh] data-[swipe-axis=y]:[--drawer-content-max-height:100dvh]"
       >
         <div
           ref={swipe.surfaceRef}

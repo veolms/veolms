@@ -1123,7 +1123,7 @@ export function Conversation({
       </div>
 
       {isRequestForMe ? (
-        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4">
+        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">
           <p className="m-0 text-center text-[0.9rem] text-(--text-secondary)">
             {room.title} is not in your chats. You both take the same course.
           </p>

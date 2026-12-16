@@ -343,10 +343,10 @@ export const LessonStudioEditor = forwardRef<
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--muted)">
           <CloudArrowUp size={20} weight="bold" />
         </div>
-        <p className="m-0 mt-2 text-[0.80rem] sm:text-[0.84rem] font-bold text-(--text)">
+        <p className="m-0 mt-2 text-[calc(0.80rem*var(--le-scale,1))] sm:text-[calc(0.84rem*var(--le-scale,1))] font-bold text-(--text)">
           Drag and drop files here
         </p>
-        <p className="m-0 mt-0.5 text-[0.68rem] sm:text-[0.70rem] text-(--muted)">
+        <p className="m-0 mt-0.5 text-[calc(0.68rem*var(--le-scale,1))] sm:text-[calc(0.70rem*var(--le-scale,1))] text-(--muted)">
           Supports PDFs, documents, images, ZIP files (max 500 MB).
         </p>
       </div>
@@ -367,10 +367,10 @@ export const LessonStudioEditor = forwardRef<
                   />
                 </div>
                 <div className="min-w-0">
-                  <p className="m-0 truncate text-[0.76rem] sm:text-[0.78rem] font-semibold text-(--text)">
+                  <p className="m-0 truncate text-[calc(0.76rem*var(--le-scale,1))] sm:text-[calc(0.78rem*var(--le-scale,1))] font-semibold text-(--text)">
                     {res.name}
                   </p>
-                  <p className="m-0 text-[0.66rem] text-(--muted)">
+                  <p className="m-0 text-[calc(0.66rem*var(--le-scale,1))] text-(--muted)">
                     {res.size || "1.2 MB"}
                   </p>
                 </div>
@@ -406,7 +406,7 @@ export const LessonStudioEditor = forwardRef<
         <div className="flex flex-col gap-3.5 pb-2">
           {/* Breadcrumb Row */}
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-[0.82rem] sm:text-[0.86rem] text-(--muted) font-medium">
+            <div className="flex items-center gap-2 text-[calc(0.82rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] text-(--muted) font-medium">
               {/* Back Button */}
               <button
                 type="button"
@@ -556,7 +556,7 @@ export const LessonStudioEditor = forwardRef<
                 type="button"
                 onClick={handleCancel}
                 disabled={isSaving}
-                className="inline-flex h-9.5 items-center justify-center rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-4 sm:px-5 text-[0.82rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer disabled:opacity-50"
+                className="inline-flex h-9.5 items-center justify-center rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-4 sm:px-5 text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -565,7 +565,7 @@ export const LessonStudioEditor = forwardRef<
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
-                className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-[10px] border-none bg-(--accent) px-5 text-[0.82rem] font-bold text-(--on-accent,#ffffff) shadow-[0_3px_12px_var(--accent-shadow)] transition-all hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_16px_var(--accent-shadow)] active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-[10px] border-none bg-(--accent) px-5 text-[calc(0.82rem*var(--le-scale,1))] font-bold text-(--on-accent,#ffffff) shadow-[0_3px_12px_var(--accent-shadow)] transition-all hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_16px_var(--accent-shadow)] active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isSaving ? (
                   <>
@@ -660,7 +660,10 @@ function CardBlockTitle({
   return (
     <div className="mb-2 flex items-center gap-2">
       <PartTile part={part} size="sm" />
-      <h4 id={id} className="m-0 text-[0.84rem] font-bold text-(--text)">
+      <h4
+        id={id}
+        className="m-0 text-[calc(0.84rem*var(--le-scale,1))] font-bold text-(--text)"
+      >
         {title}
       </h4>
       {fact ? <span className="text-xs text-(--muted)">{fact}</span> : null}

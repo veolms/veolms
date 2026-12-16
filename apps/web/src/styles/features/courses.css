@@ -811,15 +811,17 @@
   .courses-app:not(.courses-app--edge-open)
   .courses-sidebar {
   position: fixed;
-  top: 10px;
-  bottom: 10px;
-  left: 10px;
+  top: max(10px, var(--app-inset-top));
+  bottom: max(10px, var(--app-inset-bottom));
+  left: calc(10px + var(--app-inset-left));
   z-index: 90;
   width: 235px;
   height: auto;
   opacity: 0;
   pointer-events: none;
-  transform: translateX(calc(-100% - 18px));
+  /* fully off screen, past the Dynamic Island's strip too (landscape
+     iPhone; 0 elsewhere) */
+  transform: translateX(calc(-100% - 18px - var(--app-inset-left)));
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
   transition:
     opacity 160ms ease,
@@ -834,7 +836,8 @@
 
 .sidebar-edge-trigger {
   position: fixed;
-  inset: 0 auto 0 0;
+  /* at the shell's edge, beside the Dynamic Island in landscape */
+  inset: 0 auto 0 var(--app-inset-left);
   z-index: 89;
   width: 10px;
 }

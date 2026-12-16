@@ -1494,7 +1494,7 @@ export function CoursesPage({
               initialFocus={mobileSheetRef}
               finalFocus={mobileMoreRef}
               tabIndex={-1}
-              className="mobile-menu-sheet [--mobile-menu-sheet-top-space:3px] data-expanded:rounded-none data-[swipe-axis=y]:[--drawer-content-max-height:100dvh] rounded-t-[22px] px-3 pb-[max(14px,var(--app-safe-area-bottom))] [&>[data-slot=drawer-content]]:-mb-[max(14px,var(--app-safe-area-bottom))]"
+              className="mobile-menu-sheet [--mobile-menu-sheet-top-space:3px] data-expanded:rounded-none data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-var(--app-inset-top))] rounded-t-[22px] px-3 pb-[max(14px,var(--app-inset-bottom))] [&>[data-slot=drawer-content]]:-mb-[max(14px,var(--app-inset-bottom))]"
               // The content box clips its overflow; reaching into the bottom
               // padding keeps the dock tiles' shadows whole at full height.
               floatingContent={
@@ -1504,7 +1504,7 @@ export function CoursesPage({
                       themes={academyThemes}
                       selectedTheme={displayedAcademyTheme}
                       id="mobile-theme-menu"
-                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                       mobile
                       onSelect={changePalette}
                       onPreview={previewAcademyTheme}
@@ -1518,7 +1518,7 @@ export function CoursesPage({
                     <Suspense fallback={null}>
                       <SettingsQuickMenu
                         id="mobile-settings-quick-menu"
-                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                         isOpen={settingsQuickMenu === "mobile"}
                         activeTab={
                           page === "settings"

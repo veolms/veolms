@@ -3,6 +3,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
 
 function Popover({
   open: openProp,
@@ -82,6 +83,10 @@ function PopoverContent({
     arrow?: boolean;
     portalContainer?: PopoverPrimitive.Portal.Props["container"];
   }) {
+  // The given margin plus the screen's safe-area insets, current after a turn.
+  const edgePadding = useScreenEdgePadding(
+    typeof collisionPadding === "number" ? collisionPadding : 0,
+  );
   return (
     <PopoverPrimitive.Portal
       container={portalContainer}
@@ -91,7 +96,9 @@ function PopoverContent({
         className="isolate z-220 outline-none"
         align={align}
         alignOffset={alignOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={
+          typeof collisionPadding === "number" ? edgePadding : collisionPadding
+        }
         side={side}
         sideOffset={sideOffset}
       >

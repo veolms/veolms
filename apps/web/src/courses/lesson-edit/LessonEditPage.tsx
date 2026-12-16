@@ -20,9 +20,11 @@ import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
 function Message({
   children,
   backHref,
+  backLabel,
 }: {
   children: string;
   backHref: string;
+  backLabel: string;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
@@ -32,7 +34,7 @@ function Message({
         className="inline-flex h-10 items-center gap-2 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text-secondary) no-underline hover:bg-(--hover) hover:text-(--text)"
       >
         <ArrowLeft size={16} weight="bold" aria-hidden="true" />
-        Back to the course
+        {backLabel}
       </Link>
     </div>
   );
@@ -103,7 +105,7 @@ export function LessonEditPage() {
   } else if (!editor.data) {
     const error = getApiError(editor.error);
     body = (
-      <Message backHref="/courses">
+      <Message backHref="/courses" backLabel="Back to Courses">
         {error.status === 403
           ? "You may not edit this course."
           : error.status === 404
@@ -113,7 +115,7 @@ export function LessonEditPage() {
     );
   } else if (!located) {
     body = (
-      <Message backHref={curriculumHref}>
+      <Message backHref={curriculumHref} backLabel="Back to Edit course">
         This lesson is not in the course any more.
       </Message>
     );
@@ -171,7 +173,7 @@ export function LessonEditPage() {
   return createPortal(
     <MotionConfig reducedMotion="user">
       <LessonEditorDepthContext.Provider value={true}>
-        <FullScreenLayer className="lesson-editor-depth z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
         </FullScreenLayer>
       </LessonEditorDepthContext.Provider>

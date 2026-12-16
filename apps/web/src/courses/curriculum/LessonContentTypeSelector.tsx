@@ -145,10 +145,10 @@ export function LessonContentTypeSelector({
                 size="md"
               />
               <span className="grid min-w-0">
-                <span className="truncate text-[0.8125rem] font-semibold text-(--text)">
+                <span className="truncate text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--text)">
                   {type.label}
                 </span>
-                <span className="inline-flex items-center gap-1.25 text-[0.71875rem] text-(--le-text-4)">
+                <span className="inline-flex items-center gap-1.25 text-[calc(0.71875rem*var(--le-scale,1))] text-(--le-text-4)">
                   {isFilled ? (
                     <>
                       <span
@@ -182,12 +182,12 @@ export function LessonContentTypeSelector({
       <div className="flex items-center gap-1">
         <label
           id="content-type-label"
-          className="m-0 text-[0.85rem] sm:text-[0.88rem] font-bold text-(--text)"
+          className="m-0 text-[calc(0.85rem*var(--le-scale,1))] sm:text-[calc(0.88rem*var(--le-scale,1))] font-bold text-(--text)"
         >
           Content Type <span className="text-red-500">*</span>
         </label>
       </div>
-      <p className="m-0 text-[0.74rem] sm:text-[0.76rem] text-(--muted)">
+      <p className="m-0 text-[calc(0.74rem*var(--le-scale,1))] sm:text-[calc(0.76rem*var(--le-scale,1))] text-(--muted)">
         Add content to as many types as you like. Students see the one selected.
       </p>
 
@@ -239,7 +239,7 @@ export function LessonContentTypeSelector({
               />
 
               <span
-                className={`text-[0.76rem] sm:text-[0.80rem] font-bold ${
+                className={`text-[calc(0.76rem*var(--le-scale,1))] sm:text-[calc(0.80rem*var(--le-scale,1))] font-bold ${
                   isSelected ? "text-(--text)" : "text-(--text-secondary)"
                 }`}
               >

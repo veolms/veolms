@@ -1866,7 +1866,7 @@ function CourseEditorPage({
               </button>
               <div className="pt-0.5 min-w-0">
                 <h1 className="m-0 text-(--text) text-[clamp(1.2rem,1.8vw,1.55rem)] font-bold tracking-[-0.015em] leading-[1.2]">
-                  Edit Course
+                  Edit course
                 </h1>
                 <p className="m-0 mt-1 text-(--muted) text-[0.84rem] max-w-155 leading-[1.4]">
                   Unable to load course data.
@@ -2491,7 +2491,7 @@ function CourseEditorPage({
           so neither covers the other. At phone width it sits above the
           app's bottom bar. Its live region is always there, so the Undo
           message is read out when it appears. */}
-      <div className="pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
+      <div className="le-scale-text pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
         <div role="status" className="flex w-full flex-col items-center">
           <AnimatePresence>
             {pendingRemoval ? (
