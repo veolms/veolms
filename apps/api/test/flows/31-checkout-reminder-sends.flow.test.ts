@@ -193,6 +193,14 @@ test("pausing for days then resuming does not send the backlog", async () => {
   });
   await sender().prepare();
   assert.equal((await rowsFor(orderId)).length, 2);
+  // Paused for days: the rows were queued before the pause. The database
+  // clock runs ahead of the host's, so without this a quick pause and resume
+  // would queue them after `enabled_at`.
+  await sql`
+    update marketing_email_recipients
+    set created_at = created_at - interval '2 days'
+    where order_id = ${orderId}::uuid
+  `.execute(flow.database);
 
   ok(
     await admin.post("/v1/marketing/automations/checkout_reminder/active", {
