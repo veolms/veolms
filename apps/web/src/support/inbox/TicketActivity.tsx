@@ -1,6 +1,8 @@
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { ChatCircleIcon as ChatCircle } from "@phosphor-icons/react/ChatCircle";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
@@ -18,10 +20,21 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
 import { TimeAgo } from "../../components/TimeAgo";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu";
+import { useSupportMessageAction } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
 import { SupportMessageBody } from "../SupportConversation";
 import { SupportSelect } from "../SupportSelect";
 import { SUPPORT_CATEGORIES, SUPPORT_STATUSES } from "../supportCatalog";
+import {
+  SupportDeleteConfirm,
+  SupportMessageEditor,
+} from "./SupportMessageEditing";
 import { SupportNoteCard } from "./SupportNoteCard";
 import {
   AssigneeAvatar,
@@ -172,7 +185,14 @@ export function TicketActivity({
           ) : (
             <ReplyCard
               key={entry.message.id}
+              ticketId={ticket.id}
               message={entry.message}
+              canEdit={canManage && entry.message.author.id === viewerId}
+              canDelete={
+                canManage &&
+                (entry.message.author.id === viewerId ||
+                  Boolean(staff?.canModerateNotes))
+              }
               studentName={ticket.requester.name}
             />
           );
@@ -306,27 +326,50 @@ function describeEvent(event: SupportEvent): ReactNode {
   }
 }
 
-/** A reply to the student, or the student's own message: neutral. */
+/**
+ * A reply to the student, or the student's own message: neutral. A team
+ * member's own reply can be edited or deleted (an admin may delete any);
+ * a deleted one stays as a line saying so.
+ */
 function ReplyCard({
+  ticketId,
   message,
   studentName,
+  canEdit,
+  canDelete,
 }: {
+  ticketId: string;
   message: SupportMessage;
   studentName: string;
+  canEdit: boolean;
+  canDelete: boolean;
 }) {
+  const action = useSupportMessageAction(ticketId);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   const fromTeam = message.authorRole === "staff";
+  const firstName = studentName.split(" ")[0] || "the student";
+  const deleted = Boolean(message.deletedAt);
+  const hasMenu = fromTeam && !deleted && (canEdit || canDelete);
   return (
-    <li className="flex gap-3 rounded-2xl bg-(--surface-strong) p-3.5">
+    <li
+      className={`group relative flex gap-3 rounded-2xl p-3.5 transition-shadow ${
+        mode === "delete"
+          ? "bg-rose-500/8 ring-1 ring-rose-500/35 ring-inset"
+          : "bg-(--surface-strong)"
+      }`}
+    >
       <AssigneeAvatar person={message.author} size={28} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <div
+          className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${hasMenu ? "pr-10" : ""}`}
+        >
           <span className="text-sm font-semibold text-(--text)">
             {message.author.name}
           </span>
           {fromTeam ? (
             <span className="inline-flex items-center gap-1 font-semibold text-(--accent)">
               <PaperPlaneTilt size={12} weight="fill" aria-hidden="true" />
-              Sent to {studentName.split(" ")[0] || "the student"}
+              Sent to {firstName}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 text-(--muted)">
@@ -334,16 +377,89 @@ function ReplyCard({
               Student
             </span>
           )}
-          <TimeAgo value={message.createdAt} className="text-(--muted)" />
+          <span className="text-(--muted)">
+            <TimeAgo value={message.createdAt} />
+            {message.editedAt && !deleted ? " (edited)" : ""}
+          </span>
         </div>
-        <div className="mt-1">
-          <SupportMessageBody
+        {deleted ? (
+          <p className="m-0 mt-1 text-[0.92rem] text-(--muted) italic">
+            Message deleted
+          </p>
+        ) : mode === "edit" ? (
+          <SupportMessageEditor
+            messageId={message.id}
             content={message.content}
-            attachments={message.attachments}
-            label={`Message from ${message.author.name}`}
+            label="Edit reply"
+            saving={action.isPending}
+            onSave={(content) =>
+              action.mutate(
+                { type: "edit", messageId: message.id, content },
+                { onSuccess: () => setMode("view") },
+              )
+            }
+            onCancel={() => setMode("view")}
           />
-        </div>
+        ) : (
+          <div className={`mt-1 ${mode === "delete" ? "opacity-60" : ""}`}>
+            <SupportMessageBody
+              content={message.content}
+              attachments={message.attachments}
+              label={`Message from ${message.author.name}`}
+            />
+          </div>
+        )}
+        {mode === "delete" ? (
+          <SupportDeleteConfirm
+            title="Delete this reply?"
+            text={`Delete this reply? ${firstName} already got this by email — that can’t be recalled. Here it will show as “Message deleted”.`}
+            confirmLabel="Delete reply"
+            pending={action.isPending}
+            onCancel={() => setMode("view")}
+            onConfirm={() =>
+              action.mutate(
+                { type: "delete", messageId: message.id },
+                { onSuccess: () => setMode("view") },
+              )
+            }
+          />
+        ) : null}
+        {action.error ? (
+          <p role="alert" className="m-0 mt-2 text-xs text-rose-500">
+            {action.error.message}
+          </p>
+        ) : null}
       </div>
+      {hasMenu && mode === "view" ? (
+        // Same bar as a note's: on hover or focus; always on a touch screen.
+        <div className="absolute top-2.5 right-2.5 flex items-center rounded-lg bg-(--surface) p-0.5 opacity-0 shadow-sm ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="More"
+              className="grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+            >
+              <DotsThree size={16} weight="bold" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="min-w-44">
+              {canEdit ? (
+                <DropdownMenuItem onClick={() => setMode("edit")}>
+                  <PencilSimple size={15} aria-hidden="true" />
+                  Edit reply
+                </DropdownMenuItem>
+              ) : null}
+              {canDelete ? (
+                <DropdownMenuItem
+                  onClick={() => setMode("delete")}
+                  className="text-rose-500 data-highlighted:text-rose-500"
+                >
+                  <Trash size={15} aria-hidden="true" />
+                  Delete reply
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
     </li>
   );
 }

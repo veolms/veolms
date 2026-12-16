@@ -68,21 +68,21 @@ export function useUpdateSupportTicket(ticketId: string) {
   );
 }
 
-export type SupportNoteAction =
+export type SupportMessageAction =
   | { type: "edit"; messageId: string; content: string }
   | { type: "pin"; messageId: string; pinned: boolean }
   | { type: "delete"; messageId: string };
 
-/** Edit, pin or delete an internal note. */
-export function useSupportNoteAction(ticketId: string) {
+/** Edit or delete a staff message (reply or note), or pin a note. */
+export function useSupportMessageAction(ticketId: string) {
   const storeTicket = useStoreTicket();
-  return useMutation<SupportTicketDetail, ApiError, SupportNoteAction>({
+  return useMutation<SupportTicketDetail, ApiError, SupportMessageAction>({
     mutationFn: (action) =>
       action.type === "edit"
-        ? supportService.editNote(ticketId, action.messageId, action.content)
+        ? supportService.editMessage(ticketId, action.messageId, action.content)
         : action.type === "pin"
           ? supportService.pinNote(ticketId, action.messageId, action.pinned)
-          : supportService.deleteNote(ticketId, action.messageId),
+          : supportService.deleteMessage(ticketId, action.messageId),
     onSuccess: storeTicket,
   });
 }

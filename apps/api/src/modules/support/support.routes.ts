@@ -7,9 +7,10 @@ import {
   createSupportTicketResponseSchema,
   pinSupportNoteRequestSchema,
   supportAdminListQuerySchema,
+  supportMessageParamsSchema,
   supportNoteParamsSchema,
   supportTeamResponseSchema,
-  updateSupportNoteRequestSchema,
+  updateSupportMessageRequestSchema,
   supportAdminListResponseSchema,
   supportAdminStatsResponseSchema,
   supportAttachmentParamsSchema,
@@ -198,25 +199,26 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   const noteResponses = {
     200: jsonResponse("The ticket.", supportTicketDetailSchema),
     401: errorResponse("Authentication required"),
-    403: errorResponse("Not the note's author or an admin"),
+    403: errorResponse("Not the author, or an admin where admins may"),
     404: errorResponse("Not found"),
   };
 
   app.patch(
-    "/support/tickets/:ticketId/notes/:messageId",
+    "/support/tickets/:ticketId/messages/:messageId",
     {
       preHandler: requires("support.manage"),
       schema: {
-        operationId: "editSupportNote",
+        operationId: "editSupportMessage",
         tags,
-        summary: "Edit an internal note",
-        description: "Its author or an admin only.",
-        params: supportNoteParamsSchema,
-        body: updateSupportNoteRequestSchema,
+        summary: "Edit an internal note or a reply to the student",
+        description:
+          "A note: its author or an admin. A reply: its author only. Nobody is notified.",
+        params: supportMessageParamsSchema,
+        body: updateSupportMessageRequestSchema,
         response: noteResponses,
       },
     },
-    controller.editNote,
+    controller.editMessage,
   );
 
   app.put(
@@ -236,20 +238,20 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.delete(
-    "/support/tickets/:ticketId/notes/:messageId",
+    "/support/tickets/:ticketId/messages/:messageId",
     {
       preHandler: requires("support.manage"),
       schema: {
-        operationId: "deleteSupportNote",
+        operationId: "deleteSupportMessage",
         tags,
-        summary: "Delete an internal note",
+        summary: "Delete an internal note or a reply to the student",
         description:
-          "Its author or an admin only. The note is kept for the record and no longer listed.",
-        params: supportNoteParamsSchema,
+          "Its author or an admin only. It is kept for the record. A note is no longer listed; a reply stays as a removed-message placeholder.",
+        params: supportMessageParamsSchema,
         response: noteResponses,
       },
     },
-    controller.deleteNote,
+    controller.deleteMessage,
   );
 
   app.get(
