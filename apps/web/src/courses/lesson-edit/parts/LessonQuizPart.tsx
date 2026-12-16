@@ -1,4 +1,13 @@
-import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useEditorDrafts, useKeptRecords } from "../../../editing/drafts";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { PartFrame } from "../../../components/lesson-editor/PartFrame";
 import { PartHeader } from "../../../components/lesson-editor/PartHeader";
@@ -136,6 +145,27 @@ export function LessonQuizPart({
 
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
+  // A quiz with work kept from before opens first, so it is put back.
+  const keptQuizRecords = useKeptRecords("quiz:");
+  const keptQuizIds = keptQuizRecords.map(
+    (record) => record.path.slice("quiz:".length).split(".")[0],
+  );
+  // Kept work of a quiz no longer on the lesson: the "was deleted" line.
+  const setAside = useEditorDrafts()?.setAside;
+  useEffect(() => {
+    if (isLoading || !setAside) return;
+    const known = new Set(items.map((item) => item.quizId));
+    setAside(
+      keptQuizRecords.filter(
+        (record) =>
+          !known.has(record.path.slice("quiz:".length).split(".")[0]!),
+      ),
+    );
+  }, [isLoading, items, keptQuizRecords, setAside]);
+  const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
+  const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
+  // Chosen for good: the record leaves the list once it is put back.
+  if (chosen === null && keptQuiz) setChosen(keptQuiz);
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
@@ -267,7 +297,7 @@ export function LessonQuizPart({
           tile={{ colour: "violet", icon: Sliders }}
         >
           {active ? null : (
-            <p className="m-0 px-4.5 text-[0.8125rem] text-(--muted)">
+            <p className="m-0 px-4.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--muted)">
               The chosen quiz&apos;s settings show here.
             </p>
           )}
@@ -292,10 +322,10 @@ export function LessonQuizPart({
       {!isLoading && !active ? (
         <div className="px-5 py-6 xl:px-7">
           <div className="grid max-w-230 gap-1 rounded-xl bg-(--track) p-7">
-            <strong className="text-[0.94rem] text-(--text)">
+            <strong className="text-[calc(0.94rem*var(--le-scale,1))] text-(--text)">
               No quizzes yet
             </strong>
-            <span className="text-[0.84rem] text-(--muted)">
+            <span className="text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
               Make one with New quiz, or from a note&apos;s Check yourself.
             </span>
           </div>

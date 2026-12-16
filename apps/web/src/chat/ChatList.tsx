@@ -14,9 +14,15 @@ import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatRoomSummary } from "@veolms/contracts";
+import {
+  CHAT_TEAM_ROOM_TITLE_MAX,
+  type ChatRoomSummary,
+} from "@veolms/contracts";
+import { getApiError } from "../lib/api-error";
+import { useCapabilities } from "../services/authorization";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -42,6 +48,7 @@ import {
   useBlockUser,
   useChatCandidates,
   useClearChat,
+  useCreateTeamRoom,
   useLeaveChat,
   useRefreshChatRooms,
   useStarredMessages,
@@ -72,7 +79,7 @@ import {
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
-  "chats" | "archived" | "new" | "starred" | "settings" | "groups";
+  "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -204,6 +211,18 @@ export function ChatList({
       <NewChatPanel
         onBack={() => onPanel("chats")}
         onStartDirect={onStartDirect}
+        onNewGroup={() => onPanel("newGroup")}
+      />
+    );
+  }
+  if (panel === "newGroup") {
+    return (
+      <NewGroupPanel
+        onBack={() => onPanel("new")}
+        onCreated={(roomId) => {
+          onPanel("chats");
+          onSelect(roomId);
+        }}
       />
     );
   }
@@ -977,10 +996,13 @@ function formatPersonTooltip(
 function NewChatPanel({
   onBack,
   onStartDirect,
+  onNewGroup,
 }: {
   onBack: () => void;
   onStartDirect: (person: DraftChatPerson) => void;
+  onNewGroup: () => void;
 }) {
+  const canManageChat = useCapabilities().can("chat.manage");
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();
   const assistantUserId = assistant.data?.assistant?.userId ?? null;
@@ -1039,6 +1061,18 @@ function NewChatPanel({
         onEscape={onBack}
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {canManageChat ? (
+          <button
+            type="button"
+            onClick={onNewGroup}
+            className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-[0.98rem] text-(--text) hover:bg-(--chat-hover)"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--accent) text-(--on-accent)">
+              <UsersThree size={22} aria-hidden="true" />
+            </span>
+            New group
+          </button>
+        ) : null}
         {candidates.isLoading ? <ChatListSkeleton /> : null}
         {search.trim().length >= 2 && candidates.data ? (
           candidates.data.results.length > 0 ? (
@@ -1103,6 +1137,178 @@ function NewChatPanel({
   );
 }
 
+type GroupPerson = { id: string; name: string; avatarUrl: string | null };
+
+/** WhatsApp's "New group": pick people, then name the group. */
+function NewGroupPanel({
+  onBack,
+  onCreated,
+}: {
+  onBack: () => void;
+  onCreated: (roomId: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<GroupPerson[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [title, setTitle] = useState("");
+  const create = useCreateTeamRoom();
+  const term = useDebounce(search.trim(), 250);
+  const candidates = useChatCandidates(term, true);
+  const people: Array<GroupPerson & { note: string }> = [
+    ...(term.length >= 2 ? (candidates.data?.results ?? []) : []),
+    ...(candidates.data?.staff ?? []),
+  ]
+    // A teacher can be in both lists; show each person once.
+    .filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      avatarUrl: p.avatarUrl,
+      note: formatPersonSubline(
+        p.username,
+        teamBadge(p.role, p.title) ?? "Learner",
+      ),
+    }));
+  const toggle = (p: GroupPerson) =>
+    setPicked((list) =>
+      list.some((x) => x.id === p.id)
+        ? list.filter((x) => x.id !== p.id)
+        : [...list, { id: p.id, name: p.name, avatarUrl: p.avatarUrl }],
+    );
+  const submit = () => {
+    if (!title.trim() || create.isPending) return;
+    create.mutate(
+      { title: title.trim(), memberIds: picked.map((p) => p.id) },
+      { onSuccess: ({ room }) => onCreated(room.id) },
+    );
+  };
+
+  if (naming) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <ListPanelHeader title="New group" onBack={() => setNaming(false)} />
+        <form
+          className="flex flex-col gap-3 px-4 pb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <label className="flex flex-col gap-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
+            Group name
+            <input
+              autoFocus
+              value={title}
+              maxLength={CHAT_TEAM_ROOM_TITLE_MAX}
+              onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setNaming(false);
+              }}
+              placeholder="Group name"
+              className="h-11 rounded-xl border-0 bg-(--chat-input) px-4 text-[0.95rem] font-normal text-(--text) outline-none placeholder:text-(--muted) focus-visible:outline-2 focus-visible:outline-(--accent) supports-[-webkit-touch-callout:none]:text-base"
+            />
+          </label>
+          <p className="m-0 text-[0.8rem] text-(--muted)">
+            {picked.length} {picked.length === 1 ? "person" : "people"} will be
+            added.
+          </p>
+          {create.isError ? (
+            <p role="alert" className="m-0 text-sm text-rose-500">
+              {getApiError(create.error).message}
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={!title.trim() || create.isPending}
+            className="h-10 cursor-pointer self-end rounded-full border-0 bg-(--accent) px-5 text-[0.9rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {create.isPending ? "Creating…" : "Create"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ListPanelHeader title="Add people" onBack={onBack}>
+        <button
+          type="button"
+          disabled={picked.length === 0}
+          onClick={() => setNaming(true)}
+          className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Next
+        </button>
+      </ListPanelHeader>
+      {picked.length > 0 ? (
+        <ul className="m-0 flex max-h-28 shrink-0 list-none flex-wrap gap-1.5 overflow-y-auto px-3 pb-2">
+          {picked.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onClick={() => toggle(p)}
+                aria-label={`Remove ${p.name}`}
+                className="flex h-8 max-w-48 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-(--chat-input) pr-2 pl-3 text-[0.82rem] text-(--text) hover:bg-(--chat-hover)"
+              >
+                <span className="truncate">{p.name}</span>
+                <X size={14} className="shrink-0" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <SearchBox
+        autoFocus
+        value={search}
+        onChange={setSearch}
+        label="Search name"
+        placeholder="Search name"
+        onEscape={onBack}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {candidates.isLoading ? <ChatListSkeleton /> : null}
+        <ul className="m-0 list-none p-0">
+          {people.map((p) => {
+            const on = picked.some((x) => x.id === p.id);
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(p)}
+                  className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+                >
+                  <ChatAvatar name={p.name} url={p.avatarUrl} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.98rem]">
+                      {p.name}
+                    </span>
+                    <span className="block truncate text-[0.8rem] text-(--muted)">
+                      {p.note}
+                    </span>
+                  </span>
+                  {on ? (
+                    <Check
+                      size={20}
+                      weight="bold"
+                      className="shrink-0 text-(--accent)"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {candidates.data && people.length === 0 ? (
+          <p className="m-0 px-4 pt-1 pb-2 text-[0.8rem] text-(--muted)">
+            Type a name, @username, mobile number or email to find people.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 function StarredPanel({
   onBack,
   onOpen,

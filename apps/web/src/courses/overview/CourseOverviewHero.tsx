@@ -151,9 +151,13 @@ export const heroPlacementClasses: Record<
     pill: "right-5",
   },
   edge: {
-    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start)`,
+    // Edge to edge above 640px it reaches the screen's top: its content starts
+    // below the status bar (iPad; 0 elsewhere). Phones keep their own room.
+    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)`,
+    // Its controls stay below the status bar where the hero reaches the
+    // screen's top (a phone, or edge to edge).
     controls:
-      "px-(--application-page-inline-gutter) py-3 @3xl/hero:py-5 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]",
+      "max-[640px]:top-(--app-inset-top) [:root[data-content-layout=edge-to-edge]_&]:top-(--app-inset-top) px-(--application-page-inline-gutter) py-3 @3xl/hero:py-5 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]",
     // The first box under the hero overlaps its last 1rem: the hero is that
     // much taller here (`pb-10` and the `min-h`, which is `heroTextClasses`'
     // own plus 1rem, written out because Tailwind reads whole class names),
@@ -240,12 +244,23 @@ export function CourseOverviewHero({
   // was written with, cut to two or three lines.
   const summary = shortDescription?.replace(/\s+/g, " ").trim();
   // Stacked, the text tucks up into the picture's fading lower edge. With no
-  // picture it starts below the buttons in the corners instead.
-  const stackedTop = thumbnail ? "-mt-[7cqi]" : "pt-18";
+  // picture it starts below the buttons in the corners instead (lower by the
+  // status bar's inset where those move below it: the edge hero on a phone).
+  const stackedTop = thumbnail
+    ? "-mt-[7cqi]"
+    : placement === "edge"
+      ? "pt-18 max-[640px]:pt-[calc(4.5rem+var(--app-inset-top))]"
+      : "pt-18";
   // The picture is 56.25cqi tall and the title starts 7cqi up into it; the
   // heart (2.75rem) sits a little above that line. With no picture it goes
-  // back to the top corner.
-  const stackedCorner = thumbnail ? "top-[calc(49.25cqi_-_3.25rem)]" : "top-3";
+  // back to the top corner, beside the back button: below the status bar
+  // where the hero reaches the screen's top (a phone, or edge to edge; wide,
+  // it moves to the bottom).
+  const stackedCorner = thumbnail
+    ? "top-[calc(49.25cqi_-_3.25rem)]"
+    : placement === "edge"
+      ? "top-3 max-[640px]:top-[calc(0.75rem+var(--app-inset-top))] [:root[data-content-layout=edge-to-edge]_&]:top-[calc(0.75rem+var(--app-inset-top))] @3xl/hero:[:root[data-content-layout=edge-to-edge]_&]:top-auto"
+      : "top-3";
   // Wide, the title starts on a line of its own under the back link.
   const wideTop = onBack ? "@3xl/hero:pt-16" : "@3xl/hero:pt-6";
   // Beside a picture the text keeps to its half; alone it may run wider.

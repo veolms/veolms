@@ -345,7 +345,7 @@ export interface BasicsStepPanelProps {
 
 /** A text field of the Basics part: the kit's field on a card. */
 const BASICS_FIELD =
-  "le-field w-full rounded-[10px] px-3.5 text-(--text) text-[0.875rem] outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60";
+  "le-field w-full rounded-[10px] px-3.5 text-(--text) text-[calc(0.875rem*var(--le-scale,1))] outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60";
 
 /** A field's name over it, "required" after it and its count at the right. */
 function FieldLabel({
@@ -366,7 +366,7 @@ function FieldLabel({
       <span className="flex min-w-0 items-center gap-2">
         <label
           htmlFor={htmlFor}
-          className="text-[0.84375rem] font-semibold text-(--text)"
+          className="text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)"
         >
           {label}
         </label>
@@ -456,7 +456,7 @@ export function BasicsStepPanel({
                 id="course-title-tooltip"
                 data-testid="basics-title-tooltip"
                 onClick={() => titleInputRef.current?.focus()}
-                className="absolute -top-9 left-0 z-30 flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_35%,var(--border))] bg-(--surface-strong) px-3 py-1.5 text-[0.78rem] font-medium text-(--text) shadow-[0_6px_20px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)] select-none"
+                className="absolute -top-9 left-0 z-30 flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_35%,var(--border))] bg-(--surface-strong) px-3 py-1.5 text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--text) shadow-[0_6px_20px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)] select-none"
               >
                 <Info
                   size={15}
@@ -567,7 +567,7 @@ export function BasicsStepPanel({
           {!isDownstreamUnlocked && (
             <p
               id="basics-title-helper"
-              className="m-0 flex items-center gap-1.5 text-[0.78125rem] text-(--le-text-3)"
+              className="m-0 flex items-center gap-1.5 text-[calc(0.78125rem*var(--le-scale,1))] text-(--le-text-3)"
               role="status"
               data-testid="basics-title-helper"
             >

@@ -196,8 +196,8 @@ export const routeDescriptors = {
   "course-edit": {
     kind: "shell",
     page: "course-create",
-    section: "Edit Course",
-    title: "Edit Course",
+    section: "Edit course",
+    title: "Edit course",
     description: "Edit and publish a ProCodrr course.",
   },
   // One lesson on its own full page; it renders its own route.

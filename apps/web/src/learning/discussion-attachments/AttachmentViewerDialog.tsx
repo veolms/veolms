@@ -55,7 +55,7 @@ export function AttachmentViewerDialog({
       ref={dialogRef}
       aria-label={attachment ? `${label}: ${attachment.fileName}` : label}
       data-testid="discussion-image-viewer"
-      className="fixed inset-0 z-150 m-auto max-h-[92dvh] max-w-[94vw] overflow-visible border-0 bg-transparent p-0 text-(--text) backdrop:bg-black/75 backdrop:backdrop-blur-xs"
+      className="fixed top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) z-150 m-auto max-h-[calc(92dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(94vw-var(--app-inset-left)-var(--app-inset-right))] overflow-visible border-0 bg-transparent p-0 text-(--text) backdrop:bg-black/75 backdrop:backdrop-blur-xs"
       onCancel={(event) => {
         event.preventDefault();
         closeViewer();
@@ -71,11 +71,11 @@ export function AttachmentViewerDialog({
       }}
     >
       {attachment && visualUrl && (
-        <div className="relative flex max-h-[92dvh] max-w-[94vw] items-center justify-center">
+        <div className="relative flex max-h-[calc(92dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(94vw-var(--app-inset-left)-var(--app-inset-right))] items-center justify-center">
           {isVideo ? (
             // The app's player, at the video's shape inside the screen.
             <div
-              className="aspect-video w-[min(92vw,calc(88dvh*16/9))] overflow-hidden rounded-xl bg-black shadow-2xl"
+              className="aspect-video w-[min(calc(92vw-var(--app-inset-left)-var(--app-inset-right)),calc((88dvh-var(--app-inset-top)-var(--app-inset-bottom))*16/9))] overflow-hidden rounded-xl bg-black shadow-2xl"
               onKeyDown={(event) => {
                 // Esc still closes the dialog; the player's own keys stay
                 // inside it.
@@ -95,14 +95,14 @@ export function AttachmentViewerDialog({
               src={visualUrl}
               alt={attachment.fileName}
               decoding="async"
-              className="max-h-[88dvh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+              className="max-h-[calc(88dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(92vw-var(--app-inset-left)-var(--app-inset-right))] rounded-xl object-contain shadow-2xl"
             />
           )}
           <button
             type="button"
             aria-label={`Close ${label.toLowerCase()}`}
             onClick={closeViewer}
-            className="fixed top-4 right-4 z-10 grid size-10 place-items-center rounded-full border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) text-(--text) shadow-xl transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            className="fixed top-[max(1rem,var(--app-inset-top))] right-[max(1rem,var(--app-inset-right))] z-10 grid size-10 place-items-center rounded-full border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) text-(--text) shadow-xl transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
           >
             <X size={18} weight="bold" />
           </button>

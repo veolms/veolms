@@ -102,7 +102,7 @@ export function LessonChaptersPanel({
       className={cn(
         "pointer-events-auto flex flex-col transition-[translate,visibility,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         floating
-          ? "fixed top-3 right-3 z-[901] h-[calc(100dvh-var(--shell-frame-block-space,22px))] w-[min(24rem,calc(100vw-1.5rem))] rounded-[18px]"
+          ? "fixed top-[max(12px,var(--app-inset-top))] right-[calc(0.75rem+var(--app-inset-right))] z-[901] h-[calc(100dvh-max(12px,var(--app-inset-top))-max(10px,var(--app-inset-bottom)))] w-[min(24rem,calc(100vw-1.5rem))] rounded-[18px]"
           : "absolute inset-y-0 right-0",
         open
           ? "visible translate-x-0"

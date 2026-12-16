@@ -81,10 +81,14 @@ test("a new price on a published course waits for Save price", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save price" })).toBeVisible();
 
-  // Reloading with a change waiting asks first; after it the page shows
-  // the price that was saved.
+  // Reloading with a change waiting asks first; after it the waiting price
+  // is offered back, and Discard shows the price that was saved.
   page.once("dialog", (dialog) => void dialog.accept());
   await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
@@ -105,7 +109,13 @@ test("a wrong price says why and is not saved", async ({ page, academy }) => {
   await expect(
     page.getByText("Sale price cannot be greater than original price."),
   ).toBeVisible();
+  // The typed price is kept on this computer and offered back; Discard
+  // puts the saved one back.
   await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("4999");

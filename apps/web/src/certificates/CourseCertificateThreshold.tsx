@@ -97,7 +97,7 @@ export function CourseCertificateThreshold({
     <div className="flex flex-col gap-2">
       <span
         id={labelId}
-        className="text-[0.84rem] font-semibold text-(--text-secondary)"
+        className="text-[calc(0.84rem*var(--le-scale,1))] font-semibold text-(--text-secondary)"
       >
         Completion required
       </span>
@@ -144,7 +144,7 @@ export function CourseCertificateThreshold({
       </div>
       <p
         id={noteId}
-        className={`m-0 text-[0.78rem] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
+        className={`m-0 text-[calc(0.78rem*var(--le-scale,1))] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
       >
         {save.error
           ? save.error.message

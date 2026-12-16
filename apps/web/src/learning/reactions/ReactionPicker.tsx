@@ -8,6 +8,7 @@ import React, {
 import { createPortal } from "react-dom";
 import type { DiscussionReactionType } from "@veolms/contracts";
 import { REACTION_CONFIGS, REACTION_TYPES } from "./reactionConstants";
+import { screenBox } from "../../shell/readAppInsets";
 
 interface ReactionPickerProps {
   anchorRef: React.RefObject<HTMLElement | null>;
@@ -40,14 +41,17 @@ export function ReactionPicker({
     const pickerWidth = 264;
     const pickerHeight = 48;
 
+    // 8 px from the window's edges and clear of the safe areas.
+    const box = screenBox(8);
+
     let top = rect.top - pickerHeight - 8;
-    if (top < 8) {
+    if (top < box.top) {
       top = rect.bottom + 8;
     }
-    top = Math.max(8, Math.min(top, window.innerHeight - pickerHeight - 8));
+    top = Math.max(box.top, Math.min(top, box.bottom - pickerHeight));
 
-    const maxLeft = Math.max(8, window.innerWidth - pickerWidth - 8);
-    const left = Math.max(8, Math.min(rect.left, maxLeft));
+    const maxLeft = Math.max(box.left, box.right - pickerWidth);
+    const left = Math.max(box.left, Math.min(rect.left, maxLeft));
 
     setCoords({ top, left });
   }, [anchorRef]);

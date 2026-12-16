@@ -80,7 +80,7 @@ function hasDraggedFiles(event: DragEvent) {
 }
 
 const FILE_ACTION_CLASSES =
-  "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[0.76rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer";
+  "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3.5 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer";
 
 /**
  * A file's action ("Change video", "Add thumbnail"). On the Edit lesson
@@ -96,7 +96,7 @@ function FileActionButton({
     <Button
       variant="helper"
       motion="static"
-      className={`h-8.5! gap-1.5! px-3.5! text-[0.8125rem]! ${className}`}
+      className={`h-8.5! gap-1.5! px-3.5! text-[calc(0.8125rem*var(--le-scale,1))]! ${className}`}
       {...props}
     />
   ) : (
@@ -345,7 +345,9 @@ export function LessonMediaWorkspace({
       !courseSlug ||
       !lessonNumber ||
       contentType !== "video" ||
-      previewFile
+      previewFile ||
+      // No video yet: there is nothing to play, and asking is a 404.
+      !mediaInfo?.id
     ) {
       setPlaybackBootstrap(null);
       return;
@@ -426,12 +428,16 @@ export function LessonMediaWorkspace({
   const hasVideoSource = hasMediaAttached || hasVideoPreview;
   const hasVideoStage = hasVideoSource || hasPendingVideoPreview;
   const isAttachedVideo = hasMediaAttached && contentType === "video";
+  // The Edit lesson page draws a video as one "Video" card from the start,
+  // empty or not: the uploader must keep one place in the tree, or choosing
+  // a file would remount it and drop the file.
+  const pageVideoCard =
+    onLessonPage && contentType === "video" && Boolean(videoUploadSection);
   const isGroupedVideo =
     contentType === "video" &&
-    (isAttachedVideo || (hasVideoStage && Boolean(videoUploadSection)));
-  // The Edit lesson page draws a video as one "Video" card.
-  const pageVideoCard =
-    onLessonPage && contentType === "video" && isGroupedVideo;
+    (isAttachedVideo ||
+      pageVideoCard ||
+      (hasVideoStage && Boolean(videoUploadSection)));
   const thumbnailUrl =
     mediaInfo?.thumbnailUrl && mediaInfo.thumbnailUrl !== failedThumbnailUrl
       ? mediaInfo.thumbnailUrl
@@ -571,7 +577,7 @@ export function LessonMediaWorkspace({
             aria-checked={active}
             disabled={disabled && mode === "pdf"}
             onClick={() => setDocumentMode(mode)}
-            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[9px] text-[0.80rem] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[9px] text-[calc(0.80rem*var(--le-scale,1))] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
               active
                 ? "bg-(--card-surface,var(--surface)) text-(--text) shadow-(--card-shadow)"
                 : "text-(--muted) hover:text-(--text)"
@@ -605,7 +611,7 @@ export function LessonMediaWorkspace({
               />
             ) : null}
             <Video size={30} weight="fill" className="relative text-blue-400" />
-            <p className="relative m-0 max-w-xs text-[0.82rem] font-semibold text-white">
+            <p className="relative m-0 max-w-xs text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-white">
               {videoPreviewUnavailableText}
             </p>
           </div>
@@ -676,15 +682,21 @@ export function LessonMediaWorkspace({
             <div className="flex items-center gap-3 px-4 pt-4 sm:px-4.5">
               <IconTile colour="sky" icon={Video} size="lg" />
               <div className="min-w-0">
-                <h4 className="m-0 text-[0.9375rem] font-bold text-(--text)">
+                <h4 className="m-0 text-[calc(0.9375rem*var(--le-scale,1))] font-bold text-(--text)">
                   Video
                 </h4>
-                <p className="m-0 mt-0.5 text-[0.8125rem] text-(--le-text-3)">
+                <p className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
                   What learners watch first
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-4 p-4 sm:p-4.5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <div
+              className={`grid grid-cols-1 gap-4 p-4 sm:p-4.5 ${
+                isAttachedVideo
+                  ? "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+                  : ""
+              }`}
+            >
               <div className="min-w-0">
                 <div className="overflow-hidden rounded-[12px]">
                   {videoPlayer}
@@ -753,7 +765,7 @@ export function LessonMediaWorkspace({
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-white/70">
                   <Image size={34} weight="fill" aria-hidden="true" />
-                  <p className="m-0 text-[0.80rem]">
+                  <p className="m-0 text-[calc(0.80rem*var(--le-scale,1))]">
                     {audioPreview?.failed
                       ? "This image could not be loaded."
                       : "Loading image…"}
@@ -764,7 +776,7 @@ export function LessonMediaWorkspace({
           ) : showDocumentPreview && documentPreview ? (
             <div className="relative max-h-[640px] w-full overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--card-surface,var(--surface)) p-3 shadow-(--card-shadow) sm:p-4">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="m-0 text-[0.80rem] font-bold text-(--text)">
+                <p className="m-0 text-[calc(0.80rem*var(--le-scale,1))] font-bold text-(--text)">
                   As students see it
                 </p>
                 <button
@@ -877,7 +889,7 @@ export function LessonMediaWorkspace({
               }`}
             >
               {!isGroupedVideo ? (
-                <h4 className="m-0 text-[0.84rem] sm:text-[0.88rem] font-bold text-(--text)">
+                <h4 className="m-0 text-[calc(0.84rem*var(--le-scale,1))] sm:text-[calc(0.88rem*var(--le-scale,1))] font-bold text-(--text)">
                   {contentType === "video"
                     ? "Video Settings"
                     : contentType === "audio"
@@ -939,13 +951,13 @@ export function LessonMediaWorkspace({
                     />
                   ) : (
                     <div className="min-w-0">
-                      <p className="m-0 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)">
+                      <p className="m-0 truncate text-[calc(0.82rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] font-bold text-(--text)">
                         {hasMediaAttached
                           ? mediaInfo?.name ||
                             `${contentType[0]!.toUpperCase()}${contentType.slice(1)} attached`
                           : `No ${contentType} uploaded yet`}
                       </p>
-                      <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
+                      <p className="m-0 mt-0.5 truncate text-[calc(0.70rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--muted)">
                         {hasMediaAttached ? (
                           <span>
                             {[
@@ -967,14 +979,14 @@ export function LessonMediaWorkspace({
                 {/* Action Buttons */}
                 {hasMediaAttached && confirmingRemove ? (
                   <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                    <span className="hidden text-[0.74rem] text-(--muted) sm:inline">
+                    <span className="hidden text-[calc(0.74rem*var(--le-scale,1))] text-(--muted) sm:inline">
                       Remove from lesson?
                     </span>
                     <button
                       type="button"
                       disabled={disabled}
                       onClick={() => setConfirmingRemove(false)}
-                      className="inline-flex h-8.5 items-center justify-center rounded-[9px] px-3 text-[0.76rem] font-semibold text-(--muted) hover:text-(--text) cursor-pointer"
+                      className="inline-flex h-8.5 items-center justify-center rounded-[9px] px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-(--muted) hover:text-(--text) cursor-pointer"
                     >
                       Keep
                     </button>
@@ -985,7 +997,7 @@ export function LessonMediaWorkspace({
                         setConfirmingRemove(false);
                         void onRemoveMedia?.();
                       }}
-                      className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] bg-red-500/12 px-3 text-[0.76rem] font-semibold text-red-500 hover:bg-red-500/20 cursor-pointer"
+                      className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] bg-red-500/12 px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-red-500 hover:bg-red-500/20 cursor-pointer"
                     >
                       <Trash size={14} weight="bold" />
                       Remove
@@ -1038,7 +1050,7 @@ export function LessonMediaWorkspace({
             }`}
           >
             {!isGroupedVideo ? (
-              <h4 className="m-0 text-[0.84rem] sm:text-[0.88rem] font-bold text-(--text)">
+              <h4 className="m-0 text-[calc(0.84rem*var(--le-scale,1))] sm:text-[calc(0.88rem*var(--le-scale,1))] font-bold text-(--text)">
                 Thumbnail
               </h4>
             ) : null}
@@ -1092,7 +1104,7 @@ export function LessonMediaWorkspace({
                 <div className="min-w-0">
                   <p
                     role="status"
-                    className="m-0 flex items-center gap-1.5 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)"
+                    className="m-0 flex items-center gap-1.5 truncate text-[calc(0.82rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] font-bold text-(--text)"
                   >
                     {thumbnailDoneMessage && !isThumbnailBusy ? (
                       <CheckCircle
@@ -1116,12 +1128,12 @@ export function LessonMediaWorkspace({
                   {thumbnailError || notAPicture ? (
                     <p
                       role="alert"
-                      className="m-0 mt-0.5 text-[0.70rem] sm:text-[0.74rem] text-(--danger)"
+                      className="m-0 mt-0.5 text-[calc(0.70rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--danger)"
                     >
                       {thumbnailError || NOT_A_PICTURE_MESSAGE}
                     </p>
                   ) : (
-                    <p className="m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)">
+                    <p className="m-0 mt-0.5 truncate text-[calc(0.70rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--muted)">
                       {isThumbnailBusy
                         ? "This takes a few seconds. Keep this page open."
                         : "Recommended size: 1280 × 720"}
@@ -1193,12 +1205,12 @@ export function LessonMediaWorkspace({
                 )}
               </div>
               <div>
-                <h4 className="m-0 text-[0.84rem] sm:text-[0.88rem] font-bold text-(--text)">
+                <h4 className="m-0 text-[calc(0.84rem*var(--le-scale,1))] sm:text-[calc(0.88rem*var(--le-scale,1))] font-bold text-(--text)">
                   {contentType === "image"
                     ? "Image Guidelines"
                     : "Document Guidelines"}
                 </h4>
-                <p className="m-0 mt-1 text-[0.74rem] sm:text-[0.78rem] text-(--muted) leading-relaxed">
+                <p className="m-0 mt-1 text-[calc(0.74rem*var(--le-scale,1))] sm:text-[calc(0.78rem*var(--le-scale,1))] text-(--muted) leading-relaxed">
                   {contentType === "image"
                     ? "For best results, use a 16:9 ratio. Supported formats: JPG, PNG, WebP."
                     : "PDF files (up to 50 MB) are read as they are. Markdown (.md), text (.txt) and HTML files become the reading, to edit with the formatting toolbar. Word and PowerPoint files: export them as PDF first."}

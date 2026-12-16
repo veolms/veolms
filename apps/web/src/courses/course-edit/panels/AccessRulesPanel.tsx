@@ -78,7 +78,7 @@ export function AccessRulesPanel({
         {sentences.map((sentence) => (
           <li
             key={sentence}
-            className="flex items-start gap-2.5 text-[0.8125rem] leading-normal text-(--text)"
+            className="flex items-start gap-2.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--text)"
           >
             <CheckCircle
               size={16}
@@ -92,17 +92,17 @@ export function AccessRulesPanel({
       </ul>
       {ends ? (
         <>
-          <p className="m-0 mt-2 text-[0.8125rem] text-(--le-text-3)">
+          <p className="m-0 mt-2 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
             An example
           </p>
           <dl className="le-card m-0 rounded-xl bg-(--surface) px-3.5 py-1">
-            <div className="flex items-center justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] py-2 text-[0.8125rem]">
+            <div className="flex items-center justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] py-2 text-[calc(0.8125rem*var(--le-scale,1))]">
               <dt className="text-(--le-text-2)">Joins</dt>
               <dd className="m-0 font-semibold text-(--text)">
                 {formatLongDate(today)}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 py-2 text-[0.8125rem]">
+            <div className="flex items-center justify-between gap-3 py-2 text-[calc(0.8125rem*var(--le-scale,1))]">
               <dt className="text-(--le-text-2)">Access ends</dt>
               <dd className="m-0 font-semibold text-(--text)">{ends}</dd>
             </div>

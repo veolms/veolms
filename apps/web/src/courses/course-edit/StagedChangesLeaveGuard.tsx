@@ -66,7 +66,7 @@ export function StagedChangesLeaveGuard({ waiting }: { waiting: number }) {
         event.preventDefault();
         stay();
       }}
-      className="pointer-events-auto mt-2 flex w-full max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[0.86rem] text-(--text) shadow-(--card-shadow)"
+      className="pointer-events-auto mt-2 flex w-full max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[calc(0.86rem*var(--le-scale,1))] text-(--text) shadow-(--card-shadow)"
     >
       <span id={textId} className="min-w-0 flex-1 basis-60">
         {waiting === 1

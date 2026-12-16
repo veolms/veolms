@@ -38,6 +38,7 @@ export function PublishNotifyDialog({
   return createPortal(
     <ModalOverlay
       tone="editor"
+      className="le-scale-text"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
@@ -51,11 +52,11 @@ export function PublishNotifyDialog({
           <div>
             <h3
               id="publish-notify-title"
-              className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)"
+              className="m-0 text-[calc(1.1rem*var(--le-scale,1))] font-bold tracking-tight text-(--text)"
             >
               Publish course
             </h3>
-            <p className="m-0 mt-1 text-[0.82rem] text-(--muted)">
+            <p className="m-0 mt-1 text-[calc(0.82rem*var(--le-scale,1))] text-(--muted)">
               The course goes live for learners.
             </p>
           </div>
@@ -75,7 +76,7 @@ export function PublishNotifyDialog({
             onCheckedChange={setNotify}
             label="Send notification to enrolled learners"
           />
-          <p className="m-0 mt-0.5 px-2.5 text-[0.78rem] text-(--muted)">
+          <p className="m-0 mt-0.5 px-2.5 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
             Off: nobody is notified. You can send one later from Extras.
           </p>
         </div>

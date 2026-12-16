@@ -618,7 +618,7 @@
   left: 12px;
   z-index: 190;
   width: min(264px, calc(100vw - 24px));
-  max-height: calc(100dvh - 92px - env(safe-area-inset-top));
+  max-height: calc(100dvh - 92px - var(--app-inset-top));
   overflow-y: auto;
 }
 

@@ -1584,6 +1584,10 @@
   .courses-sidebar > .courses-sidebar__bokeh {
     position: absolute;
     inset: 0;
+    /* Beside a pinned sidebar the shapes run on under the Dynamic Island's
+       strip (landscape iPhone, 0 elsewhere): the layer starts at the screen
+       edge and its shapes keep their place beside the sidebar. */
+    --sidebar-bokeh-shift: 0px;
     z-index: -1;
     display: block;
     /* The setting is linear up to its default (25%) and steeper above it:
@@ -1607,19 +1611,22 @@
     inset: 0;
     background:
       radial-gradient(
-        circle var(--sidebar-bokeh-top-size) at 42px 17%,
+        circle var(--sidebar-bokeh-top-size) at
+          calc(42px + var(--sidebar-bokeh-shift)) 17%,
         color-mix(in srgb, var(--sidebar-glow-primary) 36%, transparent) 0 32%,
         color-mix(in srgb, var(--sidebar-glow-primary) 15%, transparent) 58%,
         transparent 76%
       ),
       radial-gradient(
-        circle var(--sidebar-bokeh-center-size) at 178px 50%,
+        circle var(--sidebar-bokeh-center-size) at
+          calc(178px + var(--sidebar-bokeh-shift)) 50%,
         color-mix(in srgb, var(--sidebar-glow-primary) 30%, transparent) 0 31%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 18%, transparent) 57%,
         transparent 76%
       ),
       radial-gradient(
-        circle var(--sidebar-bokeh-bottom-size) at 58px 83%,
+        circle var(--sidebar-bokeh-bottom-size) at
+          calc(58px + var(--sidebar-bokeh-shift)) 83%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 36%, transparent) 0 32%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 15%, transparent) 58%,
         transparent 76%
@@ -1631,18 +1638,34 @@
       var(--sidebar-bokeh-mask), var(--sidebar-bokeh-mask),
       var(--sidebar-bokeh-mask);
     -webkit-mask-position:
-      calc(42px - var(--sidebar-bokeh-top-half-size))
+      calc(
+          42px + var(--sidebar-bokeh-shift) - var(--sidebar-bokeh-top-half-size)
+        )
         calc(17% - var(--sidebar-bokeh-top-half-size)),
-      calc(178px - var(--sidebar-bokeh-center-half-size))
+      calc(
+          178px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-center-half-size)
+        )
         calc(50% - var(--sidebar-bokeh-center-half-size)),
-      calc(58px - var(--sidebar-bokeh-bottom-half-size))
+      calc(
+          58px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-bottom-half-size)
+        )
         calc(83% - var(--sidebar-bokeh-bottom-half-size));
     mask-position:
-      calc(42px - var(--sidebar-bokeh-top-half-size))
+      calc(
+          42px + var(--sidebar-bokeh-shift) - var(--sidebar-bokeh-top-half-size)
+        )
         calc(17% - var(--sidebar-bokeh-top-half-size)),
-      calc(178px - var(--sidebar-bokeh-center-half-size))
+      calc(
+          178px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-center-half-size)
+        )
         calc(50% - var(--sidebar-bokeh-center-half-size)),
-      calc(58px - var(--sidebar-bokeh-bottom-half-size))
+      calc(
+          58px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-bottom-half-size)
+        )
         calc(83% - var(--sidebar-bokeh-bottom-half-size));
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
@@ -1675,6 +1698,8 @@
   .courses-app:not(.courses-app--hidden)
     .courses-sidebar
     > .courses-sidebar__bokeh {
+    --sidebar-bokeh-shift: var(--app-inset-left);
+    left: calc(-1 * var(--app-inset-left));
     filter: blur(var(--sidebar-backdrop-blur));
   }
 
@@ -1750,15 +1775,21 @@
 
 :root .courses-app:not(.courses-app--hidden) .courses-sidebar {
   border: 0;
+  /* clear of the status bar edge to edge (--sidebar-inset-top,
+     settings/preferences-responsive.css): a transparent border, so the
+     sidebar's own top padding stays as it is */
+  border-top: var(--sidebar-inset-top, 0px) solid transparent;
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
 .courses-app--hidden .courses-sidebar {
-  top: 14px;
-  bottom: 14px;
-  left: 14px;
+  /* below the status bar where the screen has one */
+  top: max(14px, var(--app-inset-top));
+  /* above the home indicator in landscape on an iPhone */
+  bottom: max(14px, var(--app-inset-bottom));
+  left: calc(14px + var(--app-inset-left));
   width: 252px;
   height: auto;
   border-radius: 14px;
@@ -1772,10 +1803,19 @@
 
 @media (min-width: 641px) {
   :root[data-content-layout="framed"] .courses-app--hidden .courses-sidebar {
-    top: 11px;
-    bottom: 9px;
-    height: calc(100vh - 20px);
-    height: calc(100dvh - 20px);
+    /* 1px past the frame's top and bottom, which sit below the status bar
+       and above the home indicator where the screen has them
+       (--shell-frame-block-start/-end: 12px and 10px elsewhere) */
+    top: calc(var(--shell-frame-block-start, 12px) - 1px);
+    bottom: calc(var(--shell-frame-block-end, 10px) - 1px);
+    height: calc(
+      100vh + 2px - var(--shell-frame-block-start, 12px) -
+        var(--shell-frame-block-end, 10px)
+    );
+    height: calc(
+      100dvh + 2px - var(--shell-frame-block-start, 12px) -
+        var(--shell-frame-block-end, 10px)
+    );
     /* The floating card intentionally overhangs the framed surface by 1px.
        Its 3px inset combines that compensation with the shared 2px optical
        drop, keeping the card fixed while matching the pinned content axis. */

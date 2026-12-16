@@ -56,16 +56,16 @@ export function LessonUploadDropzone({
       <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] transition-transform duration-200 group-hover:scale-105 sm:h-16 sm:w-16">
         <CloudArrowUp size={34} weight="duotone" />
       </div>
-      <p className="m-0 mt-3 text-[0.88rem] font-semibold text-(--text) sm:mt-4 sm:text-[0.92rem]">
+      <p className="m-0 mt-3 text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text) sm:mt-4 sm:text-[calc(0.92rem*var(--le-scale,1))]">
         {title}
       </p>
-      <p className="m-0 mt-1 text-[0.72rem] font-medium text-(--muted) sm:text-[0.74rem]">
+      <p className="m-0 mt-1 text-[calc(0.72rem*var(--le-scale,1))] font-medium text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
         <span>or </span>
         <span className="text-(--accent) underline-offset-4 hover:underline">
           click to browse
         </span>
       </p>
-      <p className="m-0 mt-2 text-[0.70rem] text-(--muted) sm:text-[0.74rem]">
+      <p className="m-0 mt-2 text-[calc(0.70rem*var(--le-scale,1))] text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
         {supportText}
       </p>
     </div>

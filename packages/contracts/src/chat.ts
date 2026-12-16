@@ -25,6 +25,7 @@ export const CHAT_MAX_PINNED_MESSAGES = 3;
 export const CHAT_MAX_PINNED_CHATS = 3;
 export const CHAT_RECEIPTS_MAX = 50;
 export const CHAT_TEAM_ROOM_MAX_MEMBERS = 256;
+export const CHAT_TEAM_ROOM_TITLE_MAX = 120;
 /** Helpers may mute for at most this long. */
 export const CHAT_HELPER_MAX_MUTE_MINUTES = 24 * 60;
 
@@ -669,10 +670,13 @@ export const chatRoomSettingsRequestSchema = z
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
 
 export const chatCreateTeamRoomRequestSchema = z.strictObject({
-  title: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(CHAT_TEAM_ROOM_TITLE_MAX),
   description: z.string().trim().max(1_000).optional(),
   memberIds: z.array(z.uuid()).max(CHAT_TEAM_ROOM_MAX_MEMBERS).default([]),
 });
+export type ChatCreateTeamRoomRequest = z.input<
+  typeof chatCreateTeamRoomRequestSchema
+>;
 export const chatTeamMembersRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).min(1).max(CHAT_TEAM_ROOM_MAX_MEMBERS),
 });

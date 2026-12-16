@@ -285,7 +285,7 @@ export function PageTopWorkshopStrip({
 }) {
   return (
     <div
-      className={`-mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) empty:hidden ${className}`}
+      className={`-mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) pt-(--application-page-inset-top) empty:hidden ${className}`}
     >
       <LearnerWorkshopStrip enabled onNavigatePage={onNavigatePage} />
     </div>

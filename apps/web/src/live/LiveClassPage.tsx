@@ -686,7 +686,13 @@ export function LiveClassPage() {
 
   const live = controllerRef.current;
   return (
-    <FullScreenLayer layout="scroll" className="bg-(--canvas)">
+    <FullScreenLayer
+      layout="scroll"
+      // The page's own header and control bar clear the status bar and the
+      // home indicator (max of their own padding and the inset).
+      insets="sides"
+      className="bg-(--canvas)"
+    >
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       {dialog?.kind === "leave" &&
@@ -1242,7 +1248,8 @@ function LiveCall({
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col bg-(--canvas) text-(--text)">
+    // Below the status bar: the banners, the phone header and the stage.
+    <div className="flex h-dvh flex-col bg-(--canvas) pt-(--app-inset-top) text-(--text)">
       {controller.offline ? (
         <CallBanner tone="warning">
           <CloudSlash size={16} weight="bold" />
@@ -1263,7 +1270,7 @@ function LiveCall({
         </CallBanner>
       ) : null}
       {phone ? (
-        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-1 text-(--text)">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(0px,calc(10px-var(--app-inset-top)))] pb-1 text-(--text)">
           <p className="m-0 truncate text-[15px] font-medium">{title}</p>
         </div>
       ) : null}

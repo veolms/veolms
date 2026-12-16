@@ -1,11 +1,20 @@
 /* Settings preferences are semantic root attributes so they affect every route. */
 :root[data-content-layout="edge-to-edge"] .courses-app {
   min-height: 100dvh;
-  padding: 0;
+  /* the Dynamic Island's strip on the sidebar's side, in the shell's colour
+     (the sidebar's bokeh runs under it); on the page's side the page itself
+     pads (below), so its own surface reaches the screen edge */
+  padding: 0 0 0 var(--app-inset-left);
   background: var(--app-shell);
 }
 
 :root[data-content-layout="edge-to-edge"] .courses-main {
+  /* Edge to edge the page itself touches the screen: its right padding and
+     its top take the screen's insets (read by the shell's `.courses-main`
+     padding, shell/foundation.css; 0 where the screen has none). Pages that
+     set their own padding (chat, lessons, home) keep it. */
+  --application-page-inset-right: var(--app-inset-right);
+  --application-page-inset-top: var(--app-inset-top);
   min-height: 100dvh;
   border-radius: 0;
   box-shadow: inset 1px 0
@@ -16,11 +25,22 @@
   top: 0;
   height: 100dvh;
   border-right: 0;
+  /* its background runs under the home indicator, its content stops above
+     it (landscape on an iPhone; 0 elsewhere) */
+  padding-bottom: var(--app-inset-bottom);
+  /* the pinned sidebar's top border (shell/navigation.css): its background
+     runs under the status bar, its content starts below it (an iPad in the
+     app or full screen; 0 elsewhere) */
+  --sidebar-inset-top: var(--app-inset-top);
 }
 :root[data-content-layout="edge-to-edge"]
   .courses-app--hidden
   .courses-sidebar {
-  top: 14px;
+  /* below the status bar where the screen has one */
+  top: max(14px, var(--app-inset-top));
+  /* the floating sidebar keeps its own 14px (shell/navigation.css), or the
+     home indicator's inset where that is more */
+  padding-bottom: max(14px, var(--app-inset-bottom));
   height: auto;
   border-right: 0;
 }
@@ -38,7 +58,8 @@
     position: fixed;
     top: 0;
     bottom: 0;
-    left: 0;
+    /* beside the Dynamic Island's strip (the shell's border) */
+    left: var(--app-inset-left);
     width: var(--sidebar-expanded-width);
     transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -104,12 +125,33 @@
   font-size: 125%;
 }
 :root[data-compact-layout="true"] .courses-app {
-  --shell-frame-block-space: 16px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  /* the frame's own 8px, or the status bar's / home indicator's inset where
+     that is more. The overlays drawn at the frame's edges keep reading
+     --shell-frame-block-start/-end (12px and 10px, shell/foundation.css), as
+     they did before the insets. */
+  --shell-frame-block-space: calc(
+    max(8px, var(--app-inset-top)) + max(8px, var(--app-inset-bottom))
+  );
+  padding-top: max(8px, var(--app-inset-top));
+  padding-bottom: max(8px, var(--app-inset-bottom));
 }
 :root[data-compact-layout="true"] .courses-main {
-  min-height: calc(100dvh - 16px);
+  /* the screen less the frame's space above and below (16px where the
+     screen has no insets), so the frame is never taller than its room */
+  min-height: calc(100dvh - var(--shell-frame-block-space, 16px));
+}
+/* Edge to edge, and on a phone, the page itself takes the status bar's inset
+   (--application-page-inset-top): above it the frame keeps its own 8px. */
+:root[data-compact-layout="true"][data-content-layout="edge-to-edge"]
+  .courses-app {
+  --shell-frame-block-space: calc(8px + max(8px, var(--app-inset-bottom)));
+  padding-top: 8px;
+}
+@media (max-width: 640px) {
+  :root[data-compact-layout="true"] .courses-app {
+    --shell-frame-block-space: calc(8px + max(8px, var(--app-inset-bottom)));
+    padding-top: 8px;
+  }
 }
 :root[data-compact-layout="true"] .settings-page {
   padding-top: 20px;

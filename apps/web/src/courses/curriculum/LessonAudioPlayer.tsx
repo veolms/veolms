@@ -93,11 +93,11 @@ export function LessonAudioPlayer({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col justify-center">
-          <h3 className="m-0 truncate text-[1.05rem] font-bold tracking-[-0.015em] text-white sm:text-[1.38rem]">
+          <h3 className="m-0 truncate text-[calc(1.05rem*var(--le-scale,1))] font-bold tracking-[-0.015em] text-white sm:text-[calc(1.38rem*var(--le-scale,1))]">
             {title}
           </h3>
           {subtitle ? (
-            <p className="m-0 mt-1 truncate text-[0.78rem] text-white/70 sm:text-[0.86rem]">
+            <p className="m-0 mt-1 truncate text-[calc(0.78rem*var(--le-scale,1))] text-white/70 sm:text-[calc(0.86rem*var(--le-scale,1))]">
               {subtitle}
             </p>
           ) : null}
@@ -183,7 +183,7 @@ export function LessonAudioPlayer({
               </>
             )}
             <span
-              className="ml-1.5 truncate text-[0.8rem] font-medium tabular-nums text-white/90"
+              className="ml-1.5 truncate text-[calc(0.8rem*var(--le-scale,1))] font-medium tabular-nums text-white/90"
               aria-live={statusText ? "polite" : undefined}
             >
               {statusText ??
@@ -200,7 +200,7 @@ export function LessonAudioPlayer({
               onClick={audio.cycleSpeed}
               aria-label={`Playback speed ${audio.playbackRate}x`}
               title="Playback speed"
-              className="flex h-7 min-w-10 items-center justify-center rounded-[6px] border border-white/20 bg-white/10 px-2 text-[0.74rem] font-semibold tabular-nums text-white/90 transition-colors hover:bg-white/20 cursor-pointer"
+              className="flex h-7 min-w-10 items-center justify-center rounded-[6px] border border-white/20 bg-white/10 px-2 text-[calc(0.74rem*var(--le-scale,1))] font-semibold tabular-nums text-white/90 transition-colors hover:bg-white/20 cursor-pointer"
             >
               {audio.playbackRate}x
             </button>

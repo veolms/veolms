@@ -31,12 +31,12 @@ export function IncludesPanel({
     >
       <h3
         id="includes-panel-title"
-        className="m-0 text-[1rem] leading-tight font-bold text-(--text)"
+        className="m-0 text-[calc(1rem*var(--le-scale,1))] leading-tight font-bold text-(--text)"
       >
         This course includes
       </h3>
       {items.length === 0 ? (
-        <p className="m-0 text-[0.8125rem] leading-normal text-(--le-text-2)">
+        <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           Nothing listed yet. Learners see no list until a line is added.
         </p>
       ) : (
@@ -51,11 +51,11 @@ export function IncludesPanel({
               <li key={item.id} className="flex min-w-0 items-start gap-3.5">
                 <IncludeIconTile icon={item.icon} color={item.color} />
                 <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-                  <span className="text-[0.9375rem] leading-snug font-semibold text-(--text)">
+                  <span className="text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
                     {title || "Untitled line"}
                   </span>
                   {detail ? (
-                    <span className="text-[0.8125rem] leading-snug text-(--le-text-2)">
+                    <span className="text-[calc(0.8125rem*var(--le-scale,1))] leading-snug text-(--le-text-2)">
                       {detail}
                     </span>
                   ) : null}

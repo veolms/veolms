@@ -169,7 +169,7 @@ export function PricingStepPanel({
               <div className="grid grid-cols-2 gap-x-3 gap-y-4 @xl:grid-cols-3 @xl:gap-x-4">
                 <div className="col-span-2 flex min-w-0 flex-col gap-2 @xl:col-span-1 [&_[role=combobox]]:min-h-10! max-sm:[&_[role=combobox]]:min-h-11!">
                   <span className="flex items-center gap-2">
-                    <span className="text-[0.84375rem] font-semibold text-(--text)">
+                    <span className="text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)">
                       Currency
                     </span>
                     {failedMark("currency")}
@@ -219,7 +219,7 @@ export function PricingStepPanel({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span
                 id={discountChipId}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[0.78125rem] font-bold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[calc(0.78125rem*var(--le-scale,1))] font-bold whitespace-nowrap ${
                   percent > 0
                     ? "bg-[color-mix(in_srgb,var(--status-live)_14%,transparent)] text-(--status-live)"
                     : "bg-[color-mix(in_srgb,var(--text)_7%,transparent)] text-(--le-text-3)"
@@ -228,7 +228,7 @@ export function PricingStepPanel({
                 <Tag size={13} weight="bold" aria-hidden="true" />
                 {percent > 0 ? `${percent}% off` : "No discount"}
               </span>
-              <span className="text-[0.8125rem] text-(--le-text-3)">
+              <span className="text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
                 Worked out from the two prices
               </span>
               <Checkbox
@@ -260,10 +260,10 @@ export function PricingStepPanel({
         >
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="m-0 text-[0.84375rem] font-semibold text-(--text)">
+              <p className="m-0 text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)">
                 Set automatically
               </p>
-              <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+              <p className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
                 {pricing.internationalAuto
                   ? "Worked out from the price above at today's rate, rounded up to .99. Typing a price here turns this off."
                   : `Off: buyers outside India pay the prices below. Leave both empty to sell in ${currency} everywhere.`}
@@ -319,7 +319,7 @@ export function PricingStepPanel({
               onBlur={() => void flushPricingPersistence()}
             />
           </div>
-          <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-3)">
+          <p className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-3)">
             Coupons with a fixed amount off are in rupees; for these buyers they
             take off the same share of the price.
           </p>

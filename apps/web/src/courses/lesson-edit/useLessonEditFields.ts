@@ -59,8 +59,19 @@ export function useLessonEditFields(courseId: string, lesson: CourseLesson) {
   );
   const savedVersion = showJustSaved ? justSaved?.version : serverVersion;
 
-  const pageDraft = useLessonEditDraft(courseId, lesson.id, savedVersion);
-  const { draft, setDraft, baseVersion, rebase } = pageDraft;
+  const savedFields = useMemo<LessonPageFields>(
+    () => ({
+      title: saved.title,
+      description: saved.description,
+      contentType: saved.contentType as StudioLessonContentType,
+      isPublished: saved.isPublished,
+      isPreview: saved.isPreview,
+      readingBody: saved.readingBody,
+    }),
+    [saved],
+  );
+  const pageDraft = useLessonEditDraft(savedVersion, savedFields);
+  const { draft, setDraft, baseVersion, rebase, settleSaved } = pageDraft;
 
   const fields: LessonPageFields = {
     title: draft.title ?? saved.title,
@@ -148,7 +159,12 @@ export function useLessonEditFields(courseId: string, lesson: CourseLesson) {
         },
       });
     }
-    setDraft({});
+    // Fields typed on during the save stay (and stay kept).
+    const sent: Partial<LessonPageFields> = {};
+    for (const name of Object.keys(draft) as (keyof LessonPageFields)[]) {
+      (sent as Record<string, unknown>)[name] = fields[name];
+    }
+    settleSaved(sent, result.detailsVersion);
     return true;
   };
 
@@ -174,8 +190,5 @@ export function useLessonEditFields(courseId: string, lesson: CourseLesson) {
     isSaving,
     problem,
     dismissProblem: () => setProblem(null),
-    outdatedDraft: pageDraft.outdatedDraft,
-    restoreDraft: pageDraft.restore,
-    discardDraft: pageDraft.discard,
   };
 }

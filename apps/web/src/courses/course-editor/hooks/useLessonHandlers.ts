@@ -18,21 +18,24 @@ import {
   useLessonSave,
 } from "../../lesson-edit/useLessonSave";
 import { buildLessonChanges } from "../../lesson-edit/buildLessonChanges";
-import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
-  readLessonEditorDraft,
-  writeLessonEditorDraft,
-  clearLessonEditorDraft,
-} from "../lessonEditorDraft";
+  LESSON_FIELD_KEPT,
+  type LessonPageFields,
+} from "../../lesson-edit/useLessonEditDraft";
+import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
   type CurriculumLessonItem,
   type CurriculumSectionItem,
   getLessonInitialState,
   isLessonDirty,
 } from "../curriculumItems";
-import type { PersistLessonOptions } from "../editorLocalTypes";
+import type {
+  PersistLessonOptions,
+  PersistLessonResult,
+} from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
@@ -356,7 +359,7 @@ export interface UseLessonHandlersResult {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
   handleLessonFieldBlur: (sectionId: string, lessonId: string) => Promise<void>;
   handleStartEditLessonTitle: (sectionId: string, lessonId: string) => void;
   handleCancelEditLessonTitle: (sectionId: string, lessonId: string) => void;
@@ -415,6 +418,7 @@ export function useLessonHandlers({
   setToastMessage,
   setDeleteModalState,
 }: UseLessonHandlersArgs): UseLessonHandlersResult {
+  const isRestoreHeld = useRestoreHold();
   const setLessonContentMutation = useSetLessonContent();
   const { save: saveLesson } = useLessonSave(currentCourseId);
 
@@ -731,15 +735,6 @@ export function useLessonHandlers({
       ?.lessons.find((lesson) => lesson.id === lessonId);
     if (!currentLesson) return;
 
-    writeLessonEditorDraft(currentCourseId, lessonId, {
-      title: draft.title,
-      description: currentLesson.description || "",
-      contentType: draft.contentType,
-      contentMediaId: currentLesson.contentMediaId ?? null,
-      isPublished: draft.isPublished,
-      isPreview: draft.isPreview,
-    });
-
     handleUpdateLesson(sectionId, lessonId, {
       title: draft.title,
       contentType: draft.contentType,
@@ -749,11 +744,31 @@ export function useLessonHandlers({
     });
   };
 
+  /**
+   * The lesson as a save may send it: a field put back from kept work and
+   * not answered yet (Keep or Discard) stays as the server has it, so Save,
+   * step changes and the like send the rest of the lesson and leave that
+   * field on screen, still waiting for its answer.
+   */
+  const withoutHeldFields = (lesson: CurriculumLessonItem) => {
+    const held = (
+      Object.keys(LESSON_FIELD_KEPT) as (keyof LessonPageFields)[]
+    ).filter((name) => isRestoreHeld(lesson.id, LESSON_FIELD_KEPT[name].path));
+    if (held.length === 0) return lesson;
+    const saved = getLessonInitialState(lesson);
+    const sendable: CurriculumLessonItem = { ...lesson };
+    for (const name of held) Object.assign(sendable, { [name]: saved[name] });
+    // The kind's file goes with the kind.
+    if (held.includes("contentType"))
+      sendable.contentMediaId = saved.contentMediaId;
+    return sendable;
+  };
+
   const persistLesson = async (
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ): Promise<boolean> => {
+  ): Promise<PersistLessonResult> => {
     // If a save is already in-flight for this lesson, await it, then persist any subsequent edits
     const existingSave = inFlightLessonSavesRef.current.get(lessonId);
     if (existingSave) {
@@ -761,17 +776,19 @@ export function useLessonHandlers({
       return persistLesson(sectionId, lessonId, options);
     }
 
-    const savePromise = (async () => {
+    const savePromise = (async (): Promise<PersistLessonResult> => {
       // 1. Find the freshest lesson draft
       const currentSections = sectionsRef.current || sections;
       const sec = currentSections.find((s) => s.id === sectionId);
-      const les = sec?.lessons.find((l) => l.id === lessonId);
-      if (!les || les.isPendingCreation) return false;
+      const found = sec?.lessons.find((l) => l.id === lessonId);
+      if (!found || found.isPendingCreation) return false;
+      const les = withoutHeldFields(found);
+      // Held fields were left out: the save must not claim they were saved.
+      const sentAll: PersistLessonResult = les === found ? true : "partly-held";
 
       // 2. Check whether it is dirty
       if (!isLessonDirty(les)) {
-        clearLessonEditorDraft(currentCourseId, lessonId);
-        return true;
+        return les === found ? true : "held";
       }
 
       // 3. Validate existing lesson title rules
@@ -864,7 +881,13 @@ export function useLessonHandlers({
                     contentMediaId: persistedSnapshot.contentMediaId,
                     contents: savedContents,
                     detailsVersion: savedDetailsVersion,
-                    ...(movesLegacyReading ? { description: "" } : {}),
+                    // The server emptied the description. Clear it only while
+                    // it still reads what was sent: one put back from kept
+                    // work (held, not answered yet) stays for Keep or Discard,
+                    // and one restored by Discard during the save is cleared.
+                    ...(movesLegacyReading && les.description === l.description
+                      ? { description: "" }
+                      : {}),
                     initialState: {
                       ...persistedSnapshot,
                     },
@@ -877,8 +900,7 @@ export function useLessonHandlers({
           });
 
           markCurriculumItemSaved(lessonId);
-          clearLessonEditorDraft(targetCourseId, lessonId);
-          return true;
+          return sentAll;
         } catch (err: unknown) {
           const errorMsg =
             (err as { message?: string })?.message ||
@@ -910,12 +932,11 @@ export function useLessonHandlers({
           sectionsRef.current = next;
           return next;
         });
-        clearLessonEditorDraft(targetCourseId, lessonId);
-        return true;
+        return sentAll;
       }
     })();
 
-    inFlightLessonSavesRef.current.set(lessonId, savePromise);
+    inFlightLessonSavesRef.current.set(lessonId, savePromise.then(Boolean));
     savePromise.finally(() => {
       inFlightLessonSavesRef.current.delete(lessonId);
     });
@@ -927,10 +948,12 @@ export function useLessonHandlers({
     sectionId: string,
     lessonId: string,
   ): Promise<boolean> => {
-    return await persistLesson(sectionId, lessonId, {
-      collapseOnSuccess: true,
-      showCleanToast: true,
-    });
+    return Boolean(
+      await persistLesson(sectionId, lessonId, {
+        collapseOnSuccess: true,
+        showCleanToast: true,
+      }),
+    );
   };
 
   const handleLessonFieldBlur = async (sectionId: string, lessonId: string) => {
@@ -939,6 +962,9 @@ export function useLessonHandlers({
     const les = sec?.lessons.find((l) => l.id === lessonId);
     if (!les || les.isPendingCreation) return;
     if (!isLessonDirty(les)) return;
+    // A field put back from kept work and not answered yet: a blur does not
+    // send it, as Discard would come too late.
+    if (isRestoreHeld(lessonId, LESSON_FIELD_PATHS)) return;
 
     await persistLesson(sectionId, lessonId, {
       collapseOnSuccess: false,
@@ -1059,7 +1085,7 @@ export function useLessonHandlers({
         pendingContentType: undefined,
       });
     }
-    return persisted;
+    return Boolean(persisted);
   };
 
   const handleLessonMediaAttached = async (
@@ -1114,17 +1140,6 @@ export function useLessonHandlers({
     }
 
     clearVideoPlaybackBootstrapCache();
-    // A cancelled editor leaves a local draft that wins over server data on
-    // the next editor refresh. Keep its media in sync so the draft cannot
-    // restore the replaced video.
-    const storedDraft = readLessonEditorDraft(courseId, lessonId);
-    if (storedDraft) {
-      const { savedAt: _savedAt, ...draft } = storedDraft;
-      writeLessonEditorDraft(courseId, lessonId, {
-        ...draft,
-        contentMediaId: mediaAssetId,
-      });
-    }
     const latestLesson = (sectionsRef.current || sections)
       .find((section) => section.id === sectionId)
       ?.lessons.find((item) => item.id === lessonId);
