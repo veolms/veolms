@@ -14,7 +14,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onUri"
+    "onUri",
+    "onStartupFinished"
   ],
   "contributes": {
     "viewsContainers": {
@@ -83,6 +84,35 @@
         "command": "veolms.showView",
         "title": "Show courses",
         "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.setupCourse",
+        "title": "Set up course locally",
+        "category": "VeoLMS",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "veolms.openLab",
+        "title": "Open lab locally",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.runLab",
+        "title": "Run",
+        "category": "VeoLMS",
+        "icon": "$(play)"
+      },
+      {
+        "command": "veolms.runTests",
+        "title": "Run tests",
+        "category": "VeoLMS",
+        "icon": "$(check)"
+      },
+      {
+        "command": "veolms.runFile",
+        "title": "Run with Node",
+        "category": "VeoLMS",
+        "icon": "$(play)"
       }
     ],
     "menus": {
@@ -94,6 +124,26 @@
         {
           "command": "veolms.lockedInfo",
           "when": "false"
+        },
+        {
+          "command": "veolms.setupCourse",
+          "when": "false"
+        },
+        {
+          "command": "veolms.openLab",
+          "when": "false"
+        },
+        {
+          "command": "veolms.runLab",
+          "when": "false"
+        },
+        {
+          "command": "veolms.runTests",
+          "when": "false"
+        },
+        {
+          "command": "veolms.runFile",
+          "when": "veolms.runnable"
         }
       ],
       "view/title": [
@@ -118,6 +168,28 @@
           "command": "veolms.reload",
           "when": "activeWebviewPanelId == 'veolms.panel'",
           "group": "navigation"
+        },
+        {
+          "command": "veolms.runFile",
+          "when": "veolms.runnable",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "veolms.setupCourse",
+          "when": "view == veolms.courses && viewItem == course",
+          "group": "inline"
+        },
+        {
+          "command": "veolms.runLab",
+          "when": "view == veolms.courses && viewItem == lab",
+          "group": "inline@1"
+        },
+        {
+          "command": "veolms.runTests",
+          "when": "view == veolms.courses && viewItem == lab",
+          "group": "inline@2"
         }
       ]
     }

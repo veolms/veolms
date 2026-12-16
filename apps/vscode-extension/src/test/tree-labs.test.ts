@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { z } from "zod";
+
+import { createTreeModel, hasLabs } from "../tree-model.ts";
+
+const SITE = "https://learn.example.com";
+const id = () => crypto.randomUUID();
+const course = { id: id(), title: "Node", slug: "node" };
+
+const lab = (title: string, kind: string, done = false) => ({
+  assignmentId: id(),
+  title,
+  kind,
+  done,
+});
+
+const lesson = (over: Record<string, unknown> = {}) => ({
+  id: id(),
+  title: "Intro",
+  slug: "1",
+  locked: false,
+  lockReason: null,
+  done: false,
+  hasNotes: true,
+  quizAssignmentId: null,
+  ...over,
+});
+
+function setup(lessons: unknown[]) {
+  const outline = {
+    course,
+    sections: [{ id: id(), title: "Basics", lessons }],
+  };
+  const model = createTreeModel({
+    sites: { active: () => SITE },
+    tokens: { get: async () => ({ token: "t", tokenId: "i", userName: "A" }) },
+    api: {
+      get: async (_site: string, path: string, schema: z.ZodType) =>
+        schema.parse(
+          path.endsWith("/outline") ? outline : { courses: [course] },
+        ),
+    },
+  } as never);
+  return { model, outline: outline as never };
+}
+
+async function dig(model: ReturnType<typeof setup>["model"]) {
+  const [siteNode] = await model.children(undefined);
+  const [courseNode] = await model.children(siteNode!);
+  const [sectionNode] = await model.children(courseNode!);
+  const [lessonNode] = await model.children(sectionNode!);
+  return { courseNode: courseNode!, lessonNode: lessonNode! };
+}
+
+describe("lab rows", () => {
+  const double = lab("Double it", "function");
+  const streams = lab("Streams", "node", true);
+  const page = lab("Page", "web");
+  const withLabs = lesson({ labs: [double, streams, page] });
+
+  it("follow notes and quiz, with a mark for each kind", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const kids = await model.children(lessonNode);
+    assert.deepEqual(
+      kids.map((k) => k.kind),
+      ["child", "lab", "lab", "lab"],
+    );
+    assert.deepEqual(
+      kids.slice(1).map((k) => model.describe(k).label),
+      ["🧪 Double it", "✓ 🧪 Streams", "🌐 Page · Online only"],
+    );
+    assert.equal(model.describe(lessonNode).collapsible, "collapsed");
+  });
+
+  it("open a local lab on the machine", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const [, local] = await model.children(lessonNode);
+    const view = model.describe(local!);
+    assert.equal(view.command?.command, "veolms.openLab");
+    assert.deepEqual(view.command?.arguments, [
+      {
+        site: SITE,
+        courseId: course.id,
+        lessonId: (withLabs as { id: string }).id,
+        assignmentId: double.assignmentId,
+      },
+    ]);
+  });
+
+  it("open an online lab on its page", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const kids = await model.children(lessonNode);
+    const view = model.describe(kids[3]!);
+    assert.equal(view.command?.command, "veolms.open");
+    assert.deepEqual(view.command?.arguments, [
+      {
+        site: SITE,
+        courseId: course.id,
+        lessonId: (withLabs as { id: string }).id,
+        kind: "online-lab",
+        assignmentId: page.assignmentId,
+      },
+    ]);
+  });
+
+  it("are absent from an older server's lessons", async () => {
+    const { model, outline } = setup([lesson()]);
+    const { lessonNode } = await dig(model);
+    assert.deepEqual(
+      (await model.children(lessonNode)).map((k) => k.kind),
+      ["child"],
+    );
+    assert.equal(hasLabs(outline), false);
+  });
+
+  it("count as labs once any lesson has the field, even empty", () => {
+    const { outline } = setup([lesson(), lesson({ labs: [] })]);
+    assert.equal(hasLabs(outline), true);
+  });
+
+  it("are absent from a locked lesson", async () => {
+    const { model } = setup([
+      lesson({
+        locked: true,
+        lockReason: "not_in_access",
+        hasNotes: false,
+        labs: [double],
+      }),
+    ]);
+    const { lessonNode } = await dig(model);
+    assert.deepEqual(
+      (await model.children(lessonNode)).map((k) => k.kind),
+      [],
+    );
+    assert.equal(model.describe(lessonNode).collapsible, "none");
+  });
+});
+
+describe("row menus", () => {
+  it("match a course and a local lab only", async () => {
+    const local = lab("Double it", "function");
+    const online = lab("Page", "react");
+    const { model } = setup([lesson({ labs: [local, online] })]);
+    const { courseNode, lessonNode } = await dig(model);
+    const [, a, b] = await model.children(lessonNode);
+    assert.equal(model.describe(courseNode).contextValue, "course");
+    assert.equal(model.describe(a!).contextValue, "lab");
+    assert.equal(model.describe(b!).contextValue, undefined);
+  });
+
+  it("show no course action for an older server", async () => {
+    const { model } = setup([lesson()]);
+    const { courseNode } = await dig(model);
+    assert.equal(model.describe(courseNode).contextValue, undefined);
+  });
+});

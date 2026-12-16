@@ -47,3 +47,16 @@ export async function findLabFolders(
   }
   return labs;
 }
+
+/** The lab folders the extension knows of: found at start, added as they are made. */
+export function createKnownLabFolders() {
+  const known = new Set<string>();
+  return {
+    add: (folder: string) => void known.add(folder),
+    list: () => [...known],
+    async scan(roots: string[]): Promise<void> {
+      for (const root of roots)
+        for (const { folder } of await findLabFolders(root)) known.add(folder);
+    },
+  };
+}

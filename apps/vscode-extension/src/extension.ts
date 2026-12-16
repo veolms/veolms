@@ -10,9 +10,12 @@ import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
 import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
+import { createLabSetup } from "./lab-setup.ts";
+import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
+import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
@@ -38,6 +41,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const model = createTreeModel({ sites, tokens, api });
   const provider = new CoursesTreeProvider(model);
+  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   const confirm = async (message: string) =>
     (await vscode.window.showWarningMessage(
       message,
@@ -60,13 +64,23 @@ export function activate(context: vscode.ExtensionContext): void {
     fixedSite,
   });
 
+  const labs = createLabs({
+    model,
+    setup: createLabSetup({ api }),
+    // Global storage: the window reloads onto a new folder, and workspace storage would not follow.
+    pending: createPendingSetup(context.globalState, Date.now),
+    workspaceState: context.workspaceState,
+    showInfo,
+    showError,
+    log: (line) => output.appendLine(line),
+  });
+
   // The status bar: the live stream's state, and where to look when it is not live.
   const statusItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     0,
   );
   statusItem.command = id("showView");
-  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   const showStatus = (status: LiveStatus) => {
     if (status.reason)
       output.appendLine(
@@ -80,7 +94,12 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const live = createLive({
     api,
-    onLearningChanged: (courseId) => model.refresh(courseId),
+    // The stream follows the active site.
+    onLearningChanged: (courseId) => {
+      model.refresh(courseId);
+      const site = sites.active();
+      if (site) void labs.topUp(site, courseId);
+    },
     onReady: () => model.refresh(),
     onStatus: showStatus,
     timers: {
@@ -211,8 +230,12 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   syncLive();
+  // Nothing runs a file yet; the Run with Node button stays hidden until it can.
+  void vscode.commands.executeCommand("setContext", id("runnable"), false);
+  void labs.resume();
   context.subscriptions.push(
     provider,
+    labs,
     statusItem,
     output,
     { dispose: () => live.stop() },
@@ -264,6 +287,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(id("open"), (args: OpenArgs) =>
       panel.open(args),
     ),
+    vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
+    vscode.commands.registerCommand(id("openLab"), labs.openLab),
+    // Stubs: running a lab and its tests arrive in later updates.
+    vscode.commands.registerCommand(id("runLab"), labs.openLab),
+    vscode.commands.registerCommand(id("runTests"), labs.openLab),
+    vscode.commands.registerCommand(id("runFile"), () => undefined),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>
       vscode.commands.executeCommand(

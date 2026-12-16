@@ -33,6 +33,7 @@ export class CoursesTreeProvider
     item.id = view.id;
     item.description = view.description;
     item.tooltip = view.tooltip;
+    item.contextValue = view.contextValue;
     item.command = view.command;
     return item;
   }

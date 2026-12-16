@@ -382,3 +382,37 @@ describe("the panel's bridge", () => {
     assert.equal(t.toPage.length, 0);
   });
 });
+
+describe("online labs", () => {
+  const lab = { assignmentId: id(), title: "Page", kind: "web", done: false };
+
+  it("opens the practice page of a lab on the lesson", async () => {
+    const withLab = lesson({ labs: [lab] });
+    const t = setup({ lessons: [withLab] });
+    await t.panel.open(
+      t.args({
+        lessonId: withLab.id,
+        kind: "online-lab",
+        assignmentId: lab.assignmentId,
+      }),
+    );
+    const next = new URL(iframeSrc(t.shown[0]!.html)!).searchParams.get(
+      "next",
+    )!;
+    assert.equal(
+      new URL(next, SITE).searchParams.get("next"),
+      `/practice/node-js/${lab.assignmentId}`,
+    );
+    assert.equal(t.shown[0]!.title, "Page");
+  });
+
+  it("says so when the lab is not on the lesson", async () => {
+    const withLab = lesson({ labs: [lab] });
+    const t = setup({ lessons: [withLab] });
+    await t.panel.open(
+      t.args({ lessonId: withLab.id, kind: "online-lab", assignmentId: id() }),
+    );
+    assert.deepEqual(t.infos, ["This lab is no longer in the course."]);
+    assert.equal(t.shown.length, 0);
+  });
+});

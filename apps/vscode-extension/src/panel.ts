@@ -96,7 +96,11 @@ function resolveLesson(
   outline: EditorOutline,
   args: OpenArgs,
 ): Resolved {
-  if (args.kind !== "notes" && args.kind !== "quiz")
+  if (
+    args.kind !== "notes" &&
+    args.kind !== "quiz" &&
+    args.kind !== "online-lab"
+  )
     return {
       ok: false,
       message: "This page is not one the extension can open.",
@@ -108,6 +112,21 @@ function resolveLesson(
     return { ok: false, message: "This lesson is no longer in the course." };
   if (lesson.locked)
     return { ok: false, message: lockMessage(lesson.lockReason) };
+  if (args.kind === "online-lab") {
+    const lab = lesson.labs?.find((l) => l.assignmentId === args.assignmentId);
+    if (!lab)
+      return { ok: false, message: "This lab is no longer in the course." };
+    return {
+      ok: true,
+      folder: {
+        site,
+        courseSlug: outline.course.slug,
+        lessonSlug: lesson.slug,
+      },
+      title: lab.title,
+      pagePath: `/practice/${encodeURIComponent(outline.course.slug)}/${encodeURIComponent(lab.assignmentId)}`,
+    };
+  }
   if (args.kind === "notes" && !lesson.hasNotes)
     return { ok: false, message: "This lesson has no notes." };
   if (args.kind === "quiz" && lesson.quizAssignmentId === null)
@@ -176,6 +195,7 @@ export function createPanel(deps: PanelDeps) {
       courseId: args.courseId,
       lessonId: args.lessonId,
       kind: args.kind,
+      assignmentId: args.assignmentId,
     };
     lastArgs = request;
     try {

@@ -3,6 +3,7 @@ import {
   editorOutlineSchema,
   type EditorCourse,
   type EditorOutline,
+  type EditorOutlineLab,
 } from "@veolms/contracts";
 import type { z } from "zod";
 
@@ -38,6 +39,14 @@ export type TreeNode =
       courseId: string;
       lesson: Lesson;
       child: "notes" | "quiz";
+    }
+  | {
+      kind: "lab";
+      id: string;
+      site: string;
+      courseId: string;
+      lesson: Lesson;
+      lab: EditorOutlineLab;
     };
 
 export interface NodeView {
@@ -46,6 +55,8 @@ export interface NodeView {
   description?: string;
   tooltip?: string;
   collapsible: "none" | "collapsed" | "expanded";
+  /** What the view's menus match on (`viewItem == ...`). */
+  contextValue?: "course" | "lab";
   command?: { command: string; title: string; arguments?: unknown[] };
 }
 
@@ -54,9 +65,40 @@ export interface OpenArgs {
   site: string;
   courseId: string;
   lessonId: string;
-  kind: "notes" | "quiz";
+  kind: "notes" | "quiz" | "online-lab" | "lab-run";
   quizAssignmentId?: string;
+  /** The lab, for `online-lab` and `lab-run`. */
+  assignmentId?: string;
 }
+
+/** Which lab a command works on. */
+export interface LabArgs {
+  site: string;
+  courseId: string;
+  lessonId: string;
+  assignmentId: string;
+}
+
+/** Labs, setup and examples exist only for a server that sends `labs` on some lesson. */
+export function hasLabs(outline: EditorOutline): boolean {
+  return outline.sections.some((section) =>
+    section.lessons.some((lesson) => lesson.labs !== undefined),
+  );
+}
+
+/** A lab row's command arguments, also what the row's menu buttons receive. */
+export function labArgsOf(node: Extract<TreeNode, { kind: "lab" }>): LabArgs {
+  return {
+    site: node.site,
+    courseId: node.courseId,
+    lessonId: node.lesson.id,
+    assignmentId: node.lab.assignmentId,
+  };
+}
+
+/** Local labs: function and node. Web and react labs stay on the website. */
+export const isLocalLab = (lab: EditorOutlineLab): boolean =>
+  lab.kind === "function" || lab.kind === "node";
 
 export function lockMessage(reason: string | null): string {
   if (reason === "not_in_access") {
@@ -98,7 +140,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
   const outlines = new Map<string, EditorOutline>();
   const listeners = new Set<() => void>();
 
-  async function outlineOf(
+  async function outline(
     site: string,
     courseId: string,
   ): Promise<EditorOutline> {
@@ -159,8 +201,8 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       }
       case "course": {
         try {
-          const outline = await outlineOf(node.site, node.course.id);
-          return outline.sections.map((section) => ({
+          const read = await outline(node.site, node.course.id);
+          return read.sections.map((section) => ({
             kind: "section",
             id: `${node.id}/s:${section.id}`,
             site: node.site,
@@ -206,6 +248,14 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
             child: "quiz",
             ...base,
           });
+        if (!node.lesson.locked)
+          for (const lab of node.lesson.labs ?? [])
+            kids.push({
+              kind: "lab",
+              id: `${node.id}/lab:${lab.assignmentId}`,
+              lab,
+              ...base,
+            });
         return kids;
       }
       default:
@@ -234,10 +284,13 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           collapsible: "expanded",
         };
       case "course":
+        // Once the outline is read, an older server's course offers no local actions.
+        const known = outlines.get(`${node.site}|${node.course.id}`);
         return {
           id: node.id,
           label: node.course.title,
           collapsible: "collapsed",
+          contextValue: known && !hasLabs(known) ? undefined : "course",
         };
       case "section":
         return {
@@ -247,7 +300,10 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
         };
       case "lesson": {
         const { lesson } = node;
-        const hasKids = lesson.hasNotes || lesson.quizAssignmentId !== null;
+        const hasKids =
+          lesson.hasNotes ||
+          lesson.quizAssignmentId !== null ||
+          (!lesson.locked && (lesson.labs?.length ?? 0) > 0);
         const view: NodeView = {
           id: node.id,
           label: lesson.locked
@@ -298,10 +354,42 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           command: { command: id("open"), title: "Open", arguments: [args] },
         };
       }
+      case "lab": {
+        const { lab } = node;
+        const local = isLocalLab(lab);
+        const label = `${lab.done ? "✓ " : ""}${local ? "🧪" : "🌐"} ${lab.title}${local ? "" : " · Online only"}`;
+        const command = local
+          ? {
+              command: id("openLab"),
+              title: "Open lab",
+              arguments: [labArgsOf(node)],
+            }
+          : {
+              command: id("open"),
+              title: "Open",
+              arguments: [
+                {
+                  site: node.site,
+                  courseId: node.courseId,
+                  lessonId: node.lesson.id,
+                  kind: "online-lab",
+                  assignmentId: lab.assignmentId,
+                } satisfies OpenArgs,
+              ],
+            };
+        return {
+          id: node.id,
+          label,
+          collapsible: "none",
+          contextValue: local ? "lab" : undefined,
+          command,
+        };
+      }
     }
   }
 
   return {
+    outline,
     children,
     describe,
     /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
