@@ -23,11 +23,26 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     root: string,
     location: LabLocation,
   ): Promise<{ folder: string; entryFile: string; skipped: string[] }> {
+    // The first folder that is free or already this lab's. One that holds
+    // another lab (a title collision, or another site) is never touched.
     // Checked folder by folder from the root; the probe name is never written.
-    const folder = dirname(await placeFile(root, [...location.segments, "-"]));
-    const old = await readLabState(folder);
+    const last = location.segments.at(-1)!;
+    const parents = location.segments.slice(0, -1);
+    let folder = "";
+    for (let n = 1; ; n++) {
+      folder = dirname(
+        await placeFile(root, [
+          ...parents,
+          n === 1 ? last : `${last}-${n}`,
+          "-",
+        ]),
+      );
+      const old = await readLabState(folder);
+      if (!old) break;
+      if (old.site === site && old.assignmentId === location.assignmentId)
+        return { folder, entryFile: join(folder, old.entry), skipped: [] };
+    }
     const skipped: string[] = [];
-    if (old) return { folder, entryFile: join(folder, old.entry), skipped };
 
     const data = await api.get(
       site,
@@ -58,6 +73,12 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     };
     for (const [path, content] of editable) await write(path, content, files);
     for (const f of data.readOnly) await write(f.path, f.content, readOnly);
+
+    // No state without the main file: a state would stop every later retry.
+    if (!(data.entry.file in files))
+      throw new OpenFileError(
+        "This lab's main file could not be set up safely.",
+      );
 
     await writeLabState(folder, {
       site,

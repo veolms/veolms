@@ -18,7 +18,7 @@ import { findLabFolders } from "../known-folders.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createLabSetup } from "../lab-setup.ts";
 import { readLabState } from "../lab-state.ts";
-import { sha256 } from "../local-fs.ts";
+import { OpenFileError, sha256 } from "../local-fs.ts";
 
 const SITE = "https://learn.example.com";
 const uuid = () => crypto.randomUUID();
@@ -233,6 +233,73 @@ describe("lab setup", () => {
     ]);
     assert.equal(await readFile(out.entryFile, "utf8"), "ok");
     await assert.rejects(readFile(join(root, "x.js")));
+  });
+
+  it("an unsafe entry file writes no state, and the next call tries again", async () => {
+    let bad = true;
+    const { ensureLab, ids } = setup((id) => {
+      const files = filesFor(id);
+      if (bad) {
+        files.entry = { file: ".vscode/main.js" };
+        files.editable = [{ path: ".vscode/main.js", content: "x" }];
+      }
+      return files;
+    });
+    const location = oneLab();
+    await assert.rejects(ensureLab(SITE, root, location), OpenFileError);
+    const folder = join(root, ...location.segments);
+    assert.equal(await readLabState(folder), undefined);
+    bad = false;
+    const out = await ensureLab(SITE, root, location);
+    assert.equal(ids.length, 2);
+    assert.ok(await readLabState(out.folder));
+  });
+
+  it("an .mts entry is accepted", async () => {
+    const { ensureLab } = setup((id) => {
+      const files = filesFor(id);
+      files.entry = { file: "index.mts" };
+      files.editable = [{ path: "index.mts", content: "export {};\n" }];
+      return files;
+    });
+    const out = await ensureLab(SITE, root, oneLab());
+    assert.equal(out.entryFile, join(out.folder, "index.mts"));
+    assert.deepEqual(out.skipped, []);
+  });
+
+  it("two labs on one folder name get their own folders, and the first is untouched", async () => {
+    const first = oneLab();
+    const second = { ...first, assignmentId: uuid() };
+    const { ensureLab, ids } = setup((id) => filesFor(id));
+    const a = await ensureLab(SITE, root, first);
+    await writeFile(a.entryFile, "edited");
+    const stateBefore = await readFile(
+      join(a.folder, ".procodrr", "lab.json"),
+      "utf8",
+    );
+    const b = await ensureLab(SITE, root, second);
+    assert.equal(b.folder, `${a.folder}-2`);
+    assert.equal(await readFile(a.entryFile, "utf8"), "edited");
+    assert.equal(
+      await readFile(join(a.folder, ".procodrr", "lab.json"), "utf8"),
+      stateBefore,
+    );
+    assert.equal(
+      (await readLabState(b.folder))!.assignmentId,
+      second.assignmentId,
+    );
+    // Both are found again where they are, with no new calls.
+    assert.equal((await ensureLab(SITE, root, first)).folder, a.folder);
+    assert.equal((await ensureLab(SITE, root, second)).folder, b.folder);
+    assert.equal(ids.length, 2);
+  });
+
+  it("the same lab on another site gets its own folder", async () => {
+    const location = oneLab();
+    const { ensureLab } = setup((id) => filesFor(id));
+    const a = await ensureLab(SITE, root, location);
+    const b = await ensureLab("https://other.example.com", root, location);
+    assert.equal(b.folder, `${a.folder}-2`);
   });
 
   it("setupCourse sets up only function and node labs of unlocked lessons", async () => {
