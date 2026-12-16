@@ -307,6 +307,8 @@ export function useQuizAuthoring({
   const failedQuestionSaveRef = useRef<QuestionSave | null>(null);
   /** A resent save: its answer must not clear what the author kept since. */
   const resentQuestionSaveRef = useRef<QuestionSave | null>(null);
+  /** Questions deleted here: a save of theirs answering late is ignored. */
+  const deletedQuestionIdsRef = useRef<Set<string>>(new Set());
   /** Set below, where the kept work is wired (it needs the open question). */
   const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
@@ -370,6 +372,7 @@ export function useQuizAuthoring({
         }, 1500);
       },
       onError: () => {
+        if (deletedQuestionIdsRef.current.has(save.questionId)) return;
         failedQuestionSaveRef.current = save;
         setQuestionSaveStatus("failed");
         // Not saved: the same values may be sent again.
@@ -1910,6 +1913,8 @@ export function useQuizAuthoring({
         {
           onSuccess: () => {
             keptWorkRef.current?.forgetDeletedQuestion(question.id);
+            deletedQuestionIdsRef.current.add(question.id);
+            queuedQuestionSavesRef.current.delete(question.id);
             if (failedQuestionSaveRef.current?.questionId === question.id) {
               failedQuestionSaveRef.current = null;
               setQuestionSaveStatus((curr) =>
