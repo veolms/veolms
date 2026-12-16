@@ -38,7 +38,7 @@ function fakeStream(signal: AbortSignal) {
   };
 }
 
-type Script = "open" | "hang" | ApiError;
+type Script = "open" | "hang" | Error;
 
 function setup(script: Script[] = []) {
   const connections: {
@@ -203,6 +203,17 @@ describe("the live stream", () => {
     const second = t.lastTimer()!;
     assert.ok(second.ms >= 1_000 && second.ms <= 5_000, String(second.ms));
     assert.ok(second.ms > 4_900);
+  });
+
+  it("reports why a try failed, with the cause's code", async () => {
+    const t = setup([
+      new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }),
+    ]);
+    t.live.start(A);
+    await settle();
+    assert.equal(t.statuses[0]!.reason, undefined);
+    assert.equal(t.statuses.at(-1)!.state, "reconnecting");
+    assert.equal(t.statuses.at(-1)!.reason, "fetch failed (ECONNREFUSED)");
   });
 
   it("keeps trying after a failed attempt, at the same pace", async () => {
@@ -465,6 +476,23 @@ describe("the status bar text", () => {
   it("says reconnecting…", () => {
     const view = describeStatus(status({ state: "reconnecting" }), time)!;
     assert.equal(view.text, "● VeoLMS reconnecting…");
+  });
+
+  it("puts why the last try failed in the tooltip, text unchanged", () => {
+    const view = describeStatus(
+      status({ state: "reconnecting", reason: "fetch failed (ECONNREFUSED)" }),
+      time,
+    )!;
+    assert.equal(view.text, "● VeoLMS reconnecting…");
+    assert.ok(
+      view.tooltip.includes("Last try failed: fetch failed (ECONNREFUSED)."),
+    );
+    assert.ok(
+      !describeStatus(
+        status({ state: "reconnecting" }),
+        time,
+      )!.tooltip.includes("Last try failed"),
+    );
   });
 
   it("says signed out", () => {

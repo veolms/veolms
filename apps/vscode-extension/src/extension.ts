@@ -66,7 +66,12 @@ export function activate(context: vscode.ExtensionContext): void {
     0,
   );
   statusItem.command = id("showView");
+  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   const showStatus = (status: LiveStatus) => {
+    if (status.reason)
+      output.appendLine(
+        `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
+      );
     const view = describeStatus(status, undefined, FLAVOUR.displayName);
     if (!view) return statusItem.hide();
     statusItem.text = view.text;
@@ -209,6 +214,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     provider,
     statusItem,
+    output,
     { dispose: () => live.stop() },
     vscode.window.registerTreeDataProvider(id("courses"), provider),
     vscode.window.registerUriHandler({

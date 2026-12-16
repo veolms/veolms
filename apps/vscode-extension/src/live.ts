@@ -16,6 +16,8 @@ export interface LiveStatus {
   site: string | undefined;
   /** When something last arrived on the stream (ms since 1970). */
   lastSync: number | undefined;
+  /** Why the last try failed; only set while reconnecting after a failure. */
+  reason?: string;
 }
 
 export interface LiveDeps {
@@ -102,8 +104,8 @@ export function createLive(deps: LiveDeps) {
   let current: { site: string; abort: AbortController } | undefined;
   let lastSync: number | undefined;
 
-  const emit = (state: LiveState, site: string | undefined) =>
-    deps.onStatus({ state, site, lastSync });
+  const emit = (state: LiveState, site: string | undefined, reason?: string) =>
+    deps.onStatus({ state, site, lastSync, ...(reason ? { reason } : {}) });
 
   function wait(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
@@ -185,6 +187,7 @@ export function createLive(deps: LiveDeps) {
     let refused = 0;
     emit("reconnecting", site);
     while (!signal.aborted) {
+      let reason: string | undefined;
       try {
         await connect(
           site,
@@ -194,6 +197,7 @@ export function createLive(deps: LiveDeps) {
         );
       } catch (error) {
         if (signal.aborted) return;
+        reason = describeError(error);
         if (error instanceof ApiError && error.status === 401) {
           // The token is gone (api.ts already dropped it): nothing to retry with.
           if (current?.abort === abort) current = undefined;
@@ -214,7 +218,7 @@ export function createLive(deps: LiveDeps) {
           refused++;
       }
       if (signal.aborted) return;
-      emit("reconnecting", site);
+      emit("reconnecting", site, reason);
       // The server's retry is the floor (clamped, it is untrusted); a refusal
       // doubles it each time; the jitter goes on top so clients do not all
       // return at the same moment.
@@ -260,13 +264,26 @@ export function createLive(deps: LiveDeps) {
   };
 }
 
+/** An error's message, plus its cause's code or message: `fetch failed (ECONNREFUSED)`. */
+function describeError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (typeof cause !== "object" || cause === null) return message;
+  const { code, message: causeMessage } = cause as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const detail = typeof code === "string" ? code : causeMessage;
+  return typeof detail === "string" ? `${message} (${detail})` : message;
+}
+
 export type Live = ReturnType<typeof createLive>;
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString();
 
 /** What the status bar shows for a status; undefined means hide it. */
 export function describeStatus(
-  { state, site, lastSync }: LiveStatus,
+  { state, site, lastSync, reason }: LiveStatus,
   formatTime: (ms: number) => string = clock,
   name = FLAVOUR.displayName,
 ): { text: string; tooltip: string } | undefined {
@@ -282,7 +299,9 @@ export function describeStatus(
     case "reconnecting":
       return {
         text: `● ${name} reconnecting…`,
-        tooltip: `Connecting to ${site}…${synced} Click to open the ${name} view.`,
+        tooltip: reason
+          ? `Connecting to ${site}…${synced} Last try failed: ${reason}. Click to open the ${name} view.`
+          : `Connecting to ${site}…${synced} Click to open the ${name} view.`,
       };
     case "signed-out":
       return {
