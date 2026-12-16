@@ -25,7 +25,6 @@ import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/Do
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -34,6 +33,7 @@ import { VideoIcon as Video } from "@phosphor-icons/react/Video";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { Button } from "../../components/Button";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
 import { AddSectionButton } from "../course-edit/AddSectionButton";
 import {
@@ -208,13 +208,11 @@ function IssueMarkLines({
       {messages.map((message, index) => (
         <li
           key={`${index}-${message}`}
-          className="flex items-start gap-1.5 text-[0.8125rem] leading-snug font-medium text-(--status-changes)"
+          className="flex items-start gap-2 text-[0.8125rem] leading-snug text-(--le-text-2)"
         >
-          <WarningCircle
-            size={14}
-            weight="fill"
+          <span
             aria-hidden="true"
-            className="mt-0.5 shrink-0"
+            className={`mt-1.25 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
           />
           {message}
         </li>

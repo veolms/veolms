@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { CourseValidationIssue } from "@veolms/contracts";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import type { CurriculumSectionItem } from "../course-editor/curriculumItems";
 import { issueTarget, issuesHoverText, issueWhere } from "./curriculumIssues";
 
@@ -30,7 +30,19 @@ export function CurriculumIssuesButton({
   const [open, setOpen] = useState(false);
   const only = issues.length === 1 ? issueTarget(issues[0]!) : null;
   const className =
-    "inline-flex min-h-6 items-center gap-1 rounded-md text-(--status-changes) underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11";
+    "group/issues inline-flex min-h-6 cursor-pointer items-center gap-1.75 rounded-md text-[0.8125rem] font-semibold whitespace-nowrap text-(--text-secondary) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11";
+  const dot = (
+    <span
+      aria-hidden="true"
+      className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+    />
+  );
+  // The dotted rule sits under the words only, not the dot.
+  const words = (
+    <span className="underline decoration-(--muted) decoration-dotted underline-offset-4 group-hover/issues:decoration-solid">
+      {label}
+    </span>
+  );
   const hover = issuesHoverText(issues, sections);
 
   if (only) {
@@ -41,8 +53,8 @@ export function CurriculumIssuesButton({
         onClick={() => onGo(only)}
         className={className}
       >
-        <WarningCircle size={14} weight="fill" aria-hidden="true" />
-        {label}
+        {dot}
+        {words}
         <span className="sr-only">: {hover}. Go there</span>
       </button>
     );
@@ -55,8 +67,8 @@ export function CurriculumIssuesButton({
         className={className}
         aria-label={`${label}. Show the list`}
       >
-        <WarningCircle size={14} weight="fill" aria-hidden="true" />
-        {label}
+        {dot}
+        {words}
       </PopoverTrigger>
       <PopoverContent
         align="start"

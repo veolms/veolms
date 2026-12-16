@@ -5,9 +5,9 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { CourseValidationResponse } from "@veolms/contracts";
 import { buttonClassName } from "../../../components/Button";
+import { STATUS_DOTS } from "../../../components/lesson-editor/chips";
 import { IconTile } from "../../../components/lesson-editor/IconTile";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import type { CourseEditorStepId } from "../../courseEditorRouting";
@@ -159,41 +159,47 @@ export function PublishChecklist({
                 <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
                   {part.label}
                 </p>
-                <p
-                  className={`m-0 mt-0.5 flex items-start gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal ${
-                    problem
-                      ? "font-medium text-(--status-changes)"
-                      : "text-(--le-text-2)"
-                  }`}
-                >
-                  {problem ? (
-                    <WarningCircle
-                      size={14}
-                      weight="fill"
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0"
-                    />
-                  ) : null}
-                  {asList ? null : lines[0]!.text}
-                </p>
                 {asList ? (
-                  <ul className="m-0 mt-1 flex max-h-60 list-disc flex-col gap-1 overflow-y-auto pl-9 text-[0.8125rem] leading-normal font-medium text-(--status-changes)">
+                  <ul className="m-0 mt-1 flex max-h-60 list-none flex-col gap-1.5 overflow-y-auto p-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--text)">
                     {lines.map((line, index) => (
-                      <li key={`${index}-${line.text}`}>
-                        {line.text}
-                        {line.go ? (
-                          <button
-                            type="button"
-                            onClick={line.go}
-                            className="ml-2 cursor-pointer rounded-md px-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
-                          >
-                            Show
-                          </button>
-                        ) : null}
+                      <li
+                        key={`${index}-${line.text}`}
+                        className="flex items-start gap-2"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                        />
+                        <span className="min-w-0">
+                          {line.text}
+                          {line.go ? (
+                            <button
+                              type="button"
+                              onClick={line.go}
+                              className="ml-2 cursor-pointer rounded-md px-1 text-(--le-text-2) underline underline-offset-2 hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+                            >
+                              Show
+                            </button>
+                          ) : null}
+                        </span>
                       </li>
                     ))}
                   </ul>
-                ) : null}
+                ) : (
+                  <p
+                    className={`m-0 mt-0.5 flex items-start gap-2 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal ${
+                      problem ? "text-(--text)" : "text-(--le-text-2)"
+                    }`}
+                  >
+                    {problem ? (
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                      />
+                    ) : null}
+                    {lines[0]!.text}
+                  </p>
+                )}
               </div>
               {problem ? (
                 <button
