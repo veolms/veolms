@@ -145,6 +145,16 @@ export const ChatErrors = {
     ),
   invalidReaction: () =>
     new AppError(400, "CHAT_INVALID_REACTION", "Reactions must be one emoji."),
+  taskAssigneeNotMember: () =>
+    new AppError(
+      400,
+      "CHAT_TASK_ASSIGNEE_NOT_MEMBER",
+      "A task can only be given to someone in this chat.",
+    ),
+  taskTitleRequired: () =>
+    new AppError(400, "CHAT_TASK_TITLE_REQUIRED", "Give the task a title."),
+  taskDayInvalid: () =>
+    new AppError(400, "CHAT_TASK_DAY_INVALID", "That is not a real day."),
   wrongRoomKind: () =>
     new AppError(
       400,

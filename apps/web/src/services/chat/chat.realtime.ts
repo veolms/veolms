@@ -568,6 +568,7 @@ function attach(next: EventSource) {
     });
     // A task was made or finished (by the other person too).
     void client.invalidateQueries({ queryKey: chatKeys.tasks(data.roomId) });
+    void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
   });
   next.addEventListener("chat.room_added", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);

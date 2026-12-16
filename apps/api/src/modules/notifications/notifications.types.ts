@@ -31,6 +31,7 @@ export type NotificationTemplateKey =
   | "chat.mentioned"
   | "chat.platform_restriction"
   | "chat.task_reminder"
+  | "chat.task_assigned"
   | "quiz.attempt_passed"
   | "quiz.attempt_failed_final"
   | "quiz.assigned"

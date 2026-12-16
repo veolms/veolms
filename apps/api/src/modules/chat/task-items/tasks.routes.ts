@@ -1,7 +1,10 @@
 import {
+  chatAllTasksQuerySchema,
+  chatAllTasksResponseSchema,
   chatMessageParamsSchema,
   chatMessageResponseSchema,
   chatRoomParamsSchema,
+  chatTaskCreateRequestSchema,
   chatTaskListQuerySchema,
   chatTaskListResponseSchema,
   chatTaskUpdateRequestSchema,
@@ -50,6 +53,7 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "Make a message a task",
         params: chatMessageParamsSchema,
+        body: chatTaskCreateRequestSchema.optional(),
         response: {
           200: jsonResponse("The message", chatMessageResponseSchema),
           ...common,
@@ -86,7 +90,7 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateChatTask",
         tags,
-        summary: "Mark a task done, or open it again",
+        summary: "Change a task's status, assignee, due day or title",
         params: chatMessageParamsSchema,
         body: chatTaskUpdateRequestSchema,
         response: {
@@ -95,7 +99,7 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
         },
       },
     },
-    controller.setDone,
+    controller.update,
   );
 
   app.get(
@@ -105,7 +109,7 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listChatTasks",
         tags,
-        summary: "A chat's open or done tasks, newest first",
+        summary: "A chat's tasks in a status, newest first",
         params: chatRoomParamsSchema,
         querystring: chatTaskListQuerySchema,
         response: {
@@ -115,6 +119,24 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.list,
+  );
+
+  app.get(
+    "/chat/tasks",
+    {
+      preHandler,
+      schema: {
+        operationId: "listAllChatTasks",
+        tags,
+        summary: "Tasks from every task chat the person is in, newest first",
+        querystring: chatAllTasksQuerySchema,
+        response: {
+          200: jsonResponse("Tasks", chatAllTasksResponseSchema),
+          401: common[401],
+        },
+      },
+    },
+    controller.listAll,
   );
 };
 

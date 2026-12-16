@@ -180,11 +180,25 @@ export const chatMentionedEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
-/** The daily 10:00 note: this many open tasks in one chat. */
+/**
+ * The daily 10:00 note. For unassigned tasks: this many open tasks in one
+ * chat (`roomTitle`). For an assignee: this many tasks to do, across their
+ * chats, `overdueCount` of them late (no `roomTitle`).
+ */
 export const chatTaskReminderEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
-  roomTitle: z.string().min(1).max(255),
+  roomTitle: z.string().min(1).max(255).optional(),
   openCount: z.number().int().min(1),
+  overdueCount: z.number().int().min(0).optional(),
+  deepLink: internalDeepLink,
+});
+
+/** Someone gave the recipient a chat task. */
+export const chatTaskAssignedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  actorName: z.string().min(1).max(255),
+  roomTitle: z.string().min(1).max(255),
+  taskTitle: z.string().min(1).max(255),
   deepLink: internalDeepLink,
 });
 

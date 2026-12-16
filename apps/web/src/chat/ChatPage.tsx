@@ -185,6 +185,20 @@ export function ChatPage() {
     );
   }, [roomId, openTasksFromLink, setSearchParams]);
 
+  // The reminder to an assignee (`/chat?tasks=all`) opens everyone's tasks.
+  const openAllTasks = !roomId && searchParams.get("tasks") === "all";
+  useEffect(() => {
+    if (!openAllTasks) return;
+    setPanel("tasks");
+    setSearchParams(
+      (params) => {
+        params.delete("tasks");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [openAllTasks, setSearchParams]);
+
   const prefs = useChatPrefs();
   // A file dropped where Chats has no use for it is ignored, not opened by
   // the browser in place of the page (or in a new tab).
