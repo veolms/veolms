@@ -1561,7 +1561,9 @@ export function useQuizAuthoring({
    */
   const publishChangesNow = () => {
     if (!quizId) return;
-    publish.mutate(quizId, {
+    // A draft stays hidden from learners while its edits are saved.
+    const keepHidden = Boolean(quiz.data) && quiz.data?.status !== "published";
+    publish.mutate(keepHidden ? { id: quizId, visibility: "draft" } : quizId, {
       onSuccess: (publishedQuiz) => {
         const published = publishedQuiz.versions
           .filter((item) => item.publishedAt)
