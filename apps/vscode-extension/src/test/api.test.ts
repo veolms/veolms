@@ -19,11 +19,17 @@ function secrets(): SecretStore {
   };
 }
 
+// Like the real API: a success is wrapped in { success, statusCode, data }.
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+  return new Response(
+    JSON.stringify(
+      status < 300 ? { success: true, statusCode: status, data: body } : body,
+    ),
+    {
+      status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 async function setup(
@@ -109,6 +115,20 @@ describe("api.get", () => {
     await assert.rejects(
       api.get(A, "/editor/courses", editorCoursesSchema),
       ApiError,
+    );
+  });
+
+  it("a bare payload without the success envelope is refused", async () => {
+    const { api } = await setup(
+      () =>
+        new Response(JSON.stringify({ courses: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    await assert.rejects(
+      api.get(A, "/editor/courses", editorCoursesSchema),
+      (e) => e instanceof ApiError && /does not understand/.test(e.message),
     );
   });
 

@@ -41,11 +41,17 @@ async function setup(respond: (url: string) => Response) {
   return { api, calls, asked, tokens };
 }
 
+// Like the real API: a success is wrapped in { success, statusCode, data }.
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+  new Response(
+    JSON.stringify(
+      status < 300 ? { success: true, statusCode: status, data: body } : body,
+    ),
+    {
+      status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 
 const bearerOf = (init: RequestInit) =>
   new Headers(init.headers).get("authorization");

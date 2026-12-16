@@ -39,11 +39,17 @@ async function setup(respond: (url: string, init: RequestInit) => Response) {
   return { api, tokens, calls, notices, signedOut };
 }
 
+// Like the real API: a success is wrapped in { success, statusCode, data }.
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+  new Response(
+    JSON.stringify(
+      status < 300 ? { success: true, statusCode: status, data: body } : body,
+    ),
+    {
+      status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 
 describe("api.post", () => {
   it("posts with the bearer and checks the answer against the contract", async () => {

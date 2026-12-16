@@ -2,7 +2,7 @@ import {
   editorExchangeResponseSchema,
   type EditorExchangeResponse,
 } from "@veolms/contracts";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { TokenStore } from "./tokens.ts";
 
@@ -89,6 +89,23 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     return response;
   }
 
+  /** The API wraps every JSON success as { success, statusCode, data }: check it and return `data`. */
+  async function unwrap<S extends z.ZodType>(
+    site: string,
+    response: Response,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    const parsed = z
+      .object({ success: z.literal(true), data: schema })
+      .safeParse(await response.json().catch(() => undefined));
+    if (!parsed.success)
+      throw new ApiError(
+        response.status,
+        `${site} sent an answer this extension does not understand.`,
+      );
+    return (parsed.data as { data: z.infer<S> }).data;
+  }
+
   async function read<S extends z.ZodType>(
     site: string,
     response: Response,
@@ -99,15 +116,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
         response.status,
         `${site} answered ${response.status}.`,
       );
-    const parsed = schema.safeParse(
-      await response.json().catch(() => undefined),
-    );
-    if (!parsed.success)
-      throw new ApiError(
-        response.status,
-        `${site} sent an answer this extension does not understand.`,
-      );
-    return parsed.data;
+    return unwrap(site, response, schema);
   }
 
   async function get<S extends z.ZodType>(
@@ -157,15 +166,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     });
     if (!response.ok)
       throw new ApiError(response.status, `${site} refused the sign-in code.`);
-    const parsed = editorExchangeResponseSchema.safeParse(
-      await response.json().catch(() => undefined),
-    );
-    if (!parsed.success)
-      throw new ApiError(
-        response.status,
-        `${site} sent an answer this extension does not understand.`,
-      );
-    return parsed.data;
+    return unwrap(site, response, editorExchangeResponseSchema);
   }
 
   /** Revoke the token on the site if we can, and forget it either way. */
