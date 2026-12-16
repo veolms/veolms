@@ -52,6 +52,7 @@ import {
 } from "../themes/playerThemes";
 import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
+import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
 import type { PlayerInteractionMode } from "./PlayerInteractionMode";
 
@@ -290,18 +291,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
-          // A lock refused while the screen settles from the last full screen
-          // left the second one upright for good: ask again a few times.
-          for (let attempt = 0; attempt < 6 && stillWanted(); attempt++) {
-            try {
-              await lockLandscape("landscape");
-              if (stillWanted()) orientationLockOwnedRef.current = true;
-              else orientation.unlock?.();
-              return;
-            } catch {
-              await new Promise((resolve) => setTimeout(resolve, 150));
-            }
-          }
+          const held = await lockLandscapeWithRetry(
+            () => lockLandscape("landscape"),
+            () => orientation.unlock?.(),
+            stillWanted,
+          );
+          if (held) orientationLockOwnedRef.current = true;
         })();
       },
       [lockLandscapeOnFullscreen, releaseOrientationLock],
