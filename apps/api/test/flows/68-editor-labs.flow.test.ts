@@ -537,4 +537,33 @@ await test("a learner's first lab pass tells their streams, a second pass does n
   }
 });
 
+await test("the extension's token cannot submit a lab: submissions stay with the page's own session", async () => {
+  const learner = await grantedLearner(course, "labsnosubmit");
+  const { editor, token } = await editorTokenFor(flow, learner);
+  const practice = await learner.get<Practice>(
+    `/v1/coding-assignments/${lab2.assignmentId}`,
+  );
+  assert.equal(practice.status, 200, JSON.stringify(practice.body));
+  const { exercise } = practice.body.data!;
+  const body = {
+    versionId: exercise.versionId,
+    suiteHash: exercise.suiteHash,
+    files: [{ path: "index.js", content: PASSING_CODE }],
+    results: exercise.tests.cases.map((c) => ({ id: c.id, passed: true })),
+  };
+  const byToken = await editor.request(
+    "POST",
+    `/v1/coding-assignments/${lab2.assignmentId}/submissions`,
+    body,
+    bearer(token),
+  );
+  assert.equal(byToken.status, 401, JSON.stringify(byToken.body));
+  // The same body is good: the page's own session submits it.
+  const byPage = await learner.post(
+    `/v1/coding-assignments/${lab2.assignmentId}/submissions`,
+    body,
+  );
+  assert.equal(byPage.status, 200, JSON.stringify(byPage.body));
+});
+
 await flow.close();
