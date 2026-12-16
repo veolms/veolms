@@ -20,6 +20,7 @@ import {
   ANSWER_LIMIT_FIELDS,
 } from "./quizAuthoringModel";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
+import { QuestionSaveStatus } from "./QuestionSaveStatus";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
 /** The open question's editor, inside its row. */
@@ -659,8 +660,9 @@ export function QuestionEditor({
                   setRemovedExplanation(null);
                   setShowExplanation(true);
                 }}
-                className="h-8.5! px-3! text-xs!"
+                className="h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-(--hover)!"
               >
+                <Plus size={14} weight="bold" aria-hidden="true" />
                 Add explanation
               </Button>
             ) : null}
@@ -673,16 +675,16 @@ export function QuestionEditor({
                 {authoring.editingProblem}.
               </p>
             ) : (
-              <AutoSaveIndicator status={authoring.questionSaveStatus} />
+              <QuestionSaveStatus status={authoring.questionSaveStatus} />
             )}
           </div>
           <div className="flex items-center gap-2">
             <Button
-              variant="dangerOutline"
+              variant="danger"
               elevation="flat"
               disabled={authoring.deleteQuestion.isPending}
               onClick={() => authoring.removeQuestion(question)}
-              className="h-8.5! gap-1.5! px-3! text-xs!"
+              className="h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-rose-500/12!"
             >
               <Trash size={14} weight="bold" aria-hidden="true" />
               Delete

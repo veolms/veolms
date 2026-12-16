@@ -266,14 +266,18 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
   const secondaryAction = onLesson ? (
     draftFirst ? (
       <Button
-        variant="quiet"
+        variant="helper"
         elevation="flat"
         onClick={() => {
           setAttachAs("published");
           authoring.publishAndAssign();
         }}
         disabled={!authoring.editableQuestions.length || attachPending}
+        className={
+          authoring.settingsOpen ? "h-10! flex-1 justify-center" : "h-10!"
+        }
       >
+        <UploadSimple size={16} weight="bold" aria-hidden="true" />
         {attachPending && attachAs === "published" ? "Publishing…" : "Publish"}
       </Button>
     ) : null
