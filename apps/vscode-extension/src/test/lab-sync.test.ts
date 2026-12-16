@@ -205,6 +205,7 @@ describe("lab sync", () => {
       online,
       gets: 0,
       putError: undefined as Error | undefined,
+      getError: undefined as Error | undefined,
       /** Held PUTs wait here: lets a test change a file while one is in flight. */
       putGate: undefined as Promise<void> | undefined,
       askImpl: undefined as
@@ -215,6 +216,7 @@ describe("lab sync", () => {
     const api = {
       get: async () => {
         h.gets++;
+        if (h.getError) throw h.getError;
         const o = h.online;
         return {
           assignmentId,
@@ -423,6 +425,58 @@ describe("lab sync", () => {
     assert.deepEqual(h.puts, []);
   });
 
+  it("uploads only the server's editable paths, never a path the state file adds", async () => {
+    // An old version's file, and a path an edited lab.json could name.
+    const dir = await labFolder("B", {
+      files: {
+        "index.js": sha256("A"),
+        "old.js": sha256("old"),
+        "notes/other.js": sha256("x"),
+      },
+    });
+    await writeFile(join(dir, "old.js"), "old, edited");
+    await mkdir(join(dir, "notes"), { recursive: true });
+    await writeFile(join(dir, "notes", "other.js"), "x, edited");
+    const h = harness();
+    assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+    assert.deepEqual(h.puts[0]!.body.files, [
+      { path: "index.js", content: "B" },
+    ]);
+    assert.deepEqual(Object.keys((await stateOf(dir)).files), ["index.js"]);
+    // Edits to those extra files alone are not a reason to upload.
+    await writeFile(join(dir, "old.js"), "old, edited again");
+    assert.equal(await h.sync.check(dir, { wait: true }), "none");
+    assert.equal(h.puts.length, 1);
+  });
+
+  it("a pull keeps local text that differs from the synced text by even one character", async () => {
+    const dir = await labFolder("A ");
+    const h = harness({ draft: { text: "C", at: LATER } });
+    h.answers.push(USE_ONLINE);
+    assert.equal(await h.sync.check(dir, { wait: true }), "resolved");
+    assert.equal(await readFile(join(dir, "index.js"), "utf8"), "C");
+    assert.equal(
+      await readFile(join(dir, "index.js.local-backup"), "utf8"),
+      "A ",
+    );
+  });
+
+  it("text typed while the question is open is kept as a backup by Use the online code", async () => {
+    const dir = await labFolder("B");
+    const h = harness({ draft: { text: "C", at: LATER } });
+    let answer!: (v: string) => void;
+    h.askImpl = () => new Promise((r) => (answer = r));
+    assert.equal(await h.sync.check(dir, { wait: false }), "blocked");
+    await writeFile(join(dir, "index.js"), "typed while the question was open");
+    answer(USE_ONLINE);
+    await until(async () => (await readLabState(dir))?.syncedAt === LATER);
+    assert.equal(await readFile(join(dir, "index.js"), "utf8"), "C");
+    assert.equal(
+      await readFile(join(dir, "index.js.local-backup"), "utf8"),
+      "typed while the question was open",
+    );
+  });
+
   describe("upload timing", () => {
     it("markDirty twice within the quiet time: one timer of 2000 ms and one PUT", async () => {
       const dir = await labFolder("B");
@@ -486,6 +540,25 @@ describe("lab sync", () => {
       h.c.fire();
       await until(() => h.puts.length === 2);
       assert.deepEqual(h.puts[1]!.body.files, [
+        { path: "index.js", content: "B" },
+      ]);
+    });
+
+    it("a 429 on the GET keeps the files dirty and tries again later", async () => {
+      const dir = await labFolder("B");
+      const h = harness();
+      h.getError = new ApiError(429, "slow down");
+      h.sync.markDirty(dir);
+      h.c.fire();
+      await until(() => h.c.pending.size === 1);
+      assert.equal(h.c.delays.at(-1), RETRY_429_MS);
+      assert.deepEqual(h.errors, []);
+      assert.equal(h.puts.length, 0);
+      h.getError = undefined;
+      h.c.advance(RETRY_429_MS);
+      h.c.fire();
+      await until(() => h.puts.length === 1);
+      assert.deepEqual(h.puts[0]!.body.files, [
         { path: "index.js", content: "B" },
       ]);
     });

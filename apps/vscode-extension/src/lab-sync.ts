@@ -185,10 +185,15 @@ export function createLabSync(deps: LabSyncDeps) {
     }
   }
 
-  /** The state with only safe tracked paths, and the text of those paths and `extra` ones. */
-  async function load(folder: string, raw: LabState, extra: string[]) {
+  /**
+   * The text of the lab's editable paths, and the state cut to those paths.
+   * Only what the server lists as editable is ever read, synced or uploaded:
+   * a path the state file names beyond that (an old version's file, or an
+   * edited lab.json) is left alone.
+   */
+  async function load(folder: string, raw: LabState, editable: string[]) {
     const texts: Record<string, string | undefined> = {};
-    for (const path of new Set([...Object.keys(raw.files), ...extra])) {
+    for (const path of new Set(editable)) {
       if (!safe(path)) continue;
       const read = await readText(folder, path);
       if (read) texts[path] = read.text;
