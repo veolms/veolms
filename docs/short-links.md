@@ -65,6 +65,12 @@ call our API with their session. So a rewrite:
   neither and reading them throws (a theme toggle would stop the page's
   script).
 
+A page we wrote ourselves can keep its real storage: list its link path in the
+Worker variable `SAME_ORIGIN_LINK_PATHS` (comma separated, for example
+`/nodejs/arc`). Those links are sent with `allow-same-origin` added, so the
+page's settings (theme, panel sizes) survive a reload. Such a page shares our
+origin's storage and session, so list only pages we serve ourselves.
+
 Works well: static pages (docs, syllabus pages, Astro/Next static exports).
 Does not work: pages that sign in, need their own cookies or storage that lasts,
 single-page apps that route by `location.pathname`, and addresses scripts

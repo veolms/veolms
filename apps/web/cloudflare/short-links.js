@@ -29,6 +29,25 @@ const FILE_EDGE_SECONDS = 300;
 // cookies or storage, nor call its API with the visitor's session.
 const SANDBOX_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation";
+// A page we trust (our own, such as a static explainer) can be allowed its
+// real storage, so its settings survive a reload. List its link paths in the
+// Worker variable SAME_ORIGIN_LINK_PATHS, comma separated (for example
+// "/nodejs/arc"). Such a page shares this origin's storage and session:
+// list only pages we wrote and serve.
+const SAME_ORIGIN_SANDBOX_POLICY = SANDBOX_POLICY.replace(
+  "sandbox allow-scripts",
+  "sandbox allow-scripts allow-same-origin",
+);
+
+export function readSameOriginPaths(env) {
+  return new Set(
+    String(env?.SAME_ORIGIN_LINK_PATHS ?? "")
+      .split(",")
+      .map((entry) => normalizeLinkPath(entry))
+      .filter(Boolean),
+  );
+}
+
 const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "user-agent"];
 const KEPT_RESPONSE_HEADERS = [
   "content-type",
@@ -124,9 +143,12 @@ export async function handleShortLink(request, env, ctx) {
   const link = await resolveLink(path, env);
   if (!link) return null;
 
+  const keepStorage = readSameOriginPaths(env).has(path);
+
   if (markAt > 0) {
     if (link.mode !== "rewrite") return null;
     return await proxy(request, link, {
+      keepStorage,
       prefix: `${linkPart}/~`,
       upstreamPath: url.pathname.slice(markAt + PROXY_MARK.length - 1),
       isLinkPage: false,
@@ -136,6 +158,7 @@ export async function handleShortLink(request, env, ctx) {
   if (request.method === "GET") countVisit(link, env, ctx);
   if (link.mode === "rewrite") {
     return await proxy(request, link, {
+      keepStorage,
       prefix: `${linkPart.replace(/\/+$/u, "")}/~`,
       upstreamPath: null,
       isLinkPage: true,
@@ -171,7 +194,11 @@ function withVisitorQuery(destination, url) {
  * own host is proxied (under `<link>/~/`); its addresses in HTML and CSS are
  * rewritten to that prefix so its files load from this origin.
  */
-async function proxy(request, link, { prefix, upstreamPath, isLinkPage }) {
+async function proxy(
+  request,
+  link,
+  { prefix, upstreamPath, isLinkPage, keepStorage = false },
+) {
   const destination = new URL(link.destination);
   const visitorUrl = new URL(request.url);
   const target = isLinkPage
@@ -219,7 +246,10 @@ async function proxy(request, link, { prefix, upstreamPath, isLinkPage }) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
-  responseHeaders.set("content-security-policy", SANDBOX_POLICY);
+  responseHeaders.set(
+    "content-security-policy",
+    keepStorage ? SAME_ORIGIN_SANDBOX_POLICY : SANDBOX_POLICY,
+  );
   responseHeaders.set("x-content-type-options", "nosniff");
   responseHeaders.set("referrer-policy", "strict-origin-when-cross-origin");
   // The sandboxed page is an opaque origin: its fonts and module scripts
