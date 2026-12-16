@@ -10,13 +10,14 @@ import { chatService } from "../services/chat";
 import { initials } from "./chatFormat";
 
 const SIZES = {
+  xs: "size-5 text-[0.5rem]",
   sm: "size-8 text-[0.7rem]",
   md: "size-10 text-[0.82rem]",
   lg: "size-12 text-[0.95rem]",
   xl: "size-24 text-[1.9rem]",
 } as const;
 /** The pixel size of each, so the smallest fitting copy is fetched. */
-const PIXELS = { sm: 32, md: 40, lg: 48, xl: 96 } as const;
+const PIXELS = { xs: 20, sm: 32, md: 40, lg: 48, xl: 96 } as const;
 
 /** Soft colours for initials, picked from the name so each person keeps one. */
 const TONES = [

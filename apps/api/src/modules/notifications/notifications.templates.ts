@@ -540,12 +540,25 @@ export function renderNotificationTemplate(
       break;
     case "chat.task_reminder": {
       const count = Number(data.openCount);
-      inApp = {
-        title: `${count} open ${count === 1 ? "task" : "tasks"} in ${stringValue(data, "roomTitle")}`,
-        body: "Open the chat to see them.",
-      };
+      const late = Number(data.overdueCount ?? 0);
+      inApp =
+        typeof data.roomTitle === "string"
+          ? {
+              title: `${count} open ${count === 1 ? "task" : "tasks"} in ${data.roomTitle}`,
+              body: "Open the chat to see them.",
+            }
+          : {
+              title: `You have ${count} ${count === 1 ? "task" : "tasks"} to do${late > 0 ? ` (${late} overdue)` : ""}`,
+              body: "Open your tasks to see them.",
+            };
       break;
     }
+    case "chat.task_assigned":
+      inApp = {
+        title: `${stringValue(data, "actorName")} gave you a task in ${stringValue(data, "roomTitle")}`,
+        body: stringValue(data, "taskTitle"),
+      };
+      break;
     case "chat.platform_restriction": {
       const restriction = stringValue(data, "restriction");
       const action =

@@ -37,7 +37,11 @@ await flow.database
 interface Task {
   seq: number;
   body: string;
-  task?: { done: boolean } | null;
+  task?: {
+    status: string;
+    title: string;
+    assignee: { id: string } | null;
+  } | null;
 }
 
 function ok<T>(
@@ -69,12 +73,12 @@ async function say(client: FlowClient, roomId: string, body: string) {
   ).message;
 }
 
-const tasksUrl = (roomId: string, status = "open") =>
+const tasksUrl = (roomId: string, status = "todo") =>
   `/v1/chat/rooms/${roomId}/tasks?status=${status}`;
 const taskUrl = (roomId: string, seq: number) =>
   `/v1/chat/rooms/${roomId}/messages/${seq}/task`;
 
-async function listed(client: FlowClient, roomId: string, status = "open") {
+async function listed(client: FlowClient, roomId: string, status = "todo") {
   return ok<{ messages: Task[]; nextCursor: number | null }>(
     await client.get(tasksUrl(roomId, status)),
   );
@@ -96,7 +100,10 @@ await test("make a task, list it, finish it, open it again, remove it", async ()
   const second = await say(admin, room, "Fix the typo on page 3");
 
   const made = ok<{ message: Task }>(await admin.put(taskUrl(room, first.seq)));
-  assert.deepEqual(made.message.task, { done: false });
+  assert.equal(made.message.task?.status, "todo");
+  assert.equal(made.message.task?.title, "Record the intro video");
+  // Made in a 2-person chat: it goes to the other person.
+  assert.equal(made.message.task?.assignee?.id, staff.userId);
   // Idempotent.
   ok(await admin.put(taskUrl(room, first.seq)));
   ok(await staff.client.put(taskUrl(room, second.seq)));
@@ -117,15 +124,13 @@ await test("make a task, list it, finish it, open it again, remove it", async ()
   const page = ok<{ messages: Task[] }>(
     await staff.client.get(`/v1/chat/rooms/${room}/messages`),
   ).messages;
-  assert.deepEqual(page.find((m) => m.seq === first.seq)?.task, {
-    done: false,
-  });
+  assert.equal(page.find((m) => m.seq === first.seq)?.task?.status, "todo");
 
   // Either person finishes it.
   const done = ok<{ message: Task }>(
-    await staff.client.patch(taskUrl(room, first.seq), { done: true }),
+    await staff.client.patch(taskUrl(room, first.seq), { status: "done" }),
   );
-  assert.deepEqual(done.message.task, { done: true });
+  assert.equal(done.message.task?.status, "done");
   assert.equal((await listed(admin, room)).messages.length, 1);
   assert.deepEqual(
     (await listed(admin, room, "done")).messages.map((m) => m.seq),
@@ -133,7 +138,7 @@ await test("make a task, list it, finish it, open it again, remove it", async ()
   );
   assert.equal(await openCount(admin, room), 1);
 
-  ok(await admin.patch(taskUrl(room, first.seq), { done: false }));
+  ok(await admin.patch(taskUrl(room, first.seq), { status: "todo" }));
   assert.equal(await openCount(admin, room), 2);
 
   ok(await admin.delete(taskUrl(room, first.seq)));
@@ -148,7 +153,7 @@ await test("make a task, list it, finish it, open it again, remove it", async ()
 
   // Finishing something that is not a task, or an unknown message.
   assert.equal(
-    (await admin.patch(taskUrl(room, first.seq), { done: true })).status,
+    (await admin.patch(taskUrl(room, first.seq), { status: "done" })).status,
     404,
   );
   assert.equal((await admin.put(taskUrl(room, 9999))).status, 404);
@@ -179,6 +184,7 @@ await test("the list pages by cursor and never repeats a task", async () => {
         room_id: many,
         message_seq: seq,
         created_by: adminId,
+        title: `Task ${seq}`,
       })),
     )
     .execute();
@@ -258,6 +264,13 @@ await test("the reminder goes to each member with open tasks, once a day", async
   );
   assert.deepEqual(await pushed("2030-01-10"), []);
 
+  // Tasks nobody has go to every member of their chat (the new model gives
+  // a task made in a chat an assignee, so these start out unassigned).
+  await flow.database
+    .updateTable("chat_tasks")
+    .set({ assignee_id: null })
+    .execute();
+
   // 11:30 in India.
   const at = new Date("2030-01-10T06:00:00Z");
   const queued = await reminders.run(flow.database, at);
@@ -279,7 +292,7 @@ await test("the reminder goes to each member with open tasks, once a day", async
   // Everything done: nobody is reminded next day.
   await flow.database
     .updateTable("chat_tasks")
-    .set({ done_at: new Date(), done_by: adminId })
+    .set({ status: "done", done_at: new Date(), done_by: adminId })
     .execute();
   assert.equal(
     await reminders.run(flow.database, new Date("2030-01-11T06:00:00Z")),
