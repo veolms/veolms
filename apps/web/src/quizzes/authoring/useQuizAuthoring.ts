@@ -1933,7 +1933,13 @@ export function useQuizAuthoring({
             }
             // The last failed save is gone: its error no longer blocks
             // Save changes.
-            if (!failedQuestionSaveRef.current && updateQuestion.error)
+            // (Not while another save is on its way: resetting would cut it
+            // loose from its callbacks; the next save clears the error.)
+            if (
+              !failedQuestionSaveRef.current &&
+              updateQuestion.error &&
+              !questionSaveInFlightRef.current
+            )
               updateQuestion.reset();
           },
         },
