@@ -6,15 +6,36 @@ import {
 import type {
   AssignQuizRequest,
   CreateQuizQuestionRequest,
+  CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
   SetQuizCoursePricingRequest,
   UpdateQuizAssignmentRequest,
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
+import { lessonNotesKeys } from "../lesson-notes";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";
+/**
+ * Notes ask what each quiz they hold is now (published, deleted, on a
+ * lesson). After a quiz changed, every such answer is asked again, so the
+ * Edit lesson page's counts and the notes' cards follow.
+ */
+function refreshNoteLinks(qc: ReturnType<typeof useQueryClient>) {
+  void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
+}
+
+export function useCreateQuiz() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateQuizRequest) => quizzesService.create(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(quizKeys.detail(data.id), data);
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+    },
+  });
+}
 export function useCreateQuizWithQuestions() {
   const qc = useQueryClient();
   return useMutation({
@@ -96,6 +117,7 @@ export function usePublishQuiz() {
       const id = typeof target === "string" ? target : target.id;
       void qc.invalidateQueries({ queryKey: quizKeys.detail(id) });
       void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -107,6 +129,7 @@ export function useSetQuizStatus() {
     onSuccess: (quiz) => {
       qc.setQueryData(quizKeys.detail(quiz.id), quiz);
       void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -184,6 +207,7 @@ export function useAssignQuiz() {
       void qc.invalidateQueries({
         queryKey: quizKeys.all,
       });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -236,6 +260,7 @@ export function useDeleteQuiz() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -270,6 +295,7 @@ export function useDeleteQuizAssignment() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      refreshNoteLinks(qc);
     },
   });
 }

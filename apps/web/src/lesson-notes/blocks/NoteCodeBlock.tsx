@@ -3,17 +3,24 @@ import type {
   NoteMathBlock as NoteMathBlockData,
 } from "@veolms/contracts";
 import { HighlightedCodeBlock } from "../../components/code/HighlightedCodeBlock";
+import { useNoteIdeasLook } from "./NoteBlocksContext";
 import { NoteInlineContent } from "./NoteInlineContent";
 import { NOTE_CAPTION_CLASS, NOTE_CARD_CLASS } from "./noteBlockStyles";
 
-/** Code, coloured by the app's one highlighter (the discussions' and chat's). */
+/** Code, coloured as in the coding labs (the notes editor colours it the same). */
 export function NoteCodeBlock({ block }: { block: NoteCodeBlockData }) {
+  // In the ideas look code sits in the quiet frame (`quiet`).
+  const ideasLook = useNoteIdeasLook();
   return (
     <figure className="my-1 min-w-0">
       <HighlightedCodeBlock
         code={block.code}
         language={block.language === "plain text" ? "text" : block.language}
         wrap={block.wrap}
+        fileName={block.fileName}
+        lineNumbers={block.lineNumbers}
+        quiet={ideasLook}
+        labColours
         className="my-0"
       />
       {block.caption.length ? (

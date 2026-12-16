@@ -6,6 +6,10 @@ import type { AssistantCard as Card } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
 import { useStopAssistantCard } from "../../services/assistant";
 import { cn } from "../../lib/utils";
+import {
+  AssistantBlocksReply,
+  type ReplyPictureSource,
+} from "./AssistantBlocksReply";
 import { AssistantReply } from "./AssistantReply";
 import { KIND_LABELS, StepIcon, STEP_STATE_NAMES } from "./assistantCardParts";
 
@@ -32,11 +36,18 @@ const FINISHED: ReadonlySet<Card["state"]> = new Set([
 export function AssistantCard({
   card,
   onError,
+  pictures,
 }: {
   card: Card;
   onError: (message: string) => void;
+  pictures?: ReplyPictureSource;
 }) {
   const stop = useStopAssistantCard(card.roomId);
+  if (card.blocks.length > 0) {
+    return (
+      <AssistantBlocksReply card={card} onError={onError} pictures={pictures} />
+    );
+  }
   if (card.text !== null) {
     return (
       <AssistantReply card={{ ...card, text: card.text }} onError={onError} />

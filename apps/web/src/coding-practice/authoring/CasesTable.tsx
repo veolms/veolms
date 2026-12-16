@@ -1,19 +1,22 @@
 import { useState } from "react";
+import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { CodingTestCase } from "@veolms/contracts";
 import { CODING_LIMITS } from "@veolms/contracts";
 import { Button } from "../../components/Button";
-import { Checkbox } from "../../components/Checkbox";
-import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { ThemedSelect } from "../../ThemedSelect";
-import {
-  FIELD,
-  HAIRLINE,
-  IconAction,
-  MONO,
-  SELECT_TRIGGER,
-} from "../shared/ui";
+import { ChoiceButtons } from "../../components/lesson-editor/ChoiceButtons";
+import { OutlinedItem } from "../../components/lesson-editor/OutlinedItem";
+import { Switch } from "../../home-page-settings/homePageSettingsControls";
+import { IconAction, LAB_FIELD, LAB_LABEL, MONO } from "../shared/ui";
+
+const COMPARE_OPTIONS: {
+  value: CodingTestCase["compare"];
+  label: string;
+}[] = [
+  { value: "deepEqual", label: "Exactly" },
+  { value: "approx", label: "Number ±0.000001" },
+];
 
 function toJson(value: unknown) {
   try {
@@ -58,7 +61,7 @@ function JsonCell({
           setInvalid(true);
         }
       }}
-      className={`${FIELD} min-h-9 resize-y py-1.5 ${MONO} sm:text-[0.8125rem]! ${invalid ? "border-rose-500!" : ""}`}
+      className={`${LAB_FIELD} min-h-9.5 resize-y py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
     />
   );
 }
@@ -72,11 +75,9 @@ const newId = () => `t${Date.now().toString(36)}${(nextId++).toString(36)}`;
  */
 export function CasesTable({
   cases,
-  functionName,
   onChange,
 }: {
   cases: CodingTestCase[];
-  functionName: string;
   onChange: (cases: CodingTestCase[]) => void;
 }) {
   const update = (id: string, patch: Partial<CodingTestCase>) =>
@@ -85,91 +86,97 @@ export function CasesTable({
     );
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-(--text-secondary)">
-          Each row calls{" "}
-          <code className={`${MONO} text-(--text)`}>
-            {functionName || "yourFunction"}(…)
-          </code>{" "}
-          with the arguments, as JSON separated by commas. Optional: with no
-          rows, learners just run their code and mark it done.
-        </p>
-      </div>
-      <ol className={`grid gap-2`}>
-        {cases.map((test, index) => (
-          <li
-            key={test.id}
-            className={`grid gap-2 rounded-xl border p-3 ${HAIRLINE}`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-(--muted)">
-                {index + 1}
-              </span>
-              <input
-                aria-label={`Test ${index + 1} name`}
-                value={test.name}
-                onChange={(event) =>
-                  update(test.id, { name: event.target.value })
+      <p className="text-[0.8125rem] leading-normal text-(--le-text-3)">
+        Write arguments as JSON, separated by commas. With no tests, learners
+        just run their code and mark it done.
+      </p>
+      {cases.length > 0 ? (
+        <ol className="grid gap-3">
+          {cases.map((test, index) => (
+            <li key={test.id}>
+              <OutlinedItem
+                number={index + 1}
+                title={
+                  <input
+                    aria-label={`Test ${index + 1} name`}
+                    value={test.name}
+                    onChange={(event) =>
+                      update(test.id, { name: event.target.value })
+                    }
+                    placeholder="What it checks"
+                    className={`${LAB_FIELD} h-9.5`}
+                  />
                 }
-                placeholder="What it checks"
-                className={`${FIELD} h-9 min-w-40 flex-1`}
-              />
-              <Checkbox
-                checked={test.hidden}
-                onCheckedChange={(hidden) => update(test.id, { hidden })}
-                label="Hidden"
-              />
-              <IconAction
-                label={`Remove test ${index + 1}`}
-                onClick={() =>
-                  onChange(cases.filter((item) => item.id !== test.id))
+                trailing={
+                  <>
+                    <span className="inline-flex items-center gap-2 text-[0.8125rem] text-(--le-text-2)">
+                      <EyeSlash
+                        size={15}
+                        aria-hidden="true"
+                        className="text-(--le-text-4)"
+                      />
+                      <span aria-hidden="true">Hidden</span>
+                      <Switch
+                        checked={test.hidden}
+                        onChange={(hidden) => update(test.id, { hidden })}
+                        label="Hidden"
+                      />
+                    </span>
+                    <IconAction
+                      label={`Remove test ${index + 1}`}
+                      onClick={() =>
+                        onChange(cases.filter((item) => item.id !== test.id))
+                      }
+                    >
+                      <Trash
+                        size={15}
+                        aria-hidden="true"
+                        className="text-(--danger)"
+                      />
+                    </IconAction>
+                  </>
                 }
               >
-                <Trash size={15} aria-hidden="true" />
-              </IconAction>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto]">
-              <label className="grid gap-1 text-xs font-semibold text-(--text-secondary)">
-                Arguments
-                <JsonCell
-                  value={test.args}
-                  wrapArray
-                  label={`Test ${index + 1} arguments`}
-                  onChange={(args) =>
-                    update(test.id, {
-                      args: Array.isArray(args) ? args : [args],
-                    })
-                  }
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-semibold text-(--text-secondary)">
-                Expected
-                <JsonCell
-                  key={toJson(test.expected)}
-                  value={test.expected}
-                  label={`Test ${index + 1} expected value`}
-                  onChange={(expected) => update(test.id, { expected })}
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-semibold text-(--text-secondary)">
-                Compare
-                <ThemedSelect<"deepEqual" | "approx">
-                  triggerClassName={SELECT_TRIGGER}
-                  value={test.compare}
-                  onValueChange={(compare) => update(test.id, { compare })}
-                  options={[
-                    ["deepEqual", "Exactly"],
-                    ["approx", "Number ±0.000001"],
-                  ]}
-                  ariaLabel={`Test ${index + 1} comparison`}
-                />
-              </label>
-            </div>
-          </li>
-        ))}
-      </ol>
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_auto]">
+                  <label className={LAB_LABEL}>
+                    Arguments
+                    <JsonCell
+                      value={test.args}
+                      wrapArray
+                      label={`Test ${index + 1} arguments`}
+                      onChange={(args) =>
+                        update(test.id, {
+                          args: Array.isArray(args) ? args : [args],
+                        })
+                      }
+                    />
+                  </label>
+                  <label className={LAB_LABEL}>
+                    Expected
+                    <JsonCell
+                      key={toJson(test.expected)}
+                      value={test.expected}
+                      label={`Test ${index + 1} expected value`}
+                      onChange={(expected) => update(test.id, { expected })}
+                    />
+                  </label>
+                  <div className={LAB_LABEL}>
+                    <span aria-hidden="true">Compare</span>
+                    <ChoiceButtons
+                      label={`Test ${index + 1} comparison`}
+                      value={test.compare}
+                      onChange={(compare) => update(test.id, { compare })}
+                      options={COMPARE_OPTIONS}
+                    />
+                  </div>
+                </div>
+              </OutlinedItem>
+            </li>
+          ))}
+        </ol>
+      ) : null}
       <Button
-        variant="quiet"
+        variant="helper"
         elevation="flat"
         className="justify-self-start"
         disabled={cases.length >= CODING_LIMITS.maxTests}

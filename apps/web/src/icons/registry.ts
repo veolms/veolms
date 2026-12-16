@@ -1,5 +1,6 @@
 import { ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { ClockIcon } from "@phosphor-icons/react/Clock";
 import { Copy as CopyIcon } from "@phosphor-icons/react/Copy";
@@ -23,6 +24,7 @@ import {
   Download,
   Lock,
   Mail,
+  MessageCircleMore,
   UserRoundKey,
   ShieldCheck,
   Smartphone,
@@ -49,6 +51,7 @@ export type IconGlyph = ComponentType<IconGlyphProps>;
 export const iconRegistry = {
   email: { lucide: Mail, phosphor: EnvelopeSimple },
   mobile: { lucide: Smartphone, phosphor: DeviceMobile },
+  chat: { lucide: MessageCircleMore, phosphor: ChatCircleDots },
   validationError: { lucide: CircleAlert, phosphor: WarningCircle },
   arrowLeft: { lucide: ArrowLeftGlyph, phosphor: ArrowLeft },
   arrowRight: { lucide: ArrowRightGlyph, phosphor: ArrowRight },

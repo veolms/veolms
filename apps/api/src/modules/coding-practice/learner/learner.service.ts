@@ -17,6 +17,7 @@ import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import type { StreakThresholdPolicy } from "../../platform/index.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentState,
@@ -53,6 +54,75 @@ const publishedVersions = createCache<{
   ttlMs: 30 * 60_000,
   maxBytes: 16 * 1024 * 1024,
 });
+
+/**
+ * Why a lab cannot sit in a lesson's note, or null when it can. Answers for
+ * the notes feature so it never reads coding tables itself.
+ */
+export async function noteLabProblem(
+  db: DatabaseExecutor,
+  assignmentId: string,
+  lessonId: string,
+): Promise<"other_lesson" | "unpublished" | "deleted" | null> {
+  const row = await repo.findAssignmentRow(db, assignmentId);
+  if (!row) return "deleted";
+  if (row.lesson_id !== lessonId) return "other_lesson";
+  if (row.exercise_version_id === null) return "unpublished";
+  return null;
+}
+
+/**
+ * Title and kind of each lab of this lesson. A deleted lab and a lab of
+ * another lesson are left out: its problem says why, and its title is not
+ * shown to someone who may not see that lesson's labs.
+ */
+export async function noteLabDetails(
+  db: DatabaseExecutor,
+  lessonId: string,
+  assignmentIds: readonly string[],
+): Promise<
+  Map<string, { title: string; kind: CodingExerciseKind; noteOnly: boolean }>
+> {
+  const found = new Map<
+    string,
+    { title: string; kind: CodingExerciseKind; noteOnly: boolean }
+  >();
+  for (const id of assignmentIds) {
+    const row = await repo.findAssignmentRow(db, id);
+    if (!row || row.lesson_id !== lessonId) continue;
+    const exercise = await repo.findExercise(db, row.exercise_id);
+    if (exercise) {
+      found.set(id, {
+        title: exercise.title,
+        kind: exercise.kind as CodingExerciseKind,
+        noteOnly: row.note_only,
+      });
+    }
+  }
+  return found;
+}
+
+/** The lesson's published labs, note-only ones too, for the notes editor's picker. */
+export async function listNoteLabs(
+  db: DatabaseExecutor,
+  lessonId: string,
+  userId: string,
+) {
+  const rows = await repo.listLecturePractice(
+    db,
+    lessonId,
+    userId,
+    false,
+    true,
+  );
+  return rows.map((row) => ({
+    assignmentId: row.id,
+    title: row.title,
+    kind: row.kind as CodingExerciseKind,
+    estimatedMinutes: row.estimated_minutes,
+    noteOnly: row.note_only,
+  }));
+}
 
 const SUBMISSION_HISTORY_LIMIT = 20;
 /** Coding seconds the first save of a question may count. */
@@ -548,7 +618,9 @@ export function createLearnerService(options: CodingServiceOptions) {
     const files = assertLearnerFiles(content, payload.files);
     const now = new Date();
     // A draft lost in a failover only costs the last edits, which the
-    // device still holds: it need not wait for the standby.
+    // device still holds: it need not wait for the standby. The threshold is
+    // read before the transaction opens so it holds no second connection.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
     await withLocalCommit(database, async (trx) => {
       await repo.upsertDraft(trx, {
         userId: actor.id,
@@ -562,6 +634,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         activeSeconds: payload.activeSeconds ?? 0,
         completions: 0,
         now,
+        thresholdPolicy,
       });
     });
     return { savedAt: now.toISOString() };
@@ -580,6 +653,7 @@ export function createLearnerService(options: CodingServiceOptions) {
       activeSeconds: number;
       completions: number;
       now: Date;
+      thresholdPolicy: StreakThresholdPolicy;
     },
   ) {
     const seconds =
@@ -599,6 +673,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         courseId,
         seconds,
         completions: input.completions,
+        thresholdPolicy: input.thresholdPolicy,
       });
   }
 
@@ -668,6 +743,9 @@ export function createLearnerService(options: CodingServiceOptions) {
 
     const submissionId = crypto.randomUUID();
     const now = new Date();
+    // Read before the transaction opens, so it never needs a second
+    // connection while it holds one.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
     const work = async (trx: DatabaseExecutor) => {
       const previous = await repo.findLearnerState(trx, actor.id, assignmentId);
       await repo.insertSubmission(trx, {
@@ -700,6 +778,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         activeSeconds: payload.activeSeconds ?? 0,
         completions: firstPass ? 1 : 0,
         now,
+        thresholdPolicy,
       });
       if (payload.activeSeconds)
         state =

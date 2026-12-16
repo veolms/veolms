@@ -11,7 +11,7 @@ import { toClientGatewayError } from "./commerce.errors.ts";
 const refused = () =>
   new AppError(403, "PAYMENT_GATEWAY_ERROR", "Access is forbidden");
 
-test("a provider refusal reaches the client as a 4xx, never a 502", () => {
+await test("a provider refusal reaches the client as a 4xx, never a 502", () => {
   const out = toClientGatewayError(refused()) as AppError;
   assert.equal(out.statusCode, 422);
   assert.equal(out.code, "PAYMENT_GATEWAY_ERROR");
@@ -22,7 +22,7 @@ test("a provider refusal reaches the client as a 4xx, never a 502", () => {
   assert.equal((out.cause as AppError).message, "Access is forbidden");
 });
 
-test("staff are shown the provider's own words", () => {
+await test("staff are shown the provider's own words", () => {
   const out = toClientGatewayError(refused(), {
     showProviderText: true,
   }) as AppError;
@@ -33,7 +33,7 @@ test("staff are shown the provider's own words", () => {
   );
 });
 
-test("gateway outages and other errors pass through unchanged", () => {
+await test("gateway outages and other errors pass through unchanged", () => {
   const timeout = new AppError(504, "PAYMENT_GATEWAY_ERROR", "timed out");
   assert.equal(toClientGatewayError(timeout), timeout);
   const other = new AppError(400, "SOMETHING_ELSE", "x");

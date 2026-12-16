@@ -63,6 +63,7 @@ export interface LessonPlayerSlotProps {
   currentLessonUuid: string | undefined;
   selectedLesson: number;
   courseId: string | undefined;
+  courseSlug: string | undefined;
   resumeLessonVideoPlayback: () => void;
   updateSelectedLessonProgress: (progress: number) => void;
   nextLessonId: number | undefined;
@@ -99,6 +100,7 @@ export function LessonPlayerSlot({
   currentLessonUuid,
   selectedLesson,
   courseId,
+  courseSlug,
   resumeLessonVideoPlayback,
   updateSelectedLessonProgress,
   nextLessonId,
@@ -231,6 +233,7 @@ export function LessonPlayerSlot({
             <NotesStage
               key={currentLessonUuid ?? selectedLesson}
               courseId={courseId}
+              courseSlug={courseSlug}
               lessonId={currentLessonUuid}
               lessonTitle={lessonTitle}
               onBackToVideo={() => {

@@ -22,7 +22,7 @@ import {
 import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { inputClass } from "../coupons/couponHelpers";
+import { inputClass } from "../components/formStyles";
 import { getApiError } from "../lib/api-error";
 import {
   useAddAiModel,

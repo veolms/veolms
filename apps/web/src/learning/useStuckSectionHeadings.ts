@@ -69,11 +69,34 @@ export function useStuckSectionHeadings(
     const scrollport = scrollportRef.current;
     if (!enabled || !scrollport) return undefined;
 
+    // Headings this has written to: only those are cleared again.
+    const marked = new Set<HTMLElement>();
     const clear = (heading: HTMLElement, frame: HTMLElement | null) => {
+      marked.delete(heading);
       heading.style.removeProperty("--section-foot-radius");
       heading.style.removeProperty("--section-foot-border-width");
       frame?.style.removeProperty("--frame-clip-top");
     };
+    // Where each open section lies in the list (from the list's top),
+    // measured again only when something changes size. Measured on every
+    // scroll event, all of them, the 600-lesson list with its sections open
+    // spent 3.5 ms a scroll event here at full speed (14 ms at phone speed,
+    // 8 Dec 2026); now only the one or two at the line are measured.
+    let places: { heading: HTMLElement; top: number; bottom: number }[] | null =
+      null;
+    const measurePlaces = (scrollportTop: number, scrollTop: number) =>
+      [
+        ...scrollport.querySelectorAll<HTMLElement>(
+          OPEN_SECTION_HEADING_SELECTOR,
+        ),
+      ].map((heading) => {
+        const bounds = heading.parentElement?.getBoundingClientRect();
+        return {
+          heading,
+          top: bounds ? bounds.top - scrollportTop + scrollTop : 0,
+          bottom: bounds ? bounds.bottom - scrollportTop + scrollTop : 0,
+        };
+      });
     const clearAll = () => {
       for (const heading of scrollport.querySelectorAll<HTMLElement>(
         OPEN_SECTION_HEADING_SELECTOR,
@@ -182,42 +205,49 @@ export function useStuckSectionHeadings(
       // Every heading is measured before any is written to. Measured and
       // written to in turn, the page was laid out again for each open
       // section on every scroll event.
-      const measured = [
-        ...scrollport.querySelectorAll<HTMLElement>(
-          OPEN_SECTION_HEADING_SELECTOR,
-        ),
-      ].map((heading) => {
-        const section = heading.parentElement;
-        const frame = heading.nextElementSibling as HTMLElement | null;
-        const sectionBounds = section?.getBoundingClientRect();
-        // A section below the line, or passed behind the bar whole: its
-        // heading holds nothing, whatever its own place.
-        if (
-          !sectionBounds ||
-          sectionBounds.top >= line - 0.5 ||
-          sectionBounds.bottom <= hiddenAt
-        ) {
-          return { heading, frame, stuck: null };
-        }
-        const headingBounds = heading.getBoundingClientRect();
-        if (headingBounds.bottom <= hiddenAt) {
-          return { heading, frame, stuck: null };
-        }
-        return {
-          heading,
-          frame,
-          stuck: {
-            sectionBottom: sectionBounds.bottom,
-            headingBottom: headingBounds.bottom,
-            frameTop: frame?.getBoundingClientRect().top ?? 0,
-          },
-        };
-      });
+      places ??= measurePlaces(scrollportTop, scrollTop);
+      // The sections at the line by their kept places (with room to
+      // spare), and any written to last time: only these are measured.
+      const measured = places
+        .filter(
+          ({ heading, top, bottom }) =>
+            marked.has(heading) ||
+            (top - scrollTop + scrollportTop < line + 64 &&
+              bottom - scrollTop + scrollportTop > hiddenAt - 64),
+        )
+        .map(({ heading }) => {
+          const section = heading.parentElement;
+          const frame = heading.nextElementSibling as HTMLElement | null;
+          const sectionBounds = section?.getBoundingClientRect();
+          // A section below the line, or passed behind the bar whole: its
+          // heading holds nothing, whatever its own place.
+          if (
+            !sectionBounds ||
+            sectionBounds.top >= line - 0.5 ||
+            sectionBounds.bottom <= hiddenAt
+          ) {
+            return { heading, frame, stuck: null };
+          }
+          const headingBounds = heading.getBoundingClientRect();
+          if (headingBounds.bottom <= hiddenAt) {
+            return { heading, frame, stuck: null };
+          }
+          return {
+            heading,
+            frame,
+            stuck: {
+              sectionBottom: sectionBounds.bottom,
+              headingBottom: headingBounds.bottom,
+              frameTop: frame?.getBoundingClientRect().top ?? 0,
+            },
+          };
+        });
       for (const { heading, frame, stuck } of measured) {
         if (!stuck) {
-          clear(heading, frame);
+          if (marked.has(heading)) clear(heading, frame);
           continue;
         }
+        marked.add(heading);
         // How much of the frame is still below the heading, up to the
         // depth of its foot. At the height where the heading's bottom
         // meets the foot's arc, the arc is this far in from the side; the
@@ -283,7 +313,10 @@ export function useStuckSectionHeadings(
     // painted: lessons above one that holds a heading growing or
     // shrinking move its frame under the heading, and a cut measured
     // before that would crop the lessons below it for a frame.
-    const resizeObserver = new ResizeObserver(() => update());
+    const resizeObserver = new ResizeObserver(() => {
+      places = null;
+      update();
+    });
     resizeObserver.observe(scrollport);
     const lessonList = scrollport.querySelector(LESSON_LIST_SELECTOR);
     if (lessonList) resizeObserver.observe(lessonList);

@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab list rows</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --canvas: #171b22;
+        --surface: #282f39;
+        --track: #1d232c;
+        --strong: #303843;
+        --selected: #293b58;
+        --text: #f4f8ff;
+        --text2: #dce6f6;
+        --muted: #a6b9d4;
+        --accent: #7193ff;
+        --green: #4ade80;
+        --amber: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0f1217;
+        color: var(--text);
+        font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+        padding: 28px 32px 60px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 6px;
+      }
+      .lead {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.55;
+        max-width: 78ch;
+        margin: 0 0 24px;
+      }
+      .opts {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        gap: 18px;
+      }
+      .option {
+        border: 2px solid transparent;
+        border-radius: 18px;
+        background: #13171d;
+        padding: 16px;
+        cursor: pointer;
+      }
+      .option.selected {
+        border-color: var(--accent);
+      }
+      .option h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .letter {
+        display: inline-grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        background: var(--strong);
+        font-size: 12px;
+      }
+      .why {
+        color: var(--muted);
+        font-size: 12.5px;
+        line-height: 1.5;
+        margin: 0 0 14px;
+        min-height: 56px;
+      }
+      .list {
+        background: var(--canvas);
+        border-radius: 14px;
+        padding: 12px;
+        display: grid;
+        gap: 6px;
+        width: 100%;
+        max-width: 290px;
+      }
+      .new {
+        font: inherit;
+        font-weight: 600;
+        font-size: 13px;
+        border: 0;
+        border-radius: 9px;
+        height: 36px;
+        background: #2c3a52;
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        margin-bottom: 6px;
+      }
+      .num {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: var(--strong);
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        flex: none;
+        color: var(--text2);
+      }
+      .on .num {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .title {
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        display: inline-block;
+        flex: none;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      /* today */
+      .t-item {
+        display: flex;
+        gap: 10px;
+        padding: 10px;
+        border-radius: 11px;
+      }
+      .t-item.on {
+        background: var(--selected);
+      }
+      .t-meta {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .t-lvl {
+        background: var(--green);
+        color: #0b2615;
+        border-radius: 6px;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      /* J */
+      .j-item {
+        display: flex;
+        gap: 12px;
+        padding: 12px;
+        border-radius: 12px;
+      }
+      .j-item.on {
+        background: var(--selected);
+      }
+      .j-meta {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        margin-top: 7px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .j-meta span {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .bars {
+        display: inline-flex;
+        gap: 2px;
+        align-items: flex-end;
+      }
+      .bars i {
+        width: 3px;
+        border-radius: 1px;
+        background: #3a4656;
+      }
+      .bars i.f {
+        background: var(--green);
+      }
+      .j-note {
+        margin-top: 7px;
+        font-size: 12px;
+        color: var(--amber);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      /* K */
+      .k-item {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 4px 12px;
+        padding: 12px;
+        border-radius: 12px;
+        align-items: center;
+      }
+      .k-item.on {
+        background: var(--selected);
+      }
+      .k-sub {
+        grid-column: 2 / 4;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .k-lvl {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--green);
+      }
+      /* L */
+      .l-item {
+        padding: 12px 12px 12px 14px;
+        border-radius: 12px;
+        position: relative;
+      }
+      .l-item.on {
+        background: var(--selected);
+      }
+      .l-top {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .l-chips {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      .l-chip {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+        font-size: 11.5px;
+        color: var(--text2);
+        background: var(--track);
+        border-radius: 7px;
+        padding: 3px 8px;
+      }
+      .on .l-chip {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .l-chip.lvl {
+        color: #86efac;
+      }
+      .l-chip.note {
+        color: #fcd34d;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>The lab list: more room for each lab</h1>
+    <p class="lead">
+      Today's row puts the kind, the level and the status on one tight line.
+      Each version below gives the title room and separates the facts. The same
+      row style would also serve the quiz switcher and anywhere else a list like
+      this appears. Click the one you like.
+    </p>
+    <div class="opts">
+      <div class="option" style="cursor: default">
+        <h2><span class="letter">·</span> Today</h2>
+        <p class="why">For comparison.</p>
+        <div class="list">
+          <button class="new">+ New lab</button>
+          <div class="t-item on">
+            <span class="num">1</span>
+            <div>
+              <div class="title">Find a file's extension</div>
+              <div class="t-meta">
+                Function <span class="t-lvl">Easy</span
+                ><span class="dot"></span>Live
+              </div>
+            </div>
+          </div>
+          <div class="t-item">
+            <span class="num">2</span>
+            <div>
+              <div class="title">Share an add function</div>
+              <div class="t-meta">
+                Function <span class="t-lvl">Easy</span
+                ><span class="dot"></span>Live
+              </div>
+              <div class="t-meta" style="color: var(--amber)">
+                Only in notes
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="option" data-choice="j" onclick="toggleSelect(this)">
+        <h2><span class="letter">J</span> Spaced facts, quiet level</h2>
+        <p class="why">
+          More padding and a wider gap between facts. The green pill becomes
+          three small bars (one lit for Easy) beside the word, so the status dot
+          is the only strong colour.
+        </p>
+        <div class="list">
+          <button class="new">+ New lab</button>
+          <div class="j-item on">
+            <span class="num">1</span>
+            <div>
+              <div class="title">Find a file's extension</div>
+              <div class="j-meta">
+                <span>Function</span
+                ><span
+                  ><span class="bars"
+                    ><i class="f" style="height: 5px"></i
+                    ><i style="height: 8px"></i
+                    ><i style="height: 11px"></i></span
+                  >Easy</span
+                ><span><span class="dot"></span>Live</span>
+              </div>
+            </div>
+          </div>
+          <div class="j-item">
+            <span class="num">2</span>
+            <div>
+              <div class="title">Share an add function</div>
+              <div class="j-meta">
+                <span>Function</span
+                ><span
+                  ><span class="bars"
+                    ><i class="f" style="height: 5px"></i
+                    ><i style="height: 8px"></i
+                    ><i style="height: 11px"></i></span
+                  >Easy</span
+                ><span><span class="dot"></span>Live</span>
+              </div>
+              <div class="j-note">▣ Only in notes</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="option" data-choice="k" onclick="toggleSelect(this)">
+        <h2><span class="letter">K</span> Status on the right</h2>
+        <p class="why">
+          The title line holds the status at its far right, so your eye finds
+          "Live" or "Draft" down one edge. The line under it is plain words:
+          kind and level.
+        </p>
+        <div class="list">
+          <button class="new">+ New lab</button>
+          <div class="k-item on">
+            <span class="num">1</span
+            ><span class="title">Find a file's extension</span
+            ><span class="dot"></span><span></span
+            ><span class="k-sub"
+              >Function · <span class="k-lvl">Easy</span></span
+            >
+          </div>
+          <div class="k-item">
+            <span class="num">2</span
+            ><span class="title">Share an add function</span
+            ><span class="dot"></span><span></span
+            ><span class="k-sub"
+              >Function · <span class="k-lvl">Easy</span> ·
+              <span style="color: var(--amber)">Only in notes</span></span
+            >
+          </div>
+        </div>
+      </div>
+
+      <div class="option" data-choice="l" onclick="toggleSelect(this)">
+        <h2><span class="letter">L</span> Soft tags</h2>
+        <p class="why">
+          Each fact gets its own small, soft tag with room between them. Colour
+          lives in the words only, never in a bright filled pill.
+        </p>
+        <div class="list">
+          <button class="new">+ New lab</button>
+          <div class="l-item on">
+            <div class="l-top">
+              <span class="num">1</span
+              ><span class="title">Find a file's extension</span>
+            </div>
+            <div class="l-chips" style="margin-left: 36px">
+              <span class="l-chip">Function</span
+              ><span class="l-chip lvl">Easy</span
+              ><span class="l-chip"><span class="dot"></span>Live</span>
+            </div>
+          </div>
+          <div class="l-item">
+            <div class="l-top">
+              <span class="num">2</span
+              ><span class="title">Share an add function</span>
+            </div>
+            <div class="l-chips" style="margin-left: 36px">
+              <span class="l-chip">Function</span
+              ><span class="l-chip lvl">Easy</span
+              ><span class="l-chip"><span class="dot"></span>Live</span
+              ><span class="l-chip note">Only in notes</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

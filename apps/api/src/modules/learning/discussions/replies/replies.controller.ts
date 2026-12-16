@@ -6,6 +6,7 @@ import type {
   ListLearningRepliesQuery,
   UpdateLearningReplyRequest,
 } from "@veolms/contracts";
+import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
 import type { RepliesService } from "./replies.service.ts";
 
@@ -57,6 +58,7 @@ export function createRepliesController({
   database: DatabaseExecutor;
   service: RepliesService;
 }): RepliesController {
+  const audit = createStaffAudit(database);
   return {
     async createReply(request, reply) {
       const user = request.user!;
@@ -74,6 +76,11 @@ export function createRepliesController({
         attachmentIds: body.attachmentIds,
       });
 
+      await audit.recordIfTa(user, "discussion.reply_created", {
+        type: "reply",
+        id: created.id,
+        details: { threadId },
+      });
       await reply.status(201).send(created);
     },
 
@@ -102,6 +109,10 @@ export function createRepliesController({
         discussionActor(user),
         body,
       );
+      await audit.recordIfTa(user, "discussion.reply_updated", {
+        type: "reply",
+        id: replyId,
+      });
       await reply.status(200).send(updated);
     },
 
@@ -110,6 +121,10 @@ export function createRepliesController({
       const { replyId } = request.params;
 
       await service.deleteReply(database, replyId, discussionActor(user));
+      await audit.recordIfTa(user, "discussion.reply_deleted", {
+        type: "reply",
+        id: replyId,
+      });
       await reply.status(200).send({ message: "Reply deleted successfully." });
     },
 

@@ -4,12 +4,18 @@ import type { Kysely } from "kysely";
 
 import type { AppServices } from "../services/index.ts";
 import type { PaymentEventQueue } from "../modules/commerce/webhooks/payment-event.queue.ts";
+import type { Clock } from "./clock.ts";
 
 /** Options `@fastify/autoload` hands to every module in `src/routes`. */
 export type RoutePluginOptions = {
   prefix: string;
   database: Kysely<Database>;
   services: AppServices;
+  /**
+   * The current instant. Production gets `systemClock`; tests inject a
+   * mutable one so learning days, thresholds and reminders can be moved.
+   */
+  clock: Clock;
   /**
    * The already-running payment event queue, started once in
    * background-jobs.ts. webhooks/webhook.routes.ts enqueues into this

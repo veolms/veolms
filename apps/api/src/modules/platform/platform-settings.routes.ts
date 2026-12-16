@@ -28,6 +28,7 @@ const platformSettingsRoutes: RoutePlugin = async (app, options) => {
   const service = createPlatformSettingsService({
     database: options.database,
     onSecuritySettingsChange: sessionService.forgetCachedAuthContexts,
+    clock: options.clock,
   });
   const controller = createPlatformSettingsController({
     service,

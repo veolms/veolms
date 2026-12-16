@@ -55,6 +55,8 @@ export interface CodingAssignmentTable {
   /** Null: the course-wide entry (the course's practice list). */
   lesson_id: string | null;
   required: Generated<boolean>;
+  /** Lives only in the lesson's notes: not in learners' lab lists or counts. */
+  note_only: Generated<boolean>;
   solution_policy: Generated<CodingSolutionPolicy>;
   solution_after_failed_submits: Generated<number>;
   created_at: Generated<Date>;

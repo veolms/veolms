@@ -1,6 +1,6 @@
 import { PUBLIC_PROFILE_USERNAME_MAX_LENGTH } from "@veolms/contracts";
 
-import { DISPLAY_NAME_MAX_LENGTH } from "./auth.constants.ts";
+import { DISPLAY_NAME_MAX_LENGTH, TA_ROLE } from "./auth.constants.ts";
 import type { MfaState, SessionUser, UserProfileFields } from "./auth.types.ts";
 import {
   isLocalAnyCourseUnenroll,
@@ -48,6 +48,9 @@ function presentAccount(profile: UserProfileFields, roles: string[]) {
     mobileVerified: profile.mobileVerified,
     roles,
     isTestAccount: isTestLoginAccount(profile.email),
+    // Hides the profile controls; the API refuses the changes either way
+    // (any account in ta_accounts, whatever its roles).
+    isTaAccount: roles.some((role) => role.toLowerCase() === TA_ROLE),
     localAnyCourseUnenroll: isLocalAnyCourseUnenroll(),
   };
 }

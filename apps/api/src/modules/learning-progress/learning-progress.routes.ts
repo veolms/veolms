@@ -29,6 +29,7 @@ const learningProgressRoutes: RoutePlugin = async (app, options) => {
   const service = createLearningProgressService({
     database: options.database,
     services: options.services,
+    clock: options.clock,
   });
   const controller = createLearningProgressController({
     service,

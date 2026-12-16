@@ -145,7 +145,29 @@ export async function listQuizSummaries(
   scope: QuizOwnerScope,
 ) {
   let query = database
+    // Every quiz a published note links: a quiz block anywhere in the copy
+    // learners read (inside toggles, ideas and their folds too). Read once
+    // for the whole list, not once per quiz. A deleted lesson's or course's
+    // notes stay in the table but no learner reaches them, so they don't count.
+    .with("note_quizzes", (db) =>
+      db
+        .selectFrom("course_lesson_notes as n")
+        .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+        .innerJoin("courses as c", "c.id", "l.course_id")
+        .select(
+          sql<string>`jsonb_path_query(n.published_doc, 'lax $.** ? (@.type == "quiz").quizId') #>> '{}'`.as(
+            "quiz_id",
+          ),
+        )
+        .where("n.published_doc", "is not", null)
+        .where("l.deleted_at", "is", null)
+        .where("c.deleted_at", "is", null)
+        .distinct(),
+    )
     .selectFrom("quizzes as q")
+    .leftJoin("note_quizzes as nq", (join) =>
+      join.on(sql<boolean>`nq.quiz_id = q.id::text`),
+    )
     .select((eb) => [
       "q.id",
       "q.title",
@@ -174,6 +196,8 @@ export async function listQuizSummaries(
           ),
         )
         .as("question_count"),
+      // A published note links it (the set is found once, above).
+      sql<boolean>`nq.quiz_id is not null`.as("in_note"),
     ])
     .where("q.deleted_at", "is", null);
   query =
@@ -429,6 +453,7 @@ export async function listOptions(
       "question_id",
       "option_text",
       "is_correct",
+      "feedback",
       "weight",
       "position",
     ])
@@ -464,15 +489,20 @@ export async function listOptionRefs(
     .execute();
 }
 
-/** Options with the answer key, for grading and for a closed attempt's result. */
+/**
+ * Options with the answer key, for grading and for a closed attempt's
+ * result. Each option's reason is read only when the result will show it.
+ */
 export async function listKeyOptions(
   database: DatabaseExecutor,
   questionIds: readonly string[],
+  include: { feedback: boolean } = { feedback: false },
 ) {
   if (questionIds.length === 0) return [];
   return await database
     .selectFrom("quiz_question_options")
     .select(["id", "question_id", "option_text", "is_correct"])
+    .$if(include.feedback, (qb) => qb.select("feedback"))
     .where("question_id", "in", questionIds)
     .orderBy("position", "asc")
     .execute();
@@ -1372,6 +1402,78 @@ export async function listOverdueAttempts(
       ]),
     )
     .orderBy("started_at", "asc")
+    .limit(limit)
+    .execute();
+}
+
+/**
+ * The quizzes a note can use, in one query: the academy's live, published
+ * quizzes with a published version, no assignment, no short-answer question
+ * and at most `maxQuestions` questions in that version. Newest first. Must
+ * agree with `noteQuizProblem`.
+ */
+export async function listNoteUsableQuizzes(
+  database: DatabaseExecutor,
+  academyId: string,
+  maxQuestions: number,
+  limit: number,
+) {
+  return await database
+    .selectFrom("quizzes as q")
+    .innerJoin("quiz_versions as v", (join) =>
+      join.onRef("v.quiz_id", "=", "q.id").on("v.published_at", "is not", null),
+    )
+    .where((eb) =>
+      eb(
+        "v.version_number",
+        "=",
+        eb
+          .selectFrom("quiz_versions as pv")
+          .select((inner) => inner.fn.max("pv.version_number").as("latest"))
+          .whereRef("pv.quiz_id", "=", "q.id")
+          .where("pv.published_at", "is not", null),
+      ),
+    )
+    .select((eb) => [
+      "q.id",
+      "q.title",
+      "q.creator_id",
+      eb
+        .selectFrom("quiz_questions as qq")
+        .select(({ fn }) => fn.countAll<string>().as("count"))
+        .whereRef("qq.quiz_version_id", "=", "v.id")
+        .where("qq.deleted_at", "is", null)
+        .as("question_count"),
+    ])
+    .where("q.academy_id", "=", academyId)
+    .where("q.deleted_at", "is", null)
+    .where("q.status", "=", "published")
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_assignments as qa")
+            .select("qa.id")
+            .whereRef("qa.quiz_id", "=", "q.id"),
+        ),
+      ),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_questions as sq")
+            .select("sq.id")
+            .whereRef("sq.quiz_version_id", "=", "v.id")
+            .where("sq.deleted_at", "is", null)
+            .where("sq.question_type", "=", "short_answer"),
+        ),
+      ),
+    )
+    .where(
+      sql<boolean>`(select count(*) from quiz_questions cq where cq.quiz_version_id = v.id and cq.deleted_at is null) <= ${maxQuestions}`,
+    )
+    .orderBy("q.updated_at", "desc")
     .limit(limit)
     .execute();
 }

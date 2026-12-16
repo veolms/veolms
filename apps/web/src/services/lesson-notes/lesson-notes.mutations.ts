@@ -3,6 +3,8 @@ import type {
   ImportNotionImageRequest,
   ImportNotionImageResponse,
   LessonNoteDraftResponse,
+  NoteQuizCheckRequest,
+  NoteQuizCheckResponse,
   SaveLessonNoteRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
@@ -38,6 +40,10 @@ export function usePublishLessonNote(courseId: string, lessonId: string) {
       void queryClient.invalidateQueries({
         queryKey: lessonNotesKeys.allLearner(),
       });
+      // Publishing changes which linked quizzes and labs are in the notes.
+      void queryClient.invalidateQueries({
+        queryKey: lessonNotesKeys.linksOfLesson(courseId, lessonId),
+      });
       // The curriculum shows a Notes entry from the course overview.
       void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
     },
@@ -56,6 +62,35 @@ export function useDeleteLessonNote(courseId: string, lessonId: string) {
       });
       // The curriculum shows a Notes entry from the course overview.
       void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
+    },
+  });
+}
+
+/**
+ * Checks one answer of a note quiz. When the question changed under the
+ * learner (409 `NOTE_QUIZ_CHANGED`), or is no longer a fit for a note (409
+ * `NOTE_QUIZ_GRADED`) or gone (404), the quiz is asked for again: it then
+ * errors and the block hides itself.
+ */
+export function useCheckNoteQuestion(
+  courseId: string,
+  lessonId: string,
+  quizId: string,
+) {
+  const queryClient = useQueryClient();
+  return useMutation<NoteQuizCheckResponse, ApiError, NoteQuizCheckRequest>({
+    mutationFn: (body) =>
+      lessonNotesService.checkNoteQuestion(courseId, lessonId, quizId, body),
+    onError: (error) => {
+      if (
+        error.code === "NOTE_QUIZ_CHANGED" ||
+        error.code === "NOTE_QUIZ_GRADED" ||
+        error.status === 404
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: lessonNotesKeys.noteQuiz(courseId, lessonId, quizId),
+        });
+      }
     },
   });
 }

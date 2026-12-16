@@ -26,6 +26,7 @@ import type {
   VideoPlaybackToken,
 } from "@veolms/contracts";
 import type { CourseVideo } from "../courseContent";
+import { useNativeMediaScreenHandlers } from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
@@ -127,6 +128,7 @@ import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import type { PlayerErrorReport } from "@veolms/video-player";
 import type { LessonStagePlan } from "../lessonWithoutVideo";
+import { ChapterPictureContext } from "./chapters/chapterPicture";
 
 /** Whether the lesson's video is not playing (none on screen counts too). */
 function isLessonVideoPaused(): boolean {
@@ -587,6 +589,7 @@ export function LessonVideoPlayer({
   refreshPlaybackToken,
   protectedPlayback = false,
 }: LessonVideoPlayerProps) {
+  const nativeScreenHandlers = useNativeMediaScreenHandlers();
   const playerRef = useRef<VideoPlayerHandle>(null);
   // Sharp drag frames from the kept segments, on a mouse or trackpad only.
   const latestPositionRef = useRef(0);
@@ -2234,6 +2237,8 @@ export function LessonVideoPlayer({
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
+      swipeAdjustments={presentation === "full" ? "fullscreen" : "off"}
+      {...nativeScreenHandlers}
       zoomOverflowBoundary={
         presentation === "full" && mobileLandscapeFullscreen
           ? "shell"
@@ -2403,42 +2408,44 @@ export function LessonVideoPlayer({
             endScreenOpen={endScreenVisible}
           />
         ) : (
-          <LessonPlayerControls
-            shortPlayer={shortPlayer && presentation === "full"}
-            seekTimeOnly={seekTimeOnly && presentation === "full"}
-            ambientEnabled={ambientEnabled && !audioOnly}
-            showAmbientControl={!audioOnly}
-            audioOnly={audioOnly}
-            autoplayEnabled={autoplayEnabled}
-            showAutoplayControl={showAutoplayControl}
-            circularSettingsControl={circularSettingsControl}
-            showLessonNavigation={showLessonNavigation}
-            canGoNext={canGoNext}
-            canGoPrevious={canGoPrevious}
-            controlsSuppressed={chromeSuppressed}
-            endScreenOpen={endScreenVisible}
-            onEndScreenDismiss={dismissEndScreen}
-            courseLessonsOpen={courseLessonsOpen}
-            courseLessonsDrawerOpen={courseLessonsDrawerOpen}
-            courseLessonsPanel={courseLessonsPanel}
-            courseLessonsSecondPressHold={courseLessonsSecondPressHold}
-            courseLessonsShortcutLabel={courseLessonsShortcutLabel}
-            courseLessonsSidePanel={courseLessonsSidePanel}
-            courseLessonsBottomSheet={courseLessonsBottomSheet}
-            lessonTitle={lessonTitle}
-            lessonIndex={lessonIndex}
-            totalLessons={totalLessons}
-            chaptersPanelHost={chaptersPanelHost}
-            onAmbientEnabledChange={handleAmbientEnabledChange}
-            onAutoplayEnabledChange={onAutoplayEnabledChange}
-            onCourseLessonsToggle={onCourseLessonsToggle}
-            onGoNext={onGoNext}
-            onGoPrevious={onGoPrevious}
-            onMinimize={onMinimize ? minimizePlayerFromControl : undefined}
-            onMobileLandscapeFullscreenChange={
-              handleMobileLandscapeFullscreenChange
-            }
-          />
+          <ChapterPictureContext.Provider value={media.thumbnailSrc ?? null}>
+            <LessonPlayerControls
+              shortPlayer={shortPlayer && presentation === "full"}
+              seekTimeOnly={seekTimeOnly && presentation === "full"}
+              ambientEnabled={ambientEnabled && !audioOnly}
+              showAmbientControl={!audioOnly}
+              audioOnly={audioOnly}
+              autoplayEnabled={autoplayEnabled}
+              showAutoplayControl={showAutoplayControl}
+              circularSettingsControl={circularSettingsControl}
+              showLessonNavigation={showLessonNavigation}
+              canGoNext={canGoNext}
+              canGoPrevious={canGoPrevious}
+              controlsSuppressed={chromeSuppressed}
+              endScreenOpen={endScreenVisible}
+              onEndScreenDismiss={dismissEndScreen}
+              courseLessonsOpen={courseLessonsOpen}
+              courseLessonsDrawerOpen={courseLessonsDrawerOpen}
+              courseLessonsPanel={courseLessonsPanel}
+              courseLessonsSecondPressHold={courseLessonsSecondPressHold}
+              courseLessonsShortcutLabel={courseLessonsShortcutLabel}
+              courseLessonsSidePanel={courseLessonsSidePanel}
+              courseLessonsBottomSheet={courseLessonsBottomSheet}
+              lessonTitle={lessonTitle}
+              lessonIndex={lessonIndex}
+              totalLessons={totalLessons}
+              chaptersPanelHost={chaptersPanelHost}
+              onAmbientEnabledChange={handleAmbientEnabledChange}
+              onAutoplayEnabledChange={onAutoplayEnabledChange}
+              onCourseLessonsToggle={onCourseLessonsToggle}
+              onGoNext={onGoNext}
+              onGoPrevious={onGoPrevious}
+              onMinimize={onMinimize ? minimizePlayerFromControl : undefined}
+              onMobileLandscapeFullscreenChange={
+                handleMobileLandscapeFullscreenChange
+              }
+            />
+          </ChapterPictureContext.Provider>
         )
       }
       overlays={

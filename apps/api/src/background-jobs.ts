@@ -3,6 +3,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
+import { systemClock, type Clock } from "./lib/clock.ts";
 import {
   createAuthService,
   createSessionService,
@@ -15,6 +16,16 @@ import {
 } from "./modules/commerce/webhooks/payment-event.queue.ts";
 import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/fulfillment.scheduler.ts";
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
+import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
+import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
+import { createMediaService } from "./modules/media/media.service.ts";
+import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
+import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
+import {
+  listAllLearnerUserIds,
+  listWorkshopAudienceUserIds,
+} from "./modules/workshops/workshop-audience.ts";
+import { listPlatformPermissionHolderIds } from "./modules/authorization/authorization.repository.ts";
 import { findIdsMentionedInCourseContent } from "./modules/courses/curriculum/course-content-reference.service.ts";
 import { createDiscussionUploadStore } from "./modules/discussion-uploads/index.ts";
 import { createAttachmentsRepository } from "./modules/learning/discussions/attachments/attachments.repository.ts";
@@ -27,6 +38,7 @@ import {
 import {
   createChatPushSource,
   createChatRetention,
+  createChatTaskReminders,
 } from "./modules/chat/index.ts";
 import { createStorageService } from "./modules/storage/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
@@ -50,6 +62,7 @@ import * as notificationRepo from "./modules/notifications/notifications.reposit
 export interface BackgroundJobsOptions {
   database: Kysely<Database>;
   services: AppServices;
+  clock?: Clock;
 }
 
 /**
@@ -70,7 +83,7 @@ export interface BackgroundJobsOptions {
  */
 export function registerBackgroundJobs(
   app: FastifyInstance,
-  { database, services }: BackgroundJobsOptions,
+  { database, services, clock = systemClock }: BackgroundJobsOptions,
 ): PaymentEventQueue {
   const paymentWorker = createPaymentWorker({
     database,
@@ -100,8 +113,22 @@ export function registerBackgroundJobs(
   const learningReminderWorker = new LearningReminderWorker({
     database,
     logger: app.log,
+    clock,
   });
   learningReminderWorker.start();
+
+  const workshopsService = createWorkshopsService({
+    database,
+    mediaService: createMediaService({ database, services }),
+    authorization: createAuthorizationService(database),
+    paymentGateways: services.paymentGateways,
+  });
+  const workshopReminderWorker = new WorkshopReminderWorker({
+    database,
+    logger: app.log,
+    markReadyRecordings: (now) => workshopsService.markReadyRecordings(now),
+  });
+  workshopReminderWorker.start();
 
   const stopNotificationLoop = config.NOTIFICATION_INLINE_WORKER
     ? startInlineNotificationLoop(app, database, services)
@@ -120,6 +147,11 @@ export function registerBackgroundJobs(
   const stopChatRetention =
     config.CHAT_ENABLED && config.CHAT_RETENTION_INTERVAL_HOURS > 0
       ? startChatRetention(app, database, services)
+      : null;
+
+  const stopChatTaskReminders =
+    config.CHAT_ENABLED && config.CHAT_TASK_REMINDERS
+      ? startChatTaskReminders(app, database)
       : null;
 
   // WhatsApp webhook deliveries the request path did not finish, and the
@@ -188,10 +220,12 @@ export function registerBackgroundJobs(
     // shared Kysely instance is destroyed right after these hooks.
     await fulfillmentScheduler.stop();
     await learningReminderWorker.stop();
+    await workshopReminderWorker.stop();
     await stopNotificationLoop?.();
     await stopDiscussionUploadPurge?.();
     await stopInvoicePdfJob?.();
     await stopChatRetention?.();
+    await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopWhatsAppSweep?.();
     await stopYoutubeImportWorker?.();
@@ -322,6 +356,54 @@ function startChatRetention(
   return async () => {
     stopped = true;
     clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const CHAT_TASK_REMINDER_JOB = "chat-task-reminders";
+const CHAT_TASK_REMINDER_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Every 10 minutes: once it is past 10:00 in India and the day's reminders
+ * were not sent yet, queue them (see tasks.reminder.ts). The database says
+ * which server runs the day, so every instance may tick.
+ */
+function startChatTaskReminders(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+): () => Promise<void> {
+  const reminders = createChatTaskReminders();
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const queued = await reminders.run(database);
+        if (queued > 0) {
+          app.log.info(
+            { job: CHAT_TASK_REMINDER_JOB, queued },
+            "Chat task reminders queued",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: CHAT_TASK_REMINDER_JOB },
+          "Chat task reminders failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, CHAT_TASK_REMINDER_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
     clearInterval(timer);
     await activeCycle;
   };
@@ -697,6 +779,10 @@ function startInlineNotificationLoop(
       groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
       storage: services.storage,
     }),
+    calendarInvites: createWorkshopInviteBuilder({
+      database,
+      from: config.EMAIL_FROM,
+    }),
     attachments: certificateHooks.attachments,
     handlers: {
       listActiveCourseRecipientUserIds: (courseId) =>
@@ -711,12 +797,24 @@ function startInlineNotificationLoop(
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
+      listWorkshopRegistrantUserIds: (workshopId) =>
+        listWorkshopAudienceUserIds(database, workshopId, (courseId) =>
+          audience.listActiveUserIdsForCourse(courseId),
+        ),
+      listAllLearnerUserIds: () => listAllLearnerUserIds(database),
+      listPermissionHolderUserIds: (permissionKey) =>
+        listPlatformPermissionHolderIds(database, permissionKey),
     },
     recipients: {
       findRecipient: async (userId) => {
         const user = await auth.findUserByIdForNotification(userId);
         return user
-          ? { id: user.id, email: user.email, isDeleted: user.is_deleted }
+          ? {
+              id: user.id,
+              email: user.email,
+              isDeleted: user.is_deleted,
+              calendarInvites: user.calendar_invites,
+            }
           : undefined;
       },
       findRecipients: (userIds) =>

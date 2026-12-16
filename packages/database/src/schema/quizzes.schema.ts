@@ -46,6 +46,8 @@ export interface QuizQuestionOptionTable {
   question_id: string;
   option_text: string;
   is_correct: boolean;
+  /** A one-line reason shown on a graded result; null when none. */
+  feedback: string | null;
   weight: number;
   position: number;
   created_at: Generated<Date>;

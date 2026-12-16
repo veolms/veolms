@@ -10,9 +10,11 @@ import type {
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
   SubmitCodingRequest,
+  UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
+import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
 
@@ -74,6 +76,32 @@ export function usePublishCodingExercise() {
   });
 }
 
+/** "Show in the lesson's lab list": a note-only lab becomes a normal one, or back. */
+export function useUpdateCodingAssignmentPlacement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assignmentId,
+      payload,
+    }: {
+      assignmentId: string;
+      payload: UpdateCodingAssignmentPlacementRequest;
+    }) => codingPracticeService.updatePlacement(assignmentId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "exercise"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
 export function useDeleteCodingExercise() {
   const qc = useQueryClient();
   return useMutation({
@@ -87,6 +115,8 @@ export function useDeleteCodingExercise() {
       void qc.invalidateQueries({
         queryKey: [...codingKeys.all, "course-practice"],
       });
+      // Notes that hold the lab now say it is gone, and count it no more.
+      void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
     },
   });
 }

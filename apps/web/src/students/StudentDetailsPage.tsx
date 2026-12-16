@@ -16,6 +16,7 @@ import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
+import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { lazy, Suspense, useState } from "react";
 import type { AdminOrder, StudentCourseDetail } from "@veolms/contracts";
@@ -25,6 +26,7 @@ import { OrderRefundModal } from "../orders/OrderRefundModal";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
 import { useStudent } from "../services/students";
+import { useTaAccountOfLearner } from "../services/ta-accounts";
 import { useCapabilities } from "../services/authorization";
 import {
   StudentCourseAccessModal,
@@ -64,6 +66,18 @@ const ExtendValidityPanel = lazy(() =>
 );
 
 // The Team page's add-member panel, opened with this student chosen.
+const MakeTaPanel = lazy(() =>
+  import("../team/ta/MakeTaPanel").then((module) => ({
+    default: module.MakeTaPanel,
+  })),
+);
+
+const ManageTaPanel = lazy(() =>
+  import("../team/ta/ManageTaPanel").then((module) => ({
+    default: module.ManageTaPanel,
+  })),
+);
+
 const AddMemberPanel = lazy(() =>
   import("../team/members/AddMemberPanel").then((module) => ({
     default: module.AddMemberPanel,
@@ -86,6 +100,13 @@ export function StudentDetailsPage({
   const canIssueRefunds = can("billing.manage");
   const canAssignRoles = can("role.assign");
   const [makingTeamMember, setMakingTeamMember] = useState(false);
+  // A TA account linked to this learner: its codes come to their chats.
+  const [taPanel, setTaPanel] = useState<"make" | "manage" | null>(null);
+  const canSeeTeam = can("team.read");
+  const taOfLearner = useTaAccountOfLearner(data?.student?.id, {
+    enabled: canAssignRoles || canSeeTeam,
+  });
+  const taAccount = taOfLearner.data?.account ?? null;
   const directChat = useStartDirectChat({
     onNavigatePage,
     onError: (message) => setNotice?.(message),
@@ -357,6 +378,34 @@ export function StudentDetailsPage({
                       >
                         <UserPlus size={14} className="shrink-0" />
                         <span>Make team member</span>
+                      </button>
+                    ) : null}
+
+                    {taAccount && (canSeeTeam || canAssignRoles) ? (
+                      <button
+                        type="button"
+                        onClick={() => setTaPanel("manage")}
+                        aria-haspopup="dialog"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent) transition-colors hover:border-(--accent)"
+                      >
+                        <ChalkboardTeacher size={14} className="shrink-0" />
+                        <span>
+                          TA account
+                          {taAccount.status === "suspended"
+                            ? " (suspended)"
+                            : ""}{" "}
+                          · Manage
+                        </span>
+                      </button>
+                    ) : canAssignRoles && taOfLearner.isSuccess ? (
+                      <button
+                        type="button"
+                        onClick={() => setTaPanel("make")}
+                        aria-haspopup="dialog"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                      >
+                        <ChalkboardTeacher size={14} className="shrink-0" />
+                        <span>Make TA</span>
                       </button>
                     ) : null}
                   </div>
@@ -688,6 +737,36 @@ export function StudentDetailsPage({
                 `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
               );
             }}
+          />
+        </Suspense>
+      ) : null}
+
+      {taPanel === "make" && student ? (
+        <Suspense fallback={null}>
+          <MakeTaPanel
+            learner={{
+              userId: student.id,
+              name: student.displayName,
+              username: student.username,
+              email: student.email ?? null,
+              avatarUrl: student.avatarUrl ?? null,
+            }}
+            onClose={() => setTaPanel(null)}
+            setNotice={(notice) =>
+              setNotice?.(typeof notice === "string" ? notice : notice.message)
+            }
+          />
+        </Suspense>
+      ) : null}
+
+      {taPanel === "manage" && taAccount ? (
+        <Suspense fallback={null}>
+          <ManageTaPanel
+            userId={taAccount.userId}
+            onClose={() => setTaPanel(null)}
+            setNotice={(notice) =>
+              setNotice?.(typeof notice === "string" ? notice : notice.message)
+            }
           />
         </Suspense>
       ) : null}

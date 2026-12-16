@@ -9,14 +9,10 @@ import {
 } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { ChatCircleIcon as ChatCircle } from "@phosphor-icons/react/ChatCircle";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
-import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { ProfileLink } from "../profiles/ProfileLink";
 import type { NavigateTo } from "../routing/navigation";
-import { useCurrentUser } from "../services/auth/auth.queries";
-import { isStaffRole, getUserRoles } from "../shell/workspaceRole";
 import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useCommentTapGestures } from "../learning/useCommentTapGestures";
 import { DiscussionRowAction } from "./DiscussionRowAction";
@@ -187,13 +183,6 @@ export function DiscussionWorkspaceRow({
   const isNote = card.itemType === "note" || card.kind === "note";
   const username = card.authorUsername.replace(/^@+/, "");
   const search = useSearchHighlight();
-  const { data: currentUser } = useCurrentUser();
-  const isStaff = isStaffRole(getUserRoles(currentUser));
-  const directChat = useStartDirectChat({
-    onNavigatePage,
-    onError: (message) => setNotice?.(message),
-  });
-  const canMessageAuthor = Boolean(!card.isOwn && username && isStaff);
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
 
   // The row, its name and Enter select it; pressed again while it is the
@@ -253,7 +242,7 @@ export function DiscussionWorkspaceRow({
       </ProfileLink>
       {/* On a phone the name line sits beside the picture and the rest
           runs under both, from the picture's left edge (the list's phone
-          width, as in DiscussionWorkspaceVirtualFeed). */}
+          width). */}
       <div className="flex min-w-0 flex-1 flex-col gap-2 max-[48.75rem]:contents max-[48.75rem]:[&>*:not(:first-child)]:col-span-2">
         <div
           className={`flex min-w-0 flex-col max-[48.75rem]:self-center ${menu ? "pr-10" : ""}`}
@@ -454,17 +443,6 @@ export function DiscussionWorkspaceRow({
                 // Opening is enough to show where to type; asked again
                 // while it is open, the reply area pulses once as well.
                 requestDiscussionReplyFocus(card.id, { pulse: selected });
-              }}
-            />
-          )}
-          {canMessageAuthor && (
-            <DiscussionRowAction
-              icon={<ChatCircleText size={15} aria-hidden="true" />}
-              label={directChat.isPending ? "Opening…" : "Message"}
-              onClick={() => {
-                if (!directChat.isPending) {
-                  void directChat.openDirectByUsername(username);
-                }
               }}
             />
           )}

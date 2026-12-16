@@ -130,4 +130,86 @@ describe("PlayerController fullscreen transitions", () => {
       });
     }
   });
+
+  it("covers the screen with the page's own full screen when the browser refuses one (a swipe the system cancelled), and leaves it again", async () => {
+    const previousDocument = globalThis.document;
+    const previousWindow = globalThis.window;
+    let requestCalls = 0;
+    const attributes = new Set<string>();
+    const styleValues = new Map<string, string>();
+    const style = {
+      getPropertyValue: (name: string) => styleValues.get(name) ?? "",
+      getPropertyPriority: () => "",
+      setProperty: (name: string, value: string) =>
+        void styleValues.set(name, value),
+      removeProperty: (name: string) => void styleValues.delete(name),
+    };
+    const container = {
+      style,
+      requestFullscreen: async () => {
+        requestCalls += 1;
+        throw new TypeError("API can only be initiated by a user gesture.");
+      },
+      setAttribute: (name: string) => void attributes.add(name),
+      removeAttribute: (name: string) => void attributes.delete(name),
+      hasAttribute: (name: string) => attributes.has(name),
+      toggleAttribute: (name: string, force?: boolean) =>
+        void (force ? attributes.add(name) : attributes.delete(name)),
+    } as unknown as HTMLDivElement;
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        innerWidth: 390,
+        innerHeight: 844,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        fullscreenEnabled: true,
+        fullscreenElement: null,
+        documentElement: { style },
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent: () => true,
+      },
+    });
+
+    const controller = new PlayerController(createStubEngine());
+    try {
+      controller.setPresentationContainer(container);
+      controller.activate();
+
+      // A plain enter still reports the refusal.
+      await assert.rejects(controller.enterFullscreen(), TypeError);
+      assert.equal(controller.getSnapshot().ui.fullscreen, false);
+
+      // The swipe asks for the fallback: the page's full screen takes over.
+      await controller.enterFullscreen({ pageFallback: true });
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(attributes.has("data-player-page-fullscreen"), true);
+
+      // And a swipe down leaves it, so the next swipe up works again.
+      await controller.exitFullscreen();
+      assert.equal(controller.getSnapshot().ui.fullscreen, false);
+      assert.equal(attributes.has("data-player-page-fullscreen"), false);
+
+      await controller.enterFullscreen({ pageFallback: true });
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(requestCalls, 3);
+    } finally {
+      await controller.destroy();
+      Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: previousDocument,
+      });
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: previousWindow,
+      });
+    }
+  });
 });

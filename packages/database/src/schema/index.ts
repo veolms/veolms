@@ -23,12 +23,14 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./storage.schema.ts";
+export * from "./ta-accounts.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -71,6 +73,7 @@ import type {
   CoursePricingTable,
   CourseSettingsTable,
   CourseIncludeTable,
+  CourseIncludeOptionTable,
   CourseLinkTable,
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
@@ -133,6 +136,7 @@ import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationPreferenceTable,
+  EmailSuppressionTable,
   PushDeviceTable,
   PushDeliveryTable,
   PushActionTokenTable,
@@ -153,6 +157,7 @@ import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
   UserLearningSettingsTable,
+  UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
 import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
@@ -175,6 +180,10 @@ import type {
   StorageSettingsTable,
   UserStorageTable,
 } from "./storage.schema.ts";
+import type {
+  StaffAuditEventTable,
+  TaAccountTable,
+} from "./ta-accounts.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -195,6 +204,12 @@ import type {
   SupportTicketTable,
 } from "./support.schema.ts";
 import type {
+  WorkshopRegistrationTable,
+  LiveAttendanceTable,
+  WorkshopSessionTable,
+  WorkshopTable,
+} from "./workshops.schema.ts";
+import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
   ChatMessageTable,
@@ -206,7 +221,10 @@ import type {
   ChatRestrictionTable,
   ChatRoomTable,
   ChatSettingsTable,
+  ChatSpeechUsageTable,
   ChatStarTable,
+  ChatTaskReminderRunTable,
+  ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
@@ -267,6 +285,7 @@ export interface Database {
   course_pricing: CoursePricingTable;
   course_settings: CourseSettingsTable;
   course_includes: CourseIncludeTable;
+  course_include_options: CourseIncludeOptionTable;
   course_links: CourseLinkTable;
   course_deletion_jobs: CourseDeletionJobTable;
   course_deletion_storage_items: CourseDeletionStorageItemTable;
@@ -323,6 +342,7 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
   push_action_tokens: PushActionTokenTable;
@@ -342,6 +362,7 @@ export interface Database {
   learning_progress: LearningProgressTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
+  user_learning_streaks: UserLearningStreakTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
   legal_pages: LegalPageTable;
@@ -379,6 +400,16 @@ export interface Database {
   storage_requests: StorageRequestTable;
   storage_events: StorageEventTable;
 
+  // TA accounts (sign-in codes by chat) and what they did
+  ta_accounts: TaAccountTable;
+  staff_audit_events: StaffAuditEventTable;
+
+  // Workshops
+  workshops: WorkshopTable;
+  workshop_sessions: WorkshopSessionTable;
+  workshop_registrations: WorkshopRegistrationTable;
+  live_attendance: LiveAttendanceTable;
+
   // Chat
   chat_settings: ChatSettingsTable;
   chat_rooms: ChatRoomTable;
@@ -389,6 +420,9 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_tasks: ChatTaskTable;
+  chat_task_reminder_runs: ChatTaskReminderRunTable;
+  chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;
   chat_user_blocks: ChatUserBlockTable;

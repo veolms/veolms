@@ -13,6 +13,21 @@ import {
   selectActivityDayLabels,
 } from "./dashboardChartGeometry";
 
+// The revenue axis's figures, one formatter per locale: the chart is drawn
+// on every frame of its animation, and a formatter is slow to make.
+const compactAxisFormats = new Map<string, Intl.NumberFormat>();
+function compactAxisFormat(locale: string) {
+  let format = compactAxisFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    });
+    compactAxisFormats.set(locale, format);
+  }
+  return format;
+}
+
 function drawHorizontalChartGrid({
   context,
   left,
@@ -232,16 +247,12 @@ export function drawRevenueChart({
   context.fillStyle = muted;
   context.globalAlpha = 0.78;
   context.textAlign = "right";
+  const axisFormat = compactAxisFormat(
+    revenueCurrency === "INR" ? "en-IN" : "en-US",
+  );
   [1, 0.8, 0.6, 0.4, 0.2, 0].forEach((ratio) => {
     const mark = scaleMax * ratio;
-    context.fillText(
-      new Intl.NumberFormat(revenueCurrency === "INR" ? "en-IN" : "en-US", {
-        notation: "compact",
-        maximumFractionDigits: 1,
-      }).format(mark),
-      left - 6,
-      y(mark) + 3,
-    );
+    context.fillText(axisFormat.format(mark), left - 6, y(mark) + 3);
   });
   context.globalAlpha = 1;
   const isNarrowRevenueChart = width <= 640;

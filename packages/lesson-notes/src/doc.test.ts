@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { LessonNoteDoc } from "@veolms/contracts";
 import {
+  childBlockLists,
   LESSON_NOTE_MAX_DEPTH,
   noteDocDepth,
   newHeadingId,
   noteByteSize,
   noteHeadings,
+  noteHasLinkBlocks,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
   withFreshHeadingIds,
@@ -218,5 +221,154 @@ test("withFreshHeadingIds renames headings whose ids the page already has", () =
   assert.deepEqual(
     noteHeadings(doc).map((heading) => heading.id),
     ["intro", "setup"],
+  );
+});
+
+test("noteLinkRefs lists quiz and lab blocks in document order with their paths", () => {
+  const quizId = "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6";
+  const assignmentId = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      { type: "quiz", quizId },
+      { type: "divider" },
+      {
+        type: "toggle",
+        summary: [],
+        open: false,
+        children: [{ type: "lab", assignmentId }],
+      },
+    ],
+  };
+  assert.deepEqual(noteLinkRefs(doc), [
+    { kind: "quiz", id: quizId, path: "/blocks/0" },
+    { kind: "lab", id: assignmentId, path: "/blocks/2/children/0" },
+  ]);
+  assert.equal(noteHasLinkBlocks(doc), true);
+  assert.equal(
+    noteHasLinkBlocks({ schemaVersion: 1, blocks: [{ type: "quiz", quizId }] }),
+    true,
+  );
+  assert.equal(
+    noteHasLinkBlocks({
+      schemaVersion: 1,
+      blocks: [{ type: "lab", assignmentId }],
+    }),
+    true,
+  );
+  assert.equal(noteHasLinkBlocks(allBlocks), false);
+  assert.deepEqual(noteLinkRefs(allBlocks), []);
+});
+
+const T = (text: string) => ({ type: "text" as const, text });
+const MEDIA = "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6";
+const SVG_PIC = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+const ideaDoc = (): LessonNoteDoc => ({
+  schemaVersion: 1,
+  blocks: [
+    {
+      type: "heading",
+      level: 2,
+      id: "before",
+      toggle: false,
+      content: [T("Before")],
+    },
+    {
+      type: "idea",
+      id: "what-is-a-server",
+      question: [T("What is a server?")],
+      children: [
+        { type: "paragraph", content: [T("A computer that answers.")] },
+        {
+          type: "timeline",
+          events: [
+            {
+              when: "2009",
+              icon: "start",
+              picture: { mediaId: MEDIA, alt: "logo" },
+              content: [T("Node.js is born")],
+            },
+            {
+              when: "2010",
+              icon: "package",
+              picture: { mediaId: MEDIA, alt: "logo again" },
+              content: [T("npm arrives")],
+            },
+          ],
+        },
+      ],
+      deeper: [{ type: "paragraph", content: [T("More detail.")] }],
+    },
+    {
+      type: "heading",
+      level: 2,
+      id: "after",
+      toggle: false,
+      content: [T("After")],
+    },
+  ],
+});
+
+test("childBlockLists of an idea is children then deeper; a timeline has none", () => {
+  const idea = ideaDoc().blocks[1]!;
+  if (idea.type !== "idea") assert.fail();
+  assert.deepEqual(childBlockLists(idea), [idea.children, idea.deeper]);
+  const { deeper: _deeper, ...withoutFold } = idea;
+  assert.deepEqual(childBlockLists(withoutFold), [idea.children]);
+  assert.deepEqual(childBlockLists(idea.children[1]!), []);
+});
+
+test("noteHeadings lists an idea as a level 1 heading between the headings around it", () => {
+  assert.deepEqual(noteHeadings(ideaDoc()), [
+    { id: "before", level: 2, text: "Before" },
+    { id: "what-is-a-server", level: 1, text: "What is a server?" },
+    { id: "after", level: 2, text: "After" },
+  ]);
+});
+
+test("noteMediaIds lists a timeline picture once, in document order", () => {
+  assert.deepEqual(noteMediaIds(ideaDoc()), [MEDIA]);
+  const doc = ideaDoc();
+  doc.blocks.unshift({
+    type: "timeline",
+    events: [
+      {
+        when: "1",
+        icon: "start",
+        picture: { svg: SVG_PIC, alt: "" },
+        content: [],
+      },
+      { when: "2", icon: "fork", content: [] },
+    ],
+  });
+  assert.deepEqual(noteMediaIds(doc), [MEDIA]);
+});
+
+test("noteDocDepth counts nesting under deeper keys like children", () => {
+  let nested: unknown = { type: "paragraph", content: [] };
+  for (let level = 0; level < 40; level += 1) {
+    nested = { type: "idea", children: [], deeper: [nested] };
+  }
+  assert.equal(noteDocDepth({ schemaVersion: 1, blocks: [nested] }) > 32, true);
+});
+
+test("withFreshHeadingIds gives a new id to an idea whose id is taken", () => {
+  const fresh = withFreshHeadingIds(ideaDoc(), new Set(["what-is-a-server"]));
+  const idea = fresh.blocks[1]!;
+  assert.equal(idea.type === "idea" ? idea.id : null, "what-is-a-server-2");
+});
+
+test("notePlainText gives an idea's question, children, fold, then events as when: line", () => {
+  assert.equal(
+    notePlainText(ideaDoc()),
+    [
+      "Before",
+      "What is a server?",
+      "A computer that answers.",
+      "2009: Node.js is born",
+      "2010: npm arrives",
+      "More detail.",
+      "After",
+    ].join("\n"),
   );
 });

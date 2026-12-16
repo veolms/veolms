@@ -230,4 +230,30 @@ await test("a learner's course overview carries each lesson's picture", async ()
   assert.equal(byId.get(course.lessons[1]!.id)?.thumbnailMediaId, id);
 });
 
+await test("changing a lesson's picture keeps its version, so a save from the open Edit lesson page still goes through", async () => {
+  const course = await createCourse(flow, { lessons: [{}] });
+  const before = await admin.get<{
+    sections: { lessons?: { id: string; detailsVersion?: number }[] }[];
+  }>(`/v1/courses/${course.id}/editor`);
+  const version = before.body
+    .data!.sections.flatMap((s) => s.lessons ?? [])
+    .find((lesson) => lesson.id === course.lessons[0]!.id)!.detailsVersion;
+
+  const set = await admin.patch(lessonPath(course), {
+    thumbnailMediaId: await picture(),
+  });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const removed = await admin.patch(lessonPath(course), {
+    thumbnailMediaId: null,
+  });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+  // The page still holds the version it opened with.
+  const saved = await admin.patch(lessonPath(course), {
+    title: "Saved after the picture changed",
+    expectedDetailsVersion: version,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+});
+
 await flow.close();

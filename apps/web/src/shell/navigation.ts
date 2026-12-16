@@ -12,6 +12,7 @@ import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircl
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { SquaresFourIcon as SquaresFour } from "@phosphor-icons/react/SquaresFour";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
+import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import type { Icon } from "@phosphor-icons/react";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 import { canOpenNavigationPath } from "./navigationPermissions";
@@ -21,6 +22,12 @@ export interface NavigationItemMetadata {
   routeLink: string;
   parentId: string | null;
   source: "default";
+  /**
+   * In the menu the page is built and hydrated with only, shown where this
+   * browser's account opens on the admin's dashboard (see
+   * getPrerenderedNavigationItems).
+   */
+  adminHintOnly?: true;
 }
 
 export type NavigationItem = readonly [
@@ -54,6 +61,9 @@ const studentNavigation: readonly NavigationItem[] = [
     "/discussions",
   ),
   createNavigationItem("student-chat", "Chats", ChatsCircle, "/chat"),
+  // Every workshop open to them, live ones first: the home banner shows only
+  // the next one, and can be closed.
+  createNavigationItem("student-workshops", "Live", VideoCamera, "/workshops"),
   // No Coding Lab item (owner, 25 Nov 2026): practice is opened from its
   // lecture, and the overview with every course's questions is on Progress.
   createNavigationItem("student-settings", "Settings", GearSix, "/settings"),
@@ -82,6 +92,7 @@ const creatorNavigation: readonly NavigationItem[] = [
     "/analytics",
   ),
   createNavigationItem("creator-orders", "Orders", Tote, "/orders"),
+  createNavigationItem("creator-workshops", "Live", VideoCamera, "/workshops"),
   createNavigationItem("creator-settings", "Settings", GearSix, "/settings"),
 ];
 
@@ -107,6 +118,8 @@ const adminNavigation: readonly NavigationItem[] = [
   // The academy's quizzes: building them, who they are assigned to, and
   // their attempts and results.
   createNavigationItem("admin-quizzes", "Quizzes", Exam, "/quizzes"),
+  // Live sessions: schedule, publish, run.
+  createNavigationItem("admin-workshops", "Live", VideoCamera, "/workshops"),
   // Problems learners report and the feedback they send.
   createNavigationItem("admin-support", "Support", Lifebuoy, "/support-inbox"),
   // Academy-wide settings, the home page among them.
@@ -159,6 +172,33 @@ export function getRoleNavigationItems(
   return adminNavigation.filter(opens);
 }
 
+/**
+ * The menu the page is built and hydrated with, before anything about the
+ * session is known: a learner's, with the admin's other items in their
+ * places (a learner's items are all in an admin's menu, in the same order).
+ * Those are shown only where the document's head found that this browser's
+ * account opens on the admin's dashboard (`data-home-hint`, see
+ * store/homeHint.ts; SidebarNavigation hides them otherwise). An admin's
+ * sidebar then has its items from the first paint, not from when the app has
+ * started (0.4 to 0.5 s later on a laptop, 2 Dec 2026); anyone else's is as
+ * it was. A phone's bottom bar is not concerned: its four items are the same
+ * for both. Once the page runs, the menu is the account's own
+ * (getRoleNavigationItems).
+ */
+const prerenderedNavigation: readonly NavigationItem[] = adminNavigation.map(
+  (item) =>
+    studentNavigation.find(([label]) => label === item[0]) ??
+    ([
+      item[0],
+      item[1],
+      { ...(item[2] as NavigationItemMetadata), adminHintOnly: true },
+    ] as const),
+);
+
+export function getPrerenderedNavigationItems(): readonly NavigationItem[] {
+  return prerenderedNavigation;
+}
+
 /** Public visitors get the same navigation as a student while `/auth/me` is resolving. */
 export function getPublicNavigationItems(): readonly NavigationItem[] {
   return studentNavigation;
@@ -185,6 +225,8 @@ const navigationTones: Record<string, string> = {
   "Purchase History": "#d68eea",
   Messages: "#63c8d5",
   Chats: "#25d0a8",
+  // Live: the red of an on-air light.
+  Live: "#ef4444",
   Notifications: "#f1be4b",
   Settings: "#a16cff",
   // Dock controls that are not pages.

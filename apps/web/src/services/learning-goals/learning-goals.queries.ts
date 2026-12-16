@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { LearningHistoryResponse } from "@veolms/contracts";
+import type {
+  LearningHistoryResponse,
+  PublicLearningGraphResponse,
+} from "@veolms/contracts";
 
 import { getApiError, type ApiError } from "../../lib/api-error";
 import { learningGoalKeys } from "./learning-goals.keys";
@@ -67,6 +70,28 @@ export function useLearningCommunity(options?: { enabled?: boolean }) {
     queryFn: learningGoalsService.community,
     enabled: options?.enabled ?? true,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * A member's shared learning, as their public profile shows it. The answer
+ * says `shared: false` for a member who keeps it private, so that is a
+ * result, not an error to retry.
+ */
+export function usePublicLearningGraph(
+  username: string | undefined,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: learningGoalKeys.publicGraph(username ?? ""),
+    queryFn: (): Promise<PublicLearningGraphResponse> =>
+      learningGoalsService.publicGraph(username!),
+    enabled: Boolean(username) && (options?.enabled ?? true),
+    staleTime: 60_000,
+    retry: (failureCount, error) => {
+      const { status } = getApiError(error);
+      return status !== 404 && failureCount < 2;
+    },
   });
 }
 

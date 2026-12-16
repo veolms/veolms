@@ -77,6 +77,8 @@ type DrawerContextProps = {
   showSwipeHandle: boolean;
   swipeHandleClassName?: string;
   swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
+  /** Open, or still sliding closed: what counts as on screen. */
+  shown: boolean;
 };
 
 export type DrawerDismissThen = (afterDismiss: () => void) => void;
@@ -105,6 +107,7 @@ function Drawer({
   onSnapPointChange,
   actionsRef: externalActionsRef,
   dismissThenRef,
+  onOpenChangeComplete,
   ...props
 }: DrawerPrimitive.Root.Props & {
   showSwipeHandle?: boolean;
@@ -125,6 +128,19 @@ function Drawer({
   // The owner has caught up with the close.
   if (swipeDismissed && openProp === false) setSwipeDismissed(false);
   const rootOpen = swipeDismissed ? false : openProp;
+  // Open, or still sliding closed. A sheet kept mounted while closed
+  // (`keepMounted` on DrawerContent) is not on screen for all that time.
+  const [shown, setShown] = React.useState(open);
+  if (open && !shown) setShown(true);
+  const handleOpenChangeComplete = React.useCallback<
+    NonNullable<DrawerPrimitive.Root.Props["onOpenChangeComplete"]>
+  >(
+    (nextOpen) => {
+      if (!nextOpen) setShown(false);
+      onOpenChangeComplete?.(nextOpen);
+    },
+    [onOpenChangeComplete],
+  );
 
   const deferredCallsRef = React.useRef<(() => void)[]>([]);
   const deferredFrameRef = React.useRef<number | null>(null);
@@ -224,6 +240,7 @@ function Drawer({
       showSwipeHandle,
       swipeHandleClassName,
       swipeDirection,
+      shown,
     }),
     [
       hasSnapPoints,
@@ -231,6 +248,7 @@ function Drawer({
       showSwipeHandle,
       swipeHandleClassName,
       swipeDirection,
+      shown,
     ],
   );
 
@@ -242,6 +260,7 @@ function Drawer({
         open={rootOpen}
         defaultOpen={defaultOpen}
         onOpenChange={handleOpenChange}
+        onOpenChangeComplete={handleOpenChangeComplete}
         onSnapPointChange={
           onSnapPointChange ? handleSnapPointChange : undefined
         }
@@ -300,14 +319,23 @@ function DrawerSwipeHandle({
 }
 
 type DrawerContentProps = DrawerPrimitive.Popup.Props & {
+  /**
+   * Keeps the sheet and what it holds in the page while closed (hidden), so
+   * that opening it does not build it first. The phone's "You" sheet, built
+   * on the tap that opened it, stood still for 0.8 s at phone speed the
+   * first time (8 Dec 2026). Turn it on once the page has settled
+   * (useMountWhenSettled), not with the page.
+   */
+  keepMounted?: boolean;
   viewportClassName?: string;
   viewportStyle?: React.CSSProperties;
   floatingContent?: React.ReactNode;
 };
 
-/** Counts this sheet as on screen for as long as its portal is mounted. */
+/** Counts this sheet as on screen while it is open or sliding closed. */
 function DrawerPresenceMark() {
-  React.useLayoutEffect(() => markDrawerOpen(), []);
+  const { shown } = useDrawer();
+  React.useLayoutEffect(() => (shown ? markDrawerOpen() : undefined), [shown]);
   return null;
 }
 
@@ -317,6 +345,7 @@ function DrawerContent({
   viewportClassName,
   viewportStyle,
   floatingContent,
+  keepMounted = false,
   ...props
 }: DrawerContentProps) {
   const {
@@ -330,7 +359,7 @@ function DrawerContent({
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
   return (
-    <DrawerPortal data-slot="drawer-portal">
+    <DrawerPortal data-slot="drawer-portal" keepMounted={keepMounted}>
       {modal === true && (
         <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
       )}

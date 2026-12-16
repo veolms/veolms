@@ -6,6 +6,10 @@ import {
   assistantCardResponseSchema,
   assistantConversationResponseSchema,
   assistantInfoResponseSchema,
+  assistantOptionsRequestSchema,
+  assistantOptionsResponseSchema,
+  assistantProfileRequestSchema,
+  assistantProfileResponseSchema,
   avatarUploadCompleteRequestSchema,
   avatarUploadPresignRequestSchema,
   avatarUploadPresignResponseSchema,
@@ -105,6 +109,69 @@ const conversationRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.cards,
+  );
+
+  app.get(
+    "/assistant/cards/:cardId",
+    {
+      preHandler,
+      schema: {
+        operationId: "getAssistantCard",
+        tags,
+        summary: "One status card (after a missed live change)",
+        params: assistantCardParamsSchema,
+        response: {
+          200: jsonResponse("The card", assistantCardResponseSchema),
+          ...common,
+        },
+      },
+    },
+    controller.card,
+  );
+
+  app.patch(
+    "/assistant/options",
+    {
+      config: { rateLimit: perPerson(30, "1 minute") },
+      preHandler,
+      schema: {
+        operationId: "setAssistantOptions",
+        tags,
+        summary: "Choose the model and effort for your next requests",
+        body: assistantOptionsRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Your model and effort",
+            assistantOptionsResponseSchema,
+          ),
+          400: errorResponse("This model isn't offered here"),
+          ...common,
+        },
+      },
+    },
+    controller.setOptions,
+  );
+
+  app.patch(
+    "/assistant/profile",
+    {
+      config: { rateLimit: perPerson(10, "1 minute") },
+      preHandler: adminPreHandler,
+      schema: {
+        operationId: "renameAssistant",
+        tags,
+        summary: "Rename the assistant",
+        body: assistantProfileRequestSchema,
+        response: {
+          200: jsonResponse(
+            "The assistant's new name",
+            assistantProfileResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    controller.rename,
   );
 
   app.post(

@@ -15,6 +15,9 @@
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
  *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
+ *   POST /note-quizzes             staff write a quiz and publish it, attached to no lesson (a note's quiz)
+ *   POST /quiz-removals            staff delete a quiz (a note that used it keeps its block)
+ *   POST /note-labs                staff write and publish a function lab on a lesson (a note's lab)
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
  *   POST /storage/uploads          a browser's upload reached storage (its bytes, optionally)
@@ -31,6 +34,7 @@ import type {
   CreateQuizQuestionRequest,
   Quiz,
   QuizAssignment,
+  WorkshopAdmin,
 } from "@veolms/contracts";
 
 import type { CdnRequest } from "./cdn-server.ts";
@@ -42,6 +46,7 @@ import {
 } from "../flows/setup/flow-app.ts";
 import {
   createCourse,
+  enrollForFree,
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
@@ -358,6 +363,75 @@ export function startControlServer(
       return { ...learner, userId, session: sessionOf(client) };
     },
 
+    // A course workshop with one live session (our own room, not a meeting
+    // link) that is open for joining now, and a learner who has the course
+    // and registered for the workshop.
+    "POST /live-classes": async (_url, request) => {
+      const { label } = await readJson(request);
+      const author = await staff();
+      const course = await createCourse(flow, {
+        title: "Live class course",
+        pricing: "free",
+      });
+      const minute = 60_000;
+      const created = await author.post<WorkshopAdmin>("/v1/workshops/admin", {
+        title: "Live class",
+        summary: "A class in our own room.",
+        courseId: course.id,
+        sessions: [
+          {
+            startsAt: new Date(Date.now() + 10 * minute).toISOString(),
+            endsAt: new Date(Date.now() + 70 * minute).toISOString(),
+            timeZone: "Asia/Kolkata",
+            delivery: "live",
+            liveSeatCap: 100,
+            joinUrl: null,
+            passcode: null,
+          },
+        ],
+      });
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(
+          `Creating the workshop answered ${created.status}: ${JSON.stringify(created.body)}`,
+        );
+      }
+      const published = await author.post<WorkshopAdmin>(
+        `/v1/workshops/admin/${created.body.data.id}/publish`,
+      );
+      const workshop = published.body.data;
+      if (published.status !== 200 || !workshop) {
+        throw new Error(`Publishing the workshop answered ${published.status}`);
+      }
+      const { client, learner, userId } = await signedUpLearner(flow, label);
+      const enrolled = await enrollForFree(client, course);
+      const registered = await client.post(
+        `/v1/workshops/${workshop.id}/register`,
+      );
+      if (enrolled.status !== 200 || registered.status !== 201) {
+        throw new Error(
+          `Enrolling answered ${enrolled.status}, registering ${registered.status}`,
+        );
+      }
+      return {
+        workshopId: workshop.id,
+        workshopSlug: workshop.slug,
+        sessionId: workshop.sessions[0]!.id,
+        learner: { ...learner, userId, session: sessionOf(client) },
+      };
+    },
+
+    // The host presses Start class.
+    "POST /live-classes/start": async (_url, request) => {
+      const { workshopId, sessionId } = await readJson(request);
+      const started = await (
+        await staff()
+      ).post(`/v1/workshops/${workshopId}/sessions/${sessionId}/live/start`);
+      if (started.status !== 200) {
+        throw new Error(`Starting the class answered ${started.status}`);
+      }
+      return { ok: true };
+    },
+
     "POST /sessions": async (_url, request) => {
       // The same learner signing in on another device: a session of its own.
       const { email } = await readJson(request);
@@ -458,6 +532,138 @@ export function startControlServer(
         assignmentId: assigned.body.data.id,
         questionIds: version.questions.map((question) => question.id),
       };
+    },
+
+    // A quiz for a note: written and published like the one above, but
+    // attached to no lesson. A quiz with an assignment is a graded quiz, and
+    // a note refuses it.
+    "POST /note-quizzes": async (_url, request) => {
+      const { title, questions } = (await readJson(request)) as {
+        title?: string;
+        questions: CreateQuizQuestionRequest[];
+      };
+      const author = await staff();
+      const created = await author.post<Quiz>("/v1/quizzes/complete", {
+        title: title ?? "Note quiz",
+        questions,
+      });
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(
+          `Creating the quiz answered ${created.status}: ${JSON.stringify(created.body)}`,
+        );
+      }
+      const quizId = created.body.data.id;
+      const published = await author.post<Quiz>(
+        `/v1/quizzes/${quizId}/publish`,
+        {},
+      );
+      if (published.status !== 200 || !published.body.data) {
+        throw new Error(
+          `Publishing the quiz answered ${published.status}: ${JSON.stringify(published.body)}`,
+        );
+      }
+      return {
+        quizId,
+        questionIds: published.body.data.editableVersion?.questions.map(
+          (question) => question.id,
+        ),
+      };
+    },
+
+    "POST /quiz-removals": async (_url, request) => {
+      const { quizId } = await readJson(request);
+      const response = await (await staff()).delete(`/v1/quizzes/${quizId}`);
+      if (response.status !== 200) {
+        throw new Error(`Deleting the quiz answered ${response.status}`);
+      }
+      clearAllCaches();
+      return { ok: true };
+    },
+
+    // A published function lab on a lesson: the starter code fails its
+    // tests and the given answer passes them, as a lab is published.
+    "POST /note-labs": async (_url, request) => {
+      const { courseId, lessonId, title, statement, starter, answer, entry } =
+        (await readJson(request)) as {
+          courseId: string;
+          lessonId: string;
+          title: string;
+          statement: string;
+          starter: string;
+          answer: string;
+          entry: { file: string; name: string };
+        };
+      const author = await staff();
+      const created = await author.post<{ id: string }>(
+        `/v1/courses/${courseId}/coding-exercises`,
+        { lessonId, title, kind: "function" },
+      );
+      if (created.status !== 201 || !created.body.data) {
+        throw new Error(`Creating the lab answered ${created.status}`);
+      }
+      const exerciseId = created.body.data.id;
+      const written = await author.patch<{ editable: { suiteHash: string } }>(
+        `/v1/coding-exercises/${exerciseId}`,
+        {
+          statement,
+          starterFiles: [{ path: entry.file, content: starter }],
+          solutionFiles: [{ path: entry.file, content: answer }],
+          entry,
+          tests: {
+            format: "cases",
+            cases: [
+              {
+                id: "double-two",
+                name: "Doubles two",
+                args: [2],
+                expected: 4,
+                compare: "deepEqual",
+                hidden: false,
+              },
+              {
+                id: "double-zero",
+                name: "Doubles zero",
+                args: [0],
+                expected: 0,
+                compare: "deepEqual",
+                hidden: false,
+              },
+            ],
+          },
+        },
+      );
+      if (written.status !== 200 || !written.body.data) {
+        throw new Error(
+          `Writing the lab answered ${written.status}: ${JSON.stringify(written.body)}`,
+        );
+      }
+      const published = await author.post(
+        `/v1/coding-exercises/${exerciseId}/publish`,
+        {
+          suiteHash: written.body.data.editable.suiteHash,
+          solutionPassed: true,
+          starterFailed: true,
+        },
+      );
+      if (published.status !== 200) {
+        throw new Error(
+          `Publishing the lab answered ${published.status}: ${JSON.stringify(published.body)}`,
+        );
+      }
+      const exercises = await author.get<{
+        exercises: {
+          id: string;
+          lectures: { assignmentId: string; lessonId: string }[];
+        }[];
+      }>(`/v1/courses/${courseId}/coding-exercises`);
+      const assignmentId = exercises.body.data?.exercises
+        .find((exercise) => exercise.id === exerciseId)
+        ?.lectures.find(
+          (lecture) => lecture.lessonId === lessonId,
+        )?.assignmentId;
+      if (!assignmentId) throw new Error("The lab has no assignment.");
+      clearAllCaches();
+      return { exerciseId, assignmentId };
     },
 
     "POST /payments/pay": async (_url, request) => {

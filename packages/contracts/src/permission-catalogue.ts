@@ -43,6 +43,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Open a draft course as a learner would see it.",
         ["course.read"],
       ),
+      entry(
+        "learning.browse",
+        "Learn every published course",
+        "Watch and read every published course as a learner who has it, without buying it. Never drafts.",
+      ),
       entry("course.create", "Create courses", "Start new courses.", [
         "course.read",
       ]),
@@ -272,6 +277,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Read every course's discussions, everyone's threads included.",
       ),
       entry(
+        "discussion.respond",
+        "Answer learners",
+        "Read and reply to learners' public questions and comments in every published course. Private notes stay private.",
+      ),
+      entry(
         "discussion.moderate",
         "Moderate discussions",
         "See hidden posts; hide, restore and delete posts; handle reports.",
@@ -316,6 +326,23 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Answer reports and feedback",
         "Reply to learners, leave internal notes and change a report's status.",
         ["support.read"],
+      ),
+    ],
+  },
+  {
+    area: "workshops",
+    label: "Workshops",
+    entries: [
+      entry(
+        "workshop.read",
+        "View workshops",
+        "Open Workshops: live sessions, who registered, and recordings.",
+      ),
+      entry(
+        "workshop.manage",
+        "Run workshops",
+        "Create, schedule, publish and cancel workshops; attach recordings.",
+        ["workshop.read"],
       ),
     ],
   },

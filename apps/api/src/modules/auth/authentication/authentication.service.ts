@@ -58,6 +58,7 @@ import {
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import { isShortLinkPath } from "../../links/index.ts";
+import { createTaSignInService } from "../../ta-accounts/index.ts";
 
 const AVATAR_VALIDATION_RANGE = "bytes=0-31";
 const USER_AVATAR_RETENTION_LIMIT = 2;
@@ -180,6 +181,21 @@ export function createAuthService({
   sendContactNotice,
 }: AuthServiceOptions) {
   const outbox = createOutboxService();
+  const taSignIn = createTaSignInService(database);
+
+  /**
+   * A TA account's name, picture, email and number are the admin's to set
+   * (TA_ROLE_PLAN.md §6): every change its owner could make is refused.
+   */
+  async function assertProfileEditable(userId: string): Promise<void> {
+    if (await taSignIn.isTaAccount(userId)) {
+      throw new AppError(
+        403,
+        "PROFILE_MANAGED_BY_ADMIN",
+        "Your admin manages this profile.",
+      );
+    }
+  }
 
   /** DiceBear needs no fetch at all — it's served straight from DiceBear's
    * own CDN, so this is just the deterministic default URL for a new user. */
@@ -416,6 +432,7 @@ export function createAuthService({
   }
 
   async function updateProfile(userId: string, input: ProfileUpdateRequest) {
+    await assertProfileEditable(userId);
     const username = input.username?.trim().toLowerCase();
     const effectiveInput = input;
     if (
@@ -659,6 +676,7 @@ export function createAuthService({
     phoneNo: string,
     requesterIp?: string | null,
   ): Promise<"sms" | "whatsapp" | "email"> {
+    await assertProfileEditable(userId);
     // Same canonical form login and registration use, so a number verified
     // from the profile can be used to sign in afterwards.
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
@@ -731,6 +749,7 @@ export function createAuthService({
     userId: string,
     requesterIp?: string | null,
   ): Promise<void> {
+    await assertProfileEditable(userId);
     const currentUser = await userRepository.findUserContactById(
       database,
       userId,
@@ -805,6 +824,7 @@ export function createAuthService({
     phoneNo: string,
     code: string,
   ): Promise<void> {
+    await assertProfileEditable(userId);
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
     if (normalizedPhoneNo.length < 8) {
       throw new AppError(
@@ -1135,11 +1155,18 @@ export function createAuthService({
       forgetCachedAccount(user.id);
     }
 
+    // A code sent before an admin suspended or unlinked a TA account opens
+    // nothing; it is already spent, so it cannot be tried again.
+    const isTa = await taSignIn.assertMaySignIn(user.id);
+
     const session = await sessionService.establishSession(
       signedInUser,
       input.request,
       prerequisites,
     );
+    if (isTa) {
+      await taSignIn.afterSignIn(user.id, input.request);
+    }
     return { user: { ...signedInUser, roles: session.roles }, session };
   }
 
@@ -1512,6 +1539,7 @@ export function createAuthService({
     userId: string,
     input: AvatarUploadPresignRequest,
   ) {
+    await assertProfileEditable(userId);
     validateAvatarUpload(input);
     const avatarStorage = requireAvatarStorage();
     const uploadId = crypto.randomUUID();
@@ -1533,6 +1561,7 @@ export function createAuthService({
     userId: string,
     input: AvatarUploadCompleteRequest,
   ) {
+    await assertProfileEditable(userId);
     validateAvatarUpload(input);
     const avatarStorage = requireAvatarStorage();
 
@@ -1769,6 +1798,7 @@ export function createAuthService({
   }
 
   async function selectAvatar(userId: string, avatarId: string) {
+    await assertProfileEditable(userId);
     return withAvatarLock(userId, async () => {
       const user = await withAvatarDatabaseLock(userId, async (trx) => {
         const avatar = await userRepository.findUserAvatarById(
@@ -1807,6 +1837,7 @@ export function createAuthService({
     userId: string,
     options?: { fallbackToDefault?: boolean },
   ) {
+    await assertProfileEditable(userId);
     const fallbackToDefault = options?.fallbackToDefault ?? true;
     return withAvatarLock(userId, async () => {
       let deletedPrefixes: string[] = [];

@@ -12,6 +12,11 @@ import {
 
 export interface CourseLinkedCoursesCardProps {
   courseId: string | null;
+  /**
+   * Inside a closed row that already names it (Edit Course, Pricing): no
+   * card and no heading of its own, only the words under it.
+   */
+  bare?: boolean;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -27,6 +32,7 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export function CourseLinkedCoursesCard({
   courseId,
+  bare = false,
 }: CourseLinkedCoursesCardProps) {
   const linkedQuery = useLinkedCourses(courseId);
   const myCoursesQuery = useMyCourses({ enabled: Boolean(courseId) });
@@ -65,12 +71,20 @@ export function CourseLinkedCoursesCard({
   }
 
   return (
-    <div className="flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) transition-opacity duration-200">
-      <div className="mb-4.5">
-        <h3 className="m-0 mb-1 text-(--text) text-[1.05rem] font-bold">
-          Linked courses
-        </h3>
-        <p className="m-0 text-(--muted) text-[0.83rem]">
+    <div
+      className={
+        bare
+          ? "flex flex-col pb-3"
+          : "flex flex-col border border-[color-mix(in_srgb,var(--text)_8%,transparent)] rounded-[14px] p-5 pb-6 bg-(--surface) shadow-(--card-shadow) transition-opacity duration-200"
+      }
+    >
+      <div className={bare ? "mb-3.5" : "mb-4.5"}>
+        {bare ? null : (
+          <h3 className="m-0 mb-1 text-(--text) text-[calc(1.05rem*var(--le-scale,1))] font-bold">
+            Linked courses
+          </h3>
+        )}
+        <p className="m-0 text-(--muted) text-[calc(0.83rem*var(--le-scale,1))]">
           Learners who get this course also get access to the courses linked
           here, including learners who already have it. Only this course appears
           on their order.
@@ -109,9 +123,10 @@ export function CourseLinkedCoursesCard({
               pendingId !== null
             }
             ariaLabel="Select a course to link"
+            contentClassName="le-scale-text"
             searchable
             searchPlaceholder="Search courses..."
-            triggerClassName="!w-full !h-11 !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !rounded-[10px] !px-3.5 !py-0 !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] !text-[0.88rem] !font-medium disabled:!opacity-60 disabled:!cursor-not-allowed"
+            triggerClassName="!w-full !h-11 !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !rounded-[10px] !px-3.5 !py-0 !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] !text-[calc(0.88rem*var(--le-scale,1))] !font-medium disabled:!opacity-60 disabled:!cursor-not-allowed"
           />
 
           {linked.length > 0 && (
@@ -130,11 +145,11 @@ export function CourseLinkedCoursesCard({
                       weight="bold"
                       className="shrink-0 text-(--accent)"
                     />
-                    <span className="min-w-0 flex-1 truncate text-[0.88rem] font-semibold text-(--text)">
+                    <span className="min-w-0 flex-1 truncate text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text)">
                       {item.title}
                     </span>
                     {status && (
-                      <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.72rem] font-semibold text-(--muted)">
+                      <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-(--muted)">
                         {status}
                       </span>
                     )}
@@ -148,14 +163,14 @@ export function CourseLinkedCoursesCard({
                         <button
                           type="button"
                           onClick={() => update(item.courseId, false)}
-                          className="cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-bold text-rose-500 hover:underline"
+                          className="cursor-pointer border-none bg-transparent p-0 text-[calc(0.78rem*var(--le-scale,1))] font-bold text-rose-500 hover:underline max-sm:min-h-11 max-sm:min-w-11"
                         >
                           Remove
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmingId(null)}
-                          className="cursor-pointer border-none bg-transparent p-0 text-[0.78rem] font-semibold text-(--muted) hover:underline"
+                          className="cursor-pointer border-none bg-transparent p-0 text-[calc(0.78rem*var(--le-scale,1))] font-semibold text-(--muted) hover:underline max-sm:min-h-11 max-sm:min-w-11"
                         >
                           Cancel
                         </button>
@@ -166,7 +181,7 @@ export function CourseLinkedCoursesCard({
                         aria-label={`Unlink ${item.title}`}
                         onClick={() => setConfirmingId(item.courseId)}
                         disabled={pendingId !== null}
-                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-none bg-transparent text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md max-sm:size-11 border-none bg-transparent text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <X size={14} weight="bold" />
                       </button>
@@ -178,7 +193,7 @@ export function CourseLinkedCoursesCard({
           )}
 
           {confirmingId && (
-            <p className="m-0 text-[0.78rem] text-(--muted)">
+            <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
               Learners who have that course only through this link will lose
               access to it. Learners who bought it themselves keep it.
             </p>

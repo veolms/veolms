@@ -201,7 +201,9 @@ export function useLessonPlayerProps({
     const preloadKey = `${courseSlug}:${selectedLesson}:${nextLessonId}`;
     if (preloadedNextLessonRef.current === preloadKey) return;
     preloadedNextLessonRef.current = preloadKey;
-    void preloadLessonPlayback(courseSlug, nextLessonId);
+    // Licence included: the learner is in this lesson's last minute, and
+    // the next one is very likely what plays next.
+    void preloadLessonPlayback(courseSlug, nextLessonId, { unlock: true });
   }, [courseSlug, nextLessonId, selectedLesson, showingQuiz]);
 
   // Two minutes before the end the CDN gets the next lesson's start ready

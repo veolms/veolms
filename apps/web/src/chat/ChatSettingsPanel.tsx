@@ -6,7 +6,9 @@ import { HardDrivesIcon as HardDrives } from "@phosphor-icons/react/HardDrives";
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
+import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
+import { SubtitlesIcon as Subtitles } from "@phosphor-icons/react/Subtitles";
 import { formatStorageBytes } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -15,6 +17,7 @@ import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { useAssistantInfo } from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
+import { useCapabilities } from "../services/authorization";
 import { useChatProfile, useUpdateChatProfile } from "../services/chat";
 import { useMyStorage } from "../services/storage";
 import { StorageSpaceDetails } from "../storage/StorageSpaceDetails";
@@ -33,6 +36,8 @@ import { ChatAvatar } from "./ChatAvatar";
 import { VOICE_TYPING_ENABLED } from "./useDictation";
 import { BlockedPeople } from "./BlockedPeople";
 import { ChatNotificationSettings } from "./ChatNotificationSettings";
+import { NoticesSenderSettings } from "./NoticesSenderSettings";
+import { SpeechToTextSettings } from "./SpeechToTextSettings";
 import {
   ChatSelect,
   ChatToggle,
@@ -52,7 +57,9 @@ type Page =
   | "chats"
   | "wallpaper"
   | "notifications"
-  | "storage";
+  | "storage"
+  | "notices"
+  | "speech";
 
 /** The page Back (or the arrow) returns to. */
 const PARENT: Record<Page, Page> = {
@@ -63,6 +70,8 @@ const PARENT: Record<Page, Page> = {
   wallpaper: "chats",
   notifications: "root",
   storage: "root",
+  notices: "root",
+  speech: "root",
 };
 
 const chevron = (
@@ -144,6 +153,7 @@ export function ChatSettingsPanel({
     onDismiss: () => setPage((current) => PARENT[current]),
   });
   const me = useCurrentUser();
+  const canManageChat = useCapabilities().can("chat.manage");
   const assistant = useAssistantInfo();
   const profile = useChatProfile();
   const update = useUpdateChatProfile();
@@ -418,6 +428,22 @@ export function ChatSettingsPanel({
     );
   }
 
+  if (page === "notices") {
+    return panel(
+      "Notices chat",
+      "root",
+      <NoticesSenderSettings onToast={onToast} />,
+    );
+  }
+
+  if (page === "speech") {
+    return panel(
+      "Speak to text",
+      "root",
+      <SpeechToTextSettings onToast={onToast} />,
+    );
+  }
+
   if (page === "storage") {
     return panel(
       "Media storage",
@@ -528,6 +554,26 @@ export function ChatSettingsPanel({
         >
           {chevron}
         </SettingsRow>
+        {canManageChat ? (
+          <SettingsRow
+            title="Notices chat"
+            note="Name and picture of the chat that sends sign-in codes"
+            icon={<Megaphone size={22} />}
+            onClick={() => setPage("notices")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
+        {canManageChat ? (
+          <SettingsRow
+            title="Speak to text"
+            note="On or off for the team, minutes a day, names to spell right"
+            icon={<Subtitles size={22} />}
+            onClick={() => setPage("speech")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
         {touch ? null : (
           // A phone has no keyboard to use them with.
           <SettingsRow

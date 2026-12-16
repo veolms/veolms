@@ -26,6 +26,7 @@ import {
   teamTabFromPath,
   type TeamTab,
 } from "./teamTabs";
+import { TaAccountsTab } from "./ta/TaAccountsTab";
 import { useTeamAccess } from "./useTeamAccess";
 import "../styles/features/settings/foundation.css";
 import "../styles/features/settings/preferences-responsive.css";
@@ -88,6 +89,7 @@ export function TeamPage({ tab, onNavigatePage, setNotice }: TeamPageProps) {
 /** Members and invitations need team.read; roles need role.read. */
 const TAB_PERMISSION: Record<TeamTab, "team.read" | "role.read"> = {
   members: "team.read",
+  "ta-accounts": "team.read",
   roles: "role.read",
   invitations: "team.read",
 };
@@ -185,6 +187,8 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               setNotice={setNotice}
               onAddMember={() => setPanel("add-member")}
             />
+          ) : panelTab === "ta-accounts" ? (
+            <TaAccountsTab setNotice={setNotice} />
           ) : panelTab === "roles" ? (
             <RolesTab setNotice={setNotice} />
           ) : (

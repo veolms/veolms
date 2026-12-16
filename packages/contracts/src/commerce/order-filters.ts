@@ -123,7 +123,15 @@ export const orderFilterFieldsShape = {
  * orders where no country was recorded).
  */
 export const orderCountryOptionSchema = z.strictObject({
-  code: orderCountryFilterCodeSchema,
+  // A plain check, not the filter's normalizing transform: a response is
+  // encoded, and a one-way transform can't be (ZodEncodeError).
+  code: z.union([
+    z.literal(ORDER_COUNTRY_UNKNOWN),
+    z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .refine((code) => code !== "XX"),
+  ]),
   orderCount: z.number().int().nonnegative(),
 });
 export type OrderCountryOption = z.infer<typeof orderCountryOptionSchema>;

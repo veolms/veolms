@@ -111,8 +111,13 @@ type LessonRow = Pick<
   | "is_preview"
   | "is_published"
 > &
-  // Optional: rows read before the column existed in a cache still present.
-  Partial<Pick<Selectable<Database["course_lessons"]>, "thumbnail_media_id">>;
+  // Optional: editor-only details_version; thumbnail_media_id absent on older cached rows.
+  Partial<
+    Pick<
+      Selectable<Database["course_lessons"]>,
+      "details_version" | "thumbnail_media_id"
+    >
+  >;
 
 type ResourceRow = Pick<
   Selectable<Database["lesson_resources"]>,
@@ -204,6 +209,7 @@ export function presentCurriculum({
       isPreview: lesson.is_preview,
       isPublished: lesson.is_published,
       hasNotes: lessonIdsWithNotes?.has(lesson.id) ?? false,
+      detailsVersion: lesson.details_version,
       resources: (resourcesByLesson.get(lesson.id) ?? []).map((resource) => {
         const media =
           omitResourceMedia || withheldResourceIds?.has(resource.id)

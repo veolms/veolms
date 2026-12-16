@@ -8,7 +8,7 @@ import type {
   ChatAttachmentRef,
   DatabaseExecutor as Executor,
 } from "@veolms/database";
-import { ASSISTANT_USER_IDS } from "@veolms/database";
+import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
 import { sql, type Selectable } from "kysely";
 
 import {
@@ -85,6 +85,9 @@ export interface MessageRow {
   reply_to_room_id?: string | null;
   /** "Reply privately": the quoted group's name. */
   reply_room_name?: string | null;
+  /** Set when the message is a task (chat_tasks); done_at when finished. */
+  task_seq?: string | null;
+  task_done_at?: Date | null;
 }
 
 export interface RoomListRow extends ChatRoomRow {
@@ -166,7 +169,14 @@ export function createChatRepository() {
       .leftJoin("users as ru", "ru.id", "rm.sender_id")
       .leftJoin("chat_rooms as rr", "rr.id", "m.reply_to_room_id")
       .leftJoin("courses as rc", "rc.id", "rr.course_id")
+      .leftJoin("chat_tasks as tk", (join) =>
+        join
+          .onRef("tk.room_id", "=", "m.room_id")
+          .onRef("tk.message_seq", "=", "m.seq"),
+      )
       .select([
+        "tk.message_seq as task_seq",
+        "tk.done_at as task_done_at",
         "m.room_id",
         "m.seq",
         "m.id",
@@ -245,6 +255,9 @@ export function createChatRepository() {
           course_retention_months: 120,
           max_direct_requests_per_day: 10,
           max_helpers_per_room: 10,
+          speech_to_text_enabled: true,
+          speech_minutes_per_day: 60,
+          speech_keyterms: [] as string[],
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -258,6 +271,9 @@ export function createChatRepository() {
         course_retention_months?: number;
         max_direct_requests_per_day?: number;
         max_helpers_per_room?: number;
+        speech_to_text_enabled?: boolean;
+        speech_minutes_per_day?: number;
+        speech_keyterms?: string[];
       },
       userId: string,
     ) {
@@ -373,6 +389,28 @@ export function createChatRepository() {
         .returningAll()
         .executeTakeFirst();
       return { room: inserted, created: Boolean(inserted) };
+    },
+
+    /**
+     * Removes a room (and, cascade, its members) only while it has no
+     * messages, in one statement: a message someone sent into it meanwhile
+     * is never deleted with it. True when the room was removed.
+     */
+    async deleteRoomIfEmpty(db: Executor, roomId: string) {
+      const result = await db
+        .deleteFrom("chat_rooms")
+        .where("id", "=", roomId)
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("chat_messages")
+                .select(sql`1`.as("one"))
+                .where("room_id", "=", roomId),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+      return result.numDeletedRows > 0n;
     },
 
     async updateRoom(
@@ -793,7 +831,10 @@ export function createChatRepository() {
           ])
           .where("u.id", "<>", excludeId)
           // Assistants are reached through their own chat, never found here.
-          .where("u.id", "not in", [...ASSISTANT_USER_IDS])
+          .where("u.id", "not in", [
+            ...ASSISTANT_USER_IDS,
+            SYSTEM_NOTICES_USER_ID,
+          ])
           .where("u.is_deleted", "=", false)
           .$if(among !== undefined, (query) =>
             query.where((eb) =>
@@ -1566,7 +1607,9 @@ export function createChatRepository() {
         | { kind: "restore" }
         | { kind: "pin"; by: string }
         | { kind: "unpin" }
-        | { kind: "recount_reactions" },
+        | { kind: "recount_reactions" }
+        /** Nothing changes but the change number (a task was set or done). */
+        | { kind: "touch" },
     ) {
       const set = (() => {
         switch (change.kind) {
@@ -1580,6 +1623,8 @@ export function createChatRepository() {
             return sql`pinned_at = now(), pinned_by = ${change.by}::uuid`;
           case "unpin":
             return sql`pinned_at = null, pinned_by = null`;
+          case "touch":
+            return sql`seq = seq`;
           case "recount_reactions":
             return sql`reaction_counts = coalesce((
               select jsonb_object_agg(emoji, n) from (
@@ -1839,6 +1884,166 @@ export function createChatRepository() {
           room_kind: string;
         }
       >;
+    },
+
+    // ---------------------------------------------------------------- tasks
+    /** People who are active members of a chat. */
+    async listActiveMemberIds(db: Executor, roomId: string) {
+      const rows = await db
+        .selectFrom("chat_members")
+        .select("user_id")
+        .where("room_id", "=", roomId)
+        .where("state", "=", "active")
+        .execute();
+      return rows.map((row) => row.user_id);
+    },
+
+    /** Marks a message as a task (nothing changes when it already is). */
+    async setTask(db: Executor, userId: string, roomId: string, seq: number) {
+      await db
+        .insertInto("chat_tasks")
+        .values({
+          room_id: roomId,
+          message_seq: String(seq),
+          created_by: userId,
+        })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+    },
+
+    async removeTask(db: Executor, roomId: string, seq: number) {
+      const result = await db
+        .deleteFrom("chat_tasks")
+        .where("room_id", "=", roomId)
+        .where("message_seq", "=", String(seq))
+        .executeTakeFirst();
+      return Number(result.numDeletedRows) > 0;
+    },
+
+    /** Done or open again; false when the message is not a task. */
+    async setTaskDone(
+      db: Executor,
+      userId: string,
+      roomId: string,
+      seq: number,
+      done: boolean,
+    ) {
+      const result = await db
+        .updateTable("chat_tasks")
+        .set(
+          done
+            ? { done_at: sql`now()`, done_by: userId }
+            : { done_at: null, done_by: null },
+        )
+        .where("room_id", "=", roomId)
+        .where("message_seq", "=", String(seq))
+        .executeTakeFirst();
+      return Number(result.numUpdatedRows) > 0;
+    },
+
+    /**
+     * Open tasks per chat for one person: messages still there and not
+     * cleared for them. Chats without any are left out.
+     */
+    async countOpenTasks(
+      db: Executor,
+      userId: string,
+      roomIds: readonly string[],
+    ) {
+      if (roomIds.length === 0) return [];
+      const rows = await db
+        .selectFrom("chat_tasks as t")
+        .innerJoin("chat_messages as m", (join) =>
+          join
+            .onRef("m.room_id", "=", "t.room_id")
+            .onRef("m.seq", "=", "t.message_seq"),
+        )
+        .leftJoin("chat_members as cm", (join) =>
+          join
+            .onRef("cm.room_id", "=", "t.room_id")
+            .on("cm.user_id", "=", userId),
+        )
+        .select(["t.room_id", sql<string>`count(*)`.as("n")])
+        .where("t.room_id", "in", [...roomIds])
+        .where("t.done_at", "is", null)
+        .where("m.deleted_at", "is", null)
+        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`)
+        .groupBy("t.room_id")
+        .execute();
+      return rows.map((row) => ({ roomId: row.room_id, count: Number(row.n) }));
+    },
+
+    /**
+     * One page of a chat's tasks, newest first (keyset on the message
+     * number): not deleted, not hidden or cleared for the viewer.
+     */
+    async listTasks(
+      db: Executor,
+      viewerId: string,
+      roomId: string,
+      query: {
+        done: boolean;
+        clearedSeq: number;
+        before?: number | undefined;
+        limit: number;
+      },
+    ) {
+      let rows = messageQuery(db, viewerId)
+        .where("m.room_id", "=", roomId)
+        .where("m.seq", ">", String(query.clearedSeq))
+        .where("m.deleted_at", "is", null)
+        .where("tk.message_seq", "is not", null)
+        .where("tk.done_at", query.done ? "is not" : "is", null);
+      if (query.before !== undefined) {
+        rows = rows.where("m.seq", "<", String(query.before));
+      }
+      const found = (await rows
+        .orderBy("m.seq", "desc")
+        .limit(query.limit + 1)
+        .execute()) as MessageRow[];
+      return {
+        rows: found.slice(0, query.limit),
+        hasMore: found.length > query.limit,
+      };
+    },
+
+    /**
+     * Who gets today's reminder: every active member of a chat that has open
+     * tasks (messages still there, after their cleared position), with how
+     * many. Direct chats have no title of their own.
+     */
+    async listTaskReminders(db: Executor) {
+      const result = await sql<{
+        room_id: string;
+        user_id: string;
+        kind: string;
+        title: string | null;
+        n: string;
+      }>`
+        select cm.room_id, cm.user_id, r.kind, r.title, count(*) as n
+        from chat_tasks t
+        join chat_messages m
+          on m.room_id = t.room_id and m.seq = t.message_seq
+        join chat_rooms r on r.id = t.room_id
+        join chat_members cm
+          on cm.room_id = t.room_id and cm.state = 'active'
+        where t.done_at is null
+          and m.deleted_at is null
+          and r.kind <> 'course'
+          and m.seq > coalesce(cm.cleared_seq, 0)
+        group by cm.room_id, cm.user_id, r.kind, r.title
+      `.execute(db);
+      return result.rows.map((row) => ({ ...row, count: Number(row.n) }));
+    },
+
+    /** True for the one caller that gets to run a day's reminders. */
+    async claimTaskReminderRun(db: Executor, runDate: string) {
+      const result = await db
+        .insertInto("chat_task_reminder_runs")
+        .values({ run_date: runDate })
+        .onConflict((oc) => oc.doNothing())
+        .executeTakeFirst();
+      return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
     },
 
     // -------------------------------------------------------------- uploads
@@ -2610,6 +2815,16 @@ export function createChatRepository() {
         where m.room_id = old.room_id and m.seq = old.seq
       `.execute(db);
       return Number(result.numAffectedRows ?? 0);
+    },
+
+    /** Every chat one person is a member of (the notices sender's chats). */
+    async listRoomIdsOfMember(db: Executor, userId: string) {
+      const rows = await db
+        .selectFrom("chat_members")
+        .select("room_id")
+        .where("user_id", "=", userId)
+        .execute();
+      return rows.map((row) => row.room_id);
     },
 
     // -------------------------------------------------------------- the bus

@@ -22,7 +22,10 @@ import { httpError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import type { AppServices } from "../../services/index.ts";
-import { hasAcademyPermission } from "../authorization/index.ts";
+import {
+  hasAcademyPermission,
+  listPlatformPermissionHolders,
+} from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
 import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
@@ -184,6 +187,7 @@ export function createSupportService({
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
     const fallbackTitle = kind === "problem" ? "Problem report" : "Feedback";
+    const title = titleFrom(plainText, fallbackTitle);
     const courseId =
       body.courseId &&
       (await supportRepository.courseExists(database, body.courseId))
@@ -200,7 +204,7 @@ export function createSupportService({
         category: body.category,
         rating: kind === "feedback" ? (body.rating ?? null) : null,
         status: kind === "problem" ? "open" : "new",
-        title: titleFrom(plainText, fallbackTitle),
+        title,
         content,
         plainText,
         pagePath: body.pagePath?.trim() || null,
@@ -221,6 +225,26 @@ export function createSupportService({
           "INVALID_ATTACHMENT",
           "One of the files is no longer available. Remove it and add it again.",
         );
+      }
+      const recipientUserIds = await listPlatformPermissionHolders(
+        trx,
+        "support.manage",
+        200,
+      );
+      if (recipientUserIds.length > 0) {
+        await outbox.publish(trx, {
+          type: "support.ticket_created",
+          version: 1,
+          dedupeKey: "support.ticket_created:" + id,
+          occurredAt: new Date(),
+          payload: {
+            recipientUserIds,
+            ticketId: id,
+            ticketNumber: Number(ticket.number),
+            ticketKind: kind,
+            ticketTitle: title,
+          },
+        });
       }
       return ticket;
     });

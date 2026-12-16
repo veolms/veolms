@@ -201,6 +201,11 @@ export const authUserSchema = z.object({
    */
   isTestAccount: z.boolean().optional(),
   /**
+   * A TA account: an admin manages its name, picture, email and sign-in;
+   * its codes come by chat to the learner account it is linked to.
+   */
+  isTaAccount: z.boolean().optional(),
+  /**
    * A developer's machine with LOCAL_ANY_COURSE_UNENROLL: every account may
    * leave any course it is enrolled in, as an admin may.
    */
@@ -219,6 +224,7 @@ export const userProfileResponseSchema = z.object({
   mobileVerified: z.boolean(),
   roles: z.array(z.string().max(50)),
   isTestAccount: z.boolean().optional(),
+  isTaAccount: z.boolean().optional(),
   localAnyCourseUnenroll: z.boolean().optional(),
   ...avatarResponseFields,
   ...profileFieldSchemas,

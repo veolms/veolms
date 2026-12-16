@@ -18,6 +18,7 @@
     "test:browser:watch": "playwright test --headed",
     "test:browser:report": "playwright show-report",
     "check:old-safari": "node scripts/check-old-safari-syntax.mjs",
+    "check:button-contrast": "node scripts/check-button-contrast.mjs",
     "check": "pnpm typecheck",
     "check:ci": "pnpm typecheck"
   },
@@ -81,6 +82,7 @@
     "html-to-image": "1.11.11",
     "isbot": "^5",
     "iso-639-1": "^3.1.6",
+    "livekit-client": "^2.26.2",
     "lucide-react": "^1.31.0",
     "mediabunny": "1.65.2",
     "meriyah": "7.4.2",

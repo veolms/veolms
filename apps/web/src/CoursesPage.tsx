@@ -1,6 +1,13 @@
-import { Suspense } from "react";
-import { PrefetchPageLinks } from "react-router";
+import { Suspense, useCallback, useEffect } from "react";
+import { PrefetchPageLinks, useLocation } from "react-router";
+import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
+import {
+  AppMenuOpenContext,
+  getCourseEditorSidebarMode,
+  useCourseSidebarOverride,
+} from "./courses/course-edit/useCourseSidebarOverride";
 import type { CSSProperties, ReactNode, Ref } from "react";
+import type { SidebarMode } from "./settings/settingsPreferences";
 import type {
   CourseListResponse,
   GuestHomePageResponse,
@@ -79,6 +86,7 @@ import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
 import { useSidebarResize } from "./shell/hooks/useSidebarResize";
 import { useSidebarControls } from "./shell/hooks/useSidebarControls";
+import { useMountWhenSettled } from "./components/ui/useMountWhenSettled";
 import { useShellPageEffects } from "./shell/hooks/useShellPageEffects";
 interface CoursesPageProps {
   initialPublishedCoursePage?: CourseListResponse;
@@ -112,6 +120,8 @@ interface CoursesPageProps {
   assignmentId?: string;
   username?: string;
   couponId?: string;
+  workshopId?: string;
+  workshopSlug?: string;
   miniPlayerCourseId?: string | null;
   learningBackground?: {
     courseSlug?: string;
@@ -159,6 +169,8 @@ export function CoursesPage({
   assignmentId,
   username,
   couponId,
+  workshopId,
+  workshopSlug,
   miniPlayerCourseId = null,
   learningBackground = null,
   learningOriginSection = null,
@@ -197,6 +209,31 @@ export function CoursesPage({
     academyTheme,
     setAcademyTheme,
   } = useShellWorkspaceState({});
+  // The Edit lesson page covers the shell; the hidden sidebar's edge must
+  // not slide the sidebar over it.
+  const { pathname: locationPathname } = useLocation();
+  const onLessonEditPage = isCourseLessonEditPath(locationPathname);
+  // On the course editor the menu shows as icons without changing the saved
+  // mode; the saved mode is what storage and the next page keep.
+  const courseSidebar = useCourseSidebarOverride(locationPathname, sidebarMode);
+  const toggleCourseEditorSidebar = courseSidebar.onCourseEditor
+    ? courseSidebar.toggle
+    : null;
+  // Nothing done on the course editor (a drag or arrow key on the resize
+  // handle, floating the menu) may write the saved mode.
+  const setSavedSidebarMode = useCallback<typeof setSidebarMode>(
+    (value) => {
+      if (!courseSidebar.onCourseEditor) setSidebarMode(value);
+    },
+    [courseSidebar.onCourseEditor, setSidebarMode],
+  );
+  const getRenderedSidebarMode = useCallback(
+    (savedMode: SidebarMode) =>
+      courseSidebar.onCourseEditor
+        ? getCourseEditorSidebarMode(savedMode, courseSidebar.appMenuOpen)
+        : savedMode,
+    [courseSidebar.onCourseEditor, courseSidebar.appMenuOpen],
+  );
   const {
     appliedAcademyTheme,
     setAppliedAcademyTheme,
@@ -486,6 +523,7 @@ export function CoursesPage({
     setHydratedWorkspaceRoleKey,
     setSidebarMode,
     sidebarMode,
+    getRenderedSidebarMode,
     setSidebarWidth,
     sidebarWidth,
     sidebarShellHydratedRef,
@@ -610,6 +648,7 @@ export function CoursesPage({
     onNavigatePage,
     setSidebarMode,
     sidebarMode,
+    toggleCourseEditorSidebar,
     edgeSidebarOpen,
     setEdgeSidebarOpen,
     setActiveSection,
@@ -726,7 +765,7 @@ export function CoursesPage({
     sidebarBrandTitle,
     appearanceControlsHorizontal,
   } = useSidebarPresentation({
-    sidebarMode,
+    renderedMode: courseSidebar.renderedMode,
     sidebarWidth,
     sidebarResizing,
     sidebarResizePreviewWidth,
@@ -847,7 +886,7 @@ export function CoursesPage({
     showSidebarTooltip,
     hideCollapsedNavigationTooltip,
   } = useSidebarTooltip({
-    sidebarMode,
+    sidebarMode: courseSidebar.renderedMode,
     sidebarResizing,
     sidebarResizePreviewWidth,
     sidebarOverlaySwipeOffset,
@@ -896,7 +935,7 @@ export function CoursesPage({
 
   const { startSidebarResize, moveSidebarResize, endSidebarResize } =
     useSidebarResize({
-      setSidebarMode,
+      setSidebarMode: setSavedSidebarMode,
       setSidebarWidth,
       setSidebarResizing,
       setSidebarResizePreviewWidth,
@@ -937,7 +976,8 @@ export function CoursesPage({
         "Home",
         navigation.find(([label]) => label === "Home"),
       ),
-    setSidebarMode,
+    setSidebarMode: setSavedSidebarMode,
+    toggleCourseEditorSidebar,
     sidebarWidth,
     compactNavigation,
     setEdgeSidebarOpen,
@@ -988,6 +1028,8 @@ export function CoursesPage({
   const { renderPageContent } = useAcademyPageContent({
     assignmentId,
     couponId,
+    workshopId,
+    workshopSlug,
     courseSlug,
     discussionTab,
     initialCourseCurriculum,
@@ -1075,7 +1117,17 @@ export function CoursesPage({
     resetSidebarWidth,
   });
 
-  return (
+  // On a phone the "You" sheet is built once the page has settled and kept
+  // while closed: built on the tap, it stood still for 0.8 s the first time
+  // and 0.2 s after at phone speed before it moved (8 Dec 2026).
+  const keepMobileSheetBuilt = useMountWhenSettled(
+    compactNavigation && !mobileSidebarNavigationActive,
+  );
+  useEffect(() => {
+    if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
+  }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
+
+  const shell = (
     <div
       ref={coursesAppRef}
       className={sidebarClassName}
@@ -1100,7 +1152,7 @@ export function CoursesPage({
     >
       {sidebarAvailable && (
         <>
-          {sidebarPresentedAsOverlay && (
+          {sidebarPresentedAsOverlay && !onLessonEditPage && (
             <div
               className="sidebar-edge-trigger"
               aria-hidden="true"
@@ -1434,6 +1486,7 @@ export function CoursesPage({
             triggerId="mobile-navigation-trigger"
           >
             <DrawerContent
+              keepMounted={keepMobileSheetBuilt}
               ref={mobileSheetSizeRef}
               id="mobile-navigation-sheet"
               aria-labelledby="mobile-navigation-title"
@@ -1625,5 +1678,11 @@ export function CoursesPage({
           devices: above everything else that shares its level. */}
       <FrameEdge surface="shell" />
     </div>
+  );
+
+  return (
+    <AppMenuOpenContext.Provider value={courseSidebar.appMenuOpen}>
+      {shell}
+    </AppMenuOpenContext.Provider>
   );
 }

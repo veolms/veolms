@@ -4,6 +4,9 @@ import type {
   AssistantCardResponse,
   AssistantConversationResponse,
   AssistantInfoResponse,
+  AssistantOptionsRequest,
+  AssistantOptionsResponse,
+  AssistantProfileResponse,
   AvatarUploadPresignRequest,
   AvatarUploadPresignResponse,
 } from "@veolms/contracts";
@@ -21,10 +24,21 @@ export const assistantService = {
   openConversation: () =>
     api.post<AssistantConversationResponse>("/assistant/conversation", {}),
 
-  listCards: (roomId: string) =>
+  listCards: (roomId: string, fromSeq?: number) =>
     api.get<AssistantCardListResponse>(
-      `/assistant/cards?roomId=${encodeURIComponent(roomId)}`,
+      `/assistant/cards?roomId=${encodeURIComponent(roomId)}${
+        fromSeq ? `&fromSeq=${fromSeq}` : ""
+      }`,
     ),
+
+  getCard: (cardId: string) =>
+    api.get<AssistantCardResponse>(`/assistant/cards/${cardId}`),
+
+  setOptions: (input: AssistantOptionsRequest) =>
+    api.patch<AssistantOptionsResponse>("/assistant/options", input),
+
+  rename: (name: string) =>
+    api.patch<AssistantProfileResponse>("/assistant/profile", { name }),
 
   stopCard: (cardId: string) =>
     api.post<AssistantCardResponse>(`/assistant/cards/${cardId}/stop`, {}),

@@ -30,12 +30,8 @@ function categoryOf(category?: unknown) {
   return result.question.category;
 }
 
-await test("the AI's suggested importance is kept, rounded and held to 1 to 5; anything else is unrated", () => {
-  assert.equal(importanceOf(4), 4);
-  assert.equal(importanceOf(4.6), 5);
-  assert.equal(importanceOf(9), 5);
-  assert.equal(importanceOf(0), 1);
-  assert.equal(importanceOf("high"), null);
+await test("the AI's answer gives no importance, even when it sends one", () => {
+  assert.equal(importanceOf(4), null);
   assert.equal(importanceOf(), null);
 });
 
@@ -48,10 +44,10 @@ await test("the AI's suggested category is kept; anything else leaves the questi
   assert.equal(categoryOf(), null);
 });
 
-await test("the AI is asked for importance on every question", () => {
+await test("the AI is not asked for importance", () => {
   const required: readonly string[] =
     QUIZ_AI_OUTPUT_SCHEMA.properties.questions.items.required;
-  assert.ok(required.includes("importance"));
+  assert.ok(!required.includes("importance"));
   assert.ok(QUIZ_AI_SYSTEM.startsWith("You write quiz questions"));
 });
 

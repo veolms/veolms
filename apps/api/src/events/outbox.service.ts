@@ -8,7 +8,7 @@ export interface OutboxService {
   publish<TPayload extends Json>(
     transaction: Transaction<Database>,
     event: DomainEvent<TPayload>,
-  ): Promise<void>;
+  ): Promise<boolean>;
 }
 
 export function createOutboxService(): OutboxService {

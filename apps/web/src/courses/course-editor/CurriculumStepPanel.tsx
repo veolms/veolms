@@ -2,19 +2,16 @@ import {
   Fragment,
   Suspense,
   lazy,
+  useState,
   type LazyExoticComponent,
   type Dispatch,
   type SetStateAction,
   type RefObject,
 } from "react";
-import {
-  LessonResourceManager,
-  type LessonResourceItem,
-} from "../lesson-resources/LessonResourceManager";
-import { LessonDescriptionEditor } from "../CourseDescriptionEditor";
-import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
-import { InlineLessonPractice } from "../../coding-practice/authoring/InlineLessonPractice";
-import { NotesEditorLazy } from "../../lesson-notes/editor/NotesEditorLazy";
+import type { LessonResourceItem } from "../lesson-resources/LessonResourceManager";
+import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
+import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
+import { EditLessonLink } from "../lesson-edit/EditLessonLink";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
@@ -26,15 +23,23 @@ import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { DotsSixVerticalIcon as DotsSixVertical } from "@phosphor-icons/react/DotsSixVertical";
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
+import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { VideoIcon as Video } from "@phosphor-icons/react/Video";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
+import { Button } from "../../components/Button";
+import { NumberTile } from "../../components/lesson-editor/NumberTile";
+import { AddSectionButton } from "../course-edit/AddSectionButton";
+import {
+  DashedAddRow,
+  SWITCH_PHONE_TOUCH,
+} from "../course-edit/CourseEditSection";
+
 import { ThemedSelect } from "../../ThemedSelect";
 import { SettingsToggle } from "../../settings/SettingsControls";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -64,31 +69,21 @@ import {
   type DraggedLessonState,
   type LessonDropTarget,
 } from "./curriculumItems";
-import { CurriculumItemStatusIndicator } from "./statusIndicators";
+import { FieldSaveFailedMark } from "./statusIndicators";
 import type { ApiError } from "../../lib/api-error";
-import type { PersistLessonOptions } from "./editorLocalTypes";
+import {
+  lessonSaveToast,
+  type PersistLessonOptions,
+  type PersistLessonResult,
+} from "./editorLocalTypes";
 import {
   lessonUploadKind,
   uploadLessonContentFile,
 } from "./uploadLessonContent";
 import { coursesService } from "../../services/courses/courses.service";
 
-/**
- * Reads the PDF a lesson's Doc holds through its editor's address (it need
- * not be what learners are shown yet), for the studio's preview.
- */
-function loadLessonDocumentPreview(courseId: string, lessonId: string) {
-  return async () => {
-    const link = await coursesService.getLessonContentLink(
-      courseId,
-      lessonId,
-      "document",
-    );
-    const response = await fetch(link.url, { cache: "no-store" });
-    if (!response.ok) throw new Error("The document could not be read.");
-    return response.arrayBuffer();
-  };
-}
+import { loadLessonDocumentPreview } from "../lesson-edit/lessonDocumentPreview";
+
 // Only for staff with AI on; its code is fetched when it shows.
 const CourseQuestionAiCard = lazy(() => import("./ai/CourseQuestionAiCard"));
 
@@ -102,6 +97,94 @@ import { useCapabilities } from "../../services/authorization";
 import { useLessonThumbnail } from "./hooks/useLessonThumbnail";
 import { lessonPictureUrl } from "../lessonPicture";
 import { useAuthStore } from "../../store/auth.store";
+import {
+  hasActiveLessonVideoUpload,
+  setLessonVideoUploadActive,
+} from "../../store/lessonVideoUploads";
+import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
+import type { CourseToast } from "./courseToast";
+import { useKeptValue } from "../../editing/drafts";
+import { sectionTitlePath } from "./KeptCurriculum";
+
+/**
+ * The open lesson card's Save and Cancel: the Edit lesson page's "Save
+ * lesson" size (34 px, 0.84rem), 44 px on a phone. The `!`s win over the
+ * shared button's own height, padding and size.
+ */
+const CARD_ACTION_SIZE =
+  "h-8.5! px-3! text-[calc(0.84rem*var(--le-scale,1))]! max-sm:h-11! max-sm:px-4!";
+
+/** An icon button of a section's row (rename, delete, open or close). */
+const SECTION_ICON_BUTTON =
+  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent p-0 text-(--le-text-3) transition-colors duration-150 hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none max-sm:h-11 max-sm:w-11";
+
+/**
+ * The lesson card's unsaved title, visibility and Free Preview go into the
+ * curriculum, so the lesson counts as changed. An empty title is not
+ * copied: the row keeps its last title.
+ */
+/**
+ * A section's title while it is typed: kept on this computer until it is
+ * saved (on blur or Enter) and offered back if the page closes first.
+ */
+function SectionTitleInput({
+  sectionId,
+  number,
+  savedTitle,
+  disabled,
+  onSave,
+}: {
+  sectionId: string;
+  number: number;
+  savedTitle: string;
+  disabled: boolean;
+  onSave: (title: string, onSaved: () => void) => void;
+}) {
+  const [title, setTitle] = useState(savedTitle);
+  const { held, confirmSaved } = useKeptValue<string>({
+    path: sectionTitlePath(sectionId),
+    label: `Section ${number} title`,
+    value: title,
+    server: savedTitle,
+    apply: setTitle,
+  });
+  return (
+    <input
+      type="text"
+      className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[calc(0.9rem*var(--le-scale,1))] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+      value={title}
+      autoFocus
+      disabled={disabled}
+      onChange={(e) => setTitle(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      // A title put back waits for Keep (or more typing) before it is sent.
+      onBlur={(e) => {
+        if (held) return;
+        // What was typed (outer blanks and all) is what the saved title
+        // answers: it is forgotten once the save went, before this unmounts.
+        const typed = e.target.value;
+        onSave(typed, () => confirmSaved(typed));
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+function liftLessonFields(
+  patch: LessonEditorFieldsPatch,
+): Partial<CurriculumLessonItem> {
+  const updates: Partial<CurriculumLessonItem> = {};
+  if (patch.title !== undefined && patch.title.trim()) {
+    updates.title = patch.title;
+  }
+  if (patch.isPublished !== undefined) updates.isPublished = patch.isPublished;
+  if (patch.isPreview !== undefined) updates.isPreview = patch.isPreview;
+  return updates;
+}
 
 export interface CurriculumStepPanelProps {
   editingLessonTarget: { sectionId: string; lessonId: string } | null;
@@ -237,8 +320,8 @@ export interface CurriculumStepPanelProps {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  ) => Promise<PersistLessonResult>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   handleDeleteLesson: (sectionId: string, lessonId: string) => void;
   currentCourseId: string | null;
   handleLessonMediaAttached: (
@@ -266,9 +349,6 @@ export interface CurriculumStepPanelProps {
     lessonId: string,
     resource: LessonResourceItem,
   ) => void;
-  QuizAuthoringPanel: LazyExoticComponent<
-    typeof import("../../quizzes/QuizAuthoringPanel").QuizAuthoringPanel
-  >;
   isReorderingSections: boolean;
   reorderSectionsMutation: UseMutationResult<
     { success: boolean },
@@ -325,6 +405,7 @@ export interface CurriculumStepPanelProps {
   handleSaveSectionTitle: (
     sectionId: string,
     newTitle: string,
+    onSaved?: () => void,
   ) => Promise<void>;
   handleStartEditSectionTitle: (sectionId: string) => void;
   reorderingLessonsSectionId: string | null;
@@ -449,7 +530,6 @@ export function CurriculumStepPanel({
   handleLessonResourceAdded,
   handleDeleteLessonResource,
   handleLessonResourceRemoved,
-  QuizAuthoringPanel,
   isReorderingSections,
   reorderSectionsMutation,
   isCreatingSection,
@@ -525,14 +605,6 @@ export function CurriculumStepPanel({
   const uploadsLessonMedia = editsLessonContent && may("lesson.video.update");
   const importsFromYoutube =
     uploadsLessonMedia && may("lesson.video.import_youtube");
-  const opensQuizzes = capabilities.can("quiz.read");
-  // A lecture's coding practice (the Practice tab, like its Quiz). Only a
-  // saved course and lecture have ids to create questions on.
-  const opensPractice = capabilities.can("coding.read");
-  const managesPractice = capabilities.canOnCourse(
-    "coding.manage",
-    editedCourse,
-  );
   const isSavedId = (value: string | null | undefined): value is string =>
     Boolean(value) &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -563,32 +635,6 @@ export function CurriculumStepPanel({
       thumbnailError: lessonThumbnail.errorOf(lesson.id),
     };
   };
-  const practiceSectionFor = (lessonId: string, lessonTitle: string) =>
-    !opensPractice ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <LessonPracticePanelLazy
-        courseId={currentCourseId}
-        lessonId={lessonId}
-        lessonTitle={lessonTitle}
-        canManage={managesPractice}
-      />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before adding practice questions.
-      </div>
-    );
-
-  // A lecture's notes for learners (the Notes tab), for those who may
-  // change its content. Only a saved course and lecture have ids for them.
-  const notesSectionFor = (lessonId: string) =>
-    !editsLessonContent ? undefined : isSavedId(currentCourseId) &&
-      isSavedId(lessonId) ? (
-      <NotesEditorLazy courseId={currentCourseId} lessonId={lessonId} />
-    ) : (
-      <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-        Save the course and lesson before writing notes.
-      </div>
-    );
 
   // prettier-ignore
   return (
@@ -638,7 +684,10 @@ export function CurriculumStepPanel({
               filledContentTypes={getFilledContentTypes(activeLesson)}
               savedContentType={activeLesson.initialState?.contentType ?? activeLesson.contentType}
               onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(activeSection.id, activeLesson.id) : undefined}
-              onNotice={setToastMessage}
+              onNotice={(message) =>
+                setToastMessage({ message, type: "error" })
+              }
+              onFieldsChange={(patch) => handleUpdateLesson(activeSection.id, activeLesson.id, liftLessonFields(patch))}
               loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, activeLesson.id, kind).then((link) => link.url) : undefined}
               readingBody={activeLesson.readingBody ?? ""}
               onReadingChange={(readingBody) => handleUpdateLesson(activeSection.id, activeLesson.id, { readingBody })}
@@ -655,13 +704,18 @@ export function CurriculumStepPanel({
               canEditContent={editsLessonContent}
               canPublish={publishesLessons}
               onBack={() => setEditingLessonTarget(null)}
-              onCancel={(draft) =>
+              onCancel={(draft) => {
+                // An unsaved description goes; resources saved at once stay.
+                handleCancelLessonDescriptionEdit(
+                  activeSection.id,
+                  activeLesson.id,
+                );
                 handleCancelLessonDraft(
                   activeSection.id,
                   activeLesson.id,
                   draft,
-                )
-              }
+                );
+              }}
               onSave={async (payload) => {
                 handleUpdateLesson(
                   activeSection.id,
@@ -679,10 +733,9 @@ export function CurriculumStepPanel({
                   { collapseOnSuccess: false },
                 );
                 if (saved) {
-                  setToastMessage(
-                    "Lesson changes saved successfully.",
-                  );
-                  setEditingLessonTarget(null);
+                  setToastMessage(lessonSaveToast(saved));
+                  // Kept changes still waiting: the editor stays open.
+                  if (saved === true) setEditingLessonTarget(null);
                 }
               }}
               onContentTypeChange={(contentType) => {
@@ -694,6 +747,13 @@ export function CurriculumStepPanel({
                   },
                 );
               }}
+              editLessonLink={
+                <EditLessonLink
+                  courseId={currentCourseId}
+                  lessonId={activeLesson.id}
+                  pending={activeLesson.isPendingCreation}
+                />
+              }
               onDeleteLesson={deletesLessons ? () => {
                 handleDeleteLesson(
                   activeSection.id,
@@ -737,15 +797,16 @@ export function CurriculumStepPanel({
                   );
                   // A failed attach has already shown its own error.
                   if (!attached) return;
-                  setToastMessage(
-                    "File uploaded and attached.",
-                  );
+                  setToastMessage({
+                    message: "File uploaded and attached.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Media upload failed.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Media upload failed.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               onAddResourceFile={editsSections ? async (file) => {
@@ -784,15 +845,16 @@ export function CurriculumStepPanel({
                       mediaAssetId: created.mediaAssetId,
                     },
                   );
-                  setToastMessage(
-                    "Resource attached successfully.",
-                  );
+                  setToastMessage({
+                    message: "Resource attached successfully.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Resource upload failed.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Resource upload failed.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               onDeleteResource={editsSections ? async (resId) => {
@@ -808,123 +870,56 @@ export function CurriculumStepPanel({
                       resItem,
                     );
                   }
-                  setToastMessage("Resource removed.");
+                  setToastMessage({
+                    message: "Resource removed.",
+                    type: "success",
+                  });
                 } catch (err: unknown) {
-                  setToastMessage(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not remove resource.",
-                  );
+                  setToastMessage({
+                    message:
+                      err instanceof Error ? err.message : "Could not remove resource.",
+                    type: "error",
+                  });
                 }
               } : undefined}
               descriptionSection={
                 <div className="flex flex-col gap-2">
-                  <LessonDescriptionEditor
-                    id={`lesson-description-${activeLesson.id}`}
+                  <LessonDescriptionPart
+                    layout="card"
+                    lessonId={activeLesson.id}
                     disabled={
                       !editsLessonDetails ||
                       activeLesson.isPendingCreation ||
                       savingLessonId === activeLesson.id
                     }
-                    value={activeLesson.description}
-                    onChange={(val) =>
+                    draft={activeLesson}
+                    onDraftChange={(patch) =>
                       handleUpdateLesson(
                         activeSection.id,
                         activeLesson.id,
-                        { description: val },
+                        patch,
                       )
                     }
-                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                    maxLength={10000}
                   />
                 </div>
               }
-              quizSection={
-                !opensQuizzes ? undefined : currentCourseId &&
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                  activeLesson.id,
-                ) ? (
-                  <QuizAuthoringPanel
-                    courseId={currentCourseId}
-                    lessonId={activeLesson.id}
-                    lessonTitle={activeLesson.title}
-                    onQuizDeleted={() => {}}
-                  />
-                ) : (
-                  <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                    Save the course and lesson before configuring an
-                    attached Quiz.
-                  </div>
-                )
-              }
-              practiceSection={practiceSectionFor(activeLesson.id, activeLesson.title)}
-              notesSection={notesSectionFor(activeLesson.id)}
             />
           </div>
         );
       })()
     ) : (
       <div className="course-wizard-curriculum-panel flex flex-col gap-4 w-full flex-1 min-h-0">
-        {/* Header row */}
-        <div className="flex items-center justify-between mb-2 max-[768px]:flex-col max-[768px]:items-start max-[768px]:gap-3">
-          <div className="">
-            <h2 className="m-0 text-(--text) text-[1.25rem] font-bold tracking-[-0.015em]">
-              Course Curriculum
-            </h2>
-            <p className="m-0 mt-1 text-(--muted) text-[0.85rem]">
-              Organize your course into sections and lessons. You
-              can reorder them anytime.
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {(isReorderingSections ||
-              reorderSectionsMutation.isPending) && (
-              <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2.5 py-1 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
-                <CircleNotch
-                  size={13}
-                  className="animate-spin text-(--accent)"
-                />
-                <span>Saving section order...</span>
-              </span>
-            )}
-            <button
-              type="button"
-              hidden={!editsSections}
-              disabled={
-                isCreatingSection ||
-                createSectionMutation.isPending ||
-                createCourseMutation.isPending ||
-                isReorderingSections ||
-                reorderSectionsMutation.isPending
-              }
-              style={{
-                fontSize: "0.80rem",
-                fontWeight: 700,
-                height: "34px",
-                borderRadius: "8px",
-                gap: "6px",
-                paddingLeft: "16px",
-                paddingRight: "16px",
-              }}
-              className="inline-flex items-center justify-center border-none text-(--on-accent,#ffffff) bg-(--accent) cursor-pointer shadow-[0_3px_10px_var(--accent-shadow)] transition-all duration-150 ease-out hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_14px_var(--accent-shadow)] disabled:opacity-60 disabled:cursor-not-allowed max-[768px]:whitespace-nowrap max-[768px]:self-start"
-              onClick={handleAddSection}
-            >
-              {isCreatingSection ||
-              createSectionMutation.isPending ||
-              createCourseMutation.isPending ? (
-                <>
-                  <CircleNotch size={15} className="animate-spin" />
-                  <span>Creating...</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={15} weight="bold" />
-                  <span>Add Section</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        {/* "Add section" sits in the part's header; the order's save
+            shows here while it runs. */}
+        {(isReorderingSections || reorderSectionsMutation.isPending) && (
+          <p
+            role="status"
+            className="m-0 inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)"
+          >
+            <CircleNotch size={13} className="animate-spin text-(--accent)" />
+            <span>Saving section order...</span>
+          </p>
+        )}
 
         {currentCourseId &&
         sections.some((section) => section.lessons.length > 0) ? (
@@ -956,56 +951,32 @@ export function CurriculumStepPanel({
             <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) mb-3.5">
               <BookOpen size={24} weight="bold" />
             </div>
-            <h3 className="m-0 text-(--text) text-[1.05rem] font-bold">
+            <h3 className="m-0 text-(--text) text-[calc(1.05rem*var(--le-scale,1))] font-bold">
               No sections added yet
             </h3>
-            <p className="m-0 mt-1.5 max-w-[320px] text-(--muted) text-[0.84rem]">
+            <p className="m-0 mt-1.5 max-w-[320px] text-(--muted) text-[calc(0.84rem*var(--le-scale,1))]">
               Add your first section to start building your course
               curriculum.
             </p>
-            <button
-              type="button"
-              hidden={!editsSections}
-              disabled={
-                isCreatingSection ||
-                createSectionMutation.isPending ||
-                createCourseMutation.isPending ||
-                isReorderingSections ||
-                reorderSectionsMutation.isPending
-              }
-              style={{
-                fontSize: "0.80rem",
-                fontWeight: 700,
-                height: "34px",
-                borderRadius: "8px",
-                gap: "6px",
-                paddingLeft: "16px",
-                paddingRight: "16px",
-                marginTop: "18px",
-              }}
-              className="inline-flex items-center justify-center border-none text-(--on-accent,#ffffff) bg-(--accent) cursor-pointer shadow-[0_3px_10px_var(--accent-shadow)] transition-all duration-150 ease-out hover:bg-(--accent-hover,var(--accent)) hover:shadow-[0_4px_14px_var(--accent-shadow)] disabled:opacity-60 disabled:cursor-not-allowed"
-              onClick={handleAddSection}
-            >
-              {isCreatingSection ||
-              createSectionMutation.isPending ||
-              createCourseMutation.isPending ? (
-                <>
-                  <CircleNotch size={15} className="animate-spin" />
-                  <span>Creating...</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={15} weight="bold" />
-                  <span>Add Section</span>
-                </>
-              )}
-            </button>
+            <div className="mt-4.5 w-full max-w-80">
+              <AddSectionButton
+                place="row"
+                creatorId={editorData?.course?.creatorId}
+                creating={
+                  isCreatingSection ||
+                  createSectionMutation.isPending ||
+                  createCourseMutation.isPending
+                }
+                busy={isReorderingSections || reorderSectionsMutation.isPending}
+                onAdd={() => void handleAddSection()}
+              />
+            </div>
           </div>
         ) : (
           sections.map((sec, secIndex) => (
             <div
               key={sec.id}
-              className={`border rounded-[14px] bg-(--surface) shadow-(--card-shadow) overflow-hidden transition-[border-color,box-shadow,opacity] duration-150 ${
+              className={`le-card rounded-xl border bg-(--surface) overflow-hidden transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none ${
                 deletingSectionId === sec.id
                   ? "opacity-45 pointer-events-none border-red-500/30"
                   : draggedSectionIndex === secIndex
@@ -1013,7 +984,7 @@ export function CurriculumStepPanel({
                     : lessonDropTarget?.sectionId === sec.id &&
                         lessonDropTarget.lessonId === null
                       ? "border-(--accent) shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
-                      : "border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                      : "border-transparent"
               }`}
               draggable={
                 editsSections &&
@@ -1048,11 +1019,11 @@ export function CurriculumStepPanel({
                 }}
                 id={`section-header-${sec.id}`}
                 data-section-id={sec.id}
-                className="flex items-center justify-between px-[18px] py-3.5 bg-[color-mix(in_srgb,var(--text)_2%,transparent)] select-none cursor-pointer max-[768px]:flex-wrap max-[768px]:gap-2.5 max-[768px]:p-[12px_14px]"
+                className="flex min-h-16 items-center justify-between gap-3 px-3.5 py-3 select-none cursor-pointer transition-colors duration-150 hover:bg-(--hover) motion-reduce:transition-none max-[768px]:gap-2 max-[768px]:p-[10px_8px_10px_12px]"
                 onClick={() => handleToggleSectionExpand(sec.id)}
                 title="Click to toggle section"
               >
-                <div className="flex items-center gap-3 max-[768px]:flex-1 max-[768px]:w-full max-[768px]:min-w-0 max-[768px]:gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-3 max-[768px]:gap-2">
                   <span
                     hidden={!editsSections}
                     className={`flex items-center justify-center text-(--muted) transition-opacity duration-150 ${
@@ -1100,41 +1071,34 @@ export function CurriculumStepPanel({
                   >
                     <DotsSixVertical size={18} />
                   </span>
-                  <div className="flex items-center gap-2.5 max-[768px]:flex-1 max-[768px]:min-w-0 max-[768px]:flex-wrap max-[768px]:gap-1.5">
-                    <span className="text-(--text) text-[0.92rem] font-bold max-[768px]:whitespace-nowrap max-[768px]:shrink-0">
-                      Section {secIndex + 1}
-                    </span>
+                  {/* Filled with the accent while the section is open,
+                      from the same state as its expand button. */}
+                  <NumberTile
+                    n={secIndex + 1}
+                    accent={Boolean(sec.isExpanded)}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col">
                     {sec.isEditingTitle ? (
                       <div
                         className="flex items-center gap-2 max-[768px]:w-full"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <input
-                          type="text"
-                          className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-                          defaultValue={sec.title}
-                          autoFocus
-                          disabled={
+                        <SectionTitleInput
+                          sectionId={sec.id}
+                          number={secIndex + 1}
+                          savedTitle={sec.title}
+                          disabled={Boolean(
                             sec.isPendingCreation ||
-                            updatingSectionId === sec.id
+                              updatingSectionId === sec.id,
+                          )}
+                          onSave={(title, onSaved) =>
+                            void handleSaveSectionTitle(sec.id, title, onSaved)
                           }
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={(e) =>
-                            handleSaveSectionTitle(
-                              sec.id,
-                              e.target.value,
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
                         />
                       </div>
                     ) : (
                       <span
-                        className={`text-(--text) text-[0.92rem] font-semibold max-[768px]:break-words max-[768px]:min-w-0 ${
+                        className={`min-w-0 break-words text-(--text) text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold ${
                           sec.isPendingCreation ||
                           updatingSectionId === sec.id ||
                           deletingSectionId === sec.id
@@ -1150,17 +1114,17 @@ export function CurriculumStepPanel({
                         {sec.title}
                       </span>
                     )}
-                    <span className="ml-1 text-(--muted) text-[0.76rem] font-normal">
+                    <span className="mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] font-normal text-(--le-text-3)">
                       {sec.lessons.length}{" "}
                       {sec.lessons.length === 1
-                        ? "Lesson"
-                        : "Lessons"}
+                        ? "lesson"
+                        : "lessons"}
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 max-[768px]:w-full max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+                <div className="flex shrink-0 items-center gap-1 max-[768px]:gap-0">
                   {sec.isPendingCreation ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-(--accent)"
@@ -1168,7 +1132,7 @@ export function CurriculumStepPanel({
                       <span>Creating...</span>
                     </span>
                   ) : deletingSectionId === sec.id ? (
-                    <span className="inline-flex items-center gap-1 text-red-400 text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
+                    <span className="inline-flex items-center gap-1 text-red-400 text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-red-400"
@@ -1176,7 +1140,7 @@ export function CurriculumStepPanel({
                       <span>Deleting...</span>
                     </span>
                   ) : reorderingLessonsSectionId === sec.id ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-(--accent)"
@@ -1184,7 +1148,7 @@ export function CurriculumStepPanel({
                       <span>Saving order...</span>
                     </span>
                   ) : (
-                    <CurriculumItemStatusIndicator
+                    <FieldSaveFailedMark
                       status={getCurriculumItemDisplayStatus(
                         sec.id,
                       )}
@@ -1199,7 +1163,7 @@ export function CurriculumStepPanel({
                       updatingSectionId === sec.id ||
                       deletingSectionId === sec.id
                     }
-                    className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-[color,background-color,border-color] duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
+                    className={SECTION_ICON_BUTTON}
                     aria-label="Edit section title"
                     title="Edit section title"
                     onClick={(e) => {
@@ -1224,7 +1188,7 @@ export function CurriculumStepPanel({
                       deletingSectionId === sec.id ||
                       updatingSectionId === sec.id
                     }
-                    className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
+                    className={`${SECTION_ICON_BUTTON} hover:text-(--danger)`}
                     aria-label="Delete section"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1243,7 +1207,7 @@ export function CurriculumStepPanel({
                   <button
                     type="button"
                     disabled={deletingSectionId === sec.id}
-                    className={`inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none [&>svg]:transition-transform [&>svg]:duration-200 ${
+                    className={`${SECTION_ICON_BUTTON} [&>svg]:transition-transform [&>svg]:duration-200 motion-reduce:[&>svg]:transition-none ${
                       sec.isExpanded
                         ? "is-expanded [&>svg]:rotate-180"
                         : ""
@@ -1253,6 +1217,7 @@ export function CurriculumStepPanel({
                         ? "Collapse section"
                         : "Expand section"
                     }
+                    aria-expanded={Boolean(sec.isExpanded)}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleToggleSectionExpand(sec.id);
@@ -1272,13 +1237,18 @@ export function CurriculumStepPanel({
                 }`}
               >
                 <div
+                  // A collapsed section may stay mounted to keep an upload.
+                  inert={!sec.isExpanded}
                   className={`min-h-0 overflow-hidden border-t border-transparent transition-[padding,border-color] duration-280 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     sec.isExpanded
-                      ? "px-4 pt-3 pb-4 border-t-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                      ? "px-3 pt-3 pb-3 border-t-(--le-card-line)"
                       : "px-4 py-0"
                   }`}
                 >
-                  {sec.isExpanded && (
+                  {(sec.isExpanded ||
+                    hasActiveLessonVideoUpload(
+                      sec.lessons.map((lesson) => lesson.id),
+                    )) && (
                     <VirtualizedLessonList
                       items={sec.lessons}
                       getItemKey={getCurriculumLessonKey}
@@ -1328,6 +1298,13 @@ export function CurriculumStepPanel({
                                 createLessonResourceMutation.isPending ||
                                 deleteLessonResourceMutation.isPending
                               }
+                              thumbnailState={[
+                                lessonThumbnail.thumbnailIdOf(les) ?? "",
+                                lessonThumbnail.busyLessonId === les.id
+                                  ? "busy"
+                                  : "",
+                                lessonThumbnail.errorOf(les.id) ?? "",
+                              ].join("|")}
                               isLessonEditorMounted={mountedLessonEditorIds.includes(
                                 les.id,
                               )}
@@ -1346,8 +1323,6 @@ export function CurriculumStepPanel({
                                 setExpanded,
                                 isEditorOpen,
                                 setEditorOpen,
-                                isQuizOpen,
-                                setQuizOpen,
                                 lessonEditorRef,
                                 isLessonEditorMounted,
                                 onLessonEditorOpen,
@@ -1375,7 +1350,6 @@ export function CurriculumStepPanel({
                                   } else if (!nextExpanded) {
                                     setExpanded(false);
                                     setEditorOpen(false);
-                                    setQuizOpen(false);
                                   }
                                   if (canToggle) {
                                     navigateToCurriculumFocus(
@@ -1446,7 +1420,6 @@ export function CurriculumStepPanel({
                                         onClick={() =>
                                           void toggleLesson()
                                         }
-                                        title="Expand lesson editor"
                                       >
                                         <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[768px]:w-full max-[768px]:gap-2">
                                           <span
@@ -1525,7 +1498,7 @@ export function CurriculumStepPanel({
                                                 e.stopPropagation()
                                               }
                                             >
-                                              <span className="shrink-0 text-(--text) text-[0.88rem] font-medium">
+                                              <span className="shrink-0 text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-medium">
                                                 {lesIndex + 1}.{" "}
                                               </span>
                                               <input
@@ -1538,8 +1511,6 @@ export function CurriculumStepPanel({
                                                 style={{
                                                   fontFamily:
                                                     "inherit",
-                                                  fontSize:
-                                                    "0.88rem",
                                                   fontWeight: 500,
                                                   lineHeight: 1.5,
                                                   borderRadius:
@@ -1586,7 +1557,7 @@ export function CurriculumStepPanel({
                                                   }
                                                 }}
                                                 placeholder="e.g. Introduction to React Hooks"
-                                                className="h-7 min-w-0 flex-1 border border-[color-mix(in_srgb,var(--accent)_52%,transparent)] rounded-[6px] px-2 py-0.5 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.88rem] font-medium leading-[1.5] outline-none [font-family:inherit] focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
+                                                className="h-7 min-w-0 flex-1 border border-[color-mix(in_srgb,var(--accent)_52%,transparent)] rounded-[6px] px-2 py-0.5 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[calc(0.88rem*var(--le-scale,1))] font-medium leading-[1.5] outline-none [font-family:inherit] focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
                                               />
                                               <button
                                                 type="button"
@@ -1612,7 +1583,7 @@ export function CurriculumStepPanel({
                                             </div>
                                           ) : (
                                             <div className="group/title flex min-w-0 flex-1 items-center gap-1.5">
-                                              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-(--text) text-[0.88rem] font-medium cursor-pointer">
+                                              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-medium cursor-pointer">
                                                 {lesIndex + 1}.{" "}
                                                 {les.title}
                                               </span>
@@ -1624,7 +1595,7 @@ export function CurriculumStepPanel({
                                                 disabled={
                                                   les.isPendingCreation
                                                 }
-                                                className="mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-transparent bg-[color-mix(in_srgb,var(--text)_6%,transparent)] text-(--muted) opacity-0 transition-[opacity,color,background-color] duration-150 group-hover/title:opacity-100 group-focus-within/title:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-30"
+                                                className="mr-1 inline-flex h-7 w-7 shrink-0 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-transparent bg-[color-mix(in_srgb,var(--text)_6%,transparent)] text-(--muted) opacity-0 max-sm:enabled:opacity-100 max-sm:disabled:opacity-30 transition-[opacity,color,background-color] duration-150 group-hover/title:opacity-100 group-focus-within/title:opacity-100 hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)] hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-30"
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   handleStartEditLessonTitle(
@@ -1641,9 +1612,9 @@ export function CurriculumStepPanel({
                                             </div>
                                           )}
                                         </div>
-                                        <div className="flex items-center gap-2 max-[768px]:w-full max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+                                        <div className="flex items-center gap-2 max-[768px]:w-full max-sm:flex-wrap max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
                                           {les.isPendingCreation ? (
-                                            <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                                            <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                                               <CircleNotch
                                                 size={12}
                                                 className="animate-spin text-(--accent)"
@@ -1654,7 +1625,7 @@ export function CurriculumStepPanel({
                                             </span>
                                           ) : deletingLessonId ===
                                             les.id ? (
-                                            <span className="inline-flex items-center gap-1 text-red-400 text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
+                                            <span className="inline-flex items-center gap-1 text-red-400 text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
                                               <CircleNotch
                                                 size={12}
                                                 className="animate-spin text-red-400"
@@ -1664,7 +1635,7 @@ export function CurriculumStepPanel({
                                               </span>
                                             </span>
                                           ) : (
-                                            <CurriculumItemStatusIndicator
+                                            <FieldSaveFailedMark
                                               status={getCurriculumItemDisplayStatus(
                                                 les.id,
                                               )}
@@ -1674,7 +1645,7 @@ export function CurriculumStepPanel({
                                           {les.isPublished ===
                                             false && (
                                             <span
-                                              className="inline-flex items-center gap-1 text-[#f59e0b] text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
+                                              className="inline-flex items-center gap-1 text-[#f59e0b] text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
                                               title="Draft mode: This lesson is not published and is hidden from students."
                                             >
                                               <EyeSlash
@@ -1684,41 +1655,59 @@ export function CurriculumStepPanel({
                                               Unpublished
                                             </span>
                                           )}
+                                          <EditLessonLink
+                                            courseId={currentCourseId}
+                                            lessonId={les.id}
+                                            pending={les.isPendingCreation}
+                                          />
                                           {isEditorOpen && (
-                                            <>
-                                              <button
-                                                type="button"
+                                            // On a phone the two take a line of
+                                            // their own under the others, half each.
+                                            <div className="flex items-center gap-2 max-sm:order-last max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+                                              {/* The card's main action, drawn as the Edit
+                                                  lesson page's "Save lesson": the same
+                                                  floppy disk, colours and size. Its name
+                                                  stays "Save". */}
+                                              <Button
+                                                variant="primary"
+                                                elevation="flat"
                                                 disabled={
                                                   savingLessonId ===
                                                     les.id ||
                                                   deletingLessonId ===
                                                     les.id
                                                 }
-                                                className="inline-flex h-7 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] px-2.5 text-[14px]! font-[700]! text-(--text) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
+                                                className={CARD_ACTION_SIZE}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  lessonEditorRef.current?.save();
+                                                }}
+                                              >
+                                                <FloppyDisk
+                                                  size={16}
+                                                  weight="bold"
+                                                  aria-hidden="true"
+                                                />
+                                                Save
+                                              </Button>
+                                              <Button
+                                                variant="quiet"
+                                                elevation="flat"
+                                                disabled={
+                                                  savingLessonId ===
+                                                    les.id ||
+                                                  deletingLessonId ===
+                                                    les.id
+                                                }
+                                                className={CARD_ACTION_SIZE}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   lessonEditorRef.current?.cancel();
                                                 }}
                                               >
                                                 Cancel
-                                              </button>
-                                              <button
-                                                type="button"
-                                                disabled={
-                                                  savingLessonId ===
-                                                    les.id ||
-                                                  deletingLessonId ===
-                                                    les.id
-                                                }
-                                                className="inline-flex h-7 items-center rounded-[8px] bg-(--accent) px-2.5 text-[14px]! font-[700]! text-(--on-accent,#ffffff) shadow-[0_2px_8px_var(--accent-shadow)] transition-colors hover:bg-(--accent-hover,var(--accent)) disabled:cursor-not-allowed disabled:opacity-50"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  lessonEditorRef.current?.save();
-                                                }}
-                                              >
-                                                Save
-                                              </button>
-                                            </>
+                                              </Button>
+                                            </div>
                                           )}
                                           <button
                                             type="button"
@@ -1728,7 +1717,7 @@ export function CurriculumStepPanel({
                                               deletingLessonId ===
                                                 les.id
                                             }
-                                            className="inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            className="inline-flex w-7 h-7 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:!text-[#ef4444] hover:!bg-red-500/10 hover:!border-red-500/30 transition-all duration-150 bg-transparent cursor-pointer p-0 disabled:opacity-40 disabled:cursor-not-allowed"
                                             aria-label="Delete lesson"
                                             onClick={(e) => {
                                               e.stopPropagation();
@@ -1750,7 +1739,7 @@ export function CurriculumStepPanel({
                                           </button>
                                           <button
                                             type="button"
-                                            className={`inline-flex w-7 h-7 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 [&>svg]:transition-transform [&>svg]:duration-200 ${
+                                            className={`inline-flex w-7 h-7 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--surface-strong)60%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--surface)48%,transparent)] hover:border-[color-mix(in_srgb,var(--surface-strong)90%,transparent)] transition-all duration-150 bg-transparent cursor-pointer p-0 [&>svg]:transition-transform [&>svg]:duration-200 ${
                                               isExpanded
                                                 ? "is-expanded [&>svg]:rotate-180"
                                                 : ""
@@ -1782,7 +1771,7 @@ export function CurriculumStepPanel({
                                         >
                                           {les.isPendingCreation ? (
                                             <div className="flex min-h-48 items-center justify-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-5 py-8">
-                                              <div className="flex items-center gap-2 text-(--muted) text-[0.86rem] font-semibold">
+                                              <div className="flex items-center gap-2 text-(--muted) text-[calc(0.86rem*var(--le-scale,1))] font-semibold">
                                                 <CircleNotch
                                                   size={16}
                                                   className="animate-spin text-(--accent)"
@@ -1845,7 +1834,10 @@ export function CurriculumStepPanel({
                                                 filledContentTypes={getFilledContentTypes(les)}
                                                 savedContentType={les.initialState?.contentType ?? les.contentType}
                                                 onRemoveMedia={uploadsLessonMedia ? () => handleLessonContentRemoved(sec.id, les.id) : undefined}
-                                                onNotice={setToastMessage}
+                                                onNotice={(message) =>
+                                                  setToastMessage({ message, type: "error" })
+                                                }
+                                                onFieldsChange={(patch) => handleUpdateLesson(sec.id, les.id, liftLessonFields(patch))}
                                                 loadFileLink={currentCourseId ? (kind) => coursesService.getLessonContentLink(currentCourseId, les.id, kind).then((link) => link.url) : undefined}
                                                 readingBody={les.readingBody ?? ""}
                                                 onReadingChange={(readingBody) => handleUpdateLesson(sec.id, les.id, { readingBody })}
@@ -1874,17 +1866,19 @@ export function CurriculumStepPanel({
                                                   setEditorOpen(
                                                     false,
                                                   );
-                                                  setQuizOpen(
-                                                    false,
-                                                  );
                                                 }}
-                                                onCancel={(draft) =>
+                                                onCancel={(draft) => {
+                                                  // An unsaved description goes; resources saved at once stay.
+                                                  handleCancelLessonDescriptionEdit(
+                                                    sec.id,
+                                                    les.id,
+                                                  );
                                                   handleCancelLessonDraft(
                                                     sec.id,
                                                     les.id,
                                                     draft,
-                                                  )
-                                                }
+                                                  );
+                                                }}
                                                 onSave={async (
                                                   payload,
                                                 ) => {
@@ -1912,11 +1906,11 @@ export function CurriculumStepPanel({
                                                     );
                                                   if (saved) {
                                                     setToastMessage(
-                                                      "Lesson changes saved successfully.",
+                                                      lessonSaveToast(saved),
                                                     );
-                                                    setEditorOpen(
-                                                      false,
-                                                    );
+                                                    // The card stays open with its editor, so Save
+                                                    // and Cancel stay too: closing the editor here
+                                                    // left the editor showing without them.
                                                   }
                                                 }}
                                                 onContentTypeChange={(
@@ -1944,6 +1938,9 @@ export function CurriculumStepPanel({
                                                   les.id,
                                                   les.isPendingCreation,
                                                 ) : null}
+                                                onVideoUploadActiveChange={(active) =>
+                                                  setLessonVideoUploadActive(les.id, active)
+                                                }
                                                 onProcessingComplete={() =>
                                                   handleLessonProcessingComplete()
                                                 }
@@ -1964,50 +1961,42 @@ export function CurriculumStepPanel({
                                                     // A failed attach has already shown its own error.
                                                     if (!attached)
                                                       return;
-                                                    setToastMessage(
-                                                      "File uploaded and attached.",
-                                                    );
+                                                    setToastMessage({
+                                                      message: "File uploaded and attached.",
+                                                      type: "success",
+                                                    });
                                                   } catch (err: unknown) {
-                                                    setToastMessage(
-                                                      err instanceof
+                                                    setToastMessage({ message: err instanceof
                                                         Error
                                                         ? err.message
-                                                        : "Media upload failed.",
-                                                    );
+                                                        : "Media upload failed.", type: "error" });
                                                   }
                                                 } : undefined}
                                                 descriptionSection={
-                                                  <LessonDescriptionEditor
-                                                    id={`lesson-description-${les.id}`}
+                                                  <LessonDescriptionPart
+                                                    layout="card"
+                                                    lessonId={les.id}
                                                     disabled={
                                                       !editsLessonDetails ||
                                                       les.isPendingCreation ||
                                                       savingLessonId ===
                                                         les.id
                                                     }
-                                                    value={
-                                                      les.description
-                                                    }
-                                                    onChange={(
-                                                      value,
+                                                    draft={les}
+                                                    onDraftChange={(
+                                                      patch,
                                                     ) =>
                                                       handleUpdateLesson(
                                                         sec.id,
                                                         les.id,
-                                                        {
-                                                          description:
-                                                            value,
-                                                        },
+                                                        patch,
                                                       )
-                                                    }
-                                                    placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                    maxLength={
-                                                      10000
                                                     }
                                                   />
                                                 }
                                                 resourcesSection={
-                                                  <LessonResourceManager
+                                                  <LessonResourcesPart
+                                                    layout="card"
                                                     courseId={
                                                       currentCourseId
                                                     }
@@ -2058,35 +2047,6 @@ export function CurriculumStepPanel({
                                                     }
                                                   />
                                                 }
-                                                quizSection={
-                                                  !opensQuizzes ? undefined : currentCourseId &&
-                                                  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                    les.id,
-                                                  ) ? (
-                                                    <QuizAuthoringPanel
-                                                      courseId={
-                                                        currentCourseId
-                                                      }
-                                                      lessonId={
-                                                        les.id
-                                                      }
-                                                      lessonTitle={
-                                                        les.title
-                                                      }
-                                                      onQuizDeleted={() => {}}
-                                                    />
-                                                  ) : (
-                                                    <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                      Save the
-                                                      course and
-                                                      lesson before
-                                                      configuring an
-                                                      attached Quiz.
-                                                    </div>
-                                                  )
-                                                }
-                                                practiceSection={practiceSectionFor(les.id, les.title)}
-                                                notesSection={notesSectionFor(les.id)}
                                               />
                                             </div>
                                           ) : (
@@ -2116,7 +2076,7 @@ export function CurriculumStepPanel({
                                                         <div className="flex items-center justify-between gap-3">
                                                           <label
                                                             id={`les-desc-label-${les.id}`}
-                                                            className="text-(--text-secondary) text-[0.84rem] font-semibold"
+                                                            className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold"
                                                           >
                                                             Lesson
                                                             Description
@@ -2167,29 +2127,21 @@ export function CurriculumStepPanel({
                                                             }
                                                           }}
                                                         >
-                                                          <LessonDescriptionEditor
-                                                            id={`lesson-description-${les.id}`}
+                                                          <LessonDescriptionPart
+                                                            layout="card"
+                                                            lessonId={les.id}
                                                             disabled={
                                                               les.isPendingCreation
                                                             }
-                                                            value={
-                                                              les.description
-                                                            }
-                                                            onChange={(
-                                                              val,
+                                                            draft={les}
+                                                            onDraftChange={(
+                                                              patch,
                                                             ) =>
                                                               handleUpdateLesson(
                                                                 sec.id,
                                                                 les.id,
-                                                                {
-                                                                  description:
-                                                                    val,
-                                                                },
+                                                                patch,
                                                               )
-                                                            }
-                                                            placeholder="Add a detailed description of what students will learn in this lesson..."
-                                                            maxLength={
-                                                              10000
                                                             }
                                                           />
                                                         </div>
@@ -2218,7 +2170,7 @@ export function CurriculumStepPanel({
                                                       inert={!editsLessonContent}
                                                       className="flex flex-col gap-2 mb-4"
                                                     >
-                                                      <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                      <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                         Content Type
                                                         {""}
                                                         <span className="text-[#ff5252] ml-0.5">
@@ -2269,10 +2221,10 @@ export function CurriculumStepPanel({
                                                             />
                                                           </div>
                                                           <div className="flex flex-col min-w-0">
-                                                            <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
+                                                            <span className="text-(--text) text-[calc(0.82rem*var(--le-scale,1))] font-bold leading-tight truncate">
                                                               Video
                                                             </span>
-                                                            <span className="text-(--muted) text-[0.70rem] truncate">
+                                                            <span className="text-(--muted) text-[calc(0.70rem*var(--le-scale,1))] truncate">
                                                               Video
                                                               lesson
                                                             </span>
@@ -2322,10 +2274,10 @@ export function CurriculumStepPanel({
                                                             />
                                                           </div>
                                                           <div className="flex flex-col min-w-0">
-                                                            <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
+                                                            <span className="text-(--text) text-[calc(0.82rem*var(--le-scale,1))] font-bold leading-tight truncate">
                                                               Document
                                                             </span>
-                                                            <span className="text-(--muted) text-[0.70rem] truncate">
+                                                            <span className="text-(--muted) text-[calc(0.70rem*var(--le-scale,1))] truncate">
                                                               PDF /
                                                               Reading
                                                             </span>
@@ -2337,7 +2289,7 @@ export function CurriculumStepPanel({
                                                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                                       {/* Content Source Controls (Video or Document) */}
                                                       <div className="flex flex-col gap-2 mb-0">
-                                                        <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                        <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                           {les.contentType ===
                                                           "video"
                                                             ? "Video Source"
@@ -2371,6 +2323,9 @@ export function CurriculumStepPanel({
                                                               les.id,
                                                               les.isPendingCreation,
                                                             ) : null}
+                                                            onActiveChange={(active) =>
+                                                              setLessonVideoUploadActive(les.id, active)
+                                                            }
                                                             onProcessingComplete={() =>
                                                               handleLessonProcessingComplete()
                                                             }
@@ -2442,7 +2397,7 @@ export function CurriculumStepPanel({
 
                                                       {/* Lesson Publishing Status */}
                                                       <div className="flex flex-col gap-2 mb-0">
-                                                        <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                        <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                           Publishing
                                                           Status
                                                         </label>
@@ -2477,7 +2432,7 @@ export function CurriculumStepPanel({
                                                             ],
                                                             [
                                                               "draft",
-                                                              "Draft (Hidden)",
+                                                              "Draft",
                                                             ],
                                                           ]}
                                                           disabled={
@@ -2485,7 +2440,7 @@ export function CurriculumStepPanel({
                                                             les.isPendingCreation
                                                           }
                                                           ariaLabel="Publishing status"
-                                                          triggerClassName="!h-9 !w-full !rounded-[8px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.84rem] !text-(--text) !bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-semibold disabled:!opacity-60"
+                                                          triggerClassName="!h-9 !w-full !rounded-[8px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[calc(0.84rem*var(--le-scale,1))] !text-(--text) !bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-semibold disabled:!opacity-60"
                                                         />
                                                       </div>
                                                     </div>
@@ -2495,11 +2450,11 @@ export function CurriculumStepPanel({
                                                       className={`flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-[8px] px-3 py-2 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] mb-3 ${les.isPendingCreation ? "opacity-60 pointer-events-none" : ""}`}
                                                     >
                                                       <div className="pr-3">
-                                                        <strong className="block mb-0.5 text-(--text) text-[0.88rem] font-[650]">
+                                                        <strong className="block mb-0.5 text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-[650]">
                                                           Free
                                                           Preview
                                                         </strong>
-                                                        <p className="m-0 text-(--muted) text-[0.78rem]">
+                                                        <p className="m-0 text-(--muted) text-[calc(0.78rem*var(--le-scale,1))]">
                                                           Allow
                                                           prospective
                                                           students
@@ -2534,6 +2489,9 @@ export function CurriculumStepPanel({
                                                           );
                                                         }}
                                                         label="Toggle Free Preview"
+                                                        className={
+                                                          SWITCH_PHONE_TOUCH
+                                                        }
                                                         disabled={
                                                           !editsLessonDetails
                                                         }
@@ -2541,7 +2499,8 @@ export function CurriculumStepPanel({
                                                     </div>
 
                                                     {/* Lesson Resources */}
-                                                    <LessonResourceManager
+                                                    <LessonResourcesPart
+                                                      layout="card"
                                                       courseId={
                                                         currentCourseId
                                                       }
@@ -2594,95 +2553,6 @@ export function CurriculumStepPanel({
                                                   </div>
                                                 </div>
 
-                                                {/* Quiz authoring stays behind an explicit action so it cannot slow lesson expansion. */}
-                                                <div className="mt-1 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] pt-4">
-                                                  {isQuizOpen ? (
-                                                    <div className="flex flex-col gap-3">
-                                                      <div className="flex items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-2 text-xs font-semibold text-(--text)">
-                                                          <PuzzlePiece
-                                                            size={
-                                                              16
-                                                            }
-                                                            className="text-(--accent)"
-                                                            weight="fill"
-                                                          />
-                                                          <span>
-                                                            Quiz
-                                                            Assessment
-                                                          </span>
-                                                        </div>
-                                                        <button
-                                                          type="button"
-                                                          className="inline-flex min-h-8 items-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-transparent px-2.5 text-xs font-semibold text-(--muted) transition-colors hover:border-[color-mix(in_srgb,var(--text)_24%,transparent)] hover:text-(--text)"
-                                                          onClick={() =>
-                                                            setQuizOpen(
-                                                              false,
-                                                            )
-                                                          }
-                                                        >
-                                                          Close
-                                                        </button>
-                                                      </div>
-                                                      {currentCourseId &&
-                                                      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                                                        les.id,
-                                                      ) ? (
-                                                        <QuizAuthoringPanel
-                                                          courseId={
-                                                            currentCourseId
-                                                          }
-                                                          lessonId={
-                                                            les.id
-                                                          }
-                                                          lessonTitle={
-                                                            les.title
-                                                          }
-                                                          onQuizDeleted={() => {
-                                                            // Quiz deleted, query invalidation in hook updates UI
-                                                          }}
-                                                        />
-                                                      ) : (
-                                                        <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-4 text-sm text-(--muted)">
-                                                          Save the
-                                                          course and
-                                                          lesson
-                                                          before
-                                                          configuring
-                                                          an
-                                                          attached
-                                                          Quiz.
-                                                        </div>
-                                                      )}
-                                                    </div>
-                                                  ) : (
-                                                    <button
-                                                      type="button"
-                                                      hidden={!opensQuizzes}
-                                                      disabled={
-                                                        les.isPendingCreation
-                                                      }
-                                                      className="inline-flex min-h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-3 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
-                                                      onClick={() =>
-                                                        setQuizOpen(
-                                                          true,
-                                                        )
-                                                      }
-                                                    >
-                                                      <PuzzlePiece
-                                                        size={15}
-                                                        weight="fill"
-                                                      />
-                                                      Add Quiz
-                                                    </button>
-                                                  )}
-                                                </div>
-                                                {opensPractice ? (
-                                                  <InlineLessonPractice
-                                                    disabled={Boolean(les.isPendingCreation)}
-                                                    panel={practiceSectionFor(les.id, les.title)}
-                                                  />
-                                                ) : null}
                                               </div>
                                             </div>
                                           )}
@@ -2708,37 +2578,47 @@ export function CurriculumStepPanel({
                     )}
 
                   {/* Add Lesson Action */}
-                  <div hidden={!addsLessons} className="mt-3.5">
-                    <button
-                      type="button"
+                  <div hidden={!addsLessons} className="mt-2.5">
+                    <DashedAddRow
+                      icon={Plus}
+                      busy={
+                        creatingLessonSectionId === sec.id ? (
+                          <CircleNotch
+                            size={14}
+                            className="animate-spin text-(--accent)"
+                          />
+                        ) : undefined
+                      }
                       disabled={
                         sec.isPendingCreation ||
                         creatingLessonSectionId === sec.id ||
                         createLessonMutation.isPending
                       }
-                      className="inline-flex items-center gap-1.5 text-(--muted) enabled:hover:text-(--text) text-[0.82rem] font-medium border-0 bg-transparent p-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none enabled:cursor-pointer"
                       onClick={() => handleAddLesson(sec.id)}
                     >
-                      {creatingLessonSectionId === sec.id ? (
-                        <>
-                          <CircleNotch
-                            size={14}
-                            className="animate-spin text-(--accent)"
-                          />
-                          <span>Adding Lesson...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={16} /> Add Lesson
-                        </>
-                      )}
-                    </button>
+                      {creatingLessonSectionId === sec.id
+                        ? "Adding Lesson..."
+                        : "Add Lesson"}
+                    </DashedAddRow>
                   </div>
                 </div>
               </div>
             </div>
           ))
         )}
+        {sections.length > 0 ? (
+          <AddSectionButton
+            place="row"
+            creatorId={editorData?.course?.creatorId}
+            creating={
+              isCreatingSection ||
+              createSectionMutation.isPending ||
+              createCourseMutation.isPending
+            }
+            busy={isReorderingSections || reorderSectionsMutation.isPending}
+            onAdd={() => void handleAddSection()}
+          />
+        ) : null}
       </div>
     )
   );

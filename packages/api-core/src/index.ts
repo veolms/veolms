@@ -11,6 +11,7 @@ export * from "./site-content-changes.ts";
 export * from "./server.ts";
 export * from "./cache/index.ts";
 export * from "./capacity.ts";
+export { LATE_SECONDS_TO_SHED, shouldShed } from "./load-shedding.ts";
 export * from "./rate-limit-store.ts";
 export * from "./null-characters.ts";
 export * from "./route-hook-arrays.ts";

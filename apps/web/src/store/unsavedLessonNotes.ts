@@ -11,14 +11,29 @@
  * without loading it.
  */
 const unsaved = new Set<string>();
+const listeners = new Set<() => void>();
+
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Called whenever a lesson's notes become saved or unsaved. */
+export function subscribeToUnsavedLessonNotes(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 export const LEAVE_UNSAVED_NOTES =
   "These notes have changes that are not saved. Leave anyway?";
 
 /** The notes editor says whether its lesson's notes are saved. */
 export function setLessonNotesUnsaved(lessonId: string, dirty: boolean) {
+  if (dirty === unsaved.has(lessonId)) return;
   if (dirty) unsaved.add(lessonId);
   else unsaved.delete(lessonId);
+  notify();
 }
 
 /** Whether any of these lessons (any lesson when left out) has unsaved notes. */
@@ -35,5 +50,6 @@ export function confirmLeavingLessonNotes(lessonIds?: readonly string[]) {
   if (!hasUnsavedLessonNotes(lessonIds)) return true;
   if (!window.confirm(LEAVE_UNSAVED_NOTES)) return false;
   for (const lessonId of lessonIds ?? [...unsaved]) unsaved.delete(lessonId);
+  notify();
   return true;
 }

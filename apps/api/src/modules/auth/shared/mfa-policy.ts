@@ -1,4 +1,4 @@
-import { STUDENT_ROLE } from "./auth.constants.ts";
+import { STUDENT_ROLE, TA_ROLE } from "./auth.constants.ts";
 
 /**
  * SKIP_ADMIN_MFA set: every staff account (admins, instructors and every
@@ -24,7 +24,24 @@ export function isMfaMandatoryAccount(
     return true;
   }
 
-  return isStaffAccount(roles);
+  return holdsRoleBeyondTa(roles);
+}
+
+/**
+ * A team role other than "TA": admin-area access. A TA account with only
+ * its TA role signs in with the code sent to its main account's chats and
+ * no second step (owner, 8 Dec 2026); any role added on top brings the
+ * usual two-factor rule.
+ */
+export function holdsRoleBeyondTa(
+  roles: readonly string[] | null | undefined,
+): boolean {
+  return Boolean(
+    roles?.some((role) => {
+      const name = role.toLowerCase();
+      return name !== STUDENT_ROLE && name !== TA_ROLE;
+    }),
+  );
 }
 
 /**

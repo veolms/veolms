@@ -55,7 +55,6 @@ export interface UseLessonNavigationArgs {
   setLocalLessonProgress: Dispatch<SetStateAction<Record<number, number>>>;
   setAutoPlayOnLessonChange: Dispatch<SetStateAction<boolean>>;
   setAutoplayEnabled: Dispatch<SetStateAction<boolean>>;
-  lessonDrawer: boolean;
   setLessonDrawer: Dispatch<SetStateAction<boolean>>;
   phoneLessonDrawer: boolean;
   playerWrapRef: RefObject<HTMLDivElement | null>;
@@ -121,7 +120,6 @@ export function useLessonNavigation({
   setLocalLessonProgress,
   setAutoPlayOnLessonChange,
   setAutoplayEnabled,
-  lessonDrawer,
   setLessonDrawer,
   phoneLessonDrawer,
   playerWrapRef,
@@ -297,12 +295,12 @@ export function useLessonNavigation({
       if (lessonNumber !== selectedLesson) {
         selectLesson(lessonNumber, "quiz");
       }
-      if (phoneLessonDrawer && lessonDrawer) {
-        setLessonDrawer(false);
-      }
+      // Not read from the sheet's state: a handler that changed with it
+      // drew every lesson card again as the sheet opened. Shutting a
+      // closed sheet changes nothing.
+      if (phoneLessonDrawer) setLessonDrawer(false);
     },
     [
-      lessonDrawer,
       phoneLessonDrawer,
       selectLesson,
       selectedLesson,
@@ -321,12 +319,12 @@ export function useLessonNavigation({
       if (lessonNumber !== selectedLesson) {
         selectLesson(lessonNumber, "notes");
       }
-      if (phoneLessonDrawer && lessonDrawer) {
-        setLessonDrawer(false);
-      }
+      // Not read from the sheet's state: a handler that changed with it
+      // drew every lesson card again as the sheet opened. Shutting a
+      // closed sheet changes nothing.
+      if (phoneLessonDrawer) setLessonDrawer(false);
     },
     [
-      lessonDrawer,
       phoneLessonDrawer,
       selectLesson,
       selectedLesson,

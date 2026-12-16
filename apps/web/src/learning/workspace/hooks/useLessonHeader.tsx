@@ -16,6 +16,7 @@ import type { AdaptedCurriculumSection } from "../../courseCurriculumAdapter";
 import type { useLessonTitleHeightSwipe } from "../../player/LessonPlayerHeightHandle";
 import type { LiveLessonProgress } from "../../player/liveLessonProgress";
 import { endsTextSelection, notePress } from "../../textSelectionClick";
+import type { LessonEditPart } from "./useLessonEditPath";
 
 export interface UseLessonHeaderArgs {
   courseSlug: string | undefined;
@@ -56,8 +57,13 @@ export interface UseLessonHeaderArgs {
   selectLesson: (lessonNumber: number, view?: "video" | "quiz") => void;
   openLessonDrawerInPlace: () => void;
   lessonPlayerProps: LessonVideoPlayerProps;
-  /** The course editor with this lesson open, for those who may edit it. */
-  lessonEditPath: string | null;
+  /**
+   * This lesson's Edit lesson page, on a part, for those who may edit it
+   * (`useLessonEditPath`).
+   */
+  lessonEditHref: ((part: LessonEditPart) => string) | null;
+  /** The lesson's notes are on screen, in the video's place. */
+  notesOpen: boolean;
   onOpenLessonEditor?: (path: string) => void;
 }
 
@@ -90,7 +96,8 @@ export function useLessonHeader({
   selectLesson,
   openLessonDrawerInPlace,
   lessonPlayerProps,
-  lessonEditPath,
+  lessonEditHref,
+  notesOpen,
   onOpenLessonEditor,
 }: UseLessonHeaderArgs): UseLessonHeaderResult {
   // Registers the player again whenever what it shows changes. Progress is
@@ -144,6 +151,9 @@ export function useLessonHeader({
     playerWrapRef,
   ]);
 
+  // Over the note viewer the button edits the notes: the Edit lesson page
+  // opens on Notes, ready to type. Otherwise it opens on Content.
+  const lessonEditPath = lessonEditHref?.(notesOpen ? "notes" : "content");
   const lessonHeader = (contained = false, titleLoading = false) => (
     <header
       // At phone width the header goes into the discussion's scroll area,
@@ -199,13 +209,17 @@ export function useLessonHeader({
         </div>
       </button>
       {lessonEditPath ? (
-        // For staff who may change the curriculum: the editor, with this
-        // lesson open. A link, so it can also be opened in a new tab.
+        // For staff who may change the curriculum: the lesson's Edit lesson
+        // page. A link, so it can also be opened in a new tab.
         <a
           href={lessonEditPath}
           className="learning-workspace__lesson-edit inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-transparent px-3 text-[0.86rem] font-semibold whitespace-nowrap text-(--text) no-underline transition-colors duration-140 hover:border-[color-mix(in_srgb,var(--text)_24%,transparent)] hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-          aria-label={`Edit lesson: ${currentLesson[1]}`}
-          title="Edit this lesson in the course editor"
+          aria-label={
+            notesOpen
+              ? `Edit notes: ${currentLesson[1]}`
+              : `Edit lesson: ${currentLesson[1]}`
+          }
+          title={notesOpen ? "Edit these notes" : "Edit this lesson"}
           onClick={(event) => {
             if (
               !onOpenLessonEditor ||
@@ -222,7 +236,7 @@ export function useLessonHeader({
           }}
         >
           <PencilSimple size={15} weight="bold" aria-hidden="true" />
-          <span>Edit</span>
+          <span>{notesOpen ? "Edit notes" : "Edit"}</span>
         </a>
       ) : null}
       {/* No quiz button here: the course content list marks a lesson that

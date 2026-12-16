@@ -16,6 +16,9 @@ export interface BuildLocalPreviewParams {
   courseVersion: number;
   isPublished: boolean;
   thumbnailMediaId?: string | null;
+  // The address of the picture chosen in this window, used when it is not
+  // the saved one yet (a new upload shows from here before the server has it).
+  thumbnailUrl?: string | null;
   trailerMediaId?: string | null;
   sections: Array<{
     id: string;
@@ -46,6 +49,11 @@ export interface BuildLocalPreviewParams {
       status?: "draft" | "published" | "archived";
       creatorId?: string | null;
       thumbnailMediaId?: string | null;
+      thumbnailUrl?: string | null;
+      thumbnailSrcSet?: CourseEditorDataResponse["course"]["thumbnailSrcSet"];
+      bannerMediaId?: string | null;
+      bannerUrl?: string | null;
+      bannerSrcSet?: CourseEditorDataResponse["course"]["bannerSrcSet"];
       trailerMediaId?: string | null;
       createdAt?: string;
       updatedAt?: string;
@@ -73,6 +81,7 @@ export function buildLocalPreviewData({
   courseVersion,
   isPublished,
   thumbnailMediaId,
+  thumbnailUrl,
   trailerMediaId,
   sections,
   pricingDraft,
@@ -109,6 +118,31 @@ export function buildLocalPreviewData({
 
   const pricingPayload = buildPricingPayload(pricingDraft);
 
+  // The preview draws the course's pictures from their addresses, not their
+  // ids. The saved picture brings its address and sizes from the server; a
+  // picture chosen here but not saved yet shows from the address this window
+  // has for it.
+  const savedThumbnailMediaId =
+    editorDefaults?.course?.thumbnailMediaId || null;
+  const resolvedThumbnailMediaId =
+    thumbnailMediaId !== undefined ? thumbnailMediaId : savedThumbnailMediaId;
+  const showsSavedThumbnail =
+    Boolean(resolvedThumbnailMediaId) &&
+    resolvedThumbnailMediaId === savedThumbnailMediaId;
+  const pictureFields = {
+    thumbnailUrl: showsSavedThumbnail
+      ? editorDefaults?.course?.thumbnailUrl || thumbnailUrl || null
+      : resolvedThumbnailMediaId
+        ? thumbnailUrl || null
+        : null,
+    thumbnailSrcSet: showsSavedThumbnail
+      ? editorDefaults?.course?.thumbnailSrcSet
+      : undefined,
+    bannerMediaId: editorDefaults?.course?.bannerMediaId || null,
+    bannerUrl: editorDefaults?.course?.bannerUrl || null,
+    bannerSrcSet: editorDefaults?.course?.bannerSrcSet,
+  };
+
   const courseData: CourseEditorDataResponse["course"] = {
     id: currentCourseId,
     slug: editorDefaults?.course?.slug || "",
@@ -121,10 +155,8 @@ export function buildLocalPreviewData({
       : editorDefaults?.course?.status || "draft",
     creatorId: editorDefaults?.course?.creatorId || null,
     categoryId: categoryId || null,
-    thumbnailMediaId:
-      thumbnailMediaId !== undefined
-        ? thumbnailMediaId
-        : editorDefaults?.course?.thumbnailMediaId || null,
+    thumbnailMediaId: resolvedThumbnailMediaId,
+    ...pictureFields,
     trailerMediaId:
       trailerMediaId ?? (editorDefaults?.course?.trailerMediaId || null),
     instructorAlias: instructorAlias.trim() || null,

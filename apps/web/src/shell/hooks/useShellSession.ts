@@ -21,7 +21,11 @@ import {
   useAuthStore,
   type AuthIdentityHint,
 } from "../../store/auth.store";
-import { getRoleNavigationItems, type NavigationItem } from "../navigation";
+import {
+  getPrerenderedNavigationItems,
+  getRoleNavigationItems,
+  type NavigationItem,
+} from "../navigation";
 import {
   getUserRoles,
   getVisibleWorkspaceRoles,
@@ -32,7 +36,11 @@ import {
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { isDashboardHomeHint, readHomeHint } from "../../store/homeHint";
 import { subscribeToNothing } from "../academyShellGeometry";
+import { useNavigate } from "react-router";
+import { useWorkshopHomeList } from "../../services/workshops";
 import type { AuthUser } from "../../store/auth.store";
+import { APP_HOME_PATH } from "../../routing/routeAccess";
+import { isLearnerLiveEvent } from "../learnerLiveEvents";
 
 export interface UseShellSessionArgs {
   page: string;
@@ -231,23 +239,71 @@ export function useShellSession({
     () => ({ roles: userRoles ?? [], permissions }),
     [permissions, userRoles],
   );
-  const roleNavigationItems = useMemo(
+  // The built page's menu while hydrating (see
+  // getPrerenderedNavigationItems), the account's own after.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  // A learner's Live: only while they have a class or meeting coming up
+  // or running (the list behind the bar on their home), not all the time.
+  // Keep in step with useLiveEventCount, which counts the same items.
+  const studentView =
+    hydrated && !creatorViewExpected && effectiveRole === "student";
+  const learnerLive = useWorkshopHomeList({
+    enabled: isAuthenticated && studentView,
+  });
+  // Theirs (registered or invited), or any class running right now; an
+  // open workshop they haven't joined doesn't bring the menu back.
+  // Hidden only once the list says so: no flash while it loads, and a
+  // failed check leaves the menu as it was.
+  const hideLive =
+    studentView &&
+    learnerLive.isSuccess &&
+    !learnerLive.data.items.some(isLearnerLiveEvent);
+  // The Live page itself follows the menu: a learner with nothing on it who
+  // opens /workshops (typed in, a bookmark, an old link) goes home. Held
+  // while the list loads, so the empty page does not flash first. A single
+  // workshop's page (/workshops/<slug>) stays open: it is how a shared link
+  // lets them register.
+  // Signed-in learners only: a guest's list is never asked for (it would
+  // stay pending), and the public page is theirs to browse.
+  const onLivePage =
+    isAuthenticated && studentView && page === "workshops-browse";
+  const leaveLivePage = onLivePage && hideLive;
+  const liveListHeld = onLivePage && (learnerLive.isPending || hideLive);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (leaveLivePage) navigate(APP_HOME_PATH, { replace: true });
+  }, [leaveLivePage, navigate]);
+  const allNavigationItems = useMemo(
     () =>
-      creatorViewExpected
-        ? getRoleNavigationItems(
-            "creator",
-            isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
-            teamNavigation,
-          )
-        : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
+      !hydrated
+        ? getPrerenderedNavigationItems()
+        : creatorViewExpected
+          ? getRoleNavigationItems(
+              "creator",
+              isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
+              teamNavigation,
+            )
+          : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
     [
       creatorViewExpected,
       effectiveRole,
       homeHint,
+      hydrated,
       isAdmin,
       isAuthenticated,
       teamNavigation,
     ],
+  );
+  const roleNavigationItems = useMemo(
+    () =>
+      hideLive
+        ? allNavigationItems.filter(([label]) => label !== "Live")
+        : allNavigationItems,
+    [allNavigationItems, hideLive],
   );
   // Every sign-out confirmed in this tab, whichever screen started it.
   useEffect(
@@ -296,7 +352,7 @@ export function useShellSession({
     isWorkspaceRoleHydrated,
     creatorViewExpected,
     dashboardHomeExpected,
-    routeContentHeld,
+    routeContentHeld: routeContentHeld || liveListHeld,
     isDashboardRoute,
     roleNavigationItems,
     isSigningOut,

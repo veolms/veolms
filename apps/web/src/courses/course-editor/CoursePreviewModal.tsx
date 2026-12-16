@@ -15,6 +15,7 @@ import {
 } from "../CourseOverviewPage";
 import type { ApiError } from "../../lib/api-error";
 import type { CourseEditorDataResponse } from "@veolms/contracts";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 
 export interface CoursePreviewModalProps {
   setIsPreviewModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -41,8 +42,8 @@ export function CoursePreviewModal({
 }: CoursePreviewModalProps) {
   // prettier-ignore
   return (
-    <div
-      className="fixed inset-0 z-1200 flex flex-col bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 box-border max-[640px]:p-0"
+    <FullScreenLayer
+      className="z-1200 bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 box-border max-[640px]:p-0"
       onClick={() => setIsPreviewModalOpen(false)}
       role="dialog"
       aria-modal="true"
@@ -53,19 +54,19 @@ export function CoursePreviewModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5">
+        <div className="le-scale-text flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5">
           <div className="flex items-center flex-wrap gap-x-3 gap-y-2 min-w-0 flex-1 max-[640px]:gap-1.5">
-            <div className="inline-flex items-center gap-2 text-[0.92rem] font-bold text-(--text) tracking-[-0.01em] whitespace-nowrap overflow-hidden text-ellipsis max-[640px]:text-[0.85rem]">
+            <div className="inline-flex items-center gap-2 text-[calc(0.92rem*var(--le-scale,1))] font-bold text-(--text) tracking-[-0.01em] whitespace-nowrap overflow-hidden text-ellipsis max-[640px]:text-[calc(0.85rem*var(--le-scale,1))]">
               <Eye size={18} weight="bold" />
               <span>Student Course Overview Preview</span>
             </div>
             {hasUnsavedChanges ? (
-              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,#f59e0b_35%,transparent)] bg-[color-mix(in_srgb,#f59e0b_15%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[0.7rem] font-[650] whitespace-nowrap shrink-0 max-[640px]:text-[0.66rem] max-[640px]:px-1.75 max-[640px]:py-0.5">
+              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,#f59e0b_35%,transparent)] bg-[color-mix(in_srgb,#f59e0b_15%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.7rem*var(--le-scale,1))] font-[650] whitespace-nowrap shrink-0 max-[640px]:text-[calc(0.66rem*var(--le-scale,1))] max-[640px]:px-1.75 max-[640px]:py-0.5">
                 <Info size={12} weight="bold" />
                 Last saved version
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_40%,transparent)] text-(--muted) text-[0.7rem] font-medium whitespace-nowrap shrink-0 max-[640px]:text-[0.66rem] max-[640px]:px-1.75 max-[640px]:py-0.5">
+              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_40%,transparent)] text-(--muted) text-[calc(0.7rem*var(--le-scale,1))] font-medium whitespace-nowrap shrink-0 max-[640px]:text-[calc(0.66rem*var(--le-scale,1))] max-[640px]:px-1.75 max-[640px]:py-0.5">
                 <CheckCircle
                   size={12}
                   weight="fill"
@@ -87,7 +88,7 @@ export function CoursePreviewModal({
 
         {/* Informational banner when unsaved changes exist in editor */}
         {hasUnsavedChanges && currentCourseId && (
-          <div className="flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[0.79rem] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
+          <div className="le-scale-text flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.79rem*var(--le-scale,1))] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
             <Info
               size={15}
               className="shrink-0 text-[#f59e0b]"
@@ -104,15 +105,15 @@ export function CoursePreviewModal({
         {/* Modal Body: Render authentic CourseOverviewPage */}
         <div className="flex-1 min-h-0 overflow-y-auto p-0 flex flex-col">
           {!currentCourseId ? (
-            <div className="flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center text-(--muted) my-auto">
+            <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center text-(--muted) my-auto">
               <BookOpen
                 size={44}
                 className="mb-3.5 opacity-60 text-(--accent)"
               />
-              <h3 className="text-[1.15rem] font-bold text-(--text) mb-1.5">
+              <h3 className="text-[calc(1.15rem*var(--le-scale,1))] font-bold text-(--text) mb-1.5">
                 No Saved Course Data
               </h3>
-              <p className="text-[0.88rem] max-w-[420px] mb-5 text-(--muted) leading-[1.45]">
+              <p className="text-[calc(0.88rem*var(--le-scale,1))] max-w-[420px] mb-5 text-(--muted) leading-[1.45]">
                 Please save the course before opening Preview.
               </p>
               <button
@@ -147,14 +148,14 @@ export function CoursePreviewModal({
               />
             </div>
           ) : isPreviewError ? (
-            <div className="flex flex-col items-center justify-center flex-1 min-h-[420px] p-12 text-center text-(--muted) my-auto">
+            <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-12 text-center text-(--muted) my-auto">
               <div className="w-10 h-10 rounded-full bg-[rgba(239,68,68,0.12)] text-[#ef4444] flex items-center justify-center mb-3">
                 <X size={20} />
               </div>
-              <h3 className="text-[1.05rem] font-bold text-(--text) mb-1">
+              <h3 className="text-[calc(1.05rem*var(--le-scale,1))] font-bold text-(--text) mb-1">
                 Failed to Load Preview
               </h3>
-              <p className="text-[0.86rem] max-w-[400px] mb-4 text-(--muted)">
+              <p className="text-[calc(0.86rem*var(--le-scale,1))] max-w-[400px] mb-4 text-(--muted)">
                 An error occurred while fetching the course preview from
                 the server.
               </p>
@@ -178,6 +179,6 @@ export function CoursePreviewModal({
           ) : null}
         </div>
       </div>
-    </div>
+    </FullScreenLayer>
   );
 }

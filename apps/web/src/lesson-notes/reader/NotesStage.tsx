@@ -8,6 +8,7 @@ import {
 } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { NotebookIcon as Notebook } from "@phosphor-icons/react/Notebook";
+import type { NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import { noteHeadings } from "@veolms/lesson-notes";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -20,6 +21,7 @@ import {
   LearnerNoteMediaContext,
   LearnerNoteMediaImage,
 } from "./LearnerNoteMediaImage";
+import { LearnerLinkBlock } from "./LearnerLinkBlock";
 import { NoteRenderer } from "./NoteRenderer";
 import { NotesToc } from "./NotesToc";
 import { useActiveNoteHeading } from "./useActiveNoteHeading";
@@ -31,6 +33,8 @@ const GUTTER = "px-3.5 sm:px-6 lg:px-8";
 export interface NotesStageProps {
   /** The course's id (uuid). */
   courseId: string | undefined;
+  /** The course's address name, for links to the full lab. */
+  courseSlug?: string;
   /** The lesson's id (uuid). */
   lessonId: string | undefined;
   lessonTitle: string;
@@ -137,6 +141,7 @@ function NotesStageMessage({
  */
 export default function NotesStage({
   courseId,
+  courseSlug,
   lessonId,
   lessonTitle,
   onBackToVideo,
@@ -196,6 +201,19 @@ export default function NotesStage({
     [courseId, lessonId],
   );
 
+  const renderLinkBlock = useCallback(
+    (block: NoteQuizBlock | NoteLabBlock) =>
+      courseId && lessonId ? (
+        <LearnerLinkBlock
+          block={block}
+          courseId={courseId}
+          courseSlug={courseSlug}
+          lessonId={lessonId}
+        />
+      ) : null,
+    [courseId, courseSlug, lessonId],
+  );
+
   if (refused) return null;
 
   let body: ReactNode;
@@ -215,6 +233,7 @@ export default function NotesStage({
               doc={doc}
               MediaImage={LearnerNoteMediaImage}
               renderHeadingAction={renderHeadingAction}
+              renderLinkBlock={renderLinkBlock}
             />
           </LearnerNoteMediaContext.Provider>
         </article>

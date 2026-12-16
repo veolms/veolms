@@ -10,6 +10,7 @@ import {
 } from "../auth/LoginCardParts";
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type ModalIconWeight = "bold" | "duotone" | "fill" | "regular";
 
@@ -67,6 +68,10 @@ export interface ConfirmActionModalProps {
    */
   appearance?: "default" | "loginCard";
 }
+
+/** The default frame's own close button: 32px square, 8px corners. */
+const CONFIRM_CLOSE_BUTTON_CLASS =
+  "flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50";
 
 const ACTION_BUTTON_CLASS =
   "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:w-full";
@@ -247,8 +252,8 @@ export function ConfirmActionModal({
       </button>
     );
     return createPortal(
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      <ModalOverlay
+        tone="page"
         onClick={dismissModal}
         role="dialog"
         aria-modal="true"
@@ -300,14 +305,14 @@ export function ConfirmActionModal({
               : [loginConfirmButton, loginCancelButton]}
           </div>
         </div>
-      </div>,
+      </ModalOverlay>,
       document.body,
     );
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+    <ModalOverlay
+      tone="page"
       onClick={dismissModal}
       role="dialog"
       aria-modal="true"
@@ -316,7 +321,7 @@ export function ConfirmActionModal({
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-[20px] border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-md rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -339,7 +344,7 @@ export function ConfirmActionModal({
           <button
             ref={closeBtnRef}
             type="button"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+            className={CONFIRM_CLOSE_BUTTON_CLASS}
             onClick={dismissModal}
             disabled={isPending}
             aria-label="Close dialog"
@@ -377,7 +382,7 @@ export function ConfirmActionModal({
             : [cancelButton, confirmButton]}
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

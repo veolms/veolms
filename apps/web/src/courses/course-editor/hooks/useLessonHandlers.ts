@@ -13,20 +13,29 @@ import type {
   UpdateCourseLessonRequest,
 } from "@veolms/contracts";
 import { useSetLessonContent } from "../../../services/courses/courses.mutations";
-import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
-  readLessonEditorDraft,
-  writeLessonEditorDraft,
-  clearLessonEditorDraft,
-} from "../lessonEditorDraft";
+  LESSON_CHANGED_MESSAGE,
+  useLessonSave,
+} from "../../lesson-edit/useLessonSave";
+import { buildLessonChanges } from "../../lesson-edit/buildLessonChanges";
+import {
+  LESSON_FIELD_KEPT,
+  type LessonPageFields,
+} from "../../lesson-edit/useLessonEditDraft";
+import { clearVideoPlaybackBootstrapCache } from "../../../learning/videoPlaybackBootstrap";
 import {
   type CurriculumLessonItem,
   type CurriculumSectionItem,
   getLessonInitialState,
   isLessonDirty,
 } from "../curriculumItems";
-import type { PersistLessonOptions } from "../editorLocalTypes";
+import type {
+  PersistLessonOptions,
+  PersistLessonResult,
+} from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
+import type { CourseToast } from "../courseToast";
+import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
@@ -322,7 +331,7 @@ export interface UseLessonHandlersArgs {
   clearCurriculumItemStatus: (itemId: string) => void;
   markCurriculumItemSaved: (itemId: string) => void;
   markCurriculumItemFailed: (itemId: string) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setDeleteModalState: Dispatch<
     SetStateAction<{
       isOpen: boolean;
@@ -350,7 +359,7 @@ export interface UseLessonHandlersResult {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
   handleLessonFieldBlur: (sectionId: string, lessonId: string) => Promise<void>;
   handleStartEditLessonTitle: (sectionId: string, lessonId: string) => void;
   handleCancelEditLessonTitle: (sectionId: string, lessonId: string) => void;
@@ -392,7 +401,6 @@ export function useLessonHandlers({
   createCourseMutation,
   createSectionMutation,
   createLessonMutation,
-  updateLessonMutation,
   deleteLessonMutation,
   creatingLessonSectionId,
   setCreatingLessonSectionId,
@@ -410,7 +418,9 @@ export function useLessonHandlers({
   setToastMessage,
   setDeleteModalState,
 }: UseLessonHandlersArgs): UseLessonHandlersResult {
+  const isRestoreHeld = useRestoreHold();
   const setLessonContentMutation = useSetLessonContent();
+  const { save: saveLesson } = useLessonSave(currentCourseId);
 
   /** The lesson as it is now, which a handler awaiting a request may outlive. */
   const findLatestLesson = (sectionId: string, lessonId: string) =>
@@ -514,7 +524,10 @@ export function useLessonHandlers({
             : s,
         ),
       );
-      setToastMessage("Please enter a course title on the Basics tab first.");
+      setToastMessage({
+        message: "Please enter a course title on the Basics tab first.",
+        type: "error",
+      });
       setCreatingLessonSectionId(null);
       return;
     }
@@ -551,7 +564,7 @@ export function useLessonHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to create section on server.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
         setCreatingLessonSectionId(null);
         return;
       }
@@ -627,7 +640,7 @@ export function useLessonHandlers({
       );
       const errorMsg =
         (err as { message?: string })?.message || "Failed to create lesson.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setCreatingLessonSectionId(null);
     }
@@ -664,12 +677,15 @@ export function useLessonHandlers({
                 };
               }),
             );
-            setToastMessage(`Lesson "${les.title}" deleted.`);
+            setToastMessage({
+              message: `Lesson "${les.title}" deleted.`,
+              type: "success",
+            });
           } catch (err: unknown) {
             const errorMsg =
               (err as { message?: string })?.message ||
               "Failed to delete lesson.";
-            setToastMessage(errorMsg);
+            setToastMessage({ message: errorMsg, type: "error" });
           } finally {
             setDeletingLessonId(null);
           }
@@ -719,15 +735,6 @@ export function useLessonHandlers({
       ?.lessons.find((lesson) => lesson.id === lessonId);
     if (!currentLesson) return;
 
-    writeLessonEditorDraft(currentCourseId, lessonId, {
-      title: draft.title,
-      description: currentLesson.description || "",
-      contentType: draft.contentType,
-      contentMediaId: currentLesson.contentMediaId ?? null,
-      isPublished: draft.isPublished,
-      isPreview: draft.isPreview,
-    });
-
     handleUpdateLesson(sectionId, lessonId, {
       title: draft.title,
       contentType: draft.contentType,
@@ -737,11 +744,31 @@ export function useLessonHandlers({
     });
   };
 
+  /**
+   * The lesson as a save may send it: a field put back from kept work and
+   * not answered yet (Keep or Discard) stays as the server has it, so Save,
+   * step changes and the like send the rest of the lesson and leave that
+   * field on screen, still waiting for its answer.
+   */
+  const withoutHeldFields = (lesson: CurriculumLessonItem) => {
+    const held = (
+      Object.keys(LESSON_FIELD_KEPT) as (keyof LessonPageFields)[]
+    ).filter((name) => isRestoreHeld(lesson.id, LESSON_FIELD_KEPT[name].path));
+    if (held.length === 0) return lesson;
+    const saved = getLessonInitialState(lesson);
+    const sendable: CurriculumLessonItem = { ...lesson };
+    for (const name of held) Object.assign(sendable, { [name]: saved[name] });
+    // The kind's file goes with the kind.
+    if (held.includes("contentType"))
+      sendable.contentMediaId = saved.contentMediaId;
+    return sendable;
+  };
+
   const persistLesson = async (
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ): Promise<boolean> => {
+  ): Promise<PersistLessonResult> => {
     // If a save is already in-flight for this lesson, await it, then persist any subsequent edits
     const existingSave = inFlightLessonSavesRef.current.get(lessonId);
     if (existingSave) {
@@ -749,90 +776,35 @@ export function useLessonHandlers({
       return persistLesson(sectionId, lessonId, options);
     }
 
-    const savePromise = (async () => {
+    const savePromise = (async (): Promise<PersistLessonResult> => {
       // 1. Find the freshest lesson draft
       const currentSections = sectionsRef.current || sections;
       const sec = currentSections.find((s) => s.id === sectionId);
-      const les = sec?.lessons.find((l) => l.id === lessonId);
-      if (!les || les.isPendingCreation) return false;
+      const found = sec?.lessons.find((l) => l.id === lessonId);
+      if (!found || found.isPendingCreation) return false;
+      const les = withoutHeldFields(found);
+      // Held fields were left out: the save must not claim they were saved.
+      const sentAll: PersistLessonResult = les === found ? true : "partly-held";
 
       // 2. Check whether it is dirty
       if (!isLessonDirty(les)) {
-        clearLessonEditorDraft(currentCourseId, lessonId);
-        return true;
+        return les === found ? true : "held";
       }
 
       // 3. Validate existing lesson title rules
       const trimmedTitle = les.title.trim();
       if (!trimmedTitle) {
-        setToastMessage("Lesson title cannot be empty.");
+        setToastMessage({
+          message: "Lesson title cannot be empty.",
+          type: "error",
+        });
         return false;
       }
 
-      const isPublishedVal =
-        les.isPublished !== undefined ? les.isPublished : true;
-      const isPreviewVal = les.isPreview !== undefined ? les.isPreview : false;
-
       // 4. Snapshot the exact payload being persisted
-      const init = getLessonInitialState(les);
-      const typeChanged = les.contentType !== init.contentType;
-      // A switch shows the selected kind's own file, which the server
-      // brings back itself: no file is sent with it.
-      const selectedMediaId = typeChanged
-        ? les.contentType === "quiz"
-          ? null
-          : (les.contents?.find(
-              (content) => content.contentType === les.contentType,
-            )?.mediaId ?? null)
-        : (les.contentMediaId ?? null);
-      const readingBody = les.readingBody ?? "";
-      // A lesson made in this session has no saved text yet: "" (any
-      // text written for it is a change to save).
-      const readingChanged = readingBody !== (init.readingBody ?? "");
-      // A reading written before kinds existed was its description; saved
-      // as the document's text, the server empties the description.
-      const movesLegacyReading =
-        readingChanged &&
-        !les.contents?.some((content) => content.contentType === "document") &&
-        init.contentType === "document" &&
-        !init.contentMediaId &&
-        (init.description || "").trim() !== "" &&
-        (les.description || "") === (init.description || "");
-      const persistedSnapshot = {
-        title: trimmedTitle,
-        description: movesLegacyReading ? "" : les.description || "",
-        contentType: les.contentType,
-        contentMediaId: selectedMediaId,
-        durationSeconds: les.durationSeconds,
-        isPublished: isPublishedVal,
-        isPreview: isPreviewVal,
-        readingBody,
-      };
-
-      // Only what changed is sent: the API asks for a permission per field
-      // (details, content, publishing), so an untouched field must not ask
-      // for one the editor may not hold.
-      const changes: UpdateCourseLessonRequest = {};
-      if (trimmedTitle !== init.title.trim()) changes.title = trimmedTitle;
-      if (
-        !movesLegacyReading &&
-        (les.description || "") !== (init.description || "")
-      ) {
-        changes.description = les.description || "";
-      }
-      if (typeChanged) {
-        changes.contentType = les.contentType;
-      } else if (
-        persistedSnapshot.contentMediaId !== (init.contentMediaId ?? null)
-      ) {
-        changes.contentMediaId = persistedSnapshot.contentMediaId;
-      }
-      if (isPublishedVal !== (init.isPublished ?? true)) {
-        changes.isPublished = isPublishedVal;
-      }
-      if (isPreviewVal !== (init.isPreview ?? false)) {
-        changes.isPreview = isPreviewVal;
-      }
+      const built = buildLessonChanges(les, getLessonInitialState(les));
+      const { fields, readingChanged, movesLegacyReading, isEmpty } = built;
+      const persistedSnapshot = built.snapshot;
 
       const targetCourseId = options?.explicitCourseId || currentCourseId;
 
@@ -844,24 +816,54 @@ export function useLessonHandlers({
       ) {
         setSavingLessonId(lessonId);
         try {
-          if (Object.keys(changes).length > 0) {
-            await updateLessonMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              payload: changes,
-            });
-          }
-          // The document's text is the document kind's content, saved
-          // after the lesson (a switch to Doc first, then its text).
+          // The lesson, then the document's text (a switch to Doc first,
+          // then its text), as one save that carries the details version.
           let savedContents = les.contents;
-          if (readingChanged) {
-            const response = await setLessonContentMutation.mutateAsync({
-              courseId: targetCourseId,
-              lessonId,
-              contentType: "document",
-              payload: { body: readingBody.trim() ? readingBody : null },
-            });
-            savedContents = response.contents;
+          let savedDetailsVersion = les.detailsVersion;
+          if (!isEmpty) {
+            const result = await saveLesson(
+              { lessonId, ...fields },
+              {
+                detailsVersion: les.detailsVersion,
+                courseId: targetCourseId,
+              },
+            );
+            if (!result.ok) {
+              // A first step may have saved: keep its version so a retry is
+              // not refused as a change made elsewhere. The lesson's saved
+              // state is untouched.
+              const failedVersion = result.detailsVersion;
+              if (failedVersion !== undefined) {
+                setSections((prev) => {
+                  const next = prev.map((s) =>
+                    s.id !== sectionId
+                      ? s
+                      : {
+                          ...s,
+                          lessons: s.lessons.map((l) =>
+                            l.id === lessonId
+                              ? { ...l, detailsVersion: failedVersion }
+                              : l,
+                          ),
+                        },
+                  );
+                  sectionsRef.current = next;
+                  return next;
+                });
+              }
+              // The unsaved fields stay in the lesson for another try.
+              setToastMessage({
+                message:
+                  "changedElsewhere" in result
+                    ? LESSON_CHANGED_MESSAGE
+                    : result.error.message || "Failed to update lesson.",
+                type: "error",
+              });
+              markCurriculumItemFailed(lessonId);
+              return false;
+            }
+            savedDetailsVersion = result.detailsVersion ?? savedDetailsVersion;
+            if (result.contents) savedContents = result.contents;
           }
 
           setSections((prev) => {
@@ -878,7 +880,14 @@ export function useLessonHandlers({
                       : l.isExpanded,
                     contentMediaId: persistedSnapshot.contentMediaId,
                     contents: savedContents,
-                    ...(movesLegacyReading ? { description: "" } : {}),
+                    detailsVersion: savedDetailsVersion,
+                    // The server emptied the description. Clear it only while
+                    // it still reads what was sent: one put back from kept
+                    // work (held, not answered yet) stays for Keep or Discard,
+                    // and one restored by Discard during the save is cleared.
+                    ...(movesLegacyReading && les.description === l.description
+                      ? { description: "" }
+                      : {}),
                     initialState: {
                       ...persistedSnapshot,
                     },
@@ -891,13 +900,12 @@ export function useLessonHandlers({
           });
 
           markCurriculumItemSaved(lessonId);
-          clearLessonEditorDraft(targetCourseId, lessonId);
-          return true;
+          return sentAll;
         } catch (err: unknown) {
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to update lesson.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
           markCurriculumItemFailed(lessonId);
           return false;
         } finally {
@@ -924,12 +932,11 @@ export function useLessonHandlers({
           sectionsRef.current = next;
           return next;
         });
-        clearLessonEditorDraft(targetCourseId, lessonId);
-        return true;
+        return sentAll;
       }
     })();
 
-    inFlightLessonSavesRef.current.set(lessonId, savePromise);
+    inFlightLessonSavesRef.current.set(lessonId, savePromise.then(Boolean));
     savePromise.finally(() => {
       inFlightLessonSavesRef.current.delete(lessonId);
     });
@@ -941,10 +948,12 @@ export function useLessonHandlers({
     sectionId: string,
     lessonId: string,
   ): Promise<boolean> => {
-    return await persistLesson(sectionId, lessonId, {
-      collapseOnSuccess: true,
-      showCleanToast: true,
-    });
+    return Boolean(
+      await persistLesson(sectionId, lessonId, {
+        collapseOnSuccess: true,
+        showCleanToast: true,
+      }),
+    );
   };
 
   const handleLessonFieldBlur = async (sectionId: string, lessonId: string) => {
@@ -953,6 +962,9 @@ export function useLessonHandlers({
     const les = sec?.lessons.find((l) => l.id === lessonId);
     if (!les || les.isPendingCreation) return;
     if (!isLessonDirty(les)) return;
+    // A field put back from kept work and not answered yet: a blur does not
+    // send it, as Discard would come too late.
+    if (isRestoreHeld(lessonId, LESSON_FIELD_PATHS)) return;
 
     await persistLesson(sectionId, lessonId, {
       collapseOnSuccess: false,
@@ -1073,7 +1085,7 @@ export function useLessonHandlers({
         pendingContentType: undefined,
       });
     }
-    return persisted;
+    return Boolean(persisted);
   };
 
   const handleLessonMediaAttached = async (
@@ -1118,25 +1130,16 @@ export function useLessonHandlers({
         return true;
       }
     } catch (err: unknown) {
-      setToastMessage(
-        (err as { message?: string })?.message ||
+      setToastMessage({
+        message:
+          (err as { message?: string })?.message ||
           `The ${kind === "document" ? "document" : kind} could not be attached to this lesson.`,
-      );
+        type: "error",
+      });
       return false;
     }
 
     clearVideoPlaybackBootstrapCache();
-    // A cancelled editor leaves a local draft that wins over server data on
-    // the next editor refresh. Keep its media in sync so the draft cannot
-    // restore the replaced video.
-    const storedDraft = readLessonEditorDraft(courseId, lessonId);
-    if (storedDraft) {
-      const { savedAt: _savedAt, ...draft } = storedDraft;
-      writeLessonEditorDraft(courseId, lessonId, {
-        ...draft,
-        contentMediaId: mediaAssetId,
-      });
-    }
     const latestLesson = (sectionsRef.current || sections)
       .find((section) => section.id === sectionId)
       ?.lessons.find((item) => item.id === lessonId);
@@ -1178,10 +1181,12 @@ export function useLessonHandlers({
       clearVideoPlaybackBootstrapCache();
       return true;
     } catch (err: unknown) {
-      setToastMessage(
-        (err as { message?: string })?.message ||
+      setToastMessage({
+        message:
+          (err as { message?: string })?.message ||
           "The file could not be removed from this lesson.",
-      );
+        type: "error",
+      });
       return false;
     }
   };

@@ -98,10 +98,21 @@ export interface PlatformInvoiceSettings {
   logoUrl: string | null;
 }
 
+/**
+ * The learning rules an administrator sets. A day counts towards a learner's
+ * streak when the time credited reaches this percentage of the goal that was
+ * in force when the day began.
+ */
+export interface PlatformLearningSettings {
+  /** 1-100; the default is 80. */
+  streakThresholdPercent: number;
+}
+
 export interface PlatformSettings {
   appearance: PlatformAppearanceSettings;
   security: PlatformSecuritySettings;
   invoice: PlatformInvoiceSettings;
+  learning: PlatformLearningSettings;
 }
 
 /**
@@ -139,3 +150,8 @@ export const DEFAULT_PLATFORM_APPEARANCE_SETTINGS: PlatformAppearanceSettings =
     defaultColorTheme: "ocean",
     defaultVideoPlayerTheme: "youtube",
   };
+
+/** The threshold a day uses until an admin changes it. */
+export const DEFAULT_PLATFORM_LEARNING_SETTINGS: PlatformLearningSettings = {
+  streakThresholdPercent: 80,
+};

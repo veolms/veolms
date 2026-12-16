@@ -543,7 +543,7 @@ export function CourseCard({
                   <>
                     <MenuAction
                       Icon={PencilSimple}
-                      label="Edit Course"
+                      label="Edit course"
                       onIntent={() => onEditIntent?.(course)}
                       onClick={() => closeThen(() => onEdit?.(course))}
                     />
@@ -886,7 +886,7 @@ export function CourseCard({
                       weight="bold"
                       aria-hidden="true"
                     />
-                    <span>Edit Course</span>
+                    <span>Edit course</span>
                   </>
                 )
               ) : (

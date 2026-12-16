@@ -40,6 +40,10 @@ import {
   createPhoneCodeDelivery,
   type PhoneCodeChannel,
 } from "./phone-code-delivery.ts";
+import {
+  createTaSignInService,
+  type TaSignInTarget,
+} from "../../ta-accounts/index.ts";
 
 /** How far back a past sign-in makes a requester's network familiar. */
 const FAMILIAR_NETWORK_DAYS = 90;
@@ -60,8 +64,11 @@ export interface OtpRequester {
 /** E.164: "+", country code, subscriber number — 8 to 15 digits in total. */
 const E164_PHONE_PATTERN = /^\+[1-9]\d{7,14}$/u;
 
-/** Where a code went: the email address, or a number by SMS or WhatsApp. */
-export type CodeChannel = "email" | PhoneCodeChannel;
+/**
+ * Where a code went: the email address, a number by SMS or WhatsApp, or (a
+ * TA account) the notices chat of the learner account it is linked to.
+ */
+export type CodeChannel = "email" | "chat" | PhoneCodeChannel;
 
 /** A phone destination must be a well-formed international number. */
 function assertPhoneNumberFormat(phoneNo: string): void {
@@ -114,6 +121,7 @@ export function createOtpService({
     services,
     whatsapp: services.whatsapp ? whatsappService : undefined,
   });
+  const taSignIn = createTaSignInService(database);
 
   /**
    * Codes cost money per message and some SMS destinations are
@@ -333,6 +341,13 @@ export function createOtpService({
         ? assertPhoneDestinationAllowed(identifier)
         : "email";
     }
+    // A TA account's code goes to its main account's chats, never by
+    // email. One it cannot get now (suspended, unlinked, main deleted) is
+    // refused here, before anything is stored.
+    const chatTarget =
+      identifierType === "email" && purpose === "login"
+        ? await taSignIn.resolveCodeTarget(identifier, requester)
+        : null;
     const fixedCode = await resolveTestLoginCode(identifier, identifierType);
     try {
       return await sendOtpWithPurpose(
@@ -341,6 +356,7 @@ export function createOtpService({
         purpose,
         requester,
         fixedCode,
+        chatTarget,
       );
     } catch (error) {
       // Signed out, "this number is not on WhatsApp" would set a number
@@ -506,9 +522,11 @@ export function createOtpService({
     purpose: OtpPurpose,
     requester: OtpRequester = {},
     fixedCode: string | null = null,
+    chatTarget: TaSignInTarget | null = null,
   ): Promise<CodeChannel> {
-    const plannedChannel: CodeChannel =
-      identifierType === "phone"
+    const plannedChannel: CodeChannel = chatTarget
+      ? "chat"
+      : identifierType === "phone"
         ? assertPhoneDestinationAllowed(identifier)
         : "email";
 
@@ -566,6 +584,20 @@ export function createOtpService({
     });
 
     if (presetCode) return plannedChannel;
+
+    if (chatTarget) {
+      try {
+        await taSignIn.deliverCode(
+          chatTarget,
+          code,
+          config.OTP_TTL_MINUTES,
+          requester,
+        );
+      } catch {
+        await dropUndeliveredCode(otpId);
+      }
+      return "chat";
+    }
 
     const brand = await getAcademyBrand();
     if (identifierType === "email") {
@@ -654,13 +686,14 @@ export function createOtpService({
   async function sendPhoneVerificationOtp(
     phoneNo: string,
     requester: OtpRequester = {},
-  ): Promise<CodeChannel> {
-    return await sendOtpWithPurpose(
+  ): Promise<Exclude<CodeChannel, "chat">> {
+    // Only a sign-in code can go by chat (a TA account's).
+    return (await sendOtpWithPurpose(
       phoneNo,
       "phone",
       "phone_verification",
       requester,
-    );
+    )) as Exclude<CodeChannel, "chat">;
   }
 
   /**

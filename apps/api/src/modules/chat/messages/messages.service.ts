@@ -12,7 +12,11 @@ import {
 } from "@veolms/contracts";
 import { cacheTags, createCache } from "@veolms/api-core";
 
-import { isAssistantUserId, type ChatAttachmentRef } from "@veolms/database";
+import {
+  isAssistantUserId,
+  isSystemNoticesUserId,
+  type ChatAttachmentRef,
+} from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
@@ -182,6 +186,9 @@ export function createMessagesService(runtime: ChatRuntime) {
       // A chat assistant answers anyone in its own chats; people may write
       // to it only while they are allowed to use it (role, feature on).
       if (isAssistantUserId(userId)) return { peerId: peer.user_id };
+      // The notices chat: the academy writes, nobody replies.
+      if (isSystemNoticesUserId(userId)) return { peerId: peer.user_id };
+      if (isSystemNoticesUserId(peer.user_id)) throw ChatErrors.noticesOnly();
       if (isAssistantUserId(peer.user_id)) {
         if (!(await access.canUseAssistant(database, userId))) {
           throw ChatErrors.assistantNotAllowed();
@@ -622,7 +629,15 @@ export function createMessagesService(runtime: ChatRuntime) {
       userId: string,
       roomId: string,
       input: ChatSendMessageRequest,
-      options: { forwarded?: boolean } = {},
+      options: {
+        forwarded?: boolean;
+        /**
+         * Runs once the message is saved, before anyone is told of it: a
+         * chat just opened announces itself here, so the other person's
+         * stream joins it before its first message arrives.
+         */
+        beforePublish?: () => Promise<void>;
+      } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
         throw new AppError(
@@ -737,7 +752,10 @@ export function createMessagesService(runtime: ChatRuntime) {
           replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
           mentions,
           mentionAll,
-          exemptLimits: isStaff || isAssistantUserId(userId),
+          exemptLimits:
+            isStaff ||
+            isAssistantUserId(userId) ||
+            isSystemNoticesUserId(userId),
           maxBeforeAccept,
           attachments,
         },
@@ -786,6 +804,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       const message = presentMessage(await loadMessage(roomId, seq));
       if (result.outcome === "sent") {
+        await options.beforePublish?.();
         await publishMessage("message", message);
         // Phone pushes: the notification worker decides who gets one.
         await queueMessagePush({
@@ -833,6 +852,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       // work runs; people's edits keep the window.
       if (
         !isAssistantUserId(userId) &&
+        !isSystemNoticesUserId(userId) &&
         Date.now() - row.created_at.getTime() >
           CHAT_EDIT_WINDOW_MINUTES * 60_000
       ) {

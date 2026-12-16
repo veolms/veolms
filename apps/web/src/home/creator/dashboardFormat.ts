@@ -17,20 +17,25 @@ export function formatDashboardChartCurrency(value: number, currency: string) {
   return formatMoney(value, { currency, unit: "major", decimals: "never" });
 }
 
+// Made once: a formatter is slow to make, and the dashboard formats each of
+// its figures on every drawing.
+let wholeNumbers: Intl.NumberFormat | undefined;
+let oneDecimal: Intl.NumberFormat | undefined;
+
 export function formatDashboardNumber(value: number) {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
-    value,
-  );
+  wholeNumbers ??= new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 0,
+  });
+  return wholeNumbers.format(value);
 }
 
 export function formatDashboardPercent(value: number) {
-  return `${new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: 0,
-  }).format(value)}%`;
+  return `${formatDashboardNumber(value)}%`;
 }
 
 export function formatEnrollmentComparisonPercent(value: number) {
-  return `${new Intl.NumberFormat(undefined, {
+  oneDecimal ??= new Intl.NumberFormat(undefined, {
     maximumFractionDigits: 1,
-  }).format(value)}%`;
+  });
+  return `${oneDecimal.format(value)}%`;
 }

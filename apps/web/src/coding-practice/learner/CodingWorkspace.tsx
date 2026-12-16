@@ -51,13 +51,7 @@ import {
 import { ProblemPane, type ProblemTab, type SubmitResult } from "./ProblemPane";
 import { ResultsPane, type ResultsTab } from "./ResultsPane";
 import { TestcasePanel } from "./TestcasePanel";
-import {
-  draftsFrom,
-  isUnchanged,
-  parameterNames,
-  parseArgs,
-  type CaseDraft,
-} from "./testcases";
+import { draftsFrom, parameterNames, type CaseDraft } from "./testcases";
 import { editableOnly, useCodingDraft } from "./useCodingDraft";
 import { useActiveTime } from "./useActiveTime";
 import { usePracticeTimer } from "./usePracticeTimer";
@@ -68,6 +62,7 @@ import {
   TimerControl,
   type QuestionNavigation,
 } from "./WorkspaceHeaderParts";
+import { runLab, submissionBody, submissionResults } from "./labRun";
 import { useKeyboardOpen } from "./useKeyboardOpen";
 import { useSubmitWithRetry } from "./useSubmitWithRetry";
 import {
@@ -179,30 +174,6 @@ export interface CodingWorkspaceProps {
   onClose?: () => void;
   /** The course's other questions: list, previous, next. */
   nav?: QuestionNavigation;
-}
-
-/** Merges a checked run and a run of the learner's own cases, in case order. */
-function mergeReports(
-  checked: RunReport,
-  own: RunReport | null,
-  order: string[],
-): RunReport {
-  if (!own) return checked;
-  const rows = new Map(
-    [...checked.tests, ...own.tests].map((row) => [row.id, row]),
-  );
-  return {
-    ...checked,
-    tests: order.flatMap((id) => {
-      const row = rows.get(id);
-      return row ? [row] : [];
-    }),
-    console: [...checked.console, ...own.console].slice(0, 1000),
-    problem: checked.problem ?? own.problem,
-    errors: [...checked.errors, ...own.errors],
-    durationMs: checked.durationMs + own.durationMs,
-    finished: checked.finished && own.finished,
-  };
 }
 
 /**
@@ -386,66 +357,12 @@ export function CodingWorkspace({
             : "Running your code.",
       );
       const files = draft.latestFiles();
-      const base = {
-        kind: exercise.kind,
-        files,
-        supportFiles,
-        entry: exercise.entry,
-        mocks: exercise.settings.mocks,
-      };
       let result: Awaited<ReturnType<typeof runner.run>>;
       try {
-        // Run on a function question uses the Testcase tab: unchanged
-        // examples are checked, edited and added cases only run.
-        const casesRun =
-          scope === "visible" &&
-          exercise.tests.format === "cases" &&
-          caseDrafts.length > 0;
-        if (casesRun && exercise.tests.format === "cases") {
-          const checked = caseDrafts
-            .filter(isUnchanged)
-            .map((item) => item.source!);
-          const own = caseDrafts.flatMap((item, index) => {
-            if (isUnchanged(item)) return [];
-            const parsed = parseArgs(item);
-            if (!parsed.ok) return [];
-            return [
-              {
-                id: `own:${index + 1}`,
-                name: `Case ${index + 1}`,
-                args: parsed.args,
-                expected: null,
-                compare: "deepEqual" as const,
-                hidden: false,
-              },
-            ];
-          });
-          const order = caseDrafts.map((item, index) =>
-            isUnchanged(item) ? item.source!.id : `own:${index + 1}`,
-          );
-          const checkedReport = await runner.run(
-            {
-              ...base,
-              tests: { format: "cases", cases: checked },
-              scope: "visible",
-            },
-            own.length ? undefined : setReport,
-          );
-          const ownReport = own.length
-            ? await runner.run({
-                ...base,
-                tests: { format: "cases", cases: own },
-                scope: "visible",
-                collect: true,
-              })
-            : null;
-          result = mergeReports(checkedReport, ownReport, order);
-        } else {
-          result = await runner.run(
-            { ...base, tests: exercise.tests, scope },
-            setReport,
-          );
-        }
+        result = await runLab(runner, lesson, files, scope, {
+          caseDrafts,
+          onProgress: setReport,
+        });
       } finally {
         // Whatever happened, Run works again.
         runningRef.current = false;
@@ -469,9 +386,8 @@ export function CodingWorkspace({
     },
     [
       runner,
-      exercise,
+      lesson,
       draft,
-      supportFiles,
       submitter,
       withTests,
       outputTab,
@@ -485,12 +401,7 @@ export function CodingWorkspace({
     if (!ran) return;
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
-    const results = result.tests.map((test) => ({
-      id: test.id,
-      passed: test.status === "passed",
-      ms: test.ms,
-      message: test.message?.slice(0, 500),
-    }));
+    const results = submissionResults(result);
     const failed = result.tests.find((test) => test.status !== "passed");
     const passedCount = results.filter((item) => item.passed).length;
     // The verdict shows at once, from this run; the server records it in
@@ -529,24 +440,13 @@ export function CodingWorkspace({
       );
       return;
     }
-    submitter.submit({
-      versionId: exercise.versionId,
-      suiteHash: exercise.suiteHash,
-      files: editableOnly(files),
-      results,
-      durationMs: result.durationMs,
-      solveSeconds: timer.seconds,
-      activeSeconds: activeTime.take(),
-    });
-  }, [
-    run,
-    submitter,
-    exercise,
-    timer,
-    lesson.state.attempts,
-    activeTime,
-    preview,
-  ]);
+    submitter.submit(
+      submissionBody(lesson, files, result, {
+        solveSeconds: timer.seconds,
+        activeSeconds: activeTime.take(),
+      }),
+    );
+  }, [run, submitter, exercise, lesson, timer, activeTime, preview]);
 
   // LeetCode's keys anywhere on the screen; inside the editor, the editor
   // handles them itself.

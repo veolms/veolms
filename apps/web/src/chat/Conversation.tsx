@@ -1,10 +1,10 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
@@ -34,6 +34,7 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
+  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -60,7 +61,6 @@ import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
 import { chatKeys } from "../services/chat/chat.keys";
-import { ChatAvatar } from "./ChatAvatar";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
 import {
@@ -70,7 +70,7 @@ import {
   ReportDialog,
   RestrictDialog,
 } from "./ChatDialogs";
-import { chatIconButton } from "./ChatControls";
+import { ChatHeader, chatIconButton } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
 import { copiedMessagesText, lastSeenLabel } from "./chatFormat";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -84,19 +84,23 @@ import { MessageList, type MessageFocus } from "./MessageList";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
+import { VoiceMiniBar } from "./VoiceMiniBar";
+import { clearActiveVoice } from "./voicePlayback";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
+import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
   takePendingPrivateReply,
 } from "./privateReply";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
 
 /** Saves one sent file (its name kept). */
 /** The pinned bar's one line: the text, else what the file is. */
-function pinnedPreview(message: ChatMessage): string {
+export function pinnedPreview(message: ChatMessage): string {
   const text = message.body.replace(/\s+/g, " ").trim();
   if (text) return text;
   const first = message.attachments[0];
@@ -133,9 +137,11 @@ export function Conversation({
   onOpenInfo,
   onOpenMessageInfo,
   onOpenSearch,
+  onOpenTasks,
   jumpRequest,
   mediaRequest,
   onOpenChat,
+  onMessagePerson,
   onToast,
   focusComposerToken,
 }: {
@@ -145,10 +151,13 @@ export function Conversation({
   onOpenInfo: () => void;
   onOpenMessageInfo: (message: ChatMessage) => void;
   onOpenSearch: () => void;
+  onOpenTasks: () => void;
   jumpRequest: { seq: number; token: number } | null;
   /** A photo or video tapped in the chat's info: open the viewer at it. */
   mediaRequest?: { url: string; token: number } | null;
   onOpenChat: (roomId: string) => void;
+  /** Message: your chat with them, or a draft chat, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
 }) {
@@ -158,24 +167,55 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
-  const assistantCards = useAssistantCards(isAssistantRoom ? room.id : null);
-  // A new or changed message from the assistant may be a card or its
-  // update: load the cards again (one request per change).
+  // Cards for every reply loaded, back to the oldest message here.
+  const oldestLoadedSeq = useMemo(() => {
+    let oldest: number | undefined;
+    for (const message of thread.data?.messages ?? []) {
+      if (oldest === undefined || message.seq < oldest) oldest = message.seq;
+    }
+    return oldest;
+  }, [thread.data]);
+  const assistantCards = useAssistantCards(
+    isAssistantRoom ? room.id : null,
+    oldestLoadedSeq,
+  );
+  // A new message from the assistant may be a new reply: load the cards
+  // again. Changes to a reply arrive live (assistant.card), not this way.
   const assistantUserId = assistant.data?.assistant?.userId ?? null;
-  const assistantVersion = useMemo(() => {
+  const assistantNewest = useMemo(() => {
     if (!isAssistantRoom || !assistantUserId) return 0;
     let newest = 0;
     for (const message of thread.data?.messages ?? []) {
       if (message.sender?.id === assistantUserId) {
-        newest = Math.max(newest, message.eventSeq);
+        newest = Math.max(newest, message.seq);
       }
     }
     return newest;
   }, [isAssistantRoom, assistantUserId, thread.data]);
   useEffect(() => {
-    if (assistantVersion === 0) return;
+    if (assistantNewest === 0) return;
     void client.invalidateQueries({ queryKey: assistantKeys.cards(room.id) });
-  }, [assistantVersion, room.id, client]);
+  }, [assistantNewest, room.id, client]);
+  // A reply's pictures show inside it; their file messages are not drawn.
+  const assistantInlineSeqs = useMemo(() => {
+    const seqs = new Set<number>();
+    for (const card of assistantCards.data?.cards ?? []) {
+      for (const block of card.blocks) {
+        if (block.type === "image") seqs.add(block.messageSeq);
+      }
+    }
+    return seqs;
+  }, [assistantCards.data]);
+  const messagesBySeq = useMemo(() => {
+    const map = new Map<number, ChatMessage>();
+    for (const message of thread.data?.messages ?? [])
+      map.set(message.seq, message);
+    return map;
+  }, [thread.data]);
+  const findMessage = useCallback(
+    (seq: number) => messagesBySeq.get(seq),
+    [messagesBySeq],
+  );
   const outgoing = useOutgoingMessages(room.id);
   const typing = useTypingNames(room.id);
   const stars = useStarredMessages(true);
@@ -313,6 +353,7 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
+  const chatTask = useChatTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -336,7 +377,12 @@ export function Conversation({
     // Another chat opened (Forward to one chat, Reply privately): the
     // viewer showed this one's files.
     setViewer(null);
-    return () => setChatOnScreen(room.id, false);
+    return () => {
+      setChatOnScreen(room.id, false);
+      // A voice message must not go on playing, out of reach, once its
+      // chat is left.
+      clearActiveVoice();
+    };
   }, [room.id]);
 
   useEffect(() => {
@@ -394,6 +440,14 @@ export function Conversation({
     return null;
   }
 
+  const copyCode = useCallback(
+    (code: string) => {
+      void copyTextToClipboard(code).then((copied) =>
+        onToast(copied ? "Code copied" : "Couldn't copy the code"),
+      );
+    },
+    [onToast],
+  );
   const ctx: BubbleContext = {
     viewerId,
     isGroup: room.kind !== "direct",
@@ -403,6 +457,7 @@ export function Conversation({
     canModerate: room.me.canModerate,
     isHelper: room.me.isHelper,
     starred: starredIds,
+    tasksEnabled: room.tasksEnabled === true,
     myReactions,
     onOpenPerson: (who, anchor) => setPerson({ person: who, anchor }),
     selected,
@@ -416,8 +471,14 @@ export function Conversation({
       }),
     knownPerson,
     ...(isAssistantRoom
-      ? { assistantCards: assistantCards.bySeq, onAssistantError: onToast }
+      ? {
+          assistantCards: assistantCards.bySeq,
+          onAssistantError: onToast,
+          assistantInlineSeqs,
+          findMessage,
+        }
       : {}),
+    ...(room.notices ? { onCopyCode: copyCode } : {}),
   };
 
   const fail = (error: unknown) => onToast(getApiError(error).message);
@@ -528,6 +589,25 @@ export function Conversation({
       case "unstar":
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
+      case "task":
+      case "untask":
+      case "task-done":
+      case "task-open":
+        chatTask.mutate(
+          {
+            ...base,
+            change:
+              action === "task"
+                ? "make"
+                : action === "untask"
+                  ? "remove"
+                  : action === "task-done"
+                    ? "done"
+                    : "open",
+          },
+          { onError: fail },
+        );
+        return;
       case "restore":
         restoreMessage.mutate(base, { onError: fail });
         return;
@@ -566,10 +646,8 @@ export function Conversation({
         return;
       case "message-sender":
         if (message.sender) {
-          startDirect.mutate(message.sender.id, {
-            onSuccess: ({ room: direct }) => onOpenChat(direct.id),
-            onError: fail,
-          });
+          const { id, name, avatarUrl } = message.sender;
+          onMessagePerson({ id, name, avatarUrl });
         }
         return;
     }
@@ -794,55 +872,25 @@ export function Conversation({
           }}
         />
       ) : null}
-      <header
-        className={cn(
-          "z-10 flex h-16 shrink-0 items-center gap-1 border-b border-solid border-(--chat-line) bg-(--chat-panel) pr-2 pl-2 @[720px]/chat:pl-4",
-          selected && "hidden",
-        )}
+      <ChatHeader
+        title={room.title}
+        subtitle={subtitle}
+        active={
+          typing.length > 0 ||
+          !!(isAssistantRoom
+            ? assistant.data?.online && !assistant.data.problem
+            : presence?.online)
+        }
+        avatar={{
+          url: roomAvatarUrl(room),
+          group: room.kind !== "direct",
+          assistant: isAssistantRoom,
+        }}
+        infoLabel={room.kind === "direct" ? "Contact info" : "Group info"}
+        onBack={onBack}
+        onOpenInfo={onOpenInfo}
+        hidden={!!selected}
       >
-        <button
-          type="button"
-          className={cn(iconButton, "@[720px]/chat:hidden")}
-          onClick={onBack}
-          aria-label="Back to chats"
-        >
-          <ArrowLeft size={24} />
-        </button>
-        <button
-          type="button"
-          onClick={onOpenInfo}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-          aria-label={room.kind === "direct" ? "Contact info" : "Group info"}
-        >
-          <ChatAvatar
-            name={room.title}
-            url={roomAvatarUrl(room)}
-            group={room.kind !== "direct"}
-            assistant={isAssistantRoom}
-            size="md"
-          />
-          <span className="min-w-0">
-            <span className="block truncate text-[1rem] font-semibold">
-              {room.title}
-            </span>
-            <span
-              // Cut with "…" on the smallest screens; the whole line is in
-              // the tooltip (and contact info shows it too).
-              title={subtitle || undefined}
-              className={cn(
-                "block truncate text-[0.8rem]",
-                typing.length > 0 ||
-                  (isAssistantRoom
-                    ? assistant.data?.online && !assistant.data.problem
-                    : presence?.online)
-                  ? "text-(--accent-ink)"
-                  : "text-(--muted)",
-              )}
-            >
-              {subtitle}
-            </span>
-          </span>
-        </button>
         {/* On a phone the name and "last seen" need the room; Search
             messages stays in the ⋮ menu. */}
         <button
@@ -866,6 +914,9 @@ export function Conversation({
               <DropdownMenuItem onClick={onOpenSearch}>
                 Search messages
               </DropdownMenuItem>
+              {room.tasksEnabled ? (
+                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 onClick={() =>
                   isRoomMuted(room.me)
@@ -905,7 +956,7 @@ export function Conversation({
               >
                 Clear chat
               </DropdownMenuItem>
-              {room.kind === "direct" ? (
+              {room.kind === "direct" && !room.notices ? (
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
@@ -916,7 +967,8 @@ export function Conversation({
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
-            {room.kind === "direct" && room.peer ? (
+            {/* The notices chat (sign-in codes) can't be blocked. */}
+            {room.kind === "direct" && room.peer && !room.notices ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -951,7 +1003,7 @@ export function Conversation({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-      </header>
+      </ChatHeader>
 
       {shownPin ? (
         <button
@@ -991,6 +1043,25 @@ export function Conversation({
           />
           <span className="min-w-0 flex-1 truncate text-[0.84rem] leading-5 text-(--text-secondary)">
             {pinnedPreview(shownPin)}
+          </span>
+        </button>
+      ) : null}
+      <VoiceMiniBar />
+
+      {room.tasksEnabled && (room.openTaskCount ?? 0) > 0 ? (
+        <button
+          type="button"
+          onClick={onOpenTasks}
+          className="z-10 flex h-10 w-full shrink-0 cursor-pointer items-center gap-2 border-0 border-b border-solid border-(--chat-line) bg-(--chat-panel) px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+        >
+          <ListChecks
+            size={16}
+            className="shrink-0 text-(--accent-ink)"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate text-[0.84rem] leading-5 text-(--text-secondary)">
+            {room.openTaskCount} open{" "}
+            {room.openTaskCount === 1 ? "task" : "tasks"}
           </span>
         </button>
       ) : null}
@@ -1232,11 +1303,11 @@ export function Conversation({
         />
       ) : null}
       {dialog?.kind === "react" ? (
-        <div
+        <ModalOverlay
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="fixed inset-0 z-250 flex items-center justify-center bg-black/40 p-4"
+          className="z-250 bg-black/40"
           onClick={() => setDialog(null)}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -1253,7 +1324,7 @@ export function Conversation({
               }}
             />
           </div>
-        </div>
+        </ModalOverlay>
       ) : null}
       {forwarding ? (
         <ForwardDialog
@@ -1282,6 +1353,7 @@ export function Conversation({
               : undefined
           }
           onOpenChat={onOpenChat}
+          onMessagePerson={onMessagePerson}
           onClose={() => setPerson(null)}
           onToast={onToast}
         />

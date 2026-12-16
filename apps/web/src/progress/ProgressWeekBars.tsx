@@ -9,10 +9,10 @@ import {
 } from "./progressFormat";
 
 /**
- * The last seven days as bars against the goal. A bar that passes its goal
- * is drawn in two parts, the goal and then the extra in green, as the
- * laptop on the learner's home draws today's. Choosing a bar shows that
- * day below.
+ * This week, Monday to Sunday, as bars against the goal. A bar that passes
+ * its goal is drawn in two parts, the goal and then the extra in green, as
+ * the laptop on the learner's home draws today's. Choosing a bar shows that
+ * day below; days still to come cannot be chosen.
  */
 export function ProgressWeekBars({
   dates,
@@ -78,16 +78,22 @@ export function ProgressWeekBars({
           const seconds = day?.seconds ?? 0;
           const dayGoalSeconds = (day?.goalMinutes ?? goalMinutes) * 60;
           const selected = date === selectedDate;
+          const future = date > today;
           return (
             <button
               key={date}
               type="button"
+              disabled={future}
               onClick={() => onSelectDate(date)}
               aria-pressed={selected}
-              aria-label={`${formatDay(date)}: ${formatDuration(seconds)}. ${describeStanding(day)}`}
-              className={`group flex h-full min-w-0 cursor-pointer flex-col rounded-lg text-center transition-colors hover:bg-(--text)/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${
-                selected ? "bg-(--text)/6" : ""
-              }`}
+              aria-label={
+                future
+                  ? formatDay(date)
+                  : `${formatDay(date)}: ${formatDuration(seconds)}. ${describeStanding(day)}`
+              }
+              className={`group flex h-full min-w-0 flex-col rounded-lg text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${
+                future ? "cursor-default" : "cursor-pointer hover:bg-(--text)/5"
+              } ${selected ? "bg-(--text)/6" : ""}`}
             >
               <span className="flex h-5 shrink-0 items-center justify-center truncate text-[0.66rem] leading-none font-semibold text-(--muted) tabular-nums">
                 {seconds >= 60 ? formatDuration(seconds) : ""}

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ways in from the learner side (mock-up)</title>
+    <link rel="stylesheet" href="base.css" />
+    <style>
+      body {
+        padding: 32px;
+      }
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+      }
+      .page-title {
+        font-size: 20px;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 6px 0 24px;
+        max-width: 70ch;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .case {
+        background: var(--frame);
+        border-radius: 18px;
+        overflow: hidden;
+      }
+      .case-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .case-head b {
+        font-size: 14px;
+      }
+      .case-head span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .case-body {
+        padding: 20px;
+        background: var(--canvas);
+        min-height: 380px;
+      }
+      .caption {
+        padding: 14px 20px;
+        font-size: 13.5px;
+        color: var(--text-2);
+        border-top: 1px solid var(--line);
+      }
+
+      /* (a) learner course column */
+      .col-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      .lcard {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 12px 14px 16px;
+        border-radius: 14px;
+        background: var(--card);
+      }
+      .lcard + .lcard {
+        margin-top: 8px;
+      }
+      .lcard.current {
+        background: var(--selected);
+      }
+      .lcard .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .lcard strong {
+        display: block;
+        font-size: 14.5px;
+        font-weight: 700;
+      }
+      .lcard .facts {
+        margin-top: 4px;
+        gap: 4px 12px;
+      }
+      .lcard .more {
+        width: 34px;
+        height: 34px;
+        background: var(--raised);
+      }
+      .lcard .more[aria-expanded="true"] {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .lcard .menu {
+        min-width: 220px;
+      }
+      .menu .ic.notes {
+        color: var(--c-notes);
+      }
+      .menu .staff {
+        margin-left: auto;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      /* (b) note viewer */
+      .viewer {
+        border-radius: 14px;
+        background: var(--frame);
+        overflow: hidden;
+      }
+      .v-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 12px 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .v-head .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .v-head strong {
+        display: block;
+        font-size: 15px;
+      }
+      .v-head .who span {
+        display: block;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .v-body {
+        padding: 22px 26px 26px;
+        font-size: 15.5px;
+        line-height: 1.7;
+        color: var(--text-2);
+      }
+      .v-body .meta {
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .v-body h3 {
+        font-size: 21px;
+        color: var(--text);
+        margin: 4px 0 12px;
+      }
+      .v-body .code {
+        margin-top: 14px;
+      }
+      @media (max-width: 1199px) {
+        body {
+          padding: 20px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1 class="page-title">Ways in from the learner side</h1>
+      <p class="lede">
+        Staff who are watching a lesson can jump straight to editing it.
+        Learners never see these controls.
+      </p>
+
+      <div class="grid">
+        <section class="case" aria-labelledby="ca">
+          <div class="case-head">
+            <b id="ca">Lesson card menu</b
+            ><span>Course content column on the watch page</span>
+          </div>
+          <div class="case-body">
+            <div class="col-title">Section 1</div>
+            <div class="lcard current">
+              <div class="who">
+                <strong>3. Modules: sharing code</strong>
+                <div class="facts">
+                  <span class="fact">10:00</span
+                  ><span class="fact">21% watched</span>
+                </div>
+              </div>
+              <div class="menu-wrap">
+                <button
+                  class="icon-btn more"
+                  data-menu="lmenu"
+                  aria-label="More for this lesson"
+                  title="More for this lesson"
+                >
+                  <i data-i="DotsThreeVertical"></i>
+                </button>
+                <div class="menu open" id="lmenu" role="menu">
+                  <button
+                    role="menuitem"
+                    onclick="location.href = 'edit-content.html'"
+                  >
+                    <i data-i="PencilSimple"></i>Edit lesson
+                  </button>
+                  <hr />
+                  <button role="menuitem">
+                    <i data-i="Notepad" class="notes"></i>Notes
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="lcard" style="margin-top: 150px">
+              <div class="who">
+                <strong>4. Old-style note</strong>
+                <div class="facts"><span class="fact">10:00</span></div>
+              </div>
+              <button class="icon-btn more" aria-label="More for this lesson">
+                <i data-i="DotsThreeVertical"></i>
+              </button>
+            </div>
+          </div>
+          <p class="caption">
+            Edit lesson is the first row and opens the Edit lesson page on
+            Content. Notes stays below it for everyone.
+          </p>
+        </section>
+
+        <section class="case" aria-labelledby="cb">
+          <div class="case-head">
+            <b id="cb">Note viewer</b><span>Open from the lesson's Notes</span>
+          </div>
+          <div class="case-body">
+            <div class="viewer">
+              <div class="v-head">
+                <span class="tile md t-notes"><i data-i="Notepad"></i></span>
+                <div class="who">
+                  <strong>Notes</strong><span>Modules: sharing code</span>
+                </div>
+                <a class="btn" href="edit-notes.html"
+                  ><i data-i="PencilSimple"></i>Edit notes</a
+                >
+                <button
+                  class="icon-btn"
+                  aria-label="Close notes"
+                  title="Close notes"
+                >
+                  <i data-i="X"></i>
+                </button>
+              </div>
+              <div class="v-body">
+                <div class="meta">Idea 1 of 2</div>
+                <h3>How does a file share a function?</h3>
+                <p>
+                  A file keeps its functions to itself. To share one, put it on
+                  <code class="inl">module.exports</code>.
+                </p>
+                <div class="code">
+                  <div class="code-head">
+                    <span class="file">math.js</span
+                    ><span class="lang">JavaScript</span>
+                  </div>
+                  <pre><span class="l"><span class="c">// math.js</span></span><span class="l"><span class="k">function</span> <span class="f">add</span>(a, b) {</span><span class="l">  <span class="k">return</span> a <span class="k">+</span> b;</span><span class="l">}</span><span class="l"><span class="n">module</span>.<span class="n">exports</span> <span class="k">=</span> { add };</span></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="caption">
+            Edit notes opens the Edit lesson page straight on Notes, at the idea
+            you were reading.
+          </p>
+        </section>
+      </div>
+    </div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+    <script>
+      // Shown open for the mock-up; click anywhere to close, click the button to reopen.
+      document
+        .querySelector('[data-menu="lmenu"]')
+        .setAttribute("aria-expanded", "true");
+    </script>
+  </body>
+</html>

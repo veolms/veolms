@@ -195,6 +195,25 @@ export function createChatAssistantBridge(
       return uploads.read(assistantId, uploadId, true);
     },
 
+    /**
+     * Tells the chat's open tabs a card changed (`assistant.card`), after
+     * the change has been saved. Best effort: a tab that misses it sees the
+     * version jump on the next one, or reloads the card.
+     */
+    async publishCardChange(event: {
+      roomId: string;
+      cardId: string;
+      version: number;
+      json: string;
+    }) {
+      await repository
+        .publish(
+          database,
+          encodeChatEvent({ type: "assistant_card", ...event }),
+        )
+        .catch(() => undefined);
+    },
+
     /** Asks open chat tabs to reload room metadata (e.g. assistant avatar changes). */
     async notifyRoomsChanged(roomIds: readonly string[]) {
       await Promise.all(

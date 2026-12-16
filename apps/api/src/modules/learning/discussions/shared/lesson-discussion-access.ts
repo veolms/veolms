@@ -138,6 +138,13 @@ export function createLessonDiscussionAccess(options?: {
       if (
         actor &&
         ((await hasAcademyPermission(db, actor.userId, "discussion.read")) ||
+          // A TA, in a published lesson only (drafts are never theirs).
+          (openToLearners &&
+            (await hasAcademyPermission(
+              db,
+              actor.userId,
+              "discussion.respond",
+            ))) ||
           (await access.hasActiveAccess(db, actor.userId, courseId)))
       ) {
         return { canReadPrivateState: true, canModerate: false };

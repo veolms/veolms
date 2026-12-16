@@ -21,7 +21,7 @@ import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
  * define `--success` and `--danger` for dark surfaces; mixed half-and-half
  * with the text colour they move toward whichever end is readable.
  */
-const STAGE_TONES =
+export const STAGE_TONES =
   "[--quiz-positive:color-mix(in_srgb,var(--success,#22c55e)_50%,var(--text))] [--quiz-negative:color-mix(in_srgb,var(--danger,#f43f5e)_68%,var(--text))] [--quiz-caution:color-mix(in_srgb,#f59e0b_50%,var(--text))]";
 
 /** The line the stage and everything on it draws its edges with. */

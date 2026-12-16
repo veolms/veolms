@@ -298,6 +298,8 @@ export default function HeroVideoPlayer({
         interactionMode={desktopFullscreen ? "desktop" : "mobile"}
         // A vertical swipe on the hero's video scrolls the page.
         fullscreenSwipe={false}
+        swipeAdjustments="off"
+        wakeLockEnabled={false}
         keyboardEnabled={active && inView}
         shortcuts={SHORTCUTS}
         emptyTapBehavior="responsive"

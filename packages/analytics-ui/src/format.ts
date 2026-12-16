@@ -79,7 +79,8 @@ export function formatTrendDate(date: string): string {
 
 export interface ChartDatum {
   label: string;
-  value: number;
+  /** A null value leaves a gap: a point that has not happened yet. */
+  value: number | null;
 }
 
 export function toChartData(

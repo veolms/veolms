@@ -79,6 +79,8 @@ export interface CourseLessonTable {
   position: number;
   is_preview: Generated<boolean>;
   is_published: Generated<boolean>;
+  /** Saves of the lesson's details so far; see the lesson-details-version migration. */
+  details_version: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;
@@ -167,6 +169,21 @@ export interface CourseSettingsTable {
   show_instructor_name: Generated<boolean>;
   language: Generated<string>;
   estimated_duration: number | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+/**
+ * A creator's own "This course includes" option, offered on every course they
+ * edit (see 20261211120000). Picking it copies it into `course_includes`.
+ */
+export interface CourseIncludeOptionTable {
+  id: string;
+  owner_id: string;
+  text: string;
+  detail: string | null;
+  icon: string | null;
+  color: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

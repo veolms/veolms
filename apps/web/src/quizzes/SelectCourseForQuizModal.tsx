@@ -10,6 +10,7 @@ import { useMyCourses } from "../services/courses";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { fuzzyMatches } from "../lib/fuzzySearch";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 export interface SelectCourseForQuizModalProps {
   isOpen: boolean;
@@ -118,8 +119,8 @@ export function SelectCourseForQuizModal({
   if (!isOpen || typeof document === "undefined") return null;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+    <ModalOverlay
+      tone="page"
       onClick={dismissModal}
       role="dialog"
       aria-modal="true"
@@ -310,7 +311,7 @@ export function SelectCourseForQuizModal({
           </button>
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

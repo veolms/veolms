@@ -25,6 +25,7 @@ import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
+import { AssistantNameEditor } from "./assistant/AssistantNameEditor";
 import {
   chatKeys,
   chatService,
@@ -34,7 +35,6 @@ import {
   useRestrictMember,
   useSetHelper,
   storeRoomDetail,
-  useStartDirect,
   useUpdateMyChatState,
   useChatProfile,
   useUpdateRoomSettings,
@@ -54,6 +54,7 @@ import { RestrictDialog } from "./ChatDialogs";
 import { teamBadge } from "../team/teamBadge";
 import { ChatImage } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
+import type { DraftChatPerson } from "./useStartDirectChat";
 
 const SLOW_MODES = [
   { label: "Off", seconds: 0 },
@@ -94,14 +95,20 @@ export function RoomInfoPanel({
   viewerId,
   onClose,
   onOpenChat,
+  onMessagePerson,
   onToast,
   onJumpTo,
   onOpenMedia,
+  draft = false,
 }: {
+  /** A chat not created yet: nothing here that needs the chat itself. */
+  draft?: boolean;
   room: ChatRoomDetail;
   viewerId: string | null;
   onClose: () => void;
   onOpenChat: (roomId: string) => void;
+  /** Message: your chat with them, or a draft chat, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   onJumpTo: (seq: number) => void;
   /** Opens the chat's media viewer at this file (WhatsApp), not a tab. */
@@ -126,7 +133,6 @@ export function RoomInfoPanel({
   const profile = useChatProfile();
   const setHelper = useSetHelper();
   const restrict = useRestrictMember();
-  const startDirect = useStartDirect();
   const fail = (error: unknown) => onToast(getApiError(error).message);
   const isGroup = room.kind !== "direct";
   const admin = room.me.canModerate && isGroup;
@@ -325,6 +331,9 @@ export function RoomInfoPanel({
           <h3 className="m-0 mt-3 text-[1.2rem] font-semibold text-(--text)">
             {room.title}
           </h3>
+          {canEditAssistantAvatar ? (
+            <AssistantNameEditor name={room.title} onToast={onToast} />
+          ) : null}
           {!isGroup && room.peer?.username ? (
             <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
               @{room.peer.username}
@@ -452,79 +461,82 @@ export function RoomInfoPanel({
           </div>
         ) : null}
 
-        <div className={section}>
-          <Row
-            title="Notifications"
-            note={
-              room.me.mutedUntil && Date.parse(room.me.mutedUntil) > Date.now()
-                ? `Muted until ${new Date(room.me.mutedUntil).toLocaleString(
-                    undefined,
-                    { weekday: "short", hour: "numeric", minute: "2-digit" },
-                  )}.`
-                : isGroup
-                  ? "All messages, or only when someone @mentions you. Muted: no sound or notification."
-                  : "New messages alert you, on all your devices."
-            }
-          >
-            <ChatSelect<"all" | "mentions" | "none">
-              ariaLabel="Notifications"
-              value={room.me.notifyLevel}
-              onValueChange={(level) =>
-                myState.mutate(
-                  { roomId: room.id, patch: { notifyLevel: level } },
-                  { onError: fail },
-                )
-              }
-              options={[
-                ["all", "All messages"],
-                ["mentions", "Mentions only"],
-                ["none", "Muted"],
-              ]}
-            />
-          </Row>
-          {profile.data?.readReceiptsChoice ? (
-            // Admins and instructors: whether this chat learns they read.
+        {draft ? null : (
+          <div className={section}>
             <Row
-              title="Read receipts"
+              title="Notifications"
               note={
-                isGroup
-                  ? "Off: you are not counted for blue ticks here and never shown as having read a message (unless you reply or react)."
-                  : "Off: no blue ticks here, for either of you."
+                room.me.mutedUntil &&
+                Date.parse(room.me.mutedUntil) > Date.now()
+                  ? `Muted until ${new Date(room.me.mutedUntil).toLocaleString(
+                      undefined,
+                      { weekday: "short", hour: "numeric", minute: "2-digit" },
+                    )}.`
+                  : isGroup
+                    ? "All messages, or only when someone @mentions you. Muted: no sound or notification."
+                    : "New messages alert you, on all your devices."
               }
             >
-              <ChatSelect<"default" | "on" | "off">
-                ariaLabel="Read receipts in this chat"
-                value={
-                  room.me.readReceipts === true
-                    ? "on"
-                    : room.me.readReceipts === false
-                      ? "off"
-                      : "default"
-                }
-                onValueChange={(choice) =>
+              <ChatSelect<"all" | "mentions" | "none">
+                ariaLabel="Notifications"
+                value={room.me.notifyLevel}
+                onValueChange={(level) =>
                   myState.mutate(
-                    {
-                      roomId: room.id,
-                      patch: {
-                        readReceipts:
-                          choice === "default" ? null : choice === "on",
-                      },
-                    },
+                    { roomId: room.id, patch: { notifyLevel: level } },
                     { onError: fail },
                   )
                 }
                 options={[
-                  [
-                    "default",
-                    `Default (${profile.data.readReceipts ? "on" : "off"})`,
-                  ],
-                  ["on", "On"],
-                  ["off", "Off"],
+                  ["all", "All messages"],
+                  ["mentions", "Mentions only"],
+                  ["none", "Muted"],
                 ]}
               />
             </Row>
-          ) : null}
-        </div>
+            {profile.data?.readReceiptsChoice ? (
+              // Admins and instructors: whether this chat learns they read.
+              <Row
+                title="Read receipts"
+                note={
+                  isGroup
+                    ? "Off: you are not counted for blue ticks here and never shown as having read a message (unless you reply or react)."
+                    : "Off: no blue ticks here, for either of you."
+                }
+              >
+                <ChatSelect<"default" | "on" | "off">
+                  ariaLabel="Read receipts in this chat"
+                  value={
+                    room.me.readReceipts === true
+                      ? "on"
+                      : room.me.readReceipts === false
+                        ? "off"
+                        : "default"
+                  }
+                  onValueChange={(choice) =>
+                    myState.mutate(
+                      {
+                        roomId: room.id,
+                        patch: {
+                          readReceipts:
+                            choice === "default" ? null : choice === "on",
+                        },
+                      },
+                      { onError: fail },
+                    )
+                  }
+                  options={[
+                    [
+                      "default",
+                      `Default (${profile.data.readReceipts ? "on" : "off"})`,
+                    ],
+                    ["on", "On"],
+                    ["off", "Off"],
+                  ]}
+                />
+              </Row>
+            ) : null}
+          </div>
+        )}
 
         {admin ? (
           <div className={section}>
@@ -714,9 +726,10 @@ export function RoomInfoPanel({
                           <DropdownMenuContent className="w-56 min-w-0">
                             <DropdownMenuItem
                               onClick={() =>
-                                startDirect.mutate(member.id, {
-                                  onSuccess: ({ room: r }) => onOpenChat(r.id),
-                                  onError: fail,
+                                onMessagePerson({
+                                  id: member.id,
+                                  name: member.name,
+                                  avatarUrl: member.avatarUrl,
                                 })
                               }
                             >

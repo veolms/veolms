@@ -4,13 +4,11 @@ import type { Kysely } from "kysely";
 import type { Database } from "@veolms/database";
 import {
   COURSE_INCLUDE_PALETTE,
-  DEFAULT_COURSE_INCLUDES,
   MAX_COURSE_INCLUDES,
   type CreateCourseIncludeRequest,
   type UpdateCourseIncludeRequest,
   type CourseIncludeItem,
 } from "@veolms/contracts";
-import type { DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import * as includesRepo from "./includes.repository.ts";
 import {
@@ -71,46 +69,52 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
       "course.details.update",
     );
 
-    if (
-      (await includesRepo.countIncludes(database, courseId)) >=
-      MAX_COURSE_INCLUDES
-    ) {
-      throw new AppError(
-        400,
-        "TOO_MANY_INCLUDES",
-        `A course can list at most ${MAX_COURSE_INCLUDES} things it includes.`,
-      );
-    }
+    // Count and add under one lock per course, so two adds at once cannot
+    // go past the limit.
+    return await database.transaction().execute(async (trx) => {
+      await includesRepo.lockCourseIncludes(trx, courseId);
+      if (
+        (await includesRepo.countIncludes(trx, courseId)) >= MAX_COURSE_INCLUDES
+      ) {
+        throw new AppError(
+          400,
+          "TOO_MANY_INCLUDES",
+          `A course can list at most ${MAX_COURSE_INCLUDES} things it includes.`,
+        );
+      }
 
-    let position = payload.position;
-    if (position === undefined) {
-      const maxPos = await includesRepo.findMaxIncludePosition(
-        database,
-        courseId,
-      );
-      position = (maxPos?.max ?? -1) + 1;
-    }
+      let position = payload.position;
+      if (position === undefined) {
+        const maxPos = await includesRepo.findMaxIncludePosition(trx, courseId);
+        position = (maxPos?.max ?? -1) + 1;
+      }
 
-    const includeId = crypto.randomUUID();
-    const now = new Date();
-    const row = {
-      id: includeId,
-      text: payload.text,
-      detail: payload.detail?.trim() || null,
-      icon: payload.icon ?? "check-circle",
-      color: payload.color ?? COURSE_INCLUDE_PALETTE[0],
-      kind: payload.kind ?? "custom",
-      position,
-    };
+      const includeId = crypto.randomUUID();
+      const now = new Date();
+      const row = {
+        id: includeId,
+        text: payload.text,
+        detail: payload.detail?.trim() || null,
+        // Left out: the default. Sent as null (a line put back as it was):
+        // kept null.
+        icon: payload.icon === undefined ? "check-circle" : payload.icon,
+        color:
+          payload.color === undefined
+            ? COURSE_INCLUDE_PALETTE[0]
+            : payload.color,
+        kind: payload.kind ?? "custom",
+        position,
+      };
 
-    await includesRepo.insertInclude(database, {
-      ...row,
-      course_id: courseId,
-      created_at: now,
-      updated_at: now,
+      await includesRepo.insertInclude(trx, {
+        ...row,
+        course_id: courseId,
+        created_at: now,
+        updated_at: now,
+      });
+
+      return formatInclude(row);
     });
-
-    return formatInclude(row);
   }
 
   async function listCourseIncludes(
@@ -267,32 +271,6 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
     deleteCourseInclude,
     reorderCourseIncludes,
   };
-}
-
-/**
- * A new course's standard lines (`DEFAULT_COURSE_INCLUDES`), written with the
- * caller's executor so they go in with the course.
- */
-export async function seedDefaultIncludes(
-  database: DatabaseExecutor,
-  courseId: string,
-) {
-  const now = new Date();
-  await includesRepo.insertIncludes(
-    database,
-    DEFAULT_COURSE_INCLUDES.map((line, position) => ({
-      id: crypto.randomUUID(),
-      course_id: courseId,
-      text: line.text,
-      detail: line.detail,
-      icon: line.icon,
-      color: line.color,
-      kind: line.kind,
-      position,
-      created_at: now,
-      updated_at: now,
-    })),
-  );
 }
 
 export type IncludesService = ReturnType<typeof createIncludesService>;

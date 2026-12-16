@@ -1,0 +1,278 @@
+/* The learning-streak flame: a slow ambient glow, a breathing flame, two
+   trails that carry a bright light across each other and a golden flare
+   where they meet. Decoration only; the card text sits above it. */
+
+.streak-flame-overlay {
+  pointer-events: none;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgb(0 0 0 / 0.35) 18%,
+    rgb(0 0 0) 44%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgb(0 0 0 / 0.35) 18%,
+    rgb(0 0 0) 44%
+  );
+}
+
+@keyframes streak-ambient-drift {
+  0%,
+  100% {
+    transform: translate3d(-2%, 1%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2.5%, -1.5%, 0) scale(1.06);
+  }
+}
+
+.streak-ambient {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: streak-ambient-drift 16s ease-in-out infinite;
+  opacity: 0.85;
+  transition: opacity 700ms ease;
+  will-change: transform;
+}
+
+.group:hover .streak-ambient {
+  opacity: 1;
+}
+
+@keyframes streak-flame-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5%) scale(1.012);
+  }
+}
+
+.streak-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: streak-flame-breathe 9s ease-in-out infinite;
+  opacity: 0.9;
+  transition: opacity 700ms ease;
+}
+
+.group:hover .streak-flame {
+  opacity: 1;
+}
+
+.streak-trails-base {
+  opacity: 0.35;
+  transition: opacity 700ms ease;
+}
+
+.group:hover .streak-trails-base {
+  opacity: 0.55;
+}
+
+.streak-intersection-glow,
+.streak-intersection-ring,
+.streak-star {
+  transition: filter 450ms ease;
+}
+
+.group:hover .streak-intersection-glow,
+.group:hover .streak-intersection-ring,
+.group:hover .streak-star {
+  filter: brightness(1.25) saturate(1.1);
+}
+
+@keyframes storm-trail {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+.streak-trail {
+  fill: none;
+  stroke-dasharray: 7 93;
+  stroke-dashoffset: 0;
+  animation: storm-trail 6s linear infinite;
+}
+
+.streak-trail-two {
+  animation-direction: reverse;
+  animation-delay: -1.8s;
+}
+
+/* The flare peaks as both lights cross the trails' intersection. */
+@keyframes streak-intersection-flash {
+  0%,
+  70%,
+  100% {
+    opacity: 0.12;
+    transform: scale(0.7);
+  }
+  78% {
+    opacity: 0.35;
+    transform: scale(0.95);
+  }
+  81.5% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+  86% {
+    opacity: 0.2;
+    transform: scale(1.7);
+  }
+}
+
+.streak-intersection-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: streak-intersection-flash 6s ease-in-out infinite;
+  opacity: 0.18;
+}
+
+@keyframes streak-intersection-ring {
+  0%,
+  78%,
+  100% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  81.5% {
+    opacity: 0.55;
+    transform: scale(1.1);
+  }
+  88% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+.streak-intersection-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: streak-intersection-ring 6s ease-out infinite;
+  opacity: 0;
+}
+
+@keyframes streak-star-flash {
+  0%,
+  70%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.75);
+  }
+  81.5% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  90% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+}
+
+.streak-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: streak-star-flash 6s ease-in-out infinite;
+  opacity: 0.3;
+}
+
+@keyframes streak-particle-travel {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes streak-particle-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.streak-particle {
+  offset-rotate: 0deg;
+  opacity: 0.7;
+  animation:
+    streak-particle-travel 6s linear infinite,
+    streak-particle-twinkle 3s ease-in-out infinite;
+}
+
+.particle-one {
+  offset-path: path("M440 -35 C535 10 668 85 812 247");
+}
+
+.particle-two {
+  offset-path: path("M300 410 C480 390 610 272 825 165");
+  animation-direction: reverse, normal;
+  animation-delay:
+    -1.8s,
+    -1s;
+}
+
+@keyframes streak-mote-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.1;
+  }
+  50% {
+    transform: translateY(-8px);
+    opacity: 0.35;
+  }
+}
+
+.streak-mote {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: streak-mote-float 8s ease-in-out infinite;
+}
+
+.mote-two {
+  animation-delay: -2s;
+  animation-duration: 10s;
+}
+
+.mote-three {
+  animation-delay: -4s;
+  animation-duration: 9s;
+}
+
+.mote-four {
+  animation-delay: -1s;
+  animation-duration: 11s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-ambient,
+  .streak-flame,
+  .streak-trail,
+  .streak-intersection-glow,
+  .streak-intersection-ring,
+  .streak-star,
+  .streak-particle,
+  .streak-mote {
+    animation: none !important;
+  }
+
+  .streak-trail {
+    stroke-dashoffset: 0;
+  }
+
+  .streak-intersection-ring,
+  .streak-particle {
+    opacity: 0 !important;
+  }
+}

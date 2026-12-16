@@ -20,6 +20,7 @@ import {
   isPaidByManualTransfer,
   toOutsideRefundInput,
 } from "./orderRefundHelpers";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 // 3D design system surface tokens: 0 borders, pure tactile depth via theme-adaptive shadows & highlights
 const MODAL_FRAME_CLASS =
@@ -154,8 +155,9 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   };
 
   const content = (
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-xs p-2 sm:p-4 animate-in fade-in duration-150"
+    <ModalOverlay
+      padding="tight"
+      className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="refund-modal-title"
@@ -387,7 +389,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
           </div>
         </form>
       </div>
-    </div>
+    </ModalOverlay>
   );
 
   return typeof document !== "undefined"

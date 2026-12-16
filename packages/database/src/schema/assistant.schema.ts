@@ -23,6 +23,9 @@ export interface AssistantConversationTable {
   user_id: string;
   /** The last message number the agent confirmed it has read. */
   delivered_seq: Generated<BigintColumn>;
+  /** What the person picked for their next requests (null: defaults). */
+  model: ColumnType<string | null, string | null | undefined, string | null>;
+  effort: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: Generated<Date>;
 }
 
@@ -58,6 +61,13 @@ export interface AssistantCardTable {
   links: ColumnType<AssistantCardLink[], string | undefined, string>;
   /** The reply being written (null: an older card with steps only). */
   text: ColumnType<string | null, string | null | undefined, string | null>;
+  /** The reply in blocks (contracts: AssistantReplyBlock); [] for older cards. */
+  blocks: ColumnType<unknown[], string | undefined, string>;
+  /** +1 on every change, for live updates in order. */
+  version: Generated<number>;
+  model: ColumnType<string | null, string | null | undefined, string | null>;
+  effort: ColumnType<string | null, string | null | undefined, string | null>;
+  started_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   stop_requested_at: Date | null;
   stop_delivered_at: Date | null;
   created_at: Generated<Date>;

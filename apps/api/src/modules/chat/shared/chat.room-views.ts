@@ -4,7 +4,10 @@ import type {
   ChatSenderRole,
 } from "@veolms/contracts";
 import { chatUploadMaxBytes } from "@veolms/contracts";
-import type { DatabaseExecutor as Executor } from "@veolms/database";
+import {
+  isSystemNoticesUserId,
+  type DatabaseExecutor as Executor,
+} from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
 import { ROLE_LEVEL } from "./chat.access.ts";
@@ -261,6 +264,17 @@ export function createRoomViews(
       ),
     );
     const manager = await access.isManager(db, userId);
+    // Open tasks, only where tasks are allowed (checked for chats that have any).
+    const openTasks = new Map<string, number>();
+    for (const { roomId, count } of await repository.countOpenTasks(
+      db,
+      userId,
+      rows.filter((r) => r.kind !== "course").map((r) => r.id),
+    )) {
+      const room = rows.find((r) => r.id === roomId);
+      if (room && (await access.allowsTasks(db, room)))
+        openTasks.set(roomId, count);
+    }
 
     const result: ChatRoomSummary[] = [];
     for (const row of rows) {
@@ -278,13 +292,17 @@ export function createRoomViews(
         "ban",
         "mute",
       ]);
-      const reason = cannotPostReason(row, {
-        userId,
-        canModerate,
-        restrictions,
-        blocked: peer ? blockedWith.has(peer.id) : false,
-        lastSenderId: row.lm_sender_id,
-      });
+      // The academy's notices chat is read-only for the person it is with.
+      const notices = row.kind === "direct" && isSystemNoticesUserId(peer?.id);
+      const reason = notices
+        ? "notices"
+        : cannotPostReason(row, {
+            userId,
+            canModerate,
+            restrictions,
+            blocked: peer ? blockedWith.has(peer.id) : false,
+            lastSenderId: row.lm_sender_id,
+          });
       const peerRole: ChatSenderRole = peer
         ? (await access.isManager(db, peer.id))
           ? "admin"
@@ -306,6 +324,7 @@ export function createRoomViews(
                 : "Private chat"
               : (row.title ?? "Team"),
         courseId: row.course_id,
+        ...(notices ? { notices: true } : {}),
         iconUrl: chatRoomIconUrl(row),
         customIcon: row.kind !== "direct" && Boolean(row.icon_upload_id),
         peer: peer
@@ -366,6 +385,9 @@ export function createRoomViews(
           };
         })(),
         unreadCount: Math.max(0, lastSeq - lastReadSeq),
+        ...(openTasks.has(row.id)
+          ? { openTaskCount: openTasks.get(row.id) }
+          : {}),
         // A request not accepted yet shows no ticks either way: opening it
         // is not answering it.
         ...(row.kind === "direct" && row.direct_status === "requested"
@@ -571,6 +593,7 @@ export function createRoomViews(
         room.kind === "direct" && summary.peer
           ? await presenceBetween(db, userId, summary.peer.id)
           : null,
+      tasksEnabled: await access.allowsTasks(db, room),
       description: room.description,
       directMessagesAllowed: room.direct_messages_allowed,
       attachmentsAllowed: room.attachments_allowed,
@@ -585,6 +608,7 @@ export function createRoomViews(
     filterReadableRooms,
     activeRestriction,
     cannotPostReason,
+    presenceBetween,
     summaries,
     visibleRoomIds,
     detail,
