@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { DefaultNativeTransport } from "../transport/native-transport.ts";
 import { EditorEndpoint, isEditorEmbed } from "./editor.ts";
 
 const PANEL = "vscode-webview://5e1f";
@@ -160,5 +161,37 @@ describe("EditorEndpoint", () => {
     deliver(wrap("late"));
     assert.deepEqual(received, []);
     assert.throws(() => endpoint.postMessage("x"), /disposed/);
+  });
+});
+
+/**
+ * React (dev build) logs changed props by walking nested objects with `for...in`
+ * and reading `$$typeof`. Reaching the page's own window that way reads
+ * `window.parent`, which throws inside the panel (cross-origin).
+ */
+function walk(value: unknown, depth = 6, seen = new Set<unknown>()): void {
+  if (value === null || typeof value !== "object" || seen.has(value)) return;
+  seen.add(value);
+  void (value as { $$typeof?: unknown }).$$typeof;
+  if (depth === 0) return;
+  for (const key in value) walk((value as never)[key], depth - 1, seen);
+  if (value instanceof Set || value instanceof Map) {
+    for (const item of value) walk(item, depth - 1, seen);
+  }
+}
+
+describe("walking the endpoint like React's dev logging", () => {
+  it("never reaches the page's window", () => {
+    const { win } = makeFrame();
+    Object.defineProperty(win, "parent", {
+      enumerable: true,
+      get() {
+        throw new DOMException("cross-origin", "SecurityError");
+      },
+    });
+    const endpoint = new EditorEndpoint("NativeBridge", win);
+    endpoint.onMessage(() => {});
+    assert.doesNotThrow(() => walk(endpoint));
+    assert.doesNotThrow(() => walk(new DefaultNativeTransport(endpoint)));
   });
 });

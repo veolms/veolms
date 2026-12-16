@@ -61,15 +61,17 @@ export class EditorEndpoint implements NativeEndpoint {
 
   private readonly listeners = new Set<NativeMessageHandler>();
   private readonly pending: string[] = [];
-  private readonly win: Window;
-  private readonly onWindowMessage: (event: MessageEvent) => void;
+  // `#` fields stay out of `for...in`: React's dev logging walks props and
+  // would read `window.parent`, which throws inside the panel (cross-origin).
+  readonly #win: Window;
+  readonly #onWindowMessage: (event: MessageEvent) => void;
   private isDisposed = false;
 
   constructor(name: string, win: Window = window) {
     this.name = name;
-    this.win = win;
-    this.onWindowMessage = (event) => this.receive(event);
-    win.addEventListener("message", this.onWindowMessage);
+    this.#win = win;
+    this.#onWindowMessage = (event) => this.receive(event);
+    win.addEventListener("message", this.#onWindowMessage);
   }
 
   public static isAvailable(win?: Window): boolean {
@@ -77,10 +79,10 @@ export class EditorEndpoint implements NativeEndpoint {
   }
 
   private receive(event: MessageEvent): void {
-    if (this.isDisposed || event.source !== this.win.parent) {
+    if (this.isDisposed || event.source !== this.#win.parent) {
       return;
     }
-    const origin = pairedOrigins.get(this.win);
+    const origin = pairedOrigins.get(this.#win);
     if (
       origin === undefined
         ? !isPanelOrigin(event.origin)
@@ -100,7 +102,7 @@ export class EditorEndpoint implements NativeEndpoint {
 
     if (type === "hello") {
       if (origin === undefined) {
-        pairedOrigins.set(this.win, event.origin);
+        pairedOrigins.set(this.#win, event.origin);
       }
       this.send({ channel: CHANNEL, type: "ready" });
       for (const message of this.pending.splice(0)) {
@@ -114,9 +116,9 @@ export class EditorEndpoint implements NativeEndpoint {
   }
 
   private send(envelope: object): void {
-    const origin = pairedOrigins.get(this.win);
+    const origin = pairedOrigins.get(this.#win);
     if (origin !== undefined) {
-      this.win.parent.postMessage(envelope, origin);
+      this.#win.parent.postMessage(envelope, origin);
     }
   }
 
@@ -124,7 +126,7 @@ export class EditorEndpoint implements NativeEndpoint {
     if (this.isDisposed) {
       throw new Error(`Editor endpoint "${this.name}" is disposed.`);
     }
-    if (pairedOrigins.has(this.win)) {
+    if (pairedOrigins.has(this.#win)) {
       this.send({ channel: CHANNEL, type: "message", data: message });
     } else {
       this.pending.push(message);
@@ -146,7 +148,7 @@ export class EditorEndpoint implements NativeEndpoint {
       return;
     }
     this.isDisposed = true;
-    this.win.removeEventListener("message", this.onWindowMessage);
+    this.#win.removeEventListener("message", this.#onWindowMessage);
     this.listeners.clear();
     this.pending.length = 0;
   }
