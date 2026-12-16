@@ -650,8 +650,8 @@ export function QuestionEditor({
 
       {/* Footer / Done editing / Auto-save indicator */}
       {partLook ? (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-[auto_1fr] gap-y-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-3">
+          <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2">
             {!explanationOpen ? (
               <Button
                 variant="quiet"
@@ -660,34 +660,36 @@ export function QuestionEditor({
                   setRemovedExplanation(null);
                   setShowExplanation(true);
                 }}
-                className="h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-(--hover)!"
+                className="relative max-sm:h-10! max-sm:justify-self-start max-sm:px-0! before:absolute before:-inset-y-0.5 before:inset-x-0 before:content-[''] sm:before:hidden h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-(--hover)!"
               >
                 <Plus size={14} weight="bold" aria-hidden="true" />
                 Add explanation
               </Button>
             ) : null}
-            {authoring.editingProblem ? (
-              <p
-                role="status"
-                className={`text-xs font-semibold ${CAUTION_TEXT}`}
-              >
-                {authoring.quizId ? "Not saved yet" : "Not finished"}:{" "}
-                {authoring.editingProblem}.
-              </p>
-            ) : (
-              <QuestionSaveStatus
-                status={authoring.questionSaveStatus}
-                onRetry={() => authoring.flushQuestionSave()}
-              />
-            )}
+            <div className="col-start-2 flex min-h-10 items-center justify-end sm:contents">
+              {authoring.editingProblem ? (
+                <p
+                  role="status"
+                  className={`text-xs font-semibold max-sm:text-right ${CAUTION_TEXT}`}
+                >
+                  {authoring.quizId ? "Not saved yet" : "Not finished"}:{" "}
+                  {authoring.editingProblem}.
+                </p>
+              ) : (
+                <QuestionSaveStatus
+                  status={authoring.questionSaveStatus}
+                  onRetry={() => authoring.flushQuestionSave()}
+                />
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="contents sm:flex sm:items-center sm:gap-2">
             <Button
               variant="danger"
               elevation="flat"
               disabled={authoring.deleteQuestion.isPending}
               onClick={() => authoring.removeQuestion(question)}
-              className="h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-rose-500/12!"
+              className="relative max-sm:h-10! max-sm:justify-self-start max-sm:px-0! before:absolute before:-inset-y-0.5 before:inset-x-0 before:content-[''] sm:before:hidden h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-rose-500/12!"
             >
               <Trash size={14} weight="bold" aria-hidden="true" />
               Delete
@@ -698,7 +700,7 @@ export function QuestionEditor({
               aria-label="Done editing question"
               title="Finish editing and collapse this question"
               onClick={authoring.leaveQuestionEdit}
-              className="h-8.5! gap-1.5! px-3.5! text-xs!"
+              className="relative max-sm:h-10! max-sm:justify-self-end before:absolute before:-inset-y-0.5 before:inset-x-0 before:content-[''] sm:before:hidden h-8.5! gap-1.5! px-3.5! text-xs!"
             >
               <Check size={14} weight="bold" aria-hidden="true" />
               Done
