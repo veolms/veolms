@@ -52,4 +52,25 @@ describe("known lab folders", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  // VS Code spells the drive "d:", the real path "D:": one folder, so one terminal and one sync lock.
+  it("keeps one spelling per folder on Windows and hands it back", () => {
+    const known = createKnownLabFolders("win32");
+    assert.equal(known.add("d:\\labs\\lab"), "d:\\labs\\lab");
+    assert.equal(known.add("D:\\labs\\lab"), "d:\\labs\\lab");
+    assert.equal(known.addExamples("D:\\labs\\examples"), "D:\\labs\\examples");
+    assert.equal(
+      known.addExamples("d:\\labs\\examples\\"),
+      "D:\\labs\\examples",
+    );
+    assert.deepEqual(known.list(), ["d:\\labs\\lab"]);
+    assert.deepEqual(known.runnable(), ["d:\\labs\\lab", "D:\\labs\\examples"]);
+  });
+
+  it("keeps folders that differ only in case apart elsewhere", () => {
+    const known = createKnownLabFolders("linux");
+    known.add("/labs/Lab");
+    known.add("/labs/lab");
+    assert.deepEqual(known.list(), ["/labs/Lab", "/labs/lab"]);
+  });
 });

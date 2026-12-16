@@ -222,10 +222,10 @@ export function createLabs(deps: LabsDeps) {
       ...args,
     });
     if (!root) return undefined;
-    const { entryFile, folder, skipped } = await serial(() =>
-      setup.ensureLab(args.site, root, location),
-    );
-    known.add(folder);
+    const made = await serial(() => setup.ensureLab(args.site, root, location));
+    // The known spelling of the folder, so Run and sync see one folder, not two.
+    const folder = known.add(made.folder);
+    const { entryFile, skipped } = made;
     updateRunnable();
     if (skipped.length) showInfo(`Skipped: ${skipped.join(", ")}`);
     // Newer online code is pulled (or asked about) before anything runs or opens.

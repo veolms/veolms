@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 import { META_DIR } from "./lab-layout.ts";
 import { LAB_STATE_FILE, readLabState, type LabState } from "./lab-state.ts";
@@ -54,19 +54,35 @@ export async function findLabFolders(
  * `list` is lab folders only (they sync); `runnable` adds the quiz example
  * folders, where Run works but nothing syncs.
  */
-export function createKnownLabFolders() {
+export function createKnownLabFolders(
+  platform: NodeJS.Platform = process.platform,
+) {
   const known = new Set<string>();
   const examples = new Set<string>();
+  // One spelling per folder: VS Code says "d:\…" where a real path says "D:\…",
+  // and terminals and sync locks are keyed by the text.
+  const key =
+    platform === "win32"
+      ? (folder: string) => win32.resolve(folder).toLowerCase()
+      : (folder: string) => posix.resolve(folder);
+  /** The spelling already kept for `folder`, or `folder` itself, now kept. */
+  const keep = (set: Set<string>, folder: string): string => {
+    const wanted = key(folder);
+    for (const kept of set) if (key(kept) === wanted) return kept;
+    set.add(folder);
+    return folder;
+  };
   return {
-    add: (folder: string) => void known.add(folder),
-    addExamples: (folder: string) => void examples.add(folder),
+    add: (folder: string) => keep(known, folder),
+    addExamples: (folder: string) => keep(examples, folder),
     list: () => [...known],
     runnable: () => [...known, ...examples],
     async scan(roots: string[]): Promise<void> {
       for (const root of roots) {
-        for (const { folder } of await findLabFolders(root)) known.add(folder);
+        for (const { folder } of await findLabFolders(root))
+          keep(known, folder);
         for (const folder of await findMarkedFolders(root, EXAMPLES_MARKER))
-          examples.add(folder);
+          keep(examples, folder);
       }
     },
   };
