@@ -29,24 +29,13 @@ const FILE_EDGE_SECONDS = 300;
 // cookies or storage, nor call its API with the visitor's session.
 const SANDBOX_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation";
-// A page we trust (our own, such as a static explainer) can be allowed its
-// real storage, so its settings survive a reload. List its link paths in the
-// Worker variable SAME_ORIGIN_LINK_PATHS, comma separated (for example
-// "/nodejs/arc"). Such a page shares this origin's storage and session:
-// list only pages we wrote and serve.
+// A page we trust (our own, such as a static explainer) can be given its real
+// storage, so its settings survive a reload: the link's "keep storage" switch
+// in Settings > Links. Such a page shares this origin's storage and session.
 const SAME_ORIGIN_SANDBOX_POLICY = SANDBOX_POLICY.replace(
   "sandbox allow-scripts",
   "sandbox allow-scripts allow-same-origin",
 );
-
-export function readSameOriginPaths(env) {
-  return new Set(
-    String(env?.SAME_ORIGIN_LINK_PATHS ?? "")
-      .split(",")
-      .map((entry) => normalizeLinkPath(entry))
-      .filter(Boolean),
-  );
-}
 
 const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "user-agent"];
 const KEPT_RESPONSE_HEADERS = [
@@ -143,7 +132,7 @@ export async function handleShortLink(request, env, ctx) {
   const link = await resolveLink(path, env);
   if (!link) return null;
 
-  const keepStorage = readSameOriginPaths(env).has(path);
+  const keepStorage = link.keepStorage === true;
 
   if (markAt > 0) {
     if (link.mode !== "rewrite") return null;
