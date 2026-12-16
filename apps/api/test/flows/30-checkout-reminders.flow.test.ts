@@ -224,3 +224,22 @@ test("a second step closer than two hours after the first is refused", async () 
     }),
   );
 });
+
+test("the two-hour gap also holds when the second step is left at its default", async () => {
+  const email = ok<{ id: string }>(
+    await admin.post("/v1/marketing/automations/checkout_reminder/email"),
+  );
+  const refused = await admin.patch(`/v1/marketing/emails/${email.id}`, {
+    settings: { wait: 23, courseId: null },
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(
+    (refused.body.error as { code: string }).code,
+    "MARKETING_SECOND_STEP_TOO_SOON",
+  );
+  ok(
+    await admin.patch(`/v1/marketing/emails/${email.id}`, {
+      settings: { wait: 22, courseId: null },
+    }),
+  );
+});

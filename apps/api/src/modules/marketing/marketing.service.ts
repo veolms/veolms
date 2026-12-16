@@ -130,10 +130,9 @@ function checkSettings(
       courseId: meta.perCourse ? settings.courseId : null,
     };
   }
-  if (
-    settings.secondStep?.enabled &&
-    settings.secondStep.wait < settings.wait + 2
-  ) {
+  // Judge the plan the sender will follow, defaults included.
+  const plan = checkoutReminderPlan(settings);
+  if (plan.step2Hours !== null && plan.step2Hours < plan.step1Hours + 2) {
     throw new AppError(
       400,
       "MARKETING_SECOND_STEP_TOO_SOON",
