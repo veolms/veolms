@@ -52,7 +52,32 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
   );
 }
 
+/** Who has taken the quiz, in the words of both dialogs. */
+function attemptsWarning(count: number, action: string) {
+  return count > 0
+    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz. ${action} Lessons they finished stay finished. `
+    : "";
+}
+
+/** A refused delete or take-off, full size, for inside the dialog's text. */
+function DialogError({ message }: { message: string }) {
+  return (
+    <span
+      role="alert"
+      className="mt-3 block text-sm leading-6 font-medium text-(--danger)"
+    >
+      {message}
+    </span>
+  );
+}
+
 export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
+  const taken = authoring.learnerAttemptCount;
+  const quizName = (
+    <strong className="font-semibold text-(--text)">
+      &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
+    </strong>
+  );
   return (
     <>
       <ConfirmActionModal
@@ -64,26 +89,20 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         icon={Trash}
         title="Delete this Quiz?"
         description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              Are you sure you want to permanently delete{" "}
-              <strong className="font-semibold text-(--text)">
-                &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
-              </strong>
-              ?
-            </p>
-            <p className="text-rose-500 font-medium">
-              This will remove all questions and unassign this quiz from any
-              attached lessons. This action cannot be undone.
-            </p>
-            {authoring.deleteQuizMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Failed to delete:{" "}
-                {authoring.deleteQuizMutation.error?.message ||
-                  "Something went wrong."}
-              </p>
-            )}
-          </div>
+          <>
+            Are you sure you want to permanently delete {quizName}? This will
+            remove all its questions and take it off any lesson it is on.{" "}
+            {attemptsWarning(taken, "Deleting it removes it for them too.")}
+            This action cannot be undone.
+            {authoring.deleteQuizMutation.isError ? (
+              <DialogError
+                message={`Could not delete the quiz: ${
+                  authoring.deleteQuizMutation.error?.message ||
+                  "Something went wrong."
+                }`}
+              />
+            ) : null}
+          </>
         }
         cancelLabel="Cancel"
         confirmLabel="Yes, Delete Quiz"
@@ -106,14 +125,19 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
                 &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
               </strong>{" "}
               and its questions are kept. This lesson stops being a quiz lesson,
-              and learners can no longer open the quiz from this lesson.
+              and learners can no longer open the quiz from this lesson.{" "}
+              {attemptsWarning(
+                taken,
+                "Taking it off this lesson removes it for them too.",
+              )}
             </p>
             {authoring.deleteAssignmentMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Could not take it off:{" "}
-                {authoring.deleteAssignmentMutation.error?.message ||
-                  "Something went wrong."}
-              </p>
+              <DialogError
+                message={`Could not take the quiz off this lesson: ${
+                  authoring.deleteAssignmentMutation.error?.message ||
+                  "Something went wrong."
+                }`}
+              />
             )}
           </div>
         }

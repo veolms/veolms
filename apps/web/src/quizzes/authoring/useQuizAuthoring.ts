@@ -464,9 +464,19 @@ export function useQuizAuthoring({
   const hasExplicitlyDeletedOrDetachedRef = useRef(false);
   const deleteQuizMutation = useDeleteQuiz();
   const deleteAssignmentMutation = useDeleteQuizAssignment();
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [showDetachConfirm, setShowDetachConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirmState] = useState(false);
+  const [showDetachConfirm, setShowDetachConfirmState] = useState(false);
+  // An old refusal must not show when a dialog opens again.
+  const setShowDeleteConfirm = (open: boolean) => {
+    if (open) deleteQuizMutation.reset();
+    setShowDeleteConfirmState(open);
+  };
+  const setShowDetachConfirm = (open: boolean) => {
+    if (open) deleteAssignmentMutation.reset();
+    setShowDetachConfirmState(open);
+  };
   const quiz = useQuiz(quizId);
+  const learnerAttemptCount = quiz.data?.learnerAttemptCount ?? 0;
   // Each action shows only to whoever may take it. The quiz routes take
   // these through any role (the services keep authors to their own); a
   // draft's questions and details go out with it when it is created.
@@ -713,8 +723,8 @@ export function useQuizAuthoring({
     setDetailsSaveStatus(null);
     setCreateSaveStatus(null);
     setAssignmentSaveStatus(null);
-    setShowDeleteConfirm(false);
-    setShowDetachConfirm(false);
+    setShowDeleteConfirmState(false);
+    setShowDetachConfirmState(false);
     lastSavedDetailsRef.current = {
       title: lessonTitle ?? "",
       description: "",
@@ -769,7 +779,7 @@ export function useQuizAuthoring({
     if (!assignment || deleteAssignmentMutation.isPending) return;
     deleteAssignmentMutation.mutate(assignment.id, {
       onSuccess: () => {
-        setShowDetachConfirm(false);
+        setShowDetachConfirmState(false);
         setAssignmentVersionId(null);
         if (courseId && lessonId) {
           handleResetAfterDelete();
@@ -2415,6 +2425,7 @@ export function useQuizAuthoring({
     hasExplicitlyDeletedOrDetachedRef,
     deleteQuizMutation,
     deleteAssignmentMutation,
+    learnerAttemptCount,
     showDeleteConfirm,
     setShowDeleteConfirm,
     showDetachConfirm,

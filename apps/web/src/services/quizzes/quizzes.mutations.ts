@@ -13,6 +13,7 @@ import type {
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
+import { courseKeys } from "../courses/courses.keys";
 import { lessonNotesKeys } from "../lesson-notes";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
@@ -263,6 +264,8 @@ export function useDeleteQuiz() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      // The lesson is a video lesson now.
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
       refreshNoteLinks(qc);
     },
   });
@@ -298,6 +301,7 @@ export function useDeleteQuizAssignment() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
       refreshNoteLinks(qc);
     },
   });
