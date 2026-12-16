@@ -131,6 +131,98 @@ describe("PlayerController fullscreen transitions", () => {
     }
   });
 
+  it("swaps the page's full screen for the browser's on the next tap, so the landscape lock can follow", async () => {
+    const previousDocument = globalThis.document;
+    const previousWindow = globalThis.window;
+    const attributes = new Set<string>();
+    const styleValues = new Map<string, string>();
+    const style = {
+      getPropertyValue: (name: string) => styleValues.get(name) ?? "",
+      getPropertyPriority: () => "",
+      setProperty: (name: string, value: string) =>
+        void styleValues.set(name, value),
+      removeProperty: (name: string) => void styleValues.delete(name),
+    };
+    let granted = false;
+    let requestCalls = 0;
+    const doc = {
+      fullscreenEnabled: true,
+      fullscreenElement: null as unknown,
+      documentElement: { style },
+      listeners: new Map<string, () => void>(),
+      addEventListener(type: string, listener: () => void) {
+        doc.listeners.set(type, listener);
+      },
+      removeEventListener(type: string) {
+        doc.listeners.delete(type);
+      },
+      dispatchEvent: () => true,
+    };
+    const container = {
+      style,
+      requestFullscreen: async () => {
+        requestCalls += 1;
+        if (!granted) throw new TypeError("not a user gesture");
+        doc.fullscreenElement = container;
+      },
+      setAttribute: (name: string) => void attributes.add(name),
+      removeAttribute: (name: string) => void attributes.delete(name),
+      hasAttribute: (name: string) => attributes.has(name),
+      toggleAttribute: (name: string, force?: boolean) =>
+        void (force ? attributes.add(name) : attributes.delete(name)),
+    } as unknown as HTMLDivElement;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        innerWidth: 390,
+        innerHeight: 844,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: doc,
+    });
+
+    const controller = new PlayerController(createStubEngine());
+    try {
+      controller.setPresentationContainer(container);
+      controller.activate();
+
+      // The swipe was refused: the page's own full screen stands in.
+      await controller.enterFullscreen({ pageFallback: true });
+      assert.equal(attributes.has("data-player-page-fullscreen"), true);
+
+      // A tap the browser still refuses puts the page's full screen back.
+      doc.listeners.get("click")?.();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(requestCalls, 2);
+      assert.equal(attributes.has("data-player-page-fullscreen"), true);
+      assert.equal(controller.getSnapshot().ui.fullscreen, true);
+      assert.equal(doc.listeners.has("click"), false);
+
+      // The next swipe is refused again; this tap is granted.
+      await controller.exitFullscreen();
+      await controller.enterFullscreen({ pageFallback: true });
+      granted = true;
+      doc.listeners.get("click")?.();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(attributes.has("data-player-page-fullscreen"), false);
+      assert.equal(doc.fullscreenElement, container);
+    } finally {
+      await controller.destroy();
+      Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: previousDocument,
+      });
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: previousWindow,
+      });
+    }
+  });
+
   it("covers the screen with the page's own full screen when the browser refuses one (a swipe the system cancelled), and leaves it again", async () => {
     const previousDocument = globalThis.document;
     const previousWindow = globalThis.window;

@@ -181,6 +181,7 @@ export class PlayerController {
   #presentationContainerResolver: (() => HTMLElement | null) | null = null;
   // The shell this player put in a page full screen (see pageFullscreen.ts).
   #pageFullscreenShell: HTMLElement | null = null;
+  #dropPageFullscreenUpgrade: (() => void) | null = null;
   #media: HTMLVideoElement | null = null;
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
@@ -1235,9 +1236,41 @@ export class PlayerController {
       } catch (error) {
         if (!options.pageFallback) throw error;
         this.enterPageFullscreenShell(container);
+        this.upgradeOnNextTap(container);
       }
     }
     this.syncFullscreen();
+  }
+
+  /**
+   * The browser's full screen was refused (a swipe has no tap behind it), so
+   * the page's own stands in, and the page cannot turn the phone sideways.
+   * The next tap is a real gesture: it swaps the page's full screen for the
+   * browser's, and the landscape lock follows from its change event.
+   */
+  private upgradeOnNextTap(container: WebkitFullscreenElement): void {
+    this.#dropPageFullscreenUpgrade?.();
+    const drop = () => {
+      document.removeEventListener("click", upgrade);
+      this.#dropPageFullscreenUpgrade = null;
+    };
+    const upgrade = () => {
+      drop();
+      // Left already (the tap was on the exit button, or a swipe down).
+      if (this.#pageFullscreenShell !== container) return;
+      this.#pageFullscreenShell = null;
+      exitPageFullscreen(container);
+      const request = container.requestFullscreen
+        ? container.requestFullscreen()
+        : container.webkitRequestFullscreen?.();
+      void Promise.resolve(request).catch(() => {
+        // Still refused: the page's full screen goes back up.
+        this.enterPageFullscreenShell(container);
+        this.syncFullscreen();
+      });
+    };
+    document.addEventListener("click", upgrade);
+    this.#dropPageFullscreenUpgrade = drop;
   }
 
   private enterPageFullscreenShell(container: HTMLElement): void {
@@ -1412,6 +1445,7 @@ export class PlayerController {
     });
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.reject(error);
     // A page full screen is the page's own: it does not end with the player.
+    this.#dropPageFullscreenUpgrade?.();
     if (this.#pageFullscreenShell)
       exitPageFullscreen(this.#pageFullscreenShell);
     this.#pageFullscreenShell = null;
