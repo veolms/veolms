@@ -36,7 +36,7 @@ import { createMarketingMedia } from "./marketing-media.ts";
 import { readTrackingToken, TRACKING_PIXEL } from "./marketing-tracking.ts";
 import { marketingLinkAt } from "@veolms/services/email";
 import { marketingBlocksSchema } from "@veolms/contracts";
-import { courseUrl, siteUrl } from "./marketing-render.ts";
+import { checkoutUrl, courseUrl, siteUrl } from "./marketing-render.ts";
 import * as repository from "./marketing.repository.ts";
 
 /**
@@ -609,7 +609,12 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         ? marketingLinkAt(
             blocks.data,
             claims.blockIndex,
-            target?.course_slug ? courseUrl(target.course_slug) : home,
+            target?.course_slug
+              ? {
+                  course: courseUrl(target.course_slug),
+                  checkout: checkoutUrl(target.course_slug, target.coupon_code),
+                }
+              : { course: home, checkout: home },
           )
         : null;
       if (!url) return reply.redirect(home, 302);

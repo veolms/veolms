@@ -21,6 +21,13 @@ export function courseUrl(slug: string): string {
   return `${siteUrl()}/courses/${encodeURIComponent(slug)}/overview`;
 }
 
+/** The course page ready to buy: `?checkout=1`, with the coupon to try. */
+export function checkoutUrl(slug: string, couponCode: string | null): string {
+  return `${courseUrl(slug)}?checkout=1${
+    couponCode ? `&coupon=${encodeURIComponent(couponCode)}` : ""
+  }`;
+}
+
 export async function renderMarketingEmail(
   database: DatabaseExecutor,
   input: {
@@ -53,7 +60,11 @@ export async function renderMarketingEmail(
       fullName,
     },
     course: input.course
-      ? { title: input.course.title, url: courseUrl(input.course.slug) }
+      ? {
+          title: input.course.title,
+          url: courseUrl(input.course.slug),
+          checkoutUrl: checkoutUrl(input.course.slug, null),
+        }
       : null,
     ...(tracking
       ? {

@@ -376,3 +376,30 @@ test("a manual payment verified by staff skips reminders", async () => {
     ],
   );
 });
+
+test("a reminder's button lands on the course page ready to check out", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crslink");
+  const course = await createCourse(flow, { pricing: "paid" });
+  await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+    open: true,
+  });
+  await sendAll();
+
+  const [mail] = emailsTo(learner.learner.email);
+  assert.ok(mail, "step 1 went out");
+  const token = mail.text.match(
+    /\/v1\/email\/c\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)/u,
+  )?.[1];
+  assert.ok(token, "the button is tracked");
+
+  const click = await flow.visitor().get(`/v1/email/c/${token}`);
+  assert.equal(click.status, 302);
+  const location = new URL(String(click.headers.location));
+  assert.equal(
+    location.pathname,
+    `/courses/${encodeURIComponent(course.slug)}/overview`,
+  );
+  assert.equal(location.searchParams.get("checkout"), "1");
+});

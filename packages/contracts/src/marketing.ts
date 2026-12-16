@@ -22,6 +22,12 @@ export const MARKETING_COURSES_MAX = 50;
  */
 export const MARKETING_COURSE_LINK = "{course_link}";
 
+/**
+ * Stands for the course page ready to check out, with the reminder's coupon
+ * tried; for checkout reminders.
+ */
+export const MARKETING_CHECKOUT_LINK = "{checkout_link}";
+
 /** The words a creator may put in the subject and text, with fallbacks. */
 export const MARKETING_VARIABLES = [
   { token: "{first_name}", label: "First name", fallback: "there" },
@@ -47,7 +53,10 @@ const linkUrl = z
   .trim()
   .max(MARKETING_URL_MAX)
   .refine(
-    (value) => value === MARKETING_COURSE_LINK || isSafeMarketingUrl(value),
+    (value) =>
+      value === MARKETING_COURSE_LINK ||
+      value === MARKETING_CHECKOUT_LINK ||
+      isSafeMarketingUrl(value),
     { message: "Use a full web address starting with https://" },
   );
 const imageUrl = z

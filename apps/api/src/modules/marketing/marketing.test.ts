@@ -20,6 +20,8 @@ const secret = "a-test-secret-that-is-long-enough-for-hmac";
 const emailId = "3f2a9c1e-8b7d-4e6f-a5c4-1b2d3e4f5a6b";
 const userId = "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
 
+const NO_LINKS = { course: null, checkout: null };
+
 await test("a tracking token names the email, the person and the block, and reads back", () => {
   const token = createTrackingToken(
     { version: 1, kind: "click", emailId, userId, blockIndex: 3 },
@@ -115,6 +117,7 @@ await test("the email escapes what the creator typed and tracks only the stored 
     course: {
       title: "Git Basics",
       url: "https://academy.test/courses/git/overview",
+      checkoutUrl: "https://academy.test/courses/git/overview?checkout=1",
     },
     linkFor: (index) => `https://api.test/v1/email/c/token-${index}`,
     openPixelUrl: "https://api.test/v1/email/o/open",
@@ -201,17 +204,21 @@ await test("links written in text are tracked, and each tracked number finds its
     "an unsafe link stays plain text",
   );
   assert.equal(
-    marketingLinkAt(blocks, first, null),
+    marketingLinkAt(blocks, first, NO_LINKS),
     "https://example.com/guide",
   );
   assert.equal(
-    marketingLinkAt(blocks, second, null),
+    marketingLinkAt(blocks, second, NO_LINKS),
     "https://example.com/notes",
   );
-  assert.equal(marketingLinkAt(blocks, 2, null), "https://example.com/go");
-  assert.equal(marketingLinkAt(blocks, 0, null), null, "a heading has none");
+  assert.equal(marketingLinkAt(blocks, 2, NO_LINKS), "https://example.com/go");
   assert.equal(
-    marketingLinkAt(blocks, marketingLinkNumber(1, 5), null),
+    marketingLinkAt(blocks, 0, NO_LINKS),
+    null,
+    "a heading has none",
+  );
+  assert.equal(
+    marketingLinkAt(blocks, marketingLinkNumber(1, 5), NO_LINKS),
     null,
     "past the last link in the text",
   );
@@ -285,7 +292,11 @@ await test("coupon, card and quote blocks show what the creator wrote, escaped",
       { id: "q", type: "quote", text: "Loved it", name: "Ravi" },
     ],
     recipient: { firstName: "Asha", fullName: null },
-    course: { title: "Git", url: "https://academy.test/courses/git/overview" },
+    course: {
+      title: "Git",
+      url: "https://academy.test/courses/git/overview",
+      checkoutUrl: "https://academy.test/courses/git/overview?checkout=1",
+    },
     reason: "You're a student.",
   });
   assert.match(content.html, />SAVE20</u);
@@ -315,4 +326,39 @@ await test("blocks saved before styles existed still read, with the old look", (
     readMarketingDesign({ theme: "nope" }),
     DEFAULT_MARKETING_DESIGN,
   );
+});
+
+await test("{checkout_link} on a button goes to the checkout URL; with no course the button is left out", () => {
+  const blocks = [
+    {
+      id: "b",
+      type: "button",
+      label: "Finish joining",
+      url: "{checkout_link}",
+    },
+  ];
+  assert.equal(marketingBlocksSchema.safeParse(blocks).success, true);
+  const base = {
+    academyName: "ProCodrr",
+    subject: "Hi",
+    preheader: "",
+    blocks,
+    recipient: { firstName: "Asha", fullName: "Asha Rao" },
+    linkFor: (_number: number, url: string) => url,
+    reason: "You're a student of ProCodrr.",
+  };
+  const withCourse = marketingEmail({
+    ...base,
+    course: {
+      title: "Git Basics",
+      url: "https://academy.test/courses/git/overview",
+      checkoutUrl: "https://academy.test/courses/git/overview?checkout=1",
+    },
+  });
+  assert.match(
+    withCourse.html,
+    /href="https:\/\/academy\.test\/courses\/git\/overview\?checkout=1"/u,
+  );
+  const without = marketingEmail({ ...base, course: null });
+  assert.doesNotMatch(without.html, /Finish joining/u);
 });

@@ -1,4 +1,5 @@
 import {
+  MARKETING_CHECKOUT_LINK,
   MARKETING_COURSE_LINK,
   type MarketingDesign,
   type MarketingAutomationKey,
@@ -238,7 +239,7 @@ export function automationTemplate(
         textBlock(
           "Hi {first_name},\n\nYou were one step away from joining {course_title}. Your checkout is ready whenever you are.\n\nAlready completed your purchase? You can ignore this email.",
         ),
-        buttonBlock("Finish joining", MARKETING_COURSE_LINK),
+        buttonBlock("Finish joining", MARKETING_CHECKOUT_LINK),
       ],
     };
   }
@@ -318,7 +319,7 @@ export function automationTemplate(
           textBlock(
             "Hi {first_name},\n\nYou started joining {course_title} but didn't finish paying. If the payment failed, you can try again now.\n\nHave a question before you join? Just reply to this email.\n\nAlready completed your purchase? You can ignore this email.",
           ),
-          buttonBlock("Finish joining", MARKETING_COURSE_LINK),
+          buttonBlock("Finish joining", MARKETING_CHECKOUT_LINK),
         ],
       };
   }

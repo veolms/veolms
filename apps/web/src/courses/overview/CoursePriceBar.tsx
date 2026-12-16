@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode, Ref } from "react";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
@@ -106,6 +106,8 @@ export interface CoursePriceBarProps {
   children?: ReactNode;
   /** At the top of the bar: this course alone, or a bundle with it. */
   choice?: ReactNode;
+  /** The bar itself, to bring into view and move focus into. */
+  panelRef?: Ref<HTMLElement>;
 }
 
 /** The price part of the bar for one region (see `CoursePriceBarProps.regional`). */
@@ -373,6 +375,7 @@ export function CoursePriceBar({
   guarantee,
   children,
   choice,
+  panelRef,
 }: CoursePriceBarProps) {
   const receipt = pendingPrice
     ? pendingPrice.receipt
@@ -382,6 +385,7 @@ export function CoursePriceBar({
   );
   return (
     <section
+      ref={panelRef}
       className={priceBarSurfaceClasses}
       aria-label="Course pricing and enrollment"
       data-fixed-radius
@@ -491,6 +495,7 @@ export function CoursePriceBar({
                   }`}
                   disabled={action.disabled}
                   onClick={action.onClick}
+                  data-pay-action=""
                 >
                   {action.icon}
                   <span className="truncate">{action.label}</span>

@@ -9,6 +9,7 @@
 import {
   DEFAULT_MARKETING_DESIGN,
   fillMarketingVariables,
+  MARKETING_CHECKOUT_LINK,
   MARKETING_COURSE_LINK,
   MARKETING_TEXT_LINK_PATTERN,
   MARKETING_TEXT_LINKS_MAX,
@@ -41,7 +42,7 @@ export interface MarketingEmailInput {
   design?: MarketingDesign;
   recipient: { firstName: string | null; fullName: string | null };
   /** The course an automation email is about, if any. */
-  course?: { title: string; url: string } | null;
+  course?: { title: string; url: string; checkoutUrl: string } | null;
   /**
    * The address a link should point at: a tracked one for a real send,
    * the link itself for a preview. `linkNumber` names the link (see
@@ -70,14 +71,22 @@ function readBlocks(blocks: readonly unknown[]): MarketingBlock[] {
   });
 }
 
-function courseLinkOr(url: string, courseUrl: string | null): string | null {
-  return url === MARKETING_COURSE_LINK ? courseUrl : url;
+/** Where `{course_link}` and `{checkout_link}` lead; null with no course. */
+export interface MarketingLinks {
+  course: string | null;
+  checkout: string | null;
 }
 
-/** The block's own link with `{course_link}` filled in, or null. */
+function courseLinkOr(url: string, links: MarketingLinks): string | null {
+  if (url === MARKETING_COURSE_LINK) return links.course;
+  if (url === MARKETING_CHECKOUT_LINK) return links.checkout;
+  return url;
+}
+
+/** The block's own link with the course and checkout links filled in, or null. */
 export function marketingBlockLink(
   block: MarketingBlock,
-  courseUrl: string | null,
+  links: MarketingLinks,
 ): string | null {
   const url =
     block.type === "button" || block.type === "card"
@@ -86,7 +95,7 @@ export function marketingBlockLink(
         ? block.link
         : null;
   if (!url) return null;
-  return courseLinkOr(url, courseUrl);
+  return courseLinkOr(url, links);
 }
 
 /**
@@ -96,12 +105,12 @@ export function marketingBlockLink(
 export function marketingLinkAt(
   blocks: readonly MarketingBlock[],
   linkNumber: number,
-  courseUrl: string | null,
+  links: MarketingLinks,
 ): string | null {
   const { blockIndex, textLink } = readMarketingLinkNumber(linkNumber);
   const block = blocks[blockIndex];
   if (!block) return null;
-  if (textLink === null) return marketingBlockLink(block, courseUrl);
+  if (textLink === null) return marketingBlockLink(block, links);
   if (block.type !== "text") return null;
   return marketingTextLinks(block.text)[textLink] ?? null;
 }
@@ -197,7 +206,10 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
   const fill = (text: string) => fillMarketingVariables(text, values);
   const subject = fill(input.subject).trim() || input.academyName;
   const preheader = fill(input.preheader).trim();
-  const courseUrl = input.course?.url ?? null;
+  const links: MarketingLinks = {
+    course: input.course?.url ?? null,
+    checkout: input.course?.checkoutUrl ?? null,
+  };
   const linkFor = input.linkFor ?? ((_number: number, url: string) => url);
 
   const html: string[] = [];
@@ -228,7 +240,7 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
         break;
       }
       case "button": {
-        const url = marketingBlockLink(block, courseUrl);
+        const url = marketingBlockLink(block, links);
         if (!url) break;
         const label = fill(block.label);
         html.push(
@@ -245,7 +257,7 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
         const alt = escapeHtml(fill(block.alt));
         const width = IMAGE_WIDTH[block.size];
         const image = `<img src="${escapeHtml(block.url)}" alt="${alt}" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:12px">`;
-        const url = marketingBlockLink(block, courseUrl);
+        const url = marketingBlockLink(block, links);
         html.push(
           aligned(
             block.align,
@@ -287,7 +299,7 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
         break;
       }
       case "card": {
-        const url = marketingBlockLink(block, courseUrl);
+        const url = marketingBlockLink(block, links);
         const title = fill(block.title);
         const meta = fill(block.meta);
         const body = fill(block.text);
