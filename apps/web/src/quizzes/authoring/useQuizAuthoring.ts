@@ -305,6 +305,8 @@ export function useQuizAuthoring({
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
   /** The save that failed, so "Retry saving" resends it even when another question is open by then. */
   const failedQuestionSaveRef = useRef<QuestionSave | null>(null);
+  /** A resent save: its answer must not clear what the author kept since. */
+  const resentQuestionSaveRef = useRef<QuestionSave | null>(null);
   /** Set below, where the kept work is wired (it needs the open question). */
   const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
@@ -324,7 +326,8 @@ export function useQuizAuthoring({
         // Closed before its save answered: its kept copy is saved now.
         if (
           editingQuestionIdRef.current !== save.questionId &&
-          !queuedQuestionSavesRef.current.has(save.questionId)
+          !queuedQuestionSavesRef.current.has(save.questionId) &&
+          resentQuestionSaveRef.current !== save
         )
           keptWorkRef.current?.forgetQuestion(save.questionId);
         // When the first edit on a published quiz clones it into a draft,
@@ -1093,6 +1096,7 @@ export function useQuizAuthoring({
       return;
     }
     failedQuestionSaveRef.current = null;
+    resentQuestionSaveRef.current = failed;
     if (questionSaveInFlightRef.current) {
       queuedQuestionSavesRef.current.set(failed.questionId, failed);
       setQuestionSaveStatus("saving");
@@ -1904,8 +1908,15 @@ export function useQuizAuthoring({
         { quizId, questionId: question.id },
         // Its kept work is of a question that is gone now.
         {
-          onSuccess: () =>
-            keptWorkRef.current?.forgetDeletedQuestion(question.id),
+          onSuccess: () => {
+            keptWorkRef.current?.forgetDeletedQuestion(question.id);
+            if (failedQuestionSaveRef.current?.questionId === question.id) {
+              failedQuestionSaveRef.current = null;
+              setQuestionSaveStatus((curr) =>
+                curr === "failed" ? null : curr,
+              );
+            }
+          },
         },
       );
     }

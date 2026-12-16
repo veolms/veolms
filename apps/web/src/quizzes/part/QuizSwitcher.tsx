@@ -70,6 +70,8 @@ export function QuizSwitcher({
           type="button"
           aria-expanded={open}
           aria-controls={popoverId}
+          // Pressed while a question is open, it must not close that question.
+          data-keeps-question-open=""
           onClick={() => setOpen((was) => !was)}
           className="le-field inline-flex h-9 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >
@@ -99,6 +101,7 @@ export function QuizSwitcher({
           id={popoverId}
           role="region"
           aria-label={listLabel}
+          data-keeps-question-open=""
           className="lesson-editor-chrome absolute top-full left-0 z-20 mt-1.5 grid max-h-80 w-84 max-w-[calc(100vw-2.5rem)] gap-1 overflow-y-auto overscroll-contain rounded-xl border border-(--border) bg-(--canvas) p-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
         >
           {quizzes.map((item, index) => (
