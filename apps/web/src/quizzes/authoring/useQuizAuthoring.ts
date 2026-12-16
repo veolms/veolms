@@ -373,9 +373,14 @@ export function useQuizAuthoring({
       },
       onError: () => {
         if (deletedQuestionIdsRef.current.has(save.questionId)) {
-          // Nothing of it is left to show or to hold up Save changes.
-          updateQuestion.reset();
-          setQuestionSaveStatus((curr) => (curr === "saving" ? null : curr));
+          // Nothing of it is left to show or to hold up Save changes, unless
+          // another question's save is still failed: that one stays
+          // retryable and keeps blocking Save changes.
+          const otherFailed = failedQuestionSaveRef.current !== null;
+          if (!otherFailed) updateQuestion.reset();
+          setQuestionSaveStatus((curr) =>
+            curr === "saving" ? (otherFailed ? "failed" : null) : curr,
+          );
           return;
         }
         failedQuestionSaveRef.current = save;
