@@ -162,7 +162,9 @@ export function LessonPlayerSlot({
               fallback={
                 <QuizStageMessage
                   lessonBadge={`Lesson ${selectedLesson} Quiz`}
-                  onBackToVideo={resumeLessonVideoPlayback}
+                  onBackToVideo={
+                    isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+                  }
                   role="status"
                   label="Loading quiz"
                   visual={
@@ -183,7 +185,9 @@ export function LessonPlayerSlot({
                 attemptCount={currentQuizAssignment.attemptCount}
                 bestScore={currentQuizAssignment.bestScore}
                 latestPassed={currentQuizAssignment.latestPassed}
-                onBackToVideo={resumeLessonVideoPlayback}
+                onBackToVideo={
+                  isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+                }
                 onPassed={() => updateSelectedLessonProgress(100)}
                 lessonBadge={`Lesson ${selectedLesson} Quiz`}
                 onContinueCourse={
@@ -199,7 +203,9 @@ export function LessonPlayerSlot({
           ) : (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}
-              onBackToVideo={resumeLessonVideoPlayback}
+              onBackToVideo={
+                isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+              }
               role={
                 quizAssignmentLoading || courseQuizAssignments.isLoading
                   ? "status"
