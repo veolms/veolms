@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "No .env here. Run ./install.sh first." >&2; exit 1; }
 dc() { docker compose --env-file .env "$@"; }
-env_value() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+env_value() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
 
 backup() {
   mkdir -p backups
