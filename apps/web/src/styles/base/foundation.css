@@ -101,6 +101,12 @@ html {
   scroll-behavior: smooth;
 }
 
+/* The page behind an open modal dialog stays still: a finger on the dim area
+   scrolled it, and every scrolled frame was blurred again, which flickered. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 /* Native scrollbar chrome remains available by default. Users can opt out in
    Appearance settings while retaining wheel, touch, keyboard, and script scrolling. */
 :root[data-hide-scrollbars="true"],
