@@ -70,7 +70,11 @@ export function StagedChangesLeaveGuard({
     <div
       role="alertdialog"
       aria-label={
-        uploading ? "Leave while a video uploads?" : "Leave without saving?"
+        uploading && waiting > 0
+          ? "Leave while a video uploads and changes wait for their Save?"
+          : uploading
+            ? "Leave while a video uploads?"
+            : "Leave without saving?"
       }
       aria-describedby={textId}
       onKeyDown={(event) => {
@@ -81,11 +85,13 @@ export function StagedChangesLeaveGuard({
       className="pointer-events-auto mt-2 flex w-full max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[calc(0.86rem*var(--le-scale,1))] text-(--text) shadow-(--card-shadow)"
     >
       <span id={textId} className="min-w-0 flex-1 basis-60">
-        {uploading
-          ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped."
-          : waiting === 1
-            ? "A price or access change is still waiting for its Save. Leave without saving it?"
-            : "Price and access changes are still waiting for their Save. Leave without saving them?"}
+        {uploading && waiting > 0
+          ? "A video is still uploading, and a price or access change is still waiting for its Save. If you leave, the upload stops and the change is lost."
+          : uploading
+            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped."
+            : waiting === 1
+              ? "A price or access change is still waiting for its Save. Leave without saving it?"
+              : "Price and access changes are still waiting for their Save. Leave without saving them?"}
       </span>
       <span className="flex shrink-0 gap-2">
         <Button
@@ -101,7 +107,11 @@ export function StagedChangesLeaveGuard({
           onClick={() => blocker.proceed()}
           className="max-sm:h-11"
         >
-          {uploading ? "Leave and stop the upload" : "Leave without saving"}
+          {uploading && waiting > 0
+            ? "Leave and lose both"
+            : uploading
+              ? "Leave and stop the upload"
+              : "Leave without saving"}
         </Button>
       </span>
     </div>
