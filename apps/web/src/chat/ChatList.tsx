@@ -11,6 +11,7 @@ import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -55,6 +56,7 @@ import {
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
+import { AllTasksPanel } from "./AllTasksPanel";
 import { useChatDraft } from "../store/chatDrafts.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
@@ -79,7 +81,14 @@ import {
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
-  "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
+  | "chats"
+  | "archived"
+  | "new"
+  | "newGroup"
+  | "starred"
+  | "tasks"
+  | "settings"
+  | "groups";
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -226,6 +235,16 @@ export function ChatList({
       />
     );
   }
+  if (panel === "tasks") {
+    return (
+      <AllTasksPanel
+        viewerId={viewerId}
+        onBack={() => onPanel("chats")}
+        onOpen={onJumpToMessage}
+        onToast={onToast}
+      />
+    );
+  }
   if (panel === "starred") {
     return (
       <StarredPanel onBack={() => onPanel("chats")} onOpen={onJumpToMessage} />
@@ -310,6 +329,11 @@ export function ChatList({
               {isStaff ? (
                 <DropdownMenuItem onClick={() => onPanel("groups")}>
                   <UsersThree size={18} aria-hidden="true" /> Course groups
+                </DropdownMenuItem>
+              ) : null}
+              {isStaff ? (
+                <DropdownMenuItem onClick={() => onPanel("tasks")}>
+                  <ListChecks size={18} aria-hidden="true" /> Tasks
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem onClick={() => onPanel("starred")}>

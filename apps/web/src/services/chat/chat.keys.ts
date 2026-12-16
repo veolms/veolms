@@ -11,10 +11,15 @@ export const chatKeys = {
   person: (userId: string) => [...chatKeys.all, "person", userId] as const,
   stars: () => [...chatKeys.all, "stars"] as const,
   /** One chat's tasks; with a status, that list only. */
-  tasks: (roomId: string, status?: "open" | "done") =>
+  tasks: (roomId: string, status?: "todo" | "doing" | "done", mine = false) =>
     status
-      ? ([...chatKeys.all, "tasks", roomId, status] as const)
+      ? ([...chatKeys.all, "tasks", roomId, status, mine] as const)
       : ([...chatKeys.all, "tasks", roomId] as const),
+  /** Tasks across every chat (staff). */
+  allTasks: (status?: "todo" | "doing" | "done", person?: string) =>
+    status
+      ? ([...chatKeys.all, "all-tasks", status, person ?? "everyone"] as const)
+      : ([...chatKeys.all, "all-tasks"] as const),
   profile: () => [...chatKeys.all, "profile"] as const,
   speech: () => [...chatKeys.all, "speech"] as const,
   platformSettings: () => [...chatKeys.all, "platform-settings"] as const,

@@ -6,6 +6,7 @@ import {
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
   chatMentionedEventSchema,
+  chatTaskAssignedEventSchema,
   chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
   coursePublishedEventSchema,
@@ -459,10 +460,30 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         category: "social",
         templateKey: "chat.task_reminder",
         templateData: {
-          roomTitle: event.roomTitle,
+          ...(event.roomTitle ? { roomTitle: event.roomTitle } : {}),
           openCount: event.openCount,
+          overdueCount: event.overdueCount ?? 0,
         },
         // In the app, and a phone push (PUSH_ROUTES); never email.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "chat.task_assigned": async (payload) => {
+    const event = chatTaskAssignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_assigned",
+        category: "social",
+        templateKey: "chat.task_assigned",
+        templateData: {
+          actorName: event.actorName,
+          roomTitle: event.roomTitle,
+          taskTitle: event.taskTitle,
+        },
         channels: ["in_app"] as const,
         mandatory: false,
         deepLink: event.deepLink,

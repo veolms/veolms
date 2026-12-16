@@ -1,4 +1,5 @@
 import type {
+  ChatAllTasksResponse,
   ChatAttachment,
   ChatBlockListResponse,
   ChatChangesResponse,
@@ -13,7 +14,9 @@ import type {
   ChatPersonCardResponse,
   ChatStartDirectRequest,
   ChatStartDirectResponse,
+  ChatTaskCreateRequest,
   ChatTaskListResponse,
+  ChatTaskUpdateRequest,
   ChatTaskStatus,
   ChatProfile,
   ChatReason,
@@ -400,22 +403,40 @@ export const chatService = {
     starred
       ? api.put<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`)
       : api.delete<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`),
-  makeTask: (roomId: string, seq: number) =>
+  makeTask: (roomId: string, seq: number, body: ChatTaskCreateRequest) =>
     api.put<{ message: ChatMessage }>(
       `/chat/rooms/${roomId}/messages/${seq}/task`,
+      body,
     ),
   removeTask: (roomId: string, seq: number) =>
     api.delete<{ message: ChatMessage }>(
       `/chat/rooms/${roomId}/messages/${seq}/task`,
     ),
-  setTaskDone: (roomId: string, seq: number, done: boolean) =>
+  updateTask: (roomId: string, seq: number, body: ChatTaskUpdateRequest) =>
     api.patch<{ message: ChatMessage }>(
       `/chat/rooms/${roomId}/messages/${seq}/task`,
-      { done },
+      body,
     ),
-  listTasks: (roomId: string, status: ChatTaskStatus, cursor?: number) =>
+  listTasks: (
+    roomId: string,
+    status: ChatTaskStatus,
+    mine: boolean,
+    cursor?: number,
+  ) =>
     api.get<ChatTaskListResponse>(`/chat/rooms/${roomId}/tasks`, {
-      params: cursor ? { status, cursor } : { status },
+      params: {
+        status,
+        ...(mine ? { mine: "1" } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+    }),
+  listAllTasks: (status: ChatTaskStatus, person?: string, cursor?: number) =>
+    api.get<ChatAllTasksResponse>("/chat/tasks", {
+      params: {
+        status,
+        ...(person ? { person } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
     }),
   listStars: () =>
     api.get<{

@@ -1,0 +1,46 @@
+import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
+
+export const TASK_STATUSES: ReadonlyArray<{
+  id: ChatTaskStatus;
+  label: string;
+}> = [
+  { id: "todo", label: "To do" },
+  { id: "doing", label: "Doing" },
+  { id: "done", label: "Done" },
+];
+
+export const taskStatusLabel = (status: ChatTaskStatus) =>
+  TASK_STATUSES.find((s) => s.id === status)?.label ?? "To do";
+
+/** Today (plus `offset` days) in India, as `yyyy-mm-dd`: the team's due days. */
+export function taskDay(offset = 0, now = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  if (offset === 0) return today;
+  const moved = new Date(`${today}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + offset);
+  return moved.toISOString().slice(0, 10);
+}
+
+/** Past its due day and not done. */
+export function taskOverdue(task: Pick<ChatTask, "status" | "dueOn">) {
+  return (
+    task.status !== "done" && task.dueOn !== null && task.dueOn < taskDay()
+  );
+}
+
+/** "Today", "Tomorrow", "Yesterday", else "12 Jan". */
+export function dueLabel(dueOn: string): string {
+  if (dueOn === taskDay()) return "Today";
+  if (dueOn === taskDay(1)) return "Tomorrow";
+  if (dueOn === taskDay(-1)) return "Yesterday";
+  return new Date(`${dueOn}T00:00:00Z`).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
