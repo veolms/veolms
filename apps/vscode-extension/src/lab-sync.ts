@@ -319,7 +319,10 @@ export function createLabSync(deps: LabSyncDeps) {
       files,
     );
     await writeAll(folder, data.readOnly, readOnly);
-    if (!(data.entry.file in files))
+    if (
+      !Object.hasOwn(files, data.entry.file) &&
+      !Object.hasOwn(readOnly, data.entry.file)
+    )
       throw new OpenFileError(
         "This lab's main file could not be set up safely.",
       );

@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import type { Api } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
-import type { createLabSetup } from "./lab-setup.ts";
+import { reason, type createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
 import { createLabReader } from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
@@ -462,9 +462,17 @@ export function createLabs(deps: LabsDeps) {
         const outline = await model.outline(site, courseId);
         if (!hasLabs(outline)) return;
         for (const location of labLocations(outline).values())
-          known.add(
-            (await serial(() => setup.ensureLab(site, root, location))).folder,
-          );
+          // One lab that cannot be set up must not stop the labs after it.
+          try {
+            known.add(
+              (await serial(() => setup.ensureLab(site, root, location)))
+                .folder,
+            );
+          } catch (error) {
+            deps.log(
+              `[${new Date().toISOString()}] labs: ${location.lab.title} could not be set up — ${reason(error)}`,
+            );
+          }
       } catch (error) {
         deps.log(
           `[${new Date().toISOString()}] labs: top-up failed — ${(error as Error).message}`,

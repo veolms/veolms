@@ -281,6 +281,37 @@ describe("lab setup", () => {
     assert.deepEqual(out.skipped, []);
   });
 
+  it("an entry that is a read-only starter file is accepted, and the state keeps it as the entry", async () => {
+    const { ensureLab } = setup((id) => {
+      const files = filesFor(id);
+      files.entry = { file: "main.js" };
+      files.editable = [{ path: "helper.js", content: "x" }];
+      files.readOnly = [{ path: "main.js", content: "run();" }];
+      return files;
+    });
+    const out = await ensureLab(SITE, root, oneLab());
+    assert.equal(out.entryFile, join(out.folder, "main.js"));
+    assert.equal(await readFile(out.entryFile, "utf8"), "run();");
+    assert.equal((await readLabState(out.folder))!.entry, "main.js");
+  });
+
+  it("setupCourse: a lab whose entry is hidden is skipped with its title, the labs around it are set up", async () => {
+    const outline = outlineWith([lab("A"), lab("B"), lab("C")]);
+    const ids = [...labLocations(outline).keys()];
+    const { setupCourse } = setup((id) => {
+      const files = filesFor(id);
+      if (id === ids[1]) files.entry = { file: "hidden.js" };
+      return files;
+    });
+    const out = await setupCourse(SITE, root, outline);
+    assert.equal(out.labs, 2);
+    assert.equal(out.stopped, false);
+    assert.equal(out.skipped.length, 1);
+    assert.match(out.skipped[0]!, /^B: could not be set up \(.*main file/);
+    const found = await findLabFolders(root);
+    assert.equal(found.length, 2);
+  });
+
   it("two labs on one folder name get their own folders, and the first is untouched", async () => {
     const first = oneLab();
     const second = { ...first, assignmentId: uuid() };

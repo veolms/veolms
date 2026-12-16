@@ -14,6 +14,10 @@ import {
 import { checkRelativePath } from "./open-file.ts";
 import { createExamples, type CodeBlock } from "./quiz-examples.ts";
 
+/** The plain words of a failure, for a list shown to the learner. */
+export const reason = (error: unknown): string =>
+  error instanceof Error ? error.message : "unknown error";
+
 /**
  * Set labs up on disk from the server's starter files. A lab that already has
  * a state file is left to sync (Task 5): nothing is fetched or written.
@@ -76,7 +80,11 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     for (const f of data.readOnly) await write(f.path, f.content, readOnly);
 
     // No state without the main file: a state would stop every later retry.
-    if (!(data.entry.file in files))
+    // A read-only starter file is a fine entry; a hidden or unsafe one is not.
+    if (
+      !Object.hasOwn(files, data.entry.file) &&
+      !Object.hasOwn(readOnly, data.entry.file)
+    )
       throw new OpenFileError(
         "This lab's main file could not be set up safely.",
       );
@@ -127,8 +135,15 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     for (const location of locations) {
       if (progress.cancelled?.()) return out(true, labs, 0);
       progress.report?.(`Lab ${labs + 1} of ${locations.length}`);
-      skipped.push(...(await ensureLab(site, root, location)).skipped);
-      labs++;
+      // One lab that cannot be set up must not stop the labs after it.
+      try {
+        skipped.push(...(await ensureLab(site, root, location)).skipped);
+        labs++;
+      } catch (error) {
+        skipped.push(
+          `${location.lab.title}: could not be set up (${reason(error)})`,
+        );
+      }
     }
     // Each quiz lesson gets the code examples of its notes.
     const quizzes = outline.sections.flatMap((section) =>
