@@ -228,6 +228,8 @@ Build such surfaces from the shared layer components, which own that split, inst
 
 Extend a component with a typed variant when a surface needs something it lacks; do not copy its classes into a new hand-built layer. Keep each surface's own behaviour (focus, Escape, dismissal, back navigation, ARIA) with the surface.
 
+The content box is also where the screen's safe-area insets are kept clear (status bar, notch or Dynamic Island, home indicator; 0 on desktop). The shell and the components above handle them; a bespoke surface at a screen edge pads by the `--app-inset-*` tokens itself. Never write raw `env(safe-area-inset-*)`. Rules, recipes and how to check a change: `docs/safe-area-insets.md`.
+
 ## Manual commit verification
 
 - Do not add or configure a pre-commit hook for the browser memory regression tests.

@@ -16,8 +16,13 @@ export const guestHomeGutter =
 export const guestHomeGutterBleed =
   "-mx-[clamp(var(--application-page-inline-gutter,25px),3.6cqw,3rem)]";
 
+/**
+ * Space above the first section, under the hero. The hero already runs under
+ * the status bar and keeps its content clear of it, so the page's top inset
+ * (`--application-page-inset-top`, 0 where the screen has none) is taken off.
+ */
 export const guestHomeBlockStart =
-  "pt-[clamp(var(--application-page-block-start,22px),2.8cqw,2.5rem)]";
+  "pt-[clamp(calc(var(--application-page-block-start,22px)_-_var(--application-page-inset-top,0px)),2.8cqw,2.5rem)]";
 
 /** Space between the stacked sections. */
 export const guestHomeSectionGap = "gap-y-[clamp(2.25rem,4cqw,3rem)]";

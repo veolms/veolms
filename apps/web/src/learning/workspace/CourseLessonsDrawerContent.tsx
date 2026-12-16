@@ -208,8 +208,8 @@ export function CourseLessonsDrawerContent({
                   "--learning-floating-curriculum-radius": "18px",
                   bottom: "max(10px, var(--app-safe-area-bottom))",
                   left: "auto",
-                  right: "max(10px, env(safe-area-inset-right))",
-                  top: "max(10px, env(safe-area-inset-top))",
+                  right: "max(10px, var(--app-inset-right))",
+                  top: "max(10px, var(--app-inset-top))",
                   width: `min(${floatingLessonDrawerWidth}px, calc(100dvw - 20px))`,
                 }
               : {}),

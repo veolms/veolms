@@ -7,6 +7,7 @@ import {
   readMiniPlayerSidePreference,
   readMiniPlayerWidthPreference,
 } from "./lessonPlayerPersistence";
+import { readAppInsets } from "../../shell/readAppInsets";
 
 export const LEARNING_PLAYER_MOTION_DURATION_MS = 500;
 export const LEARNING_PLAYER_MOTION_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -622,24 +623,35 @@ export const clearLearningPlayerMinimizeMotionStyles = (
  * there at its magnified size. While the page is zoomed the whole layout
  * viewport is used instead, so the mini player keeps its place on the page
  * and is zoomed and panned with everything else.
+ *
+ * On an iPhone or iPad the screen's safe-area insets are taken off (the
+ * status bar, the island's side in landscape, the home indicator), so the
+ * mini player never rests or is dragged under them; they are 0 elsewhere.
  */
 export const getLearningPlayerViewportBounds =
   (): LearningPlayerViewportBounds => {
     const viewport = window.visualViewport;
-    if (viewport && viewport.scale > 1.01) {
-      const root = document.documentElement;
-      return {
-        height: root.clientHeight || window.innerHeight,
-        left: 0,
-        top: 0,
-        width: root.clientWidth || window.innerWidth,
-      };
-    }
+    const zoomed = Boolean(viewport && viewport.scale > 1.01);
+    const root = document.documentElement;
+    const area = zoomed
+      ? {
+          height: root.clientHeight || window.innerHeight,
+          left: 0,
+          top: 0,
+          width: root.clientWidth || window.innerWidth,
+        }
+      : {
+          height: viewport?.height ?? window.innerHeight,
+          left: viewport?.offsetLeft ?? 0,
+          top: viewport?.offsetTop ?? 0,
+          width: viewport?.width ?? window.innerWidth,
+        };
+    const insets = readAppInsets();
     return {
-      height: viewport?.height ?? window.innerHeight,
-      left: viewport?.offsetLeft ?? 0,
-      top: viewport?.offsetTop ?? 0,
-      width: viewport?.width ?? window.innerWidth,
+      height: Math.max(1, area.height - insets.top - insets.bottom),
+      left: area.left + insets.left,
+      top: area.top + insets.top,
+      width: Math.max(1, area.width - insets.left - insets.right),
     };
   };
 

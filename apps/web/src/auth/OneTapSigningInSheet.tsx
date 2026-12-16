@@ -255,7 +255,7 @@ export function OneTapSigningInSheet({
       aria-live="polite"
       role="status"
       style={style}
-      className="fixed inset-x-0 bottom-0 z-150 mx-auto w-full max-w-150 overflow-hidden rounded-t-2xl bg-(--one-tap-bg) pb-[env(safe-area-inset-bottom)] [font-family:OneTapGoogleSans,'Google_Sans',Roboto,system-ui,sans-serif] text-(--one-tap-text) shadow-[0_0_13px_rgb(0_0_0/0.25)] select-none"
+      className="fixed inset-x-0 bottom-0 z-150 mx-auto w-full max-w-150 overflow-hidden rounded-t-2xl bg-(--one-tap-bg) pb-(--app-inset-bottom) [font-family:OneTapGoogleSans,'Google_Sans',Roboto,system-ui,sans-serif] text-(--one-tap-text) shadow-[0_0_13px_rgb(0_0_0/0.25)] select-none"
     >
       <div className="relative h-(--one-tap-height)">
         <span className="absolute top-0 left-0 flex translate-x-(--one-tap-icon-left) translate-y-(--one-tap-icon-top)">

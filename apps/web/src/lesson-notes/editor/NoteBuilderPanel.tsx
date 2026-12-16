@@ -226,7 +226,7 @@ export function NoteBuilderPanel({
                     }}
                   />
                 }
-                className={`fixed inset-y-0 right-0 z-[1200] flex w-full flex-col overflow-hidden border-l border-(--border) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none lg:w-(--note-builder-w) lg:rounded-l-[16px] ${
+                className={`fixed inset-y-0 right-0 z-[1200] flex w-full flex-col overflow-hidden border-l border-(--border) pt-(--app-inset-top) pr-(--app-inset-right) pb-(--app-inset-bottom) max-lg:pl-(--app-inset-left) shadow-[0_20px_48px_rgba(0,0,0,0.35)] outline-none lg:w-(--note-builder-w) lg:rounded-l-[16px] ${
                   inLessonEditor
                     ? "lesson-editor-depth bg-(--main-surface)"
                     : "bg-(--surface)"
@@ -300,7 +300,7 @@ export function NoteBuilderPanel({
               initial={{ opacity: 0, x: 12 }}
               animate={{ opacity: 1, x: 0, transition: SLIDE }}
               exit={{ opacity: 0, x: 12, transition: SLIDE_OUT }}
-              className="fixed top-[calc(50%-3.75rem)] right-0 z-[1100] flex h-30 w-10 cursor-pointer items-center justify-center gap-2 rounded-l-[10px] border border-r-0 border-(--le-field-line-hover) bg-(--le-card) text-xs font-bold text-(--text) shadow-[-8px_0_24px_rgba(0,0,0,0.25)] [writing-mode:vertical-rl] hover:bg-(--le-strip) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+              className="fixed top-[calc(50%-3.75rem)] right-(--app-inset-right) z-[1100] flex h-30 w-10 cursor-pointer items-center justify-center gap-2 rounded-l-[10px] border border-r-0 border-(--le-field-line-hover) bg-(--le-card) text-xs font-bold text-(--text) shadow-[-8px_0_24px_rgba(0,0,0,0.25)] [writing-mode:vertical-rl] hover:bg-(--le-strip) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             >
               <CaretLeft size={14} weight="bold" aria-hidden="true" />
               {kind}

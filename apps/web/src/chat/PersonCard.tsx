@@ -9,6 +9,8 @@ import { useNavigate } from "react-router";
 
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
+import { screenBox } from "../shell/readAppInsets";
+import { useAppInsetsKey } from "../shell/useScreenEdgePadding";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
@@ -97,6 +99,10 @@ export function PersonCard({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  // Placed again when the insets change (the phone is turned) while open,
+  // and once more after it turns from the bottom sheet into the card, so it
+  // is measured at the card's own height.
+  const insetsKey = useAppInsetsKey();
   // Beside the name: right of it when there is room, else left; kept on screen.
   useLayoutEffect(() => {
     const narrow = window.innerWidth < 640;
@@ -104,18 +110,14 @@ export function PersonCard({
     if (narrow || !anchor || !boxRef.current) return;
     const at = anchor.getBoundingClientRect();
     const height = boxRef.current.offsetHeight;
-    const edge = 8;
+    // 8 px from the window's edges and clear of the safe areas.
+    const box = screenBox(8);
     let left = at.right + 8;
-    if (left + CARD_WIDTH > window.innerWidth - edge)
-      left = at.left - CARD_WIDTH - 8;
-    if (left < edge)
-      left = Math.min(at.left, window.innerWidth - CARD_WIDTH - edge);
-    const top = Math.max(
-      edge,
-      Math.min(at.top - 12, window.innerHeight - height - edge),
-    );
-    setPlace({ left: Math.max(edge, left), top });
-  }, [anchor, card.data]);
+    if (left + CARD_WIDTH > box.right) left = at.left - CARD_WIDTH - 8;
+    if (left < box.left) left = Math.min(at.left, box.right - CARD_WIDTH);
+    const top = Math.max(box.top, Math.min(at.top - 12, box.bottom - height));
+    setPlace({ left: Math.max(box.left, left), top });
+  }, [anchor, card.data, insetsKey, sheet]);
 
   const data = card.data;
   const shown = data?.person ?? person;
@@ -174,7 +176,7 @@ export function PersonCard({
           className={cn(
             "overflow-hidden bg-(--chat-panel) text-(--text) shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
             sheet
-              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-(--app-inset-bottom)"
               : "fixed max-h-[80vh] overflow-y-auto rounded-2xl border border-solid border-(--chat-line)",
           )}
         >

@@ -43,16 +43,22 @@ export function CoursePreviewModal({
   // prettier-ignore
   return (
     <FullScreenLayer
-      className="z-1200 bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 box-border max-[640px]:p-0"
+      // A card with space around it; on a phone the card fills the screen
+      // and its header and body clear the top and bottom insets themselves;
+      // the layer clears the sides.
+      insets="none"
+      className="z-1200 bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))] box-border max-[640px]:p-0 max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)"
       onClick={() => setIsPreviewModalOpen(false)}
       role="dialog"
       aria-modal="true"
       aria-label="Course Overview Preview"
     >
       <div
-        className="relative flex flex-col w-full max-w-345 h-full max-h-[94vh] m-auto border border-[color-mix(in_srgb,var(--text)_14%,transparent)] rounded-[20px] bg-[color-mix(in_srgb,var(--surface)_24%,var(--canvas))] shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden animate-[deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[640px]:max-h-screen max-[640px]:h-screen max-[640px]:rounded-none max-[640px]:border-none"
+        className="relative flex flex-col w-full max-w-345 h-full max-h-[94vh] m-auto border border-[color-mix(in_srgb,var(--text)_14%,transparent)] rounded-[20px] bg-[color-mix(in_srgb,var(--surface)_24%,var(--canvas))] shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden animate-[deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[640px]:max-h-screen max-[640px]:h-screen max-[640px]:pb-(--app-inset-bottom) max-[640px]:rounded-none max-[640px]:border-none"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Phone: the header's background runs up under the status bar. */}
+        <div aria-hidden="true" className="hidden max-[640px]:block h-(--app-inset-top) shrink-0 bg-(--surface)" />
         {/* Modal Top Bar */}
         <div className="le-scale-text flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5">
           <div className="flex items-center flex-wrap gap-x-3 gap-y-2 min-w-0 flex-1 max-[640px]:gap-1.5">
