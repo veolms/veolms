@@ -41,7 +41,7 @@ export function LabRunPage() {
     return (
       <EditorCard
         title="This page needs a lab"
-        note="Open a lab from the editor's ProCodrr view."
+        note={`Open a lab from the editor's ${productName} view.`}
       />
     );
   if (practice.isPending)
