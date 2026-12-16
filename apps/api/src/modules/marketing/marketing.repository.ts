@@ -807,3 +807,32 @@ export async function listAudienceOptions(database: DatabaseExecutor) {
   ]);
   return { courses, workshops };
 }
+
+/**
+ * Stops the checkout reminders a paid order made moot: every still-pending
+ * step of this order, and of the learner's other orders that hold one of
+ * its courses. Call it in the payment's transaction. A step a sender has
+ * leased loses its lease here, so that sender's mark no longer applies and
+ * the email is not recorded as sent. Safe to repeat; returns the steps
+ * skipped.
+ */
+export async function skipCheckoutRemindersForPaidOrder(
+  trx: DatabaseExecutor,
+  orderId: string,
+): Promise<number> {
+  const result = await sql`
+    update marketing_email_recipients r
+    set status = 'skipped', skip_reason = 'purchased', locked_until = null
+    where r.status = 'pending'
+      and r.order_id is not null
+      and r.user_id = (select user_id from orders where id = ${orderId}::uuid)
+      and (
+        r.order_id = ${orderId}::uuid
+        or r.course_id in (
+          select course_id from order_items
+          where order_id = ${orderId}::uuid and course_id is not null
+        )
+      )
+  `.execute(trx);
+  return Number(result.numAffectedRows ?? 0);
+}

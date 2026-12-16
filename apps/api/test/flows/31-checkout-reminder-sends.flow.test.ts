@@ -18,6 +18,9 @@ import {
 } from "./setup/flow-checkout-reminders.ts";
 import { createCourse } from "./setup/flow-courses.ts";
 
+const { claimDueRecipients, markRecipient, skipCheckoutRemindersForPaidOrder } =
+  await import("../../src/modules/marketing/marketing.repository.ts");
+
 const flow = await startFlowApp();
 after(() => flow.close());
 
@@ -242,4 +245,134 @@ test("unsubscribing after step 1 skips step 2 as opted out", async () => {
   const [, second] = await rowsFor(orderId);
   assert.equal(second!.status, "skipped");
   assert.equal(second!.skip_reason, "opted_out");
+});
+
+test("paying skips both steps at once, before any sender runs", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crspayboth");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const orderId = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+    open: true,
+  });
+  await sender().prepare();
+  assert.equal((await rowsFor(orderId)).length, 2);
+
+  await payOrder(learner.client, orderId);
+
+  assert.deepEqual(
+    (await rowsFor(orderId)).map((row) => [row.status, row.skip_reason]),
+    [
+      ["skipped", "purchased"],
+      ["skipped", "purchased"],
+    ],
+  );
+  await sendAll();
+  assert.equal(emailsTo(learner.learner.email).length, 0);
+});
+
+test("paying for the course through a newer order skips the old order's reminders too", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crsnewer");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const oldOrder = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+  });
+  await sender().prepare();
+  assert.equal((await rowsFor(oldOrder)).length, 2);
+
+  const newOrder = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 0,
+    open: true,
+  });
+  assert.notEqual(newOrder, oldOrder);
+  await payOrder(learner.client, newOrder);
+
+  assert.deepEqual(
+    (await rowsFor(oldOrder)).map((row) => [row.status, row.skip_reason]),
+    [
+      ["skipped", "purchased"],
+      ["skipped", "purchased"],
+    ],
+  );
+});
+
+test("a learner who pays while their reminder is mid-send gets one email at most", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crsmidsend");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const orderId = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+  });
+  await sender().prepare();
+  await makeDue(orderId, 1);
+
+  const claimed = await claimDueRecipients(flow.database, {
+    limit: 50,
+    now: new Date(),
+    leaseUntil: new Date(Date.now() + 120_000),
+    maxAttempts: 5,
+  });
+  const mine = claimed.find((row) => row.order_id === orderId);
+  assert.ok(mine, "the step 1 row is leased");
+  assert.equal(mine.step, 1);
+
+  await skipCheckoutRemindersForPaidOrder(flow.database, orderId);
+  assert.deepEqual(
+    (await rowsFor(orderId)).map((row) => [row.status, row.skip_reason]),
+    [
+      ["skipped", "purchased"],
+      ["skipped", "purchased"],
+    ],
+  );
+
+  const marked = await markRecipient(
+    flow.database,
+    { id: mine.id, lease: mine.locked_until },
+    { status: "sent", at: new Date() },
+  );
+  assert.equal(marked, false, "the lease no longer holds");
+
+  await makeDue(orderId, 2);
+  await sendAll();
+  assert.equal(emailsTo(learner.learner.email).length, 0);
+  assert.equal((await rowsFor(orderId))[1]!.status, "skipped");
+  assert.equal(
+    await skipCheckoutRemindersForPaidOrder(flow.database, orderId),
+    0,
+    "idempotent",
+  );
+});
+
+test("a manual payment verified by staff skips reminders", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crsmanual");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const orderId = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+    open: true,
+  });
+  await sender().prepare();
+  assert.equal((await rowsFor(orderId)).length, 2);
+
+  const submitted = ok<{ id: string }>(
+    await learner.client.post(`/v1/orders/${orderId}/manual-payment`, {
+      paymentMethod: "upi",
+      transactionReference: `UTR${Date.now()}`,
+    }),
+    201,
+  );
+  ok(
+    await admin.post(`/v1/manual-payments/${submitted.id}/verify`, {
+      action: "verify",
+    }),
+  );
+
+  assert.deepEqual(
+    (await rowsFor(orderId)).map((row) => [row.status, row.skip_reason]),
+    [
+      ["skipped", "purchased"],
+      ["skipped", "purchased"],
+    ],
+  );
 });

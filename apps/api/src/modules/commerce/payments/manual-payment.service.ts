@@ -25,6 +25,7 @@ import {
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { isOrderAlreadyPaid } from "./surplus-payment.ts";
+import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
 
 export interface ManualPaymentService {
   submitManualPayment(
@@ -361,6 +362,8 @@ export function createManualPaymentService({
             orderId: order.id,
             paidAt: now,
           });
+          // Reminders to finish this checkout stop with the payment.
+          await skipCheckoutRemindersForPaidOrder(trx, order.id);
           await outbox.publish(trx, {
             type: "payment.completed",
             version: 1,
