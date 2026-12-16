@@ -1,6 +1,8 @@
 import {
   editorCourseParamsSchema,
   editorCoursesSchema,
+  editorLabFilesSchema,
+  editorLabParamsSchema,
   editorOutlineSchema,
 } from "@veolms/contracts";
 
@@ -10,6 +12,8 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import { createAuthContext } from "../../auth/shared/auth.context.ts";
 import { createCourseService } from "../../courses/course/course.service.ts";
+import { createLearnerService } from "../../coding-practice/learner/learner.service.ts";
+import { createLearningActivityCredit } from "../../learning-progress/index.ts";
 import { createLearningProgressService } from "../../learning-progress/learning-progress.service.ts";
 import { createAttemptService } from "../../quizzes/attempts/attempt.service.ts";
 import { createEditorOutlineController } from "./editor-outline.controller.ts";
@@ -29,6 +33,18 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
     learningProgressService: createLearningProgressService({
       database: options.database,
       services: options.services,
+    }),
+    coding: createLearnerService({
+      database: options.database,
+      getAcademyId: async () =>
+        (await auth.setupService.getAcademy())?.id ?? null,
+      authService: auth.authService,
+      courseService,
+      accessService,
+      activityCredit: createLearningActivityCredit({
+        database: options.database,
+        clock: options.clock,
+      }),
     }),
     quizzes: createAttemptService({
       database: options.database,
@@ -86,6 +102,30 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.getOutline,
+  );
+
+  app.get(
+    "/editor/labs/:assignmentId/files",
+    {
+      preHandler: browserOrEditor,
+      schema: {
+        operationId: "getEditorLabFiles",
+        tags: ["Editor"],
+        summary:
+          "A lab's starter files and the learner's draft, for the VS Code extension",
+        description:
+          "Only what the extension may put on disk: visible starter files and the learner's saved draft. Tests, hidden support files and the solution are never sent. Online-only labs (web, react) are refused. The lesson lock is the player's.",
+        params: editorLabParamsSchema,
+        response: {
+          200: jsonResponse("The lab's files.", editorLabFilesSchema),
+          400: errorResponse("The lab runs online only."),
+          401: errorResponse("Authentication required."),
+          403: errorResponse("The learner may not open this lesson."),
+          404: errorResponse("No such lab."),
+        },
+      },
+    },
+    controller.getLabFiles,
   );
 };
 

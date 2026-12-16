@@ -1,4 +1,4 @@
-import type { EditorCourseParams } from "@veolms/contracts";
+import type { EditorCourseParams, EditorLabParams } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
 import type { EditorOutlineService } from "./editor-outline.service.ts";
@@ -21,5 +21,14 @@ export function createEditorOutlineController({
     );
   }
 
-  return { listCourses, getOutline };
+  async function getLabFiles(
+    request: FastifyRequest<{ Params: EditorLabParams }>,
+  ) {
+    return await service.getLabFiles(
+      { id: request.user!.id, roles: request.user!.roles },
+      request.params.assignmentId,
+    );
+  }
+
+  return { listCourses, getOutline, getLabFiles };
 }

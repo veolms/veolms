@@ -63,6 +63,7 @@ app does; nothing is mocked inside the API.
 | `65-discussions-qna-team-answered.flow.test.ts`     | Discussions Q&A filter: Answered = a team member replied (or solved), Unanswered = the rest, including questions only learners replied to; together every question                                                                                                               |
 | `66-editor-sign-in.flow.test.ts`                    | VS Code extension sign-in: handoff code, token, one-time embed link (only in a frame); signed out with every other device; no account settings                                                                                                                                   |
 | `67-editor-outline.flow.test.ts`                    | VS Code extension tree: courses and a course outline by cookie or token; lock as the player has it, done as progress has it, notes and quiz marks; not enrolled 403; `learning.changed` to that learner's streams only                                                           |
+| `68-editor-labs.flow.test.ts`                       | VS Code extension labs: outline lists a lesson's published labs and whether passed (none on a locked lesson); lab files by token are starter and draft only, never tests or hidden files; token gets the same lock answers as the cookie                                         |
 
 ## Running them
 

@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  codingEntrySchema,
+  codingExerciseKindSchema,
+  codingFilePathSchema,
+} from "./coding-practice.ts";
+
 /**
  * `GET <site>/editor/site.json`: where the website's API is. A deployed site
  * keeps its API on another origin, so the extension asks the site (and never
@@ -100,6 +106,16 @@ export const editorCourseParamsSchema = z.object({
 });
 export type EditorCourseParams = z.infer<typeof editorCourseParamsSchema>;
 
+/** One lab on a lesson, as the extension's tree lists it. */
+export const editorOutlineLabSchema = z.object({
+  assignmentId: z.uuid(),
+  title: z.string(),
+  kind: codingExerciseKindSchema,
+  /** Passed at least once. */
+  done: z.boolean(),
+});
+export type EditorOutlineLab = z.infer<typeof editorOutlineLabSchema>;
+
 export const editorOutlineLessonSchema = z.object({
   id: z.uuid(),
   title: z.string(),
@@ -115,6 +131,11 @@ export const editorOutlineLessonSchema = z.object({
   hasNotes: z.boolean(),
   /** The quiz the learner may take on this lesson; null when none or locked. */
   quizAssignmentId: z.uuid().nullable(),
+  /**
+   * The published labs on this lesson, `[]` when locked or none. Optional only
+   * so an older server's outline still parses; the server always sends it.
+   */
+  labs: z.array(editorOutlineLabSchema).optional(),
 });
 
 /** A course's sections and lessons, as the extension's tree shows them. */
@@ -129,6 +150,47 @@ export const editorOutlineSchema = z.object({
   ),
 });
 export type EditorOutline = z.infer<typeof editorOutlineSchema>;
+
+export const editorLabParamsSchema = z.object({ assignmentId: z.uuid() });
+export type EditorLabParams = z.infer<typeof editorLabParamsSchema>;
+
+export const editorLabFileSchema = z.object({
+  path: codingFilePathSchema,
+  content: z.string(),
+});
+export type EditorLabFile = z.infer<typeof editorLabFileSchema>;
+
+/**
+ * A lab's files for the extension: the visible starter files and the
+ * learner's saved draft. Tests and hidden support files are never in it.
+ */
+export const editorLabFilesSchema = z.object({
+  assignmentId: z.uuid(),
+  courseId: z.uuid(),
+  lessonId: z.uuid().nullable(),
+  title: z.string(),
+  kind: z.enum(["function", "node"]),
+  entry: codingEntrySchema,
+  versionId: z.uuid(),
+  editable: z.array(editorLabFileSchema),
+  readOnly: z.array(editorLabFileSchema),
+  draft: z
+    .object({
+      versionId: z.uuid(),
+      files: z.array(editorLabFileSchema),
+      updatedAt: z.string(),
+    })
+    .nullable(),
+});
+export type EditorLabFiles = z.infer<typeof editorLabFilesSchema>;
+
+export const editorReadLabFilesResultSchema = z.object({
+  files: z.array(editorLabFileSchema),
+  ignoredEdits: z.boolean(),
+});
+export type EditorReadLabFilesResult = z.infer<
+  typeof editorReadLabFilesResultSchema
+>;
 
 /**
  * `event: learning.changed` on GET /notifications/stream: this learner

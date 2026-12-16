@@ -4,6 +4,7 @@ import type {
   CodingExerciseKind,
   CodingFile,
   CodingLesson,
+  EditorLabFiles,
   CodingPracticeStats,
   LecturePracticeResponse,
   PracticeCoursesResponse,
@@ -581,6 +582,48 @@ export function createLearnerService(options: CodingServiceOptions) {
   }
 
   /**
+   * A lab's files for the VS Code extension: the visible starter files and the
+   * learner's draft, never tests, hidden files or the solution. Online-only
+   * kinds (web, react) are refused. The lock is the one getPractice applies.
+   */
+  async function editorLabFiles(
+    actor: CodingActor,
+    assignmentId: string,
+  ): Promise<EditorLabFiles> {
+    const assignment = await requireAssignment(assignmentId);
+    await requireLessonAccess(actor, assignment);
+    const [{ content }, exercise, code] = await Promise.all([
+      loadVersion(assignment.exercise_version_id),
+      repo.findExercise(database, assignment.exercise_id),
+      repo.findLatestCode(database, actor.id, assignment.id),
+    ]);
+    if (!exercise) throw CodingErrors.assignmentNotFound();
+    if (exercise.kind !== "function" && exercise.kind !== "node") {
+      throw new AppError(400, "LAB_ONLINE_ONLY", "This lab runs online only.");
+    }
+    const visible = content.starterFiles.filter((file) => !file.hidden);
+    const plain = ({ path, content }: CodingFile) => ({ path, content });
+    return {
+      assignmentId: assignment.id,
+      courseId: assignment.course_id,
+      lessonId: assignment.lesson_id,
+      title: exercise.title,
+      kind: exercise.kind,
+      entry: content.entry,
+      versionId: assignment.exercise_version_id,
+      editable: visible.filter((file) => !file.readOnly).map(plain),
+      readOnly: visible.filter((file) => file.readOnly).map(plain),
+      draft: code
+        ? {
+            versionId: code.exercise_version_id,
+            files: readFiles(code.files).map(plain),
+            updatedAt: code.updated_at.toISOString(),
+          }
+        : null,
+    };
+  }
+
+  /**
    * Only the starter's visible, editable files are the learner's to send;
    * read-only and hidden files always come from the exercise.
    */
@@ -1036,6 +1079,7 @@ export function createLearnerService(options: CodingServiceOptions) {
     listCoursePractice,
     listLecturePractice,
     getPractice,
+    editorLabFiles,
     saveDraft,
     submit,
     listSubmissions,

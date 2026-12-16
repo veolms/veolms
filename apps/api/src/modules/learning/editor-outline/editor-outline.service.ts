@@ -1,9 +1,14 @@
-import type { EditorCourses, EditorOutline } from "@veolms/contracts";
+import type {
+  EditorCourses,
+  EditorLabFiles,
+  EditorOutline,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
 import type { AccessService } from "../../access/index.ts";
+import type { CodingLearnerService } from "../../coding-practice/learner/learner.service.ts";
 import { hasAcademyPermission } from "../../authorization/index.ts";
 import {
   createLessonContentAccess,
@@ -25,6 +30,7 @@ interface Learner {
 export interface EditorOutlineService {
   listCourses(userId: string): Promise<EditorCourses>;
   getOutline(user: Learner, courseId: string): Promise<EditorOutline>;
+  getLabFiles(user: Learner, assignmentId: string): Promise<EditorLabFiles>;
 }
 
 /**
@@ -40,6 +46,7 @@ export function createEditorOutlineService({
   accessService,
   learningProgressService,
   quizzes,
+  coding,
 }: {
   database: Kysely<Database>;
   courseService: Pick<CourseService, "findCourseById" | "getCourseContent">;
@@ -49,6 +56,7 @@ export function createEditorOutlineService({
   >;
   learningProgressService: Pick<LearningProgressService, "getProgress">;
   quizzes: Pick<AttemptService, "listAssignments">;
+  coding: Pick<CodingLearnerService, "listCoursePractice" | "editorLabFiles">;
 }): EditorOutlineService {
   async function listCourses(userId: string): Promise<EditorCourses> {
     const scopes = await accessService.listAccessScopes(database, userId);
@@ -82,7 +90,7 @@ export function createEditorOutlineService({
       );
     }
 
-    const [content, progress, quizList, previewsEveryCourse] =
+    const [content, progress, quizList, previewsEveryCourse, practice] =
       await Promise.all([
         courseService.getCourseContent(course),
         learningProgressService.getProgress(
@@ -91,7 +99,12 @@ export function createEditorOutlineService({
         ),
         quizzes.listAssignments(user.id),
         hasAcademyPermission(database, user.id, "course.preview"),
+        coding.listCoursePractice(user, course.id),
       ]);
+    const labsByLesson = Map.groupBy(
+      practice.items.filter((item) => item.lessonId && !item.draft),
+      (item) => item.lessonId!,
+    );
     const percentByLesson = new Map(
       progress.lessons.map((row) => [row.lessonId, row.progressPercent]),
     );
@@ -147,6 +160,14 @@ export function createEditorOutlineService({
           quizAssignmentId: locked
             ? null
             : (quizByLesson.get(lesson.id) ?? null),
+          labs: locked
+            ? []
+            : (labsByLesson.get(lesson.id) ?? []).map((lab) => ({
+                assignmentId: lab.assignmentId,
+                title: lab.title,
+                kind: lab.kind,
+                done: lab.status === "done",
+              })),
         });
       }
       if (lessons.length > 0) {
@@ -160,5 +181,9 @@ export function createEditorOutlineService({
     };
   }
 
-  return { listCourses, getOutline };
+  async function getLabFiles(user: Learner, assignmentId: string) {
+    return await coding.editorLabFiles(user, assignmentId);
+  }
+
+  return { listCourses, getOutline, getLabFiles };
 }

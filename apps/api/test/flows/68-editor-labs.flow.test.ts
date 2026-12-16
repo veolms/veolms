@@ -1,0 +1,289 @@
+/**
+ * The labs the VS Code extension shows: the editor outline lists each open
+ * lesson's published labs with whether the learner passed them (none on a
+ * locked lesson), and a lab's files come by the extension's token with the
+ * starter and the learner's draft only, never tests or hidden files. The
+ * token gets the same lock answers as a browser cookie.
+ */
+import "./setup/flow-env.ts";
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { clearAllCaches } from "@veolms/api-core";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+  type FlowClient,
+} from "./setup/flow-app.ts";
+import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
+import { bearer, createLab, editorTokenFor } from "./setup/flow-labs.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+interface Lab {
+  assignmentId: string;
+  title: string;
+  kind: string;
+  done: boolean;
+}
+interface Outline {
+  sections: { lessons: { id: string; labs?: Lab[] }[] }[];
+}
+interface LabFiles {
+  editable: { path: string; content: string }[];
+  draft: { versionId: string; files: unknown[]; updatedAt: string } | null;
+  versionId: string;
+}
+
+const PASSING_CODE = "function sum(a, b) {\n  return a + b;\n}\n";
+
+async function grantedLearner(course: FlowCourse, label: string) {
+  const learner = await signedUpLearner(flow, label);
+  const granted = await admin.post("/v1/access/grants", {
+    userId: learner.userId,
+    courseId: course.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+  clearAllCaches();
+  return learner.client;
+}
+
+const outlineBy = (client: FlowClient, course: FlowCourse, token?: string) =>
+  client.request<Outline>(
+    "GET",
+    `/v1/editor/courses/${course.id}/outline`,
+    undefined,
+    token ? bearer(token) : undefined,
+  );
+
+const labFilesBy = (client: FlowClient, assignmentId: string, token?: string) =>
+  client.request<LabFiles>(
+    "GET",
+    `/v1/editor/labs/${assignmentId}/files`,
+    undefined,
+    token ? bearer(token) : undefined,
+  );
+
+const labsOf = (outline: Outline) =>
+  outline.sections.flatMap((section) => section.lessons).map((l) => l.labs);
+
+/** Paid course, lab on lessons 1 (a preview) and 2, none on 3. */
+const course = await createCourse(flow, {
+  pricing: "paid",
+  lessons: [{ preview: true }, {}, {}],
+});
+const lab1 = await createLab(flow, admin, course, course.lessons[0]!.id);
+const lab2 = await createLab(flow, admin, course, course.lessons[1]!.id);
+const b = await grantedLearner(course, "labsb");
+const a = (await signedUpLearner(flow, "labsa")).client;
+// One token each: a student's device limit signs the oldest session out.
+const aEditor = await editorTokenFor(flow, a);
+const bEditor = await editorTokenFor(flow, b);
+
+await test("the outline lists a lesson's labs, none on a locked lesson; cookie and token agree", async () => {
+  const { editor, token } = bEditor;
+  const byToken = await outlineBy(editor, course, token);
+  assert.equal(byToken.status, 200, JSON.stringify(byToken.body));
+  const labs = labsOf(byToken.body.data!);
+  assert.deepEqual(labs[0], [
+    {
+      assignmentId: lab1.assignmentId,
+      title: "Add two numbers",
+      kind: "function",
+      done: false,
+    },
+  ]);
+  assert.equal(labs[1]!.length, 1);
+  assert.deepEqual(labs[2], []);
+  assert.deepEqual((await outlineBy(b, course)).body.data, byToken.body.data);
+
+  const outsider = aEditor;
+  assert.equal(
+    (await outlineBy(outsider.editor, course, outsider.token)).status,
+    403,
+  );
+  assert.equal((await outlineBy(a, course)).status, 403);
+});
+
+await test("a draft lab is not listed; a lab flipped to web is listed as web; a locked lesson lists none", async () => {
+  const small = await createCourse(flow, {
+    pricing: "paid",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const first = await flow.database
+    .selectFrom("course_sections")
+    .select("id")
+    .where("course_id", "=", small.id)
+    .executeTakeFirstOrThrow();
+  const second = crypto.randomUUID();
+  await flow.database
+    .insertInto("course_sections")
+    .values({
+      id: second,
+      course_id: small.id,
+      title: "Section 2",
+      position: 2,
+      deleted_at: null,
+    })
+    .execute();
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ section_id: second })
+    .where("id", "=", small.lessons[2]!.id)
+    .execute();
+  const web = await createLab(flow, admin, small, small.lessons[0]!.id);
+  const locked = await createLab(flow, admin, small, small.lessons[2]!.id);
+  const unpublished = await admin.post(
+    `/v1/courses/${small.id}/coding-exercises`,
+    { lessonId: small.lessons[1]!.id, title: "Not yet", kind: "function" },
+  );
+  assert.equal(unpublished.status, 201);
+  await flow.database
+    .updateTable("coding_exercises")
+    .set({ kind: "web" })
+    .where("id", "=", web.exerciseId)
+    .execute();
+  // Enrolled in the first section only: lesson 3 is locked for them.
+  const client = await grantedLearner(small, "labspart");
+  await flow.database
+    .updateTable("access_grants")
+    .set({ source: "linked_course", section_ids: [first.id] })
+    .where("course_id", "=", small.id)
+    .execute();
+  clearAllCaches();
+
+  const outline = await outlineBy(client, small);
+  assert.equal(outline.status, 200, JSON.stringify(outline.body));
+  const labs = labsOf(outline.body.data!);
+  assert.deepEqual(
+    labs[0]!.map((lab) => [lab.assignmentId, lab.kind]),
+    [[web.assignmentId, "web"]],
+  );
+  assert.deepEqual(labs[1], [], "an unpublished lab is not listed");
+  assert.deepEqual(labs[2], [], "a locked lesson lists no labs");
+  const refused = await labFilesBy(client, locked.assignmentId);
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.equal(refused.body.data, undefined);
+});
+
+await test("a lab's done flag follows a passing submit", async () => {
+  const practice = await b.get<{
+    exercise: {
+      versionId: string;
+      suiteHash: string;
+      tests: { cases: { id: string }[] };
+    };
+  }>(`/v1/coding-assignments/${lab1.assignmentId}`);
+  assert.equal(practice.status, 200, JSON.stringify(practice.body));
+  const { exercise } = practice.body.data!;
+  const submitted = await b.post(
+    `/v1/coding-assignments/${lab1.assignmentId}/submissions`,
+    {
+      versionId: exercise.versionId,
+      suiteHash: exercise.suiteHash,
+      files: [{ path: "index.js", content: PASSING_CODE }],
+      results: exercise.tests.cases.map((c) => ({ id: c.id, passed: true })),
+    },
+  );
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  const { editor, token } = bEditor;
+  const outline = await outlineBy(editor, course, token);
+  assert.equal(labsOf(outline.body.data!)[0]![0]!.done, true);
+});
+
+await test("the files route gives starter and draft, never tests or hidden files", async () => {
+  const { editor, token } = bEditor;
+  const first = await labFilesBy(editor, lab2.assignmentId, token);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual(Object.keys(first.body.data!).sort(), [
+    "assignmentId",
+    "courseId",
+    "draft",
+    "editable",
+    "entry",
+    "kind",
+    "lessonId",
+    "readOnly",
+    "title",
+    "versionId",
+  ]);
+  assert.deepEqual(first.body.data!.editable, [
+    { path: "index.js", content: "function sum(a, b) {\n}\n" },
+  ]);
+  assert.equal(first.body.data!.draft, null);
+  const text = JSON.stringify(first.body);
+  for (const secret of ["t2", "expected", "Negatives"]) {
+    assert.ok(!text.includes(secret), `${secret} is not sent`);
+  }
+
+  const saved = await b.put<{ savedAt: string }>(
+    `/v1/coding-assignments/${lab2.assignmentId}/draft`,
+    {
+      versionId: first.body.data!.versionId,
+      files: [{ path: "index.js", content: "x" }],
+    },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const again = await labFilesBy(editor, lab2.assignmentId, token);
+  assert.deepEqual(again.body.data!.draft!.files, [
+    { path: "index.js", content: "x" },
+  ]);
+  assert.equal(again.body.data!.draft!.updatedAt, saved.body.data!.savedAt);
+});
+
+await test("the token gets the same lock answers as the cookie", async () => {
+  const webLab = await createLab(flow, admin, course, course.lessons[2]!.id);
+  await flow.database
+    .updateTable("coding_exercises")
+    .set({ kind: "web" })
+    .where("id", "=", webLab.exerciseId)
+    .execute();
+  const ghost = crypto.randomUUID();
+  const mine = aEditor;
+  const theirs = bEditor;
+
+  const cases: [string, FlowClient, string, string, number, string?][] = [
+    ["A on a preview lab", a, mine.token, lab1.assignmentId, 200],
+    [
+      "A on a locked lab",
+      a,
+      mine.token,
+      lab2.assignmentId,
+      403,
+      "COURSE_ACCESS_REQUIRED",
+    ],
+    ["B on lab 2", b, theirs.token, lab2.assignmentId, 200],
+    [
+      "B on a web lab",
+      b,
+      theirs.token,
+      webLab.assignmentId,
+      400,
+      "LAB_ONLINE_ONLY",
+    ],
+    ["B on an unknown lab", b, theirs.token, ghost, 404],
+  ];
+  for (const [what, browser, token, id, status, code] of cases) {
+    const asCookie = await labFilesBy(browser, id);
+    const asToken = await labFilesBy(
+      browser === a ? mine.editor : theirs.editor,
+      id,
+      token,
+    );
+    assert.equal(asCookie.status, status, `${what}: cookie`);
+    assert.equal(asToken.status, status, `${what}: token`);
+    assert.equal(asToken.body.error?.code, asCookie.body.error?.code, what);
+    if (code) assert.equal(asToken.body.error?.code, code, what);
+  }
+  assert.equal(
+    (await flow.visitor().get(`/v1/editor/labs/${lab1.assignmentId}/files`))
+      .status,
+    401,
+  );
+});
+
+await flow.close();
