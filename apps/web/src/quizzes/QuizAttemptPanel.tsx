@@ -459,7 +459,12 @@ export function QuizAttemptPanel({
         actions={
           <Button
             motion="static"
-            onClick={onBackToVideo}
+            // A dedicated quiz lesson has no video to go back to: reload the
+            // course, which now shows the lesson as a video lesson.
+            onClick={
+              onBackToVideo ??
+              (() => void qc.invalidateQueries({ queryKey: courseKeys.all }))
+            }
             className={QUIZ_SECONDARY_ACTION}
           >
             Back to lesson

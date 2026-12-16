@@ -5,8 +5,6 @@
  * disappears for everyone, a finished lesson stays finished, an attempt on a
  * deleted quiz still counts for the refund rule, and a learner halfway
  * through it is told it was removed (410 QUIZ_REMOVED).
- *
- * Written first: every test fails until the removal exists.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
