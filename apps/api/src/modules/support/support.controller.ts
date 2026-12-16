@@ -4,7 +4,7 @@ import type {
   PinSupportNoteRequest,
   SupportAdminListQuery,
   SupportTicketViewQuery,
-  UpdateSupportNoteRequest,
+  UpdateSupportMessageRequest,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -81,10 +81,10 @@ export function createSupportController({
     );
   }
 
-  async function editNote(
-    request: FastifyRequest<NoteParams & { Body: UpdateSupportNoteRequest }>,
+  async function editMessage(
+    request: FastifyRequest<NoteParams & { Body: UpdateSupportMessageRequest }>,
   ) {
-    return await service.editNote(
+    return await service.editMessage(
       request.user!.id,
       request.params.ticketId,
       request.params.messageId,
@@ -103,8 +103,8 @@ export function createSupportController({
     );
   }
 
-  async function deleteNote(request: FastifyRequest<NoteParams>) {
-    return await service.deleteNote(
+  async function deleteMessage(request: FastifyRequest<NoteParams>) {
+    return await service.deleteMessage(
       request.user!.id,
       request.params.ticketId,
       request.params.messageId,
@@ -184,9 +184,9 @@ export function createSupportController({
     getTicket,
     postMessage,
     updateTicket,
-    editNote,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     listTeam,
     listForStaff,
     statsForStaff,

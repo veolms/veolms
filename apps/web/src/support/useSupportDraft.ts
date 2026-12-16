@@ -6,6 +6,7 @@ import {
 } from "@veolms/contracts/support";
 
 import {
+  createDiscussionDraft,
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
@@ -38,9 +39,9 @@ export interface SupportDraftAttachment {
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.
  */
-export function useSupportDraft() {
-  const [draft, setDraft] = useState<DiscussionDraft>(
-    createEmptyDiscussionDraft,
+export function useSupportDraft(initialMarkdown = "") {
+  const [draft, setDraft] = useState<DiscussionDraft>(() =>
+    createDiscussionDraft(initialMarkdown),
   );
   const [resetToken, setResetToken] = useState(0);
   const [attachments, setAttachments] = useState<SupportDraftAttachment[]>([]);
