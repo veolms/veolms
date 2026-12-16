@@ -577,7 +577,7 @@ export function createMarketingService({
     async report(id: string) {
       const row = await requireEmail(id);
       const recovery = row.automation_key === "checkout_reminder";
-      const [stats, revenue, skipReasons] = await Promise.all([
+      const [stats, revenue, skipReasons, coupons] = await Promise.all([
         repository.statsFor(database, [row.id]),
         recovery
           ? repository.checkoutRecoveryFor(database, row.id).then((found) => ({
@@ -586,12 +586,13 @@ export function createMarketingService({
             }))
           : repository.revenueFor(database, row.id),
         repository.skipReasonsFor(database, row.id),
+        recovery ? repository.reminderCouponsFor(database, row.id) : null,
       ]);
       return {
         stats: stats.get(row.id) ?? repository.EMPTY_STATS,
         revenue,
         skipReasons,
-        coupons: null,
+        coupons,
       };
     },
 

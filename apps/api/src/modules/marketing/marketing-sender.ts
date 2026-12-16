@@ -16,6 +16,7 @@ import {
   unsubscribeHeaders,
   unsubscribeUrlFor,
 } from "../notifications/email-unsubscribe.ts";
+import { issueReminderCoupon } from "./checkout-reminder-coupon.ts";
 import { queueCheckoutReminders } from "./checkout-reminder-queue.ts";
 import {
   checkCheckoutReminder,
@@ -353,6 +354,26 @@ export function createMarketingSender({
             const course = copy.course_id
               ? (courses.get(copy.course_id) ?? null)
               : null;
+            // The second reminder's one-time discount, made just before it goes.
+            const couponSettings =
+              copy.step === 2 && copy.course_id
+                ? checkoutAutomation?.coupon
+                : null;
+            const generatedCoupon =
+              couponSettings && copy.course_id
+                ? await issueReminderCoupon(
+                    database,
+                    {
+                      id: copy.id,
+                      coupon_id: copy.coupon_id,
+                      course_id: copy.course_id,
+                      lease: copy.locked_until,
+                    },
+                    couponSettings,
+                    now,
+                    log,
+                  )
+                : null;
             const content = await renderMarketingEmail(database, {
               subject: message.subject,
               preheader: message.preheader,
@@ -360,6 +381,7 @@ export function createMarketingSender({
               design: readMarketingDesign(message.design),
               person: { displayName: person.display_name },
               course,
+              generatedCoupon,
               tracking: {
                 recipientId: copy.id,
                 unsubscribeUrl,

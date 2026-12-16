@@ -359,6 +359,25 @@ export async function skipReasonsFor(
   );
 }
 
+/** One-time coupons this email made, and how many were used; null with none. */
+export async function reminderCouponsFor(
+  database: DatabaseExecutor,
+  emailId: string,
+): Promise<{ issued: number; redeemed: number } | null> {
+  const result = await sql<{ issued: string; redeemed: string }>`
+    select count(*) as issued,
+      count(*) filter (where exists (
+        select 1 from coupon_redemptions cr where cr.coupon_id = r.coupon_id
+      )) as redeemed
+    from marketing_email_recipients r
+    where r.email_id = ${emailId} and r.coupon_id is not null
+  `.execute(database);
+  const issued = Number(result.rows[0]?.issued ?? 0);
+  return issued === 0
+    ? null
+    : { issued, redeemed: Number(result.rows[0]?.redeemed ?? 0) };
+}
+
 /**
  * Orders bought within 7 days of a checkout reminder going out: the order
  * itself, or a newer order of the same person for the same course. The last

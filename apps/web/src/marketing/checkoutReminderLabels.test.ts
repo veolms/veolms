@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  discountOf,
   quietHoursOn,
   keepSecondReminderAfterFirst,
   recoveredOrdersText,
   secondReminderOf,
   skipReasonLabel,
   skipReasonRows,
+  wholeNumberWithin,
 } from "./checkoutReminderLabels.ts";
 
 test("skip reasons read as plain words", () => {
@@ -55,4 +57,22 @@ test("a later first reminder pushes the second one out of its way", () => {
   );
   const fine = { wait: 1, secondStep: { enabled: false, wait: 24 } };
   assert.equal(keepSecondReminderAfterFirst(fine), fine);
+});
+
+test("the step 2 discount is off until set, and typed numbers wait for a whole in-range value", () => {
+  assert.deepEqual(discountOf(null), {
+    enabled: false,
+    percentOff: 10,
+    expiresHours: 72,
+  });
+  assert.equal(
+    discountOf({ coupon: { enabled: true, percentOff: 25, expiresHours: 48 } })
+      .percentOff,
+    25,
+  );
+  assert.equal(wholeNumberWithin("30", 5, 50), 30);
+  assert.equal(wholeNumberWithin("3", 5, 50), null, "on the way to 30");
+  assert.equal(wholeNumberWithin("", 5, 50), null);
+  assert.equal(wholeNumberWithin("2.5", 5, 50), null);
+  assert.equal(wholeNumberWithin("51", 5, 50), null);
 });

@@ -56,6 +56,8 @@ export function logCheckoutReminderCycle(
 export interface CheckoutReminderAutomation {
   step1: repository.MarketingEmailRow;
   plan: ReturnType<typeof checkoutReminderPlan>;
+  /** The discount for step 2, when it is on. */
+  coupon: { percentOff: number; expiresHours: number } | null;
 }
 
 /** Null when step 1 is gone or its settings cannot be read. */
@@ -69,7 +71,14 @@ export async function loadCheckoutReminderAutomation(
   );
   const settings = marketingAutomationSettingsSchema.safeParse(step1?.settings);
   if (!step1 || !settings.success) return null;
-  return { step1, plan: checkoutReminderPlan(settings.data) };
+  const coupon = settings.data.coupon;
+  return {
+    step1,
+    plan: checkoutReminderPlan(settings.data),
+    coupon: coupon?.enabled
+      ? { percentOff: coupon.percentOff, expiresHours: coupon.expiresHours }
+      : null,
+  };
 }
 
 /**

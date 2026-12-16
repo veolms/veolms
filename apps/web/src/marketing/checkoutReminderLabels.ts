@@ -68,3 +68,29 @@ export function keepSecondReminderAfterFirst<
     secondStep: { enabled: second.enabled, wait: Math.min(168, earliest) },
   };
 }
+
+/** The step 2 discount as the editor reads it: missing means off, 10% for 3 days. */
+export function discountOf(
+  settings: {
+    coupon?: {
+      enabled: boolean;
+      percentOff: number;
+      expiresHours: number;
+    } | null;
+  } | null,
+): { enabled: boolean; percentOff: number; expiresHours: number } {
+  return (
+    settings?.coupon ?? { enabled: false, percentOff: 10, expiresHours: 72 }
+  );
+}
+
+/** A typed number held to a range; null when it is not a whole number yet. */
+export function wholeNumberWithin(
+  text: string,
+  min: number,
+  max: number,
+): number | null {
+  if (!/^\d+$/u.test(text.trim())) return null;
+  const value = Number(text);
+  return value >= min && value <= max ? value : null;
+}

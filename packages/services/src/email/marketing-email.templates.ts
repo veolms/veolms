@@ -43,6 +43,12 @@ export interface MarketingEmailInput {
   recipient: { firstName: string | null; fullName: string | null };
   /** The course an automation email is about, if any. */
   course?: { title: string; url: string; checkoutUrl: string } | null;
+  /** A one-time code made for this person; shown above the first button. */
+  generatedCoupon?: {
+    code: string;
+    percentOff: number;
+    expiresAt: Date;
+  } | null;
   /**
    * The address a link should point at: a tracked one for a real send,
    * the link itself for a preview. `linkNumber` names the link (see
@@ -194,6 +200,23 @@ function buttonHtml(
   return `<table role="presentation"${width} cellpadding="0" cellspacing="0" border="0"><tr><td ${cell}><a href="${escapeHtml(href)}" style="display:${options.fullWidth ? "block" : "inline-block"};padding:${filled ? "13px 22px" : "11px 20px"};font-size:15px;line-height:20px;font-weight:700;color:${textColor};text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
+function couponHtml(
+  title: string,
+  code: string,
+  note: string,
+  palette: MarketingThemeColors,
+): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 18px"><tr><td bgcolor="${palette.soft}" style="background-color:${palette.soft};border:2px dashed ${palette.accent};border-radius:16px;padding:20px 16px;text-align:center">${
+    title
+      ? `<p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;letter-spacing:0.4px;text-transform:uppercase;color:${palette.muted}">${escapeHtml(title)}</p>`
+      : ""
+  }<p style="margin:0;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:26px;line-height:34px;font-weight:800;letter-spacing:2px;color:${palette.accent}">${escapeHtml(code)}</p>${
+    note
+      ? `<p style="margin:8px 0 0;font-size:13px;line-height:19px;color:${palette.muted}">${escapeHtml(note)}</p>`
+      : ""
+  }</td></tr></table>`;
+}
+
 export function marketingEmail(input: MarketingEmailInput): EmailContent {
   const design = input.design ?? DEFAULT_MARKETING_DESIGN;
   const palette = marketingPalette(design);
@@ -214,6 +237,7 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
 
   const html: string[] = [];
   const text: string[] = [];
+  let couponShown = false;
   // Indexes are of the stored list, so a tracked link finds its block again.
   input.blocks.forEach((raw, index) => {
     const [block] = readBlocks([raw]);
@@ -243,6 +267,17 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
         const url = marketingBlockLink(block, links);
         if (!url) break;
         const label = fill(block.label);
+        if (input.generatedCoupon && !couponShown) {
+          couponShown = true;
+          const title = "Your one-time discount";
+          const note = fill(
+            `${input.generatedCoupon.percentOff}% off {course_title}. Use it once before it expires.`,
+          );
+          html.push(
+            couponHtml(title, input.generatedCoupon.code, note, palette),
+          );
+          text.push(`${title} — ${input.generatedCoupon.code} — ${note}`, "");
+        }
         html.push(
           aligned(
             block.fullWidth ? "center" : block.align,
@@ -284,17 +319,7 @@ export function marketingEmail(input: MarketingEmailInput): EmailContent {
       case "coupon": {
         const title = fill(block.title);
         const note = fill(block.note);
-        html.push(
-          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 18px"><tr><td bgcolor="${palette.soft}" style="background-color:${palette.soft};border:2px dashed ${palette.accent};border-radius:16px;padding:20px 16px;text-align:center">${
-            title
-              ? `<p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;letter-spacing:0.4px;text-transform:uppercase;color:${palette.muted}">${escapeHtml(title)}</p>`
-              : ""
-          }<p style="margin:0;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:26px;line-height:34px;font-weight:800;letter-spacing:2px;color:${palette.accent}">${escapeHtml(block.code)}</p>${
-            note
-              ? `<p style="margin:8px 0 0;font-size:13px;line-height:19px;color:${palette.muted}">${escapeHtml(note)}</p>`
-              : ""
-          }</td></tr></table>`,
-        );
+        html.push(couponHtml(title, block.code, note, palette));
         text.push([title, block.code, note].filter(Boolean).join(" — "), "");
         break;
       }

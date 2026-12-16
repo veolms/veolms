@@ -158,6 +158,13 @@ export function MarketingReport({
           }
           accent={Boolean(revenue?.amount)}
         />
+        {report.data?.coupons ? (
+          <Stat
+            label="Discount codes"
+            value={formatCount(report.data.coupons.issued)}
+            detail={`${formatCount(report.data.coupons.redeemed)} used`}
+          />
+        ) : null}
         <Stat label="Unsubscribed" value={formatCount(stats.unsubscribed)} />
         <Stat
           label="Not sent"

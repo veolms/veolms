@@ -37,6 +37,12 @@ export async function renderMarketingEmail(
     design?: MarketingDesign;
     person: { displayName: string | null };
     course: { title: string; slug: string } | null;
+    /** Step 2's one-time code, shown above the first button. */
+    generatedCoupon?: {
+      code: string;
+      percentOff: number;
+      expiresAt: Date;
+    } | null;
     /** A real send: links and the open are tracked, with an unsubscribe link. */
     tracking?: {
       recipientId: string;
@@ -59,6 +65,7 @@ export async function renderMarketingEmail(
         firstNameOf({ display_name: fullName, username: null }) || null,
       fullName,
     },
+    generatedCoupon: input.generatedCoupon ?? null,
     course: input.course
       ? {
           title: input.course.title,

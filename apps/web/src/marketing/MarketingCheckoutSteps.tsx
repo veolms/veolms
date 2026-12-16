@@ -1,7 +1,62 @@
 import type { MarketingAutomationSettings } from "@veolms/contracts";
+import { useState } from "react";
 import { useMarketingAutomations } from "../services/marketing";
 import { fieldClass } from "../workshops/workshopHelpers";
-import { quietHoursOn, secondReminderOf } from "./checkoutReminderLabels";
+import {
+  discountOf,
+  quietHoursOn,
+  secondReminderOf,
+  wholeNumberWithin,
+} from "./checkoutReminderLabels";
+
+/**
+ * A whole number in a range. It keeps what is typed until the field is left
+ * (a number is only held to its range then), so typing "30" never fights the
+ * "3" on the way.
+ */
+function RangeNumberField({
+  id,
+  label,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      aria-label={label}
+      min={min}
+      max={max}
+      value={text ?? value}
+      onChange={(event) => {
+        setText(event.target.value);
+        const typed = wholeNumberWithin(event.target.value, min, max);
+        if (typed !== null) onCommit(typed);
+      }}
+      onBlur={() => {
+        const typed = Number(text ?? value);
+        const held = Math.max(
+          min,
+          Math.min(max, Math.round(Number.isFinite(typed) ? typed : min)),
+        );
+        setText(null);
+        if (held !== value) onCommit(held);
+      }}
+      className={`${fieldClass} w-24`}
+    />
+  );
+}
 
 /** What step 1 of Finish your checkout adds to "When it sends". */
 export function CheckoutStepOneOptions({
@@ -15,6 +70,7 @@ export function CheckoutStepOneOptions({
 }) {
   const second = secondReminderOf(settings);
   const earliest = settings.wait + 2;
+  const discount = discountOf(settings);
   return (
     <div className="grid gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -86,6 +142,56 @@ export function CheckoutStepOneOptions({
         />
         Don&apos;t send between 9 pm and 8 am
       </label>
+      {second.enabled ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="inline-flex items-center gap-2 text-sm text-(--text)">
+            <input
+              id="marketing-second-discount"
+              type="checkbox"
+              checked={discount.enabled}
+              onChange={(event) =>
+                onChange({
+                  ...settings,
+                  coupon: { ...discount, enabled: event.target.checked },
+                })
+              }
+            />
+            Add a one-time discount to step 2
+          </label>
+          {discount.enabled ? (
+            <span className="inline-flex flex-wrap items-center gap-2 text-sm text-(--muted)">
+              <RangeNumberField
+                id="marketing-discount-percent"
+                label="Percent off"
+                value={discount.percentOff}
+                min={5}
+                max={50}
+                onCommit={(percentOff) =>
+                  onChange({
+                    ...settings,
+                    coupon: { ...discount, percentOff },
+                  })
+                }
+              />
+              % off, good for
+              <RangeNumberField
+                id="marketing-discount-hours"
+                label="Hours the discount lasts"
+                value={discount.expiresHours}
+                min={24}
+                max={168}
+                onCommit={(expiresHours) =>
+                  onChange({
+                    ...settings,
+                    coupon: { ...discount, expiresHours },
+                  })
+                }
+              />
+              hours
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
