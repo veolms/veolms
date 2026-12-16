@@ -52,11 +52,42 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
   );
 }
 
-/** Who has taken the quiz, in the words of both dialogs. */
+/** Who has taken the quiz, in the words of both dialogs; empty when nobody has. */
 function attemptsWarning(count: number, action: string) {
   return count > 0
-    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz. ${action} Lessons they finished stay finished. `
+    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz. ${action} Lessons they finished stay finished.`
     : "";
+}
+
+/**
+ * The dialog's text as separate lines, so the warning is not lost in a block:
+ * the question, the learner warning (stronger, with a yellow dot), and a
+ * quiet last line. Spans, since the dialog puts all of it inside one <p>.
+ */
+function ConfirmLines({
+  question,
+  warning,
+  quiet,
+}: {
+  question: React.ReactNode;
+  warning: string;
+  quiet: string;
+}) {
+  return (
+    <>
+      <span className="block">{question}</span>
+      {warning ? (
+        <span className="mt-3 flex items-start gap-2.5 font-medium text-(--text)">
+          <span
+            aria-hidden="true"
+            className="mt-2 size-2 shrink-0 rounded-full bg-amber-500"
+          />
+          <span>{warning}</span>
+        </span>
+      ) : null}
+      <span className="mt-3 block text-(--muted)">{quiet}</span>
+    </>
+  );
 }
 
 /** A refused delete or take-off, full size, for inside the dialog's text. */
@@ -90,10 +121,14 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         title="Delete this Quiz?"
         description={
           <>
-            Are you sure you want to permanently delete {quizName}? This will
-            remove all its questions and take it off any lesson it is on.{" "}
-            {attemptsWarning(taken, "Deleting it removes it for them too.")}
-            This action cannot be undone.
+            <ConfirmLines
+              question={<>Delete {quizName}?</>}
+              warning={attemptsWarning(
+                taken,
+                "Deleting it removes it for them too.",
+              )}
+              quiet="This removes its questions and takes it off any lesson it is on. You cannot bring it back from here."
+            />
             {authoring.deleteQuizMutation.isError ? (
               <DialogError
                 message={`Could not delete the quiz: ${
@@ -108,6 +143,7 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         confirmLabel="Yes, Delete Quiz"
         pendingLabel="Deleting quiz..."
         tone="danger"
+        emphasizedActions
       />
 
       <ConfirmActionModal
@@ -119,32 +155,30 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         icon={X}
         title="Take this quiz off the lesson?"
         description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              <strong className="font-semibold text-(--text)">
-                &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
-              </strong>{" "}
-              and its questions are kept. This lesson stops being a quiz lesson,
-              and learners can no longer open the quiz from this lesson.{" "}
-              {attemptsWarning(
+          <>
+            <ConfirmLines
+              question={<>Take {quizName} off this lesson?</>}
+              warning={attemptsWarning(
                 taken,
                 "Taking it off this lesson removes it for them too.",
               )}
-            </p>
-            {authoring.deleteAssignmentMutation.isError && (
+              quiet="The quiz and its questions are kept. This lesson stops being a quiz lesson, and learners can no longer open the quiz from this lesson."
+            />
+            {authoring.deleteAssignmentMutation.isError ? (
               <DialogError
                 message={`Could not take the quiz off this lesson: ${
                   authoring.deleteAssignmentMutation.error?.message ||
                   "Something went wrong."
                 }`}
               />
-            )}
-          </div>
+            ) : null}
+          </>
         }
         cancelLabel="Cancel"
         confirmLabel="Take quiz off lesson"
         pendingLabel="Taking it off..."
         tone="accent"
+        emphasizedActions
       />
     </>
   );
