@@ -109,32 +109,14 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
 }
 
 /**
- * Every video upload of this editor page, with its percent, any failure and
- * a Retry. It also guards the uploads: closing or reloading the tab, or
- * leaving the editor page by a link, asks first; leaving for good stops the
- * uploads that are still sending (their parts are kept, so choosing the
- * same file again carries on from there).
- *
- * Put it in the page's bottom dock. The keeper itself lives outside the
- * page (store/lessonVideoUploadKeeper.ts): the tray only shows it.
+ * The "Leave while a video uploads?" question. Its own component so a page
+ * that asks the question itself (the course editor, in StagedChangesLeaveGuard)
+ * registers no second blocker: a router keeps only the last one.
  */
-export function UploadTray({
-  leaveQuestion = true,
-}: {
-  leaveQuestion?: boolean;
-}) {
-  const uploads = useKeptUploads();
-  const newBuildWaiting = useNewBuildWaiting();
-  const running = uploads.some((upload) => upload.status !== "failed");
-  const idle = !running;
-
-  useBeforeUnloadWarning(running);
-  useEffect(() => () => pauseKeptUploads(), []);
-
+function UploadLeaveQuestion({ idle }: { idle: boolean }) {
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      leaveQuestion &&
-      running &&
+      !idle &&
       editorPage(currentLocation.pathname) !==
         editorPage(nextLocation.pathname),
   );
@@ -162,45 +144,71 @@ export function UploadTray({
     if (back?.isConnected) requestAnimationFrame(() => back.focus());
   };
 
-  if (uploads.length === 0 && !newBuildWaiting && !blocked) return null;
+  if (!blocked) return null;
 
   return (
-    <div className="pointer-events-auto mt-2 flex w-full max-w-xl flex-col gap-3">
-      {blocked ? (
-        <div
-          role="alertdialog"
-          aria-label="Leave while a video uploads?"
-          aria-describedby={textId}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            stay();
-          }}
-          className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[0.86rem] text-(--text) shadow-(--card-shadow)"
+    <div
+      role="alertdialog"
+      aria-label="Leave while a video uploads?"
+      aria-describedby={textId}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        stay();
+      }}
+      className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[0.86rem] text-(--text) shadow-(--card-shadow)"
+    >
+      <span id={textId} className="min-w-0 flex-1 basis-60">
+        A video is still uploading. If you leave, it stops. Open the lesson
+        again and choose the same file to carry on from where it stopped.
+      </span>
+      <span className="flex shrink-0 gap-2">
+        <Button
+          ref={stayRef}
+          variant="quiet"
+          onClick={stay}
+          className="max-sm:h-11"
         >
-          <span id={textId} className="min-w-0 flex-1 basis-60">
-            A video is still uploading. If you leave, it stops. Open the lesson
-            again and choose the same file to carry on from where it stopped.
-          </span>
-          <span className="flex shrink-0 gap-2">
-            <Button
-              ref={stayRef}
-              variant="quiet"
-              onClick={stay}
-              className="max-sm:h-11"
-            >
-              Stay
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => blocker.proceed?.()}
-              className="max-sm:h-11"
-            >
-              Leave and stop the upload
-            </Button>
-          </span>
-        </div>
-      ) : null}
+          Stay
+        </Button>
+        <Button
+          variant="danger"
+          onClick={() => blocker.proceed?.()}
+          className="max-sm:h-11"
+        >
+          Leave and stop the upload
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Every video upload of this editor page, with its percent, any failure and
+ * a Retry. It also guards the uploads: closing or reloading the tab, or
+ * leaving the editor page by a link, asks first; leaving for good stops the
+ * uploads that are still sending (their parts are kept, so choosing the
+ * same file again carries on from there).
+ *
+ * Put it in the page's bottom dock. The keeper itself lives outside the
+ * page (store/lessonVideoUploadKeeper.ts): the tray only shows it.
+ */
+export function UploadTray({
+  leaveQuestion = true,
+}: {
+  leaveQuestion?: boolean;
+}) {
+  const uploads = useKeptUploads();
+  const newBuildWaiting = useNewBuildWaiting();
+  const running = uploads.some((upload) => upload.status !== "failed");
+  const idle = !running;
+
+  useBeforeUnloadWarning(running);
+  useEffect(() => () => pauseKeptUploads(), []);
+
+  return (
+    <div className="pointer-events-auto mt-2 flex empty:hidden w-full max-w-xl flex-col gap-3">
+      {leaveQuestion ? <UploadLeaveQuestion idle={idle} /> : null}
 
       {uploads.length > 0 || newBuildWaiting ? (
         <section
