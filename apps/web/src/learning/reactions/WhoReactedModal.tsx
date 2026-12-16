@@ -96,6 +96,20 @@ export function WhoReactedModal({
         e.preventDefault();
         closeDialog();
       }}
+      // The card is the dialog itself, so a click that lands outside its box
+      // is a click on the backdrop around it.
+      onClick={(e) => {
+        // Only a click on the dialog itself (a keyboard press on a button
+        // inside reports position 0,0 and must not count).
+        if (e.target !== e.currentTarget) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const outside =
+          e.clientX < box.left ||
+          e.clientX > box.right ||
+          e.clientY < box.top ||
+          e.clientY > box.bottom;
+        if (outside) closeDialog();
+      }}
       className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl touch-none overscroll-contain backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       {/* Header */}
