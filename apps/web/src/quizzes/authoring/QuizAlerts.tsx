@@ -106,7 +106,7 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
                 &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
               </strong>{" "}
               and its questions are kept. This lesson stops being a quiz lesson,
-              and learners no longer see the quiz.
+              and learners can no longer open the quiz from this lesson.
             </p>
             {authoring.deleteAssignmentMutation.isError && (
               <p className="text-red-400 font-medium pt-1">

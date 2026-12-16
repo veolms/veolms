@@ -1304,6 +1304,12 @@ export function useQuizAuthoring({
       if (updateQuestion.error) {
         updateQuestion.reset();
       }
+      // Reopened, it shows what is stored, so an edit of it that did not save
+      // is let go: it is not left to hold up Save changes unseen.
+      if (failedQuestionSavesRef.current.delete(question.id)) {
+        if (!hasFailedSave(currentQuizIdRef.current))
+          setQuestionSaveStatus((curr) => (curr === "failed" ? null : curr));
+      }
       setEditingQuestionId(question.id);
       setEditingStableKey(question.id);
       setPrompt(question.prompt);
@@ -1960,12 +1966,17 @@ export function useQuizAuthoring({
   // The server gives every question a new id when it first clones a published
   // quiz into a draft (from any save). A failed save follows its question to
   // the copy, so a later Retry writes where the question is now. Mapped by
-  // position, and only while the list is as long as before and the prompt at
-  // that position is the same: anything else (a question deleted or changed
-  // by someone else) drops the save rather than send it to a stranger.
+  // position, and only while the list is as long as before and the question
+  // at that position is the same in everything but its ids: anything else (a
+  // question deleted, added or changed by someone else) drops the save and
+  // says so, rather than send it to a stranger.
   const editableNow = (version?.questions ?? []).map((q) => ({
     id: q.id,
-    prompt: q.prompt,
+    content: JSON.stringify({
+      ...q,
+      id: undefined,
+      options: q.options.map((option) => ({ ...option, id: undefined })),
+    }),
   }));
   const editableKey = `${quizId}|${editableNow.map((q) => q.id).join(",")}`;
   const editableThenRef = useRef<{
@@ -1986,7 +1997,7 @@ export function useQuizAuthoring({
         at >= 0 && then.questions.length === editableNow.length
           ? editableNow[at]
           : undefined;
-      if (copy && copy.prompt === then.questions[at]?.prompt)
+      if (copy && copy.content === then.questions[at]?.content)
         failedQuestionSavesRef.current.set(copy.id, {
           ...failed,
           questionId: copy.id,
@@ -2005,16 +2016,19 @@ export function useQuizAuthoring({
 
   /** The banner's X: the question save on its way keeps its callbacks. */
   const dismissErrors = () => {
-    create.reset();
-    addQuestion.reset();
-    if (!questionSaveInFlightRef.current) updateQuestion.reset();
-    deleteQuestion.reset();
-    deleteQuizMutation.reset();
-    deleteAssignmentMutation.reset();
-    publish.reset();
-    assign.reset();
-    updateAssignment.reset();
-    updateQuiz.reset();
+    // Only what holds an error: resetting a request still on its way would
+    // cut it loose from the callbacks that finish its work.
+    if (create.error) create.reset();
+    if (addQuestion.error) addQuestion.reset();
+    if (updateQuestion.error && !questionSaveInFlightRef.current)
+      updateQuestion.reset();
+    if (deleteQuestion.error) deleteQuestion.reset();
+    if (deleteQuizMutation.error) deleteQuizMutation.reset();
+    if (deleteAssignmentMutation.error) deleteAssignmentMutation.reset();
+    if (publish.error) publish.reset();
+    if (assign.error) assign.reset();
+    if (updateAssignment.error) updateAssignment.reset();
+    if (updateQuiz.error) updateQuiz.reset();
     setPublishNotice(null);
   };
   // The failed-save notice goes once none is left (retried, or its question
@@ -2026,7 +2040,7 @@ export function useQuizAuthoring({
   const errorMessage =
     quizErrorMessage(anyError) ??
     (publishNotice === "failed-save"
-      ? "A question's edit did not save. Open that question and save it again, then try again."
+      ? "A question's edit did not save. Retry saving it, or reopen the question to see what is stored, then try again."
       : publishNotice === "question-gone"
         ? "A question was changed or deleted by someone else, so its unsaved edit was dropped."
         : publishNotice === "status-changed"
