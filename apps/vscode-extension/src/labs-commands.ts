@@ -1,7 +1,5 @@
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { writeFile } from "node:fs/promises";
 
 import * as vscode from "vscode";
 
@@ -20,8 +18,7 @@ import {
   runCommand,
   UNSAFE_NAME,
 } from "./lab-run.ts";
-import { OpenFileError, placeFile } from "./local-fs.ts";
-import { checkRelativePath } from "./open-file.ts";
+import { OpenFileError } from "./local-fs.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import {
   hasLabs,
@@ -50,6 +47,8 @@ export interface LabsDeps {
   openRunTests(args: OpenArgs): Promise<void>;
 }
 
+/** Where Compare shows the online text. */
+const ONLINE_SCHEME = `${FLAVOUR.name}-online`;
 const NO_LAB = "This lab is no longer in the course.";
 
 /** A menu button hands over the tree row; a click hands over the arguments. */
@@ -68,6 +67,12 @@ export function createLabs(deps: LabsDeps) {
     .then(() => updateRunnable())
     .catch(() => undefined);
 
+  const onlineText = new Map<string, string>();
+  const onlineProvider = vscode.workspace.registerTextDocumentContentProvider(
+    ONLINE_SCHEME,
+    { provideTextDocumentContent: (uri) => onlineText.get(uri.toString()) },
+  );
+
   const sync = createLabSync({
     api: deps.api,
     now: Date.now,
@@ -82,19 +87,19 @@ export function createLabs(deps: LabsDeps) {
     compare: async (folder, pairs) => {
       const state = await readLabState(folder);
       if (!state) return;
-      const base = join(
-        tmpdir(),
-        `${FLAVOUR.name}-compare`,
-        state.assignmentId,
-      );
       for (const { path, online } of pairs) {
-        const file = await placeFile(base, checkRelativePath(path));
-        await writeFile(file, online, "utf8");
+        // The online text lives in memory: nothing is written outside the opened folder.
+        const uri = vscode.Uri.from({
+          scheme: ONLINE_SCHEME,
+          path: `/${path}`,
+          query: state.assignmentId,
+        });
+        onlineText.set(uri.toString(), online);
         await vscode.commands.executeCommand(
           "vscode.diff",
-          vscode.Uri.file(file),
+          uri,
           vscode.Uri.file(join(folder, path)),
-          `${path}: online <-> local`,
+          `${path} (online ↔ local)`,
         );
       }
     },
@@ -516,6 +521,8 @@ export function createLabs(deps: LabsDeps) {
     },
     dispose: () => {
       sync.dispose();
+      onlineProvider.dispose();
+      onlineText.clear();
       closeListener.dispose();
       editorListener.dispose();
     },

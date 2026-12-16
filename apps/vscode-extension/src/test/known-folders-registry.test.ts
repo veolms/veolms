@@ -16,9 +16,9 @@ describe("known lab folders", () => {
         join(lab, ".procodrr", "lab.json"),
         JSON.stringify({
           site: "https://a.test",
-          courseId: "c",
+          courseId: crypto.randomUUID(),
           lessonId: null,
-          assignmentId: "a",
+          assignmentId: crypto.randomUUID(),
           versionId: "v",
           kind: "function",
           entry: "index.js",

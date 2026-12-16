@@ -45,4 +45,17 @@ describe("lab state", () => {
     await writeFile(file, JSON.stringify({ ...STATE, extra: 1 }));
     assert.equal(await readLabState(folder), undefined);
   });
+
+  it("is undefined when the assignment or course id is not a uuid", async () => {
+    const folder = join(dir, "not-uuid");
+    await mkdir(join(folder, ".procodrr"), { recursive: true });
+    const file = join(folder, ".procodrr", "lab.json");
+    for (const bad of [
+      { assignmentId: "../../escape" },
+      { courseId: "not-a-uuid" },
+    ]) {
+      await writeFile(file, JSON.stringify({ ...STATE, ...bad }));
+      assert.equal(await readLabState(folder), undefined);
+    }
+  });
 });

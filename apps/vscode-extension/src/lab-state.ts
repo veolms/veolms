@@ -11,10 +11,10 @@ const hashes = z.record(z.string(), z.string());
 /** What the extension remembers about one lab folder: `files` and `readOnly` are path -> sha256 of the text as last synced or written. */
 const labStateSchema = z.strictObject({
   site: z.string(),
-  courseId: z.string(),
+  courseId: z.uuid(),
   // The contract allows a lab with no lesson.
   lessonId: z.string().nullable(),
-  assignmentId: z.string(),
+  assignmentId: z.uuid(),
   versionId: z.string(),
   kind: z.enum(["function", "node"]),
   entry: z.string(),

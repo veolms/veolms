@@ -36,7 +36,7 @@ async function setup(
   await put("README.md", "read me");
   await writeLabState(root, {
     site: "https://learn.example.com",
-    courseId: "c",
+    courseId: crypto.randomUUID(),
     lessonId: "l",
     assignmentId: LAB,
     versionId: "v",
