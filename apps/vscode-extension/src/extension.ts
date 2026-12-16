@@ -235,8 +235,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   syncLive();
-  // Nothing runs a file yet; the Run with Node button stays hidden until it can.
-  void vscode.commands.executeCommand("setContext", id("runnable"), false);
+  labs.updateRunnable();
   void labs.resume();
   void labs.syncAll();
   context.subscriptions.push(
@@ -297,10 +296,10 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
-    // Stubs: running a lab and its tests arrive in later updates.
-    vscode.commands.registerCommand(id("runLab"), labs.openLab),
+    vscode.commands.registerCommand(id("runLab"), labs.runLab),
+    vscode.commands.registerCommand(id("runFile"), labs.runFile),
+    // Stub: running a lab's tests arrives in a later update.
     vscode.commands.registerCommand(id("runTests"), labs.openLab),
-    vscode.commands.registerCommand(id("runFile"), () => undefined),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>
       vscode.commands.executeCommand(

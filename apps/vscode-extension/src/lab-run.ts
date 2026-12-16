@@ -1,0 +1,61 @@
+import { extname, isAbsolute, relative } from "node:path";
+
+const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const TYPESCRIPT = new Set([".ts", ".mts", ".cts"]);
+
+/** Unflagged type stripping arrived in Node 23.6.0 and was backported to 22.18.0 (nodejs.org release notes). */
+export function nodeSupportsTs(version: string): boolean {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return (
+    major >= 24 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18)
+  );
+}
+
+export const isRunnable = (file: string): boolean =>
+  RUNNABLE.has(extname(file).toLowerCase());
+
+export const runCommand = (relativeFile: string): string =>
+  `node "${relativeFile.replaceAll("\\", "/")}"`;
+
+/** The longest known folder that contains the file. */
+export function folderOf(
+  file: string,
+  folders: Iterable<string>,
+): string | undefined {
+  let best: string | undefined;
+  for (const folder of folders) {
+    const from = relative(folder, file);
+    if (from === "" || from.startsWith("..") || isAbsolute(from)) continue;
+    if (best === undefined || folder.length > best.length) best = folder;
+  }
+  return best;
+}
+
+export type NodeCheck =
+  { ok: true } | { ok: false; message: string; link?: string };
+
+/** `exec` is `execFile` of `node --version` run by the caller. */
+export async function checkNode(
+  deps: { exec(command: string, args: string[]): Promise<string> },
+  file: string,
+): Promise<NodeCheck> {
+  let version: string;
+  try {
+    version = (await deps.exec("node", ["--version"])).trim();
+  } catch {
+    return {
+      ok: false,
+      message:
+        "Node.js was not found. Install it from nodejs.org, then press Run again.",
+      link: "https://nodejs.org",
+    };
+  }
+  if (TYPESCRIPT.has(extname(file).toLowerCase()) && !nodeSupportsTs(version))
+    return {
+      ok: false,
+      message: `This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). You have ${version}.`,
+    };
+  return { ok: true };
+}
