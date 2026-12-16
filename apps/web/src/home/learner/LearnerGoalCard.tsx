@@ -188,20 +188,23 @@ export function LearnerGoalCard({
           aria-valuemax={100}
           aria-valuenow={Math.min(100, percent)}
           aria-valuetext={`${today.done} of ${today.goal}`}
-          className="mt-4 flex h-2.5 gap-1 overflow-hidden rounded-full bg-current/10"
+          className={`mt-4 flex h-2.5 overflow-hidden rounded-full ${
+            beyond ? "gap-0.5" : "bg-current/10"
+          }`}
         >
           <span
             style={{ width: `${barShare}%` }}
-            // Past the goal the two parts are each rounded at both ends,
-            // with the track between them; the glow would fill that space.
-            className={`h-full shrink-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
+            // Past the goal the two parts sit 2px apart (the track
+            // is not drawn, so the card shows in the gap); a glow
+            // would spill over it.
+            className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
               beyond
                 ? ""
-                : "shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
+                : "rounded-r-full shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
             }`}
           />
           {beyond ? (
-            <span className="h-full min-w-0 flex-1 rounded-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
+            <span className="h-full min-w-0 flex-1 rounded-r-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
           ) : null}
         </div>
 

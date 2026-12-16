@@ -112,7 +112,7 @@ import { sectionTitlePath } from "./KeptCurriculum";
  * shared button's own height, padding and size.
  */
 const CARD_ACTION_SIZE =
-  "h-8.5! px-3! text-[0.84rem]! max-sm:h-11! max-sm:px-4!";
+  "h-8.5! px-3! text-[calc(0.84rem*var(--le-scale,1))]! max-sm:h-11! max-sm:px-4!";
 
 /** An icon button of a section's row (rename, delete, open or close). */
 const SECTION_ICON_BUTTON =
@@ -151,7 +151,7 @@ function SectionTitleInput({
   return (
     <input
       type="text"
-      className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.9rem] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+      className="border border-(--accent) rounded-md px-2 py-0.75 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[calc(0.9rem*var(--le-scale,1))] font-semibold outline-none disabled:opacity-60 disabled:cursor-not-allowed"
       value={title}
       autoFocus
       disabled={disabled}
@@ -914,7 +914,7 @@ export function CurriculumStepPanel({
         {(isReorderingSections || reorderSectionsMutation.isPending) && (
           <p
             role="status"
-            className="m-0 inline-flex items-center gap-1.5 text-[0.8125rem] text-(--le-text-2)"
+            className="m-0 inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)"
           >
             <CircleNotch size={13} className="animate-spin text-(--accent)" />
             <span>Saving section order...</span>
@@ -951,10 +951,10 @@ export function CurriculumStepPanel({
             <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) mb-3.5">
               <BookOpen size={24} weight="bold" />
             </div>
-            <h3 className="m-0 text-(--text) text-[1.05rem] font-bold">
+            <h3 className="m-0 text-(--text) text-[calc(1.05rem*var(--le-scale,1))] font-bold">
               No sections added yet
             </h3>
-            <p className="m-0 mt-1.5 max-w-[320px] text-(--muted) text-[0.84rem]">
+            <p className="m-0 mt-1.5 max-w-[320px] text-(--muted) text-[calc(0.84rem*var(--le-scale,1))]">
               Add your first section to start building your course
               curriculum.
             </p>
@@ -1098,7 +1098,7 @@ export function CurriculumStepPanel({
                       </div>
                     ) : (
                       <span
-                        className={`min-w-0 break-words text-(--text) text-[0.9375rem] leading-snug font-bold ${
+                        className={`min-w-0 break-words text-(--text) text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold ${
                           sec.isPendingCreation ||
                           updatingSectionId === sec.id ||
                           deletingSectionId === sec.id
@@ -1114,7 +1114,7 @@ export function CurriculumStepPanel({
                         {sec.title}
                       </span>
                     )}
-                    <span className="mt-0.5 text-[0.8125rem] font-normal text-(--le-text-3)">
+                    <span className="mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] font-normal text-(--le-text-3)">
                       {sec.lessons.length}{" "}
                       {sec.lessons.length === 1
                         ? "lesson"
@@ -1124,7 +1124,7 @@ export function CurriculumStepPanel({
                 </div>
                 <div className="flex shrink-0 items-center gap-1 max-[768px]:gap-0">
                   {sec.isPendingCreation ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-(--accent)"
@@ -1132,7 +1132,7 @@ export function CurriculumStepPanel({
                       <span>Creating...</span>
                     </span>
                   ) : deletingSectionId === sec.id ? (
-                    <span className="inline-flex items-center gap-1 text-red-400 text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
+                    <span className="inline-flex items-center gap-1 text-red-400 text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-red-400"
@@ -1140,7 +1140,7 @@ export function CurriculumStepPanel({
                       <span>Deleting...</span>
                     </span>
                   ) : reorderingLessonsSectionId === sec.id ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
                         className="animate-spin text-(--accent)"
@@ -1498,7 +1498,7 @@ export function CurriculumStepPanel({
                                                 e.stopPropagation()
                                               }
                                             >
-                                              <span className="shrink-0 text-(--text) text-[0.88rem] font-medium">
+                                              <span className="shrink-0 text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-medium">
                                                 {lesIndex + 1}.{" "}
                                               </span>
                                               <input
@@ -1511,8 +1511,6 @@ export function CurriculumStepPanel({
                                                 style={{
                                                   fontFamily:
                                                     "inherit",
-                                                  fontSize:
-                                                    "0.88rem",
                                                   fontWeight: 500,
                                                   lineHeight: 1.5,
                                                   borderRadius:
@@ -1559,7 +1557,7 @@ export function CurriculumStepPanel({
                                                   }
                                                 }}
                                                 placeholder="e.g. Introduction to React Hooks"
-                                                className="h-7 min-w-0 flex-1 border border-[color-mix(in_srgb,var(--accent)_52%,transparent)] rounded-[6px] px-2 py-0.5 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[0.88rem] font-medium leading-[1.5] outline-none [font-family:inherit] focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
+                                                className="h-7 min-w-0 flex-1 border border-[color-mix(in_srgb,var(--accent)_52%,transparent)] rounded-[6px] px-2 py-0.5 text-(--text) bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-[calc(0.88rem*var(--le-scale,1))] font-medium leading-[1.5] outline-none [font-family:inherit] focus:border-(--accent) disabled:opacity-60 disabled:cursor-not-allowed"
                                               />
                                               <button
                                                 type="button"
@@ -1585,7 +1583,7 @@ export function CurriculumStepPanel({
                                             </div>
                                           ) : (
                                             <div className="group/title flex min-w-0 flex-1 items-center gap-1.5">
-                                              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-(--text) text-[0.88rem] font-medium cursor-pointer">
+                                              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-medium cursor-pointer">
                                                 {lesIndex + 1}.{" "}
                                                 {les.title}
                                               </span>
@@ -1616,7 +1614,7 @@ export function CurriculumStepPanel({
                                         </div>
                                         <div className="flex items-center gap-2 max-[768px]:w-full max-sm:flex-wrap max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
                                           {les.isPendingCreation ? (
-                                            <span className="inline-flex items-center gap-1 text-(--accent) text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                                            <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                                               <CircleNotch
                                                 size={12}
                                                 className="animate-spin text-(--accent)"
@@ -1627,7 +1625,7 @@ export function CurriculumStepPanel({
                                             </span>
                                           ) : deletingLessonId ===
                                             les.id ? (
-                                            <span className="inline-flex items-center gap-1 text-red-400 text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
+                                            <span className="inline-flex items-center gap-1 text-red-400 text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-red-500/10 border border-red-500/28">
                                               <CircleNotch
                                                 size={12}
                                                 className="animate-spin text-red-400"
@@ -1647,7 +1645,7 @@ export function CurriculumStepPanel({
                                           {les.isPublished ===
                                             false && (
                                             <span
-                                              className="inline-flex items-center gap-1 text-[#f59e0b] text-[0.74rem] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
+                                              className="inline-flex items-center gap-1 text-[#f59e0b] text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
                                               title="Draft mode: This lesson is not published and is hidden from students."
                                             >
                                               <EyeSlash
@@ -1773,7 +1771,7 @@ export function CurriculumStepPanel({
                                         >
                                           {les.isPendingCreation ? (
                                             <div className="flex min-h-48 items-center justify-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-5 py-8">
-                                              <div className="flex items-center gap-2 text-(--muted) text-[0.86rem] font-semibold">
+                                              <div className="flex items-center gap-2 text-(--muted) text-[calc(0.86rem*var(--le-scale,1))] font-semibold">
                                                 <CircleNotch
                                                   size={16}
                                                   className="animate-spin text-(--accent)"
@@ -2078,7 +2076,7 @@ export function CurriculumStepPanel({
                                                         <div className="flex items-center justify-between gap-3">
                                                           <label
                                                             id={`les-desc-label-${les.id}`}
-                                                            className="text-(--text-secondary) text-[0.84rem] font-semibold"
+                                                            className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold"
                                                           >
                                                             Lesson
                                                             Description
@@ -2172,7 +2170,7 @@ export function CurriculumStepPanel({
                                                       inert={!editsLessonContent}
                                                       className="flex flex-col gap-2 mb-4"
                                                     >
-                                                      <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                      <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                         Content Type
                                                         {""}
                                                         <span className="text-[#ff5252] ml-0.5">
@@ -2223,10 +2221,10 @@ export function CurriculumStepPanel({
                                                             />
                                                           </div>
                                                           <div className="flex flex-col min-w-0">
-                                                            <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
+                                                            <span className="text-(--text) text-[calc(0.82rem*var(--le-scale,1))] font-bold leading-tight truncate">
                                                               Video
                                                             </span>
-                                                            <span className="text-(--muted) text-[0.70rem] truncate">
+                                                            <span className="text-(--muted) text-[calc(0.70rem*var(--le-scale,1))] truncate">
                                                               Video
                                                               lesson
                                                             </span>
@@ -2276,10 +2274,10 @@ export function CurriculumStepPanel({
                                                             />
                                                           </div>
                                                           <div className="flex flex-col min-w-0">
-                                                            <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
+                                                            <span className="text-(--text) text-[calc(0.82rem*var(--le-scale,1))] font-bold leading-tight truncate">
                                                               Document
                                                             </span>
-                                                            <span className="text-(--muted) text-[0.70rem] truncate">
+                                                            <span className="text-(--muted) text-[calc(0.70rem*var(--le-scale,1))] truncate">
                                                               PDF /
                                                               Reading
                                                             </span>
@@ -2291,7 +2289,7 @@ export function CurriculumStepPanel({
                                                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                                       {/* Content Source Controls (Video or Document) */}
                                                       <div className="flex flex-col gap-2 mb-0">
-                                                        <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                        <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                           {les.contentType ===
                                                           "video"
                                                             ? "Video Source"
@@ -2399,7 +2397,7 @@ export function CurriculumStepPanel({
 
                                                       {/* Lesson Publishing Status */}
                                                       <div className="flex flex-col gap-2 mb-0">
-                                                        <label className="text-(--text-secondary) text-[0.84rem] font-semibold">
+                                                        <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                           Publishing
                                                           Status
                                                         </label>
@@ -2442,7 +2440,7 @@ export function CurriculumStepPanel({
                                                             les.isPendingCreation
                                                           }
                                                           ariaLabel="Publishing status"
-                                                          triggerClassName="!h-9 !w-full !rounded-[8px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[0.84rem] !text-(--text) !bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-semibold disabled:!opacity-60"
+                                                          triggerClassName="!h-9 !w-full !rounded-[8px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !px-3 !text-[calc(0.84rem*var(--le-scale,1))] !text-(--text) !bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-semibold disabled:!opacity-60"
                                                         />
                                                       </div>
                                                     </div>
@@ -2452,11 +2450,11 @@ export function CurriculumStepPanel({
                                                       className={`flex items-center justify-between border border-[color-mix(in_srgb,var(--text)_10%,transparent)] rounded-[8px] px-3 py-2 bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] mb-3 ${les.isPendingCreation ? "opacity-60 pointer-events-none" : ""}`}
                                                     >
                                                       <div className="pr-3">
-                                                        <strong className="block mb-0.5 text-(--text) text-[0.88rem] font-[650]">
+                                                        <strong className="block mb-0.5 text-(--text) text-[calc(0.88rem*var(--le-scale,1))] font-[650]">
                                                           Free
                                                           Preview
                                                         </strong>
-                                                        <p className="m-0 text-(--muted) text-[0.78rem]">
+                                                        <p className="m-0 text-(--muted) text-[calc(0.78rem*var(--le-scale,1))]">
                                                           Allow
                                                           prospective
                                                           students

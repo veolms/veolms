@@ -75,7 +75,7 @@ export function CourseCertificateNote({
     <div className="flex flex-col gap-2">
       <label
         htmlFor={inputId}
-        className="text-[0.84rem] font-semibold text-(--text-secondary)"
+        className="text-[calc(0.84rem*var(--le-scale,1))] font-semibold text-(--text-secondary)"
       >
         Line under the course title
       </label>
@@ -110,7 +110,7 @@ export function CourseCertificateNote({
       </div>
       <p
         id={noteId}
-        className={`m-0 text-[0.78rem] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
+        className={`m-0 text-[calc(0.78rem*var(--le-scale,1))] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
       >
         {save.error
           ? save.error.message

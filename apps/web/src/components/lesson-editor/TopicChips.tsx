@@ -118,7 +118,7 @@ export function TopicChips({
             }
             if (add(draft)) setDraft("");
           }}
-          className="h-6.5 min-w-28 flex-1 bg-transparent px-1 text-base! text-(--text) outline-none placeholder:text-(--le-text-4) sm:text-[0.8125rem]!"
+          className="h-6.5 min-w-28 flex-1 bg-transparent px-1 text-base! text-(--text) outline-none placeholder:text-(--le-text-4) sm:text-[calc(0.8125rem*var(--le-scale,1))]!"
         />
         <span id={countId} className="sr-only">
           {chips.length} of {max} topics. Press Enter or a comma to add one.

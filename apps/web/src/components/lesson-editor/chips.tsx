@@ -19,7 +19,7 @@ export function StatusWord({
   children: string;
 }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.75 text-[0.8125rem] font-semibold whitespace-nowrap text-(--text-secondary)">
+    <span className="inline-flex shrink-0 items-center gap-1.75 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--text-secondary)">
       <span
         aria-hidden="true"
         className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[tone]}`}

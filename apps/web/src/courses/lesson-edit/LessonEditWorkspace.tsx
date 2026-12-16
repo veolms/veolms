@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
@@ -69,6 +69,7 @@ import {
   type LessonEditSideListItem,
 } from "./LessonEditSideList";
 import { LessonEditTopBar } from "./LessonEditTopBar";
+import { useEditorBack } from "../editorReturn";
 import { LessonPartFacts } from "./lessonPartFacts";
 import {
   isLessonEditPart,
@@ -278,6 +279,15 @@ export function LessonEditWorkspace({
   // The chosen part is in the address (?part=), so a reload or a shared
   // link opens it. By default: the notes when the lesson has some.
   const [searchParams, setSearchParams] = useSearchParams();
+  // The entry's state holds the page Back returns to (editorReturn.ts):
+  // changing part replaces the entry, so the state goes along.
+  const locationState = useLocation().state as unknown;
+  // Back: the page this editor was opened from, else Edit course.
+  const back = useEditorBack({
+    href: curriculumHref,
+    label: "Edit course",
+    name: "Back to Edit course",
+  });
   const requested = searchParams.get("part");
   const isAvailable = (part: LessonEditPart) =>
     available.some((item) => item.id === part);
@@ -295,9 +305,9 @@ export function LessonEditWorkspace({
           next.set("part", part);
           return next;
         },
-        { replace: true, preventScrollReset: true },
+        { replace: true, preventScrollReset: true, state: locationState },
       ),
-    [setSearchParams],
+    [setSearchParams, locationState],
   );
 
   const [opened, setOpened] = useState<ReadonlySet<LessonEditPart>>(
@@ -536,7 +546,7 @@ export function LessonEditWorkspace({
   return (
     <>
       <LessonEditTopBar
-        curriculumHref={curriculumHref}
+        back={back}
         // The notes may be in a part not on screen, where their own "leave
         // without saving?" question would not be seen: asked here instead.
         confirmLeave={() =>

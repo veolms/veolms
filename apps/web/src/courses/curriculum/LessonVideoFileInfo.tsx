@@ -11,9 +11,9 @@ import { useMediaSource } from "../../services/media";
 const COPIED_FOR_MS = 1800;
 
 const nameClass =
-  "m-0 truncate text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text)";
+  "m-0 truncate text-[calc(0.82rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] font-bold text-(--text)";
 const metaClass =
-  "m-0 mt-0.5 truncate text-[0.70rem] sm:text-[0.74rem] text-(--muted)";
+  "m-0 mt-0.5 truncate text-[calc(0.70rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--muted)";
 
 export interface LessonVideoFileInfoProps {
   mediaId: string;
@@ -58,7 +58,7 @@ export function LessonVideoFileInfo({
           rel="noopener noreferrer"
           title={`${title}\n${source.url}`}
           aria-label={`${title} (opens on YouTube in a new tab)`}
-          className="m-0 text-[0.82rem] sm:text-[0.86rem] font-bold text-(--text) leading-snug group inline-flex min-w-0 items-center gap-1 rounded-[4px] no-underline underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+          className="m-0 text-[calc(0.82rem*var(--le-scale,1))] sm:text-[calc(0.86rem*var(--le-scale,1))] font-bold text-(--text) leading-snug group inline-flex min-w-0 items-center gap-1 rounded-[4px] no-underline underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         >
           <span className="line-clamp-2 min-w-0 break-words">{title}</span>
           <ArrowSquareOut
@@ -71,7 +71,7 @@ export function LessonVideoFileInfo({
         <CopyYoutubeLinkButton url={source.url} />
       </div>
       <p className={`${metaClass} flex min-w-0 items-center gap-1.5`}>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-red-500/12 px-1.5 py-px text-[0.66rem] sm:text-[0.68rem] font-semibold text-red-500">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-red-500/12 px-1.5 py-px text-[calc(0.66rem*var(--le-scale,1))] sm:text-[calc(0.68rem*var(--le-scale,1))] font-semibold text-red-500">
           <YoutubeLogo size={12} weight="fill" aria-hidden="true" />
           From YouTube
         </span>

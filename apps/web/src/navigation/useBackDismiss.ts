@@ -42,6 +42,21 @@ const getTopmostActiveLayer = () => {
   return topmostLayer;
 };
 
+/**
+ * The state for a layer's own history entry: the page's state, one position
+ * further. React Router's `idx` is the entry's position in the session;
+ * keeping it true means a Back that counts entries (the editors' Back)
+ * is not one short when a layer's entry is left behind.
+ */
+const layerHistoryState = (historyState: object, entryId: string) => {
+  const idx = (historyState as { idx?: unknown }).idx;
+  return {
+    ...historyState,
+    ...(typeof idx === "number" ? { idx: idx + 1 } : {}),
+    [OVERLAY_HISTORY_STATE_KEY]: entryId,
+  };
+};
+
 const scheduleActiveLayerRestoration = () => {
   if (activeLayerRestorationFrame !== null) return;
 
@@ -61,10 +76,7 @@ const scheduleActiveLayerRestoration = () => {
         ? currentState
         : {};
     window.history.pushState(
-      {
-        ...historyState,
-        [OVERLAY_HISTORY_STATE_KEY]: entryId,
-      },
+      layerHistoryState(historyState, entryId),
       "",
       window.location.href,
     );
@@ -118,10 +130,7 @@ const registerBackDismissLayer = (entryId: string, layer: BackDismissLayer) => {
       ? currentState
       : {};
   window.history.pushState(
-    {
-      ...historyState,
-      [OVERLAY_HISTORY_STATE_KEY]: entryId,
-    },
+    layerHistoryState(historyState, entryId),
     "",
     window.location.href,
   );

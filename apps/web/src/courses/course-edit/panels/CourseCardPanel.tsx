@@ -165,7 +165,7 @@ export function CourseCardPanel({
   ];
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+      <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
         In the course list
       </p>
       <div className="le-card overflow-hidden rounded-xl bg-(--surface)">
@@ -177,11 +177,11 @@ export function CourseCardPanel({
           </div>
         )}
         <div className="flex flex-col gap-2 px-3.5 pt-3 pb-3.5">
-          <p className="m-0 text-[0.9375rem] leading-snug font-bold break-words text-(--text)">
+          <p className="m-0 text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold break-words text-(--text)">
             {title.trim() || "Course Title"}
           </p>
           {shortDescription.trim() ? (
-            <p className="m-0 line-clamp-3 text-[0.8125rem] leading-normal break-words text-(--le-text-2)">
+            <p className="m-0 line-clamp-3 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal break-words text-(--le-text-2)">
               {shortDescription}
             </p>
           ) : null}
@@ -194,7 +194,7 @@ export function CourseCardPanel({
             ))}
           </p>
           {instructor ? (
-            <p className="m-0 flex items-center gap-1.5 text-[0.8125rem] text-(--le-text-2)">
+            <p className="m-0 flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)">
               <User size={14} aria-hidden="true" />
               {instructor}
             </p>
@@ -207,7 +207,7 @@ export function CourseCardPanel({
       {thumbnailActions ? (
         <CardThumbnailStatus thumbnail={thumbnail} actions={thumbnailActions} />
       ) : null}
-      <p className="m-0 mt-2 text-[0.8125rem] text-(--le-text-3)">
+      <p className="m-0 mt-2 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
         About this course
       </p>
       <AboutThisCourse
@@ -306,7 +306,7 @@ function CardThumbnail({
               className={`absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[rgb(17_21_28/0.72)] px-3 text-center backdrop-blur-[2px] transition-opacity duration-[160ms] ease-out motion-reduce:transition-none ${layerShown}`}
             >
               <span
-                className={`inline-flex items-center gap-2 rounded-[10px] border bg-(--surface-strong) px-4 py-2 text-[0.875rem] font-semibold ${
+                className={`inline-flex items-center gap-2 rounded-[10px] border bg-(--surface-strong) px-4 py-2 text-[calc(0.875rem*var(--le-scale,1))] font-semibold ${
                   dragging
                     ? "border-(--accent) text-(--accent)"
                     : "border-(--le-field-line) text-(--text)"
@@ -315,7 +315,7 @@ function CardThumbnail({
                 <UploadSimple size={16} weight="bold" />
                 {verb}
               </span>
-              <span className="text-[0.75rem] text-white/75">
+              <span className="text-[calc(0.75rem*var(--le-scale,1))] text-white/75">
                 Drop a picture or click. 1280 × 720, up to 10 MB.
               </span>
             </span>
@@ -323,7 +323,7 @@ function CardThumbnail({
                 corner. */}
             <span
               aria-hidden="true"
-              className="absolute right-2.5 bottom-2.5 hidden items-center gap-1.5 rounded-[10px] border border-white/15 bg-[rgb(23_27_34/0.85)] px-3 py-2 text-[0.8125rem] font-bold text-white [@media(hover:none)]:inline-flex"
+              className="absolute right-2.5 bottom-2.5 hidden items-center gap-1.5 rounded-[10px] border border-white/15 bg-[rgb(23_27_34/0.85)] px-3 py-2 text-[calc(0.8125rem*var(--le-scale,1))] font-bold text-white [@media(hover:none)]:inline-flex"
             >
               <UploadSimple size={14} weight="bold" />
               {thumbnail ? "Change" : "Upload"}
@@ -381,7 +381,7 @@ function CardThumbnailStatus({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p
           role="alert"
-          className="m-0 flex min-w-0 flex-1 basis-48 items-start gap-1 text-[0.78125rem] leading-normal text-(--danger)"
+          className="m-0 flex min-w-0 flex-1 basis-48 items-start gap-1 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--danger)"
         >
           <WarningCircle
             size={13}
@@ -415,7 +415,7 @@ function CardThumbnailStatus({
     return (
       <p
         role="alert"
-        className="m-0 flex items-start gap-1 text-[0.78125rem] leading-normal font-medium text-(--status-changes)"
+        className="m-0 flex items-start gap-1 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal font-medium text-(--status-changes)"
       >
         <WarningCircle
           size={13}
@@ -474,7 +474,7 @@ function AboutThisCourse({
         <div
           ref={textRef}
           id={textId}
-          className={`min-w-0 text-[0.8125rem] wrap-anywhere ${expanded ? "" : "line-clamp-6"}`}
+          className={`min-w-0 text-[calc(0.8125rem*var(--le-scale,1))] wrap-anywhere ${expanded ? "" : "line-clamp-6"}`}
         >
           <Suspense fallback={<p className="m-0">{text}</p>}>
             <DiscussionMarkdown
@@ -485,7 +485,7 @@ function AboutThisCourse({
           </Suspense>
         </div>
       ) : (
-        <p className="m-0 text-[0.8125rem] leading-normal text-(--le-text-3)">
+        <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-3)">
           The course description shows here as learners read it.
         </p>
       )}
@@ -495,7 +495,7 @@ function AboutThisCourse({
           aria-expanded={expanded}
           aria-controls={textId}
           onClick={() => setExpanded((was) => !was)}
-          className="mt-2 cursor-pointer border-none bg-transparent p-0 text-[0.8125rem] font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
+          className="mt-2 cursor-pointer border-none bg-transparent p-0 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
         >
           {expanded ? "Show less" : "Show more"}
         </button>

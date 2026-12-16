@@ -213,12 +213,12 @@ export function CourseQuizPricingCard({
       purpose="Whether the course quizzes cost extra"
     >
       {!courseId ? (
-        <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+        <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
           Save course basics before configuring quiz pricing.
         </p>
       ) : pricingQuery.isError ? (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[0.8125rem] font-medium text-(--danger)">
+          <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--danger)">
             Unable to load quiz pricing.{" "}
             {pricingQuery.error?.message ?? "Please try again."}
           </p>
@@ -252,7 +252,7 @@ export function CourseQuizPricingCard({
               { value: "paid", label: "Paid, course quiz pass" },
             ]}
           />
-          <p className="m-0 text-[0.8125rem] leading-normal text-(--le-text-2)">
+          <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
             {pricingType === "paid"
               ? "Learners buy one pass that opens every quiz in this course."
               : "Every quiz in this course comes with the course."}
@@ -302,7 +302,7 @@ export function CourseQuizPricingCard({
                     {discountPercent}% off
                   </span>
                 ) : null}
-                <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+                <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
                   A new quiz pass starts at {symbol}
                   {DEFAULT_PASS_PRICE}. Change it here.
                 </p>
@@ -312,7 +312,7 @@ export function CourseQuizPricingCard({
           {errorMessage ? (
             <p
               role="alert"
-              className="m-0 text-[0.8125rem] font-medium text-(--danger)"
+              className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--danger)"
             >
               {errorMessage}
             </p>
