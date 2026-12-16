@@ -65,6 +65,11 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   const labs = createLabs({
+    api,
+    signedInSite: async () => {
+      const site = sites.active();
+      return site && (await tokens.get(site)) ? site : undefined;
+    },
     model,
     setup: createLabSetup({ api }),
     // Global storage: the window reloads onto a new folder, and workspace storage would not follow.
@@ -233,12 +238,14 @@ export function activate(context: vscode.ExtensionContext): void {
   // Nothing runs a file yet; the Run with Node button stays hidden until it can.
   void vscode.commands.executeCommand("setContext", id("runnable"), false);
   void labs.resume();
+  void labs.syncAll();
   context.subscriptions.push(
     provider,
     labs,
     statusItem,
     output,
     { dispose: () => live.stop() },
+    vscode.workspace.onDidSaveTextDocument((doc) => labs.saved(doc.uri.fsPath)),
     vscode.window.registerTreeDataProvider(id("courses"), provider),
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
@@ -256,6 +263,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         model.refresh();
         syncLive();
+        void labs.syncAll();
         if (parts.path !== "/open") await deepLink.resume();
       },
     }),

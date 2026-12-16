@@ -1,12 +1,18 @@
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
+import { writeFile } from "node:fs/promises";
 
 import * as vscode from "vscode";
 
+import type { Api } from "./api.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { createLabSetup } from "./lab-setup.ts";
+import { readLabState } from "./lab-state.ts";
+import { createLabSync } from "./lab-sync.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
-import { OpenFileError } from "./local-fs.ts";
+import { OpenFileError, placeFile } from "./local-fs.ts";
+import { checkRelativePath } from "./open-file.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import {
   hasLabs,
@@ -17,6 +23,9 @@ import {
 } from "./tree-model.ts";
 
 export interface LabsDeps {
+  api: Pick<Api, "get" | "put">;
+  /** The site the learner is on, when there is one and they are signed in to it. */
+  signedInSite(): Promise<string | undefined>;
   model: Pick<TreeModel, "outline">;
   setup: ReturnType<typeof createLabSetup>;
   pending: {
@@ -42,7 +51,44 @@ export function createLabs(deps: LabsDeps) {
   const known = createKnownLabFolders();
   const folderPaths = () =>
     (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-  void known.scan(folderPaths()).catch(() => undefined);
+  const scanned = known.scan(folderPaths()).catch(() => undefined);
+
+  const sync = createLabSync({
+    api: deps.api,
+    now: Date.now,
+    timers: {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    ask: (message, choices) =>
+      Promise.resolve(
+        vscode.window.showWarningMessage(message, { modal: true }, ...choices),
+      ),
+    compare: async (folder, pairs) => {
+      const state = await readLabState(folder);
+      if (!state) return;
+      const base = join(
+        tmpdir(),
+        `${FLAVOUR.name}-compare`,
+        state.assignmentId,
+      );
+      for (const { path, online } of pairs) {
+        const file = await placeFile(base, checkRelativePath(path));
+        await writeFile(file, online, "utf8");
+        await vscode.commands.executeCommand(
+          "vscode.diff",
+          vscode.Uri.file(file),
+          vscode.Uri.file(join(folder, path)),
+          `${path}: online <-> local`,
+        );
+      }
+    },
+    showError,
+  });
+  const logSyncError = (error: unknown) =>
+    deps.log(
+      `[${new Date().toISOString()}] labs: sync failed — ${(error as Error).message}`,
+    );
 
   // One set-up at a time: two would race for the same free folder.
   let chain: Promise<unknown> = Promise.resolve();
@@ -137,6 +183,8 @@ export function createLabs(deps: LabsDeps) {
       );
       known.add(folder);
       if (skipped.length) showInfo(`Skipped: ${skipped.join(", ")}`);
+      // Newer online code is pulled (or asked about) before the file opens.
+      await sync.check(folder, { wait: true }).catch(logSyncError);
       await vscode.window.showTextDocument(vscode.Uri.file(entryFile));
     } catch (error) {
       fail(error);
@@ -167,6 +215,24 @@ export function createLabs(deps: LabsDeps) {
       }
     },
     registerFolder: known.add,
+    /** Every known lab folder of the signed-in site, brought in line with its online draft. */
+    async syncAll(): Promise<void> {
+      const site = await deps.signedInSite();
+      if (!site) return;
+      await scanned;
+      for (const folder of known.list()) {
+        if ((await readLabState(folder))?.site !== site) continue;
+        await sync.check(folder, { wait: true }).catch(logSyncError);
+      }
+    },
+    /** A file was saved: if it is in a lab folder, that folder uploads after a quiet moment. */
+    saved(file: string): void {
+      const folder = known.list().find((f) => {
+        const from = relative(f, file);
+        return from !== "" && !from.startsWith("..") && !isAbsolute(from);
+      });
+      if (folder) sync.markDirty(folder);
+    },
     /** After the window reloaded onto a folder: do what the learner asked for. */
     async resume(): Promise<void> {
       if (folderPaths().length === 0) return;
@@ -179,6 +245,6 @@ export function createLabs(deps: LabsDeps) {
         await openLab({ site, courseId, lessonId, assignmentId });
       }
     },
-    dispose(): void {},
+    dispose: () => sync.dispose(),
   };
 }
