@@ -372,7 +372,12 @@ export function useQuizAuthoring({
         }, 1500);
       },
       onError: () => {
-        if (deletedQuestionIdsRef.current.has(save.questionId)) return;
+        if (deletedQuestionIdsRef.current.has(save.questionId)) {
+          // Nothing of it is left to show or to hold up Save changes.
+          updateQuestion.reset();
+          setQuestionSaveStatus((curr) => (curr === "saving" ? null : curr));
+          return;
+        }
         failedQuestionSaveRef.current = save;
         setQuestionSaveStatus("failed");
         // Not saved: the same values may be sent again.
