@@ -5,6 +5,7 @@ import {
 } from "@veolms/contracts";
 import { sql, type RawBuilder } from "kysely";
 
+import { checkoutReminderPlan } from "./checkout-reminder-schedule.ts";
 import { activeEnrollment, canReceiveMarketing } from "./marketing-audience.ts";
 
 /**
@@ -125,26 +126,73 @@ export function qualifyingQuery(
           ${courseFilter("e.course_id", settings.courseId)}
         order by u.id, e.access_expires_at
       `;
-    case "checkout_reminder":
-      // A course checkout that was not paid, and the course still not theirs.
+    case "checkout_reminder": {
+      // The sender queues these per order (checkoutReminderCandidatesQuery);
+      // this is the same set in the shared shape, due at the first step.
+      const plan = checkoutReminderPlan(settings);
       return sql<QualifyingRow>`
-        select distinct on (u.id)
-          u.id as user_id, u.email, oi.course_id, now() as due_at
-        from orders o
-        join order_items oi on oi.order_id = o.id and oi.course_id is not null
-        join users u on u.id = o.user_id
-        where ${canReceiveMarketing()}
-          and o.status in ('pending', 'payment_failed', 'cancelled', 'expired')
-          and o.created_at + ${wait} <= now()
-          and o.created_at + ${wait} >= ${since}
-          ${courseFilter("oi.course_id", settings.courseId)}
-          and not exists (
-            select 1 from enrollments e
-            where e.user_id = u.id and e.course_id = oi.course_id and ${activeEnrollment("e")}
-          )
-        order by u.id, o.created_at desc
+        select c.user_id, c.email, c.course_id,
+          c.created_at + make_interval(hours => ${plan.step1Hours}) as due_at
+        from (${checkoutReminderCandidatesQuery(settings, enabledAt, plan.step2Hours ?? plan.step1Hours)}) c
       `;
+    }
   }
+}
+
+export interface CheckoutReminderCandidate {
+  user_id: string;
+  email: string;
+  course_id: string;
+  order_id: string;
+  created_at: Date;
+}
+
+/** Orders are only looked at this much past the last step's wait. */
+const CHECKOUT_REMINDER_GRACE_DAYS = 7;
+
+/**
+ * One row per unpaid course order that is due its first reminder: the order's
+ * first course line is its course; a newer order by the same person for that
+ * course takes over from it; any course of the order already theirs ends it.
+ * Nothing from before the automation was switched on counts.
+ */
+export function checkoutReminderCandidatesQuery(
+  settings: MarketingAutomationSettings,
+  enabledAt: Date,
+  lookBackHours: number,
+): RawBuilder<CheckoutReminderCandidate> {
+  const plan = checkoutReminderPlan(settings);
+  return sql<CheckoutReminderCandidate>`
+    select distinct on (o.id)
+      u.id as user_id, u.email, oi.course_id, o.id as order_id, o.created_at
+    from orders o
+    join order_items oi on oi.order_id = o.id and oi.course_id is not null
+    join users u on u.id = o.user_id
+    where ${canReceiveMarketing()}
+      and o.status in ('pending', 'payment_failed', 'cancelled', 'expired')
+      and o.total_amount > 0
+      and o.created_at <= now() - make_interval(hours => ${plan.step1Hours})
+      and o.created_at >= greatest(
+        ${enabledAt}::timestamptz,
+        now() - make_interval(hours => ${lookBackHours}) - make_interval(days => ${CHECKOUT_REMINDER_GRACE_DAYS})
+      )
+      ${courseFilter("oi.course_id", settings.courseId)}
+      and not exists (
+        select 1
+        from orders newer
+        join order_items ni on ni.order_id = newer.id
+        where newer.user_id = o.user_id
+          and ni.course_id = oi.course_id
+          and (newer.created_at, newer.id) > (o.created_at, o.id)
+      )
+      and not exists (
+        select 1
+        from order_items own
+        join enrollments e on e.course_id = own.course_id and e.user_id = o.user_id
+        where own.order_id = o.id and ${activeEnrollment("e")}
+      )
+    order by o.id, oi.created_at, oi.id
+  `;
 }
 
 /** Whether a queued automation email should still go out. */
