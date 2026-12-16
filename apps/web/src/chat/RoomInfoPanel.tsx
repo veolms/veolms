@@ -11,7 +11,10 @@ import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerS
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatRoomDetail } from "@veolms/contracts";
+import {
+  CHAT_TEAM_ROOM_TITLE_MAX,
+  type ChatRoomDetail,
+} from "@veolms/contracts";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -122,6 +125,7 @@ export function RoomInfoPanel({
   const [view, setView] = useState<"info" | "reports" | "restricted" | "add">(
     "info",
   );
+  const [editingName, setEditingName] = useState<string | null>(null);
   const [editingAbout, setEditingAbout] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [restricting, setRestricting] = useState<{
@@ -354,9 +358,59 @@ export function RoomInfoPanel({
               if (file) void changeIcon(file);
             }}
           />
-          <h3 className="m-0 mt-3 text-[1.2rem] font-semibold text-(--text)">
-            {room.title}
-          </h3>
+          {editingName !== null ? (
+            <div className="mt-3 flex w-full items-center gap-2">
+              <input
+                autoFocus
+                value={editingName}
+                maxLength={CHAT_TEAM_ROOM_TITLE_MAX}
+                aria-label="Group name"
+                onChange={(e) => setEditingName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditingName(null);
+                  if (e.key === "Enter" && editingName.trim()) {
+                    patch({ title: editingName.trim() });
+                    setEditingName(null);
+                  }
+                }}
+                className="h-9 min-w-0 flex-1 rounded-xl border-0 bg-(--chat-input) px-3 text-[0.95rem] text-(--text) outline-none focus-visible:outline-2 focus-visible:outline-(--accent)"
+              />
+              <button
+                type="button"
+                onClick={() => setEditingName(null)}
+                className="h-8 cursor-pointer rounded-full border-0 bg-transparent px-3 text-[0.82rem] font-semibold text-(--muted)"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!editingName.trim()}
+                onClick={() => {
+                  patch({ title: editingName.trim() });
+                  setEditingName(null);
+                }}
+                className="h-8 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.82rem] font-semibold text-(--on-accent) disabled:opacity-50"
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center gap-1">
+              <h3 className="m-0 text-[1.2rem] font-semibold text-(--text)">
+                {room.title}
+              </h3>
+              {admin && room.kind === "team" ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingName(room.title)}
+                  aria-label="Edit group name"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text)"
+                >
+                  <PencilSimple size={18} />
+                </button>
+              ) : null}
+            </div>
+          )}
           {canEditAssistantAvatar ? (
             <AssistantNameEditor name={room.title} onToast={onToast} />
           ) : null}
