@@ -152,7 +152,8 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       );
     }
     // A draft quiz saves its edits; only a published one publishes them.
-    const savesDraft = Boolean(authoring.quiz.data) && !published;
+    const savesDraft =
+      !authoring.forNote && Boolean(authoring.quiz.data) && !published;
     if (authoring.hasUnpublishedChanges || authoring.lessonOnOlderVersion) {
       if (!authoring.mayUpdateLessonVersion) return null;
       return (

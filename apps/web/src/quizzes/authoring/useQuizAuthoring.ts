@@ -303,6 +303,8 @@ export function useQuizAuthoring({
   // Counts each time the saves run out, so the publish steps below look again.
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  /** The save that failed, so "Retry saving" resends it even when another question is open by then. */
+  const failedQuestionSaveRef = useRef<QuestionSave | null>(null);
   /** Set below, where the kept work is wired (it needs the open question). */
   const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
@@ -317,6 +319,8 @@ export function useQuizAuthoring({
     setQuestionSaveStatus("saving");
     updateQuestion.mutate(save, {
       onSuccess: (updatedQuiz) => {
+        if (failedQuestionSaveRef.current?.questionId === save.questionId)
+          failedQuestionSaveRef.current = null;
         // Closed before its save answered: its kept copy is saved now.
         if (
           editingQuestionIdRef.current !== save.questionId &&
@@ -363,6 +367,7 @@ export function useQuizAuthoring({
         }, 1500);
       },
       onError: () => {
+        failedQuestionSaveRef.current = save;
         setQuestionSaveStatus("failed");
         // Not saved: the same values may be sent again.
         if (sentQuestionRef.current?.questionId === save.questionId)
@@ -504,7 +509,16 @@ export function useQuizAuthoring({
       !draftQuestions.length &&
       !description &&
       !instructions &&
-      quizTitle === startingTitleRef.current;
+      quizTitle === startingTitleRef.current &&
+      required &&
+      passPercentage === 70 &&
+      maxAttempts === 1 &&
+      timeLimitMinutes === 0 &&
+      shuffleQuestions &&
+      shuffleOptions &&
+      !availableFrom &&
+      !availableUntil &&
+      feedbackMode === "after_submit";
     try {
       if (untouched) window.localStorage.removeItem(draftStorageKey);
       else window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
@@ -1071,6 +1085,22 @@ export function useQuizAuthoring({
   );
   // The newest save function and editing question, for a callback that
   // outlives the render it was made in (the save after Add question).
+  const retryQuestionSave = () => {
+    const failed = failedQuestionSaveRef.current;
+    // The open question may have newer edits than the one that failed.
+    if (!failed || failed.questionId === editingQuestionId) {
+      flushQuestionSave();
+      return;
+    }
+    failedQuestionSaveRef.current = null;
+    if (questionSaveInFlightRef.current) {
+      queuedQuestionSavesRef.current.set(failed.questionId, failed);
+      setQuestionSaveStatus("saving");
+      return;
+    }
+    sendQuestionSaveRef.current(failed);
+  };
+
   const flushQuestionSaveRef = useRef(flushQuestionSave);
   flushQuestionSaveRef.current = flushQuestionSave;
 
@@ -1562,7 +1592,10 @@ export function useQuizAuthoring({
   const publishChangesNow = () => {
     if (!quizId) return;
     // A draft stays hidden from learners while its edits are saved.
-    const keepHidden = Boolean(quiz.data) && quiz.data?.status !== "published";
+    // (A note's quiz must be published to sit in the note, so its Publish
+    // button still publishes.)
+    const keepHidden =
+      !forNote && Boolean(quiz.data) && quiz.data?.status !== "published";
     publish.mutate(keepHidden ? { id: quizId, visibility: "draft" } : quizId, {
       onSuccess: (publishedQuiz) => {
         const published = publishedQuiz.versions
@@ -2143,6 +2176,7 @@ export function useQuizAuthoring({
     flushDetailsPersistence,
     scheduleAutoSaveDetails,
     flushQuestionSave,
+    retryQuestionSave,
     flushQuestionSaveRef,
     editingQuestionIdRef,
     scheduleAutoSaveQuestion,

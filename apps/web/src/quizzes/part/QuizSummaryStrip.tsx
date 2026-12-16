@@ -34,6 +34,8 @@ function SummaryCard({
     <Root
       type={onClick ? "button" : undefined}
       onClick={onClick}
+      // Pressed while a question is open, it must not close that question.
+      data-keeps-question-open={onClick ? "" : undefined}
       className={`le-card flex min-w-0 items-center gap-2.5 rounded-xl bg-(--le-card) px-3 py-2.5 ${
         onClick
           ? "cursor-pointer text-left transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"

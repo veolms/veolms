@@ -678,7 +678,7 @@ export function QuestionEditor({
               ) : (
                 <QuestionSaveStatus
                   status={authoring.questionSaveStatus}
-                  onRetry={() => authoring.flushQuestionSave()}
+                  onRetry={authoring.retryQuestionSave}
                 />
               )}
             </div>

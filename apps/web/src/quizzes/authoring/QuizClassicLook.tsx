@@ -40,7 +40,9 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
   const [attachAs, setAttachAs] = useState<"draft" | "published">("published");
   // A draft quiz saves its edits; only a published one publishes them.
   const savesDraft =
-    Boolean(authoring.quiz.data) && authoring.quiz.data?.status !== "published";
+    !authoring.forNote &&
+    Boolean(authoring.quiz.data) &&
+    authoring.quiz.data?.status !== "published";
   const attachPending =
     authoring.create.isPending ||
     authoring.publish.isPending ||
