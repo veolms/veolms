@@ -11,6 +11,7 @@ import {
   useMarketingReport,
 } from "../services/marketing";
 import { surfaceClass } from "../workshops/workshopHelpers";
+import { recoveredOrdersText, skipReasonRows } from "./checkoutReminderLabels";
 import {
   formatCount,
   formatRupees,
@@ -80,6 +81,7 @@ export function MarketingReport({
   const recipients = useMarketingRecipients(email.id, filter, page, { live });
   const stats = report.data?.stats ?? email.stats;
   const revenue = report.data?.revenue;
+  const skipped = skipReasonRows(report.data?.skipReasons ?? {});
   const pages = recipients.data
     ? Math.max(1, Math.ceil(recipients.data.total / recipients.data.pageSize))
     : 1;
@@ -149,7 +151,9 @@ export function MarketingReport({
           value={revenue ? formatRupees(revenue.amount, revenue.currency) : "—"}
           detail={
             revenue
-              ? `${formatCount(revenue.orders)} ${revenue.orders === 1 ? "order" : "orders"} in 7 days after a click`
+              ? email.automationKey === "checkout_reminder"
+                ? recoveredOrdersText(revenue.orders)
+                : `${formatCount(revenue.orders)} ${revenue.orders === 1 ? "order" : "orders"} in 7 days after a click`
               : "Loading"
           }
           accent={Boolean(revenue?.amount)}
@@ -161,6 +165,27 @@ export function MarketingReport({
           detail={`${formatCount(stats.failed)} failed · ${formatCount(stats.skipped)} skipped`}
         />
       </div>
+
+      {skipped.length ? (
+        <div className="grid gap-1.5">
+          <h3 className="m-0 text-[13px] font-semibold text-(--text)">
+            Skipped
+          </h3>
+          <ul className="m-0 grid list-none gap-1 p-0 text-[13px] text-(--muted)">
+            {skipped.map((row) => (
+              <li
+                key={row.reason}
+                className="flex items-baseline justify-between gap-3"
+              >
+                <span>{row.label}</span>
+                <span className="font-medium text-(--text)">
+                  {formatCount(row.count)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="grid gap-3">
         <div

@@ -767,6 +767,12 @@ export const marketingReportSchema = z.object({
     currency: z.string(),
     orders: z.number().int(),
   }),
+  /** Skipped people by reason (checkout reminders give one for each). */
+  skipReasons: z.record(z.string(), z.number().int()),
+  /** Coupon use; null when the email has no coupon. */
+  coupons: z
+    .object({ issued: z.number().int(), redeemed: z.number().int() })
+    .nullable(),
 });
 export type MarketingReport = z.infer<typeof marketingReportSchema>;
 

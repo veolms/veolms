@@ -343,6 +343,81 @@ export async function revenueFor(
   };
 }
 
+/** How many people this email skipped, by the reason it gave. */
+export async function skipReasonsFor(
+  database: DatabaseExecutor,
+  emailId: string,
+): Promise<Record<string, number>> {
+  const result = await sql<{ reason: string; total: string }>`
+    select skip_reason as reason, count(*) as total
+    from marketing_email_recipients
+    where email_id = ${emailId} and status = 'skipped' and skip_reason is not null
+    group by skip_reason
+  `.execute(database);
+  return Object.fromEntries(
+    result.rows.map((row) => [row.reason, Number(row.total)]),
+  );
+}
+
+/**
+ * Orders bought within 7 days of a checkout reminder going out: the order
+ * itself, or a newer order of the same person for the same course. The last
+ * reminder sent before the payment takes the credit, and each order's total
+ * counts once.
+ */
+export async function checkoutRecoveryFor(
+  database: DatabaseExecutor,
+  emailId: string,
+): Promise<{ amount: number; currency: string | null; orders: number }> {
+  const result = await sql<{
+    amount: string | null;
+    orders: string;
+    currency: string | null;
+    currencies: string;
+  }>`
+    with credited as (
+      select distinct o.id, o.total_amount, o.currency
+      from marketing_email_recipients r
+      join orders own on own.id = r.order_id
+      join orders o on o.status in ('paid', 'partially_refunded')
+        and o.paid_at >= r.sent_at
+        and o.paid_at < r.sent_at + interval '7 days'
+        and (
+          o.id = r.order_id
+          or (
+            o.user_id = r.user_id
+            and o.created_at > own.created_at
+            and exists (
+              select 1 from order_items oi
+              where oi.order_id = o.id and oi.course_id = r.course_id
+            )
+          )
+        )
+      where r.email_id = ${emailId}
+        and r.status = 'sent'
+        and r.sent_at is not null
+        and not exists (
+          select 1 from marketing_email_recipients later
+          where later.order_id = r.order_id
+            and later.step > r.step
+            and later.status = 'sent'
+            and later.sent_at <= o.paid_at
+        )
+    )
+    select coalesce(sum(total_amount), 0) as amount,
+      count(*) as orders,
+      min(currency) as currency,
+      count(distinct currency) as currencies
+    from credited
+  `.execute(database);
+  const row = result.rows[0];
+  return {
+    amount: Number(row?.amount ?? 0),
+    currency: Number(row?.currencies ?? 0) > 1 ? null : (row?.currency ?? null),
+    orders: Number(row?.orders ?? 0),
+  };
+}
+
 export async function listRecipients(
   database: DatabaseExecutor,
   emailId: string,

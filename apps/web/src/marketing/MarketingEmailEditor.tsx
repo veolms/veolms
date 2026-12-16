@@ -47,9 +47,14 @@ import {
 } from "../workshops/workshopHelpers";
 import { MarketingAudiencePicker } from "./MarketingAudiencePicker";
 import { MarketingBlockEditor } from "./MarketingBlockEditor";
+import {
+  CheckoutStepOneOptions,
+  CheckoutStepTwoNote,
+} from "./MarketingCheckoutSteps";
 import { MarketingDesignPanel } from "./MarketingDesignPanel";
 import { MarketingPreview } from "./MarketingPreview";
 import { MarketingReport } from "./MarketingReport";
+import { keepSecondReminderAfterFirst } from "./checkoutReminderLabels";
 import {
   MARKETING_AUTOMATIONS_PATH,
   MARKETING_PATH,
@@ -162,6 +167,11 @@ export function MarketingEmailEditor({
   const automationKey = (email.automationKey ??
     null) as MarketingAutomationKey | null;
   const meta = automationKey ? MARKETING_AUTOMATIONS[automationKey] : null;
+  const isCheckout = automationKey === "checkout_reminder";
+  // Step 2 of a checkout reminder has no timing or switch of its own.
+  const followUp = isCheckout && email.step === 2;
+  const stepPath = (step: 1 | 2) =>
+    `${MARKETING_AUTOMATIONS_PATH}/checkout_reminder${step === 2 ? "?step=2" : ""}`;
   const update = useUpdateMarketingEmail();
   const schedule = useScheduleMarketingEmail();
   const cancel = useCancelMarketingEmail();
@@ -326,7 +336,7 @@ export function MarketingEmailEditor({
             <Eye size={16} />
             Preview
           </Button>
-          {isAutomation ? (
+          {followUp ? null : isAutomation ? (
             <label className="inline-flex items-center gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) px-4 py-2.5">
               <span className="text-sm font-semibold text-(--text)">
                 {email.status === "active"
@@ -539,6 +549,18 @@ export function MarketingEmailEditor({
             />
           </section>
 
+          {followUp ? (
+            <section
+              className={`${surfaceClass} grid gap-2 p-5 sm:p-6`}
+              aria-label="When it sends"
+            >
+              <SectionTitle title="When it sends" />
+              <CheckoutStepTwoNote
+                onEditStepOne={() => onNavigatePage?.(stepPath(1))}
+              />
+            </section>
+          ) : null}
+
           {isAutomation && meta && form.settings ? (
             <section
               className={`${surfaceClass} grid gap-4 p-5 sm:p-6`}
@@ -547,9 +569,11 @@ export function MarketingEmailEditor({
               <SectionTitle
                 title="When it sends"
                 description={
-                  meta.stopsWhen
-                    ? `Each person gets it once. It's skipped if: ${meta.stopsWhen.toLowerCase()}.`
-                    : "Each person gets it once."
+                  isCheckout
+                    ? "Each checkout gets at most two reminders. They stop when the person buys the course, starts a newer checkout for it, or unsubscribes."
+                    : meta.stopsWhen
+                      ? `Each person gets it once. It's skipped if: ${meta.stopsWhen.toLowerCase()}.`
+                      : "Each person gets it once."
                 }
               />
               <div className="grid gap-4 sm:grid-cols-2">
@@ -576,7 +600,12 @@ export function MarketingEmailEditor({
                             Math.round(Number(event.target.value) || 0),
                           ),
                         );
-                        patch({ settings: { ...form.settings!, wait: value } });
+                        patch({
+                          settings: keepSecondReminderAfterFirst({
+                            ...form.settings!,
+                            wait: value,
+                          }),
+                        });
                       }}
                       className={`${fieldClass} w-28`}
                     />
@@ -618,6 +647,13 @@ export function MarketingEmailEditor({
                   </div>
                 ) : null}
               </div>
+              {isCheckout && email.step === 1 ? (
+                <CheckoutStepOneOptions
+                  settings={form.settings}
+                  onChange={(settings) => patch({ settings })}
+                  onEditStepTwo={() => onNavigatePage?.(stepPath(2))}
+                />
+              ) : null}
               <p className="m-0 text-[12px] text-(--muted)">
                 Only what happens after you switch it on counts, so nobody gets
                 an email about the past.

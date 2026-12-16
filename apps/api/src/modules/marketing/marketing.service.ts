@@ -576,11 +576,23 @@ export function createMarketingService({
 
     async report(id: string) {
       const row = await requireEmail(id);
-      const [stats, revenue] = await Promise.all([
+      const recovery = row.automation_key === "checkout_reminder";
+      const [stats, revenue, skipReasons] = await Promise.all([
         repository.statsFor(database, [row.id]),
-        repository.revenueFor(database, row.id),
+        recovery
+          ? repository.checkoutRecoveryFor(database, row.id).then((found) => ({
+              ...found,
+              currency: found.currency ?? "INR",
+            }))
+          : repository.revenueFor(database, row.id),
+        repository.skipReasonsFor(database, row.id),
       ]);
-      return { stats: stats.get(row.id) ?? repository.EMPTY_STATS, revenue };
+      return {
+        stats: stats.get(row.id) ?? repository.EMPTY_STATS,
+        revenue,
+        skipReasons,
+        coupons: null,
+      };
     },
 
     async recipients(id: string, query: MarketingRecipientsQuery) {

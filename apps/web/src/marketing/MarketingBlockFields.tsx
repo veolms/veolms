@@ -4,6 +4,7 @@ import {
   MARKETING_CARD_TEXT_MAX,
   MARKETING_CARD_TITLE_MAX,
   MARKETING_COUPON_CODE_MAX,
+  MARKETING_CHECKOUT_LINK,
   MARKETING_COURSE_LINK,
   MARKETING_HEADING_MAX,
   MARKETING_QUOTE_MAX,
@@ -96,8 +97,10 @@ function LinkField({
   optional?: boolean;
 }) {
   const toCourse = value === MARKETING_COURSE_LINK;
+  const toCheckout = value === MARKETING_CHECKOUT_LINK;
   const text = value ?? "";
-  const invalid = !toCourse && text.length > 8 && !isWebAddress(text);
+  const invalid =
+    !toCourse && !toCheckout && text.length > 8 && !isWebAddress(text);
   return (
     <div className="min-w-0">
       <SmallLabel htmlFor={id}>{label}</SmallLabel>
@@ -105,18 +108,21 @@ function LinkField({
         <div className={`${fieldClass} mb-2 flex w-full items-center`}>
           <ThemedSelect
             id={`${id}-kind`}
-            value={toCourse ? "course" : "address"}
+            value={toCourse ? "course" : toCheckout ? "checkout" : "address"}
             onValueChange={(choice) =>
               onChange(
                 choice === "course"
                   ? MARKETING_COURSE_LINK
-                  : optional
-                    ? null
-                    : "https://",
+                  : choice === "checkout"
+                    ? MARKETING_CHECKOUT_LINK
+                    : optional
+                      ? null
+                      : "https://",
               )
             }
             options={[
               ["course", "Their course"],
+              ["checkout", "Checkout page for the course"],
               ["address", "A web address"],
             ]}
             disabled={disabled}
@@ -125,9 +131,11 @@ function LinkField({
           />
         </div>
       ) : null}
-      {toCourse ? (
+      {toCourse || toCheckout ? (
         <p className="m-0 text-[12px] text-(--muted)">
-          Opens the course this email is about.
+          {toCheckout
+            ? "Opens the course ready to buy, with the reminder's coupon tried."
+            : "Opens the course this email is about."}
         </p>
       ) : (
         <>

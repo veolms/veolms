@@ -96,8 +96,12 @@ export function useSendMarketingTest() {
 
 export function useOpenMarketingAutomation() {
   const refresh = useRefresh();
-  return useMutation<MarketingEmail, ApiError, MarketingAutomationKey>({
-    mutationFn: (key) => marketingService.openAutomation(key),
+  return useMutation<
+    MarketingEmail,
+    ApiError,
+    { key: MarketingAutomationKey; step?: 1 | 2 }
+  >({
+    mutationFn: ({ key, step }) => marketingService.openAutomation(key, step),
     onSuccess: refresh,
   });
 }

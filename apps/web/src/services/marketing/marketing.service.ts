@@ -115,8 +115,13 @@ export const marketingService = {
   automations(): Promise<MarketingAutomationListResponse> {
     return api.get<MarketingAutomationListResponse>("/marketing/automations");
   },
-  openAutomation(key: MarketingAutomationKey): Promise<MarketingEmail> {
-    return api.post<MarketingEmail>(`/marketing/automations/${key}/email`, {});
+  openAutomation(
+    key: MarketingAutomationKey,
+    step: 1 | 2 = 1,
+  ): Promise<MarketingEmail> {
+    return api.post<MarketingEmail>(`/marketing/automations/${key}/email`, {
+      step,
+    });
   },
   setAutomationActive(
     key: MarketingAutomationKey,

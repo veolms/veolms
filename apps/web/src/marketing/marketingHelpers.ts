@@ -394,6 +394,8 @@ export function automationTimingSentence(
   key: MarketingAutomationKey,
   wait: number,
   unit: "hours" | "days",
+  /** Finish your checkout: hours before the second reminder, when one is sent. */
+  secondReminderHours: number | null = null,
 ): string {
   const amount = `${wait} ${wait === 1 ? unit.slice(0, -1) : unit}`;
   switch (key) {
@@ -412,6 +414,8 @@ export function automationTimingSentence(
     case "access_ending":
       return `Sends ${amount} before their access ends`;
     case "checkout_reminder":
-      return `Sends ${amount} after a checkout that wasn't paid`;
+      return secondReminderHours
+        ? `Sends ${amount} after a checkout that wasn't paid, and again after ${secondReminderHours} hours`
+        : `Sends ${amount} after a checkout that wasn't paid`;
   }
 }

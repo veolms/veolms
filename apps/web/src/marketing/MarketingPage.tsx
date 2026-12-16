@@ -37,6 +37,7 @@ import {
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { useAuthStore } from "../store/auth.store";
 import { surfaceClass } from "../workshops/workshopHelpers";
+import { secondReminderOf } from "./checkoutReminderLabels";
 import { MarketingEmailEditor } from "./MarketingEmailEditor";
 import { MarketingSentEmail } from "./MarketingSentEmail";
 import {
@@ -427,6 +428,10 @@ function AutomationCard({
     automation.key,
     automation.settings.wait,
     meta.unit,
+    automation.key === "checkout_reminder" &&
+      secondReminderOf(automation.settings).enabled
+      ? secondReminderOf(automation.settings).wait
+      : null,
   );
   return (
     <li className={`${surfaceClass} flex flex-col gap-4 p-5`}>
@@ -583,6 +588,7 @@ function EmailView({
     return (
       <AutomationView
         automationKey={email.automationKey}
+        step={email.step === 2 ? 2 : 1}
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}
       />
@@ -599,17 +605,26 @@ function EmailView({
 
 function AutomationView({
   automationKey,
+  step = 1,
   onNavigatePage,
   setNotice,
-}: MarketingPageProps & { automationKey: MarketingAutomationKey }) {
+}: MarketingPageProps & {
+  automationKey: MarketingAutomationKey;
+  step?: 1 | 2;
+}) {
   const open = useOpenMarketingAutomation();
   const [emailId, setEmailId] = useState<string | null>(null);
   const requested = useRef<string | null>(null);
   useEffect(() => {
-    if (requested.current === automationKey) return;
-    requested.current = automationKey;
-    open.mutate(automationKey, { onSuccess: (email) => setEmailId(email.id) });
-  }, [automationKey, open]);
+    const wanted = `${automationKey}:${step}`;
+    if (requested.current === wanted) return;
+    requested.current = wanted;
+    setEmailId(null);
+    open.mutate(
+      { key: automationKey, step },
+      { onSuccess: (email) => setEmailId(email.id) },
+    );
+  }, [automationKey, step, open]);
   const query = useMarketingEmail(emailId);
   if (open.isError) {
     return (
@@ -646,7 +661,7 @@ export function MarketingPage({
   onNavigatePage,
   setNotice,
 }: MarketingPageProps) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { data: authUser, isFetched } = useCurrentUser();
   const storeUser = useAuthStore((state) => state.user);
   const user = isFetched ? authUser : storeUser;
@@ -681,6 +696,12 @@ export function MarketingPage({
     return (
       <AutomationView
         automationKey={key.data}
+        step={
+          key.data === "checkout_reminder" &&
+          new URLSearchParams(search).get("step") === "2"
+            ? 2
+            : 1
+        }
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}
       />
