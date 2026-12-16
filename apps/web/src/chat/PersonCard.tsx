@@ -96,7 +96,9 @@ export function PersonCard({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  // Placed again when the insets change (the phone is turned) while open.
+  // Placed again when the insets change (the phone is turned) while open,
+  // and once more after it turns from the bottom sheet into the card, so it
+  // is measured at the card's own height.
   const insetsKey = useAppInsetsKey();
   // Beside the name: right of it when there is room, else left; kept on screen.
   useLayoutEffect(() => {
@@ -112,7 +114,7 @@ export function PersonCard({
     if (left < box.left) left = Math.min(at.left, box.right - CARD_WIDTH);
     const top = Math.max(box.top, Math.min(at.top - 12, box.bottom - height));
     setPlace({ left: Math.max(box.left, left), top });
-  }, [anchor, card.data, insetsKey]);
+  }, [anchor, card.data, insetsKey, sheet]);
 
   const data = card.data;
   const shown = data?.person ?? person;
