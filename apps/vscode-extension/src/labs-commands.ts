@@ -169,12 +169,29 @@ export function createLabs(deps: LabsDeps) {
         courseId,
       });
       if (!root) return;
-      const { labs, examples, skipped } = await serial(() =>
-        setup.setupCourse(site, root, outline),
-      );
+      // Hundreds of notes can take a while: show where it is, and let the learner stop.
+      const { labs, examples, skipped, stopped } =
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Setting up ${outline.course.title}…`,
+            cancellable: true,
+          },
+          (progress, token) =>
+            serial(() =>
+              setup.setupCourse(site, root, outline, {
+                report: (message) => progress.report({ message }),
+                cancelled: () => token.isCancellationRequested,
+              }),
+            ),
+        );
       await workspaceState.update(`setup:${site}|${courseId}`, root);
       await known.scan([root]);
       updateRunnable();
+      if (stopped)
+        return showInfo(
+          "Setup stopped. Press Set up course locally again to finish.",
+        );
       showInfo(
         `Set up ${labs} ${labs === 1 ? "lab" : "labs"}` +
           (examples

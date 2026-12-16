@@ -12,7 +12,7 @@ import {
   writeKeepingMine,
 } from "./local-fs.ts";
 import { checkRelativePath } from "./open-file.ts";
-import { createExamples } from "./quiz-examples.ts";
+import { createExamples, type CodeBlock } from "./quiz-examples.ts";
 
 /**
  * Set labs up on disk from the server's starter files. A lab that already has
@@ -98,34 +98,67 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
 
   const ensureExamples = createExamples({ api });
 
+  /**
+   * Labs first, then each quiz lesson's code examples. The examples are best
+   * effort: one that fails is reported in `skipped`, the rest carry on. `report`
+   * says what is being done; `cancelled` is asked before each item, and
+   * `stopped` tells that setup ended early (what is written stays).
+   */
   async function setupCourse(
     site: string,
     root: string,
     outline: EditorOutline,
-  ): Promise<{ labs: number; examples: number; skipped: string[] }> {
+    progress: { report?(message: string): void; cancelled?(): boolean } = {},
+  ): Promise<{
+    labs: number;
+    examples: number;
+    skipped: string[];
+    stopped: boolean;
+  }> {
     const skipped: string[] = [];
+    const out = (stopped: boolean, labs: number, examples: number) => ({
+      labs,
+      examples,
+      skipped,
+      stopped,
+    });
+    const locations = [...labLocations(outline).values()];
     let labs = 0;
-    for (const location of labLocations(outline).values()) {
+    for (const location of locations) {
+      if (progress.cancelled?.()) return out(true, labs, 0);
+      progress.report?.(`Lab ${labs + 1} of ${locations.length}`);
       skipped.push(...(await ensureLab(site, root, location)).skipped);
       labs++;
     }
     // Each quiz lesson gets the code examples of its notes.
+    const quizzes = outline.sections.flatMap((section) =>
+      section.lessons
+        .filter((lesson) => !lesson.locked && lesson.quizAssignmentId)
+        .map((lesson) => ({ lessons: section.lessons, lesson })),
+    );
+    const notesCache = new Map<string, CodeBlock[]>();
     let examples = 0;
-    for (const section of outline.sections)
-      for (const lesson of section.lessons)
+    let done = 0;
+    for (const { lessons, lesson } of quizzes) {
+      if (progress.cancelled?.()) return out(true, labs, examples);
+      progress.report?.(`Code examples ${++done} of ${quizzes.length}`);
+      try {
         if (
-          !lesson.locked &&
-          lesson.quizAssignmentId &&
-          (await ensureExamples(
+          await ensureExamples(
             site,
             root,
             outline.course,
-            section.lessons,
+            lessons,
             lesson,
-          ))
+            notesCache,
+          )
         )
           examples++;
-    return { labs, examples, skipped };
+      } catch {
+        skipped.push(`${lesson.title}: code examples could not be fetched`);
+      }
+    }
+    return out(false, labs, examples);
   }
 
   return { ensureLab, setupCourse, ensureExamples };

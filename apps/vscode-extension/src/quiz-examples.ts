@@ -24,6 +24,8 @@ export type CodeBlock = {
 };
 
 const MAX_DEPTH = 50;
+// The notes contract allows 80 characters for a file name.
+const MAX_NAME = 80;
 // Two-digit positions: more examples than this are left out.
 const MAX_EXAMPLES = 99;
 export const EXAMPLES_MARKER = "examples.json";
@@ -102,7 +104,7 @@ const extensionOf = (block: CodeBlock): string =>
 
 /** The block's own name when it is one safe segment with an extension examples use; else undefined. */
 function ownName(fileName: string | undefined): string | undefined {
-  if (!fileName) return undefined;
+  if (!fileName || fileName.length > MAX_NAME) return undefined;
   try {
     const segments = checkRelativePath(fileName);
     // Run refuses what runCommand refuses (a leading dash, say), so such a name is not used.
@@ -178,20 +180,28 @@ export function createExamples({ api }: { api: Pick<Api, "get"> }) {
     course: EditorCourse,
     lessons: Lesson[],
     quizLesson: Lesson,
+    // One run's notes by lesson id: quizzes share sources, so each is fetched once.
+    notesCache?: Map<string, CodeBlock[]>,
   ): Promise<{ folder: string; written: number } | undefined> {
     if (root === undefined) return undefined;
     const blocks: CodeBlock[] = [];
     for (const lessonId of exampleSources(lessons, quizLesson.id)) {
-      try {
-        const note = await api.get(
-          site,
-          `/courses/${encodeURIComponent(course.id)}/lessons/${encodeURIComponent(lessonId)}/notes`,
-          learnerLessonNoteSchema,
-        );
-        blocks.push(...collectCodeBlocks(note.doc));
-      } catch (error) {
-        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      let found = notesCache?.get(lessonId);
+      if (!found) {
+        found = [];
+        try {
+          const note = await api.get(
+            site,
+            `/courses/${encodeURIComponent(course.id)}/lessons/${encodeURIComponent(lessonId)}/notes`,
+            learnerLessonNoteSchema,
+          );
+          found = collectCodeBlocks(note.doc);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        }
+        notesCache?.set(lessonId, found);
       }
+      blocks.push(...found);
     }
     if (blocks.length === 0) return undefined;
 

@@ -14,6 +14,7 @@ import { after, beforeEach, describe, it } from "node:test";
 
 import { editorLabFilesSchema, editorOutlineSchema } from "@veolms/contracts";
 
+import { ApiError } from "../api.ts";
 import { findLabFolders } from "../known-folders.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createLabSetup } from "../lab-setup.ts";
@@ -107,10 +108,13 @@ describe("lab setup", () => {
   function setup(reply: (id: string) => ReturnType<typeof filesFor>) {
     const ids: string[] = [];
     const notesCalls: string[] = [];
+    const failNotes = new Set<string>();
     const api = {
       get: async (_site: string, path: string) => {
         if (path.endsWith("/notes")) {
           notesCalls.push(path);
+          if (failNotes.has(path.split("/")[4]!))
+            throw new ApiError(500, "boom");
           return {
             doc: { blocks: [{ type: "code", language: "js", code: "a();" }] },
             publishedAt: "2026-12-01T00:00:00.000Z",
@@ -121,7 +125,7 @@ describe("lab setup", () => {
         return reply(id);
       },
     } as never;
-    return { ...createLabSetup({ api }), ids, notesCalls };
+    return { ...createLabSetup({ api }), ids, notesCalls, failNotes };
   }
   const oneLab = () => {
     const outline = outlineWith([lab("Sum")]);
@@ -338,6 +342,81 @@ describe("lab setup", () => {
       ),
       "a();",
     );
+  });
+
+  describe("with three quiz lessons", () => {
+    const quizzes = () => {
+      const base = { slug: "1", locked: false, lockReason: null, done: false };
+      const lessons = ["Q1", "Q2", "Q3"].map((title, i) => ({
+        ...base,
+        id: uuid(),
+        title,
+        slug: String(i + 1),
+        hasNotes: true,
+        quizAssignmentId: uuid(),
+        labs: i === 0 ? [lab("A")] : [],
+      }));
+      return {
+        lessons,
+        outline: editorOutlineSchema.parse({
+          course: { id: uuid(), title: "Node JS", slug: "node-js" },
+          sections: [{ id: uuid(), title: "S", lessons }],
+        }),
+      };
+    };
+
+    it("a notes error on one quiz is reported, and the labs and the other examples stay", async () => {
+      const { outline, lessons } = quizzes();
+      const { setupCourse, failNotes } = setup((id) => filesFor(id));
+      failNotes.add(lessons[1]!.id);
+      const out = await setupCourse(SITE, root, outline);
+      assert.equal(out.labs, 1);
+      assert.equal(out.examples, 2);
+      assert.equal(out.stopped, false);
+      assert.deepEqual(out.skipped, ["Q2: code examples could not be fetched"]);
+      await readFile(
+        join(root, "node-js", "01-q1", "examples", "01-example.js"),
+        "utf8",
+      );
+      await readFile(
+        join(root, "node-js", "03-q3", "examples", "01-example.js"),
+        "utf8",
+      );
+      await assert.rejects(readdir(join(root, "node-js", "02-q2")));
+    });
+
+    it("reports each item, and stops before the next one when cancelled", async () => {
+      const { outline } = quizzes();
+      const { setupCourse } = setup((id) => filesFor(id));
+      const said: string[] = [];
+      const full = await setupCourse(SITE, root, outline, {
+        report: (m) => void said.push(m),
+      });
+      assert.equal(full.stopped, false);
+      assert.deepEqual(said, [
+        "Lab 1 of 1",
+        "Code examples 1 of 3",
+        "Code examples 2 of 3",
+        "Code examples 3 of 3",
+      ]);
+      // After the labs and one example: stopped, nothing more written.
+      const root2 = await realpath(
+        await mkdtemp(join(tmpdir(), "veolms-setup-")),
+      );
+      made.push(root2);
+      let asked = 0;
+      const early = await setup((id) => filesFor(id)).setupCourse(
+        SITE,
+        root2,
+        outline,
+        {
+          cancelled: () => ++asked > 2,
+        },
+      );
+      assert.equal(early.stopped, true);
+      assert.equal(early.labs, 1);
+      assert.equal(early.examples, 1);
+    });
   });
 
   it("finds lab folders by their marker, wherever they sit under the root", async () => {

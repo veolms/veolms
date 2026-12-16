@@ -133,6 +133,14 @@ describe("exampleFileName", () => {
     }
   });
 
+  it("a name longer than 80 characters falls back to NN-stem.ext, the stem capped at 40", () => {
+    const fileName = `${"a".repeat(78)}.js`;
+    assert.equal(
+      exampleFileName(1, { language: "javascript", code: "", fileName }),
+      `01-${"a".repeat(40)}.js`,
+    );
+  });
+
   it("a second block with the same name falls back, and the fallback is unique too", () => {
     const taken = new Set<string>();
     const block = { language: "javascript", code: "", fileName: "math.js" };
@@ -352,14 +360,34 @@ describe("ensureExamples", () => {
     assert.deepEqual(a.calls, []);
   });
 
-  it("a marker that is not valid records nothing and the learner's file stays", async () => {
+  it("a marker with hostile keys is never used as a path", async () => {
     const out = (await run(api()))!;
     await writeFile(
       join(out.folder, ".procodrr", "examples.json"),
-      '{"files":{"__proto__":"x"}}',
+      '{"files":{"../../evil.js":"x","__proto__":"x"}}',
     );
     await writeFile(join(out.folder, "two.js"), "mine");
+    const outside = join(out.folder, "..", "..");
+    const before = (await readdir(outside)).sort();
     await run(api());
     assert.equal(await readFile(join(out.folder, "two.js"), "utf8"), "mine");
+    assert.deepEqual((await readdir(outside)).sort(), before);
+    await assert.rejects(stat(join(out.folder, "..", "..", "evil.js")));
+    const marker = await readFile(
+      join(out.folder, ".procodrr", "examples.json"),
+      "utf8",
+    );
+    assert.deepEqual(Object.keys(JSON.parse(marker).files).sort(), [
+      "01-example.js",
+    ]);
+  });
+
+  it("two quizzes asking for the same lesson cost one notes request", async () => {
+    const a = api();
+    const cache = new Map<string, never>();
+    const ensure = createExamples({ api: a as never });
+    await ensure("https://s.test", root, course, lessons, lessons[2]!, cache);
+    await ensure("https://s.test", root, course, lessons, lessons[2]!, cache);
+    assert.equal(a.calls.length, 2);
   });
 });
