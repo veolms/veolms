@@ -40,6 +40,7 @@ import {
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { MessageText } from "./MessageText";
 import { TaskChip } from "./TaskChip";
+import { readTask } from "./chatTasks";
 import {
   CopyCodeButton,
   parseSignInCode,
@@ -268,6 +269,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const deleted = message.deleted !== null;
+  const task = readTask(message.task);
   const chevron = (
     <span
       className={cn(
@@ -562,9 +564,9 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         ) : null}
 
-        {message.task && !deleted && message.seq > 0 ? (
+        {task && !deleted && message.seq > 0 ? (
           <TaskChip
-            task={message.task}
+            task={task}
             className={hasMedia ? "mx-1.5 mt-1" : undefined}
             onStatus={(status) => onAction(`task-${status}`, message)}
             onEdit={() => onAction("task-edit", message)}

@@ -7,7 +7,7 @@ import { useChatMembers, useChatTask } from "../services/chat";
 import { ChatSelect } from "./ChatControls";
 import { ChatDialog, pill, quietPill } from "./ChatDialogs";
 import { plainPreview } from "./chatFormat";
-import { taskDay } from "./chatTasks";
+import { readTask, taskDay } from "./chatTasks";
 
 type Due = "none" | "today" | "tomorrow" | "date";
 const DUE_CHIPS: ReadonlyArray<{ id: Due; label: string }> = [
@@ -33,7 +33,7 @@ export function TaskDialog({
   onClose: () => void;
   onToast: (message: string) => void;
 }) {
-  const task = message.task ?? null;
+  const task = readTask(message.task);
   const members = useChatMembers(message.roomId, "");
   const people = (members.data?.pages ?? []).flatMap((page) => page.members);
   const save = useChatTask();

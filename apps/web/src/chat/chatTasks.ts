@@ -44,3 +44,22 @@ export function dueLabel(dueOn: string): string {
     timeZone: "UTC",
   });
 }
+
+/**
+ * A message's task as this version reads it. Messages saved on the device
+ * before task tracking (17 Dec) carry the old `{ done }` shape, which has no
+ * status: reading it as-is crashed the whole chat screen.
+ */
+export function readTask(
+  task: ChatTask | { done?: boolean } | null | undefined,
+): ChatTask | null {
+  if (!task) return null;
+  if ("status" in task && task.status) return task;
+  return {
+    status: "done" in task && task.done ? "done" : "todo",
+    title: "Task",
+    assignee: null,
+    dueOn: null,
+    statusChangedAt: new Date(0).toISOString(),
+  };
+}
