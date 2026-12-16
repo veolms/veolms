@@ -67,6 +67,7 @@ export function LinkForm({
   const [status, setStatus] = useState<"301" | "302">(
     link?.redirectStatus === 301 ? "301" : "302",
   );
+  const [keepStorage, setKeepStorage] = useState(link?.keepStorage ?? false);
   const [error, setError] = useState<string | null>(null);
   const create = useCreateShortLink();
   const update = useUpdateShortLink();
@@ -93,6 +94,7 @@ export function LinkForm({
       destination,
       mode: effectiveMode,
       redirectStatus: status === "301" ? (301 as const) : (302 as const),
+      keepStorage: effectiveMode === "rewrite" && keepStorage,
     };
     try {
       const saved = link
@@ -240,6 +242,31 @@ export function LinkForm({
             );
           })}
         </fieldset>
+
+        {effectiveMode === "rewrite" && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] p-3 hover:bg-(--hover)">
+            <input
+              type="checkbox"
+              checked={keepStorage}
+              onChange={(event) => setKeepStorage(event.target.checked)}
+              aria-describedby={`link-keep-note-${idSuffix}`}
+              className="mt-1 accent-(--accent)"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-(--text)">
+                Keep the page&apos;s settings
+              </span>
+              <span
+                id={`link-keep-note-${idSuffix}`}
+                className="mt-0.5 block text-xs text-(--muted)"
+              >
+                Lets the page remember things like its theme and panel sizes
+                after a reload. It then shares this site&apos;s storage and sign-in,
+                so turn it on only for pages we wrote ourselves.
+              </span>
+            </span>
+          </label>
+        )}
 
         {effectiveMode === "redirect" && (
           <div>
