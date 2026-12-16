@@ -329,6 +329,37 @@ export function useCreateTeamRoom() {
   });
 }
 
+/** Group admins: add people to a team group, or take one out. */
+export function useAddTeamMembers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userIds: string[] }) =>
+      chatService.addTeamMembers(v.roomId, v.userIds),
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", room.id],
+      });
+    },
+  });
+}
+
+export function useRemoveTeamMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userId: string }) =>
+      chatService.removeTeamMember(v.roomId, v.userId),
+    onSuccess: (_d, v) => {
+      void client.invalidateQueries({ queryKey: chatKeys.room(v.roomId) });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", v.roomId],
+      });
+    },
+  });
+}
+
 /**
  * The first message of a draft private chat: opens the chat and sends it
  * in one request, then fills the cache so the real chat shows at once.
