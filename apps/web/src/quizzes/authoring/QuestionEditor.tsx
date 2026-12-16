@@ -675,7 +675,10 @@ export function QuestionEditor({
                 {authoring.editingProblem}.
               </p>
             ) : (
-              <QuestionSaveStatus status={authoring.questionSaveStatus} />
+              <QuestionSaveStatus
+                status={authoring.questionSaveStatus}
+                onRetry={() => authoring.flushQuestionSave()}
+              />
             )}
           </div>
           <div className="flex items-center gap-2">
