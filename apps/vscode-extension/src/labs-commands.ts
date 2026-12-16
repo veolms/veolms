@@ -12,7 +12,13 @@ import type { createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
 import { createLabSync } from "./lab-sync.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
-import { checkNode, folderOf, isRunnable, runCommand } from "./lab-run.ts";
+import {
+  checkNode,
+  folderOf,
+  isRunnable,
+  runCommand,
+  UNSAFE_NAME,
+} from "./lab-run.ts";
 import { OpenFileError, placeFile } from "./local-fs.ts";
 import { checkRelativePath } from "./open-file.ts";
 import type { PendingSetup } from "./pending-setup.ts";
@@ -214,12 +220,14 @@ export function createLabs(deps: LabsDeps) {
   });
   const nodeVersion = (command: string, args: string[]) =>
     new Promise<string>((resolve, reject) =>
-      execFile(command, args, (error, stdout) =>
+      execFile(command, args, { timeout: 5000 }, (error, stdout) =>
         error ? reject(error) : resolve(stdout),
       ),
     );
 
   async function runIn(folder: string, file: string): Promise<void> {
+    const command = runCommand(relative(folder, file));
+    if (!command) return showError(UNSAFE_NAME);
     const check = await checkNode({ exec: nodeVersion }, file);
     if (!check.ok) {
       // The extension host's PATH can differ from the terminal's, so offer to run anyway.
@@ -241,7 +249,7 @@ export function createLabs(deps: LabsDeps) {
       terminals.set(folder, terminal);
     }
     terminal.show();
-    terminal.sendText(runCommand(relative(folder, file)));
+    terminal.sendText(command);
   }
 
   /** The Run with Node button shows for a runnable file inside a known folder. */
@@ -275,7 +283,11 @@ export function createLabs(deps: LabsDeps) {
       const state = await readLabState(lab.folder);
       if (!state)
         return showError("This lab's files are missing. Open it again.");
-      await runIn(lab.folder, join(lab.folder, state.entry));
+      // The entry comes from the server: it must lie inside the lab folder.
+      const entry = join(lab.folder, state.entry);
+      if (!folderOf(entry, [lab.folder]))
+        return showError("This lab's entry file is outside its folder.");
+      await runIn(lab.folder, entry);
     } catch (error) {
       fail(error);
     }

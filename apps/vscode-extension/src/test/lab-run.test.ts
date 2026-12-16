@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 
 import {
@@ -33,10 +33,30 @@ describe("isRunnable", () => {
 });
 
 describe("runCommand", () => {
-  it("quotes and uses forward slashes", () => {
-    assert.equal(runCommand("src/index.ts"), 'node "src/index.ts"');
-    assert.equal(runCommand("src\\index.ts"), 'node "src/index.ts"');
-  });
+  for (const good of ["src/index.ts", "my file.js", "नमस्ते.js"])
+    it(`accepts ${good}`, () =>
+      assert.equal(runCommand(good), `node "./${good}"`));
+  const hostile = [
+    "a$(x).js",
+    "a`x`.js",
+    "a;x.js",
+    "a&x.js",
+    "a|x.js",
+    'a"x.js',
+    "a%PATH%.js",
+    "a!x.js",
+    "a\nx.js",
+    "-e.js",
+    "../x.js",
+    "a/../x.js",
+    "/x.js",
+    "a//x.js",
+  ];
+  // On Windows a backslash is the separator; elsewhere it is a character and is refused.
+  if (sep !== "\\") hostile.push("a\\x.js");
+  for (const bad of hostile)
+    it(`refuses ${JSON.stringify(bad)}`, () =>
+      assert.equal(runCommand(bad), undefined));
 });
 
 describe("folderOf", () => {

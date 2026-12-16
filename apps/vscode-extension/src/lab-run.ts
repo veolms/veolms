@@ -1,4 +1,4 @@
-import { extname, isAbsolute, relative } from "node:path";
+import { extname, isAbsolute, relative, sep } from "node:path";
 
 const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 const TYPESCRIPT = new Set([".ts", ".mts", ".cts"]);
@@ -16,8 +16,25 @@ export function nodeSupportsTs(version: string): boolean {
 export const isRunnable = (file: string): boolean =>
   RUNNABLE.has(extname(file).toLowerCase());
 
-export const runCommand = (relativeFile: string): string =>
-  `node "${relativeFile.replaceAll("\\", "/")}"`;
+// Letters, marks (Devanagari vowel signs), numbers, space, dot, dash, underscore, slash:
+// nothing a shell treats as syntax. Only a path that passes is sent to the terminal.
+const SAFE_PATH = /^[\p{L}\p{M}\p{N} _.\-/]+$/u;
+
+/** undefined when the name could be misread by a shell: nothing must be sent then. */
+export function runCommand(relativeFile: string): string | undefined {
+  const path = sep === "\\" ? relativeFile.replaceAll("\\", "/") : relativeFile;
+  const segments = path.split("/");
+  if (
+    !SAFE_PATH.test(path) ||
+    path.startsWith("-") ||
+    segments.some((s) => s === "" || s === "." || s === "..")
+  )
+    return undefined;
+  return `node "./${path}"`;
+}
+
+export const UNSAFE_NAME =
+  "This file's name has characters the terminal could misread. Rename it using letters, numbers, spaces, dots, dashes or underscores, then press Run again.";
 
 /** The longest known folder that contains the file. */
 export function folderOf(
