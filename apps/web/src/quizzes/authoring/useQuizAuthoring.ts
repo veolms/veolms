@@ -275,6 +275,8 @@ export function useQuizAuthoring({
     "failed-save" | "status-changed" | "question-gone" | null
   >(null);
   const publishingNowRef = useRef(false);
+  /** What the quiz showed when the author pressed Save/Publish changes: the choice they made. */
+  const statusAtClickRef = useRef<string | undefined>(undefined);
   const questionDebounceRef = useRef<number | null>(null);
   const pendingSaveAfterCreateRef = useRef(false);
   // "Publish changes" in two steps, so that what is published is what is on
@@ -1720,14 +1722,14 @@ export function useQuizAuthoring({
         // Something typed meanwhile may not be fit to save: say so, as at
         // the click, rather than publish without it.
         if (heldByUnfinishedQuestionRef.current()) return;
-        if (status && status !== quiz.data?.status) {
+        if (status && status !== statusAtClickRef.current) {
           setPublishNotice("status-changed");
           void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
           return;
         }
       }
-      const keepHidden =
-        !forNote && Boolean(quiz.data) && quiz.data?.status !== "published";
+      const shown = statusAtClickRef.current;
+      const keepHidden = !forNote && Boolean(shown) && shown !== "published";
       publish.mutate(
         keepHidden ? { id: quizId, visibility: "draft" } : quizId,
         {
@@ -1756,6 +1758,7 @@ export function useQuizAuthoring({
       return;
     }
     setPublishNotice(null);
+    statusAtClickRef.current = quiz.data?.status;
     // Carried on by the effect below.
     setPublishStep("save");
   };
