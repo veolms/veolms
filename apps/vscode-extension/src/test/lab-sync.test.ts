@@ -96,6 +96,20 @@ describe("decideSync", () => {
       { action: "record", syncedAt: LATER },
     );
   });
+  it("a newer draft with the content we last synced (a submit moved the time): push if local changed, else record, never ask", () => {
+    assert.equal(decide(B, { draft: draft("A", LATER) }), "push");
+    assert.deepEqual(
+      decideSync({
+        state: state(),
+        disk: A,
+        online: { versionId, editable: ["index.js"], draft: draft("A", LATER) },
+      }),
+      { action: "record", syncedAt: LATER },
+    );
+  });
+  it("a newer draft with other content and a local change still asks", () => {
+    assert.equal(decide(B, { draft: draft("C", LATER) }), "ask");
+  });
   it("a deleted file and a new editable file both count as local changes", () => {
     assert.equal(decide({ "index.js": undefined }, {}), "push");
     assert.equal(

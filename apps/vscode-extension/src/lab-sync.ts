@@ -68,6 +68,11 @@ export function decideSync(input: {
   if (!newer) return { action: localChanged ? "push" : "none" };
   if (draft.files.every((f) => sha256(f.content) === disk[f.path]))
     return { action: "record", syncedAt: draft.updatedAt };
+  // A submit stores the same text at a later time: only the clock moved, so it is not newer code.
+  if (draft.files.every((f) => sha256(f.content) === state.files[f.path]))
+    return localChanged
+      ? { action: "push" }
+      : { action: "record", syncedAt: draft.updatedAt };
   return { action: localChanged ? "ask" : "pull" };
 }
 
