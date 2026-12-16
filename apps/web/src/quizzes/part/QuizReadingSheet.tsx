@@ -90,7 +90,7 @@ export function QuizReadingSheet({
   if (!questions.length) return null;
 
   return (
-    <ol className="m-0 grid list-none gap-2.5 p-0">
+    <ol className="m-0 grid list-none grid-cols-1 gap-2.5 p-0">
       {questions.map((question) => {
         const isEditing = question.id === editingId;
         const pointsLabel = `${question.points} ${question.points === 1 ? "pt" : "pts"}`;
