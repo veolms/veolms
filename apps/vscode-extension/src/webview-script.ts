@@ -18,7 +18,8 @@ export function relayScript(siteOrigin: string): string {
   var SITE = ${site};
   var CHANNEL = "veolms-editor";
   var HELLO_EVERY_MS = 400;
-  var HELLO_FOR_MS = 10000;
+  var HELLO_FAST_FOR_MS = 10000;
+  var HELLO_SLOW_EVERY_MS = 2000;
   var vscode = acquireVsCodeApi();
   var frame = document.getElementById("page");
   var timer = null;
@@ -32,13 +33,19 @@ export function relayScript(siteOrigin: string): string {
     if (timer !== null) window.clearInterval(timer);
     timer = null;
   }
-  // The page may start after the frame loads, so hello is repeated until it answers.
+  // The page may start long after the frame loads (a dev server compiles on
+  // demand), so hello is repeated until it answers: every 400 ms for the first
+  // 10 s, then every 2 s with no end.
   function startHello() {
     stopHello();
     ready = false;
     var started = Date.now();
+    var last = started;
     function hello() {
-      if (ready || Date.now() - started > HELLO_FOR_MS) return stopHello();
+      if (ready) return stopHello();
+      var now = Date.now();
+      if (now - started > HELLO_FAST_FOR_MS && now - last < HELLO_SLOW_EVERY_MS) return;
+      last = now;
       toPage({ channel: CHANNEL, type: "hello" });
     }
     timer = window.setInterval(hello, HELLO_EVERY_MS);

@@ -94,9 +94,25 @@ describe("the panel's relay script", () => {
     assert.equal(hellos().length, 3);
   });
 
-  it("gives up on hello after 10 seconds", () => {
+  it("slows to one hello every 2 seconds after 10 seconds, and never gives up", () => {
     const p = page();
-    for (let i = 0; i < 30; i++) p.tick();
+    for (let i = 0; i < 26; i++) p.tick(); // 10.4 s
+    const hellos = () => p.toPage.filter((m) => m.message.type === "hello");
+    const before = hellos().length;
+    for (let i = 0; i < 25; i++) p.tick(); // 10 s more
+    assert.equal(hellos().length - before, 5);
+    assert.equal(p.helloing(), true);
+  });
+
+  it("pairs with a page that answers only after 15 seconds", () => {
+    const p = page();
+    for (let i = 0; i < 38; i++) p.tick(); // 15.2 s
+    assert.equal(p.helloing(), true);
+    p.send({
+      source: p.contentWindow,
+      origin: SITE,
+      data: { channel: CHANNEL, type: "ready" },
+    });
     assert.equal(p.helloing(), false);
   });
 
