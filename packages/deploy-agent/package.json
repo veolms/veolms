@@ -1,0 +1,51 @@
+{
+  "name": "veolms-deploy",
+  "version": "0.1.0",
+  "description": "Set up VeoLMS on your own server with AI: Claude, ChatGPT, Gemini, Grok, or any MCP app.",
+  "license": "AGPL-3.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/veolms/veolms.git",
+    "directory": "packages/deploy-agent"
+  },
+  "homepage": "https://veolms.org/docs/self-host/ai",
+  "keywords": [
+    "veolms",
+    "lms",
+    "self-host",
+    "deploy",
+    "mcp",
+    "ai-agent"
+  ],
+  "bin": {
+    "veolms-deploy": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=dist/cli.js --banner:js=\"#!/usr/bin/env node\"",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts src/agent/*.test.ts",
+    "bundle": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --minify --legal-comments=external --external:cpu-features --external:*.node --banner:js=\"import { createRequire as __cr } from 'node:module'; import { dirname as __dn } from 'node:path'; import { fileURLToPath as __fu } from 'node:url'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);\" --outfile=dist/veolms-setup.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.12.0",
+    "@google/genai": "3.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "openai": "7.55.0",
+    "ssh2": "^1.17.0",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.13",
+    "@types/ssh2": "^1.15.6",
+    "esbuild": "^0.28.1"
+  }
+}

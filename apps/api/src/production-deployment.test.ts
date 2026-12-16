@@ -61,6 +61,23 @@ await test("a live deployment refuses placeholder secrets", () => {
   );
 });
 
+await test("NODE_ENV=production refuses to start without the Razorpay keys", () => {
+  assert.throws(
+    () => loadServerConfig({ NODE_ENV: "production", ...secrets }),
+    /RAZORPAY_KEY_ID/u,
+  );
+});
+
+await test("PAYMENTS_REQUIRED=false lets a self-hosted production start without payment keys", () => {
+  const config = loadServerConfig({
+    NODE_ENV: "production",
+    PAYMENTS_REQUIRED: "false",
+    ...secrets,
+  });
+  assert.equal(config.PRODUCTION_DEPLOYMENT, true);
+  assert.equal(config.PAYMENTS_REQUIRED, false);
+});
+
 await test("a live deployment starts without payment gateway keys (not a protection)", () => {
   assert.doesNotThrow(() => loadServerConfig(live));
 });
