@@ -12,6 +12,8 @@ import { relayScript } from "../webview-script.ts";
 
 const SITE = "https://learn.example.com";
 const CHANNEL = "veolms-editor";
+/** The webview's own origin, which VS Code gives the extension's messages. */
+const WEBVIEW = "vscode-webview://abc";
 
 /** Runs the script the panel ships, in a page made of fakes. */
 function page(site = SITE) {
@@ -39,6 +41,7 @@ function page(site = SITE) {
   let time = 0;
   const window = {
     parent: host,
+    location: { origin: WEBVIEW },
     addEventListener: (type: string, fn: Listener) =>
       void (listeners[type] ??= []).push(fn),
     setInterval: (fn: () => void) => {
@@ -143,6 +146,35 @@ describe("the panel's relay script", () => {
         (m) =>
           m.message.type === "message" && m.message.data === '{"type":"reply"}',
       ),
+    );
+  });
+
+  it("passes on the extension's reply, which VS Code sends from the webview's own origin and not from window.parent", () => {
+    const p = page();
+    for (const source of [null, { another: "window" }]) {
+      p.send({
+        source,
+        origin: WEBVIEW,
+        data: { kind: "toPage", data: '{"type":"reply"}' },
+      });
+    }
+    assert.equal(
+      p.toPage.filter((m) => m.message.type === "message").length,
+      2,
+    );
+  });
+
+  it("does not pass on a toPage message from any other origin", () => {
+    const p = page();
+    for (const origin of ["vscode-webview://other", "https://evil.example"])
+      p.send({
+        source: p.host,
+        origin,
+        data: { kind: "toPage", data: "x" },
+      });
+    assert.equal(
+      p.toPage.filter((m) => m.message.type === "message").length,
+      0,
     );
   });
 

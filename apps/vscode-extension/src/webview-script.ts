@@ -66,7 +66,9 @@ export function relayScript(siteOrigin: string): string {
       }
       return;
     }
-    if (event.source === window.parent && data.kind === "toPage" && typeof data.data === "string") {
+    // VS Code hands the extension's messages over with the webview's own
+    // origin, and not always from window.parent; no page can take that origin.
+    if (event.origin === window.location.origin && data.kind === "toPage" && typeof data.data === "string") {
       toPage({ channel: CHANNEL, type: "message", data: data.data });
     }
   });
