@@ -14,6 +14,7 @@ import { getCourseEditorPath } from "../courseEditorRouting";
 import { EditorDraftsProvider } from "../../editing/drafts";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { UploadTrayDock } from "../lesson-video-upload/UploadTray";
 import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
 import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
 
@@ -175,6 +176,7 @@ export function LessonEditPage() {
       <LessonEditorDepthContext.Provider value={true}>
         <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
+          <UploadTrayDock />
         </FullScreenLayer>
       </LessonEditorDepthContext.Provider>
     </MotionConfig>,

@@ -878,8 +878,16 @@ export function useLessonHandlers({
                     isExpanded: options?.collapseOnSuccess
                       ? false
                       : l.isExpanded,
-                    contentMediaId: persistedSnapshot.contentMediaId,
-                    contents: savedContents,
+                    // A video attached while this save ran is newer than what
+                    // was sent: keep it, do not put the old one back.
+                    contentMediaId:
+                      l.contentMediaId === found.contentMediaId
+                        ? persistedSnapshot.contentMediaId
+                        : l.contentMediaId,
+                    contents:
+                      l.contents === found.contents
+                        ? savedContents
+                        : l.contents,
                     detailsVersion: savedDetailsVersion,
                     // The server emptied the description. Clear it only while
                     // it still reads what was sent: one put back from kept
@@ -1093,6 +1101,10 @@ export function useLessonHandlers({
     lessonId: string,
     mediaAssetId: string,
   ): Promise<boolean> => {
+    // A save of this lesson that is still running would write its older
+    // video over the new one (or make the attach fail as "changed at the
+    // same time"). Attach after it.
+    await inFlightLessonSavesRef.current.get(lessonId)?.catch(() => false);
     const currentSections = sectionsRef.current || sections;
     const lesson = currentSections
       .find((section) => section.id === sectionId)

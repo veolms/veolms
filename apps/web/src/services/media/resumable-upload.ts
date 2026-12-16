@@ -9,6 +9,10 @@ import {
 const CHECKPOINT_PREFIX = "veolms.video-upload.v1";
 const PART_UPLOAD_CONCURRENCY = 4;
 const PART_PRESIGN_BATCH_SIZE = 20;
+/** Waits before the 1st, 2nd and 3rd retry of one part: three retries. */
+const PART_RETRY_DELAYS_MS = [1_000, 3_000, 9_000];
+/** A part that moves no bytes for this long is dropped and tried again. */
+const PART_STALL_MS = 60_000;
 
 export interface VideoUploadCheckpoint {
   mediaAssetId: string;
@@ -168,8 +172,25 @@ function uploadPart(
     const xhr = new XMLHttpRequest();
     let settled = false;
 
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       signal.removeEventListener("abort", abortUpload);
+      clearTimeout(stallTimer);
+    };
+    // A dead connection can leave the request open for ever: the request has
+    // no timeout of its own, and a dead one sends no progress events either.
+    const armStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        finish(() =>
+          reject(
+            Object.assign(new Error("The media upload stalled."), {
+              retryable: true,
+            }),
+          ),
+        );
+        xhr.abort();
+      }, PART_STALL_MS);
     };
     const finish = (callback: () => void) => {
       if (settled) return;
@@ -191,8 +212,10 @@ function uploadPart(
     xhr.open("PUT", url, true);
     xhr.withCredentials = false;
     xhr.upload.addEventListener("progress", (event) => {
+      armStall();
       if (event.lengthComputable) onLoaded(event.loaded);
     });
+    armStall();
 
     xhr.addEventListener("load", () => {
       if (xhr.status >= 200 && xhr.status < 300) {
@@ -201,18 +224,33 @@ function uploadPart(
       }
       finish(() =>
         reject(
-          new Error(
-            `Storage upload failed with status ${xhr.status || "unknown"}.`,
+          Object.assign(
+            new Error(
+              `Storage upload failed with status ${xhr.status || "unknown"}.`,
+            ),
+            { status: xhr.status, retryable: isRetryableStatus(xhr.status) },
           ),
         ),
       );
     });
 
     xhr.addEventListener("error", () =>
-      finish(() => reject(new Error("The media upload was interrupted."))),
+      finish(() =>
+        reject(
+          Object.assign(new Error("The media upload was interrupted."), {
+            retryable: true,
+          }),
+        ),
+      ),
     );
     xhr.addEventListener("timeout", () =>
-      finish(() => reject(new Error("The media upload timed out."))),
+      finish(() =>
+        reject(
+          Object.assign(new Error("The media upload timed out."), {
+            retryable: true,
+          }),
+        ),
+      ),
     );
     xhr.addEventListener("abort", () => {
       if (!settled) finish(() => reject(createAbortError()));
@@ -220,6 +258,90 @@ function uploadPart(
 
     xhr.send(body);
   });
+}
+
+/** Storage answers worth another try: busy, expired link (re-signed), 5xx. */
+function isRetryableStatus(status: number): boolean {
+  return status === 403 || status === 408 || status === 429 || status >= 500;
+}
+
+function isRetryablePartError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as { retryable?: boolean }).retryable === true
+  );
+}
+
+/** Waits `ms`, then, while the device is offline, until it is back online. */
+function waitBeforeRetry(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      window.removeEventListener("online", onOnline);
+    };
+    const onAbort = () => {
+      done();
+      reject(createAbortError());
+    };
+    const onOnline = () => {
+      done();
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => {
+      if (navigator.onLine === false) {
+        window.addEventListener("online", onOnline, { once: true });
+        return;
+      }
+      done();
+      resolve();
+    }, ms);
+  });
+}
+
+/**
+ * One part, with up to three retries (1 s, 3 s and 9 s apart). A part that
+ * storage refuses with 403 gets a fresh link first. Other parts keep going:
+ * the upload as a whole fails only once a part has used its retries.
+ */
+async function uploadPartWithRetry(
+  mediaAssetId: string,
+  firstUrl: string,
+  body: Blob,
+  partNumber: number,
+  signal: AbortSignal,
+  onLoaded: (loaded: number) => void,
+): Promise<UploadedPart> {
+  let url = firstUrl;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await uploadPart(url, body, partNumber, signal, onLoaded);
+    } catch (error) {
+      if (
+        isAbortError(error) ||
+        attempt >= PART_RETRY_DELAYS_MS.length ||
+        !isRetryablePartError(error)
+      ) {
+        throw error;
+      }
+      onLoaded(0);
+      await waitBeforeRetry(PART_RETRY_DELAYS_MS[attempt]!, signal);
+      if ((error as { status?: number }).status === 403) {
+        const signed = await mediaService.presignMultipartUploadParts(
+          mediaAssetId,
+          [partNumber],
+        );
+        url =
+          signed.parts.find((part) => part.partNumber === partNumber)?.url ??
+          url;
+      }
+    }
+  }
 }
 
 /**
@@ -402,7 +524,8 @@ export async function uploadVideoResumable(
           const start = (partNumber - 1) * partSize;
           const end = Math.min(start + partSize, totalBytes);
           const blob = file.slice(start, end);
-          const result = await uploadPart(
+          const result = await uploadPartWithRetry(
+            mediaAssetId,
             url,
             blob,
             partNumber,

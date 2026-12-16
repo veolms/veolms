@@ -99,6 +99,7 @@ import { NextPartButton } from "./course-edit/NextPartButton";
 import { useStagedCourseChanges } from "./course-edit/useStagedCourseChanges";
 import { StagedChangeBar } from "./course-edit/StagedChangeBar";
 import { StagedChangesLeaveGuard } from "./course-edit/StagedChangesLeaveGuard";
+import { UploadTray } from "./lesson-video-upload/UploadTray";
 import {
   accessChangeMessage,
   pricingChangeMessage,
@@ -2505,6 +2506,7 @@ function CourseEditorPage({
             ) : null}
           </AnimatePresence>
         </div>
+        <UploadTray />
         <StagedChangesLeaveGuard waiting={stagedChanges.count} />
       </div>
 
