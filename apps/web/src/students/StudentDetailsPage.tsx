@@ -89,7 +89,7 @@ export function StudentDetailsPage({
   const canAssignRoles = can("role.assign");
   const [makingTeamMember, setMakingTeamMember] = useState(false);
   const [removingGoogle, setRemovingGoogle] = useState(false);
-  const removeGoogle = useRemoveStudentGoogleAccount(username);
+  const removeGoogle = useRemoveStudentGoogleAccount(username ?? "");
 
   // The refund dialog is the one the Orders screen uses, so it needs the
   // whole order; it is read when "Issue refund" is picked on a course.
