@@ -189,14 +189,14 @@ export function LearnerGoalCard({
           aria-valuenow={Math.min(100, percent)}
           aria-valuetext={`${today.done} of ${today.goal}`}
           className={`mt-4 flex h-2.5 overflow-hidden rounded-full ${
-            beyond ? "" : "bg-current/10"
+            beyond ? "gap-0.5" : "bg-current/10"
           }`}
         >
           <span
             style={{ width: `${barShare}%` }}
-            // Past the goal the two parts meet flush as one bar (the track
-            // is not drawn, so no edge of it shows round them); a glow
-            // would spill over the join.
+            // Past the goal the two parts sit 2px apart (the track
+            // is not drawn, so the card shows in the gap); a glow
+            // would spill over it.
             className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
               beyond
                 ? ""

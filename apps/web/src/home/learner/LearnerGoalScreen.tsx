@@ -409,13 +409,13 @@ export function LearnerGoalScreen({
         aria-valuenow={Math.min(100, percent)}
         aria-valuetext={`${today.done} of ${today.goal}`}
         className={`mt-8 flex h-10 overflow-hidden rounded-full @[50rem]/home:mt-6 @[50rem]/home:h-7 ${
-          beyond ? "" : "bg-white/16"
+          beyond ? "gap-0.5" : "bg-white/16"
         }`}
       >
         <span
           style={{ width: `${barShare}%` }}
-          // Past the goal the two parts meet flush as one bar (no track is
-          // drawn, so no edge of it shows); a glow would spill over the join.
+          // Past the goal the two parts sit 2px apart (no track is
+          // drawn, so the card shows in the gap); a glow would spill over it.
           className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--goal-accent)_78%,white),var(--goal-accent))] transition-[width] duration-700 ease-out motion-reduce:transition-none ${
             beyond
               ? ""
