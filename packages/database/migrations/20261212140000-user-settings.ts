@@ -10,6 +10,11 @@ import { sql, type Kysely } from "kysely";
  * The migration copies the most recently saved custom theme from the Phase 1
  * `user_themes` table into the new envelope. That table is kept so a rollback
  * can still read the original rows; the API no longer writes to it.
+ *
+ * Rollback never silently discards saved settings: `down` renames the table
+ * to `user_settings_rollback_<UTC timestamp>` instead of dropping it. To
+ * restore those rows after rolling forward, copy them back into
+ * `user_settings` (or rename the archive back while the table is absent).
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -62,5 +67,21 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
-  await sql`drop table if exists user_settings`.execute(database);
+  // Preserve every saved settings.json document on rollback under a unique
+  // archive name; dropping the live table is only safe because its rows stay
+  // intact in the archive and can be restored by an operator.
+  await sql`
+    do $$
+    declare
+      archive_name text := format(
+        'user_settings_rollback_%s',
+        to_char(clock_timestamp(), 'YYYYMMDD_HH24MISS_US')
+      );
+    begin
+      if to_regclass('user_settings') is not null then
+        execute format('alter table user_settings rename to %I', archive_name);
+      end if;
+    end
+    $$
+  `.execute(database);
 }

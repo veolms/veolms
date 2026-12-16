@@ -1,7 +1,11 @@
 import type { SettingsDocument, SettingsRecord } from "@veolms/contracts";
 
 import { getApiError } from "../lib/api-error";
-import { settingsService } from "../services/settings";
+import {
+  claimSettingsWriteIntent,
+  isSettingsWriteIntentCurrent,
+  settingsService,
+} from "../services/settings";
 import { authStore } from "../store/auth.store";
 import { forgetSavedSettingsDocument } from "./customThemeStorage";
 import { extractPaletteTokens } from "./paletteTokens";
@@ -25,14 +29,25 @@ function isCurrentAccount(accountId: string): boolean {
   return (authStore.getState().user?.id ?? null) === accountId;
 }
 
-/** Returns null when the account changed while the palette was being read. */
+function isCurrentOperation(
+  accountId: string,
+  intent: number | undefined,
+): boolean {
+  return (
+    isCurrentAccount(accountId) &&
+    (intent === undefined || isSettingsWriteIntentCurrent(intent))
+  );
+}
+
+/** Returns null when the account or palette intent changed while reading. */
 async function writePalette(
   record: SettingsRecord,
   paletteId: string,
   accountId: string,
+  intent: number | undefined,
 ): Promise<SettingsRecord | null> {
   const tokens = await extractPaletteTokens(paletteId);
-  if (!isCurrentAccount(accountId)) return null;
+  if (!isCurrentOperation(accountId, intent)) return null;
   const settings: SettingsDocument = {
     ...record.settings,
     methods: {
@@ -47,49 +62,36 @@ async function writePalette(
       },
     },
   };
-  return settingsService.update(record.revision, settings);
+  return settingsService.update(accountId, record.revision, settings);
 }
 
 export async function syncSettingsToPalette(
   accountId: string | null,
   paletteId: string,
+  intent?: number,
 ): Promise<SettingsPaletteSyncResult> {
   if (!accountId) return { status: "skipped" };
-  if (!isCurrentAccount(accountId)) return { status: "skipped" };
+  if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
 
   try {
-    const current = (await settingsService.get()).settings;
-    if (!isCurrentAccount(accountId)) return { status: "skipped" };
+    const current = (await settingsService.get(accountId)).settings;
+    if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
     if (!current) {
       forgetSavedSettingsDocument(accountId);
       return { status: "missing" };
     }
-    const record = await writePalette(current, paletteId, accountId);
-    if (!record) return { status: "skipped" };
-    if (!isCurrentAccount(accountId)) return { status: "skipped" };
+    const record = await writePalette(current, paletteId, accountId, intent);
+    if (!record || !isCurrentOperation(accountId, intent)) {
+      return { status: "skipped" };
+    }
     return { status: "saved", record };
   } catch (error) {
+    if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
     const apiError = getApiError(error);
-    if (apiError.code !== "SETTINGS_REVISION_CONFLICT") {
-      return { status: "failed", message: apiError.message };
-    }
-    // Another device saved after our read. Read once more and write against
-    // that revision; a second conflict is reported instead of retried.
-    if (!isCurrentAccount(accountId)) return { status: "skipped" };
-    try {
-      const latest = (await settingsService.get()).settings;
-      if (!isCurrentAccount(accountId)) return { status: "skipped" };
-      if (!latest) {
-        forgetSavedSettingsDocument(accountId);
-        return { status: "missing" };
-      }
-      const record = await writePalette(latest, paletteId, accountId);
-      if (!record) return { status: "skipped" };
-      if (!isCurrentAccount(accountId)) return { status: "skipped" };
-      return { status: "saved", record };
-    } catch (retryError) {
-      return { status: "failed", message: getApiError(retryError).message };
-    }
+    // A revision conflict means another save (for example an editor Apply)
+    // happened after our read. The palette action is old intent now, so it is
+    // reported, never retried against the newer revision.
+    return { status: "failed", message: apiError.message };
   }
 }
 
@@ -102,10 +104,11 @@ let syncQueue: Promise<unknown> = Promise.resolve();
 export function queueSettingsPaletteSync(
   accountId: string,
   paletteId: string,
+  intent: number = claimSettingsWriteIntent(),
 ): Promise<SettingsPaletteSyncResult> {
   const run = syncQueue
     .catch(() => undefined)
-    .then(() => syncSettingsToPalette(accountId, paletteId));
+    .then(() => syncSettingsToPalette(accountId, paletteId, intent));
   syncQueue = run;
   return run;
 }

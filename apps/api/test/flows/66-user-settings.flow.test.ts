@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  SETTINGS_ACCOUNT_HEADER,
   SETTINGS_SCHEMA_ID,
   SETTINGS_SCHEMA_VERSION,
   THEME_SCHEMA_ID,
@@ -215,6 +216,51 @@ await test("a learner cannot read or replace someone else's settings.json", asyn
 
   // The owner still has the untouched file.
   assert.deepEqual(await readSettings(dana.client), { settings: mine });
+});
+
+await test("the expected account header must match the signed-in session", async () => {
+  const danaBefore = await readSettings(dana.client);
+  const wrongAccount = { [SETTINGS_ACCOUNT_HEADER]: dana.userId };
+
+  refused(
+    await tim.client.request("GET", "/v1/settings", undefined, wrongAccount),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+  refused(
+    await tim.client.request(
+      "POST",
+      "/v1/settings",
+      { settings: settingsDocument("Wrong Account") },
+      wrongAccount,
+    ),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+  refused(
+    await tim.client.request(
+      "PUT",
+      "/v1/settings",
+      { revision: 1, settings: settingsDocument("Wrong Account") },
+      wrongAccount,
+    ),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+
+  // Refused requests wrote nothing for either account.
+  assert.equal((await readSettings(tim.client)).settings, null);
+  assert.deepEqual(await readSettings(dana.client), danaBefore);
+
+  // A header naming the signed-in account is accepted.
+  assert.deepEqual(
+    ok<SettingsResponse>(
+      await tim.client.request("GET", "/v1/settings", undefined, {
+        [SETTINGS_ACCOUNT_HEADER]: tim.userId,
+      }),
+    ),
+    { settings: null },
+  );
 });
 
 await test("a file that was never saved cannot be replaced", async () => {

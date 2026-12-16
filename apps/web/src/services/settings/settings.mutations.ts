@@ -15,18 +15,30 @@ function activeAccountId(): string | null {
   return authStore.getState().user?.id ?? null;
 }
 
-function storeRecord(
+/**
+ * A delayed response must not replace a newer document another flow (for
+ * example a palette sync) already published. Equal revisions are accepted.
+ */
+export function shouldPublishSettingsRecord(
+  existing: SettingsRecord | null | undefined,
+  incoming: SettingsRecord,
+): boolean {
+  return !existing || incoming.revision >= existing.revision;
+}
+
+export function publishSettingsRecord(
   queryClient: ReturnType<typeof useQueryClient>,
   accountId: string | null,
   record: SettingsRecord,
-) {
+): boolean {
+  // Never publish a response from an account that is no longer signed in.
+  if (!accountId || activeAccountId() !== accountId) return false;
   const key = settingsKeys.account(accountId);
   const existing =
     queryClient.getQueryData<SettingsResponse>(key)?.settings ?? null;
-  // A background palette sync can publish a newer revision while an older
-  // save is still answering; never replace the newer document.
-  if (existing && existing.revision > record.revision) return;
+  if (!shouldPublishSettingsRecord(existing, record)) return false;
   queryClient.setQueryData<SettingsResponse>(key, { settings: record });
+  return true;
 }
 
 interface CreateSettingsVariables {
@@ -45,19 +57,19 @@ export function useCreateSettings() {
   const queryClient = useQueryClient();
   return useMutation<SettingsRecord, ApiError, CreateSettingsVariables>({
     mutationFn: async ({ accountId, settings }) => {
-      if (activeAccountId() !== accountId) {
+      if (!accountId || activeAccountId() !== accountId) {
         throw new Error(
           "The active account changed before settings.json was saved.",
         );
       }
-      return settingsService.create(settings);
+      return settingsService.create(accountId, settings);
     },
     // Bind the result to the account that started the request. The active
     // account can change while it is in flight; its answer must not be
     // published under the next account's cache key.
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
-      storeRecord(queryClient, variables.accountId, record);
+      publishSettingsRecord(queryClient, variables.accountId, record);
     },
   });
 }
@@ -67,16 +79,16 @@ export function useUpdateSettings() {
   const queryClient = useQueryClient();
   return useMutation<SettingsRecord, ApiError, UpdateSettingsVariables>({
     mutationFn: async ({ accountId, revision, settings }) => {
-      if (activeAccountId() !== accountId) {
+      if (!accountId || activeAccountId() !== accountId) {
         throw new Error(
           "The active account changed before settings.json was saved.",
         );
       }
-      return settingsService.update(revision, settings);
+      return settingsService.update(accountId, revision, settings);
     },
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
-      storeRecord(queryClient, variables.accountId, record);
+      publishSettingsRecord(queryClient, variables.accountId, record);
     },
   });
 }

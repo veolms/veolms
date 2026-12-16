@@ -23,7 +23,8 @@
  *   in IndexedDB. A resource untouched for seven days is evicted on an
  *   opportunistic cleanup. Shell assets never enter this cache.
  * - Never caches API or auth responses: only the manifest's own asset URLs
- *   are served from or written to the cache.
+ *   are served from or written to the cache. Warming therefore guarantees
+ *   static asset reuse only, not offline settings or other authenticated data.
  */
 (function (global) {
   "use strict";
@@ -149,8 +150,12 @@
       warmed: false,
       /** Cache named by the manifest last confirmed saved in IndexedDB. */
       savedCacheName: null,
+      /** Version of the manifest last confirmed saved in IndexedDB. */
+      savedVersion: null,
       /** Asset URLs of that saved manifest, the restart fallback. */
       savedUrls: new Set(),
+      /** Version named by the most recently fetched live manifest. */
+      liveVersion: null,
       /** Whether old builds may be pruned for the current active manifest. */
       canPruneOldCaches: false,
     };
@@ -194,6 +199,7 @@
       state.canPruneOldCaches = persisted;
       if (persisted) {
         state.savedCacheName = state.cacheName;
+        state.savedVersion = manifest.version;
         // The saved build is the copy a restarted worker falls back to, so
         // its assets stay protected from expiry until a later save replaces
         // them.
@@ -284,6 +290,7 @@
           ? { version: state.version, paths: [...state.paths] }
           : null;
       }
+      state.liveVersion = manifest.version;
       if (!state.version) {
         // Nothing has been warmed on this device yet. Adopt the manifest so
         // the editor's first load can populate the cache as it goes; only a
@@ -531,6 +538,7 @@
       if (!manifest) {
         return { cached: 0, rejected: 0, version: null };
       }
+      state.liveVersion = manifest.version;
       const cacheName = cacheNameFor(manifest.version);
       let cache;
       try {
@@ -613,10 +621,16 @@
         // Expiry cleanup during promotion must keep the assets just verified
         // for this build, scoped to this build's own cache.
         const expiryProtection = { cacheName, urls: verifiedUrls };
-        // Until a replacement is saved, the previous saved build is still
-        // the restart fallback, so its assets must not expire either.
+        // Until a replacement is saved, both the current routed build and
+        // the saved restart fallback must survive failure cleanup.
         const withSavedProtection = () => {
           const scopes = [expiryProtection];
+          if (state.cacheName && state.assets.size > 0) {
+            scopes.push({
+              cacheName: state.cacheName,
+              urls: new Set(state.assets),
+            });
+          }
           const saved = savedExpiryProtection();
           // Even the same cache can hold saved assets this warm failed to
           // verify, so its scope is merged rather than skipped.
@@ -698,12 +712,24 @@
     }
 
     /**
+     * While the live manifest names a build other than the saved one (or the
+     * live manifest could not be read), the saved build is still the offline
+     * fallback. Activation cleanup must not expire its assets before a
+     * replacement has warmed and been saved.
+     */
+    function cleanupProtection(protectedScope) {
+      if (protectedScope !== undefined) return protectedScope;
+      if (state.liveVersion === state.savedVersion) return undefined;
+      return savedExpiryProtection() ?? undefined;
+    }
+
+    /**
      * Opportunistic maintenance: expired entries first, and obsolete builds
      * only once the current one has something cached (so an offline or
      * quota-limited warm never throws away the only working copy).
      */
     async function cleanup(protectedScope) {
-      const expired = await evictExpired(protectedScope);
+      const expired = await evictExpired(cleanupProtection(protectedScope));
       if (!state.cacheName) return { expired, oldCaches: 0 };
       const oldCaches =
         state.warmed && state.canPruneOldCaches

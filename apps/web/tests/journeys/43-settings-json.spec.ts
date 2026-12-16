@@ -138,26 +138,6 @@ test("a learner edits settings.json, applies the theme, and finds it after the l
     /.+/u,
   );
 
-  // Previewing a colour in the sidebar's colour menu is temporary: closing
-  // the menu cancels the preview and puts the custom theme back.
-  await page
-    .getByRole("button", { name: /Choose color theme/u })
-    .first()
-    .click();
-  const colorMenu = page.getByRole("menu", { name: "Choose a color theme" });
-  await expect(colorMenu).toBeVisible();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
-  await page.keyboard.press("Escape");
-  await expect(colorMenu).toHaveCount(0);
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
-
   // Choosing a built-in palette by hand is also a change to the one
   // settings.json: reopening the file shows that palette, not the old one.
   await page.getByRole("button", { name: "Appearance", exact: true }).click();

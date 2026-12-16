@@ -19,6 +19,13 @@ export const SETTINGS_DOCUMENT_MAX_BYTES = 96 * 1024;
 /** The envelope, methods, theme, tokens and variant add depth to a theme. */
 export const SETTINGS_DOCUMENT_MAX_DEPTH = 12;
 
+/**
+ * The account id the client started a settings request for. The API only uses
+ * this as a precondition against the authenticated session's account; it never
+ * grants access to that account.
+ */
+export const SETTINGS_ACCOUNT_HEADER = "x-veolms-account-id";
+
 export const settingsDocumentSchema = z.strictObject({
   $schema: z.literal(SETTINGS_SCHEMA_ID).optional(),
   settingsVersion: z.literal(SETTINGS_SCHEMA_VERSION),

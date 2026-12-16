@@ -19,7 +19,8 @@ export const ACTIVE_SETTINGS_SNAPSHOT_ID = "settings.json";
  * The last document applied on this account, kept so the shell can restore
  * the look immediately on the next visit, before the API answers. The server
  * stays the source of truth: a newer revision replaces it, and a missing
- * theme clears it.
+ * theme clears it. This is an account-scoped first-paint snapshot of the
+ * applied theme, not an offline copy of settings.json or its other methods.
  */
 export interface CustomThemeSnapshot {
   id: string;

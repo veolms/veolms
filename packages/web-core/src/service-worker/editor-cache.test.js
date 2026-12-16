@@ -820,6 +820,136 @@ describe("the editor cache", () => {
     );
   });
 
+  it("keeps the current routed build's expired asset when a warm rejects it", async () => {
+    const now = 10 * DAY;
+    const harness = createHarness({ version: "one", now });
+    await harness.runtime.init();
+    const cacheName = "veolms-editor-one";
+    const cache = await harness.caches.open(cacheName);
+    const rejectedUrl = `${SCOPE}assets/editor.js`;
+    const urls = harness.manifest.assets.map(
+      (path) => new URL(path, SCOPE).href,
+    );
+    for (const url of urls) {
+      cache.entries.set(url, responseFor(url));
+      await harness.metaStore.put({
+        key: `${cacheName}|${url}`,
+        url,
+        cache: cacheName,
+        cachedAt: now - 8 * DAY,
+        lastAccessedAt: now - 8 * DAY,
+        version: "one",
+      });
+    }
+    const unrelatedCacheName = "unrelated-cache";
+    const unrelatedUrl = `${SCOPE}assets/unrelated.js`;
+    const unrelatedCache = await harness.caches.open(unrelatedCacheName);
+    unrelatedCache.entries.set(unrelatedUrl, responseFor(unrelatedUrl));
+    await harness.metaStore.put({
+      key: `${unrelatedCacheName}|${unrelatedUrl}`,
+      url: unrelatedUrl,
+      cache: unrelatedCacheName,
+      cachedAt: now - 8 * DAY,
+      lastAccessedAt: now - 8 * DAY,
+      version: "other",
+    });
+
+    const originalMatch = cache.match.bind(cache);
+    cache.match = async (input) => {
+      if (cache.key(input) === rejectedUrl) {
+        throw new Error("cache read failed");
+      }
+      return originalMatch(input);
+    };
+    const result = await harness.runtime.warm();
+
+    assert.equal(result.rejected, 1);
+    assert.ok(
+      cache.entries.has(rejectedUrl),
+      "the routed build's unverified asset stayed cached",
+    );
+    assert.ok(
+      (await harness.metaStore.all()).some(
+        (entry) => entry.cache === cacheName && entry.url === rejectedUrl,
+      ),
+      "the routed build's unverified asset kept its row",
+    );
+    assert.equal(unrelatedCache.entries.has(unrelatedUrl), false);
+    assert.equal(
+      (await harness.metaStore.all()).some(
+        (entry) => entry.url === unrelatedUrl,
+      ),
+      false,
+      "an unrelated expired entry was still removed",
+    );
+  });
+
+  it("keeps the saved build's expired assets when activation sees a newer build", async () => {
+    const now = 10 * DAY;
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one", now });
+    await first.runtime.init();
+    await first.runtime.warm();
+    const savedUrls = first.manifest.assets.map(
+      (path) => new URL(path, SCOPE).href,
+    );
+    const cacheOne = caches.cacheFor("veolms-editor-one");
+
+    for (const entry of await metaStore.all()) {
+      if (entry.url) {
+        await metaStore.put({ ...entry, lastAccessedAt: now - 8 * DAY });
+      }
+    }
+    const unrelatedCacheName = "unrelated-cache";
+    const unrelatedUrl = `${SCOPE}assets/unrelated.js`;
+    const unrelatedCache = await caches.open(unrelatedCacheName);
+    unrelatedCache.entries.set(unrelatedUrl, responseFor(unrelatedUrl));
+    await metaStore.put({
+      key: `${unrelatedCacheName}|${unrelatedUrl}`,
+      url: unrelatedUrl,
+      cache: unrelatedCacheName,
+      cachedAt: now - 8 * DAY,
+      lastAccessedAt: now - 8 * DAY,
+      version: "other",
+    });
+
+    const second = createHarness({
+      caches,
+      metaStore,
+      version: "two",
+      assets: ["/assets/editor-two.js"],
+      now,
+    });
+    await second.runtime.init();
+
+    // Activation cleanup runs before the replacement build has warmed.
+    const cleaned = await second.runtime.cleanup();
+    assert.equal(cleaned.expired, 1);
+    for (const url of savedUrls) {
+      assert.ok(cacheOne.entries.has(url), `${url} stayed cached`);
+      assert.ok(
+        (await metaStore.all()).some(
+          (entry) => entry.cache === "veolms-editor-one" && entry.url === url,
+        ),
+        `${url} kept its saved row`,
+      );
+    }
+    assert.equal(unrelatedCache.entries.has(unrelatedUrl), false);
+    assert.equal(
+      (await metaStore.all()).some((entry) => entry.url === unrelatedUrl),
+      false,
+      "an unrelated expired entry was still removed",
+    );
+
+    // Once the replacement is warmed and saved, the old build is replaced.
+    const warmed = await second.runtime.warm();
+    assert.equal(warmed.rejected, 0);
+    assert.equal((await metaStore.get("manifest")).version, "two");
+    assert.ok(caches.cacheFor("veolms-editor-two"));
+    assert.equal(caches.cacheFor("veolms-editor-one"), undefined);
+  });
+
   it("keeps expired metadata when deleting the cached resource fails", async () => {
     let now = 10 * DAY;
     const harness = createHarness({ now });

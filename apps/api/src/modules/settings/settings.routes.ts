@@ -52,6 +52,9 @@ const settingsRoutes: RoutePlugin = async (app, options) => {
             settingsResponseSchema,
           ),
           401: errorResponse("Authentication required"),
+          409: errorResponse(
+            "The request named a different account than the signed-in session (SETTINGS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },
@@ -79,7 +82,7 @@ const settingsRoutes: RoutePlugin = async (app, options) => {
           ),
           401: errorResponse("Authentication required"),
           409: errorResponse(
-            "settings.json already exists for this account (SETTINGS_ALREADY_EXISTS)",
+            "settings.json already exists for this account (SETTINGS_ALREADY_EXISTS), or the request named a different account than the signed-in session (SETTINGS_ACCOUNT_MISMATCH)",
           ),
           413: errorResponse(
             "The document is too large (SETTINGS_DOCUMENT_TOO_LARGE)",
@@ -114,7 +117,7 @@ const settingsRoutes: RoutePlugin = async (app, options) => {
             "settings.json has not been saved (SETTINGS_NOT_FOUND)",
           ),
           409: errorResponse(
-            "The file changed since it was loaded (SETTINGS_REVISION_CONFLICT)",
+            "The file changed since it was loaded (SETTINGS_REVISION_CONFLICT), or the request named a different account than the signed-in session (SETTINGS_ACCOUNT_MISMATCH)",
           ),
           413: errorResponse(
             "The document is too large (SETTINGS_DOCUMENT_TOO_LARGE)",

@@ -29,9 +29,13 @@ export function ensureSiteServiceWorker(): Promise<ServiceWorkerRegistration> {
  *
  * Called after the editor has opened, so the browser's own HTTP cache
  * already holds the chunks: the worker copies them instead of downloading a
- * second time. The next open is served from the cache, and works without the
- * network. Nothing here is fatal: a browser without a worker, or a build
- * with no manifest (the dev server), simply keeps loading as before.
+ * second time. The next open reuses those hashed assets from the cache, and
+ * the editor's static assets can load without the network. This warming does
+ * not cache API responses or make settings.json available offline: only the
+ * account-scoped local snapshot of the last applied theme is restored for
+ * first paint, while settings.json itself still comes from the API. Nothing
+ * here is fatal: a browser without a worker, or a build with no manifest (the
+ * dev server), simply keeps loading as before.
  */
 export function warmEditorAssetCache(): void {
   // The dev server serves unhashed modules and has no asset manifest; a

@@ -27,7 +27,9 @@ import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
 import {
+  claimSettingsWriteIntent,
   settingsKeys,
+  shouldPublishSettingsRecord,
   useCreateSettings,
   useSettings,
   useSettingsAccountId,
@@ -37,7 +39,7 @@ import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
 import {
   activateCustomTheme,
-  getThemeActionGeneration,
+  invalidateThemeActions,
 } from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
@@ -390,7 +392,11 @@ export default function SettingsJsonEditor({
     if (latest?.status !== "valid") return;
     const initiatingAccount = accountIdRef.current;
     if (!isCurrentAccount(initiatingAccount)) return;
-    const applyThemeGeneration = getThemeActionGeneration();
+    // Applying the saved custom document, or saving this one, is newer
+    // settings intent than any palette sync still in flight, and it makes a
+    // pending palette transition stale.
+    claimSettingsWriteIntent();
+    const applyThemeGeneration = invalidateThemeActions();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -416,7 +422,7 @@ export default function SettingsJsonEditor({
       // A newer revision was published by another flow (for example a
       // palette sync) while this save was in flight. Do not replace it with
       // the stale response.
-      if (latestCached && latestCached.revision > saved.revision) return;
+      if (!shouldPublishSettingsRecord(latestCached, saved)) return;
       loadedOnceRef.current = accountScope(initiatingAccount);
       const savedTheme = saved.settings.methods.theme;
       markSettingsDocumentSaved(initiatingAccount);

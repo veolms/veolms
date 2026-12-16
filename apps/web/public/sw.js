@@ -6,7 +6,8 @@
  *
  * Pages otherwise load exactly as they do without it: the editor cache only
  * answers the URLs in the build's editor-assets.json, and never an API or
- * auth response.
+ * auth response. Warming guarantees editor static asset reuse only, not
+ * offline settings or other authenticated data.
  *
  * A push carries one message, already encrypted for this browser (see
  * apps/api/src/modules/notifications/push/push-message.ts, WebPushMessage).

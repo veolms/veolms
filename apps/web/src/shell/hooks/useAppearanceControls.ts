@@ -9,7 +9,6 @@ import {
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import type { SettingsResponse } from "@veolms/contracts";
 import type { ToastMessage } from "../../ToastNotification";
 import { useEmptyAreaDoubleTap } from "../../gestures/useEmptyAreaDoubleTap";
 import {
@@ -17,10 +16,17 @@ import {
   applyWithThemeViewTransition,
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
-import { deactivateCustomTheme } from "../../custom-themes/customThemeRuntime";
+import {
+  deactivateCustomTheme,
+  getThemeActionGeneration,
+  isCustomThemeActionCurrent,
+} from "../../custom-themes/customThemeRuntime";
 import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
 import { authStore } from "../../store/auth.store";
-import { settingsKeys } from "../../services/settings";
+import {
+  claimSettingsWriteIntent,
+  publishSettingsRecord,
+} from "../../services/settings";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import {
   canToggleDocumentFullscreen,
@@ -410,26 +416,27 @@ export function useAppearanceControls({
   // the account has one. The write happens after the page has committed, so
   // it never delays the reveal; a failure is reported without undoing the
   // theme the learner chose.
-  const syncSettingsFile = (paletteId: string) => {
+  const syncSettingsFile = (paletteId: string, writeIntent: number) => {
     const accountId = authStore.getState().user?.id ?? null;
     if (!accountId) return;
-    void queueSettingsPaletteSync(accountId, paletteId).then((result) => {
-      // The answer belongs to the account that asked. If another account is
-      // signed in now, do not publish its document into this cache.
-      if ((authStore.getState().user?.id ?? null) !== accountId) return;
-      if (result.status === "saved") {
-        queryClient.setQueryData<SettingsResponse>(
-          settingsKeys.account(accountId),
-          { settings: result.record },
-        );
-        return;
-      }
-      if (result.status === "failed") {
-        setNotice(
-          `Your theme changed, but settings.json could not be updated. ${result.message}`,
-        );
-      }
-    });
+    void queueSettingsPaletteSync(accountId, paletteId, writeIntent).then(
+      (result) => {
+        // The answer belongs to the account that asked. If another account is
+        // signed in now, do not publish its document into this cache.
+        if ((authStore.getState().user?.id ?? null) !== accountId) return;
+        if (result.status === "saved") {
+          // A delayed palette response must not replace a newer revision
+          // another save already published.
+          publishSettingsRecord(queryClient, accountId, result.record);
+          return;
+        }
+        if (result.status === "failed") {
+          setNotice(
+            `Your theme changed, but settings.json could not be updated. ${result.message}`,
+          );
+        }
+      },
+    );
   };
 
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
@@ -444,6 +451,12 @@ export function useAppearanceControls({
     paletteSelectionPendingRef.current = true;
     // A preview still loading behind this choice must not paint over it later.
     paletteStyleRequestRef.current += 1;
+    // Shared theme-action identity: a later custom-theme Apply changes it and
+    // invalidates this palette choice. Closing the menu does not.
+    const actionGeneration = getThemeActionGeneration();
+    // This is the newest settings.json intent, so an earlier palette sync or
+    // an editor save still in flight cannot be overwritten by it.
+    const writeIntent = claimSettingsWriteIntent();
     // Only the newest confirmed choice may clear the pending marker, so
     // closing the menu may revert previews again once it has settled.
     const releaseSelection = () => {
@@ -458,15 +471,25 @@ export function useAppearanceControls({
       deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
-      syncSettingsFile(nextTheme);
+      syncSettingsFile(nextTheme, writeIntent);
       return;
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
         if (paletteSelectionRequestRef.current !== requestId) return;
+        if (!isCustomThemeActionCurrent(actionGeneration)) {
+          releaseSelection();
+          return;
+        }
         deactivateCustomTheme();
+        const commitGeneration = getThemeActionGeneration();
         applyWithThemeViewTransition(
-          () =>
+          () => {
+            if (paletteSelectionRequestRef.current !== requestId) return;
+            if (!isCustomThemeActionCurrent(commitGeneration)) {
+              releaseSelection();
+              return;
+            }
             flushSync(() => {
               setAcademyTheme(nextTheme);
               setPalettePreviewTheme(null);
@@ -474,17 +497,20 @@ export function useAppearanceControls({
               // The confirmed choice is now the committed theme, so a later
               // close may revert previews normally.
               releaseSelection();
-            }),
+            });
+            syncSettingsFile(nextTheme, writeIntent);
+          },
           "palette",
           origin,
         );
-        syncSettingsFile(nextTheme);
       })
       .catch(() => {
         // The stylesheet never arrived, so the confirmed choice cannot apply.
-        // Release it before restoring whatever preview was on screen.
+        // Release it before restoring whatever preview was on screen, unless
+        // a later custom-theme Apply already owns the screen.
         if (paletteSelectionRequestRef.current !== requestId) return;
-        paletteSelectionPendingRef.current = false;
+        releaseSelection();
+        if (!isCustomThemeActionCurrent(actionGeneration)) return;
         revertPalettePreviewRef.current?.();
       });
   };

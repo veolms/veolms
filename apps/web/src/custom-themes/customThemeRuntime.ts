@@ -68,6 +68,15 @@ export function isCustomThemeActionCurrent(generation: number): boolean {
   return generation === themeActionGeneration;
 }
 
+/**
+ * Claims a new theme action token without painting anything, so pending
+ * palette transitions become stale as soon as a custom-theme Apply starts.
+ */
+export function invalidateThemeActions(): number {
+  themeActionGeneration += 1;
+  return themeActionGeneration;
+}
+
 /** Returns false when a newer theme action already superseded this apply. */
 export function activateCustomTheme(
   snapshot: CustomThemeSnapshot,
