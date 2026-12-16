@@ -29,6 +29,7 @@ function lab(title: string, kind = "function") {
 function outlineWith(
   labs: ReturnType<typeof lab>[],
   lockedLabs: ReturnType<typeof lab>[] = [],
+  quiz = false,
 ) {
   const base = { hasNotes: false, quizAssignmentId: null, done: false };
   return editorOutlineSchema.parse({
@@ -45,6 +46,7 @@ function outlineWith(
             slug: "2",
             locked: false,
             lockReason: null,
+            ...(quiz && { hasNotes: true, quizAssignmentId: uuid() }),
             labs,
           },
           {
@@ -104,14 +106,22 @@ describe("lab setup", () => {
 
   function setup(reply: (id: string) => ReturnType<typeof filesFor>) {
     const ids: string[] = [];
+    const notesCalls: string[] = [];
     const api = {
       get: async (_site: string, path: string) => {
+        if (path.endsWith("/notes")) {
+          notesCalls.push(path);
+          return {
+            doc: { blocks: [{ type: "code", language: "js", code: "a();" }] },
+            publishedAt: "2026-12-01T00:00:00.000Z",
+          };
+        }
         const id = path.split("/")[3]!;
         ids.push(id);
         return reply(id);
       },
     } as never;
-    return { ...createLabSetup({ api }), ids };
+    return { ...createLabSetup({ api }), ids, notesCalls };
   }
   const oneLab = () => {
     const outline = outlineWith([lab("Sum")]);
@@ -311,6 +321,23 @@ describe("lab setup", () => {
     const out = await setupCourse(SITE, root, outline);
     assert.equal(out.labs, 2);
     assert.deepEqual(ids, [...labLocations(outline).keys()]);
+  });
+
+  it("setupCourse also writes the examples of each unlocked quiz lesson, after the labs", async () => {
+    const outline = outlineWith([lab("A")], [], true);
+    const { setupCourse, ids, notesCalls } = setup((id) => filesFor(id));
+    const out = await setupCourse(SITE, root, outline);
+    assert.equal(out.labs, 1);
+    assert.equal(out.examples, 1);
+    assert.equal(ids.length, 1);
+    assert.equal(notesCalls.length, 1);
+    assert.equal(
+      await readFile(
+        join(root, "node-js", "02-intro", "examples", "01-example.js"),
+        "utf8",
+      ),
+      "a();",
+    );
   });
 
   it("finds lab folders by their marker, wherever they sit under the root", async () => {

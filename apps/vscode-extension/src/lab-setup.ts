@@ -12,6 +12,7 @@ import {
   writeKeepingMine,
 } from "./local-fs.ts";
 import { checkRelativePath } from "./open-file.ts";
+import { createExamples } from "./quiz-examples.ts";
 
 /**
  * Set labs up on disk from the server's starter files. A lab that already has
@@ -95,19 +96,37 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     return { folder, entryFile: join(folder, data.entry.file), skipped };
   }
 
+  const ensureExamples = createExamples({ api });
+
   async function setupCourse(
     site: string,
     root: string,
     outline: EditorOutline,
-  ): Promise<{ labs: number; skipped: string[] }> {
+  ): Promise<{ labs: number; examples: number; skipped: string[] }> {
     const skipped: string[] = [];
     let labs = 0;
     for (const location of labLocations(outline).values()) {
       skipped.push(...(await ensureLab(site, root, location)).skipped);
       labs++;
     }
-    return { labs, skipped };
+    // Each quiz lesson gets the code examples of its notes.
+    let examples = 0;
+    for (const section of outline.sections)
+      for (const lesson of section.lessons)
+        if (
+          !lesson.locked &&
+          lesson.quizAssignmentId &&
+          (await ensureExamples(
+            site,
+            root,
+            outline.course,
+            section.lessons,
+            lesson,
+          ))
+        )
+          examples++;
+    return { labs, examples, skipped };
   }
 
-  return { ensureLab, setupCourse };
+  return { ensureLab, setupCourse, ensureExamples };
 }

@@ -293,9 +293,11 @@ export function activate(context: vscode.ExtensionContext): void {
       id("lockedInfo"),
       (text: string) => void vscode.window.showInformationMessage(text),
     ),
-    vscode.commands.registerCommand(id("open"), (args: OpenArgs) =>
-      panel.open(args),
-    ),
+    vscode.commands.registerCommand(id("open"), async (args: OpenArgs) => {
+      await panel.open(args);
+      // After the quiz is on screen; never delays or fails it.
+      void labs.quizOpened(args);
+    }),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("runLab"), labs.runLab),

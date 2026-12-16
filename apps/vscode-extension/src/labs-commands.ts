@@ -125,11 +125,12 @@ export function createLabs(deps: LabsDeps) {
     site: string,
     courseId: string,
     action: PendingSetup,
+    message = `Open a folder for your ${FLAVOUR.displayName} practice`,
   ): Promise<string | undefined> {
     const paths = folderPaths();
     if (paths.length === 0) {
       const choice = await vscode.window.showInformationMessage(
-        `Open a folder for your ${FLAVOUR.displayName} practice`,
+        message,
         "Open Folder…",
       );
       if (!choice) return undefined;
@@ -168,14 +169,18 @@ export function createLabs(deps: LabsDeps) {
         courseId,
       });
       if (!root) return;
-      const { labs, skipped } = await serial(() =>
+      const { labs, examples, skipped } = await serial(() =>
         setup.setupCourse(site, root, outline),
       );
       await workspaceState.update(`setup:${site}|${courseId}`, root);
       await known.scan([root]);
       updateRunnable();
       showInfo(
-        `Set up ${labs} ${labs === 1 ? "lab" : "labs"} in ${join(root, courseFolder(outline.course))}` +
+        `Set up ${labs} ${labs === 1 ? "lab" : "labs"}` +
+          (examples
+            ? ` and code examples for ${examples} ${examples === 1 ? "quiz" : "quizzes"}`
+            : "") +
+          ` in ${join(root, courseFolder(outline.course))}` +
           (skipped.length ? `. Skipped: ${skipped.join(", ")}` : ""),
       );
     } catch (error) {
@@ -262,7 +267,7 @@ export function createLabs(deps: LabsDeps) {
     const on =
       file?.scheme === "file" &&
       isRunnable(file.fsPath) &&
-      folderOf(file.fsPath, known.list()) !== undefined;
+      folderOf(file.fsPath, known.runnable()) !== undefined;
     void vscode.commands.executeCommand("setContext", id("runnable"), on);
   }
   const editorListener =
@@ -272,10 +277,10 @@ export function createLabs(deps: LabsDeps) {
     const file = (uri ?? vscode.window.activeTextEditor?.document.uri)?.fsPath;
     if (!file || !isRunnable(file)) return;
     await scanned;
-    const folder = folderOf(file, known.list());
+    const folder = folderOf(file, known.runnable());
     if (!folder)
       return showError(
-        `${basename(file)} is not in a ${FLAVOUR.displayName} lab folder.`,
+        `${basename(file)} is not in a ${FLAVOUR.displayName} lab or examples folder.`,
       );
     await runIn(folder, file);
   }
@@ -311,6 +316,78 @@ export function createLabs(deps: LabsDeps) {
       });
     } catch (error) {
       fail(error);
+    }
+  }
+
+  let askedForFolder = false;
+
+  /** Where examples go without asking: the course's set-up folder, else the one remembered, else the only (or first) open folder. */
+  function quietRoot(site: string, courseId: string): string {
+    const paths = folderPaths();
+    const remembered = [
+      workspaceState.get<string>(`setup:${site}|${courseId}`),
+      workspaceState.get<string>(`root:${site}|${courseId}`),
+    ].find((r) => r && paths.includes(r));
+    return remembered ?? paths[0]!;
+  }
+
+  /**
+   * A quiz was opened: put the code examples of its notes in a folder. With no
+   * folder open, asks once per window to open one; never a prompt otherwise.
+   */
+  async function makeExamples(args: {
+    site: string;
+    courseId: string;
+    lessonId: string;
+  }): Promise<void> {
+    try {
+      const { site, courseId, lessonId } = args;
+      const outline = await model.outline(site, courseId);
+      if (!hasLabs(outline)) return;
+      const section = outline.sections.find((s) =>
+        s.lessons.some((l) => l.id === lessonId),
+      );
+      const lesson = section?.lessons.find((l) => l.id === lessonId);
+      if (!section || !lesson || lesson.locked || !lesson.quizAssignmentId)
+        return;
+      if (folderPaths().length === 0) {
+        if (askedForFolder) return;
+        askedForFolder = true;
+        await pickRoot(
+          site,
+          courseId,
+          { kind: "examples", site, courseId, lessonId },
+          "Open a folder to get this quiz's code examples as files.",
+        );
+        return;
+      }
+      const made = await serial(() =>
+        setup.ensureExamples(
+          site,
+          quietRoot(site, courseId),
+          outline.course,
+          section.lessons,
+          lesson,
+        ),
+      );
+      if (!made) return;
+      known.addExamples(made.folder);
+      updateRunnable();
+      if (made.written === 0) return;
+      const choice = await vscode.window.showInformationMessage(
+        `Code examples for this quiz are in ${made.folder}.`,
+        "Show in Explorer",
+      );
+      if (choice)
+        await vscode.commands.executeCommand(
+          "revealInExplorer",
+          vscode.Uri.file(made.folder),
+        );
+    } catch (error) {
+      // The quiz is already open: a failure here is logged, not shown.
+      deps.log(
+        `[${new Date().toISOString()}] labs: examples failed — ${(error as Error).message}`,
+      );
     }
   }
 
@@ -354,6 +431,9 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runLab,
     runTests,
+    /** A quiz was opened: its code examples go to a folder. */
+    quizOpened: (args: OpenArgs): Promise<void> =>
+      args.kind === "quiz" ? makeExamples(args) : Promise.resolve(),
     /** The lab's local files for the Run tests page; `LabFilesError` says why not. */
     readLabFiles: reader.read,
     updateRunnable,
@@ -403,6 +483,7 @@ export function createLabs(deps: LabsDeps) {
       if (!action) return;
       if (action.kind === "course")
         await setupCourseOf(action.site, action.courseId);
+      else if (action.kind === "examples") await makeExamples(action);
       else {
         const { site, courseId, lessonId, assignmentId } = action;
         await openLab({ site, courseId, lessonId, assignmentId });

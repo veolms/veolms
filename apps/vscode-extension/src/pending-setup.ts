@@ -5,6 +5,7 @@ const MAX_AGE_MS = 10 * 60 * 1000;
 
 export type PendingSetup =
   | { kind: "course"; site: string; courseId: string }
+  | { kind: "examples"; site: string; courseId: string; lessonId: string }
   | {
       kind: "lab";
       site: string;

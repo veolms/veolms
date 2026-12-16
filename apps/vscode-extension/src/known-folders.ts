@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { META_DIR } from "./lab-layout.ts";
 import { LAB_STATE_FILE, readLabState, type LabState } from "./lab-state.ts";
 import { readIfExists } from "./local-fs.ts";
+import { EXAMPLES_MARKER } from "./quiz-examples.ts";
 
 // <course>/<lesson>/<lab> is three deep; one more leaves room.
 const MAX_DEPTH = 4;
@@ -48,15 +49,25 @@ export async function findLabFolders(
   return labs;
 }
 
-/** The lab folders the extension knows of: found at start, added as they are made. */
+/**
+ * The folders the extension knows of: found at start, added as they are made.
+ * `list` is lab folders only (they sync); `runnable` adds the quiz example
+ * folders, where Run works but nothing syncs.
+ */
 export function createKnownLabFolders() {
   const known = new Set<string>();
+  const examples = new Set<string>();
   return {
     add: (folder: string) => void known.add(folder),
+    addExamples: (folder: string) => void examples.add(folder),
     list: () => [...known],
+    runnable: () => [...known, ...examples],
     async scan(roots: string[]): Promise<void> {
-      for (const root of roots)
+      for (const root of roots) {
         for (const { folder } of await findLabFolders(root)) known.add(folder);
+        for (const folder of await findMarkedFolders(root, EXAMPLES_MARKER))
+          examples.add(folder);
+      }
     },
   };
 }

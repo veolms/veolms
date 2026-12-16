@@ -36,4 +36,20 @@ describe("known lab folders", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("finds example folders too, for Run only: they never join the lab list", async () => {
+    const root = await mkdtemp(join(tmpdir(), "known-"));
+    try {
+      const examples = join(root, "course", "03-quiz", "examples");
+      await mkdir(join(examples, ".procodrr"), { recursive: true });
+      await writeFile(join(examples, ".procodrr", "examples.json"), "{}");
+      const known = createKnownLabFolders();
+      await known.scan([root]);
+      known.addExamples("/more");
+      assert.deepEqual(known.list(), []);
+      assert.deepEqual(known.runnable().sort(), [examples, "/more"].sort());
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
