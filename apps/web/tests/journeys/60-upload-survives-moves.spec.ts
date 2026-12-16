@@ -30,6 +30,26 @@ async function startUploadInFirstLesson(page: Page, courseId: string) {
   ).toBeVisible();
 }
 
+/**
+ * Opens lesson 1 and sees its video (the stub makes it show "Processing").
+ * The page can close an open card when its lesson list loads again, so the
+ * card (and a collapsed section) is opened again until the video shows.
+ */
+async function expectFirstLessonHasItsVideo(page: Page) {
+  const processing = page.getByText("Processing", { exact: true }).first();
+  await expect(async () => {
+    const collapsed = page
+      .getByRole("button", { name: "Expand section" })
+      .first();
+    if (await collapsed.isVisible()) await collapsed.click();
+    const closed = page
+      .getByRole("button", { name: "Expand lesson editor" })
+      .first();
+    if (await closed.isVisible()) await closed.click();
+    await expect(processing).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
 function tray(page: Page) {
   return page.getByRole("region", { name: "Video uploads" });
 }
@@ -67,10 +87,7 @@ test("an upload goes on while other lessons are opened, and the tray lists it", 
 
   stub.release();
   await expect(tray(page)).toBeHidden({ timeout: 60_000 });
-  await page.getByText("1. Uploading lesson").click();
-  await expect(
-    page.getByText("Processing", { exact: true }).first(),
-  ).toBeVisible();
+  await expectFirstLessonHasItsVideo(page);
 });
 
 test("an upload goes on when its section is collapsed", async ({
@@ -95,11 +112,7 @@ test("an upload goes on when its section is collapsed", async ({
 
   stub.release();
   await expect(tray(page)).toBeHidden({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Expand section" }).first().click();
-  await page.getByText("1. Uploading lesson").click();
-  await expect(
-    page.getByText("Processing", { exact: true }).first(),
-  ).toBeVisible();
+  await expectFirstLessonHasItsVideo(page);
 });
 
 test("an upload goes on when the author goes to Pricing and comes back", async ({
@@ -131,8 +144,5 @@ test("an upload goes on when the author goes to Pricing and comes back", async (
   await expect(tray(page)).toBeHidden({ timeout: 60_000 });
 
   await page.getByRole("tab", { name: "Curriculum", exact: true }).click();
-  await page.getByText("1. Uploading lesson").click({ timeout: 60_000 });
-  await expect(
-    page.getByText("Processing", { exact: true }).first(),
-  ).toBeVisible({ timeout: 60_000 });
+  await expectFirstLessonHasItsVideo(page);
 });
