@@ -86,9 +86,12 @@ test("the report counts recovered orders for the step that was sent last before 
     ["sent", "sent"],
   );
 
-  // The two sends carry stamps from the database clock, which runs a little
-  // ahead of the host's: pay after both.
-  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  // Sent a while ago by the database clock, so paying now is after both.
+  await sql`
+    update marketing_email_recipients
+    set sent_at = now() - make_interval(mins => case step when 1 then 10 else 5 end)
+    where order_id = ${orderId}::uuid
+  `.execute(flow.database);
   await payOrder(learner.client, orderId);
 
   const afterFirst = await report(first);
@@ -133,4 +136,21 @@ test("skip reasons are counted per step", async () => {
     afterFirst.skipReasons.purchased ?? 0,
     before[0]!.skipReasons.purchased ?? 0,
   );
+});
+
+test("step 2 saves what the editor sends for it: content, no settings", async () => {
+  await activateCheckoutReminders({ quietHours: false });
+  const [, second] = await stepEmails();
+  const saved = await admin.patch(`/v1/marketing/emails/${second}`, {
+    name: "Second reminder",
+    subject: "Still thinking it over?",
+    preheader: "Your course is waiting",
+  });
+  assert.equal(saved.status, 200);
+
+  // Timing belongs to step 1: settings on step 2 are refused.
+  const refused = await admin.patch(`/v1/marketing/emails/${second}`, {
+    settings: { wait: 5, courseId: null },
+  });
+  assert.equal(refused.status, 400);
 });

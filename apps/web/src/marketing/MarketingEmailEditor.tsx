@@ -206,7 +206,9 @@ export function MarketingEmailEditor({
         ...(!isAutomation && audienceIsComplete(draft.audience)
           ? { audience: draft.audience }
           : {}),
-        ...(isAutomation && draft.settings ? { settings: draft.settings } : {}),
+        ...(isAutomation && !followUp && draft.settings
+          ? { settings: draft.settings }
+          : {}),
       };
       return update.mutateAsync({ id: email.id, body });
     },
@@ -561,7 +563,7 @@ export function MarketingEmailEditor({
             </section>
           ) : null}
 
-          {isAutomation && meta && form.settings ? (
+          {isAutomation && !followUp && meta && form.settings ? (
             <section
               className={`${surfaceClass} grid gap-4 p-5 sm:p-6`}
               aria-label="When it sends"
