@@ -1931,6 +1931,10 @@ export function useQuizAuthoring({
                 curr === "failed" ? null : curr,
               );
             }
+            // The last failed save is gone: its error no longer blocks
+            // Save changes.
+            if (!failedQuestionSaveRef.current && updateQuestion.error)
+              updateQuestion.reset();
           },
         },
       );
