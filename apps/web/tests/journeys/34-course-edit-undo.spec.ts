@@ -170,7 +170,7 @@ test("a removed banner can be undone for a moment, then goes when the message en
   });
 
   await uploadBanner(page);
-  await expect(page.getByText("course-banner.png")).toBeVisible();
+  await expect(page.getByText("course-banner.webp")).toBeVisible();
 
   // Undo sends nothing: after a reload the banner is still there.
   await removeBanner(page);
