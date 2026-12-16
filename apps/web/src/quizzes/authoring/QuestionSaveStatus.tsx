@@ -1,12 +1,11 @@
+import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { Check } from "@phosphor-icons/react/Check";
-import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { Button } from "../../components/Button";
 
 /**
  * The open question's save state, quiet until needed. While it saves there
  * is nothing to see (a screen reader hears "Saving…"); when it has saved, a
- * small grey "Saved"; only a failure speaks up, in red, with a way to send
- * it again.
+ * small grey "Saved"; only a failure speaks up: "Not saved", with a small
+ * red icon button that sends it again.
  */
 export function QuestionSaveStatus({
   status,
@@ -15,45 +14,47 @@ export function QuestionSaveStatus({
   status: "saving" | "saved" | "failed" | null;
   onRetry: () => void;
 }) {
-  const failed = status === "failed";
-  return (
-    <>
-      <p
-        role="status"
-        aria-live="polite"
-        data-autosave-state={failed ? "error" : undefined}
-        className={
-          status === "saving" || status === null
-            ? "sr-only"
-            : `inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
-                failed ? "text-(--danger)" : "text-(--text-secondary)"
-              }`
-        }
-      >
-        {status === "saving" ? (
-          "Saving…"
-        ) : status === "saved" ? (
-          <>
-            <Check size={14} weight="bold" aria-hidden="true" />
-            Saved
-          </>
-        ) : failed ? (
-          <>
-            <WarningCircle size={14} weight="bold" aria-hidden="true" />
-            Not saved
-          </>
-        ) : null}
-      </p>
-      {failed ? (
-        <Button
-          variant="quiet"
-          elevation="flat"
+  if (status === "failed") {
+    return (
+      <div className="ml-3 inline-flex items-center gap-2 whitespace-nowrap">
+        <button
+          type="button"
           onClick={onRetry}
-          className="h-8.5! bg-transparent! px-3! text-xs! hover:bg-(--hover)!"
+          aria-label="Retry saving"
+          title="Retry saving"
+          className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-rose-500/12 text-rose-500 transition-colors duration-150 before:absolute before:-inset-2.5 before:content-[''] hover:bg-rose-500/22 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) motion-reduce:transition-none sm:before:hidden"
         >
-          Try again
-        </Button>
+          <ArrowClockwise size={14} weight="bold" aria-hidden="true" />
+        </button>
+        <p
+          role="status"
+          aria-live="polite"
+          data-autosave-state="error"
+          className="text-xs font-semibold text-(--text)"
+        >
+          Not saved
+        </p>
+      </div>
+    );
+  }
+  return (
+    <p
+      role="status"
+      aria-live="polite"
+      className={
+        status === "saved"
+          ? "ml-3 inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap text-(--text-secondary)"
+          : "sr-only"
+      }
+    >
+      {status === "saving" ? (
+        "Saving…"
+      ) : status === "saved" ? (
+        <>
+          <Check size={14} weight="bold" aria-hidden="true" />
+          Saved
+        </>
       ) : null}
-    </>
+    </p>
   );
 }
