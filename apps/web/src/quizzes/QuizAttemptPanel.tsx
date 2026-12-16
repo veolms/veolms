@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
@@ -11,6 +12,8 @@ import {
   isAutosaveUnsaved,
   useAutosync,
 } from "../lib/autosync";
+import { courseKeys } from "../services/courses/courses.keys";
+import { quizKeys } from "../services/quizzes/quizzes.keys";
 import {
   useMyQuizAssignments,
   useQuizAttempt,
@@ -130,6 +133,9 @@ export function QuizAttemptPanel({
   // The quiz was republished while this learner had it open, and their
   // attempt restarted on the new questions.
   const [restartedForUpdate, setRestartedForUpdate] = useState(false);
+  // Staff deleted the quiz, or took it off the lesson, while it was open.
+  const [saveFoundQuizRemoved, setSaveFoundQuizRemoved] = useState(false);
+  const qc = useQueryClient();
   const awaitingStartConfirmation = attemptCount > 0 && !startConfirmed;
   const prevAssignmentIdRef = useRef(assignmentId);
   const startRequestedForAssignmentRef = useRef<string | null>(null);
@@ -146,6 +152,7 @@ export function QuizAttemptPanel({
       setResult(null);
       setStartConfirmed(false);
       setRestartedForUpdate(false);
+      setSaveFoundQuizRemoved(false);
       return;
     }
     if (
@@ -286,6 +293,9 @@ export function QuizAttemptPanel({
         .catch((error: unknown) => {
           // The attempt is gone: see the restart below. Asking for it again
           // is what notices.
+          if (getApiError(error).code === "QUIZ_REMOVED") {
+            setSaveFoundQuizRemoved(true);
+          }
           if (getApiError(error).code === "ATTEMPT_NOT_FOUND") {
             void attemptQuery.refetch();
           }
@@ -419,6 +429,47 @@ export function QuizAttemptPanel({
     setResult(null);
     setAttemptId(null);
   };
+
+  const quizRemoved =
+    saveFoundQuizRemoved ||
+    [
+      startError,
+      submit.error,
+      attemptQuery.error,
+      closedResultQuery.error,
+    ].some((error) => error && getApiError(error).code === "QUIZ_REMOVED");
+  // The lesson no longer lists the quiz once it has been asked again.
+  useEffect(() => {
+    if (!quizRemoved) return;
+    void qc.invalidateQueries({ queryKey: quizKeys.mineAssignments() });
+    void qc.invalidateQueries({ queryKey: courseKeys.all });
+  }, [quizRemoved, qc]);
+  if (quizRemoved) {
+    return (
+      <QuizStageMessage
+        lessonBadge={lessonBadge}
+        onBackToVideo={onBackToVideo}
+        role="alert"
+        visual={
+          <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--quiz-negative)_13%,transparent)] text-(--quiz-negative)">
+            <WarningCircle size={26} weight="duotone" aria-hidden="true" />
+          </span>
+        }
+        title="This quiz was removed"
+        actions={
+          <Button
+            motion="static"
+            onClick={onBackToVideo}
+            className={QUIZ_SECONDARY_ACTION}
+          >
+            Back to lesson
+          </Button>
+        }
+      >
+        Your teacher took this quiz away. Go back to the lesson to carry on.
+      </QuizStageMessage>
+    );
+  }
 
   if (shownResult) {
     return (
