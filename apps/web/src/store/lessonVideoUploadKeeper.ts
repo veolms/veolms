@@ -420,6 +420,11 @@ export function useKeptUpload(key: string | null): KeptUpload | null {
   );
 }
 
+/** Whether a video is still being sent, or waits to be added to its lesson. */
+export function useUploadsRunning(): boolean {
+  return useKeptUploads().some((upload) => upload.status !== "failed");
+}
+
 export function useKeptUploads(): readonly KeptUpload[] {
   return useSyncExternalStore(
     subscribe,

@@ -118,7 +118,11 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
  * Put it in the page's bottom dock. The keeper itself lives outside the
  * page (store/lessonVideoUploadKeeper.ts): the tray only shows it.
  */
-export function UploadTray() {
+export function UploadTray({
+  leaveQuestion = true,
+}: {
+  leaveQuestion?: boolean;
+}) {
   const uploads = useKeptUploads();
   const newBuildWaiting = useNewBuildWaiting();
   const running = uploads.some((upload) => upload.status !== "failed");
@@ -129,6 +133,7 @@ export function UploadTray() {
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
+      leaveQuestion &&
       running &&
       editorPage(currentLocation.pathname) !==
         editorPage(nextLocation.pathname),
