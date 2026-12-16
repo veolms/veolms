@@ -104,6 +104,7 @@ import {
   pricingChangeMessage,
 } from "./course-edit/stagedChangeMessages";
 import { partFact } from "./course-edit/CoursePartFacts";
+import { StatusWord } from "../components/lesson-editor/chips";
 import { CurriculumIssuesButton } from "./course-edit/CurriculumIssuesButton";
 import {
   curriculumIssuesOf,
@@ -2381,14 +2382,10 @@ function CourseEditorPage({
                   label={activeRow.fact}
                   onGo={revealCurriculumItem}
                 />
+              ) : activeRow.warn ? (
+                <StatusWord tone="changes">{activeRow.fact}</StatusWord>
               ) : (
-                <span
-                  className={
-                    activeRow.warn ? "text-(--status-changes)" : undefined
-                  }
-                >
-                  {activeRow.fact}
-                </span>
+                <span>{activeRow.fact}</span>
               )
             ) : null,
             actions:
