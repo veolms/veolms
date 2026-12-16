@@ -494,15 +494,20 @@ export function createLabSync(deps: LabSyncDeps) {
     },
 
     /** Upload now, ignoring the quiet time and the gap (closing the window, signing out). */
-    async flush(folder: string): Promise<"uploaded" | "nothing" | "failed"> {
+    async flush(
+      folder: string,
+    ): Promise<"uploaded" | "nothing" | "failed" | "blocked"> {
       dirty.delete(folder);
       const result = await run(folder);
-      if (typeof result !== "string") return "nothing";
+      // A question is open: local and online differ until it is answered.
+      if (typeof result !== "string") return "blocked";
       return result === "pushed"
         ? "uploaded"
         : result === "failed"
           ? "failed"
-          : "nothing";
+          : result === "blocked"
+            ? "blocked"
+            : "nothing";
     },
 
     dispose(): void {

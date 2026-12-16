@@ -373,6 +373,16 @@ describe("lab sync", () => {
     assert.equal(h.c.pending.size, 1);
   });
 
+  it("flush that opens a question returns blocked and uploads nothing", async () => {
+    const dir = await labFolder("B");
+    const h = harness({ draft: { text: "C", at: LATER } });
+    let answer!: (v: string | undefined) => void;
+    h.askImpl = () => new Promise((r) => (answer = r));
+    assert.equal(await h.sync.flush(dir), "blocked");
+    assert.deepEqual(h.puts, []);
+    answer(undefined);
+  });
+
   it("wait:false with a conflict returns blocked at once, the question stays open and is asked once", async () => {
     const dir = await labFolder("B");
     const h = harness({ draft: { text: "C", at: LATER } });

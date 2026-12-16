@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -26,7 +26,7 @@ const put = async (path: string, text: string) => {
 async function setup(
   over: {
     check?: string;
-    flush?: "uploaded" | "nothing" | "failed";
+    flush?: "uploaded" | "nothing" | "failed" | "blocked";
     state?: Partial<LabState>;
   } = {},
 ) {
@@ -65,10 +65,11 @@ describe("reading a lab's local files", () => {
       files: [{ path: "index.js", content: "x" }],
       ignoredEdits: false,
     });
+    // Unsaved edits are saved before the check, so it sees them.
     assert.deepEqual(calls, [
       "folderOf",
-      "check wait=false",
       "saveDirty",
+      "check wait=false",
       "flush",
     ]);
   });
@@ -109,7 +110,7 @@ describe("reading a lab's local files", () => {
     assert.equal((await reader.read(LAB)).ignoredEdits, false);
   });
 
-  it("is stopped by a question, and neither saves nor uploads", async () => {
+  it("is stopped by a question and does not upload", async () => {
     const { reader, calls } = await setup({ check: "blocked" });
     await assert.rejects(
       reader.read(LAB),
@@ -118,7 +119,62 @@ describe("reading a lab's local files", () => {
         e.message ===
           "Your online and local code differ. Answer the question in VS Code, then press the button again.",
     );
-    assert.deepEqual(calls, ["folderOf", "check wait=false"]);
+    assert.deepEqual(calls, ["folderOf", "saveDirty", "check wait=false"]);
+  });
+
+  it("is stopped when the upload opens a question", async () => {
+    const { reader } = await setup({ flush: "blocked" });
+    await assert.rejects(
+      reader.read(LAB),
+      (e) => e instanceof LabFilesError && /differ/.test(e.message),
+    );
+  });
+
+  it("says the site could not be reached, not that the code differs", async () => {
+    const { reader, calls } = await setup({ check: "failed" });
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message === "Could not reach the site to check your code. Try again.",
+    );
+    assert.ok(!calls.includes("flush"));
+  });
+
+  it("does not omit an editable file that is there but cannot be read", async () => {
+    const { reader } = await setup();
+    await rm(join(root, "index.js"));
+    await mkdir(join(root, "index.js")); // a folder where the file should be
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message ===
+          "index.js could not be read. Close any program using it, then press the button again.",
+    );
+  });
+
+  it("refuses an editable file that is a link out of the folder", async (t) => {
+    const { reader } = await setup();
+    const outside = await mkdtemp(join(tmpdir(), "veolms-lab-outside-"));
+    try {
+      await writeFile(join(outside, "secret.js"), "secret", "utf8");
+      await rm(join(root, "index.js"));
+      try {
+        await symlink(join(outside, "secret.js"), join(root, "index.js"));
+      } catch {
+        return t.skip("a link cannot be made here without rights");
+      }
+      await assert.rejects(
+        reader.read(LAB),
+        (e) =>
+          e instanceof LabFilesError &&
+          e.message === "index.js is outside the lab folder." &&
+          !e.message.includes(outside),
+      );
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it("refuses a lab with no folder", async () => {

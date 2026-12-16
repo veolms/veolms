@@ -1,4 +1,4 @@
-import { readdir, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 
 import {
@@ -8,7 +8,7 @@ import {
 
 import { META_DIR } from "./lab-layout.ts";
 import { readLabState } from "./lab-state.ts";
-import { readIfExists, sha256 } from "./local-fs.ts";
+import { sha256 } from "./local-fs.ts";
 import { checkRelativePath } from "./open-file.ts";
 
 /** A lab's files the page asked for that the extension will not hand over. The message is plain and safe to show. */
@@ -20,7 +20,8 @@ export interface LabReaderDeps {
   check(folder: string, opts: { wait: boolean }): Promise<string>;
   /** Save the folder's open, unsaved files. */
   saveDirty(folder: string): Promise<void>;
-  flush(folder: string): Promise<"uploaded" | "nothing" | "failed">;
+  /** "blocked": a question about newer online code is open. */
+  flush(folder: string): Promise<"uploaded" | "nothing" | "failed" | "blocked">;
 }
 
 const isInside = (folder: string, path: string) => {
@@ -28,19 +29,42 @@ const isInside = (folder: string, path: string) => {
   return from !== "" && !from.startsWith("..") && !isAbsolute(from);
 };
 
-/** The text of a state path, undefined when it is missing, unsafe, or a link out of the folder. */
+const isMissing = (error: unknown) =>
+  (error as NodeJS.ErrnoException).code === "ENOENT";
+
+/**
+ * The text of a state path. undefined only when the name is unsafe (never
+ * read) or the file is not there; a file that is there but cannot be read, or
+ * that is a link out of the folder, is an error, never silently left out.
+ */
 async function readInside(
   root: string,
   path: string,
 ): Promise<string | undefined> {
+  let segments: string[];
   try {
-    const segments = checkRelativePath(path);
-    const file = join(root, ...segments);
-    const real = await realpath(file).catch(() => undefined);
-    if (real === undefined || !isInside(root, real)) return undefined;
-    return await readIfExists(real);
+    segments = checkRelativePath(path);
   } catch {
     return undefined;
+  }
+  const unreadable = () =>
+    new LabFilesError(
+      `${path} could not be read. Close any program using it, then press the button again.`,
+    );
+  let real: string;
+  try {
+    real = await realpath(join(root, ...segments));
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    throw unreadable();
+  }
+  if (!isInside(root, real))
+    throw new LabFilesError(`${path} is outside the lab folder.`);
+  try {
+    return await readFile(real, "utf8");
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    throw unreadable();
   }
 }
 
@@ -84,13 +108,21 @@ export function createLabReader(deps: LabReaderDeps) {
       const folder = await deps.folderOf(assignmentId);
       if (!folder)
         throw new LabFilesError("Open this lab from the course list first.");
-      if ((await deps.check(folder, { wait: false })) === "blocked")
-        throw new LabFilesError(
+      // Unsaved edits are saved first, so the check sees them and never pulls over them.
+      await deps.saveDirty(folder);
+      const differ = () =>
+        new LabFilesError(
           "Your online and local code differ. Answer the question in VS Code, then press the button again.",
         );
-      await deps.saveDirty(folder);
+      const checked = await deps.check(folder, { wait: false });
+      if (checked === "failed")
+        throw new LabFilesError(
+          "Could not reach the site to check your code. Try again.",
+        );
+      if (checked === "blocked") throw differ();
       // A failed upload does not stop the read: the submission carries its own files.
-      await deps.flush(folder);
+      // A flush can open a new question (the online draft moved meanwhile).
+      if ((await deps.flush(folder)) === "blocked") throw differ();
 
       const state = await readLabState(folder);
       if (!state || state.assignmentId !== assignmentId)
