@@ -4,7 +4,8 @@
  * lesson, also after moving to another part. From the course page, Edit
  * course's Back goes to the course page, also after moving to another part.
  * Opened from its address, Edit lesson's Back goes to Edit course and Edit
- * course's Back goes to the course list.
+ * course's Back goes to the course list. On a phone, Back after choosing a
+ * part in the parts sheet still returns to the course page.
  */
 import {
   expect,
@@ -80,6 +81,44 @@ test("Edit course opened from the course page goes Back to it", async ({
   );
   await page.getByRole("link", { name: "Back to the course page" }).click();
 
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.slug}/overview$`, "u"),
+    { timeout: 60_000 },
+  );
+});
+
+test("on a phone, Back after choosing a part in the parts sheet still returns to the course page", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+
+  await openCoursePage(page, course);
+  await page
+    .getByRole("button", { name: "Edit course: Curriculum", exact: true })
+    .click({ timeout: 90_000 });
+  await expect(page).toHaveURL(new RegExp(`/courses/${course.id}/edit/`, "u"), {
+    timeout: 60_000,
+  });
+
+  // The parts sit behind one button on a phone: open the sheet, pick one.
+  await page
+    .getByRole("button", { name: /^Course parts/u })
+    .click({ timeout: 90_000 });
+  await page
+    .getByRole("dialog", { name: "Course parts" })
+    .getByRole("tab", { name: "Pricing", exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.id}/edit/pricing`, "u"),
+  );
+
+  // One press of Back returns to where the editor was opened from, not to
+  // the editor's first page.
+  await page.getByRole("link", { name: "Back to the course page" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.slug}/overview$`, "u"),
     { timeout: 60_000 },
