@@ -49,6 +49,12 @@ const destinationSchema = z
     "Where the link goes: an https address on another site, or the path of a page on this site (such as `/courses/<slug>/overview`, a redirect only).",
   );
 
+const keepStorageSchema = z
+  .boolean()
+  .describe(
+    "Only for `rewrite`: gives the shown page its real browser storage, so its settings survive a reload. The page then shares this site's storage and session: only for pages we wrote.",
+  );
+
 const pathInputSchema = z
   .string()
   .max(SHORT_LINK_PATH_MAX_LENGTH)
@@ -62,6 +68,7 @@ export const shortLinkSchema = z.object({
   destination: z.string(),
   mode: shortLinkModeSchema,
   redirectStatus: shortLinkRedirectStatusSchema,
+  keepStorage: z.boolean(),
   isActive: z.boolean(),
   visitCount: z.number().int().min(0),
   lastVisitedAt: z.string().nullable(),
@@ -83,6 +90,7 @@ export const createShortLinkRequestSchema = z.object({
   destination: destinationSchema,
   mode: shortLinkModeSchema.default("redirect"),
   redirectStatus: shortLinkRedirectStatusSchema.default(302),
+  keepStorage: keepStorageSchema.default(false),
 });
 export type CreateShortLinkRequest = z.input<
   typeof createShortLinkRequestSchema
@@ -94,6 +102,7 @@ export const updateShortLinkRequestSchema = z
     destination: destinationSchema,
     mode: shortLinkModeSchema,
     redirectStatus: shortLinkRedirectStatusSchema,
+    keepStorage: keepStorageSchema,
     isActive: z.boolean(),
   })
   .partial();
@@ -134,6 +143,7 @@ export const shortLinkResolveResponseSchema = z.object({
   destination: z.string(),
   mode: shortLinkModeSchema,
   redirectStatus: shortLinkRedirectStatusSchema,
+  keepStorage: z.boolean(),
 });
 export type ShortLinkResolveResponse = z.output<
   typeof shortLinkResolveResponseSchema
