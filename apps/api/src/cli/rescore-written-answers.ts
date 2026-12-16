@@ -84,7 +84,8 @@ try {
             afterClose: async (trx, { before, after, assignment }) => {
               if (before.is_passed !== true || after.is_passed) return;
               lostPass = true;
-              if (assignment.lesson_id)
+              // A removed quiz no longer decides the lesson: never unfinish it.
+              if (assignment.lesson_id && !assignment.deleted_at)
                 await progressReset.clearQuizLessonForLearner(
                   trx,
                   before.user_id,
