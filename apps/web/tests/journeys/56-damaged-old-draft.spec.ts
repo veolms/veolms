@@ -7,9 +7,11 @@
  */
 import type { Page } from "@playwright/test";
 
+import { storedDrafts } from "./support/kept-work";
 import { expect, test } from "./support/test";
 
 const WRITTEN = "Written in the old editor.";
+const AFTER_RELOAD = " Typed after the reload.";
 
 function description(page: Page) {
   return page.getByRole("textbox", { name: "Lesson Description" });
@@ -26,6 +28,8 @@ test("a damaged old draft is partly kept and never breaks the page", async ({
   await academy.signInAsAdmin();
   const lessonPage = `/courses/${course.id}/edit/lessons/${lessonId}?part=description`;
   const draftKey = `veolms:lesson-editor-draft:${course.id}:${lessonId}:page`;
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
 
   await page.goto(lessonPage);
   await expect(description(page)).toBeVisible({ timeout: 90_000 });
@@ -81,8 +85,18 @@ test("a damaged old draft is partly kept and never breaks the page", async ({
   );
   await page.reload();
   await expect(description(page)).toBeVisible({ timeout: 90_000 });
-  // The kept work is read as the page opens; give it the time to show.
-  await page.waitForTimeout(1_500);
+  // The page keeps typing only once it has read its kept work (and moved
+  // any old draft): typing at the end of the description and seeing it
+  // stored shows that read is over.
+  await description(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(AFTER_RELOAD);
+  await expect
+    .poll(() => storedDrafts(page, lessonId, "lesson.description"), {
+      timeout: 20_000,
+    })
+    .toContainEqual(expect.stringContaining(AFTER_RELOAD.trim()));
   await expect(page.getByText(/unsaved changes/u)).toHaveCount(0);
   await expect(description(page)).not.toContainText("Half writ");
+  expect(pageErrors).toEqual([]);
 });

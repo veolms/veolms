@@ -6,11 +6,14 @@
  */
 import type { Page } from "@playwright/test";
 
+import { storedDrafts } from "./support/kept-work";
 import { CONTROL_URL } from "./support/ports";
 import { expect, test, type TestCourse } from "./support/test";
 
 const SAVED = "Steep for three minutes.";
 const ADDED = " Then add the milk.";
+const NOTES = "notes.doc";
+const STORED = { timeout: 20_000 };
 
 /** The lesson's notes as saved before, a draft not yet published. */
 async function writeNotes(course: TestCourse) {
@@ -52,6 +55,7 @@ test("Discard while the notes Save is on its way leaves them Not saved", async (
   // The editor is built on first use.
   test.setTimeout(240_000);
   const course = await academy.createCourse();
+  const lessonId = course.lessons[0]!.id;
   await writeNotes(course);
   await academy.signInAsAdmin();
   await page.goto(
@@ -63,8 +67,10 @@ test("Discard while the notes Save is on its way leaves them Not saved", async (
   await notes(page).click();
   await page.keyboard.press("Control+End");
   await page.keyboard.insertText(ADDED);
-  // Long enough for the typing to reach the disk.
-  await page.waitForTimeout(1_500);
+  // Only the stored note lets the reload keep it.
+  await expect
+    .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
+    .toContainEqual(expect.stringContaining(ADDED.trim()));
   page.once("dialog", (dialog) => void dialog.accept());
   await page.reload();
   await expect(
@@ -107,6 +113,10 @@ test("Discard while the notes Save is on its way leaves them Not saved", async (
   // ------------------- Save puts the older notes right, and they stay so
   await notesSave(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
+  // Saved: nothing is left in storage to be offered again.
+  await expect
+    .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
+    .toEqual([]);
   await page.reload();
   await expect(notes(page).getByText(SAVED)).toBeVisible({ timeout: 90_000 });
   await expect(notes(page)).not.toContainText(ADDED.trim());

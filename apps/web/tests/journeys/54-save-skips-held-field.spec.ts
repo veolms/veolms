@@ -5,9 +5,12 @@
  */
 import type { Page } from "@playwright/test";
 
+import { storedDrafts } from "./support/kept-work";
 import { expect, test } from "./support/test";
 
 const TEXT = "Steep for three minutes.";
+const DESCRIPTION = "lesson.description";
+const STORED = { timeout: 20_000 };
 const WAITS =
   "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again.";
 
@@ -43,8 +46,10 @@ test("Save on a lesson card sends a restored description only after Keep", async
   await openCard(page);
   await description(page).click();
   await page.keyboard.type(TEXT);
-  // Long enough for the typing to reach the disk.
-  await page.waitForTimeout(1_500);
+  // Only the stored description lets the reload keep it.
+  await expect
+    .poll(() => storedDrafts(page, lessonId, DESCRIPTION), STORED)
+    .toContainEqual(expect.stringContaining(TEXT));
   page.once("dialog", (dialog) => void dialog.accept());
   await page.reload();
 
@@ -79,6 +84,10 @@ test("Save on a lesson card sends a restored description only after Keep", async
     page.getByText("Lesson changes saved successfully."),
   ).toBeVisible({ timeout: 60_000 });
   expect(sent.length).toBeGreaterThan(0);
+  // Saved: nothing is left in storage to be offered again.
+  await expect
+    .poll(() => storedDrafts(page, lessonId, DESCRIPTION), STORED)
+    .toEqual([]);
 
   // ---------------------------------------- and it is still there after
   await page.reload();
