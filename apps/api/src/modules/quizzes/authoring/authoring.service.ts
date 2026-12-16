@@ -285,6 +285,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
           }
         : null,
       assignments: assignmentRows.map(presentAssignment),
+      // Counted from the next commit on; 0 until then.
+      learnerAttemptCount: 0,
     };
   }
 

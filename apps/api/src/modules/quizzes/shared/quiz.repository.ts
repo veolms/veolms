@@ -27,6 +27,7 @@ const ASSIGNMENT_COLUMNS = [
   "feedback_mode",
   "available_from",
   "available_until",
+  "deleted_at",
 ] as const;
 
 export async function findQuiz(database: DatabaseExecutor, quizId: string) {
