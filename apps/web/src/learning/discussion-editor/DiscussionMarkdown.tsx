@@ -842,7 +842,7 @@ export function DiscussionMarkdown({
     <div
       role="document"
       aria-label={label}
-      className={`max-w-[72ch] wrap-anywhere text-sm leading-6 text-(--text-secondary) sm:text-[15px] ${className}`}
+      className={`max-w-[72ch] wrap-anywhere text-sm leading-6 text-(--text-secondary) sm:text-[calc(15px*var(--le-scale,1))] ${className}`}
     >
       <MarkdownRenderOptionsContext.Provider value={renderOptions}>
         {renderedMarkdown}

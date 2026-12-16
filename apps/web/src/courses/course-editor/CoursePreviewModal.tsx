@@ -54,7 +54,7 @@ export function CoursePreviewModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5">
+        <div className="le-scale-text flex items-center justify-between gap-3 px-5 py-3 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--surface) shrink-0 max-[640px]:px-3.5 max-[640px]:py-2.5">
           <div className="flex items-center flex-wrap gap-x-3 gap-y-2 min-w-0 flex-1 max-[640px]:gap-1.5">
             <div className="inline-flex items-center gap-2 text-[calc(0.92rem*var(--le-scale,1))] font-bold text-(--text) tracking-[-0.01em] whitespace-nowrap overflow-hidden text-ellipsis max-[640px]:text-[calc(0.85rem*var(--le-scale,1))]">
               <Eye size={18} weight="bold" />
@@ -88,7 +88,7 @@ export function CoursePreviewModal({
 
         {/* Informational banner when unsaved changes exist in editor */}
         {hasUnsavedChanges && currentCourseId && (
-          <div className="flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.79rem*var(--le-scale,1))] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
+          <div className="le-scale-text flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.79rem*var(--le-scale,1))] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
             <Info
               size={15}
               className="shrink-0 text-[#f59e0b]"
@@ -105,7 +105,7 @@ export function CoursePreviewModal({
         {/* Modal Body: Render authentic CourseOverviewPage */}
         <div className="flex-1 min-h-0 overflow-y-auto p-0 flex flex-col">
           {!currentCourseId ? (
-            <div className="flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center text-(--muted) my-auto">
+            <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center text-(--muted) my-auto">
               <BookOpen
                 size={44}
                 className="mb-3.5 opacity-60 text-(--accent)"
@@ -148,7 +148,7 @@ export function CoursePreviewModal({
               />
             </div>
           ) : isPreviewError ? (
-            <div className="flex flex-col items-center justify-center flex-1 min-h-[420px] p-12 text-center text-(--muted) my-auto">
+            <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-12 text-center text-(--muted) my-auto">
               <div className="w-10 h-10 rounded-full bg-[rgba(239,68,68,0.12)] text-[#ef4444] flex items-center justify-center mb-3">
                 <X size={20} />
               </div>

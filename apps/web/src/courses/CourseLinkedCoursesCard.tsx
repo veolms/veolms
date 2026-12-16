@@ -123,6 +123,7 @@ export function CourseLinkedCoursesCard({
               pendingId !== null
             }
             ariaLabel="Select a course to link"
+            contentClassName="le-scale-text"
             searchable
             searchPlaceholder="Search courses..."
             triggerClassName="!w-full !h-11 !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !rounded-[10px] !px-3.5 !py-0 !text-(--text) !bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] !text-[calc(0.88rem*var(--le-scale,1))] !font-medium disabled:!opacity-60 disabled:!cursor-not-allowed"

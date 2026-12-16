@@ -161,8 +161,13 @@
    Plain CSS because these are tokens scoped to a subtree under a media
    query, read by every shared piece drawn inside. */
 @media (min-width: 640px) {
-  .le-scale {
+  /* Only the multiplier, for a dialog drawn outside the editor (a portal)
+     that does not need the editor's spacing and text tokens. */
+  .le-scale,
+  .le-scale-text {
     --le-scale: 1.07;
+  }
+  .le-scale {
     font-size: calc(1rem * 1.07);
     --spacing: calc(0.25rem * 1.07);
     --text-xs: 0.8125rem;

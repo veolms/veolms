@@ -1511,8 +1511,6 @@ export function CurriculumStepPanel({
                                                 style={{
                                                   fontFamily:
                                                     "inherit",
-                                                  fontSize:
-                                                    "0.88rem",
                                                   fontWeight: 500,
                                                   lineHeight: 1.5,
                                                   borderRadius:

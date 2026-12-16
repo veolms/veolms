@@ -1413,7 +1413,6 @@ export const LessonVideoUpload = forwardRef<
               disabled={disabled}
               onClick={openModal}
               style={{
-                fontSize: "0.80rem",
                 fontWeight: 700,
                 height: "34px",
                 borderRadius: "8px",
@@ -1546,7 +1545,7 @@ export const LessonVideoUpload = forwardRef<
         ? createPortal(
             <ModalOverlay
               padding="tight"
-              className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs"
+              className="le-scale-text z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs"
               role="dialog"
               aria-modal="true"
               aria-labelledby="lesson-video-upload-title"

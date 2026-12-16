@@ -38,6 +38,7 @@ export function PublishNotifyDialog({
   return createPortal(
     <ModalOverlay
       tone="editor"
+      className="le-scale-text"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"

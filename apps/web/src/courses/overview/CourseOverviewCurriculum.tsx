@@ -520,7 +520,12 @@ export function CourseOverviewCurriculum({
         </div>
         <div className="flex items-center gap-5">
           {onEdit ? (
-            <button type="button" className={bandLinkClasses} onClick={onEdit}>
+            <button
+              type="button"
+              className={bandLinkClasses}
+              onClick={onEdit}
+              aria-label="Edit course: Curriculum"
+            >
               <PencilSimple size={15} weight="bold" aria-hidden="true" />
               <span>Edit course</span>
             </button>

@@ -57,6 +57,7 @@ export function CourseCategoriesModal({
   return (
     <ModalOverlay
       tone="editor"
+      className="le-scale-text"
       onClick={handleCloseAddCategoryModal}
       role="dialog"
       aria-modal="true"
