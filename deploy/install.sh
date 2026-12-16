@@ -189,8 +189,14 @@ ok "All services are running"
 
 port_suffix=""; [ "${HTTPS_PORT:-443}" != "443" ] && port_suffix=":${HTTPS_PORT}"
 printf '\n%s%s Your academy is online.%s\n\n' "$green" "$bold" "$reset"
-printf '  Open this link to create your admin account (it works once):\n\n'
-printf '    %shttps://%s%s/setup#key=%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$SETUP_TOKEN" "$reset"
-printf '  %sThe key after # stays in your browser; it is never sent to the server.%s\n' "$dim" "$reset"
-printf '  Next steps: https://veolms.org/docs/self-host/first-admin\n'
+# Setup answers 403 once the first administrator exists; the link is then dead.
+setup_status="$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/verify-token',{method:'POST',headers:{'content-type':'application/json'},body:'{\"token\":\"x\"}'}).then(r=>console.log(r.status)).catch(()=>console.log(0))" 2>/dev/null || true)"
+if [ "$setup_status" = "403" ]; then
+  printf '  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
+else
+  printf '  Open this link to create your admin account (it works once):\n\n'
+  printf '    %shttps://%s%s/setup#key=%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$SETUP_TOKEN" "$reset"
+  printf '  %sThe key after # stays in your browser; it is never sent to the server.%s\n' "$dim" "$reset"
+  printf '  Next steps: https://veolms.org/docs/self-host/first-admin\n'
+fi
 printf '  Everyday commands: cd %s && ./veolms help\n\n' "$PWD"
