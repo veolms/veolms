@@ -1,3 +1,8 @@
+import { z } from "zod";
+
+import type { EditorReadLabFilesResult } from "@veolms/contracts";
+
+import { LabFilesError } from "./lab-read.ts";
 import { OpenFileError } from "./open-file.ts";
 
 /** What `editor:platform` answers. */
@@ -17,6 +22,7 @@ export function platformOf(appName: string, version: string): PlatformInfo {
 export interface BridgeHostDeps {
   platform(): PlatformInfo;
   openFile(path: unknown, content: unknown): Promise<void>;
+  readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -29,6 +35,7 @@ const CAPABILITIES = [
   { path: "editor", kind: "namespace" },
   { path: "editor:openFile", kind: "function" },
   { path: "editor:platform", kind: "function" },
+  { path: "editor:readLabFiles", kind: "function" },
 ] as const;
 
 type Operation = "init" | "invoke" | "get" | "set";
@@ -56,7 +63,11 @@ const fail = (
  * @veolms/webview-bridge). The page is untrusted: one JSON string in, one
  * out (or none for something that is not a request).
  */
-export function createBridgeHost({ platform, openFile }: BridgeHostDeps) {
+export function createBridgeHost({
+  platform,
+  openFile,
+  readLabFiles,
+}: BridgeHostDeps) {
   let initialised = false;
 
   async function handle(raw: unknown): Promise<string | undefined> {
@@ -152,6 +163,33 @@ export function createBridgeHost({ platform, openFile }: BridgeHostDeps) {
         );
       }
       return JSON.stringify({ type: "reply", operation, id, status: "ack" });
+    }
+    if (path === "editor:readLabFiles") {
+      const lab =
+        Array.isArray(args) && args.length === 1 ? args[0] : undefined;
+      const parsed = z.uuid().safeParse(lab);
+      if (!parsed.success)
+        return fail(operation, id, "INVALID_ARGUMENTS", "Send a lab id.");
+      try {
+        const result = await readLabFiles(parsed.data);
+        return JSON.stringify({
+          type: "reply",
+          operation,
+          id,
+          status: "success",
+          result,
+        });
+      } catch (error) {
+        return fail(
+          operation,
+          id,
+          "READ_LAB_FILES_FAILED",
+          // Only our own plain messages: another error may hold a local path.
+          error instanceof LabFilesError
+            ? error.message
+            : "The lab's files could not be read.",
+        );
+      }
     }
     return fail(operation, id, "UNKNOWN_PATH", "Not available.");
   }

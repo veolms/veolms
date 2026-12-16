@@ -2,15 +2,17 @@ import {
   editorEmbedCodeResponseSchema,
   editorOutlineSchema,
   type EditorOutline,
+  type EditorReadLabFilesResult,
 } from "@veolms/contracts";
 import type { z } from "zod";
 
 import { ApiError } from "./api.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
+import { LabFilesError } from "./lab-read.ts";
 import type { LessonFolder } from "./open-file.ts";
 import { renderMessageHtml, renderPanelHtml } from "./panel-html.ts";
-import { lockMessage, type OpenArgs } from "./tree-model.ts";
+import { isLocalLab, lockMessage, type OpenArgs } from "./tree-model.ts";
 
 /** The part of an editor webview panel the controller needs (the real one is in panel-view.ts). */
 export interface PanelView {
@@ -45,6 +47,8 @@ export interface PanelDeps {
     path: unknown,
     content: unknown,
   ): Promise<void>;
+  /** The local files of a lab the Run tests page was opened for. */
+  readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
   showInfo(message: string): void;
 }
@@ -87,6 +91,8 @@ type Resolved =
       folder: LessonFolder;
       title: string;
       pagePath: string;
+      /** Set for a Run tests page: the one lab it may read. */
+      assignmentId?: string;
     }
   | { ok: false; message: string };
 
@@ -99,7 +105,8 @@ function resolveLesson(
   if (
     args.kind !== "notes" &&
     args.kind !== "quiz" &&
-    args.kind !== "online-lab"
+    args.kind !== "online-lab" &&
+    args.kind !== "lab-run"
   )
     return {
       ok: false,
@@ -112,10 +119,25 @@ function resolveLesson(
     return { ok: false, message: "This lesson is no longer in the course." };
   if (lesson.locked)
     return { ok: false, message: lockMessage(lesson.lockReason) };
-  if (args.kind === "online-lab") {
+  if (args.kind === "online-lab" || args.kind === "lab-run") {
     const lab = lesson.labs?.find((l) => l.assignmentId === args.assignmentId);
     if (!lab)
       return { ok: false, message: "This lab is no longer in the course." };
+    if (args.kind === "lab-run") {
+      if (!isLocalLab(lab))
+        return { ok: false, message: "This lab runs online only." };
+      return {
+        ok: true,
+        folder: {
+          site,
+          courseSlug: outline.course.slug,
+          lessonSlug: lesson.slug,
+        },
+        title: `${lab.title} · Run tests`,
+        pagePath: `/editor/lab-run?assignment=${encodeURIComponent(lab.assignmentId)}`,
+        assignmentId: lab.assignmentId,
+      };
+    }
     return {
       ok: true,
       folder: {
@@ -148,6 +170,8 @@ export function createPanel(deps: PanelDeps) {
   let view: PanelView | undefined;
   let bridge: ReturnType<typeof createBridgeHost> | undefined;
   let folder: LessonFolder | undefined;
+  /** The lab a Run tests page was opened for: the only one it may read. */
+  let labId: string | undefined;
   let lastArgs: OpenArgs | undefined;
   let latest = 0;
 
@@ -159,6 +183,7 @@ export function createPanel(deps: PanelDeps) {
       view = undefined;
       bridge = undefined;
       folder = undefined;
+      labId = undefined;
     });
     view = created;
     return created;
@@ -181,6 +206,7 @@ export function createPanel(deps: PanelDeps) {
   function showMessage(message: string): void {
     bridge = undefined;
     folder = undefined;
+    labId = undefined;
     ensureView().show(
       renderMessageHtml({ nonce: deps.nonce(), message }),
       FLAVOUR.displayName,
@@ -218,6 +244,7 @@ export function createPanel(deps: PanelDeps) {
       const apiBase = await deps.api.apiBase(request.site);
       if (mine !== latest) return;
       folder = lesson.folder;
+      labId = lesson.assignmentId;
       bridge = createBridgeHost({
         platform: deps.platform,
         openFile: async (path, content) => {
@@ -226,6 +253,14 @@ export function createPanel(deps: PanelDeps) {
               `Open a lesson from the ${FLAVOUR.displayName} view first.`,
             );
           await deps.openFile(folder, path, content);
+        },
+        readLabFiles: async (assignmentId) => {
+          if (
+            labId === undefined ||
+            assignmentId.toLowerCase() !== labId.toLowerCase()
+          )
+            throw new LabFilesError("This page was not opened for that lab.");
+          return deps.readLabFiles(labId);
         },
       });
       ensureView().show(

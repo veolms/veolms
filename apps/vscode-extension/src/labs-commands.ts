@@ -10,6 +10,7 @@ import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
+import { createLabReader } from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
 import {
@@ -26,6 +27,7 @@ import {
   hasLabs,
   labArgsOf,
   type LabArgs,
+  type OpenArgs,
   type TreeModel,
   type TreeNode,
 } from "./tree-model.ts";
@@ -44,6 +46,8 @@ export interface LabsDeps {
   showInfo(message: string): void;
   showError(message: string): void;
   log(line: string): void;
+  /** Opens the Run tests page for a lab. */
+  openRunTests(args: OpenArgs): Promise<void>;
 }
 
 const NO_LAB = "This lab is no longer in the course.";
@@ -293,6 +297,54 @@ export function createLabs(deps: LabsDeps) {
     }
   }
 
+  async function runTests(arg: LabArgs | LabRow): Promise<void> {
+    try {
+      const args = toLabArgs(arg);
+      // Prepares the lab and settles any question about newer online code before the page opens.
+      if (!(await prepareLab(args))) return;
+      await deps.openRunTests({
+        site: args.site,
+        courseId: args.courseId,
+        lessonId: args.lessonId,
+        kind: "lab-run",
+        assignmentId: args.assignmentId,
+      });
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  const reader = createLabReader({
+    async folderOf(assignmentId) {
+      await scanned;
+      const site = await deps.signedInSite();
+      for (const folder of known.list()) {
+        const state = await readLabState(folder);
+        if (state?.assignmentId === assignmentId && state.site === site)
+          return folder;
+      }
+      return undefined;
+    },
+    check: (folder, opts) => sync.check(folder, opts),
+    async saveDirty(folder) {
+      await Promise.all(
+        vscode.workspace.textDocuments
+          .filter((doc) => {
+            const from = relative(folder, doc.uri.fsPath);
+            return (
+              doc.isDirty &&
+              doc.uri.scheme === "file" &&
+              from !== "" &&
+              !from.startsWith("..") &&
+              !isAbsolute(from)
+            );
+          })
+          .map((doc) => doc.save()),
+      );
+    },
+    flush: (folder) => sync.flush(folder),
+  });
+
   return {
     setupCourse: (node: TreeNode) =>
       node.kind === "course"
@@ -301,6 +353,9 @@ export function createLabs(deps: LabsDeps) {
     openLab,
     runFile,
     runLab,
+    runTests,
+    /** The lab's local files for the Run tests page; `LabFilesError` says why not. */
+    readLabFiles: reader.read,
     updateRunnable,
     /** A learner's progress can unlock lessons: give a set-up course the new labs. */
     async topUp(site: string, courseId: string): Promise<void> {

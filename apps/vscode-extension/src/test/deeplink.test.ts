@@ -263,6 +263,7 @@ describe("a link into the real panel", () => {
       nonce: () => "N",
       platform: () => ({ name: "VSCODE", version: "1" }),
       openFile: async () => {},
+      readLabFiles: async () => ({ files: [], ignoredEdits: false }),
       showInfo: (m) => void infos.push(m),
     });
     return { panel, shown, infos };

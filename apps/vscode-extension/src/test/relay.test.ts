@@ -239,7 +239,11 @@ const PLATFORM: PlatformInfo = { name: "VSCODE", version: "1.96.0" };
 function host(
   openFile: (path: unknown, content: unknown) => Promise<void> = async () => {},
 ) {
-  const bridge = createBridgeHost({ platform: () => PLATFORM, openFile });
+  const bridge = createBridgeHost({
+    platform: () => PLATFORM,
+    openFile,
+    readLabFiles: async () => ({ files: [], ignoredEdits: false }),
+  });
   const ask = async (message: unknown) => {
     const reply = await bridge.handle(
       typeof message === "string" ? message : JSON.stringify(message),
@@ -269,7 +273,7 @@ const invoke = (path: string, args: unknown[] = []) => ({
 });
 
 describe("the bridge host", () => {
-  it("answers init with only the three capabilities it offers", async () => {
+  it("answers init with only the four capabilities it offers", async () => {
     const { init } = host();
     const reply = await init();
     assert.equal(reply.status, "success");
@@ -277,7 +281,7 @@ describe("the bridge host", () => {
     assert.equal(reply.result.protocolVersion, 1);
     assert.deepEqual(
       reply.result.capabilities.map((c: { path: string }) => c.path).sort(),
-      ["editor", "editor:openFile", "editor:platform"],
+      ["editor", "editor:openFile", "editor:platform", "editor:readLabFiles"],
     );
     assert.equal(reply.result.sessionId, "s1");
   });

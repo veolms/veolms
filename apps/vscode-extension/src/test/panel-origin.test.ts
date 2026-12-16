@@ -61,6 +61,7 @@ function open() {
     nonce: () => "NONCE",
     platform: () => ({ name: "VSCODE", version: "1" }),
     openFile: async () => {},
+    readLabFiles: async () => ({ files: [], ignoredEdits: false }),
     showInfo: () => {},
   });
   return panel

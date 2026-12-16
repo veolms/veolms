@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { LabFilesError, createLabReader } from "../lab-read.ts";
+import { writeLabState, type LabState } from "../lab-state.ts";
+import { sha256 } from "../local-fs.ts";
+
+const LAB = crypto.randomUUID();
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "veolms-lab-read-"));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const put = async (path: string, text: string) => {
+  await mkdir(dirname(join(root, path)), { recursive: true });
+  await writeFile(join(root, path), text, "utf8");
+};
+
+async function setup(
+  over: {
+    check?: string;
+    flush?: "uploaded" | "nothing" | "failed";
+    state?: Partial<LabState>;
+  } = {},
+) {
+  await put("index.js", "x");
+  await put("README.md", "read me");
+  await writeLabState(root, {
+    site: "https://learn.example.com",
+    courseId: "c",
+    lessonId: "l",
+    assignmentId: LAB,
+    versionId: "v",
+    kind: "function",
+    entry: "index.js",
+    syncedAt: null,
+    files: { "index.js": sha256("x") },
+    readOnly: { "README.md": sha256("read me") },
+    ...over.state,
+  });
+  const calls: string[] = [];
+  const reader = createLabReader({
+    folderOf: async () => (calls.push("folderOf"), root),
+    check: async (_f, opts) => {
+      calls.push(`check wait=${opts.wait}`);
+      return over.check ?? "none";
+    },
+    saveDirty: async () => void calls.push("saveDirty"),
+    flush: async () => (calls.push("flush"), over.flush ?? "nothing"),
+  });
+  return { reader, calls };
+}
+
+describe("reading a lab's local files", () => {
+  it("returns the editable files from disk, in order", async () => {
+    const { reader, calls } = await setup();
+    assert.deepEqual(await reader.read(LAB), {
+      files: [{ path: "index.js", content: "x" }],
+      ignoredEdits: false,
+    });
+    assert.deepEqual(calls, [
+      "folderOf",
+      "check wait=false",
+      "saveDirty",
+      "flush",
+    ]);
+  });
+
+  it("omits an editable file that is deleted", async () => {
+    const { reader } = await setup();
+    await rm(join(root, "index.js"));
+    assert.deepEqual((await reader.read(LAB)).files, []);
+  });
+
+  it("refuses a file over 64 KB", async () => {
+    const { reader } = await setup();
+    await put("index.js", "a".repeat(65 * 1024));
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError && e.message === "index.js is over 64 KB.",
+    );
+  });
+
+  it("flags a changed read-only file", async () => {
+    const { reader } = await setup();
+    await put("README.md", "changed");
+    assert.equal((await reader.read(LAB)).ignoredEdits, true);
+  });
+
+  it("flags an extra file", async () => {
+    const { reader } = await setup();
+    await put("scratch.js", "1");
+    assert.equal((await reader.read(LAB)).ignoredEdits, true);
+  });
+
+  it("does not flag the extension's own files or backups", async () => {
+    const { reader } = await setup();
+    await put(".procodrr/notes.txt", "1");
+    await put("index.js.local-backup", "old");
+    await put("index.js.local-backup-2", "older");
+    assert.equal((await reader.read(LAB)).ignoredEdits, false);
+  });
+
+  it("is stopped by a question, and neither saves nor uploads", async () => {
+    const { reader, calls } = await setup({ check: "blocked" });
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message ===
+          "Your online and local code differ. Answer the question in VS Code, then press the button again.",
+    );
+    assert.deepEqual(calls, ["folderOf", "check wait=false"]);
+  });
+
+  it("refuses a lab with no folder", async () => {
+    const reader = createLabReader({
+      folderOf: async () => undefined,
+      check: async () => assert.fail("no check"),
+      saveDirty: async () => assert.fail("no save"),
+      flush: async () => assert.fail("no flush"),
+    });
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message === "Open this lab from the course list first.",
+    );
+  });
+
+  it("still returns the files when the upload failed", async () => {
+    const { reader } = await setup({ flush: "failed" });
+    assert.equal((await reader.read(LAB)).files.length, 1);
+  });
+
+  it("skips a state path that is not a safe name, and never reads it", async () => {
+    const { reader } = await setup({
+      state: {
+        files: {
+          "index.js": sha256("x"),
+          "../outside.js": "h",
+          ".vscode/tasks.json": "h",
+        },
+      },
+    });
+    await writeFile(join(root, "..", "outside.js"), "secret", "utf8");
+    try {
+      assert.deepEqual(
+        (await reader.read(LAB)).files.map((f) => f.path),
+        ["index.js"],
+      );
+    } finally {
+      await rm(join(root, "..", "outside.js"), { force: true });
+    }
+  });
+
+  it("refuses a folder holding another lab's state", async () => {
+    const { reader } = await setup();
+    await assert.rejects(reader.read(crypto.randomUUID()), LabFilesError);
+  });
+});

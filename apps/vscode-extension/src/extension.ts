@@ -78,6 +78,7 @@ export function activate(context: vscode.ExtensionContext): void {
     showInfo,
     showError,
     log: (line) => output.appendLine(line),
+    openRunTests: (args) => panel.open(args),
   });
 
   // The status bar: the live stream's state, and where to look when it is not live.
@@ -151,6 +152,7 @@ export function activate(context: vscode.ExtensionContext): void {
         throw error;
       }
     },
+    readLabFiles: (assignmentId) => labs.readLabFiles(assignmentId),
     showInfo,
   });
   // A site a link names is added only once it has said where its API is.
@@ -298,8 +300,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("runLab"), labs.runLab),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
-    // Stub: running a lab's tests arrives in a later update.
-    vscode.commands.registerCommand(id("runTests"), labs.openLab),
+    vscode.commands.registerCommand(id("runTests"), labs.runTests),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>
       vscode.commands.executeCommand(

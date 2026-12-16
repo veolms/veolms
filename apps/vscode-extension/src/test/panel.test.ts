@@ -76,6 +76,7 @@ function setup(
     nonce: () => "NONCE",
     platform: () => ({ name: "VSCODE", version: "1.96.0" }),
     openFile: async (...args) => void opened.push(args),
+    readLabFiles: async () => ({ files: [], ignoredEdits: false }),
     showInfo: (message) => void infos.push(message),
   });
   const args = (over: Record<string, unknown> = {}) => ({
