@@ -438,12 +438,14 @@ export function QuizAttemptPanel({
       attemptQuery.error,
       closedResultQuery.error,
     ].some((error) => error && getApiError(error).code === "QUIZ_REMOVED");
-  // The lesson no longer lists the quiz once it has been asked again.
-  useEffect(() => {
-    if (!quizRemoved) return;
+  // The lesson no longer lists the quiz once it has been asked again. Done on
+  // "Back to lesson", not at once: refreshing now would swap the lesson under
+  // the card before the learner has read it.
+  const leaveRemovedQuiz = () => {
     void qc.invalidateQueries({ queryKey: quizKeys.mineAssignments() });
     void qc.invalidateQueries({ queryKey: courseKeys.all });
-  }, [quizRemoved, qc]);
+    onBackToVideo?.();
+  };
   if (quizRemoved) {
     return (
       <QuizStageMessage
@@ -459,12 +461,7 @@ export function QuizAttemptPanel({
         actions={
           <Button
             motion="static"
-            // A dedicated quiz lesson has no video to go back to: reload the
-            // course, which now shows the lesson as a video lesson.
-            onClick={
-              onBackToVideo ??
-              (() => void qc.invalidateQueries({ queryKey: courseKeys.all }))
-            }
+            onClick={leaveRemovedQuiz}
             className={QUIZ_SECONDARY_ACTION}
           >
             Back to lesson

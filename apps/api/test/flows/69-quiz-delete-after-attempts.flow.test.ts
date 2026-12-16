@@ -514,7 +514,7 @@ await test("a buyer over the 10% refund line stays not refundable after one atte
   assert.deepEqual(await refundOption(idle.client, idleOrder), beforeIdle);
 });
 
-await test("a learner mid-attempt gets QUIZ_REMOVED on save and on submit and no score is written", async () => {
+await test("a learner mid-attempt gets QUIZ_REMOVED on save, submit and start, and no score is written", async () => {
   const course = await quizCourse();
   const { quizId, versionId } = await publishedQuiz("Mid-attempt quiz");
   const assigned = await assignQuiz(course, 1, versionId);
@@ -537,6 +537,14 @@ await test("a learner mid-attempt gets QUIZ_REMOVED on save and on submit and no
   );
   assert.equal(submitted.status, 410, failure(submitted));
   assert.equal(submitted.body.error?.code, "QUIZ_REMOVED");
+
+  // Starting a new attempt on the removed quiz is refused the same way.
+  const restarted = await learner.client.post(
+    `/v1/quiz-assignments/${assigned.body.data!.id}/attempts`,
+    {},
+  );
+  assert.equal(restarted.status, 410, failure(restarted));
+  assert.equal(restarted.body.error?.code, "QUIZ_REMOVED");
 
   const row = await flow.database
     .selectFrom("quiz_attempts")
