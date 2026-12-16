@@ -471,19 +471,15 @@ export function createLabSync(deps: LabSyncDeps) {
     locked(folder, () => reconcile(folder));
 
   return {
-    async check(
-      folder: string,
-      opts: { wait: boolean },
-    ): Promise<Exclude<Result, "failed">> {
+    /** "blocked": a question is open. "failed": the site could not be reached or refused. */
+    async check(folder: string, opts: { wait: boolean }): Promise<Result> {
       dismissed.delete(folder);
       const result = await run(folder);
-      const done =
-        typeof result === "string"
-          ? result
-          : opts.wait
-            ? await result.pending
-            : "blocked";
-      return done === "failed" ? "blocked" : done;
+      return typeof result === "string"
+        ? result
+        : opts.wait
+          ? await result.pending
+          : "blocked";
     },
 
     /** Something in the folder was saved: upload after a quiet moment. */

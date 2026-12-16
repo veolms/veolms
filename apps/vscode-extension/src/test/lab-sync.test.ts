@@ -536,6 +536,18 @@ describe("lab sync", () => {
       assert.ok(sentAt[5]! - sentAt[0]! >= 5 * MIN_GAP_MS);
     });
 
+    it("check says failed, not blocked, when the site cannot be reached", async () => {
+      const dir = await labFolder("B");
+      const h = harness();
+      h.getError = new ApiError(0, "offline");
+      assert.equal(await h.sync.check(dir, { wait: false }), "failed");
+      assert.equal(await h.sync.check(dir, { wait: true }), "failed");
+      h.getError = new ApiError(429, "slow down");
+      assert.equal(await h.sync.check(dir, { wait: false }), "failed");
+      // The 429 retry is unchanged.
+      assert.equal(h.c.delays.at(-1), RETRY_429_MS);
+    });
+
     it("a 429 keeps the files and retries after 15 s without losing them", async () => {
       const dir = await labFolder("B");
       const h = harness();

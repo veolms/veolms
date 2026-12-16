@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
+import { ApiError } from "../api.ts";
 import { LabFilesError, createLabReader } from "../lab-read.ts";
+import { createLabSync } from "../lab-sync.ts";
 import { writeLabState, type LabState } from "../lab-state.ts";
 import { sha256 } from "../local-fs.ts";
 
@@ -139,6 +141,36 @@ describe("reading a lab's local files", () => {
         e.message === "Could not reach the site to check your code. Try again.",
     );
     assert.ok(!calls.includes("flush"));
+  });
+
+  it("with the real sync, an unreachable site says so and does not claim the code differs", async () => {
+    await setup();
+    const sync = createLabSync({
+      api: {
+        get: async () => {
+          throw new ApiError(0, "offline");
+        },
+        put: async () => assert.fail("nothing to upload"),
+      } as never,
+      now: () => 0,
+      timers: { setTimeout: () => 0, clearTimeout: () => {} },
+      ask: async () => assert.fail("no question"),
+      compare: async () => {},
+      showError: () => {},
+    });
+    const reader = createLabReader({
+      folderOf: async () => root,
+      check: (folder, opts) => sync.check(folder, opts),
+      saveDirty: async () => {},
+      flush: (folder) => sync.flush(folder),
+    });
+    await assert.rejects(
+      reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message === "Could not reach the site to check your code. Try again.",
+    );
+    sync.dispose();
   });
 
   it("does not omit an editable file that is there but cannot be read", async () => {
