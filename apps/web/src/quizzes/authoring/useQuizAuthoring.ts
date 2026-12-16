@@ -269,10 +269,11 @@ export function useQuizAuthoring({
   const [questionSaveStatus, setQuestionSaveStatus] = useState<
     "saving" | "saved" | "failed" | null
   >(null);
-  // Set when Save changes / Publish changes is pressed with a question's save
-  // failed: the author is told why nothing happened.
-  const [publishBlockedByFailedSave, setPublishBlockedByFailedSave] =
-    useState(false);
+  // Why Save changes / Publish changes did nothing: a question's save failed,
+  // or someone else changed whether the quiz is shown.
+  const [publishNotice, setPublishNotice] = useState<
+    "failed-save" | "status-changed" | null
+  >(null);
   const publishingNowRef = useRef(false);
   const questionDebounceRef = useRef<number | null>(null);
   const pendingSaveAfterCreateRef = useRef(false);
@@ -380,28 +381,8 @@ export function useQuizAuthoring({
             }
           }
         }
-        // A failed save of a question that was cloned too follows its copy.
-        if (nextQuestions.length > 0) {
-          for (const [failedId, failed] of [
-            ...failedQuestionSavesRef.current,
-          ]) {
-            if (
-              failed.quizId !== save.quizId ||
-              nextQuestions.some((q) => q.id === failedId)
-            )
-              continue;
-            failedQuestionSavesRef.current.delete(failedId);
-            const failedIndex = prevQuestions.findIndex(
-              (q) => q.id === failedId,
-            );
-            const copy = failedIndex >= 0 ? nextQuestions[failedIndex] : null;
-            if (copy)
-              failedQuestionSavesRef.current.set(copy.id, {
-                ...failed,
-                questionId: copy.id,
-              });
-          }
-        }
+        // (A failed save keeps the id it was sent with: the server finds
+        // the copy of a question it cloned from that id, by itself.)
         if (queuedQuestionSavesRef.current.size > 0) return;
         if (hasFailedSave(save.quizId)) {
           setQuestionSaveStatus("failed");
@@ -1180,7 +1161,17 @@ export function useQuizAuthoring({
     for (const [questionId, failed] of failedQuestionSavesRef.current)
       if (failed.quizId !== quizId)
         failedQuestionSavesRef.current.delete(questionId);
+    // A retry that was waiting its turn goes with it.
+    for (const [questionId, queued] of queuedQuestionSavesRef.current)
+      if (
+        queued.quizId !== quizId &&
+        resentQuestionSavesRef.current.has(queued)
+      ) {
+        queuedQuestionSavesRef.current.delete(questionId);
+        resentQuestionSavesRef.current.delete(queued);
+      }
     setQuestionSaveStatus((curr) => (curr === "failed" ? null : curr));
+    setPublishNotice(null);
   }, [quizId]);
 
   const flushQuestionSaveRef = useRef(flushQuestionSave);
@@ -1678,17 +1669,39 @@ export function useQuizAuthoring({
       // A draft stays hidden from learners while its edits are saved.
       // (A note's quiz must be published to sit in the note, so its Publish
       // button still publishes.) Whether it is a draft is asked of the
-      // server now: someone else may have shown or hidden it since this
-      // copy loaded, and the save keeps what the server has.
-      let status = quiz.data?.status;
+      // server now. If someone else changed that since this copy loaded, the
+      // author's choice (save, or publish) no longer fits: nothing is
+      // written, the quiz is refreshed, and they choose again.
       if (!forNote) {
+        let status: string | undefined;
         try {
           status = (await quizzesService.get(quizId)).status;
         } catch {
-          // Out of reach: the status this copy has stands.
+          // Out of reach: the publish below fails too, or goes as it was.
+        }
+        // Edits made while the status was being asked for: back to the
+        // first step, which waits for them and then comes here again.
+        if (currentQuizIdRef.current !== quizId) return;
+        if (
+          questionSaveInFlightRef.current ||
+          queuedQuestionSavesRef.current.size > 0 ||
+          questionDebounceRef.current !== null
+        ) {
+          setPublishStep("save");
+          return;
+        }
+        if (hasFailedSave(quizId)) {
+          setPublishNotice("failed-save");
+          return;
+        }
+        if (status && status !== quiz.data?.status) {
+          setPublishNotice("status-changed");
+          void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+          return;
         }
       }
-      const keepHidden = !forNote && Boolean(status) && status !== "published";
+      const keepHidden =
+        !forNote && Boolean(quiz.data) && quiz.data?.status !== "published";
       publish.mutate(
         keepHidden ? { id: quizId, visibility: "draft" } : quizId,
         {
@@ -1713,9 +1726,10 @@ export function useQuizAuthoring({
     if (heldByUnfinishedQuestion()) return;
     // A question's edit did not go through: publishing would leave it out.
     if (hasFailedSave(quizId)) {
-      setPublishBlockedByFailedSave(true);
+      setPublishNotice("failed-save");
       return;
     }
+    setPublishNotice(null);
     // Carried on by the effect below.
     setPublishStep("save");
   };
@@ -1780,7 +1794,7 @@ export function useQuizAuthoring({
     setPublishStep(null);
     // An edit did not go through: publishing would leave it out.
     if (hasFailedSave(quizId)) {
-      setPublishBlockedByFailedSave(true);
+      setPublishNotice("failed-save");
       return;
     }
     void publishChangesNow();
@@ -1923,22 +1937,19 @@ export function useQuizAuthoring({
     updateQuiz.error ||
     updateLessonMutation.error ||
     quiz.error;
-  // The notice goes once no failed save is left (retried, or its question
+  // The failed-save notice goes once none is left (retried, or its question
   // deleted); each of those changes the status or the delete's pending state.
   useEffect(() => {
-    if (publishBlockedByFailedSave && !hasFailedSave(quizId))
-      setPublishBlockedByFailedSave(false);
-  }, [
-    publishBlockedByFailedSave,
-    questionSaveStatus,
-    quizId,
-    deleteQuestion.isPending,
-  ]);
+    if (publishNotice === "failed-save" && !hasFailedSave(quizId))
+      setPublishNotice(null);
+  }, [publishNotice, questionSaveStatus, quizId, deleteQuestion.isPending]);
   const errorMessage =
     quizErrorMessage(anyError) ??
-    (publishBlockedByFailedSave
+    (publishNotice === "failed-save"
       ? "A question's edit did not save. Open it and choose Retry saving, then try again."
-      : null);
+      : publishNotice === "status-changed"
+        ? "Someone else changed whether this quiz is shown to learners, so nothing was published. The quiz is refreshed; check it, then try again."
+        : null);
   const editableQuestions: readonly EditableQuestion[] = quizId
     ? (version?.questions ?? [])
     : draftQuestions;
