@@ -36,5 +36,11 @@ export function getCoreRoutes(): RouteConfigEntry[] {
       id: "editor-frame",
       caseSensitive: true,
     }),
+    // A local lab's tests, run and submitted on the page the editor frames
+    // (`/editor/frame?next=/editor/lab-run?assignment=…`); never prerendered.
+    route("editor/lab-run", "routes/editor/lab-run.tsx", {
+      id: "editor-lab-run",
+      caseSensitive: true,
+    }),
   ];
 }

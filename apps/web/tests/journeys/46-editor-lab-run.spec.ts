@@ -1,0 +1,184 @@
+/**
+ * A local lab's page, /editor/lab-run?assignment=<id>, which the VS Code
+ * extension frames. The page asks the extension for the learner's files
+ * (`editor:readLabFiles`), runs the lab's tests with the online runner and
+ * submits through the same path, so a pass counts as it does online.
+ *
+ * The extension is played by a fake bridge on the page that answers the
+ * bridge protocol (version 1) the way the extension's bridge host does. The
+ * lab is an ordinary function lab on a lesson of a free course.
+ */
+import type { Page } from "@playwright/test";
+
+import { CONTROL_URL } from "./support/ports";
+import { expect, test } from "./support/test";
+
+type Academy = Parameters<Parameters<typeof test>[2]>[0]["academy"];
+
+const WRONG = "function double(n) {\n  return 1;\n}\n";
+const ANSWER = "function double(n) {\n  return n * 2;\n}\n";
+
+async function setUpLab(academy: Academy, username: string) {
+  const course = await academy.createCourse({ pricing: "free" });
+  const learner = await academy.signedInLearner(username);
+  await academy.giveCourse(learner, course);
+  const response = await fetch(`${CONTROL_URL}/note-labs`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: course.lessons[0]!.id,
+      title: "Double it",
+      statement: "Write `double(n)`. It returns n times two.",
+      starter: WRONG,
+      answer: ANSWER,
+      entry: { file: "index.js", name: "double" },
+    }),
+  });
+  if (!response.ok) throw new Error(`Lab setup: ${await response.text()}`);
+  return (await response.json()) as { assignmentId: string };
+}
+
+/** The extension's side of the bridge: init lists the capabilities, readLabFiles answers. */
+async function installFakeBridge(page: Page, files: unknown) {
+  await page.addInitScript((initial) => {
+    const w = window as unknown as Record<string, unknown>;
+    w["__labFiles"] = initial;
+    const listeners = new Set<(event: { data: string }) => void>();
+    const reply = (message: Record<string, unknown>) =>
+      setTimeout(() => {
+        for (const listener of listeners)
+          listener({ data: JSON.stringify(message) });
+      }, 0);
+    w["NativeBridge"] = {
+      postMessage(raw: string) {
+        const message = JSON.parse(raw);
+        if (message.type !== "request") return;
+        const { id, operation, payload } = message;
+        if (operation === "init") {
+          reply({
+            type: "reply",
+            operation,
+            id,
+            status: "success",
+            result: {
+              protocolVersion: 1,
+              bridgeVersion: "1",
+              sessionId: payload?.sessionId ?? "fake-session",
+              capabilities: [
+                { path: "editor", kind: "namespace" },
+                { path: "editor:readLabFiles", kind: "function" },
+              ],
+            },
+          });
+        } else if (
+          operation === "invoke" &&
+          payload.path === "editor:readLabFiles"
+        ) {
+          reply({
+            type: "reply",
+            operation,
+            id,
+            status: "success",
+            result: {
+              files: w["__labFiles"],
+              ignoredEdits: w["__ignored"] ?? false,
+            },
+          });
+        }
+      },
+      addEventListener(
+        type: string,
+        listener: (event: { data: string }) => void,
+      ) {
+        if (type === "message") listeners.add(listener);
+      },
+      removeEventListener(
+        type: string,
+        listener: (event: { data: string }) => void,
+      ) {
+        if (type === "message") listeners.delete(listener);
+      },
+    };
+  }, files);
+}
+
+test("a learner runs a lab's tests on the editor's page, fixes it, and submits it as solved", async ({
+  page,
+  academy,
+}) => {
+  // The lab's runner is built on first use by the dev server.
+  test.setTimeout(300_000);
+  const { assignmentId } = await setUpLab(academy, "labrun_solve");
+  await installFakeBridge(page, [{ path: "index.js", content: WRONG }]);
+
+  await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
+  await expect(page.getByRole("heading", { name: "Double it" })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // The files on disk are wrong: Run tests says so.
+  const results = page.getByRole("region", { name: "Test results" });
+  const runTests = page.getByRole("button", { name: "Run tests", exact: true });
+  await expect(runTests).toBeEnabled({ timeout: 60_000 });
+  await runTests.click();
+  await expect(results).toContainText("Wrong Answer", { timeout: 60_000 });
+  await expect(results).toContainText("0 / 2 passed");
+
+  // The learner fixes the file in the editor; the page reads it again.
+  await page.evaluate((content) => {
+    (window as unknown as Record<string, unknown>)["__labFiles"] = [
+      { path: "index.js", content },
+    ];
+  }, ANSWER);
+  await runTests.click();
+  await expect(results).toContainText("Accepted", { timeout: 60_000 });
+  await expect(results).toContainText("2 / 2 passed");
+
+  // Submit counts it, as online: accepted and solved.
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Accepted" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText("Solved", { exact: true })).toBeVisible();
+
+  // The server recorded it.
+  await page.reload();
+  await expect(page.getByText("Solved", { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+});
+
+test("edits to read-only or extra files are reported in one line", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { assignmentId } = await setUpLab(academy, "labrun_ignored");
+  await installFakeBridge(page, [{ path: "index.js", content: ANSWER }]);
+
+  await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
+  const runTests = page.getByRole("button", { name: "Run tests", exact: true });
+  await expect(runTests).toBeEnabled({ timeout: 60_000 });
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>)["__ignored"] = true;
+  });
+  await runTests.click();
+  await expect(
+    page.getByText(
+      "Changes to read-only or extra files are not used by the tests.",
+    ),
+  ).toBeVisible({ timeout: 60_000 });
+});
+
+test("outside the editor the page says where to open it", async ({
+  page,
+  academy,
+}) => {
+  const { assignmentId } = await setUpLab(academy, "labrun_outside");
+
+  await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
+  await expect(
+    page.getByText(/Open this page from the .* view in your editor\./u),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Run tests" })).toHaveCount(0);
+});

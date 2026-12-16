@@ -1,3 +1,4 @@
+import type { EditorReadLabFilesResult } from "@veolms/contracts";
 import { getBridgeClient } from "@veolms/react-webview-bridge";
 
 import { NATIVE_BRIDGE_NAME, NATIVE_BRIDGE_OPTIONS } from "./nativeBridge";
@@ -19,6 +20,8 @@ interface EditorBridgeContract {
     /** Opens `content` as a file named `path` in a new editor tab. */
     openFile(path: string, content: string): Promise<void>;
     platform(): Promise<EditorPlatformInfo>;
+    /** The learner's local files of the lab (editable ones; see Task 8). */
+    readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
   };
 }
 
