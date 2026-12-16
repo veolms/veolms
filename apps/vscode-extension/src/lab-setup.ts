@@ -1,0 +1,92 @@
+import { dirname, join } from "node:path";
+
+import { editorLabFilesSchema, type EditorOutline } from "@veolms/contracts";
+
+import type { Api } from "./api.ts";
+import { labLocations, type LabLocation } from "./lab-layout.ts";
+import { readLabState, writeLabState } from "./lab-state.ts";
+import {
+  OpenFileError,
+  placeFile,
+  sha256,
+  writeKeepingMine,
+} from "./local-fs.ts";
+import { checkRelativePath } from "./open-file.ts";
+
+/**
+ * Set labs up on disk from the server's starter files. A lab that already has
+ * a state file is left to sync (Task 5): nothing is fetched or written.
+ */
+export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
+  async function ensureLab(
+    site: string,
+    root: string,
+    location: LabLocation,
+  ): Promise<{ folder: string; entryFile: string; skipped: string[] }> {
+    // Checked folder by folder from the root; the probe name is never written.
+    const folder = dirname(await placeFile(root, [...location.segments, "-"]));
+    const old = await readLabState(folder);
+    const skipped: string[] = [];
+    if (old) return { folder, entryFile: join(folder, old.entry), skipped };
+
+    const data = await api.get(
+      site,
+      `/editor/labs/${encodeURIComponent(location.assignmentId)}/files`,
+      editorLabFilesSchema,
+    );
+
+    // The web's overlay rule: the draft's text wins, for editable paths only.
+    const editable = new Map(data.editable.map((f) => [f.path, f.content]));
+    for (const f of data.draft?.files ?? [])
+      if (editable.has(f.path)) editable.set(f.path, f.content);
+
+    const files: Record<string, string> = {};
+    const readOnly: Record<string, string> = {};
+    const write = async (
+      path: string,
+      content: string,
+      hashes: Record<string, string>,
+    ) => {
+      try {
+        const file = await placeFile(folder, checkRelativePath(path));
+        await writeKeepingMine(file, content);
+        hashes[path] = sha256(content);
+      } catch (error) {
+        if (!(error instanceof OpenFileError)) throw error;
+        skipped.push(path);
+      }
+    };
+    for (const [path, content] of editable) await write(path, content, files);
+    for (const f of data.readOnly) await write(f.path, f.content, readOnly);
+
+    await writeLabState(folder, {
+      site,
+      courseId: data.courseId,
+      lessonId: location.lesson.id,
+      assignmentId: data.assignmentId,
+      versionId: data.versionId,
+      kind: data.kind,
+      entry: data.entry.file,
+      syncedAt: data.draft?.updatedAt ?? null,
+      files,
+      readOnly,
+    });
+    return { folder, entryFile: join(folder, data.entry.file), skipped };
+  }
+
+  async function setupCourse(
+    site: string,
+    root: string,
+    outline: EditorOutline,
+  ): Promise<{ labs: number; skipped: string[] }> {
+    const skipped: string[] = [];
+    let labs = 0;
+    for (const location of labLocations(outline).values()) {
+      skipped.push(...(await ensureLab(site, root, location)).skipped);
+      labs++;
+    }
+    return { labs, skipped };
+  }
+
+  return { ensureLab, setupCourse };
+}

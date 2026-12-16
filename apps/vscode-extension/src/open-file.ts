@@ -1,8 +1,9 @@
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-/** A file the page asked for that the extension will not write. The message is plain and safe to show. */
-export class OpenFileError extends Error {}
+import { OpenFileError, placeFile, readIfExists } from "./local-fs.ts";
+
+export { OpenFileError };
 
 const MAX_BYTES = 256 * 1024;
 const MAX_SEGMENTS = 4;
@@ -81,11 +82,6 @@ export function lessonFolderParts(folder: LessonFolder): string[] {
   ];
 }
 
-const isInside = (folder: string, path: string) => {
-  const from = relative(folder, path);
-  return from !== "" && !from.startsWith("..") && !isAbsolute(from);
-};
-
 export interface FileOpenerDeps {
   /** `~/VeoLMS`. */
   root: string;
@@ -93,12 +89,6 @@ export interface FileOpenerDeps {
   confirmOverwrite(file: string): PromiseLike<boolean>;
   open(file: string): PromiseLike<unknown>;
 }
-
-const exists = (path: string) =>
-  realpath(path).then(
-    (real) => real,
-    () => undefined,
-  );
 
 /**
  * `editor:openFile`: write what a page sent into the lesson's folder, then
@@ -121,31 +111,13 @@ export function createFileOpener({
     if (Buffer.byteLength(content, "utf8") > MAX_BYTES)
       throw new OpenFileError("That file is too big (256 KB at most).");
 
-    const folder = join(root, ...lessonFolderParts(lesson));
-    await mkdir(folder, { recursive: true });
-    const base = await realpath(folder);
-
-    // One folder at a time, so a link out of the lesson folder is seen
-    // before anything is made behind it.
-    let dir = base;
-    for (const segment of segments.slice(0, -1)) {
-      const next = join(dir, segment);
-      await mkdir(next, { recursive: true });
-      dir = await realpath(next);
-      if (!isInside(base, dir))
-        throw new OpenFileError(
-          "That file would be outside the lesson folder.",
-        );
-    }
-
-    const file = join(dir, segments.at(-1)!);
-    const real = await exists(file);
-    if (real !== undefined) {
-      if (!isInside(base, real))
-        throw new OpenFileError(
-          "That file would be outside the lesson folder.",
-        );
-      if ((await readFile(file, "utf8")) !== content) {
+    const file = await placeFile(
+      join(root, ...lessonFolderParts(lesson)),
+      segments,
+    );
+    const current = await readIfExists(file);
+    if (current !== undefined) {
+      if (current !== content) {
         if (!(await confirmOverwrite(file))) {
           await open(file);
           return;

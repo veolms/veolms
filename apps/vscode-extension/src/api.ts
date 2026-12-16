@@ -127,6 +127,23 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     return read(site, await authed(site, path, {}), schema);
   }
 
+  async function put<S extends z.ZodType>(
+    site: string,
+    path: string,
+    body: unknown,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    return read(
+      site,
+      await authed(site, path, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      schema,
+    );
+  }
+
   async function post<S extends z.ZodType>(
     site: string,
     path: string,
@@ -190,6 +207,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
 
   return {
     get,
+    put,
     post,
     stream,
     apiBase,
