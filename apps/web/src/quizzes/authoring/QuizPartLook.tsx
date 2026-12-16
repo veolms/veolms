@@ -151,6 +151,8 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         />
       );
     }
+    // A draft quiz saves its edits; only a published one publishes them.
+    const savesDraft = Boolean(authoring.quiz.data) && !published;
     if (authoring.hasUnpublishedChanges || authoring.lessonOnOlderVersion) {
       if (!authoring.mayUpdateLessonVersion) return null;
       return (
@@ -159,11 +161,11 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           resting={false}
           busy={authoring.publishingChanges}
           disabled={!authoring.editableQuestions.length}
-          activeLabel="Publish changes"
+          activeLabel={savesDraft ? "Save changes" : "Publish changes"}
           restingLabel="Published"
-          busyLabel="Publishing..."
-          name="Publish changes"
-          activeIcon={UploadSimple}
+          busyLabel={savesDraft ? "Saving…" : "Publishing..."}
+          name={savesDraft ? "Save changes" : "Publish changes"}
+          activeIcon={savesDraft ? FloppyDisk : UploadSimple}
           restingIcon={Check}
           onClick={
             authoring.hasUnpublishedChanges

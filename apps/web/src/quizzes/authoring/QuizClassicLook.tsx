@@ -6,6 +6,7 @@ import { CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { DotsSixVertical } from "@phosphor-icons/react/DotsSixVertical";
+import { FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { Info } from "@phosphor-icons/react/Info";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { Trash } from "@phosphor-icons/react/Trash";
@@ -37,6 +38,9 @@ import { PublishChangesButton } from "./PublishChangesButton";
 export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
   // Which button started the attach, so only that one says what it is doing.
   const [attachAs, setAttachAs] = useState<"draft" | "published">("published");
+  // A draft quiz saves its edits; only a published one publishes them.
+  const savesDraft =
+    Boolean(authoring.quiz.data) && authoring.quiz.data?.status !== "published";
   const attachPending =
     authoring.create.isPending ||
     authoring.publish.isPending ||
@@ -650,7 +654,15 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                       {authoring.hasUnpublishedChanges ? (
                         <PublishChangesButton
                           authoring={authoring}
-                          label="Publish changes"
+                          label={
+                            savesDraft ? "Save changes" : "Publish changes"
+                          }
+                          busyLabel={savesDraft ? "Saving…" : undefined}
+                          icon={
+                            savesDraft ? (
+                              <FloppyDisk size={15} weight="bold" />
+                            ) : undefined
+                          }
                         />
                       ) : (
                         <PublishChangesButton
