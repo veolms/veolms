@@ -276,7 +276,10 @@ export function useQuizAuthoring({
   >(null);
   const publishingNowRef = useRef(false);
   /** What the quiz showed when the author pressed Save/Publish changes: the choice they made. */
-  const statusAtClickRef = useRef<string | undefined>(undefined);
+  const statusAtClickRef = useRef<{
+    quizId: string;
+    status: string | undefined;
+  } | null>(null);
   const questionDebounceRef = useRef<number | null>(null);
   const pendingSaveAfterCreateRef = useRef(false);
   // "Publish changes" in two steps, so that what is published is what is on
@@ -1188,6 +1191,8 @@ export function useQuizAuthoring({
       }
     setQuestionSaveStatus((curr) => (curr === "failed" ? null : curr));
     setPublishNotice(null);
+    // A publish waiting for its saves belongs to the quiz it was pressed on.
+    setPublishStep(null);
   }, [quizId]);
 
   const flushQuestionSaveRef = useRef(flushQuestionSave);
@@ -1697,6 +1702,12 @@ export function useQuizAuthoring({
       // server now. If someone else changed that since this copy loaded, the
       // author's choice (save, or publish) no longer fits: nothing is
       // written, the quiz is refreshed, and they choose again.
+      // The clicked quiz's own status: another quiz opened since is not it.
+      const clicked =
+        statusAtClickRef.current?.quizId === quizId
+          ? statusAtClickRef.current
+          : null;
+      if (!clicked && !forNote) return;
       if (!forNote) {
         let status: string | undefined;
         try {
@@ -1722,13 +1733,13 @@ export function useQuizAuthoring({
         // Something typed meanwhile may not be fit to save: say so, as at
         // the click, rather than publish without it.
         if (heldByUnfinishedQuestionRef.current()) return;
-        if (status && status !== statusAtClickRef.current) {
+        if (status && status !== clicked?.status) {
           setPublishNotice("status-changed");
           void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
           return;
         }
       }
-      const shown = statusAtClickRef.current;
+      const shown = clicked?.status;
       const keepHidden = !forNote && Boolean(shown) && shown !== "published";
       publish.mutate(
         keepHidden ? { id: quizId, visibility: "draft" } : quizId,
@@ -1758,7 +1769,7 @@ export function useQuizAuthoring({
       return;
     }
     setPublishNotice(null);
-    statusAtClickRef.current = quiz.data?.status;
+    statusAtClickRef.current = { quizId, status: quiz.data?.status };
     // Carried on by the effect below.
     setPublishStep("save");
   };
