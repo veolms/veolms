@@ -235,6 +235,55 @@ await test("the files route gives starter and draft, never tests or hidden files
   assert.equal(again.body.data!.draft!.updatedAt, saved.body.data!.savedAt);
 });
 
+await test("the files route sends a readOnly file but never a hidden or support file", async () => {
+  const seeded = await createLab(
+    flow,
+    admin,
+    course,
+    course.lessons[1]!.id,
+    "With extra files",
+    [
+      { path: "index.js", content: "function sum(a, b) {\n}\n" },
+      { path: "notes.txt", content: "READONLY-MARKER-71", readOnly: true },
+      { path: "helper.js", content: "HIDDEN-MARKER-72", hidden: true },
+      {
+        path: "support.js",
+        content: "SUPPORT-MARKER-73",
+        hidden: true,
+        readOnly: true,
+      },
+    ],
+  );
+  const { editor, token } = bEditor;
+  const res = await labFilesBy(editor, seeded.assignmentId, token);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const raw = JSON.stringify(res.body);
+  const files = [
+    ...res.body.data!.editable,
+    ...(
+      res.body.data as unknown as {
+        readOnly: { path: string; content: string }[];
+      }
+    ).readOnly,
+  ];
+  for (const marker of ["HIDDEN-MARKER-72", "SUPPORT-MARKER-73"]) {
+    assert.ok(!raw.includes(marker), `${marker} is not in the body`);
+    assert.ok(
+      !files.some((file) => file.content.includes(marker)),
+      `${marker} is not in any parsed file`,
+    );
+  }
+  assert.ok(!raw.includes("helper.js") && !raw.includes("support.js"));
+  assert.deepEqual(
+    (res.body.data as unknown as { readOnly: unknown[] }).readOnly,
+    [{ path: "notes.txt", content: "READONLY-MARKER-71" }],
+  );
+  assert.deepEqual(
+    res.body.data!.editable.map((file) => file.path),
+    ["index.js"],
+  );
+});
+
 await test("the token gets the same lock answers as the cookie", async () => {
   const webLab = await createLab(flow, admin, course, course.lessons[2]!.id);
   await flow.database

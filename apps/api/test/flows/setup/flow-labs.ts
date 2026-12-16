@@ -61,6 +61,7 @@ export async function createLab(
   course: FlowCourse,
   lessonId: string,
   title = "Add two numbers",
+  starterFiles: unknown[] = SUM_CONTENT.starterFiles,
 ) {
   const created = await admin.post<{ id: string }>(
     `/v1/courses/${course.id}/coding-exercises`,
@@ -70,7 +71,7 @@ export async function createLab(
   const exerciseId = created.body.data!.id;
   const written = await admin.patch<{ editable: { suiteHash: string } }>(
     `/v1/coding-exercises/${exerciseId}`,
-    SUM_CONTENT,
+    { ...SUM_CONTENT, starterFiles },
   );
   assert.equal(written.status, 200, JSON.stringify(written.body));
   const published = await admin.post<{ assignments: { id: string }[] }>(
