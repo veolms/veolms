@@ -281,34 +281,28 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 
         const generation = orientationLockGenerationRef.current + 1;
         orientationLockGenerationRef.current = generation;
-        // Wait one animation frame after fullscreenchange so the fullscreen
-        // shell has painted before the OS starts its landscape turn.
-        const lockOnceDrawn = () =>
-          new Promise<void>((resolve) =>
+        const stillWanted = () =>
+          generation === orientationLockGenerationRef.current &&
+          currentFullscreenElement() === presentationContainerRef.current;
+        void (async () => {
+          // Wait one animation frame after fullscreenchange so the fullscreen
+          // shell has painted before the OS starts its landscape turn.
+          await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
-        void lockOnceDrawn()
-          .then(() => {
-            if (
-              generation !== orientationLockGenerationRef.current ||
-              currentFullscreenElement() !== presentationContainerRef.current
-            ) {
-              return Promise.reject(new Error("full screen left"));
-            }
-            return lockLandscape("landscape");
-          })
-          .then(() => {
-            const stillOwnsRequest =
-              generation === orientationLockGenerationRef.current;
-            const stillFullscreen =
-              currentFullscreenElement() === presentationContainerRef.current;
-            if (stillOwnsRequest && stillFullscreen) {
-              orientationLockOwnedRef.current = true;
+          // A lock refused while the screen settles from the last full screen
+          // left the second one upright for good: ask again a few times.
+          for (let attempt = 0; attempt < 6 && stillWanted(); attempt++) {
+            try {
+              await lockLandscape("landscape");
+              if (stillWanted()) orientationLockOwnedRef.current = true;
+              else orientation.unlock?.();
               return;
+            } catch {
+              await new Promise((resolve) => setTimeout(resolve, 150));
             }
-            orientation.unlock?.();
-          })
-          .catch(() => undefined);
+          }
+        })();
       },
       [lockLandscapeOnFullscreen, releaseOrientationLock],
     );
