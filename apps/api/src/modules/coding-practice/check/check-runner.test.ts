@@ -97,6 +97,14 @@ test("config defaults to trust in production and in-process elsewhere", () => {
     loadServerConfig({ NODE_ENV: "development" }).CODE_CHECK_RUNNER,
     "in-process",
   );
+  assert.equal(
+    loadServerConfig({
+      NODE_ENV: "development",
+      DEPLOYMENT: "production",
+      ...secrets,
+    }).CODE_CHECK_RUNNER,
+    "trust",
+  );
   assert.throws(
     () =>
       loadServerConfig({

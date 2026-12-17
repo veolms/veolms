@@ -1439,6 +1439,9 @@ export type ServerConfig = Omit<
   CORS_ORIGINS: string[];
 };
 
+/** The trust warning is for the log once, not for every config load. */
+let trustWarned = false;
+
 export function loadServerConfig(
   environment: Record<string, string | undefined>,
 ): ServerConfig {
@@ -1552,12 +1555,12 @@ export function loadServerConfig(
   }
 
   const codeCheckRunner =
-    parsed.CODE_CHECK_RUNNER ??
-    (parsed.NODE_ENV === "production" ? "trust" : "in-process");
+    parsed.CODE_CHECK_RUNNER ?? (liveDeployment ? "trust" : "in-process");
   if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
     throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
   }
-  if (parsed.NODE_ENV === "production" && codeCheckRunner === "trust") {
+  if (liveDeployment && codeCheckRunner === "trust" && !trustWarned) {
+    trustWarned = true;
     console.warn(
       "Lab passes are trusted from the learner's computer until CODE_CHECK_RUNNER=lambda.",
     );
