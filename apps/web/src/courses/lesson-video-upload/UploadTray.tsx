@@ -1,15 +1,21 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { useBlocker } from "react-router";
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../../components/Button";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import {
+  LEAVE_UNSAVED_NOTES,
+  hasUnsavedLessonNotes,
+  subscribeToUnsavedLessonNotes,
+} from "../../store/unsavedLessonNotes";
+import {
   cancelKeptUpload,
   pauseKeptUploads,
   retryKeptUpload,
   useKeptUploads,
   useNewBuildWaiting,
+  useUploadsRunning,
   type KeptUpload,
 } from "../../store/lessonVideoUploadKeeper";
 
@@ -44,6 +50,10 @@ function statusText(upload: KeptUpload): string {
 function UploadRow({ upload }: { upload: KeptUpload }) {
   const failed =
     upload.status === "failed" || upload.status === "attach-failed";
+  // A video that was sent but could not be processed has nothing to retry
+  // here: only a failed transfer, or a refused attach, can be sent again.
+  const canRetry =
+    failed && !(upload.status === "failed" && upload.mediaAssetId);
   const sending =
     upload.status === "uploading" || upload.status === "confirming";
   return (
@@ -53,7 +63,7 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
           {upload.label}
         </span>
         <span className="flex shrink-0 gap-1.5">
-          {failed ? (
+          {canRetry ? (
             <Button
               variant="quiet"
               className="h-8 px-3 text-[0.76rem]"
@@ -109,26 +119,37 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
 }
 
 /**
- * The "Leave while a video uploads?" question. Its own component so a page
- * that asks the question itself (the course editor, in StagedChangesLeaveGuard)
- * registers no second blocker: a router keeps only the last one.
+ * The question asked before leaving the Edit lesson page while a video
+ * uploads, or while its notes are not saved (or both, in one question).
+ * Its own component so a page that asks the question itself (the course
+ * editor, in StagedChangesLeaveGuard) registers no second blocker: a router
+ * keeps only the last one. The notes editor registers none either.
  */
 function UploadLeaveQuestion({ idle }: { idle: boolean }) {
+  const uploading = !idle;
+  const notesUnsaved = useSyncExternalStore(
+    subscribeToUnsavedLessonNotes,
+    () => hasUnsavedLessonNotes(),
+    () => false,
+  );
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      !idle &&
-      editorPage(currentLocation.pathname) !==
-        editorPage(nextLocation.pathname),
+      (uploading &&
+        editorPage(currentLocation.pathname) !==
+          editorPage(nextLocation.pathname)) ||
+      // Another part of the page (?part=) is not leaving it.
+      (notesUnsaved && currentLocation.pathname !== nextLocation.pathname),
   );
   const blocked = blocker.state === "blocked";
   const textId = useId();
   const stayRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  // Uploads that finished while the question was open answer it.
+  // An upload that ended or notes that were saved while the question was
+  // open answer it.
   useEffect(() => {
-    if (blocked && idle) blocker.proceed();
-  }, [blocker, blocked, idle]);
+    if (blocked && !uploading && !notesUnsaved) blocker.proceed();
+  }, [blocker, blocked, uploading, notesUnsaved]);
 
   useEffect(() => {
     if (!blocked) return;
@@ -149,7 +170,13 @@ function UploadLeaveQuestion({ idle }: { idle: boolean }) {
   return (
     <div
       role="alertdialog"
-      aria-label="Leave while a video uploads?"
+      aria-label={
+        uploading && notesUnsaved
+          ? "Leave while a video uploads and notes wait for their Save?"
+          : uploading
+            ? "Leave while a video uploads?"
+            : "Leave without saving?"
+      }
       aria-describedby={textId}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -159,8 +186,11 @@ function UploadLeaveQuestion({ idle }: { idle: boolean }) {
       className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--status-changes)_40%,transparent)] bg-(--surface) px-4 py-3 text-[0.86rem] text-(--text) shadow-(--card-shadow)"
     >
       <span id={textId} className="min-w-0 flex-1 basis-60">
-        A video is still uploading. If you leave, it stops. Open the lesson
-        again and choose the same file to carry on from where it stopped.
+        {uploading && notesUnsaved
+          ? "A video is still uploading, and these notes have changes that are not saved. If you leave, the upload stops and the changes are lost."
+          : uploading
+            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped."
+            : LEAVE_UNSAVED_NOTES}
       </span>
       <span className="flex shrink-0 gap-2">
         <Button
@@ -176,7 +206,11 @@ function UploadLeaveQuestion({ idle }: { idle: boolean }) {
           onClick={() => blocker.proceed?.()}
           className="max-sm:h-11"
         >
-          Leave and stop the upload
+          {uploading && notesUnsaved
+            ? "Leave and lose both"
+            : uploading
+              ? "Leave and stop the upload"
+              : "Leave without saving"}
         </Button>
       </span>
     </div>
@@ -200,7 +234,7 @@ export function UploadTray({
 }) {
   const uploads = useKeptUploads();
   const newBuildWaiting = useNewBuildWaiting();
-  const running = uploads.some((upload) => upload.status !== "failed");
+  const running = useUploadsRunning();
   const idle = !running;
 
   useBeforeUnloadWarning(running);

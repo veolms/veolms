@@ -102,3 +102,53 @@ test("a new build does not reload the page under a running upload", async ({
     timeout: 60_000,
   });
 });
+
+test("leaving the Edit lesson page while a video uploads asks first, even after its Notes part was opened", async ({
+  page,
+  context,
+  academy,
+}) => {
+  // The Edit lesson page is built on first use.
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    status: "draft",
+    lessons: [
+      { title: "Uploading lesson", video: "none" },
+      { title: "Queued media fixture", video: "queued" },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await stubVideoUpload(context, course.lessons[1]!.mediaId!, { held: true });
+
+  // Open the Notes part (its editor stays mounted), then go back to Content.
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=notes`,
+  );
+  await expect(page.getByRole("textbox", { name: "Lesson notes" })).toBeVisible(
+    { timeout: 90_000 },
+  );
+  await page
+    .getByRole("navigation", { name: "Lesson parts" })
+    .getByRole("button", { name: "Content", exact: true })
+    .click();
+
+  await page
+    .getByLabel("Choose a video file")
+    .first()
+    .setInputFiles(VIDEO_FILE);
+  await page.getByRole("button", { name: "Upload video", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Video uploads" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
+  const question = page.getByRole("alertdialog", {
+    name: "Leave while a video uploads?",
+  });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(page).toHaveURL(/\/edit\/lessons\//u);
+  await expect(
+    page.getByRole("region", { name: "Video uploads" }),
+  ).toBeVisible();
+});

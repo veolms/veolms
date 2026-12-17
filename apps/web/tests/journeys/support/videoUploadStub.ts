@@ -57,6 +57,18 @@ export async function stubVideoUpload(
       },
     });
   });
+  // A retry asks first which parts storage already has: none, here.
+  await context.route(`**/media/${mediaId}/multipart`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          headers: CORS,
+          json: {
+            success: true,
+            data: { partSize: 1024, totalParts: 1, uploadedParts: [] },
+          },
+        })
+      : route.fallback(),
+  );
   await context.route(`**/media/${mediaId}/multipart/parts`, (route) =>
     route.fulfill({
       headers: CORS,
