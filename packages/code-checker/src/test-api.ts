@@ -22,6 +22,8 @@ export interface ApiContext {
   /** Node used to run the lab's programs. */
   node: string;
   hookFile: string;
+  /** server() tells the harness while it waits for the server, which is not the test's time. */
+  onWait?(waiting: boolean): void;
 }
 
 export interface Registered {
@@ -385,6 +387,15 @@ export function createTestApi(ctx: ApiContext) {
 
   /** Starts the entry as a web server on a free PORT and answers requests to it. */
   async function server(options?: { env?: Record<string, string> }) {
+    ctx.onWait?.(true);
+    try {
+      return await startServer(options);
+    } finally {
+      ctx.onWait?.(false);
+    }
+  }
+
+  async function startServer(options?: { env?: Record<string, string> }) {
     const port = await freePort();
     const child = spawnEntry(
       [],

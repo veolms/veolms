@@ -109,7 +109,6 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
 
 async function runScript(job: ScriptJob) {
   const { dir, entry } = job;
-  const { veo, require } = await prepare(job, false);
   const started = performance.now();
   const finish = (result: Record<string, unknown>) =>
     send(
@@ -120,10 +119,53 @@ async function runScript(job: ScriptJob) {
       },
       true,
     );
+  let prepared: Awaited<ReturnType<typeof prepare>>;
+  try {
+    prepared = await prepare(job, false);
+  } catch (error) {
+    // A file that does not compile fails every check, with the website's load-error text.
+    const problem = (error as { problem?: { file: string; line?: number } })
+      .problem;
+    const veo = (globalThis as unknown as { __veo?: Veo }).__veo;
+    finish({
+      passed: false,
+      message: veo
+        ? veo.errorText(error)
+        : String((error as Error)?.message ?? error),
+      file: problem?.file,
+      line: problem?.line,
+    });
+    return;
+  }
+  const { veo, require } = prepared;
   const errors: unknown[] = [];
   process.on("uncaughtException", (error) => errors.push(error));
   process.on("unhandledRejection", (error) => errors.push(error));
+  // The test's deadline stops while server() waits for the server to start.
+  const clock = {
+    remaining: job.timeoutMs,
+    since: 0,
+    timer: undefined as NodeJS.Timeout | undefined,
+    expire: () => {},
+  };
+  const arm = () => {
+    clock.since = performance.now();
+    clock.timer = setTimeout(clock.expire, clock.remaining);
+  };
   const api = createTestApi({
+    onWait(waiting) {
+      if (waiting) {
+        clearTimeout(clock.timer);
+        clock.remaining -= performance.now() - clock.since;
+        send({ type: "waiting" });
+      } else {
+        send({
+          type: "resumed",
+          remainingMs: Math.max(0, Math.round(clock.remaining)),
+        });
+        arm();
+      }
+    },
     veo,
     dir,
     entryFile: entry.file,
@@ -192,11 +234,18 @@ async function runScript(job: ScriptJob) {
   send({ type: "start" });
   const begun = performance.now();
   try {
-    await race(
-      Promise.resolve().then(() => mine.fn()),
-      job.timeoutMs,
-      "The test did not finish within " + job.timeoutMs / 1000 + " s.",
-    );
+    await new Promise((resolve, reject) => {
+      clock.expire = () =>
+        reject(
+          new Error(
+            "The test did not finish within " + job.timeoutMs / 1000 + " s.",
+          ),
+        );
+      arm();
+      Promise.resolve()
+        .then(() => mine.fn())
+        .then(resolve, reject);
+    }).finally(() => clearTimeout(clock.timer));
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (errors.length) throw errors[0];
     api.stopAll();

@@ -202,6 +202,18 @@ function runCase(
             timeoutMs + KILL_GRACE_MS,
             `Timed out after ${timeoutMs / 1000} s. Is there a loop that never ends?`,
           );
+        } else if (message.type === "waiting") {
+          // server() waiting for the server (up to 5 s) is not the test's time.
+          arm(
+            5000 + KILL_GRACE_MS + 1000,
+            "Your server did not start listening within 5 s.",
+          );
+        } else if (message.type === "resumed") {
+          arm(
+            ((message as { remainingMs?: number }).remainingMs ?? 0) +
+              KILL_GRACE_MS,
+            `Timed out after ${timeoutMs / 1000} s. Is there a loop that never ends?`,
+          );
         } else if (message.type === "result") {
           const { type: _type, ...rest } = message;
           result = rest;

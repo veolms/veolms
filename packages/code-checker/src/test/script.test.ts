@@ -229,8 +229,6 @@ test('a server that never listens fails after 5 s with "Your server did not star
       `test("idle", async () => { await server(); });`,
       [{ id: "idle", name: "idle" }],
       "server.js",
-      // The contract caps a check at 5 s; the checker itself must not.
-      9000,
     ),
   );
   assert.equal(
@@ -249,4 +247,23 @@ test("hidden tests are run and flagged hidden", async () => {
   );
   assert.equal(report.results[0]!.hidden, true);
   assert.equal(report.results[0]!.passed, false);
+});
+
+test("a syntax error in the learner file fails every check with the website's load-error text", async () => {
+  const report = await run(
+    lab(
+      [file("index.js", "export const x = ;")],
+      `test("a", () => {}); test("b", () => {});`,
+      [
+        { id: "a", name: "a" },
+        { id: "b", name: "b" },
+      ],
+    ),
+  );
+  assert.equal(report.results.length, 2);
+  for (const result of report.results) {
+    assert.equal(result.passed, false);
+    assert.match(result.message ?? "", /^SyntaxError: /);
+    assert.equal(result.file, "index.js");
+  }
 });
