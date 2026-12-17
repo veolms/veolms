@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import { ApiError } from "../api.ts";
+import {
+  NOT_DOWNLOADED,
+  createSuiteStore,
+  loadSuite,
+  type SuiteStore,
+} from "../lab-suite.ts";
+
+const SITE = "https://learn.example.com";
+const ID = crypto.randomUUID();
+
+const lesson = (versionId: string, kind = "function") => ({
+  assignment: {},
+  exercise: {
+    id: crypto.randomUUID(),
+    versionId,
+    title: "Sum",
+    kind,
+    statement: "Add.",
+    starterFiles: [
+      { path: "index.js", content: "x" },
+      { path: "spec.md", content: "r", readOnly: true },
+    ],
+    supportFiles: [{ path: "helper.js", content: "h", hidden: true }],
+    entry: { file: "index.js", export: "sum" },
+    tests: { cases: [] },
+    hints: [],
+    settings: {},
+    suiteHash: `hash-${versionId}`,
+  },
+});
+
+// The fake skips schema parsing: it hands back the shape the contract describes.
+const apiReturning = (data: unknown) => ({
+  get: async () => data as never,
+});
+const apiFailing = (error: unknown) => ({
+  get: async () => {
+    throw error;
+  },
+});
+
+describe("loadSuite", () => {
+  let dir: string;
+  let store: SuiteStore;
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), "procodrr-suite-"));
+    store = createSuiteStore(dir);
+  });
+  after(async () => rm(dir, { recursive: true, force: true }));
+
+  it("returns the online suite and caches it", async () => {
+    const suite = await loadSuite(
+      { api: apiReturning(lesson("v1")), store },
+      SITE,
+      ID,
+    );
+    assert.equal(suite.versionId, "v1");
+    assert.deepEqual(
+      suite.supportFiles.map((f) => f.path),
+      ["helper.js"],
+    );
+    assert.deepEqual(
+      suite.readOnlyFiles.map((f) => f.path),
+      ["spec.md"],
+    );
+    assert.equal((await store.read(`${SITE}|${ID}`))?.versionId, "v1");
+  });
+
+  it("uses the cached suite when the request fails", async () => {
+    for (const error of [
+      new TypeError("fetch failed"),
+      new ApiError(503, "down"),
+    ]) {
+      const suite = await loadSuite(
+        { api: apiFailing(error), store },
+        SITE,
+        ID,
+      );
+      assert.equal(suite.versionId, "v1");
+    }
+  });
+
+  it("does not hide a 401, 403 or 404 behind the cache", async () => {
+    for (const status of [401, 403, 404]) {
+      const error = new ApiError(status, "no");
+      await assert.rejects(
+        loadSuite({ api: apiFailing(error), store }, SITE, ID),
+        error,
+      );
+    }
+  });
+
+  it("throws NOT_DOWNLOADED when offline with no cache", async () => {
+    await assert.rejects(
+      loadSuite(
+        { api: apiFailing(new TypeError("x")), store },
+        SITE,
+        crypto.randomUUID(),
+      ),
+      { message: NOT_DOWNLOADED },
+    );
+  });
+
+  it("refreshes the cache when the version changes", async () => {
+    await loadSuite({ api: apiReturning(lesson("v2")), store }, SITE, ID);
+    assert.equal((await store.read(`${SITE}|${ID}`))?.versionId, "v2");
+  });
+
+  it("says a web lab runs on the website", async () => {
+    await assert.rejects(
+      loadSuite({ api: apiReturning(lesson("v3", "web")), store }, SITE, ID),
+      { message: "This lab runs on the website." },
+    );
+  });
+});

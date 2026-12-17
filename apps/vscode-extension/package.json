@@ -252,6 +252,7 @@
     "@types/node": "^24.19.0",
     "@types/vscode": "~1.93.0",
     "@veolms/contracts": "workspace:*",
+    "@veolms/code-checker": "workspace:*",
     "esbuild": "^0.28.1",
     "tsx": "^4.23.15",
     "zod": "catalog:"

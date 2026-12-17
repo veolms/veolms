@@ -223,6 +223,9 @@ importers:
       '@types/vscode':
         specifier: ~1.93.0
         version: 1.93.0
+      '@veolms/code-checker':
+        specifier: workspace:*
+        version: link:../../packages/code-checker
       '@veolms/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
