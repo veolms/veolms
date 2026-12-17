@@ -261,6 +261,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
           ? { available_until: payload.availableUntil }
           : {}),
       });
+      // Removed between the read above and this write: nothing to update.
+      if (!updated)
+        throw new AppError(
+          404,
+          "ASSIGNMENT_NOT_FOUND",
+          "Quiz assignment not found.",
+        );
       // The learners still working on the version being replaced restart on
       // the new one (see the repository function). A quiz whose window has
       // already closed has no one left to restart.
@@ -434,7 +441,14 @@ export function createAssignmentService(options: QuizServiceOptions) {
     await database.transaction().execute(async (trx) => {
       // The link is marked removed first: its row lock makes a start that is
       // in flight either finish before the close below or be refused.
-      await repo.removeAssignment(trx, assignmentId);
+      // A second concurrent delete updates nothing and must stop here, so it
+      // cannot expire or revert a replacement link's lesson.
+      if ((await repo.removeAssignment(trx, assignmentId)) === 0)
+        throw new AppError(
+          404,
+          "ASSIGNMENT_NOT_FOUND",
+          "Quiz assignment not found.",
+        );
       // Learners' attempts stay. Attempts still open are closed without a
       // score, so nothing is graded later.
       await repo.expireOpenAttemptsOnAssignments(

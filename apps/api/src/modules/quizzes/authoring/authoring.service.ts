@@ -680,12 +680,10 @@ export function createAuthoringService(options: QuizServiceOptions) {
     // content is cleared once this has committed.
     const changedCourseIds = new Set<string>();
     await database.transaction().execute(async (trx) => {
-      const assignments = await repo.listAssignmentRefsForQuizzes(trx, [
-        quizId,
-      ]);
       // The links are marked removed first: their row locks make a start
       // that is in flight either finish before the close below or be refused.
-      await repo.removeAssignmentsByQuizId(trx, quizId);
+      // The rows this returns are exactly the links cleaned up below.
+      const assignments = await repo.removeAssignmentsByQuizId(trx, quizId);
       // Learners' attempts stay. Attempts still open are closed without a
       // score, so nothing is graded later.
       await repo.expireOpenAttemptsOnAssignments(

@@ -753,8 +753,9 @@ export async function updateAssignment(
     .updateTable("quiz_assignments")
     .set({ ...values, updated_at: new Date() })
     .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
     .returning(ASSIGNMENT_COLUMNS)
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
 }
 
 /**
@@ -790,32 +791,37 @@ export async function countLearnerAttemptingUsers(
 /**
  * Takes a quiz off a lesson without erasing anything: the link is marked
  * removed and its attempts, answers and scores stay. Removing a removed link
- * does nothing.
+ * does nothing and returns 0, so a second concurrent remove can stop.
  */
 export async function removeAssignment(
   database: DatabaseExecutor,
   assignmentId: string,
-) {
+): Promise<number> {
   const now = new Date();
-  return await database
+  const result = await database
     .updateTable("quiz_assignments")
     .set({ deleted_at: now, updated_at: now })
     .where("id", "=", assignmentId)
     .where("deleted_at", "is", null)
     .executeTakeFirst();
+  return Number(result.numUpdatedRows);
 }
 
-/** As `removeAssignment`, for every live link of one quiz. */
+/**
+ * As `removeAssignment`, for every live link of one quiz. Returns exactly the
+ * links this statement removed, so callers clean up those and no others.
+ */
 export async function removeAssignmentsByQuizId(
   database: DatabaseExecutor,
   quizId: string,
-): Promise<void> {
+) {
   const now = new Date();
-  await database
+  return await database
     .updateTable("quiz_assignments")
     .set({ deleted_at: now, updated_at: now })
     .where("quiz_id", "=", quizId)
     .where("deleted_at", "is", null)
+    .returning(["id", "lesson_id", "course_id"])
     .execute();
 }
 
@@ -961,6 +967,26 @@ export async function findAttemptForUpdate(
     .where("id", "=", attemptId)
     .forUpdate()
     .executeTakeFirst();
+}
+
+/**
+ * Locks an attempt for update, taking its link's share lock first (lock order
+ * is always link before attempt, as in a removal). `linkLive` says whether the
+ * link was still live when locked; a removed link is not locked.
+ */
+export async function lockAttemptForUpdate(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  const head = await database
+    .selectFrom("quiz_attempts")
+    .select("assignment_id")
+    .where("id", "=", attemptId)
+    .executeTakeFirst();
+  if (!head) return undefined;
+  const linkLive = await lockLiveAssignment(database, head.assignment_id);
+  const attempt = await findAttemptForUpdate(database, attemptId);
+  return attempt ? { attempt, linkLive } : undefined;
 }
 
 /**

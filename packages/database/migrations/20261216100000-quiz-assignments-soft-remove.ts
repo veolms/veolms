@@ -26,9 +26,10 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 /**
- * Fails if one lesson now has several links (a removed one plus a live one):
- * restoring the plain unique constraint cannot succeed then. Nothing is
- * deleted to make it pass; clean those rows by hand first.
+ * Refuses to run while removed links exist: they would come back as live
+ * links, and the plain unique constraint could not be restored. Nothing may
+ * be deleted to make it pass, because deleting a link also deletes the
+ * learners' attempts, scores and answers (foreign keys cascade).
  */
 export async function down(database: Kysely<unknown>): Promise<void> {
   // A removed link would come back to life as a live one: refuse instead.
@@ -37,7 +38,9 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   if (Number(removed.rows[0]?.n ?? 0) > 0)
     throw new Error(
-      "Removed quiz links exist: purge them by hand before rolling back.",
+      "Rolling back is blocked while removed quiz links exist. Deleting those " +
+        "links would also delete the learners' attempts, scores and answers " +
+        "(foreign keys cascade), so do not delete them; keep the schema as is.",
     );
   await sql`drop index if exists quiz_assignments_lesson_live_unique`.execute(
     database,

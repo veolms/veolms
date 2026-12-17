@@ -23,6 +23,7 @@ import {
   AiProviderError,
 } from "../../src/modules/ai/index.ts";
 import type { AiProvider } from "../../src/modules/ai/index.ts";
+import * as quizRepo from "../../src/modules/quizzes/shared/quiz.repository.ts";
 import { createWrittenGradingForJobs } from "../../src/modules/quizzes/grading/written-grading.factory.ts";
 import { scoreWaitingAttempts } from "../../src/modules/quizzes/grading/written-grading.worker.ts";
 
@@ -719,6 +720,121 @@ await test("a submit waiting for AI grading when the quiz is removed is graded l
     !history.body.data!.some((row) => row.id === attempt.id),
     "the attempt stays out of the learner's history",
   );
+});
+
+await test("a removed link cannot be edited, and a second removal does nothing", async () => {
+  const course = await quizCourse();
+  const first = await publishedQuiz("Removal twice, first");
+  const assigned = await assignQuiz(course, 1, first.versionId);
+  assert.equal(assigned.status, 201, failure(assigned));
+  const assignmentId = assigned.body.data!.id;
+  const taken = await admin.delete(`/v1/quiz-assignments/${assignmentId}`);
+  assert.equal(taken.status, 200, failure(taken));
+
+  const patched = await admin.patch(`/v1/quiz-assignments/${assignmentId}`, {
+    maxAttempts: 9,
+  });
+  assert.equal(patched.status, 404, failure(patched));
+  const direct = await quizRepo.updateAssignment(flow.database, assignmentId, {
+    max_attempts: 9,
+  });
+  assert.equal(direct, undefined, "no row updated");
+  const stored = await flow.database
+    .selectFrom("quiz_assignments")
+    .select("max_attempts")
+    .where("id", "=", assignmentId)
+    .executeTakeFirstOrThrow();
+  assert.equal(stored.max_attempts, 3, "settings unchanged");
+
+  // A replacement quiz now sits on the lesson; removing the old link again
+  // must not touch the lesson.
+  const second = await publishedQuiz("Removal twice, second");
+  const again = await assignQuiz(course, 1, second.versionId);
+  assert.equal(again.status, 201, failure(again));
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_type: "quiz" })
+    .where("id", "=", course.lessons[1]!.id)
+    .execute();
+  assert.equal(
+    await quizRepo.removeAssignment(flow.database, assignmentId),
+    0,
+    "a removed link is not removed again",
+  );
+  const deletedTwice = await admin.delete(
+    `/v1/quiz-assignments/${assignmentId}`,
+  );
+  assert.equal(deletedTwice.status, 404, failure(deletedTwice));
+  const lesson = await flow.database
+    .selectFrom("course_lessons")
+    .select("content_type")
+    .where("id", "=", course.lessons[1]!.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(lesson.content_type, "quiz", "the replacement keeps the lesson");
+});
+
+await test("deleting a quiz on two lessons expires the open attempt on each", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, { video: "none" }, { video: "none" }],
+  });
+  for (const index of [1, 2])
+    await flow.database
+      .updateTable("course_lessons")
+      .set({ content_type: "quiz" })
+      .where("id", "=", course.lessons[index]!.id)
+      .execute();
+  const { quizId, versionId } = await publishedQuiz("On two lessons");
+  const onFirst = await assignQuiz(course, 1, versionId);
+  const onSecond = await assignQuiz(course, 2, versionId);
+  assert.equal(onFirst.status, 201, failure(onFirst));
+  assert.equal(onSecond.status, 201, failure(onSecond));
+  const learner = await learnerIn(course, "qdtwo");
+  const open = [
+    await startAttempt(learner.client, onFirst.body.data!.id),
+    await startAttempt(learner.client, onSecond.body.data!.id),
+  ];
+
+  const deleted = await admin.delete(`/v1/quizzes/${quizId}`);
+  assert.equal(deleted.status, 200, failure(deleted));
+  const rows = await flow.database
+    .selectFrom("quiz_attempts")
+    .select("status")
+    .where(
+      "id",
+      "in",
+      open.map((attempt) => attempt.id),
+    )
+    .execute();
+  assert.deepEqual(
+    rows.map((row) => row.status),
+    ["expired", "expired"],
+  );
+});
+
+await test("a learner's autosave after the link is removed is refused and writes nothing", async () => {
+  const course = await quizCourse();
+  const { versionId } = await publishedQuiz("Autosave after removal");
+  const assigned = await assignQuiz(course, 1, versionId);
+  assert.equal(assigned.status, 201, failure(assigned));
+  const assignmentId = assigned.body.data!.id;
+  const learner = await learnerIn(course, "qdsave");
+  const attempt = await startAttempt(learner.client, assignmentId);
+  const removed = await admin.delete(`/v1/quiz-assignments/${assignmentId}`);
+  assert.equal(removed.status, 200, failure(removed));
+
+  const saved = await learner.client.put(
+    `/v1/quiz-attempts/${attempt.id}/answers`,
+    answerBody(attempt, true),
+  );
+  assert.equal(saved.status, 410, failure(saved));
+  assert.equal(saved.body.error?.code, "QUIZ_REMOVED");
+  const answers = await flow.database
+    .selectFrom("quiz_attempt_answers")
+    .select("id")
+    .where("attempt_id", "=", attempt.id)
+    .execute();
+  assert.deepEqual(answers, []);
 });
 
 await flow.close();

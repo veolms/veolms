@@ -352,12 +352,24 @@ export function createAttemptService(options: QuizServiceOptions) {
   ) {
     const assignment = await getAssignment(assignmentId);
     const placement = await loadPlacement(assignment);
-    await assertAssignmentReleased(
-      placement,
-      userId,
-      roles,
-      assignment.quiz_id,
-    );
+    try {
+      await assertAssignmentReleased(
+        placement,
+        userId,
+        roles,
+        assignment.quiz_id,
+      );
+    } catch (error) {
+      // The quiz may have been deleted after the link was read live: that is
+      // "removed" (410), not "not found".
+      if (
+        error instanceof AppError &&
+        error.statusCode === 404 &&
+        (await repo.findAssignment(database, assignmentId))?.deleted_at
+      )
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+      throw error;
+    }
     await assertAssignmentAccess(
       assignment,
       placement,
@@ -660,7 +672,12 @@ export function createAttemptService(options: QuizServiceOptions) {
       );
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const locked = await repo.findAttemptForUpdate(trx, attemptId);
+      // Link first, then attempt: a removal waits for this save, or this
+      // save finds the link removed and writes nothing.
+      const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+      const locked = lockedRow?.attempt;
+      if (lockedRow && locked?.user_id === userId && !lockedRow.linkLive)
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
       if (
         !locked ||
         locked.user_id !== userId ||
@@ -783,8 +800,9 @@ export function createAttemptService(options: QuizServiceOptions) {
     const graded = await database
       .transaction()
       .execute(async (trx): Promise<GradedAttempt | null> => {
-        const locked = await repo.findAttemptForUpdate(trx, attemptId);
-        if (!locked || locked.user_id !== userId)
+        const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+        const locked = lockedRow?.attempt;
+        if (!lockedRow || !locked || locked.user_id !== userId)
           throw new AppError(
             404,
             "ATTEMPT_NOT_FOUND",
@@ -798,6 +816,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         return await gradeLockedAttempt(trx, {
           attempt: locked,
           assignment,
+          linkLive: lockedRow.linkLive,
           // Closed now, after the AI check and the lock: the worker's wait
           // counts from here, so it never scores while this request does.
           now: new Date(),
