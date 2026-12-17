@@ -77,6 +77,8 @@ interface PageFullscreen {
   element: HTMLElement;
   contentLandscape: () => boolean;
   onExitRequest: () => void;
+  /** Turned even where the switch above is off (see `enterPageFullscreen`). */
+  turnWhenUpright: boolean;
   saved: Array<[property: string, value: string, priority: string]>;
   turned: boolean;
   viewportWidth: number;
@@ -134,7 +136,9 @@ function layout(state: PageFullscreen): boolean {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const turned =
-    QUARTER_TURN_ENABLED && height > width && state.contentLandscape();
+    (QUARTER_TURN_ENABLED || state.turnWhenUpright) &&
+    height > width &&
+    state.contentLandscape();
   const style = state.element.style;
   const set = (property: string, value: string) =>
     style.setProperty(property, value, "important");
@@ -155,9 +159,20 @@ function layout(state: PageFullscreen): boolean {
   return changed;
 }
 
+/**
+ * `turnWhenUpright`: the browser refused a real full screen (a swipe has no
+ * tap behind it), and a page cannot lock the phone sideways, so an upright
+ * phone gets the landscape picture as a quarter turn instead of a small
+ * picture in a tall black frame. A real full screen replaces it on the next
+ * tap.
+ */
 export function enterPageFullscreen(
   element: HTMLElement,
-  options: { contentLandscape: () => boolean; onExitRequest: () => void },
+  options: {
+    contentLandscape: () => boolean;
+    onExitRequest: () => void;
+    turnWhenUpright?: boolean;
+  },
 ): void {
   if (active?.element === element) return;
   if (active) exitPageFullscreen();
@@ -173,6 +188,7 @@ export function enterPageFullscreen(
   const state: PageFullscreen = {
     element,
     ...options,
+    turnWhenUpright: options.turnWhenUpright ?? false,
     saved,
     turned: false,
     viewportWidth: window.innerWidth,
