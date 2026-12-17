@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import type { CheckReport } from "@veolms/code-checker";
+import type { CodingFile } from "@veolms/contracts";
+
+import { createAttemptDocs, type DocsLab } from "../attempt-docs.ts";
+import { createAttempts } from "../attempts.ts";
+
+const report = (passed: number, total: number): CheckReport => ({
+  durationMs: 1,
+  results: Array.from({ length: total }, (_, i) => ({
+    id: `t${i}`,
+    name: `t${i}`,
+    hidden: false,
+    passed: i < passed,
+    ms: 1,
+  })),
+});
+
+describe("attempt docs", () => {
+  let dir: string;
+  before(async () => void (dir = await mkdtemp(join(tmpdir(), "pc-ad-"))));
+  after(async () => rm(dir, { recursive: true, force: true }));
+  const lab: DocsLab = {
+    labKey: "site|a1",
+    folder: "/lab",
+    entry: "server.js",
+    versionId: "v1",
+    showHiddenInputs: false,
+  };
+
+  function setup(current: CodingFile[]) {
+    const attempts = createAttempts(join(dir, String(Math.random())));
+    const log: string[] = [];
+    const lines: string[] = [];
+    const written: Array<[string, string]> = [];
+    const diffs: Array<[string, string, string]> = [];
+    let picks: string[] = [];
+    const docs = createAttemptDocs({
+      attempts,
+      scheme: "procodrr-attempt",
+      displayName: "ProCodrr",
+      terminal: {
+        show: () => void log.push("show"),
+        clear: () => void log.push("clear"),
+        write: (l) => void lines.push(...l),
+      },
+      saveFiles: async () => void log.push("save"),
+      readFiles: async () => current,
+      writeFile: async (_f, path, content) => {
+        log.push("write");
+        written.push([path, content]);
+      },
+      openDiff: async (l, r, t) => void diffs.push([l, r, t]),
+      pickFile: async (paths) => ((picks = paths), paths[0]),
+    });
+    return { attempts, docs, log, lines, written, diffs, picks: () => picks };
+  }
+
+  it("restore saves the current code as a new attempt before writing the old files", async () => {
+    const s = setup([{ path: "server.js", content: "now" }]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(5, 8),
+      "v1",
+    );
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "mid" }],
+      report(6, 8),
+      "v1",
+    );
+    await s.docs.restore(lab, 1);
+    const list = await s.attempts.list(lab.labKey);
+    assert.equal(list.length, 3);
+    assert.equal(list[0]!.passed, 6); // carries the latest report
+    assert.deepEqual(await s.attempts.files(lab.labKey, 3), [
+      { path: "server.js", content: "now" },
+    ]);
+    assert.deepEqual(s.log, ["save", "write"]);
+    assert.deepEqual(s.written, [["server.js", "old"]]);
+  });
+
+  it("an attempt document returns the exact text of that attempt's file", async () => {
+    const s = setup([]);
+    const text = "a\r\n  b\n\u00e9";
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "lib/x.js", content: text }],
+      report(1, 1),
+      "v1",
+    );
+    const path = s.docs.pathOf(lab.labKey, 1, "lib/x.js");
+    assert.match(path, /^\/[0-9a-f]+\/1\/lib\/x\.js$/);
+    assert.equal(await s.docs.text(path), text);
+    assert.equal(await s.docs.text("/nope/1/x.js"), "");
+  });
+
+  it("compare diffs the entry file and writes that attempt's checklist", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [
+        { path: "server.js", content: "1" },
+        { path: "util.js", content: "2" },
+      ],
+      report(5, 8),
+      "v1",
+    );
+    await s.attempts.markSent(lab.labKey, 1, false);
+    await s.docs.compare(lab, 1);
+    assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
+    assert.match(s.diffs[0]![0], /\/1\/server\.js$/);
+    assert.equal(s.diffs[0]![1], join("/lab", "server.js"));
+    assert.deepEqual(s.picks(), ["util.js"]);
+    assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");
+    assert.ok(
+      s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
+    );
+    assert.ok(s.lines.some((l) => l.includes("confirmed by ProCodrr")));
+  });
+});

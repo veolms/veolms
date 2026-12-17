@@ -25,9 +25,24 @@
           "title": "VeoLMS",
           "icon": "media/veolms.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "veolms-focus",
+          "title": "Lab",
+          "icon": "media/veolms.svg"
+        }
       ]
     },
     "views": {
+      "veolms-focus": [
+        {
+          "id": "veolms.strip",
+          "name": "Lab",
+          "type": "webview",
+          "when": "veolms.focus || veolms.inLab"
+        }
+      ],
       "veolms": [
         {
           "id": "veolms.courses",

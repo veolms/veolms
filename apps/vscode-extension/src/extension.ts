@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
+import { createAttemptDocs } from "./attempt-docs.ts";
 import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
@@ -24,6 +25,7 @@ import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
+import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
@@ -92,6 +94,8 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   let fromRun = false;
   const storageRoot = context.globalStorageUri.fsPath;
+  const attempts = createAttempts(storageRoot);
+  const suites = createSuiteStore(storageRoot);
   // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
   const markPort = createMarksPort(() => {
     const entry = checkMarks.entryFile();
@@ -119,8 +123,8 @@ export function activate(context: vscode.ExtensionContext): void {
     openRunTests: (args) => panel.open(args),
     check: {
       api,
-      attempts: createAttempts(storageRoot),
-      suites: createSuiteStore(storageRoot),
+      attempts,
+      suites,
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
@@ -337,6 +341,42 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
 
+  const attemptDocs = createAttemptDocs({
+    attempts,
+    scheme: `${FLAVOUR.name}-attempt`,
+    displayName: FLAVOUR.displayName,
+    terminal,
+    saveFiles: (folder) => labs.saveDirty(folder),
+    readFiles: async (lab) => {
+      const found = await labs.labForFile(join(lab.folder, lab.entry));
+      return found
+        ? (await labs.readLabFiles(found.state.assignmentId)).files
+        : [];
+    },
+    writeFile: writeInsideLab,
+    openDiff: (left, right, title) =>
+      Promise.resolve(
+        vscode.commands.executeCommand(
+          "vscode.diff",
+          vscode.Uri.from({ scheme: `${FLAVOUR.name}-attempt`, path: left }),
+          vscode.Uri.file(right),
+          title,
+        ),
+      ).then(() => undefined),
+    pickFile: async (paths) =>
+      vscode.window.showQuickPick(paths, {
+        title: "Compare another file with attempt",
+      }),
+  });
+  const strip = createStripView({
+    nonce: () => randomBytes(16).toString("hex"),
+    labForFile: labs.labForFile,
+    suites,
+    attempts,
+    docs: attemptDocs,
+    onCheckState: labs.onCheckState,
+  });
+  context.subscriptions.push(strip.register());
   syncLive();
   labs.updateRunnable();
   void labs.resume();

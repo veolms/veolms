@@ -309,9 +309,13 @@ export function createLabs(deps: LabsDeps) {
 
   /** The lab a file belongs to: its folder is a known lab folder with a readable state. */
   async function labOfFile(file: string) {
+    return (await labForFile(file))?.state;
+  }
+  async function labForFile(file: string) {
     await scanned;
     const folder = folderOf(file, known.list());
-    return folder ? readLabState(folder) : undefined;
+    const state = folder ? await readLabState(folder) : undefined;
+    return folder && state ? { state, folder } : undefined;
   }
 
   let inLabCheck = 0;
@@ -529,6 +533,9 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
+    /** The lab (state and folder) a file belongs to, for the strip. */
+    labForFile,
+    saveDirty,
     runLab: runCheck,
     /** A quiz was opened: its code examples go to a folder. */
     quizOpened: (args: OpenArgs): Promise<void> =>

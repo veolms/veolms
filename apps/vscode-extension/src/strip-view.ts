@@ -1,0 +1,179 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import * as vscode from "vscode";
+
+import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
+import type { Attempts } from "./attempts.ts";
+import { FLAVOUR, id } from "./flavour.ts";
+import { META_DIR } from "./lab-layout.ts";
+import type { LabState } from "./lab-state.ts";
+import type { LabSuite, SuiteStore } from "./lab-suite.ts";
+import { placeFile, sha256 } from "./local-fs.ts";
+import type { RunState, StateEvent } from "./run-check.ts";
+import { plainTask, stripHtml } from "./strip-html.ts";
+
+export interface StripDeps {
+  nonce(): string;
+  /** The lab a file belongs to, if any. */
+  labForFile(
+    file: string,
+  ): Promise<{ state: LabState; folder: string } | undefined>;
+  suites: SuiteStore;
+  attempts: Attempts;
+  docs: ReturnType<typeof createAttemptDocs>;
+  onCheckState: StateEvent;
+}
+
+const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
+export const TASK_SCHEME = `${FLAVOUR.name}-task`;
+
+type Message =
+  | { type: "run" }
+  | { type: "task" }
+  | { type: "back" }
+  | { type: "view"; n: number }
+  | { type: "restore"; n: number };
+
+/** The small view in the panel area: task, Run & check, score, attempts. */
+export function createStripView(deps: StripDeps) {
+  let view: vscode.WebviewView | undefined;
+  let current: { state: LabState; folder: string; labKey: string } | undefined;
+  const runStates = new Map<string, RunState>();
+  let viewing: number | undefined;
+  const tasks = new Map<string, string>(); // hash -> statement
+
+  const labFor = async (): Promise<DocsLab | undefined> => {
+    if (!current) return;
+    const suite = await deps.suites.read(current.labKey);
+    return {
+      labKey: current.labKey,
+      folder: current.folder,
+      entry: current.state.entry,
+      versionId: suite?.versionId ?? current.state.versionId,
+      showHiddenInputs: suite?.settings.showHiddenInputs ?? false,
+    };
+  };
+
+  async function render(): Promise<void> {
+    if (!view) return;
+    const webview = view.webview;
+    if (!current) {
+      webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
+      return;
+    }
+    const suite: LabSuite | undefined = await deps.suites.read(current.labKey);
+    const attempts = await deps.attempts.list(current.labKey);
+    webview.html = stripHtml(
+      {
+        kind: KINDS[current.state.kind],
+        position: suite?.position
+          ? `Lab ${suite.position.index} of ${suite.position.count}`
+          : undefined,
+        title: suite?.title ?? "",
+        task: plainTask(suite?.statement ?? ""),
+        state: runStates.get(current.labKey) ?? { phase: "idle" },
+        attempts,
+        viewing,
+        displayName: FLAVOUR.displayName,
+      },
+      deps.nonce(),
+      webview.cspSource,
+    );
+  }
+
+  async function handle(m: Message): Promise<void> {
+    if (!current) return;
+    const lab = await labFor();
+    if (!lab) return;
+    if (m.type === "run") {
+      viewing = undefined;
+      await vscode.commands.executeCommand(
+        id("runCheck"),
+        vscode.Uri.file(join(current.folder, current.state.entry)),
+      );
+    } else if (m.type === "task") {
+      const suite = await deps.suites.read(current.labKey);
+      const hash = sha256(current.labKey);
+      tasks.set(hash, suite?.statement ?? "");
+      await vscode.commands.executeCommand(
+        "markdown.showPreview",
+        vscode.Uri.from({ scheme: TASK_SCHEME, path: `/${hash}/Task.md` }),
+      );
+    } else if (m.type === "view") {
+      viewing = m.n;
+      await render();
+      await deps.docs.compare(lab, m.n);
+    } else if (m.type === "restore") {
+      await deps.docs.restore(lab, m.n);
+      viewing = undefined;
+      await render();
+    } else if (m.type === "back") {
+      viewing = undefined;
+      await render();
+      await vscode.window.showTextDocument(
+        vscode.Uri.file(join(lab.folder, lab.entry)),
+      );
+    }
+  }
+
+  async function retarget(file: string): Promise<void> {
+    const found = await deps.labForFile(file);
+    if (!found) return;
+    const labKey = `${found.state.site}|${found.state.assignmentId}`;
+    if (current?.labKey !== labKey) viewing = undefined;
+    current = { ...found, labKey };
+    await render();
+  }
+
+  async function resolve(v: vscode.WebviewView): Promise<void> {
+    view = v;
+    v.webview.options = { enableScripts: true };
+    v.webview.onDidReceiveMessage((m: Message) => void handle(m));
+    v.onDidDispose(() => (view = undefined));
+    const file = vscode.window.activeTextEditor?.document.uri;
+    if (file?.scheme === "file") await retarget(file.fsPath);
+    await render();
+  }
+
+  return {
+    retarget,
+    /** Register everything with VS Code. */
+    register(): vscode.Disposable {
+      const changed = deps.onCheckState(({ labKey, state }) => {
+        runStates.set(labKey, state);
+        if (state.phase === "running") viewing = undefined;
+        if (current?.labKey === labKey) void render();
+      });
+      return vscode.Disposable.from(
+        changed,
+        vscode.window.registerWebviewViewProvider(id("strip"), {
+          resolveWebviewView: (v) => resolve(v),
+        }),
+        vscode.workspace.registerTextDocumentContentProvider(TASK_SCHEME, {
+          provideTextDocumentContent: (uri) =>
+            tasks.get(uri.path.split("/")[1] ?? "") ?? "",
+        }),
+        vscode.workspace.registerTextDocumentContentProvider(deps.docs.scheme, {
+          provideTextDocumentContent: (uri) => deps.docs.text(uri.path),
+        }),
+        vscode.window.onDidChangeActiveTextEditor((e) => {
+          if (e?.document.uri.scheme === "file")
+            void retarget(e.document.uri.fsPath);
+        }),
+      );
+    },
+  };
+}
+
+/** Writes a restored file inside the lab folder only (placeFile checks links out of it). */
+export async function writeInsideLab(
+  folder: string,
+  path: string,
+  content: string,
+): Promise<void> {
+  const parts = path.split(/[\\/]/);
+  if (parts.some((p) => p === ".." || p === "" || p === META_DIR))
+    throw new Error("That file would be outside the lab folder.");
+  await writeFile(await placeFile(folder, parts), content, "utf8");
+}
