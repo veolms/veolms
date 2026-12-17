@@ -69,15 +69,18 @@ export function TaskDialog({
           ? taskDay(1)
           : date;
 
+  // Yourself first, then every other member of the chat by name (in a task
+  // chat they are all on the team), then nobody.
+  const me = people.find((person) => person.id === viewerId);
   const options: Array<readonly [string, string]> = [
+    ...(viewerId
+      ? [[viewerId, me ? `Myself (${me.name})` : "Myself"] as const]
+      : []),
+    ...people
+      .filter((person) => person.id !== viewerId)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((person) => [person.id, person.name] as const),
     ["none", "Nobody"],
-    ...people.map(
-      (person) =>
-        [
-          person.id,
-          person.id === viewerId ? `${person.name} (you)` : person.name,
-        ] as const,
-    ),
   ];
   // A person not on the first page of members still shows by name.
   if (assignee !== "none" && !options.some(([id]) => id === assignee)) {
