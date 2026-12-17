@@ -14,7 +14,10 @@ import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
-import { NOTIFICATION_SIGNAL_CHANNEL } from "./notification-signal.ts";
+import {
+  LEARNING_SIGNAL_CHANNEL,
+  NOTIFICATION_SIGNAL_CHANNEL,
+} from "./notification-signal.ts";
 
 export interface NotificationCursor {
   createdAt: Date;
@@ -579,6 +582,16 @@ export async function publishSignal(
   payload: string,
 ): Promise<void> {
   await sql`select pg_notify(${NOTIFICATION_SIGNAL_CHANNEL}, ${payload})`.execute(
+    database,
+  );
+}
+
+/** Sends one learning signal (see notification-signal.ts), as above. */
+export async function publishLearningSignal(
+  database: Kysely<Database>,
+  payload: string,
+): Promise<void> {
+  await sql`select pg_notify(${LEARNING_SIGNAL_CHANNEL}, ${payload})`.execute(
     database,
   );
 }

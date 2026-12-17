@@ -1,0 +1,61 @@
+{
+  "note": "describe nesting makes 'a › b' names; duplicate names get -2; matchers",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "exports.stack = () => { const s = []; return { push: (x) => s.push(x), pop: () => s.pop(), size: () => s.length }; };\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "const { stack } = require(\"./index.js\");\ndescribe(\"stack\", () => {\n  describe(\"push\", () => {\n    test(\"grows\", () => { const s = stack(); s.push(1); expect(s.size()).toBe(1); });\n    test(\"grows\", () => { const s = stack(); s.push(1); expect(s.size()).toBe(2); });\n  });\n  test(\"pop is last in\", () => { const s = stack(); s.push(1); s.push(2); expect(s.pop()).toBe(2); expect(s.size()).toEqual(1); });\n  test(\"pop on empty\", () => expect(stack().pop()).toBeUndefined());\n  test(\"fn mock\", () => { const m = fn(); m(1, 2); expect(m).toHaveBeenCalledWith(1, 2); expect(m).toHaveBeenCalledTimes(1); });\n  test(\"not\", () => expect([1, 2]).not.toContain(3));\n  test(\"resolves\", async () => { await expect(Promise.resolve(4)).resolves.toBe(4); });\n  test(\"rejects\", async () => { await expect(Promise.reject(new Error(\"no\"))).rejects.toThrow(\"no\"); });\n});\n",
+      "tests": [
+        {
+          "id": "stack-push-grows",
+          "name": "stack › push › grows",
+          "hidden": false
+        },
+        {
+          "id": "stack-push-grows-2",
+          "name": "stack › push › grows",
+          "hidden": false
+        },
+        {
+          "id": "stack-pop-is-last-in",
+          "name": "stack › pop is last in",
+          "hidden": false
+        },
+        {
+          "id": "stack-pop-on-empty",
+          "name": "stack › pop on empty",
+          "hidden": false
+        },
+        {
+          "id": "stack-fn-mock",
+          "name": "stack › fn mock",
+          "hidden": false
+        },
+        {
+          "id": "stack-not",
+          "name": "stack › not",
+          "hidden": false
+        },
+        {
+          "id": "stack-resolves",
+          "name": "stack › resolves",
+          "hidden": false
+        },
+        {
+          "id": "stack-rejects",
+          "name": "stack › rejects",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

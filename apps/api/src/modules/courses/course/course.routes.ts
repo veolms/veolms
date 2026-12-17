@@ -439,6 +439,7 @@ const courseRoutes: RoutePlugin = async (app, options) => {
       },
       preHandler: [
         ctx.middleware.authenticate,
+        ctx.middleware.adoptEditorBearer,
         ctx.middleware.requireMfaVerifiedIfAuthenticated,
       ],
     },

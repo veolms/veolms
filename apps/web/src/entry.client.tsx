@@ -4,6 +4,7 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import { prepareDocumentForHydration } from "./bootstrap/documentHydration";
 import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
+import "./shell/embedMode";
 import { markAppStarted } from "./bootstrap/bootWatchdog";
 import {
   loginDialogBody,

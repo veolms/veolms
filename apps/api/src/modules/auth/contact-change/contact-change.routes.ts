@@ -62,7 +62,7 @@ const contactChangeRoutes: RoutePlugin = async (app, options) => {
           503: errorResponse("Verification code could not be delivered."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.start,
   );
@@ -87,7 +87,7 @@ const contactChangeRoutes: RoutePlugin = async (app, options) => {
           409: errorResponse("The account's value changed in the meantime."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.proveCurrent,
   );
@@ -116,7 +116,7 @@ const contactChangeRoutes: RoutePlugin = async (app, options) => {
           503: errorResponse("Verification code could not be delivered."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.sendToNew,
   );
@@ -140,7 +140,7 @@ const contactChangeRoutes: RoutePlugin = async (app, options) => {
           409: errorResponse("Already linked to another account."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.confirmNew,
   );

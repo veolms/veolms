@@ -1,0 +1,91 @@
+import { extname, isAbsolute, relative, sep } from "node:path";
+
+const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const TYPESCRIPT = new Set([".ts", ".mts", ".cts"]);
+
+/** Unflagged type stripping arrived in Node 23.6.0 and was backported to 22.18.0 (nodejs.org release notes). */
+export function nodeSupportsTs(version: string): boolean {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return (
+    major >= 24 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18)
+  );
+}
+
+export const isRunnable = (file: string): boolean =>
+  RUNNABLE.has(extname(file).toLowerCase());
+
+// Letters, marks (Devanagari vowel signs), numbers, space, dot, dash, underscore, slash:
+// nothing a shell treats as syntax. Only a path that passes is sent to the terminal.
+const SAFE_PATH = /^[\p{L}\p{M}\p{N} _.\-/]+$/u;
+
+/** undefined when the name could be misread by a shell: nothing must be sent then. */
+export function runCommand(relativeFile: string): string | undefined {
+  const path = sep === "\\" ? relativeFile.replaceAll("\\", "/") : relativeFile;
+  const segments = path.split("/");
+  if (
+    !SAFE_PATH.test(path) ||
+    path.startsWith("-") ||
+    segments.some((s) => s === "" || s === "." || s === "..")
+  )
+    return undefined;
+  return `node "./${path}"`;
+}
+
+export const UNSAFE_NAME =
+  "This file's name has characters the terminal could misread. Rename it using letters, numbers, spaces, dots, dashes or underscores, then press Run again.";
+
+/** The longest known folder that contains the file. */
+export function folderOf(
+  file: string,
+  folders: Iterable<string>,
+): string | undefined {
+  let best: string | undefined;
+  for (const folder of folders) {
+    const from = relative(folder, file);
+    if (from === "" || from.startsWith("..") || isAbsolute(from)) continue;
+    if (best === undefined || folder.length > best.length) best = folder;
+  }
+  return best;
+}
+
+export type NodeCheck =
+  { ok: true } | { ok: false; message: string; link?: string };
+
+/** `exec` is `execFile` of `node --version` run by the caller. */
+export async function checkNode(
+  deps: { exec(command: string, args: string[]): Promise<string> },
+  file: string,
+): Promise<NodeCheck> {
+  let version: string;
+  try {
+    version = (await deps.exec("node", ["--version"])).trim();
+  } catch {
+    return {
+      ok: false,
+      message:
+        "Node.js was not found. Install it from nodejs.org, then press Run again.",
+      link: "https://nodejs.org",
+    };
+  }
+  if (TYPESCRIPT.has(extname(file).toLowerCase()) && !nodeSupportsTs(version))
+    return {
+      ok: false,
+      message: `This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). You have ${version}.`,
+    };
+  return { ok: true };
+}
+
+/**
+ * Opening a lab shows its entry file. Only a lab that is not node or function
+ * (web, react) also gets the website's page beside it.
+ */
+export async function showLab(
+  deps: { showFile(file: string): Promise<void>; openPage(): Promise<void> },
+  kind: string,
+  entryFile: string,
+): Promise<void> {
+  await deps.showFile(entryFile);
+  if (kind !== "node" && kind !== "function") await deps.openPage();
+}

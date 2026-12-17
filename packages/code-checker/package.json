@@ -1,0 +1,25 @@
+{
+  "name": "@veolms/code-checker",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./harness": "./src/harness.ts",
+    "./compile": "./src/compile.ts",
+    "./sandbox/shared.js": "./src/sandbox/shared.js"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@veolms/contracts": "workspace:*",
+    "sucrase": "3.35.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "tsx": "^4.23.15"
+  }
+}
