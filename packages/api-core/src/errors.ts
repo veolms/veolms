@@ -22,12 +22,19 @@ export class AppError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly issues?: ValidationIssue[];
+  readonly details?: Record<string, unknown>;
 
-  get error(): { code: string; message: string; issues?: ValidationIssue[] } {
+  get error(): {
+    code: string;
+    message: string;
+    issues?: ValidationIssue[];
+    details?: Record<string, unknown>;
+  } {
     return {
       code: this.code,
       message: this.message,
       ...(this.issues ? { issues: this.issues } : {}),
+      ...(this.details ? { details: this.details } : {}),
     };
   }
 
@@ -36,12 +43,14 @@ export class AppError extends Error {
     code: string,
     message: string,
     issues?: ValidationIssue[],
+    details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "AppError";
     this.statusCode = statusCode;
     this.code = code;
     this.issues = issues;
+    this.details = details;
   }
 
   toJSON(): ErrorResponse {
@@ -52,6 +61,7 @@ export class AppError extends Error {
         code: this.code,
         message: this.message,
         ...(this.issues ? { issues: this.issues } : {}),
+        ...(this.details ? { details: this.details } : {}),
       },
     };
   }
