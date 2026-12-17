@@ -844,30 +844,43 @@ export async function expireOpenAttemptsOnAssignments(
     .execute();
 }
 
-/** Turns a quiz lesson back into a video lesson; other lessons are left alone. */
-export async function revertQuizLessonToVideo(
-  database: DatabaseExecutor,
-  lessonId: string,
-) {
-  await database
-    .updateTable("course_lessons")
-    .set({ content_type: "video", updated_at: new Date() })
-    .where("id", "=", lessonId)
-    .where("content_type", "=", "quiz")
-    .execute();
-}
-
-/** As `revertQuizLessonToVideo`, for several lessons in one statement. */
-export async function revertQuizLessonsToVideo(
+/**
+ * Takes a taken-off quiz out of its lessons: a quiz lesson becomes a video
+ * lesson (other lessons are left alone), and one left with nothing in it is
+ * hidden from learners. Staff still see it in the editor, unpublished.
+ * "Nothing" is no video, no reading text, no file, no note text. The
+ * description only says what the lesson is about, so it does not count. A
+ * learner's finished lesson keeps its stored progress, and the course's
+ * counts leave a hidden lesson out of both sides.
+ */
+export async function takeQuizOutOfLessons(
   database: DatabaseExecutor,
   lessonIds: string[],
 ) {
-  await database
+  if (lessonIds.length === 0) return;
+  const reverted = await database
     .updateTable("course_lessons")
     .set({ content_type: "video", updated_at: new Date() })
     .where("id", "in", lessonIds)
     .where("content_type", "=", "quiz")
+    .returning("id")
     .execute();
+  if (reverted.length === 0) return;
+  await sql`
+    update course_lessons l set is_published = false, updated_at = now(),
+      details_version = l.details_version + 1
+    where l.id in (${sql.join(reverted.map((row) => row.id))})
+      and l.is_published
+      and l.content_media_id is null
+      and not exists (select 1 from course_lesson_contents c
+        where c.lesson_id = l.id
+          and (c.media_id is not null or coalesce(c.body, '') !~ '^\\s*$'))
+      and not exists (select 1 from lesson_resources r
+        where r.lesson_id = l.id and r.deleted_at is null)
+      and not exists (select 1 from course_lesson_notes n
+        where n.lesson_id = l.id and n.published_doc is not null)
+      and not exists (select 1 from coding_assignments a
+        where a.lesson_id = l.id)`.execute(database);
 }
 
 /** The learner's most recent attempts, newest first, for their history. */
