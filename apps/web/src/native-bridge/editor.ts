@@ -22,6 +22,13 @@ interface EditorBridgeContract {
     platform(): Promise<EditorPlatformInfo>;
     /** The learner's local files of the lab (editable ones; see Task 8). */
     readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
+    /** Runs the lab in the editor's terminal (the "Run" button). */
+    runLab(assignmentId: string): Promise<void>;
+    /** Tells the editor how the lab's checks went, for its list and status bar. */
+    labResult(
+      assignmentId: string,
+      result: { passed: number; total: number },
+    ): Promise<void>;
   };
 }
 

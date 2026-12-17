@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { DefaultNativeTransport } from "../transport/native-transport.ts";
-import { EditorEndpoint, isEditorEmbed } from "./editor.ts";
+import { EditorEndpoint, isEditorEmbed, onEditorTheme } from "./editor.ts";
 
 const PANEL = "vscode-webview://5e1f";
 const CHANNEL = "veolms-editor";
@@ -161,6 +161,64 @@ describe("EditorEndpoint", () => {
     deliver(wrap("late"));
     assert.deepEqual(received, []);
     assert.throws(() => endpoint.postMessage("x"), /disposed/);
+  });
+});
+
+describe("onEditorTheme", () => {
+  const theme = (data: unknown) => ({ channel: CHANNEL, type: "theme", data });
+  const dark = { kind: "dark", vars: { "--vscode-foreground": "#ccc" } };
+
+  it("hands the panel's theme to listeners, and the last one to a late listener", () => {
+    const { win, deliver } = makeFrame();
+    new EditorEndpoint("NativeBridge", win);
+    deliver(hello);
+    const early: unknown[] = [];
+    onEditorTheme((t) => early.push(t), win);
+    assert.deepEqual(early, []);
+
+    deliver(theme(dark));
+    assert.deepEqual(early, [dark]);
+
+    const late: unknown[] = [];
+    const off = onEditorTheme((t) => late.push(t), win);
+    assert.deepEqual(late, [dark]);
+
+    off();
+    deliver(theme({ kind: "light", vars: {} }));
+    assert.equal(late.length, 1);
+    assert.equal(early.length, 2);
+  });
+
+  it("ignores a theme before hello, from another origin or source", () => {
+    const { win, deliver } = makeFrame();
+    new EditorEndpoint("NativeBridge", win);
+    const seen: unknown[] = [];
+    onEditorTheme((t) => seen.push(t), win);
+
+    deliver(theme(dark)); // not paired yet
+    deliver(hello);
+    deliver(theme(dark), "vscode-webview://other");
+    deliver(theme(dark), "https://evil.example");
+    deliver(theme(dark), PANEL, { postMessage: () => {} });
+    assert.deepEqual(seen, []);
+  });
+
+  it("drops a malformed theme", () => {
+    const { win, deliver } = makeFrame();
+    new EditorEndpoint("NativeBridge", win);
+    deliver(hello);
+    const seen: unknown[] = [];
+    onEditorTheme((t) => seen.push(t), win);
+
+    deliver(theme(undefined));
+    deliver(theme(null));
+    deliver(theme("dark"));
+    deliver(theme({ kind: 3, vars: {} }));
+    deliver(theme({ kind: "dark" }));
+    deliver(theme({ kind: "dark", vars: null }));
+    deliver(theme({ kind: "dark", vars: { a: 1 } }));
+    deliver(theme({ kind: "dark", vars: ["x"] }));
+    assert.deepEqual(seen, []);
   });
 });
 

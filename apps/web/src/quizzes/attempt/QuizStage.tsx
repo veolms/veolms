@@ -8,6 +8,7 @@ import {
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CornersInIcon as CornersIn } from "@phosphor-icons/react/CornersIn";
 import { CornersOutIcon as CornersOut } from "@phosphor-icons/react/CornersOut";
+import { useEmbedMode } from "../../shell/embedMode";
 import { useLessonReadingFullscreen } from "../../learning/player/LessonReadingControls";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import {
@@ -147,13 +148,15 @@ interface QuizStageBarProps {
 }
 
 export function QuizStageBar({
-  onBackToVideo,
+  onBackToVideo: backToVideo,
   context,
   detail,
   children,
 }: QuizStageBarProps) {
   const editorAvailable = useDoItInEditorAvailable();
   const [editorChosen, setEditorChosen] = useState(false);
+  // The panel has its own way back; the frame shows only the quiz.
+  const onBackToVideo = useEmbedMode() ? undefined : backToVideo;
   if (!onBackToVideo && !context && !detail && !children && !editorAvailable) {
     return null;
   }

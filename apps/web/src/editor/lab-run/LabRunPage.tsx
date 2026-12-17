@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useNativeBridge } from "@veolms/react-webview-bridge";
-import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { CodingLesson } from "@veolms/contracts";
 import { Button } from "../../components/Button";
@@ -67,8 +66,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
   useEffect(() => () => runner.dispose(), [runner]);
 
   const [report, setReport] = useState<RunReport | null>(null);
-  const [shown, setShown] = useState<"run" | "submit">("run");
-  const [running, setRunning] = useState<"run" | "submit" | null>(null);
+  const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [ignoredEdits, setIgnoredEdits] = useState(false);
   const statement = useMemo(
@@ -81,91 +79,81 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
 
   // A ref, not the state: two clicks in one moment must not start two runs.
   const runningRef = useRef(false);
-  const run = useCallback(
-    async (scope: "visible" | "all") => {
-      if (runningRef.current) return;
-      runningRef.current = true;
-      setRunning(scope === "all" ? "submit" : "run");
-      setShown(scope === "all" ? "submit" : "run");
-      setNote(null);
-      setIgnoredEdits(false);
-      submitter.clearOutcome();
-      try {
-        const read = await editor.readLabFiles(assignmentId);
-        if (!read) {
-          setNote(OPEN_FROM_EDITOR);
-          return;
-        }
-        setIgnoredEdits(read.ignoredEdits);
-        const files = overlayFiles(exercise.starterFiles, read.files);
-        const result = await runLab(runner, lesson, files, scope, {
-          onProgress: setReport,
-        });
-        setReport(result);
-        // The tested files, not whatever is on disk by now.
-        if (scope === "all")
-          submitter.submit(submissionBody(lesson, files, result));
-      } catch (error) {
-        setNote(
-          error instanceof Error ? error.message : "Something went wrong.",
-        );
-      } finally {
-        runningRef.current = false;
-        setRunning(null);
+  const check = useCallback(async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    setChecking(true);
+    setNote(null);
+    setIgnoredEdits(false);
+    submitter.clearOutcome();
+    try {
+      const read = await editor.readLabFiles(assignmentId);
+      if (!read) {
+        setNote(OPEN_FROM_EDITOR);
+        return;
       }
-    },
-    [assignmentId, exercise.starterFiles, lesson, runner, submitter],
-  );
+      setIgnoredEdits(read.ignoredEdits);
+      const files = overlayFiles(exercise.starterFiles, read.files);
+      const result = await runLab(runner, lesson, files, "all", {
+        onProgress: setReport,
+      });
+      setReport(result);
+      // The editor shows the count in its list and status bar; a failed
+      // report only means it shows nothing new.
+      const passed = result.tests.filter(
+        (test) => test.status === "passed",
+      ).length;
+      void editor
+        .labResult(assignmentId, {
+          passed,
+          total: Math.max(result.tests.length, 1),
+        })
+        .catch(() => {});
+      // The tested files, not whatever is on disk by now.
+      submitter.submit(submissionBody(lesson, files, result));
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Something went wrong.");
+    } finally {
+      runningRef.current = false;
+      setChecking(false);
+    }
+  }, [assignmentId, exercise.starterFiles, lesson, runner, submitter]);
 
   const outcome = submitter.outcome;
-  const solved =
-    lesson.state.passed ||
-    outcome?.kind === "passed" ||
-    (outcome?.kind === "saving" && outcome.passed);
-  const busy = running !== null;
+  const busy = checking;
 
   let results;
   if (note) {
     results = <p className="px-4 py-4 text-sm text-(--text)">{note}</p>;
-  } else if (shown === "submit" && (running === "submit" || !outcome)) {
+  } else if (checking || (report && !outcome)) {
     results = (
       <p
         role="status"
         className="flex items-center gap-2 px-4 py-4 text-sm text-(--text-secondary)"
       >
         <LoadingSpinnerIcon size={16} />
-        {running === "submit" ? "Running all tests…" : "Sending your result…"}
+        {checking ? "Running all tests…" : "Sending your result…"}
       </p>
     );
   } else {
     results = (
       <>
-        {shown === "submit" && outcome ? (
-          <SubmitVerdict outcome={outcome} />
-        ) : null}
+        {outcome ? <SubmitVerdict outcome={outcome} /> : null}
         <TestResultView
           report={report}
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
           onGoToLine={() => {}}
-          hideVerdict={shown === "submit"}
+          hideVerdict={report !== null}
         />
       </>
     );
   }
 
+  // The editor's panel header already shows the lab's title and whether it is solved.
   return (
     <main className="mx-auto w-full max-w-3xl pb-6 text-(--text)">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-4 sm:px-5">
-        <h1 className="min-w-0 flex-1 text-xl font-bold">{exercise.title}</h1>
-        {solved ? (
-          <span className="inline-flex items-center gap-1 text-[0.8125rem] font-semibold text-(--code-pass)">
-            <CheckCircle size={16} weight="fill" aria-hidden="true" />
-            Solved
-          </span>
-        ) : null}
-      </div>
-      <div className="px-4 pt-2 text-[0.9375rem] sm:px-5">
+      <div className="px-4 pt-4 text-[0.9375rem] sm:px-5">
         <DiscussionMarkdown content={statement} label="Task" />
       </div>
       {outsideEditor ? (
@@ -175,27 +163,22 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       ) : (
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">
           <Button
-            variant="quiet"
-            elevation="flat"
-            disabled={busy}
-            onClick={() => void run("visible")}
-          >
-            {running === "run" ? (
-              <LoadingSpinnerIcon size={16} />
-            ) : (
-              <Play size={16} weight="fill" aria-hidden="true" />
-            )}
-            Run tests
-          </Button>
-          <Button
             elevation="flat"
             disabled={busy || submitter.sending}
-            onClick={() => void run("all")}
+            onClick={() => void check()}
           >
-            {running === "submit" || submitter.sending ? (
+            {checking || submitter.sending ? (
               <LoadingSpinnerIcon size={16} />
             ) : null}
-            Submit
+            Check my answer
+          </Button>
+          <Button
+            variant="quiet"
+            elevation="flat"
+            onClick={() => void editor.runLab(assignmentId).catch(() => {})}
+          >
+            <Play size={16} weight="fill" aria-hidden="true" />
+            Run
           </Button>
         </div>
       )}

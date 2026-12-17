@@ -1,8 +1,8 @@
 /**
  * A local lab's page, /editor/lab-run?assignment=<id>, which the VS Code
- * extension frames. The page asks the extension for the learner's files
- * (`editor:readLabFiles`), runs the lab's tests with the online runner and
- * submits through the same path, so a pass counts as it does online.
+ * extension frames. "Check my answer" asks the extension for the learner's
+ * files (`editor:readLabFiles`), runs all the lab's tests with the online
+ * runner and submits through the same path, so a pass counts as it does online.
  *
  * The extension is played by a fake bridge on the page that answers the
  * bridge protocol (version 1) the way the extension's bridge host does. The
@@ -10,6 +10,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { API } from "./support/chatFiles";
 import { CONTROL_URL } from "./support/ports";
 import { expect, test } from "./support/test";
 
@@ -102,7 +103,7 @@ async function installFakeBridge(page: Page, files: unknown) {
   }, files);
 }
 
-test("a learner runs a lab's tests on the editor's page, fixes it, and submits it as solved", async ({
+test("a learner checks a lab's answer on the editor's page, fixes it, and it is saved as solved", async ({
   page,
   academy,
 }) => {
@@ -112,16 +113,22 @@ test("a learner runs a lab's tests on the editor's page, fixes it, and submits i
   await installFakeBridge(page, [{ path: "index.js", content: WRONG }]);
 
   await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
-  await expect(page.getByRole("heading", { name: "Double it" })).toBeVisible({
+  // The editor's panel shows the lab's title above the page; the page shows the task.
+  await expect(page.getByText("It returns n times two.")).toBeVisible({
     timeout: 60_000,
   });
 
-  // The files on disk are wrong: Run tests says so.
+  // The files on disk are wrong: Check my answer says so.
   const results = page.getByRole("region", { name: "Test results" });
-  const runTests = page.getByRole("button", { name: "Run tests", exact: true });
-  await expect(runTests).toBeEnabled({ timeout: 60_000 });
-  await runTests.click();
-  await expect(results).toContainText("Wrong Answer", { timeout: 60_000 });
+  const check = page.getByRole("button", {
+    name: "Check my answer",
+    exact: true,
+  });
+  await expect(check).toBeEnabled({ timeout: 60_000 });
+  await check.click();
+  await expect(page.getByRole("heading", { name: "Wrong Answer" })).toBeVisible(
+    { timeout: 60_000 },
+  );
   await expect(results).toContainText("0 / 2 passed");
 
   // The learner fixes the file in the editor; the page reads it again.
@@ -130,22 +137,24 @@ test("a learner runs a lab's tests on the editor's page, fixes it, and submits i
       { path: "index.js", content },
     ];
   }, ANSWER);
-  await runTests.click();
-  await expect(results).toContainText("Accepted", { timeout: 60_000 });
-  await expect(results).toContainText("2 / 2 passed");
-
-  // Submit counts it, as online: accepted and solved.
-  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await check.click();
   await expect(page.getByRole("heading", { name: "Accepted" })).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByText("Solved", { exact: true })).toBeVisible();
+  await expect(results).toContainText("2 / 2 passed");
 
-  // The server recorded it.
-  await page.reload();
-  await expect(page.getByText("Solved", { exact: true })).toBeVisible({
-    timeout: 60_000,
-  });
+  // The server recorded it, as online.
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(
+        `${API}/coding-assignments/${assignmentId}`,
+      );
+      const body = (await response.json()) as {
+        data?: { state?: { passed?: boolean } };
+      };
+      return body.data?.state?.passed;
+    })
+    .toBe(true);
 });
 
 test("edits to read-only or extra files are reported in one line", async ({
@@ -157,12 +166,15 @@ test("edits to read-only or extra files are reported in one line", async ({
   await installFakeBridge(page, [{ path: "index.js", content: ANSWER }]);
 
   await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
-  const runTests = page.getByRole("button", { name: "Run tests", exact: true });
-  await expect(runTests).toBeEnabled({ timeout: 60_000 });
+  const check = page.getByRole("button", {
+    name: "Check my answer",
+    exact: true,
+  });
+  await expect(check).toBeEnabled({ timeout: 60_000 });
   await page.evaluate(() => {
     (window as unknown as Record<string, unknown>)["__ignored"] = true;
   });
-  await runTests.click();
+  await check.click();
   await expect(
     page.getByText(
       "Changes to read-only or extra files are not used by the tests.",
@@ -180,5 +192,7 @@ test("outside the editor the page says where to open it", async ({
   await expect(
     page.getByText(/Open this page from the .* view in your editor\./u),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "Run tests" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Check my answer" }),
+  ).toHaveCount(0);
 });

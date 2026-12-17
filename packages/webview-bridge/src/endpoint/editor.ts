@@ -9,6 +9,49 @@ const PANEL_SCHEME = "vscode-webview:";
 const embedDecisions = new WeakMap<Window, boolean>();
 const pairedOrigins = new WeakMap<Window, string>();
 
+/** The panel's VS Code theme: its kind and the computed `--vscode-*` values. */
+export interface EditorTheme {
+  kind: string;
+  vars: Record<string, string>;
+}
+type EditorThemeListener = (theme: EditorTheme) => void;
+const lastThemes = new WeakMap<Window, EditorTheme>();
+const themeListeners = new WeakMap<Window, Set<EditorThemeListener>>();
+
+function parseTheme(data: unknown): EditorTheme | undefined {
+  if (data === null || typeof data !== "object") return undefined;
+  const { kind, vars } = data as Record<string, unknown>;
+  if (
+    typeof kind !== "string" ||
+    vars === null ||
+    typeof vars !== "object" ||
+    Array.isArray(vars) ||
+    !Object.values(vars).every((value) => typeof value === "string")
+  ) {
+    return undefined;
+  }
+  return { kind, vars: { ...(vars as Record<string, string>) } };
+}
+
+/**
+ * Listens for the panel's theme (`theme` messages). A listener added late
+ * gets the last theme at once. Returns the unsubscribe function.
+ */
+export function onEditorTheme(
+  listener: EditorThemeListener,
+  win: Window | undefined = typeof window === "undefined" ? undefined : window,
+): () => void {
+  if (!win) return () => {};
+  let listeners = themeListeners.get(win);
+  if (!listeners) themeListeners.set(win, (listeners = new Set()));
+  listeners.add(listener);
+  const last = lastThemes.get(win);
+  if (last) listener(last);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * Whether the page is the extension's frame: framed (`window.parent` is not the
  * window) and opened with `?embed=editor`. Decided the first time it is asked
@@ -48,6 +91,7 @@ function isPanelOrigin(origin: string): boolean {
  *   panel's origin from it and answers `ready`. The panel repeats `hello`
  *   until it sees `ready`, so a page that starts late still gets one.
  * - `ready` (page to panel): the answer to `hello`.
+ * - `theme` (panel to page): the learner's VS Code colours; see `onEditorTheme`.
  * - `message` (both ways): one bridge protocol message, `data` its JSON string.
  *
  * Only messages whose source is `window.parent` and whose origin has the
@@ -107,6 +151,14 @@ export class EditorEndpoint implements NativeEndpoint {
       this.send({ channel: CHANNEL, type: "ready" });
       for (const message of this.pending.splice(0)) {
         this.send({ channel: CHANNEL, type: "message", data: message });
+      }
+    } else if (type === "theme" && origin !== undefined) {
+      const theme = parseTheme(payload);
+      if (theme) {
+        lastThemes.set(this.#win, theme);
+        for (const listener of [...(themeListeners.get(this.#win) ?? [])]) {
+          listener(theme);
+        }
       }
     } else if (type === "message" && origin !== undefined) {
       if (typeof payload === "string") {
