@@ -10,6 +10,7 @@ import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/reac
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
+import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
 import type { NotificationItem } from "./notificationsData";
@@ -19,6 +20,7 @@ export interface NotificationCardProps {
   notification: NotificationItem;
   onMarkRead: (id: string) => void;
   onMarkUnread: (id: string) => void;
+  onDelete: (id: string) => void;
   onOpen?: (destination: string) => void;
 }
 
@@ -73,6 +75,7 @@ export function NotificationCard({
   notification,
   onMarkRead,
   onMarkUnread,
+  onDelete,
   onOpen,
 }: NotificationCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -205,6 +208,15 @@ export function NotificationCard({
                   <Check size={16} />
                 )}
                 {notification.isRead ? "Mark as unread" : "Mark as read"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={run(() => onDelete(notification.id))}
+                className={`${menuItem} text-(--danger)!`}
+              >
+                <Trash size={16} />
+                Delete
               </button>
             </div>
           </>

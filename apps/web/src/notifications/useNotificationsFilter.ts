@@ -6,6 +6,7 @@ import {
 } from "../hooks/useDebounce";
 
 import {
+  useArchiveNotification,
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useMarkNotificationUnread,
@@ -35,6 +36,8 @@ export interface UseNotificationsFilterReturn {
   markAllAsRead: () => void;
   markAsRead: (id: string) => void;
   markAsUnread: (id: string) => void;
+  /** Hides it for good (the server archives it; nothing lists archived ones). */
+  deleteNotification: (id: string) => void;
   resetFilters: () => void;
   isLoading: boolean;
   isError: boolean;
@@ -64,6 +67,7 @@ export function useNotificationsFilter(
   const markReadMutation = useMarkNotificationRead();
   const markUnreadMutation = useMarkNotificationUnread();
   const markAllReadMutation = useMarkAllNotificationsRead();
+  const archiveMutation = useArchiveNotification();
 
   const notifications = useMemo(
     () =>
@@ -113,6 +117,7 @@ export function useNotificationsFilter(
         onError: () =>
           setNotice?.("Couldn't mark this as read. Please try again."),
       }),
+    deleteNotification: (id) => archiveMutation.mutate(id),
     markAsUnread: (id) =>
       markUnreadMutation.mutate(id, {
         onError: () =>

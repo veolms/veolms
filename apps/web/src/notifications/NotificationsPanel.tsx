@@ -57,6 +57,7 @@ export function NotificationsPanel({
     markAllAsRead,
     markAsRead,
     markAsUnread,
+    deleteNotification,
     isLoading,
     isError,
     hasNextPage,
@@ -202,6 +203,7 @@ export function NotificationsPanel({
                       notification={item}
                       onMarkRead={markAsRead}
                       onMarkUnread={markAsUnread}
+                      onDelete={deleteNotification}
                       onOpen={open}
                     />
                   ))}
