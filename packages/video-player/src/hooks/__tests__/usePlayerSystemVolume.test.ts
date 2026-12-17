@@ -482,6 +482,78 @@ describe("SystemVolumeSync", () => {
     sync.dispose();
   });
 
+  it("keeps following the phone when a later read answered before the first one failed", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    sync.refresh();
+    fake.gets[1]!.resolve(0.6);
+    await flush();
+    fake.gets[0]!.reject(new Error("slow and failed"));
+    await flush();
+    assert.equal(controller.usesSystemVolume(), true);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.6);
+    sync.dispose();
+  });
+
+  it("does nothing more once the volume is given back", async () => {
+    const huds: string[] = [];
+    const ui = {
+      ...createController().controller.getSnapshot().ui,
+      hud: { id: 1, text: "50%", variant: "volume" as const, level: 0.5 },
+    };
+    const player = {
+      getSnapshot: () => ({
+        ...createController().controller.getSnapshot(),
+        ui,
+      }),
+      setSystemVolumeHandler: () => undefined,
+      setSystemVolumeLevel: () => undefined,
+      showHud: (text: string) => huds.push(text),
+    };
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(player, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    sync.refresh();
+    fake.gets[0]!.resolve(null);
+    await flush();
+    // A late answer and a later refresh show and read nothing.
+    fake.gets[1]!.resolve(0.6);
+    await flush();
+    sync.refresh();
+    assert.deepEqual(huds, []);
+    assert.equal(fake.gets.length, 2);
+    sync.dispose();
+  });
+
+  it("goes back to the phone's last level when a level and the read after it both fail", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.4);
+    await flush();
+    controller.setUserVolume(0.9);
+    frames.run();
+    fake.sets[0]!.reject(new Error("refused"));
+    await flush();
+    fake.gets[1]!.resolve(null);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.4);
+    sync.dispose();
+  });
+
   it("reads again on refresh (entering fullscreen)", async () => {
     const { controller } = createController();
     const fake = createFakeVolume();

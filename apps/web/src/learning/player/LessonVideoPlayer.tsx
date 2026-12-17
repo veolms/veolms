@@ -1100,6 +1100,13 @@ export function LessonVideoPlayer({
           applyingPlaybackPrefsRef.current = true;
           try {
             playerRef.current?.setVolume(playerPrefsRef.current.volume);
+            // `setVolume` brings a muted video's sound back: the mute is
+            // the viewer's, as on loading a lesson.
+            playerRef.current?.setMuted(
+              restoreAutoplayRef.current !== null
+                ? true
+                : playerPrefsRef.current.muted,
+            );
           } finally {
             applyingPlaybackPrefsRef.current = false;
           }

@@ -79,6 +79,12 @@ export class SystemVolumeSync {
   #sent = 0;
   /** Counts changes made outside the page; older answers are not shown. */
   #seen = 0;
+  /** Counts levels taken from the phone's answers. */
+  #accepted = 0;
+  /** The phone's level as it last said it was. */
+  #confirmed: number | null = null;
+  /** The volume went back to the element: the phone is left alone. */
+  #givenBack = false;
   #unsubscribe: (() => void) | null = null;
 
   constructor(
@@ -104,6 +110,7 @@ export class SystemVolumeSync {
 
   /** Reads the phone's level again (entering fullscreen). */
   refresh(): void {
+    if (this.#givenBack) return;
     this.#read(false);
   }
 
@@ -122,30 +129,36 @@ export class SystemVolumeSync {
     // older than their change.
     const sentBefore = this.#sent;
     const seenBefore = this.#seen;
-    // A failed first read counts against the phone only when nothing else
-    // was heard from it meanwhile.
-    const heardNothing = () =>
-      this.#sent === sentBefore && this.#seen === seenBefore;
+    const acceptedBefore = this.#accepted;
+    const isLatest = () =>
+      this.#sent === sentBefore &&
+      this.#seen === seenBefore &&
+      this.#queued === null;
+    const noAnswer = () => {
+      // A failed first read counts against the phone only when nothing
+      // else was heard from it meanwhile.
+      if (first) {
+        if (isLatest() && this.#accepted === acceptedBefore) {
+          this.#giveBackToElement();
+        }
+        return;
+      }
+      // The player may show a level the phone refused: go back to the one
+      // the phone last said it had.
+      if (isLatest() && this.#confirmed !== null) {
+        this.#player.setSystemVolumeLevel(this.#confirmed);
+      }
+    };
     this.#volume.get().then(
       (level) => {
-        if (this.#disposed) return;
-        if (level === null) {
-          if (first && heardNothing()) this.#giveBackToElement();
-          return;
-        }
-        if (
-          this.#sent !== sentBefore ||
-          this.#seen !== seenBefore ||
-          this.#queued !== null
-        ) {
-          return;
-        }
-        this.#accept(level);
+        if (this.#disposed || this.#givenBack) return;
+        if (level === null) noAnswer();
+        else if (isLatest()) this.#accept(level);
       },
       (error: unknown) => {
-        if (this.#disposed) return;
+        if (this.#disposed || this.#givenBack) return;
         this.#warn("[VideoPlayer] Reading the system volume failed:", error);
-        if (first && heardNothing()) this.#giveBackToElement();
+        noAnswer();
       },
     );
   }
@@ -154,13 +167,14 @@ export class SystemVolumeSync {
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#queued = null;
+    this.#givenBack = true;
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     this.#player.setSystemVolumeHandler(null);
   }
 
   #request(level: number): void {
-    if (this.#disposed) return;
+    if (this.#disposed || this.#givenBack) return;
     this.#queued = level;
     this.#cancelFrame ??= this.#scheduleFrame(() => this.#flush());
   }
@@ -169,14 +183,14 @@ export class SystemVolumeSync {
     this.#cancelFrame = null;
     const level = this.#queued;
     this.#queued = null;
-    if (level === null || this.#disposed) return;
+    if (level === null || this.#disposed || this.#givenBack) return;
     const id = ++this.#sent;
     const seenBefore = this.#seen;
     const isLatest = () =>
       id === this.#sent && this.#seen === seenBefore && this.#queued === null;
     this.#volume.set(level).then(
       (taken) => {
-        if (this.#disposed || !isLatest()) return;
+        if (this.#disposed || this.#givenBack || !isLatest()) return;
         if (taken === null) {
           this.#read(false);
           return;
@@ -184,7 +198,7 @@ export class SystemVolumeSync {
         this.#accept(taken);
       },
       (error: unknown) => {
-        if (this.#disposed) return;
+        if (this.#disposed || this.#givenBack) return;
         this.#warn("[VideoPlayer] Setting the system volume failed:", error);
         if (isLatest()) this.#read(false);
       },
@@ -193,6 +207,8 @@ export class SystemVolumeSync {
 
   /** Takes the phone's level as the player's, and corrects a volume pill showing. */
   #accept(level: number): void {
+    this.#accepted += 1;
+    this.#confirmed = level;
     this.#player.setSystemVolumeLevel(level);
     const hud = this.#player.getSnapshot().ui.hud;
     if (hud?.variant && VOLUME_HUD_VARIANTS.has(hud.variant)) {
@@ -207,6 +223,7 @@ export class SystemVolumeSync {
   #onOutsideChange(level: number): void {
     if (this.#disposed || !Number.isFinite(level)) return;
     this.#seen += 1;
+    this.#confirmed = level;
     // A level still waiting for its frame is older than this change.
     this.#cancelFrame?.();
     this.#cancelFrame = null;

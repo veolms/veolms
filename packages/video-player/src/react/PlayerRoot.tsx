@@ -226,6 +226,12 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     const swipeAdjustmentsActive =
       swipeAdjustmentsMode !== "off" && (mobileInteraction || touchScreen);
     usePlaybackWakeLock(controller, wakeLockEnabled, onWakeLockChange);
+    // Listening before the system volume starts: it tells the page at once
+    // that the volume is the phone's (`systemvolumechange`).
+    useEffect(() => {
+      if (!onEvent) return undefined;
+      return controller.onEvent(onEvent);
+    }, [controller, onEvent]);
     usePlayerSystemVolume(controller, systemVolume);
     const swipeAdjust = usePlayerSwipeAdjustments(controller, {
       enabled: swipeAdjustmentsActive,
@@ -350,11 +356,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     useEffect(() => {
       controller.setTheaterMode(theaterMode);
     }, [controller, theaterMode]);
-
-    useEffect(() => {
-      if (!onEvent) return undefined;
-      return controller.onEvent(onEvent);
-    }, [controller, onEvent]);
 
     useEffect(() => {
       void controller

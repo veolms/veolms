@@ -39,4 +39,14 @@ describe("nextKeyboardVolume", () => {
     // on the nearest step).
     assert.equal(nextKeyboardVolume(0.53, 1, first.request).next, 0.6);
   });
+
+  it("forgets the last press once a run of presses is over", () => {
+    const first = nextKeyboardVolume(0.53, -1, null, 1_000);
+    assert.equal(first.next, 0.5);
+    // Within the run the phone's rounding is stepped past.
+    assert.ok(nextKeyboardVolume(0.53, -1, first.request, 1_300).next < 0.5);
+    // Long after (a hardware key may have set 53% meanwhile), the press
+    // starts from the level shown.
+    assert.equal(nextKeyboardVolume(0.53, -1, first.request, 5_000).next, 0.5);
+  });
 });

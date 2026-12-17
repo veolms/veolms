@@ -24,6 +24,8 @@ export interface KeyboardVolumeRequest {
   direction: -1 | 1;
   from: number;
   target: number;
+  /** When it was asked for (`performance.now()`). */
+  at: number;
 }
 
 /**
@@ -31,16 +33,19 @@ export interface KeyboardVolumeRequest {
  * shown. A phone may round a level to its own steps (8 of 15 is 53%), and
  * Down from 53% asks for 50% and gets 53% back; a press that finds the
  * level still between the last one's start and target goes on from that
- * target instead, so the level keeps moving.
+ * target instead, so the level keeps moving. Only within a run of presses:
+ * later, the level shown may be one set outside the page (a hardware key).
  */
 export function nextKeyboardVolume(
   volume: number,
   direction: -1 | 1,
   last: KeyboardVolumeRequest | null,
+  now = 0,
 ): { next: number; request: KeyboardVolumeRequest } {
   const roundedBack =
     last !== null &&
     last.direction === direction &&
+    now - last.at < PLAYER_FEEDBACK_DURATION_MS &&
     (direction < 0
       ? volume > last.target && volume <= last.from
       : volume < last.target && volume >= last.from);
@@ -52,7 +57,7 @@ export function nextKeyboardVolume(
       Math.round((from + direction * KEYBOARD_VOLUME_STEP) * 20) / 20,
     ),
   );
-  return { next, request: { direction, from: volume, target: next } };
+  return { next, request: { direction, from: volume, target: next, at: now } };
 }
 
 interface KeyboardSeekRun {
@@ -175,6 +180,7 @@ export function usePlayerKeyboard({
             volume,
             direction,
             volumeRequestRef.current,
+            performance.now(),
           );
           volumeRequestRef.current = request;
           if (next !== volume) controller.setUserVolume(next);
