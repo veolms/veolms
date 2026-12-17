@@ -183,11 +183,15 @@ export function getRoleNavigationItems(
  * started (0.4 to 0.5 s later on a laptop, 2 Dec 2026); anyone else's is as
  * it was. A phone's bottom bar is not concerned: its four items are the same
  * for both. Once the page runs, the menu is the account's own
- * (getRoleNavigationItems).
+ * (getRoleNavigationItems). Live is the admin's only here: a learner's shows
+ * once their list says there is something on (useShellSession), so the page
+ * never starts with it.
  */
 const prerenderedNavigation: readonly NavigationItem[] = adminNavigation.map(
   (item) =>
-    studentNavigation.find(([label]) => label === item[0]) ??
+    (item[0] === "Live"
+      ? undefined
+      : studentNavigation.find(([label]) => label === item[0])) ??
     ([
       item[0],
       item[1],
