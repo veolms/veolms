@@ -54,6 +54,7 @@ import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
 import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
+import type { PlayerSystemBrightness } from "../hooks/usePlayerSystemBrightness";
 import type { PlayerInteractionMode } from "./PlayerInteractionMode";
 
 export interface VideoPlayerProgress {
@@ -141,6 +142,8 @@ export interface VideoPlayerProps extends Omit<
   fullscreenSwipe?: boolean;
   /** See `PlayerRootProps.swipeAdjustments`. */
   swipeAdjustments?: SwipeAdjustmentMode;
+  /** See `PlayerRootProps.systemBrightness`. */
+  systemBrightness?: PlayerSystemBrightness;
   /** See `PlayerRootProps.wakeLockEnabled`. */
   wakeLockEnabled?: boolean;
   onWakeLockChange?: (active: boolean) => void;
@@ -227,6 +230,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       zoomEnabled = true,
       fullscreenSwipe = true,
       swipeAdjustments = "fullscreen",
+      systemBrightness,
       wakeLockEnabled = true,
       onWakeLockChange,
       onBrightnessChange,
@@ -393,6 +397,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           zoomEnabled={zoomEnabled}
           fullscreenSwipe={fullscreenSwipe}
           swipeAdjustments={swipeAdjustments}
+          systemBrightness={systemBrightness}
           wakeLockEnabled={wakeLockEnabled}
           onWakeLockChange={onWakeLockChange}
           onBrightnessChange={onBrightnessChange}

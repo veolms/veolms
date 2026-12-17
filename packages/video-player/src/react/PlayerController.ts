@@ -184,6 +184,7 @@ export class PlayerController {
   #media: HTMLVideoElement | null = null;
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
+  #systemBrightnessHandler: ((brightness: number) => void) | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -1042,7 +1043,37 @@ export class PlayerController {
     );
     if (this.#snapshot.ui.brightness === clamped) return;
     this.updateUi({ brightness: clamped });
+    this.#systemBrightnessHandler?.(clamped);
     this.emit({ type: "brightnesschange", detail: { brightness: clamped } });
+  }
+
+  /**
+   * Gives the player the screen's brightness (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, `setBrightness` dims
+   * the screen and the player draws no scrim (`ui.systemBrightness`).
+   */
+  setSystemBrightnessHandler(
+    handler: ((brightness: number) => void) | null,
+  ): void {
+    this.#systemBrightnessHandler = handler;
+    const systemBrightness = handler !== null;
+    if (this.#snapshot.ui.systemBrightness !== systemBrightness) {
+      this.updateUi({ systemBrightness });
+    }
+  }
+
+  /**
+   * The screen's brightness as the screen says it is, without sending it
+   * back. Ignored while no handler is set.
+   */
+  setSystemBrightnessLevel(brightness: number): void {
+    if (!this.#systemBrightnessHandler || !Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
