@@ -1,13 +1,21 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
+import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
-import { ToggleSwitch } from "../components/ToggleSwitch";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSwitchItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { useEnrolledCourses } from "../services/enrollments";
 import { ThemedSelect } from "../ThemedSelect";
 import { ChatNotificationsCard } from "./ChatNotificationsCard";
@@ -57,6 +65,7 @@ export function NotificationsPanel({
     markAllAsRead,
     markAsRead,
     markAsUnread,
+    deleteNotification,
     isLoading,
     isError,
     hasNextPage,
@@ -65,12 +74,8 @@ export function NotificationsPanel({
     refetch,
   } = useNotificationsFilter(setNotice);
 
-  // Navigate first: closing afterwards then leaves the new page in place.
-  // Closed first, the drawer's own Back step would undo the navigation.
-  const open = (destination: string) => {
-    onNavigate?.(destination);
-    onClose?.();
-  };
+  // The drawer closes itself before it navigates.
+  const open = (destination: string) => onNavigate?.(destination);
 
   // J / K move between rows, U toggles read.
   const handleKeys = (event: KeyboardEvent<HTMLElement>) => {
@@ -104,32 +109,33 @@ export function NotificationsPanel({
             </span>
           )}
         </h2>
-        <label className="mr-1 flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-(--text-secondary)">
-          <span aria-hidden="true">Unread</span>
-          <ToggleSwitch
-            checked={unreadOnly}
-            onChange={setUnreadOnly}
-            label="Show unread only"
-          />
-        </label>
-        <button
-          type="button"
-          onClick={markAllAsRead}
-          aria-label="Mark all as read"
-          title="Mark all as read"
-          className={iconButton}
-        >
-          <Checks size={19} />
-        </button>
-        <button
-          type="button"
-          onClick={() => open("/settings/notifications")}
-          aria-label="Notification settings"
-          title="Notification settings"
-          className={iconButton}
-        >
-          <GearSix size={19} />
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className={iconButton}
+            aria-label="Notification options"
+            title="More"
+          >
+            <DotsThreeVertical size={20} weight="bold" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60 min-w-0">
+            <DropdownMenuSwitchItem
+              checked={unreadOnly}
+              onCheckedChange={setUnreadOnly}
+            >
+              Show unread only
+            </DropdownMenuSwitchItem>
+            <DropdownMenuItem
+              onClick={markAllAsRead}
+              disabled={unreadCount === 0}
+            >
+              <Checks size={18} aria-hidden="true" /> Mark all as read
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => open("/settings/notifications")}>
+              <GearSix size={18} aria-hidden="true" /> Notification settings
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {onClose && (
           <button
             ref={closeRef}
@@ -202,6 +208,7 @@ export function NotificationsPanel({
                       notification={item}
                       onMarkRead={markAsRead}
                       onMarkUnread={markAsUnread}
+                      onDelete={deleteNotification}
                       onOpen={open}
                     />
                   ))}

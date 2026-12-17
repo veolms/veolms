@@ -1,0 +1,51 @@
+# Self-host VeoLMS with Docker
+
+Everything needed to run your own VeoLMS academy on one server.
+
+**Full guide:** https://veolms.org/docs/self-host
+
+```bash
+git clone https://github.com/veolms/veolms.git
+cd veolms/deploy
+./install.sh
+```
+
+The installer checks the server, writes `.env` with fresh secrets, builds and
+starts the containers, and prints a one-time link to create your admin account.
+
+## Files
+
+| File           | What it is                                                                    |
+| -------------- | ----------------------------------------------------------------------------- |
+| `install.sh`   | First-time setup. Safe to run again; it keeps `.env` and data.                |
+| `veolms`       | Everyday commands: `status`, `logs`, `backup`, `update`… Run `./veolms help`. |
+| `compose.yaml` | The services: `caddy`, `api`, `postgres`, `migrate`, `web-build`.             |
+| `Dockerfile`   | One image for the API, migrations and the website build.                      |
+| `Caddyfile`    | HTTPS, the website files and `/v1` → API. HTTP/3 is off on purpose.           |
+| `setup/`       | The one-time first-administrator page at `/setup`.                            |
+| `.env`         | Your settings and secrets. Created by `install.sh`, never committed.          |
+
+## Requirements
+
+- Ubuntu 24.04 (or any Linux with Docker Engine 24+ and Compose v2)
+- 4 GB memory, 2 CPUs, 40 GB disk
+- A domain whose A record points at the server, ports 80 and 443 open
+
+## Trying it locally
+
+```bash
+export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
+./install.sh --domain localhost --name "Test Academy" --yes
+```
+
+## Notes for maintainers
+
+- `PAYMENTS_REQUIRED=false` lets production start without Razorpay keys. Our
+  own servers keep the default (`true`).
+- Until email is set, `EMAIL_TRANSPORT=console` writes emails (with sign-in
+  codes) to the API log; `./veolms codes` reads them.
+- The website is prerendered against the running API, so `web-build` waits
+  for the API to be healthy. It rebuilds only when the release or domain
+  changes; `./veolms rebuild-web` forces a build after courses are published.
+- Protected video delivery (`/cdn`) is not part of this stack yet. Course
+  video needs VeoLMS Media until a self-hosted delivery service is added.
