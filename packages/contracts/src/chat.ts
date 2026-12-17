@@ -25,6 +25,7 @@ export const CHAT_MAX_PINNED_MESSAGES = 3;
 export const CHAT_MAX_PINNED_CHATS = 3;
 export const CHAT_RECEIPTS_MAX = 50;
 export const CHAT_TEAM_ROOM_MAX_MEMBERS = 256;
+export const CHAT_TEAM_ROOM_TITLE_MAX = 120;
 /** Helpers may mute for at most this long. */
 export const CHAT_HELPER_MAX_MUTE_MINUTES = 24 * 60;
 
@@ -240,6 +241,22 @@ export const chatSenderSchema = chatPersonSchema.extend({
   title: z.string().nullable().optional(),
 });
 
+/** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
+/** A day, as `yyyy-mm-dd`. */
+const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const chatTaskSchema = z.object({
+  status: chatTaskStatusSchema,
+  title: z.string(),
+  /** A current member of the chat, or null while nobody has it. */
+  assignee: chatPersonSchema.nullable(),
+  dueOn: taskDaySchema.nullable(),
+  /** When the status last changed (the task's age in its status). */
+  statusChangedAt: z.string(),
+});
+export type ChatTask = z.infer<typeof chatTaskSchema>;
+
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   roomId: z.uuid(),
@@ -308,6 +325,8 @@ export const chatMessageSchema = z.object({
     .array(z.object({ kind: chatUploadKindSchema, name: z.string() }))
     .optional(),
   pinned: z.boolean(),
+  /** Marked as a task (staff-only chats). Absent when not a task. */
+  task: chatTaskSchema.nullable().optional(),
   createdAt: isoDate,
   editedAt: isoDate.nullable(),
   /** "This message was deleted" / "…deleted by admin X". */
@@ -388,6 +407,8 @@ export const chatRoomSummarySchema = z.object({
     .nullable()
     .optional(),
   unreadCount: z.number().int(),
+  /** Open tasks (only in chats where tasks are allowed, only when above 0). */
+  openTaskCount: z.number().int().optional(),
   /**
    * How far the others have received and read your messages (the ticks).
    * Private chats: the other person (read is null when either of you turned
@@ -452,6 +473,8 @@ export const chatRoomListResponseSchema = z.object({
 });
 
 export const chatRoomDetailSchema = chatRoomSummarySchema.extend({
+  /** Messages here can be made tasks (every active member is chat staff). */
+  tasksEnabled: z.boolean().optional(),
   description: z.string().nullable(),
   directMessagesAllowed: z.boolean(),
   attachmentsAllowed: z.boolean(),
@@ -663,10 +686,13 @@ export const chatRoomSettingsRequestSchema = z
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
 
 export const chatCreateTeamRoomRequestSchema = z.strictObject({
-  title: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(CHAT_TEAM_ROOM_TITLE_MAX),
   description: z.string().trim().max(1_000).optional(),
   memberIds: z.array(z.uuid()).max(CHAT_TEAM_ROOM_MAX_MEMBERS).default([]),
 });
+export type ChatCreateTeamRoomRequest = z.input<
+  typeof chatCreateTeamRoomRequestSchema
+>;
 export const chatTeamMembersRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).min(1).max(CHAT_TEAM_ROOM_MAX_MEMBERS),
 });
@@ -694,11 +720,29 @@ export const chatMemberListResponseSchema = z.object({
 
 export const chatStartDirectRequestSchema = z.strictObject({
   userId: z.uuid(),
+  /**
+   * A first text message: opens the chat and sends it in one request.
+   * Idempotent by `clientId`, as POST /chat/rooms/:roomId/messages.
+   */
+  message: z
+    .strictObject({
+      clientId: z.uuid(),
+      body: z.string().trim().min(1).max(CHAT_BODY_MAX_CHARS),
+    })
+    .optional(),
 });
+export type ChatStartDirectRequest = z.infer<
+  typeof chatStartDirectRequestSchema
+>;
 export const chatStartDirectResponseSchema = z.object({
   room: chatRoomDetailSchema,
   created: z.boolean(),
+  /** The first message, when one was sent with the request. */
+  message: chatMessageSchema.optional(),
 });
+export type ChatStartDirectResponse = z.infer<
+  typeof chatStartDirectResponseSchema
+>;
 
 export const chatCandidatesQuerySchema = z.strictObject({
   search: z.string().trim().max(80).optional(),
@@ -734,6 +778,11 @@ export const chatPersonCardResponseSchema = z.object({
   messageBlocked: z
     .enum(["self", "deleted", "blocked", "staffFirst", "notAllowed"])
     .nullable(),
+  /** "online" / "last seen", as in a chat's header; null when hidden. */
+  peerPresence: z
+    .object({ online: z.boolean(), lastSeenAt: isoDate.nullable() })
+    .nullable()
+    .optional(),
   /** You blocked them. */
   blockedByMe: z.boolean(),
   commonGroups: z.array(
@@ -875,6 +924,73 @@ export const chatStarListResponseSchema = z.object({
     chatMessageSchema.extend({ roomTitle: z.string(), starredAt: isoDate }),
   ),
 });
+
+/** Chat tasks (CHAT_TASKS_PLAN_V2.md): what a person sends to make or change one. */
+export const CHAT_TASKS_PAGE_SIZE = 30;
+export const CHAT_TASK_TITLE_MAX_CHARS = 200;
+const taskTitleSchema = z.string().trim().min(1).max(CHAT_TASK_TITLE_MAX_CHARS);
+export const chatTaskCreateRequestSchema = z.strictObject({
+  /** Left out: the message's text (a message with only files needs one). */
+  title: taskTitleSchema.optional(),
+  /** Left out: the other person in a 2-person chat, else the maker. Null: nobody. */
+  assigneeId: z.uuid().nullable().optional(),
+  dueOn: taskDaySchema.nullable().optional(),
+});
+export type ChatTaskCreateRequest = z.infer<typeof chatTaskCreateRequestSchema>;
+export const chatTaskUpdateRequestSchema = z
+  .strictObject({
+    status: chatTaskStatusSchema.optional(),
+    title: taskTitleSchema.optional(),
+    assigneeId: z.uuid().nullable().optional(),
+    dueOn: taskDaySchema.nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+export type ChatTaskUpdateRequest = z.infer<typeof chatTaskUpdateRequestSchema>;
+
+export const chatTaskListQuerySchema = z.strictObject({
+  status: chatTaskStatusSchema.default("todo"),
+  /** "1": only the tasks given to you. */
+  mine: z.enum(["1"]).optional(),
+  /** `nextCursor` of the previous page. */
+  cursor: seqSchema.optional(),
+});
+export const chatTaskListResponseSchema = z.object({
+  /** Newest first. */
+  messages: z.array(chatMessageSchema),
+  nextCursor: z.number().int().nullable(),
+});
+export type ChatTaskListResponse = z.infer<typeof chatTaskListResponseSchema>;
+
+/** All tasks, across every chat the person is in (staff). */
+export const chatAllTasksQuerySchema = z.strictObject({
+  status: chatTaskStatusSchema.default("todo"),
+  /** "me" or a person's id; left out: everyone. */
+  person: z.union([z.literal("me"), z.uuid()]).optional(),
+  cursor: seqSchema.optional(),
+});
+export type ChatAllTasksQuery = z.infer<typeof chatAllTasksQuerySchema>;
+export const chatAllTasksResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      roomId: z.uuid(),
+      roomTitle: z.string(),
+      message: chatMessageSchema,
+    }),
+  ),
+  nextCursor: z.number().int().nullable(),
+  /** Per person, over all their tasks (first page only). */
+  summary: z
+    .array(
+      z.object({
+        person: chatPersonSchema,
+        todo: z.number().int(),
+        doing: z.number().int(),
+        overdue: z.number().int(),
+      }),
+    )
+    .optional(),
+});
+export type ChatAllTasksResponse = z.infer<typeof chatAllTasksResponseSchema>;
 
 /**
  * Speak to text (staff only): record, get English, Hindi (Devanagari) or

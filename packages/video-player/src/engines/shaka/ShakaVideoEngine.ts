@@ -1298,8 +1298,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
-    // A hovered lesson's preload held its licence until now (it counts
-    // towards the learner's lessons per hour): this is the lesson opened.
+    // A hovered lesson's preload asks for its licence as a warm-up (counted at
+    // a fraction): this is the lesson opened, so its requests are real now.
     releaseEarlyShakaLicence(source);
     // Asked for by a reload after an interruption (reloadAfterInterruption).
     const startClean = this.#nextLoadClean;

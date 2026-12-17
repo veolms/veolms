@@ -69,6 +69,8 @@ export interface LessonContentPartProps {
   onProcessingComplete?: () => void | Promise<void>;
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
+  /** The video uploader holds a picked, uploading or unattached video. */
+  onVideoUploadActiveChange?: (active: boolean) => void;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
   /** Removes the lesson's own picture (the video's frame shows again). */
   onRemoveThumbnail?: () => void | Promise<void>;
@@ -147,7 +149,7 @@ function SettingsSection({
       }`}
     >
       {title ? (
-        <h3 className="m-0 flex items-center gap-2.5 text-[0.8125rem] font-bold text-(--text)">
+        <h3 className="m-0 flex items-center gap-2.5 text-[calc(0.8125rem*var(--le-scale,1))] font-bold text-(--text)">
           {TitleIcon ? (
             <TitleIcon
               size={16}
@@ -190,6 +192,7 @@ export function LessonContentPart({
   onMediaAttached,
   onProcessingComplete,
   youtubeImport = null,
+  onVideoUploadActiveChange,
   onUploadThumbnail,
   onRemoveThumbnail,
   customThumbnailUrl,
@@ -262,7 +265,7 @@ export function LessonContentPart({
           disabled={isSaving || !canEditContent}
           filledTypes={filledContentTypes}
         />
-        <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
+        <p className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
           Add as many types as you like. Learners see the one selected.
         </p>
         {savedTypeNote ? (
@@ -290,14 +293,14 @@ export function LessonContentPart({
           disabled={isSaving || !canPublish}
           onPanel={place === "panel"}
         />
-        <p className="m-0 text-[0.78125rem] leading-normal text-(--le-text-4)">
+        <p className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
           Learners see the lesson only while it is published.
         </p>
       </SettingsSection>
       <SettingsSection place={place}>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
           <Gift size={16} aria-hidden="true" className="text-(--part-notes)" />
-          <span className="text-[0.8125rem] font-bold text-(--text)">
+          <span className="text-[calc(0.8125rem*var(--le-scale,1))] font-bold text-(--text)">
             Free preview
           </span>
           <SettingsToggle
@@ -306,7 +309,7 @@ export function LessonContentPart({
             label="Toggle free preview"
             disabled={!canEditDetails}
           />
-          <span className="col-start-2 col-end-4 text-[0.78125rem] leading-normal text-(--le-text-4)">
+          <span className="col-start-2 col-end-4 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
             People can watch it before they join the course.
           </span>
         </div>
@@ -368,6 +371,7 @@ export function LessonContentPart({
                 onPreviewFile={setPreviewFile}
                 onMediaAttached={onMediaAttached}
                 youtubeImport={youtubeImport}
+                onActiveChange={onVideoUploadActiveChange}
                 onThumbnailAvailable={setProcessingThumbnailMediaId}
                 onProcessingComplete={() => {
                   setPlaybackRevision((revision) => revision + 1);

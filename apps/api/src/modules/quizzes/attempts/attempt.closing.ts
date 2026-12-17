@@ -11,7 +11,11 @@ import * as repo from "../shared/quiz.repository.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
-import { publishOutcome, totalsFor } from "./attempt.finish.ts";
+import {
+  finishLessonOnPass,
+  publishOutcome,
+  totalsFor,
+} from "./attempt.finish.ts";
 import { resultScope } from "./attempt.result.ts";
 import {
   answerIssues,
@@ -87,7 +91,7 @@ export function isPastDeadline(deadline: Date | null, now: Date, graceMs = 0) {
  * the scores and sends the notice. Without it, written answers keep the old
  * rule (any answer within the limits earns the points).
  *
- * The caller must hold the row lock (`findAttemptForUpdate`) and have
+ * The caller must hold the row lock (`lockAttemptForUpdate`) and have
  * checked that the attempt is still in progress.
  */
 export async function gradeLockedAttempt(
@@ -95,6 +99,8 @@ export async function gradeLockedAttempt(
   input: {
     attempt: AttemptRow;
     assignment: AssignmentRow;
+    /** The link was live when locked (`repo.lockAttemptForUpdate`). */
+    linkLive: boolean;
     now: Date;
     submittedAt: Date;
     requireComplete: boolean;
@@ -323,12 +329,20 @@ export async function gradeLockedAttempt(
   await publishOutcome(trx, {
     attempt,
     assignment,
+    linkLive: input.linkLive,
     findCourse: input.findCourse,
     now,
     score,
     maxScore,
     percentage,
     passed,
+  });
+  await finishLessonOnPass(trx, {
+    userId: attempt.user_id,
+    assignment,
+    linkLive: input.linkLive,
+    passed,
+    now,
   });
   return {
     outcome: "graded" as const,
@@ -377,7 +391,8 @@ export function createAttemptCloser(options: {
     // Read before the transaction: it may look up settings.
     const aiScoring = (await options.aiScoring?.()) ?? false;
     return await database.transaction().execute(async (trx) => {
-      const locked = await repo.findAttemptForUpdate(trx, attemptId);
+      const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+      const locked = lockedRow?.attempt;
       if (!locked || locked.status !== "in_progress") return locked;
       const assignment = await repo.findAssignment(trx, locked.assignment_id);
       if (!assignment) return locked;
@@ -386,6 +401,7 @@ export function createAttemptCloser(options: {
       await gradeLockedAttempt(trx, {
         attempt: locked,
         assignment,
+        linkLive: lockedRow.linkLive,
         now,
         submittedAt: deadline,
         requireComplete: false,

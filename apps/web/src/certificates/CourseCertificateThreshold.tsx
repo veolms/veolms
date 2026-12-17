@@ -31,13 +31,16 @@ export function CourseCertificateThreshold({
   // it does not first show the academy-wide view. Without them (the
   // editor failed to load) it shows the 5% squares.
   const editor = useCourseEditor(courseId);
-  const lessonCount = editor.data
-    ? editor.data.sections.reduce(
-        (count, section) =>
-          count +
-          (section.lessons ?? []).filter((lesson) => lesson.isPublished).length,
-        0,
+  // Their titles, in course order, name the mosaic's squares.
+  const lessonTitles = editor.data
+    ? editor.data.sections.flatMap((section) =>
+        (section.lessons ?? [])
+          .filter((lesson) => lesson.isPublished)
+          .map((lesson) => lesson.title),
       )
+    : null;
+  const lessonCount = lessonTitles
+    ? lessonTitles.length
     : editor.error
       ? 0
       : null;
@@ -94,7 +97,7 @@ export function CourseCertificateThreshold({
     <div className="flex flex-col gap-2">
       <span
         id={labelId}
-        className="text-[0.84rem] font-semibold text-(--text-secondary)"
+        className="text-[calc(0.84rem*var(--le-scale,1))] font-semibold text-(--text-secondary)"
       >
         Completion required
       </span>
@@ -123,6 +126,7 @@ export function CourseCertificateThreshold({
           describedBy={noteId}
           disabled={disabled}
           lessonCount={lessonCount}
+          lessonTitles={lessonTitles ?? undefined}
         />
         {source === "course" ? (
           <Button
@@ -140,7 +144,7 @@ export function CourseCertificateThreshold({
       </div>
       <p
         id={noteId}
-        className={`m-0 text-[0.78rem] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
+        className={`m-0 text-[calc(0.78rem*var(--le-scale,1))] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
       >
         {save.error
           ? save.error.message

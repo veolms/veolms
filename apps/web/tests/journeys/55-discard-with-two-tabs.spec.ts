@@ -1,0 +1,93 @@
+/**
+ * Two tabs of the Edit lesson page each left different unsaved text in the
+ * lesson's description and were closed. Opening the page again offers the
+ * newer text; Discard takes the other tab's older text with it, so after a
+ * reload nothing is offered again.
+ */
+import type { Page } from "@playwright/test";
+
+import { storedDrafts } from "./support/kept-work";
+import { expect, test } from "./support/test";
+
+const FIRST = "Words typed in the first tab.";
+const SECOND = "Words typed in the second tab.";
+const DESCRIPTION = "lesson.description";
+const AFTER_RELOAD = "Typed after the reload.";
+const STORED = { timeout: 20_000 };
+
+function description(page: Page) {
+  return page.getByRole("textbox", { name: "Lesson Description" });
+}
+
+function restoredNotice(page: Page) {
+  return page.getByText(/Restored your unsaved changes from/u);
+}
+
+test("Discard also removes the text another closed tab left in the same box", async ({
+  page,
+  academy,
+}) => {
+  // The editor is built on first use.
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  const lessonId = course.lessons[0]!.id;
+  const lessonPage = `/courses/${course.id}/edit/lessons/${lessonId}?part=description`;
+  const context = page.context();
+
+  // --------------------------- the first tab types, and does not save
+  await page.goto(lessonPage);
+  await expect(description(page)).toBeVisible({ timeout: 90_000 });
+  await description(page).click();
+  await page.keyboard.type(FIRST);
+  await expect
+    .poll(() => storedDrafts(page, lessonId, DESCRIPTION), STORED)
+    .toEqual([expect.stringContaining(FIRST)]);
+
+  // ----------------------- a second tab, open at the same time, types more
+  const second = await context.newPage();
+  await second.goto(lessonPage);
+  await expect(
+    second.getByText("This lesson is also open in another tab."),
+  ).toBeVisible({ timeout: 90_000 });
+  await description(second).click();
+  await second.keyboard.type(SECOND);
+  // Two separate stored texts: one per tab. Only then are the tabs closed.
+  await expect
+    .poll(
+      async () => (await storedDrafts(second, lessonId, DESCRIPTION)).sort(),
+      STORED,
+    )
+    .toEqual([expect.stringContaining(FIRST), expect.stringContaining(SECOND)]);
+
+  // ------------------------------------------------ both tabs are closed
+  await second.close();
+  await page.close();
+
+  // ------------------- opened again: the newer text is offered, then Discard
+  const again = await context.newPage();
+  await again.goto(lessonPage);
+  await expect(restoredNotice(again)).toBeVisible({ timeout: 90_000 });
+  await expect(description(again)).toContainText(SECOND);
+  await again.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(restoredNotice(again)).toHaveCount(0);
+  await expect(description(again)).not.toContainText("Words typed");
+  // Both stored texts are deleted: the second tab's and the older first one.
+  await expect
+    .poll(() => storedDrafts(again, lessonId, DESCRIPTION), STORED)
+    .toEqual([]);
+
+  // ---------------------------- after a reload nothing comes back, not even
+  // the first tab's older text
+  await again.reload();
+  await expect(description(again)).toBeVisible({ timeout: 90_000 });
+  // The page keeps typing only once it has read its kept work: typing here
+  // and seeing it stored shows that read is over.
+  await description(again).click();
+  await again.keyboard.type(AFTER_RELOAD);
+  await expect
+    .poll(() => storedDrafts(again, lessonId, DESCRIPTION), STORED)
+    .toContainEqual(expect.stringContaining(AFTER_RELOAD));
+  await expect(restoredNotice(again)).toHaveCount(0);
+  await expect(description(again)).not.toContainText("Words typed");
+});

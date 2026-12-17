@@ -1313,7 +1313,10 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  padding: 20px;
+  /* 20px, or the screen's inset on that side where that is more (0 where
+     the screen has none) */
+  padding: max(20px, var(--app-inset-top)) max(20px, var(--app-inset-right))
+    max(20px, var(--app-inset-bottom)) max(20px, var(--app-inset-left));
   background: rgb(0 0 0 / 72%);
   animation: settings-profile-verification-fade-in 180ms ease-out;
   -webkit-backdrop-filter: blur(4px);
@@ -1735,10 +1738,18 @@ html:has(.settings-profile__verification-dialog-overlay) {
 
 .settings-profile__privacy-dialog {
   position: fixed;
-  inset: 0;
-  width: min(calc(100vw - 32px), 470px);
+  /* centred within the screen's insets (0 where the screen has none) */
+  inset: var(--app-inset-top) var(--app-inset-right) var(--app-inset-bottom)
+    var(--app-inset-left);
+  width: min(
+    calc(100vw - 32px - var(--app-inset-left) - var(--app-inset-right)),
+    470px
+  );
   max-width: none;
-  max-height: min(720px, calc(100dvh - 32px));
+  max-height: min(
+    720px,
+    calc(100dvh - 32px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
   margin: auto;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
@@ -1946,15 +1957,26 @@ html:has(.settings-profile__verification-dialog-overlay) {
 }
 
 .settings-profile__avatar-dialog {
-  width: min(calc(100vw - 32px), 430px);
+  width: min(
+    calc(100vw - 32px - var(--app-inset-left) - var(--app-inset-right)),
+    430px
+  );
 }
 
 .settings-profile__crop-dialog {
   display: flex;
   flex-direction: column;
-  width: min(calc(100vw - 32px), 520px);
-  height: min(720px, calc(100dvh - 24px));
-  max-height: calc(100dvh - 24px);
+  width: min(
+    calc(100vw - 32px - var(--app-inset-left) - var(--app-inset-right)),
+    520px
+  );
+  height: min(
+    720px,
+    calc(100dvh - 24px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
+  max-height: calc(
+    100dvh - 24px - var(--app-inset-top) - var(--app-inset-bottom)
+  );
   overflow: hidden;
   padding: clamp(16px, 2.5dvh, 24px);
 }
@@ -2144,7 +2166,10 @@ html:has(.settings-profile__verification-dialog-overlay) {
 
 @media (min-width: 680px) {
   .settings-profile__avatar-dialog {
-    width: min(calc(100vw - 48px), 720px);
+    width: min(
+      calc(100vw - 48px - var(--app-inset-left) - var(--app-inset-right)),
+      720px
+    );
   }
 
   .settings-profile__avatar-dialog-subtitle {
@@ -2663,7 +2688,7 @@ html:has(.settings-profile__verification-dialog-overlay) {
     width: 100%;
   }
   .settings-profile__privacy-dialog {
-    width: calc(100vw - 20px);
+    width: calc(100vw - 20px - var(--app-inset-left) - var(--app-inset-right));
     padding: 20px 16px 16px;
   }
   .settings-profile__privacy-dialog-close {
@@ -2689,7 +2714,8 @@ html:has(.settings-profile__verification-dialog-overlay) {
 
 @media (max-width: 480px) {
   .settings-profile__verification-dialog-overlay {
-    padding: 16px;
+    padding: max(16px, var(--app-inset-top)) max(16px, var(--app-inset-right))
+      max(16px, var(--app-inset-bottom)) max(16px, var(--app-inset-left));
   }
 
   .settings-profile__verification-dialog-card {

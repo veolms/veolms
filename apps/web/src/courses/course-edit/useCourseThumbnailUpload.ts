@@ -1,8 +1,9 @@
-import { useState, type ChangeEvent, type RefObject } from "react";
+import { useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { MEDIA_MAX_SIZES } from "@veolms/contracts";
 import { mediaService } from "../../services/media";
 import { waitForCourseThumbnailCdnUrl } from "../courseMedia";
 import { getThumbnailUploadErrorMessage } from "../course-editor/basicsState";
+import { usePictureAdjust } from "./basics/usePictureAdjust";
 import type { ThumbnailUploadStatus } from "../course-editor/basicsState";
 
 /** What the thumbnail upload reads and writes of the Basics draft. */
@@ -41,6 +42,23 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     null,
   );
 
+  // A picked or dropped picture is framed in the thumbnail's 16:9 first;
+  // the framed copy is what is sent.
+  const adjust = usePictureAdjust({
+    shape: "thumbnail",
+    title: "Adjust your thumbnail",
+    description:
+      "Drag the picture and zoom to frame it. Learners see this 16:9 shape on the course card and page.",
+    // A pick made in one course is dropped if the page moves to another.
+    scope: deps.currentCourseId,
+    onReady: (adjusted) => void uploadThumbnailFile(adjusted),
+  });
+  const pickThumbnailFile = adjust.request;
+
+  // Counts every file chosen, a rejected one too: a file let go of before
+  // a newer choice is not held again.
+  const selectionRef = useRef(0);
+
   async function uploadThumbnailFile(file: File): Promise<void> {
     const {
       currentCourseId,
@@ -58,6 +76,7 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
       thumbnailMountedRef,
     } = deps;
     if (deps.isThumbnailBusy) return;
+    selectionRef.current += 1;
     setFailedFile(null);
 
     const contentType = file.type.toLowerCase();
@@ -207,7 +226,7 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
   ): Promise<void> {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) await uploadThumbnailFile(file);
+    if (file) pickThumbnailFile(file);
   }
 
   const cancelThumbnailUpload = restoreOnCancel
@@ -219,7 +238,10 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     : undefined;
 
   return {
-    uploadThumbnailFile,
+    /** A file picked or dropped: framed first, then sent. */
+    pickThumbnailFile,
+    /** The framing dialog; render it once. */
+    thumbnailAdjustDialog: adjust.dialog,
     handleThumbnailFileSelect,
     /** The upload's percent while the file is sent; null otherwise. */
     thumbnailUploadPercent: percent,
@@ -229,5 +251,25 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     retryThumbnailUpload: failedFile
       ? () => void uploadThumbnailFile(failedFile)
       : undefined,
+    /**
+     * Lets go of the file held after a failed upload (the creator removed
+     * the thumbnail instead) and returns it, so Undo can hold it again.
+     */
+    releaseFailedThumbnail: () => {
+      // The thumbnail is being removed: a picture still being framed is dropped.
+      adjust.cancel();
+      const held = failedFile
+        ? { file: failedFile, selection: selectionRef.current }
+        : null;
+      setFailedFile(null);
+      return held;
+    },
+    /**
+     * Holds a file again for Try again (Undo of a removal), unless a newer
+     * file was chosen since it was let go of.
+     */
+    holdFailedThumbnail: (held: { file: File; selection: number }) => {
+      if (held.selection === selectionRef.current) setFailedFile(held.file);
+    },
   };
 }

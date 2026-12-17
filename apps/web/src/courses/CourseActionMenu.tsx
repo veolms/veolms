@@ -16,6 +16,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { readAppInsets } from "../shell/readAppInsets";
 
 const courseMenuWidth = 238;
 const courseMenuGap = 8;
@@ -173,23 +174,25 @@ export function CourseActionMenu({
 
     const buttonBounds = button.getBoundingClientRect();
     const menuBounds = menu.getBoundingClientRect();
-    const maxHeight = Math.max(
-      80,
-      window.innerHeight - courseMenuViewportPadding * 2,
-    );
+    // The window's edges, and the iPhone's status bar, cutout and home
+    // indicator (0 elsewhere).
+    const edge = readAppInsets();
+    const padTop = courseMenuViewportPadding + edge.top;
+    const padRight = courseMenuViewportPadding + edge.right;
+    const padBottom = courseMenuViewportPadding + edge.bottom;
+    const padLeft = courseMenuViewportPadding + edge.left;
+    const maxHeight = Math.max(80, window.innerHeight - padTop - padBottom);
     const width = Math.min(
       menu.offsetWidth || menuBounds.width || courseMenuWidth,
-      window.innerWidth - courseMenuViewportPadding * 2,
+      window.innerWidth - padLeft - padRight,
     );
     const measuredHeight =
       menu.scrollHeight || menu.offsetHeight || menuBounds.height;
     const height = Math.min(measuredHeight || maxHeight, maxHeight);
 
     if (anchorPoint) {
-      const roomOnRight =
-        window.innerWidth - courseMenuViewportPadding - anchorPoint.x;
-      const roomBelow =
-        window.innerHeight - courseMenuViewportPadding - anchorPoint.y;
+      const roomOnRight = window.innerWidth - padRight - anchorPoint.x;
+      const roomBelow = window.innerHeight - padBottom - anchorPoint.y;
       const horizontalPlacement: CourseMenuHorizontalPlacement =
         roomOnRight >= width + courseMenuGap ? "right" : "left";
       const verticalPlacement: CourseMenuVerticalPlacement =
@@ -203,12 +206,12 @@ export function CourseActionMenu({
           ? anchorPoint.y + courseMenuGap
           : anchorPoint.y - height - courseMenuGap;
       const left = Math.min(
-        Math.max(courseMenuViewportPadding, naturalLeft),
-        window.innerWidth - courseMenuViewportPadding - width,
+        Math.max(padLeft, naturalLeft),
+        window.innerWidth - padRight - width,
       );
       const top = Math.min(
-        Math.max(courseMenuViewportPadding, naturalTop),
-        window.innerHeight - courseMenuViewportPadding - height,
+        Math.max(padTop, naturalTop),
+        window.innerHeight - padBottom - height,
       );
 
       setMenuHorizontalPlacement(horizontalPlacement);
@@ -225,12 +228,10 @@ export function CourseActionMenu({
       return;
     }
 
-    const roomOnRight =
-      window.innerWidth - courseMenuViewportPadding - buttonBounds.right;
-    const roomOnLeft = buttonBounds.left - courseMenuViewportPadding;
-    const roomBelow =
-      window.innerHeight - courseMenuViewportPadding - buttonBounds.bottom;
-    const roomAbove = buttonBounds.top - courseMenuViewportPadding;
+    const roomOnRight = window.innerWidth - padRight - buttonBounds.right;
+    const roomOnLeft = buttonBounds.left - padLeft;
+    const roomBelow = window.innerHeight - padBottom - buttonBounds.bottom;
+    const roomAbove = buttonBounds.top - padTop;
     const horizontalPlacement: CourseMenuHorizontalPlacement =
       roomOnRight >= width + courseMenuGap
         ? "right"
@@ -255,12 +256,12 @@ export function CourseActionMenu({
         ? buttonBounds.top - height - alignmentGap
         : buttonBounds.bottom + alignmentGap;
     const left = Math.min(
-      Math.max(courseMenuViewportPadding, naturalLeft),
-      window.innerWidth - courseMenuViewportPadding - width,
+      Math.max(padLeft, naturalLeft),
+      window.innerWidth - padRight - width,
     );
     const top = Math.min(
-      Math.max(courseMenuViewportPadding, naturalTop),
-      window.innerHeight - courseMenuViewportPadding - height,
+      Math.max(padTop, naturalTop),
+      window.innerHeight - padBottom - height,
     );
 
     setMenuHorizontalPlacement(horizontalPlacement);
@@ -454,7 +455,7 @@ export function CourseActionMenu({
           <CourseMenuDismissContext.Provider value={dismissMenuThen}>
             <div
               ref={menuRef}
-              className={`fixed z-[1000000] w-59.5 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border border-(--border-strong) bg-(--surface) p-1.5 shadow-[0_20px_48px_rgba(0,0,0,0.38)] ${menuClassName}`.trim()}
+              className={`fixed z-[1000000] w-59.5 max-w-[calc(100vw-1.5rem-var(--app-inset-left)-var(--app-inset-right))] overflow-y-auto overscroll-contain rounded-xl border border-(--border-strong) bg-(--surface) p-1.5 shadow-[0_20px_48px_rgba(0,0,0,0.38)] ${menuClassName}`.trim()}
               role="menu"
               aria-label={menuLabel}
               data-placement={`${menuVerticalPlacement}-${menuHorizontalPlacement}`}

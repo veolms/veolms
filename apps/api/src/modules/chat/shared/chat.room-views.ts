@@ -264,6 +264,17 @@ export function createRoomViews(
       ),
     );
     const manager = await access.isManager(db, userId);
+    // Open tasks, only where tasks are allowed (checked for chats that have any).
+    const openTasks = new Map<string, number>();
+    for (const { roomId, count } of await repository.countOpenTasks(
+      db,
+      userId,
+      rows.filter((r) => r.kind !== "course").map((r) => r.id),
+    )) {
+      const room = rows.find((r) => r.id === roomId);
+      if (room && (await access.allowsTasks(db, room)))
+        openTasks.set(roomId, count);
+    }
 
     const result: ChatRoomSummary[] = [];
     for (const row of rows) {
@@ -374,6 +385,9 @@ export function createRoomViews(
           };
         })(),
         unreadCount: Math.max(0, lastSeq - lastReadSeq),
+        ...(openTasks.has(row.id)
+          ? { openTaskCount: openTasks.get(row.id) }
+          : {}),
         // A request not accepted yet shows no ticks either way: opening it
         // is not answering it.
         ...(row.kind === "direct" && row.direct_status === "requested"
@@ -579,6 +593,7 @@ export function createRoomViews(
         room.kind === "direct" && summary.peer
           ? await presenceBetween(db, userId, summary.peer.id)
           : null,
+      tasksEnabled: await access.allowsTasks(db, room),
       description: room.description,
       directMessagesAllowed: room.direct_messages_allowed,
       attachmentsAllowed: room.attachments_allowed,
@@ -593,6 +608,7 @@ export function createRoomViews(
     filterReadableRooms,
     activeRestriction,
     cannotPostReason,
+    presenceBetween,
     summaries,
     visibleRoomIds,
     detail,

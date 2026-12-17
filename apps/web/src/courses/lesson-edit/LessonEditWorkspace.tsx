@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import type { Course, CourseLesson, Permission } from "@veolms/contracts";
 import { LessonPracticePanelLazy } from "../../coding-practice/authoring/LessonPracticePanelLazy";
 import "../../components/lesson-editor/lesson-editor.css";
@@ -31,6 +31,7 @@ import {
   type PanelState,
   type RailState,
 } from "../../components/lesson-editor/useStoredLayoutState";
+import { pendingPartsOf, useEditorDrafts } from "../../editing/drafts";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
 import {
@@ -68,6 +69,7 @@ import {
   type LessonEditSideListItem,
 } from "./LessonEditSideList";
 import { LessonEditTopBar } from "./LessonEditTopBar";
+import { useEditorBack } from "../editorReturn";
 import { LessonPartFacts } from "./lessonPartFacts";
 import {
   isLessonEditPart,
@@ -82,6 +84,15 @@ import { useLessonEditFields } from "./useLessonEditFields";
 import { useLessonPartBadges } from "./useLessonPartBadges";
 
 const PANEL_STATES: readonly PanelState[] = ["open", "closed"];
+
+/** Which part holds kept work, from its path. */
+const KEPT_PART_PREFIXES: Readonly<Record<string, LessonEditPart>> = {
+  "lesson.description": "description",
+  "lesson.readingBody": "content",
+  "notes.": "notes",
+  "quiz:": "quiz",
+  "lab:": "practice",
+};
 const LIST_STATES: readonly ListState[] = ["open", "strip", "closed"];
 
 /** Narrower work than this, a part's panel starts closed. */
@@ -249,18 +260,34 @@ export function LessonEditWorkspace({
       (part.id !== "quiz" || opensQuizzes) &&
       (part.id !== "practice" || opensPractice),
   );
+  // Parts whose work kept from before is not on screen yet: opened (out
+  // of sight) so it is put back, and marked unsaved.
+  const drafts = useEditorDrafts();
+  const keptParts = drafts
+    ? pendingPartsOf(drafts.pending, KEPT_PART_PREFIXES)
+    : new Set<LessonEditPart>();
   const parts: LessonEditSideListItem[] = available.map((part) => ({
     ...part,
     badge: badges[part.id],
     unsaved:
       (part.id === "content" && dirtyParts.content) ||
       (part.id === "description" && dirtyParts.description) ||
-      (part.id === "notes" && notesUnsaved),
+      (part.id === "notes" && notesUnsaved) ||
+      keptParts.has(part.id),
   }));
 
   // The chosen part is in the address (?part=), so a reload or a shared
   // link opens it. By default: the notes when the lesson has some.
   const [searchParams, setSearchParams] = useSearchParams();
+  // The entry's state holds the page Back returns to (editorReturn.ts):
+  // changing part replaces the entry, so the state goes along.
+  const locationState = useLocation().state as unknown;
+  // Back: the page this editor was opened from, else Edit course.
+  const back = useEditorBack({
+    href: curriculumHref,
+    label: "Edit course",
+    name: "Back to Edit course",
+  });
   const requested = searchParams.get("part");
   const isAvailable = (part: LessonEditPart) =>
     available.some((item) => item.id === part);
@@ -278,15 +305,18 @@ export function LessonEditWorkspace({
           next.set("part", part);
           return next;
         },
-        { replace: true, preventScrollReset: true },
+        { replace: true, preventScrollReset: true, state: locationState },
       ),
-    [setSearchParams],
+    [setSearchParams, locationState],
   );
 
   const [opened, setOpened] = useState<ReadonlySet<LessonEditPart>>(
     () => new Set([active]),
   );
-  if (!opened.has(active)) setOpened(new Set([...opened, active]));
+  const toOpen = [active, ...keptParts].filter(
+    (part) => !opened.has(part) && isAvailable(part),
+  );
+  if (toOpen.length) setOpened(new Set([...opened, ...toOpen]));
   // Opened straight on the notes: the cursor goes into the note.
   // Only once: not again when the notes are reloaded.
   const [openedOnNotes, setOpenedOnNotes] = useState(
@@ -516,14 +546,16 @@ export function LessonEditWorkspace({
   return (
     <>
       <LessonEditTopBar
-        curriculumHref={curriculumHref}
+        back={back}
         // The notes may be in a part not on screen, where their own "leave
         // without saving?" question would not be seen: asked here instead.
         confirmLeave={() =>
           confirmLeavingLessonNotes([lesson.id]) &&
           (!lessonFields.dirty ||
             window.confirm(
-              "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
+              drafts?.unavailable
+                ? "The lesson's changes are not saved, and this browser cannot keep them. Leave?"
+                : "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
             ))
         }
         title={fields.title}
@@ -546,9 +578,6 @@ export function LessonEditWorkspace({
         problem={lessonFields.problem}
         onDismissProblem={lessonFields.dismissProblem}
         onReload={() => setReloading(true)}
-        outdatedDraft={lessonFields.outdatedDraft}
-        onRestoreDraft={lessonFields.restoreDraft}
-        onDiscardDraft={lessonFields.discardDraft}
       />
       <div className="lesson-editor-rail-grid min-h-0 flex-1" data-rail={rail}>
         <LessonEditSideList {...sideList} mode={rail} onModeChange={setRail} />

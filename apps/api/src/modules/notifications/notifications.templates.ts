@@ -520,6 +520,30 @@ export function renderNotificationTemplate(
         body: `Your participation for ${stringValue(data, "scope")} has been suspended. Reason: ${stringValue(data, "reason")}`,
       };
       break;
+    case "drm.watch_warning": {
+      const budget = numberValue(data, "budgetMinutes");
+      const used = numberValue(data, "usedMinutes");
+      const blockedUntil = optionalString(data, "blockedUntil");
+      const until = blockedUntil
+        ? new Date(blockedUntil).toLocaleString("en-GB", {
+            dateStyle: "medium",
+            timeStyle: "short",
+            timeZone: "UTC",
+          }) + " UTC"
+        : null;
+      const facts = `In the last hour your account took about ${used} minutes of video. No one can watch more than ${budget} minutes of video in an hour, so this looks like downloading or copying the videos, not studying. Copying, recording or sharing course videos is not allowed.`;
+      inApp =
+        numberValue(data, "level") <= 1
+          ? {
+              title: "Warning: unusual video activity on your account",
+              body: `${facts} This is a warning. If it happens again your account will be blocked and we may take legal action. If you think this is a mistake, please contact support.`,
+            }
+          : {
+              title: "Your video access is paused",
+              body: `${facts} This has happened before, so video is paused on your account${until ? ` until ${until}` : ""}. Our team is reviewing your account: it may be blocked for good and we may take legal action. If you think this is a mistake, please contact support.`,
+            };
+      break;
+    }
     case "moderation.user_unsuspended":
       inApp = {
         title: "Discussion suspension lifted",
@@ -536,6 +560,27 @@ export function renderNotificationTemplate(
       inApp = {
         title: `${stringValue(data, "actorName")} mentioned you in ${stringValue(data, "roomTitle")}`,
         body: stringValue(data, "snippet"),
+      };
+      break;
+    case "chat.task_reminder": {
+      const count = Number(data.openCount);
+      const late = Number(data.overdueCount ?? 0);
+      inApp =
+        typeof data.roomTitle === "string"
+          ? {
+              title: `${count} open ${count === 1 ? "task" : "tasks"} in ${data.roomTitle}`,
+              body: "Open the chat to see them.",
+            }
+          : {
+              title: `You have ${count} ${count === 1 ? "task" : "tasks"} to do${late > 0 ? ` (${late} overdue)` : ""}`,
+              body: "Open your tasks to see them.",
+            };
+      break;
+    }
+    case "chat.task_assigned":
+      inApp = {
+        title: `${stringValue(data, "actorName")} gave you a task in ${stringValue(data, "roomTitle")}`,
+        body: stringValue(data, "taskTitle"),
       };
       break;
     case "chat.platform_restriction": {

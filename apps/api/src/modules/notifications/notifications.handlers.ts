@@ -6,6 +6,8 @@ import {
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
   chatMentionedEventSchema,
+  chatTaskAssignedEventSchema,
+  chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
   coursePublishedEventSchema,
   discussionAnswerAcceptedEventSchema,
@@ -19,6 +21,7 @@ import {
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
   accessValidityExtendedEventSchema,
+  drmWatchWarningEventSchema,
   moderationUserSuspendedEventSchema,
   moderationUserUnsuspendedEventSchema,
   paymentCompletedEventSchema,
@@ -393,6 +396,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "drm.watch_warning": async (payload) => {
+    const event = drmWatchWarningEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "drm.watch_warning",
+        category: "system",
+        templateKey: "drm.watch_warning",
+        templateData: {
+          level: event.level,
+          usedMinutes: event.usedMinutes,
+          budgetMinutes: event.budgetMinutes,
+          ...(event.blockedUntil ? { blockedUntil: event.blockedUntil } : {}),
+        },
+        // A security notice: it cannot be switched off.
+        channels: commonChannels,
+        mandatory: true,
+        deepLink: null,
+      },
+    ];
+  },
   "moderation.user_unsuspended": async (payload) => {
     const event = moderationUserUnsuspendedEventSchema.parse(payload);
     return [
@@ -443,6 +467,45 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           snippet: event.snippet,
         },
         // Chat is live already; email for every mention would be noise.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "chat.task_reminder": async (payload) => {
+    const event = chatTaskReminderEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_reminder",
+        category: "social",
+        templateKey: "chat.task_reminder",
+        templateData: {
+          ...(event.roomTitle ? { roomTitle: event.roomTitle } : {}),
+          openCount: event.openCount,
+          overdueCount: event.overdueCount ?? 0,
+        },
+        // In the app, and a phone push (PUSH_ROUTES); never email.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "chat.task_assigned": async (payload) => {
+    const event = chatTaskAssignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_assigned",
+        category: "social",
+        templateKey: "chat.task_assigned",
+        templateData: {
+          actorName: event.actorName,
+          roomTitle: event.roomTitle,
+          taskTitle: event.taskTitle,
+        },
         channels: ["in_app"] as const,
         mandatory: false,
         deepLink: event.deepLink,

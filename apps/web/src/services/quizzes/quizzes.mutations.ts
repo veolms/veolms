@@ -13,6 +13,7 @@ import type {
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
+import { courseKeys } from "../courses";
 import { lessonNotesKeys } from "../lesson-notes";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
@@ -221,8 +222,11 @@ export function useUpdateQuizAssignment() {
       id: string;
       payload: UpdateQuizAssignmentRequest;
     }) => quizzesService.updateAssignment(id, payload),
-    onSuccess: () =>
-      void qc.invalidateQueries({ queryKey: quizKeys.assignments() }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+      // A quiz carries its assignments: a copy read before this change is stale.
+      void qc.invalidateQueries({ queryKey: quizKeys.details() });
+    },
   });
 }
 
@@ -260,6 +264,8 @@ export function useDeleteQuiz() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      // The lesson is a video lesson now.
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
       refreshNoteLinks(qc);
     },
   });
@@ -295,6 +301,7 @@ export function useDeleteQuizAssignment() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
       refreshNoteLinks(qc);
     },
   });

@@ -67,6 +67,12 @@ export interface ConfirmActionModalProps {
    * For a short question that needs no fields.
    */
   appearance?: "default" | "loginCard";
+  /**
+   * Larger, clearer buttons for a warning that must not be missed: both at
+   * least 44px tall, the confirming one in the danger style and Cancel the
+   * quiet one. Only in the default look.
+   */
+  emphasizedActions?: boolean;
 }
 
 /** The default frame's own close button: 32px square, 8px corners. */
@@ -98,6 +104,7 @@ export function ConfirmActionModal({
   closeOnConfirm = false,
   children,
   appearance = "default",
+  emphasizedActions = false,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fieldsRef = useRef<HTMLFormElement | null>(null);
@@ -183,7 +190,13 @@ export function ConfirmActionModal({
       key="cancel"
       ref={cancelBtnRef}
       motion="static"
-      className={`${ACTION_BUTTON_CLASS}${cancelEmphasized ? "" : ` ${QUIET_ACTION_BUTTON_CLASS}`}`}
+      variant={emphasizedActions ? "quiet" : undefined}
+      className={cn(
+        ACTION_BUTTON_CLASS,
+        emphasizedActions
+          ? "min-h-11"
+          : !cancelEmphasized && QUIET_ACTION_BUTTON_CLASS,
+      )}
       onClick={dismissModal}
       disabled={isPending}
     >
@@ -195,7 +208,12 @@ export function ConfirmActionModal({
       key="confirm"
       ref={confirmBtnRef}
       motion="static"
-      className={`${ACTION_BUTTON_CLASS}${cancelEmphasized ? ` ${QUIET_ACTION_BUTTON_CLASS}` : ""}`}
+      variant={emphasizedActions && isDanger ? "danger" : undefined}
+      className={cn(
+        ACTION_BUTTON_CLASS,
+        emphasizedActions && "min-h-11",
+        cancelEmphasized && QUIET_ACTION_BUTTON_CLASS,
+      )}
       onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
       disabled={isPending || confirmDisabled}
       aria-busy={isPending}

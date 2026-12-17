@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
@@ -11,6 +12,8 @@ import {
   isAutosaveUnsaved,
   useAutosync,
 } from "../lib/autosync";
+import { courseKeys } from "../services/courses";
+import { quizKeys } from "../services/quizzes";
 import {
   useMyQuizAssignments,
   useQuizAttempt,
@@ -103,6 +106,12 @@ interface QuizAttemptPanelProps {
   latestPassed?: boolean | null;
   onContinueCourse?: () => void;
   onBackToVideo?: () => void;
+  /**
+   * The learner leaves a quiz the teacher removed, once the lesson has been
+   * asked again: the caller puts the lesson itself on screen. A quiz lesson
+   * has no "back to video", so this is how it leaves the quiz view.
+   */
+  onQuizRemoved?: () => void;
   onPassed?: (result: QuizResult) => void;
   lessonBadge?: string;
 }
@@ -118,6 +127,7 @@ export function QuizAttemptPanel({
   latestPassed = null,
   onContinueCourse,
   onBackToVideo,
+  onQuizRemoved,
   onPassed,
   lessonBadge,
 }: QuizAttemptPanelProps) {
@@ -130,6 +140,9 @@ export function QuizAttemptPanel({
   // The quiz was republished while this learner had it open, and their
   // attempt restarted on the new questions.
   const [restartedForUpdate, setRestartedForUpdate] = useState(false);
+  // Staff deleted the quiz, or took it off the lesson, while it was open.
+  const [saveFoundQuizRemoved, setSaveFoundQuizRemoved] = useState(false);
+  const qc = useQueryClient();
   const awaitingStartConfirmation = attemptCount > 0 && !startConfirmed;
   const prevAssignmentIdRef = useRef(assignmentId);
   const startRequestedForAssignmentRef = useRef<string | null>(null);
@@ -146,6 +159,7 @@ export function QuizAttemptPanel({
       setResult(null);
       setStartConfirmed(false);
       setRestartedForUpdate(false);
+      setSaveFoundQuizRemoved(false);
       return;
     }
     if (
@@ -286,6 +300,9 @@ export function QuizAttemptPanel({
         .catch((error: unknown) => {
           // The attempt is gone: see the restart below. Asking for it again
           // is what notices.
+          if (getApiError(error).code === "QUIZ_REMOVED") {
+            setSaveFoundQuizRemoved(true);
+          }
           if (getApiError(error).code === "ATTEMPT_NOT_FOUND") {
             void attemptQuery.refetch();
           }
@@ -419,6 +436,65 @@ export function QuizAttemptPanel({
     setResult(null);
     setAttemptId(null);
   };
+
+  const quizRemoved =
+    saveFoundQuizRemoved ||
+    [
+      startError,
+      submit.error,
+      attemptQuery.error,
+      closedResultQuery.error,
+    ].some((error) => error && getApiError(error).code === "QUIZ_REMOVED");
+  // The lesson no longer lists the quiz once it has been asked again. Done on
+  // "Back to lesson", not at once: refreshing now would swap the lesson under
+  // the card before the learner has read it.
+  const leavingRemovedQuizRef = useRef(false);
+  const leaveRemovedQuiz = async () => {
+    // A second press while the refresh runs does nothing.
+    if (leavingRemovedQuizRef.current) return;
+    leavingRemovedQuizRef.current = true;
+    // Course first: the lesson must read as a video lesson before the quiz
+    // leaves the lists, or the learner sees a quiz that is "not assigned".
+    try {
+      await qc.invalidateQueries({ queryKey: courseKeys.all });
+      await qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+    } finally {
+      leavingRemovedQuizRef.current = false;
+      onQuizRemoved?.();
+    }
+  };
+  // Its unsaved answers can never be saved: dropped, so they do not hold up
+  // signing out.
+  useEffect(() => {
+    if (quizRemoved) discardAutosync();
+  }, [quizRemoved, discardAutosync]);
+  if (quizRemoved) {
+    return (
+      <QuizStageMessage
+        lessonBadge={lessonBadge}
+        onBackToVideo={() => void leaveRemovedQuiz()}
+        backLabel="Back to lesson"
+        role="alert"
+        visual={
+          <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--quiz-negative)_13%,transparent)] text-(--quiz-negative)">
+            <WarningCircle size={26} weight="duotone" aria-hidden="true" />
+          </span>
+        }
+        title="This quiz was removed"
+        actions={
+          <Button
+            motion="static"
+            onClick={() => void leaveRemovedQuiz()}
+            className={QUIZ_SECONDARY_ACTION}
+          >
+            Back to lesson
+          </Button>
+        }
+      >
+        Your teacher took this quiz away. Go back to the lesson to carry on.
+      </QuizStageMessage>
+    );
+  }
 
   if (shownResult) {
     return (

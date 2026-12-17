@@ -198,7 +198,7 @@ export function LessonResourceManager({
         aria-live="polite"
         aria-busy="true"
       >
-        <div className="flex items-center justify-between gap-3 text-[0.74rem]">
+        <div className="flex items-center justify-between gap-3 text-[calc(0.74rem*var(--le-scale,1))]">
           <span className="min-w-0 truncate text-(--text)">
             Uploading {uploadFileName}
           </span>
@@ -217,7 +217,7 @@ export function LessonResourceManager({
 
   const errorNote = errorMessage ? (
     <div
-      className="flex items-start gap-2 rounded-[10px] bg-rose-500/10 px-3 py-2.5 text-[0.74rem] text-rose-400"
+      className="flex items-start gap-2 rounded-[10px] bg-rose-500/10 px-3 py-2.5 text-[calc(0.74rem*var(--le-scale,1))] text-rose-400"
       role="alert"
     >
       <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
@@ -262,7 +262,7 @@ export function LessonResourceManager({
             <span className="text-sm font-semibold text-(--text)">
               {isUploading ? "Uploading resource..." : "Drop files here"}
             </span>
-            <span className="text-[0.78125rem] text-(--le-text-4)">
+            <span className="text-[calc(0.78125rem*var(--le-scale,1))] text-(--le-text-4)">
               Any file type, up to 100 MB each.
             </span>
           </div>
@@ -312,7 +312,7 @@ export function LessonResourceManager({
                     )}
                     size="md"
                   />
-                  <span className="truncate text-[0.84375rem] font-semibold text-(--text)">
+                  <span className="truncate text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)">
                     {resource.name}
                   </span>
                   <span className="text-xs text-(--le-text-4)">
@@ -359,7 +359,7 @@ export function LessonResourceManager({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           aria-busy={isUploading}
-          className={`flex min-h-11 items-center gap-2.5 rounded-[10px] bg-(--track) py-1.5 pr-1.5 pl-3 text-[0.8125rem] text-(--muted) transition-shadow duration-150 motion-reduce:transition-none ${
+          className={`flex min-h-11 items-center gap-2.5 rounded-[10px] bg-(--track) py-1.5 pr-1.5 pl-3 text-[calc(0.8125rem*var(--le-scale,1))] text-(--muted) transition-shadow duration-150 motion-reduce:transition-none ${
             isDragActive
               ? "shadow-[inset_0_0_0_2px_var(--part-resources)]"
               : "shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_14%,transparent)]"
@@ -390,7 +390,7 @@ export function LessonResourceManager({
             variant="quiet"
             disabled={!courseId || disabled || isUploading}
             onClick={chooseResource}
-            className="h-8! px-3! text-[0.8rem]! max-sm:h-11!"
+            className="h-8! px-3! text-[calc(0.8rem*var(--le-scale,1))]! max-sm:h-11!"
           >
             Choose files
           </Button>
@@ -420,14 +420,14 @@ export function LessonResourceManager({
             )}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-[0.82rem] font-semibold text-(--text)">
+            <span className="block truncate text-[calc(0.82rem*var(--le-scale,1))] font-semibold text-(--text)">
               {isUploading
                 ? "Uploading resource..."
                 : isDragActive
                   ? "Drop resource to upload"
                   : "Drag and drop a resource here"}
             </span>
-            <span className="mt-0.5 block truncate text-[0.72rem] text-(--muted)">
+            <span className="mt-0.5 block truncate text-[calc(0.72rem*var(--le-scale,1))] text-(--muted)">
               {isUploading
                 ? "Your upload is in progress."
                 : "or click to browse · Any file type"}
@@ -467,12 +467,12 @@ export function LessonResourceManager({
                 />
                 <div className="min-w-0 flex-1">
                   <div
-                    className="truncate text-[0.8rem] font-semibold text-(--text)"
+                    className="truncate text-[calc(0.8rem*var(--le-scale,1))] font-semibold text-(--text)"
                     title={resource.name}
                   >
                     {resource.name}
                   </div>
-                  <div className="mt-0.5 text-[0.72rem] text-(--muted)">
+                  <div className="mt-0.5 text-[calc(0.72rem*var(--le-scale,1))] text-(--muted)">
                     <span>{resource.type}</span>{" "}
                     <span aria-hidden="true">·</span>{" "}
                     <span>{resource.size}</span>

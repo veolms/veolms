@@ -58,13 +58,13 @@ export const supportService = {
   ): Promise<SupportTicketDetail> =>
     api.patch<SupportTicketDetail>(`/support/tickets/${ticketId}`, body),
 
-  editNote: (
+  editMessage: (
     ticketId: string,
     messageId: string,
     content: string,
   ): Promise<SupportTicketDetail> =>
     api.patch<SupportTicketDetail>(
-      `/support/tickets/${ticketId}/notes/${messageId}`,
+      `/support/tickets/${ticketId}/messages/${messageId}`,
       { content },
     ),
 
@@ -78,12 +78,12 @@ export const supportService = {
       { pinned },
     ),
 
-  deleteNote: (
+  deleteMessage: (
     ticketId: string,
     messageId: string,
   ): Promise<SupportTicketDetail> =>
     api.delete<SupportTicketDetail>(
-      `/support/tickets/${ticketId}/notes/${messageId}`,
+      `/support/tickets/${ticketId}/messages/${messageId}`,
     ),
 
   team: (): Promise<SupportTeamResponse> =>

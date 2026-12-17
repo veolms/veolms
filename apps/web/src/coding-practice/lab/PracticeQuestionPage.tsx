@@ -159,7 +159,7 @@ export function PracticeQuestionPage() {
       role="dialog"
       aria-modal="true"
       aria-label={`Practice: ${practice.data?.exercise.title ?? "question"}`}
-      className="z-[1200] bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
+      className="z-[1200] bg-(--canvas)"
     >
       {body}
       {listOpen ? (

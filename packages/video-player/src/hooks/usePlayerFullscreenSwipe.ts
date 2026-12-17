@@ -367,7 +367,7 @@ export function usePlayerFullscreenSwipe(
       controller.setControlsVisible(true);
       const fullscreenAction = gesture.fullscreen
         ? controller.exitFullscreen()
-        : controller.enterFullscreen();
+        : controller.enterFullscreen({ pageFallback: true });
       void fullscreenAction.catch(() => undefined);
       return true;
     },

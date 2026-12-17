@@ -61,6 +61,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     authService: auth.authService,
     courseService,
     accessService: createAccessService(),
+    staticPages: options.services.courseStaticPages,
   };
   const controller = createQuizController({
     authoring: createAuthoringService(shared),

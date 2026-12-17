@@ -13,6 +13,7 @@ import { waitForCourseThumbnailCdnUrl } from "../courseMedia";
 import { getThumbnailUploadErrorMessage } from "./basicsState";
 import type { DelayedRemoval } from "../course-edit/useDelayedRemoval";
 import { usePictureFacts } from "../course-edit/basics/usePictureFacts";
+import { usePictureAdjust } from "../course-edit/basics/usePictureAdjust";
 
 type BannerStatus = "idle" | "uploading" | "saving" | "error";
 
@@ -65,6 +66,15 @@ export function CourseBannerUpload({
   // the ⋮ menu away, so focus goes to "Add banner", and back after Undo.
   const rowRef = useRef<HTMLDivElement | null>(null);
   const mainButtonRef = useRef<HTMLButtonElement | null>(null);
+  // A picked or dropped picture is framed first; the framed copy is sent.
+  const adjust = usePictureAdjust({
+    shape: "banner",
+    title: "Adjust your banner",
+    description:
+      "Drag the picture and zoom to frame it. It is shown 3:1 across the top of the course page.",
+    scope: courseId,
+    onReady: (adjusted) => void uploadFile(adjusted),
+  });
 
   // The server's banner wins whenever nothing of ours is in flight.
   useEffect(() => {
@@ -94,7 +104,7 @@ export function CourseBannerUpload({
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) void uploadFile(file);
+    if (file) adjust.request(file);
   }
 
   async function uploadFile(file: File) {
@@ -197,6 +207,7 @@ export function CourseBannerUpload({
   // Undo message ends (useDelayedRemoval).
   function remove() {
     if (busy) return;
+    adjust.cancel();
     const previous = banner;
     const previousName = fileName;
     const requestId = ++requestIdRef.current;
@@ -260,6 +271,7 @@ export function CourseBannerUpload({
         aria-label="Upload banner"
         hidden
       />
+      {adjust.dialog}
       <div ref={rowRef} className="contents">
         <PictureRow
           name="Banner"
@@ -271,10 +283,10 @@ export function CourseBannerUpload({
                     {bannerFacts}
                   </span>
                 ) : null}
-                Across the top of the course page on desktop.
+                Shown 3:1 across the top of the course page on desktop.
               </>
             ) : (
-              "Drop a picture here, or choose a file. 1920 × 640, up to 10 MB."
+              "Drop a picture here, or choose a file. 1920 × 640 (3:1), up to 10 MB. Shown 3:1 across the top of the course page."
             )
           }
           preview={
@@ -302,7 +314,7 @@ export function CourseBannerUpload({
           onRetry={failedFile ? () => void uploadFile(failedFile) : undefined}
           onChooseAnother={() => inputRef.current?.click()}
           disabled={locked}
-          onDropFile={(file) => void uploadFile(file)}
+          onDropFile={adjust.request}
           dropLabel="Drop an image for the banner"
           actions={
             <>

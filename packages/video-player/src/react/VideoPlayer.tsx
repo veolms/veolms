@@ -52,6 +52,7 @@ import {
 } from "../themes/playerThemes";
 import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
+import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
 import type { PlayerInteractionMode } from "./PlayerInteractionMode";
 
@@ -281,34 +282,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
 
         const generation = orientationLockGenerationRef.current + 1;
         orientationLockGenerationRef.current = generation;
-        // Wait one animation frame after fullscreenchange so the fullscreen
-        // shell has painted before the OS starts its landscape turn.
-        const lockOnceDrawn = () =>
-          new Promise<void>((resolve) =>
+        const stillWanted = () =>
+          generation === orientationLockGenerationRef.current &&
+          currentFullscreenElement() === presentationContainerRef.current;
+        void (async () => {
+          // Wait one animation frame after fullscreenchange so the fullscreen
+          // shell has painted before the OS starts its landscape turn.
+          await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
-        void lockOnceDrawn()
-          .then(() => {
-            if (
-              generation !== orientationLockGenerationRef.current ||
-              currentFullscreenElement() !== presentationContainerRef.current
-            ) {
-              return Promise.reject(new Error("full screen left"));
-            }
-            return lockLandscape("landscape");
-          })
-          .then(() => {
-            const stillOwnsRequest =
-              generation === orientationLockGenerationRef.current;
-            const stillFullscreen =
-              currentFullscreenElement() === presentationContainerRef.current;
-            if (stillOwnsRequest && stillFullscreen) {
-              orientationLockOwnedRef.current = true;
-              return;
-            }
-            orientation.unlock?.();
-          })
-          .catch(() => undefined);
+          const held = await lockLandscapeWithRetry(
+            () => lockLandscape("landscape"),
+            () => orientation.unlock?.(),
+            stillWanted,
+          );
+          if (held) orientationLockOwnedRef.current = true;
+        })();
       },
       [lockLandscapeOnFullscreen, releaseOrientationLock],
     );

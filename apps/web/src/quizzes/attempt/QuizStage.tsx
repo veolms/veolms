@@ -139,6 +139,8 @@ function QuizFullscreenButton() {
 
 interface QuizStageBarProps {
   onBackToVideo?: () => void;
+  /** The way-back button's words; "Back to video" unless given. */
+  backLabel?: string;
   /** Where the learner is: "Lesson 6 Quiz". */
   context?: string;
   /** A quieter second part of the context: "Attempt 1 of 3". */
@@ -149,6 +151,7 @@ interface QuizStageBarProps {
 
 export function QuizStageBar({
   onBackToVideo: backToVideo,
+  backLabel = "Back to video",
   context,
   detail,
   children,
@@ -175,7 +178,7 @@ export function QuizStageBar({
             className="-ml-2 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98]"
           >
             <ArrowLeft size={15} weight="bold" aria-hidden="true" />
-            <span>Back to video</span>
+            <span>{backLabel}</span>
           </button>
         ) : null}
 

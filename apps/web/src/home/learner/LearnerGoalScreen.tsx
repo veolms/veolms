@@ -17,6 +17,7 @@ import {
 } from "react";
 import { GoalEditorForm, GoalSaveButton } from "./GoalEditorForm";
 import { useLaptopWallpaper } from "./laptopWallpaper";
+import { goalTextFromMinutes } from "./goalInput";
 import { useGoalEditor } from "./useGoalEditor";
 import {
   describeGoalDay,
@@ -364,6 +365,12 @@ export function LearnerGoalScreen({
       ) : (
         <>
           <GoalHeading standing={standing} />
+          {currentGoalMinutes !== goalMinutes ? (
+            <p className="mt-2 text-lg text-white/70">
+              Your new goal, {goalTextFromMinutes(currentGoalMinutes)}, starts
+              tomorrow.
+            </p>
+          ) : null}
           {/* A goal in hours and minutes ("1h 10m / 1 hr 35 min") is set a
               size smaller, to keep within the sheet, with the room it gives
               up kept above it (the editor is as tall as the larger line). */}
@@ -401,22 +408,24 @@ export function LearnerGoalScreen({
         aria-valuemax={100}
         aria-valuenow={Math.min(100, percent)}
         aria-valuetext={`${today.done} of ${today.goal}`}
-        className="mt-8 flex h-10 gap-2 overflow-hidden rounded-full bg-white/16 @[50rem]/home:mt-6 @[50rem]/home:h-7 @[50rem]/home:gap-1.5"
+        className={`mt-8 flex h-10 overflow-hidden rounded-full @[50rem]/home:mt-6 @[50rem]/home:h-7 ${
+          beyond ? "gap-0.5" : "bg-white/16"
+        }`}
       >
         <span
           style={{ width: `${barShare}%` }}
-          // Past the goal the two parts are each rounded at both ends, with
-          // the track between them; the glow would fill that space.
-          className={`h-full shrink-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--goal-accent)_78%,white),var(--goal-accent))] transition-[width] duration-700 ease-out motion-reduce:transition-none ${
+          // Past the goal the two parts sit 2px apart (no track is
+          // drawn, so the card shows in the gap); a glow would spill over it.
+          className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--goal-accent)_78%,white),var(--goal-accent))] transition-[width] duration-700 ease-out motion-reduce:transition-none ${
             beyond
               ? ""
-              : "shadow-[0_0_18px_color-mix(in_srgb,var(--goal-accent)_55%,transparent)]"
+              : "rounded-r-full shadow-[0_0_18px_color-mix(in_srgb,var(--goal-accent)_55%,transparent)]"
           }`}
         />
         {beyond ? (
           <span
             data-goal-extra=""
-            className="h-full min-w-0 flex-1 rounded-full bg-[linear-gradient(90deg,#4ade80,#86efac)]"
+            className="h-full min-w-0 flex-1 rounded-r-full bg-[linear-gradient(90deg,#4ade80,#86efac)]"
           />
         ) : null}
       </div>

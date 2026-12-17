@@ -78,6 +78,7 @@ import type {
   CoursePricingTable,
   CourseSettingsTable,
   CourseIncludeTable,
+  CourseIncludeOptionTable,
   CourseLinkTable,
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
@@ -227,6 +228,8 @@ import type {
   ChatSettingsTable,
   ChatSpeechUsageTable,
   ChatStarTable,
+  ChatTaskReminderRunTable,
+  ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
@@ -289,6 +292,7 @@ export interface Database {
   course_pricing: CoursePricingTable;
   course_settings: CourseSettingsTable;
   course_includes: CourseIncludeTable;
+  course_include_options: CourseIncludeOptionTable;
   course_links: CourseLinkTable;
   course_deletion_jobs: CourseDeletionJobTable;
   course_deletion_storage_items: CourseDeletionStorageItemTable;
@@ -423,6 +427,8 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_tasks: ChatTaskTable;
+  chat_task_reminder_runs: ChatTaskReminderRunTable;
   chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;

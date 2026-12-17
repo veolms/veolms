@@ -253,7 +253,7 @@
   );
   background: transparent;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: calc(0.8rem * var(--le-scale, 1));
   font-weight: 550;
   line-height: 1.25;
   outline: none;

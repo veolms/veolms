@@ -388,6 +388,8 @@ export function createRoomsService(runtime: ChatRuntime) {
         details: { userIds: ids },
       });
       await publish({ type: "added", roomId, userIds: ids });
+      // Everyone already in the group refreshes the member list and count.
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return roomDetail(userId, roomId);
     },
 
@@ -408,6 +410,7 @@ export function createRoomsService(runtime: ChatRuntime) {
         });
       }
       await publish({ type: "removed", roomId, userIds: [memberId] });
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return { ok: true as const };
     },
 
@@ -444,6 +447,7 @@ export function createRoomsService(runtime: ChatRuntime) {
         state: "left",
       });
       await publish({ type: "removed", roomId, userIds: [userId] });
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return { ok: true as const };
     },
 

@@ -57,6 +57,7 @@ export function CourseCategoriesModal({
   return (
     <ModalOverlay
       tone="editor"
+      className="le-scale-text"
       onClick={handleCloseAddCategoryModal}
       role="dialog"
       aria-modal="true"
@@ -71,11 +72,11 @@ export function CourseCategoriesModal({
           <div>
             <h3
               id="add-category-modal-title"
-              className="m-0 text-(--text) text-[1.1rem] font-bold tracking-tight"
+              className="m-0 text-(--text) text-[calc(1.1rem*var(--le-scale,1))] font-bold tracking-tight"
             >
               Manage Categories
             </h3>
-            <p className="m-0 mt-0.5 text-(--muted) text-[0.78rem]">
+            <p className="m-0 mt-0.5 text-(--muted) text-[calc(0.78rem*var(--le-scale,1))]">
               Create new categories or remove existing ones.
             </p>
           </div>
@@ -97,7 +98,7 @@ export function CourseCategoriesModal({
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="new-category-name-input"
-              className="text-(--text-secondary) text-[0.82rem] font-semibold"
+              className="text-(--text-secondary) text-[calc(0.82rem*var(--le-scale,1))] font-semibold"
             >
               Add New Category{" "}
               <span className="text-[#ff5252] ml-0.5">*</span>
@@ -114,7 +115,7 @@ export function CourseCategoriesModal({
                 }}
                 placeholder="e.g. Mobile Development"
                 maxLength={100}
-                className="flex-1 h-10 px-3 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-(--text) text-[0.88rem] focus:outline-none focus:border-(--accent) transition-colors placeholder:text-(--muted)"
+                className="flex-1 h-10 px-3 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] text-(--text) text-[calc(0.88rem*var(--le-scale,1))] focus:outline-none focus:border-(--accent) transition-colors placeholder:text-(--muted)"
               />
               <button
                 type="submit"
@@ -147,7 +148,7 @@ export function CourseCategoriesModal({
               </button>
             </div>
             {addCategoryError && (
-              <p className="m-0 text-[0.78rem] text-[#ff5252] font-medium">
+              <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-[#ff5252] font-medium">
                 {addCategoryError}
               </p>
             )}
@@ -157,7 +158,7 @@ export function CourseCategoriesModal({
         {/* Existing Categories List */}
         <div className="pt-3">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-(--text-secondary) text-[0.80rem] font-semibold">
+            <span className="text-(--text-secondary) text-[calc(0.80rem*var(--le-scale,1))] font-semibold">
               Existing Categories ({serverCategories.length})
             </span>
             {isLoadingCategories && (
@@ -170,7 +171,7 @@ export function CourseCategoriesModal({
 
           <div className="max-h-[220px] overflow-y-auto flex flex-col gap-1.5 pr-1">
             {serverCategories.length === 0 ? (
-              <div className="py-6 text-center text-(--muted) text-[0.82rem] italic">
+              <div className="py-6 text-center text-(--muted) text-[calc(0.82rem*var(--le-scale,1))] italic">
                 No categories found. Add your first category above.
               </div>
             ) : (
@@ -185,10 +186,10 @@ export function CourseCategoriesModal({
                       className="text-(--accent) shrink-0"
                       weight="duotone"
                     />
-                    <span className="text-(--text) text-[0.86rem] font-medium truncate">
+                    <span className="text-(--text) text-[calc(0.86rem*var(--le-scale,1))] font-medium truncate">
                       {cat.name}
                     </span>
-                    <span className="text-(--muted) text-[0.72rem] px-1.5 py-0.5 rounded-[4px] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] shrink-0">
+                    <span className="text-(--muted) text-[calc(0.72rem*var(--le-scale,1))] px-1.5 py-0.5 rounded-[4px] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] shrink-0">
                       {cat.slug}
                     </span>
                   </div>

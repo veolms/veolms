@@ -177,7 +177,9 @@ export function useNotesSaving({
           }
           onNotice(message);
         }
-        if (revision.current === startedAt) setDirty(false);
+        // Changed since the save began (typed on, or put back by Discard):
+        // the editor no longer shows what was saved.
+        setDirty(revision.current !== startedAt);
         return result;
       } catch (error) {
         if (getApiError(error).code === "NOTES_CHANGED") setConflict(true);
@@ -225,6 +227,20 @@ export function useNotesSaving({
     }
   }, [deleteMutation, editor]);
 
+  /** Puts the saved note back in the editor, as if nothing was typed. */
+  const revert = useCallback(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor
+      .chain()
+      .setMeta(INTERNAL_CHANGE, true)
+      .setContent(saved ? fromDoc(saved.doc) : "")
+      .run();
+    // A save still running began from the note just put away: its answer must
+    // not mark this one clean (see saveNow).
+    revision.current += 1;
+    setDirty(false);
+  }, [editor, saved]);
+
   const state: NotesSaveState = dirty
     ? "unsaved"
     : !saved
@@ -247,6 +263,7 @@ export function useNotesSaving({
     save,
     publish,
     remove,
+    revert,
     saving: saveMutation.isPending,
     publishing: publishMutation.isPending,
     deleting: deleteMutation.isPending,

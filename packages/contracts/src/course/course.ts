@@ -450,6 +450,49 @@ export const courseIncludesListResponseSchema = z.object({
   items: z.array(courseIncludeItemSchema),
 });
 
+/**
+ * A creator's own option for the "This course includes" card: written once
+ * with "Write your own line", offered on every course they edit. Picking it
+ * copies its words into that course as a `custom` line.
+ */
+export const courseIncludeOptionSchema = z.object({
+  id: z.uuid(),
+  text: z.string().min(1).max(255),
+  detail: z.string().max(255).nullable(),
+  icon: z.string().max(100).nullable(),
+  color: z.string().max(16).nullable(),
+});
+
+export const createCourseIncludeOptionRequestSchema = z.object({
+  text: z.string().trim().min(1).max(COURSE_INCLUDE_TEXT_MAX),
+  detail: z
+    .string()
+    .trim()
+    .max(COURSE_INCLUDE_DETAIL_MAX)
+    .nullable()
+    .optional(),
+  icon: courseIncludeIconSchema.nullable().optional(),
+  color: courseIncludeColorSchema.nullable().optional(),
+});
+
+export const updateCourseIncludeOptionRequestSchema =
+  createCourseIncludeOptionRequestSchema.partial();
+
+export const courseIncludeOptionsListResponseSchema = z.object({
+  items: z.array(courseIncludeOptionSchema),
+});
+
+export type CourseIncludeOption = z.infer<typeof courseIncludeOptionSchema>;
+export type CourseIncludeOptionsListResponse = z.infer<
+  typeof courseIncludeOptionsListResponseSchema
+>;
+export type CreateCourseIncludeOptionRequest = z.infer<
+  typeof createCourseIncludeOptionRequestSchema
+>;
+export type UpdateCourseIncludeOptionRequest = z.infer<
+  typeof updateCourseIncludeOptionRequestSchema
+>;
+
 export type CourseIncludeItem = z.infer<typeof courseIncludeItemSchema>;
 export type CreateCourseIncludeRequest = z.infer<
   typeof createCourseIncludeRequestSchema
@@ -1237,6 +1280,7 @@ z.globalRegistry.add(courseAccessRuleSchema, { id: "CourseAccessRule" });
 z.globalRegistry.add(coursePricingSchema, { id: "CoursePricing" });
 z.globalRegistry.add(courseSettingsSchema, { id: "CourseSettings" });
 z.globalRegistry.add(courseIncludeItemSchema, { id: "CourseIncludeItem" });
+z.globalRegistry.add(courseIncludeOptionSchema, { id: "CourseIncludeOption" });
 z.globalRegistry.add(courseIncludesListResponseSchema, {
   id: "CourseIncludesListResponse",
 });

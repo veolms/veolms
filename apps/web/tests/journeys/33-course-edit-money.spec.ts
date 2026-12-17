@@ -81,10 +81,14 @@ test("a new price on a published course waits for Save price", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save price" })).toBeVisible();
 
-  // Reloading with a change waiting asks first; after it the page shows
-  // the price that was saved.
+  // Reloading with a change waiting asks first; after it the waiting price
+  // is offered back, and Discard shows the price that was saved.
   page.once("dialog", (dialog) => void dialog.accept());
   await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
@@ -105,7 +109,13 @@ test("a wrong price says why and is not saved", async ({ page, academy }) => {
   await expect(
     page.getByText("Sale price cannot be greater than original price."),
   ).toBeVisible();
+  // The typed price is kept on this computer and offered back; Discard
+  // puts the saved one back.
   await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("4999");
@@ -128,4 +138,33 @@ test("fixed access of 30 days stays 30 days", async ({ page, academy }) => {
   await expect(page.getByRole("combobox", { name: "Unit" })).toHaveText(
     /Days/u,
   );
+});
+
+test("a partial access price being typed survives closing and opening its row", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Partial price kept",
+    status: "draft",
+    pricing: "paid",
+    price: 2999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  const row = page.getByRole("button", { name: /^Partial access/u });
+  await row.click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Add partial access" }).click();
+  // The partial access price, not the course's own (both are "Selling
+  // price"): found inside the Partial access row's own body.
+  const body = page.locator(
+    `[id="${await row.getAttribute("aria-controls")}"]`,
+  );
+  const price = body.getByLabel(/^Selling price/u);
+  await price.fill("1499");
+  // Closed and opened again before Save: the price is still there.
+  await row.click();
+  await expect(price).toBeHidden();
+  await row.click();
+  await expect(price).toHaveValue("1499");
 });

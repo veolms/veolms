@@ -5,6 +5,8 @@ import {
 } from "@tanstack/react-query";
 import type {
   ChatForwardRequest,
+  ChatTaskCreateRequest,
+  ChatTaskUpdateRequest,
   ChatMessage,
   ChatProfile,
   ChatReason,
@@ -13,10 +15,15 @@ import type {
   ChatRoomSummary,
   ChatSpeechOutput,
   ChatSpeechStatus,
+  ChatStartDirectRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
-import { applyMessages, type ChatThread } from "./chat.cache";
+import {
+  applyMessages,
+  applyStartedDirect,
+  type ChatThread,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService, type ChatRoomList } from "./chat.service";
 
@@ -132,6 +139,38 @@ export function useStarMessage() {
       chatService.star(v.roomId, v.seq, v.starred),
     onSuccess: () =>
       void client.invalidateQueries({ queryKey: chatKeys.stars() }),
+  });
+}
+
+/** Make a message a task, change it (status, person, day, title) or remove it. */
+export function useChatTask() {
+  const client = useQueryClient();
+  const apply = useMessageResult();
+  return useMutation({
+    mutationFn: (
+      v: { roomId: string; seq: number } & (
+        | { change: "make"; task: ChatTaskCreateRequest }
+        | { change: "update"; task: ChatTaskUpdateRequest }
+        | { change: "remove" }
+      ),
+    ) =>
+      v.change === "make"
+        ? chatService.makeTask(v.roomId, v.seq, v.task)
+        : v.change === "remove"
+          ? chatService.removeTask(v.roomId, v.seq)
+          : chatService.updateTask(v.roomId, v.seq, v.task),
+    onSuccess: ({ message }) => {
+      apply(message);
+      // The task lists and the open count (the chat's bar, the chat list).
+      void client.invalidateQueries({
+        queryKey: chatKeys.tasks(message.roomId),
+      });
+      void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
+      void client.invalidateQueries({
+        queryKey: chatKeys.room(message.roomId),
+      });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
   });
 }
 
@@ -276,9 +315,67 @@ export function useClearChat() {
 export function useStartDirect() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (userId: string) => chatService.startDirect(userId),
+    mutationFn: (userId: string) => chatService.startDirect({ userId }),
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+export function useCreateTeamRoom() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: chatService.createTeamRoom,
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/** Group admins: add people to a team group, or take one out. */
+export function useAddTeamMembers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userIds: string[] }) =>
+      chatService.addTeamMembers(v.roomId, v.userIds),
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", room.id],
+      });
+    },
+  });
+}
+
+export function useRemoveTeamMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userId: string }) =>
+      chatService.removeTeamMember(v.roomId, v.userId),
+    onSuccess: (_d, v) => {
+      void client.invalidateQueries({ queryKey: chatKeys.room(v.roomId) });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", v.roomId],
+      });
+    },
+  });
+}
+
+/**
+ * The first message of a draft private chat: opens the chat and sends it
+ * in one request, then fills the cache so the real chat shows at once.
+ */
+export function useSendFirstDirectMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Required<ChatStartDirectRequest>) =>
+      chatService.startDirect(input),
+    onSuccess: (result) => {
+      applyStartedDirect(client, result);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     },
   });

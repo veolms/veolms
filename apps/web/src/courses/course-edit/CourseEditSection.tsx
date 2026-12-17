@@ -4,7 +4,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import type { Icon } from "@phosphor-icons/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { IconTile } from "../../components/lesson-editor/IconTile";
@@ -87,6 +87,10 @@ export function ClosedSettingsSection({
 }) {
   const Heading = inset ? "h4" : "h3";
   const [open, setOpen] = useState(false);
+  // Once opened, the body stays mounted while closed (hidden, and out of
+  // reach of focus), so a half-typed change in it survives closing the row.
+  const [opened, setOpened] = useState(false);
+  if (open && !opened) setOpened(true);
   const bodyId = useId();
   // MotionConfig's "user" setting stops only movement; height and fade
   // would still run, so with less motion the row opens at once.
@@ -107,10 +111,10 @@ export function ClosedSettingsSection({
         >
           <IconTile colour={colour} icon={icon} size="sm" />
           <span className="min-w-0 flex-1">
-            <span className="block text-[0.9375rem] leading-snug font-bold text-(--text)">
+            <span className="block text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold text-(--text)">
               {title}
             </span>
-            <span className="mt-0.5 block text-[0.84375rem] leading-normal font-normal text-(--le-text-2) sm:truncate">
+            <span className="mt-0.5 block text-[calc(0.84375rem*var(--le-scale,1))] leading-normal font-normal text-(--le-text-2) sm:truncate">
               {summary}
             </span>
           </span>
@@ -122,21 +126,28 @@ export function ClosedSettingsSection({
           />
         </button>
       </Heading>
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            id={bodyId}
-            key="body"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.22 }}
-            className="overflow-hidden"
-          >
-            <div className="px-4.5 pb-2 sm:pl-15.75">{children}</div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      {opened ? (
+        <motion.div
+          id={bodyId}
+          initial={{ height: 0, opacity: 0 }}
+          // Hidden by visibility, not display: none, so Motion can still
+          // measure "auto" when the row opens again.
+          animate={
+            open
+              ? { visibility: "visible", height: "auto", opacity: 1 }
+              : {
+                  height: 0,
+                  opacity: 0,
+                  transitionEnd: { visibility: "hidden" },
+                }
+          }
+          transition={{ duration: reduceMotion ? 0 : 0.22 }}
+          inert={!open}
+          className="overflow-hidden"
+        >
+          <div className="px-4.5 pb-2 sm:pl-15.75">{children}</div>
+        </motion.div>
+      ) : null}
     </section>
   );
 }

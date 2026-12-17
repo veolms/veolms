@@ -68,7 +68,7 @@ export function StagedChangeBar({
               aria-hidden="true"
               className="mt-0.5 shrink-0 text-(--status-changes)"
             />
-            <div className="min-w-0 text-[0.84rem] leading-normal text-(--text)">
+            <div className="min-w-0 text-[calc(0.84rem*var(--le-scale,1))] leading-normal text-(--text)">
               <p className="m-0">{message}</p>
               {error ? (
                 <p
@@ -84,7 +84,7 @@ export function StagedChangeBar({
             {reason ? (
               <span
                 id={reasonId}
-                className="text-[0.78rem] font-medium text-(--muted) max-sm:basis-full"
+                className="text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--muted) max-sm:basis-full"
               >
                 {reason}
               </span>
@@ -94,7 +94,7 @@ export function StagedChangeBar({
               onClick={onUndo}
               disabled={saving}
               aria-describedby={saving ? reasonId : undefined}
-              className="h-9 px-3 text-[0.84rem] max-sm:h-11 max-sm:flex-1"
+              className="h-9 px-3 text-[calc(0.84rem*var(--le-scale,1))] max-sm:h-11 max-sm:flex-1"
             >
               <ArrowCounterClockwise
                 size={15}
@@ -109,7 +109,7 @@ export function StagedChangeBar({
               onClick={onSave}
               disabled={saveOff}
               aria-describedby={reason ? reasonId : undefined}
-              className="h-9 px-3.5 text-[0.84rem] max-sm:h-11 max-sm:flex-1"
+              className="h-9 px-3.5 text-[calc(0.84rem*var(--le-scale,1))] max-sm:h-11 max-sm:flex-1"
             >
               {saving ? (
                 <CircleNotch

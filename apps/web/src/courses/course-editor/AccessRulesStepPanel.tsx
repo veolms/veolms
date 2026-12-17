@@ -112,10 +112,10 @@ export function AccessRulesStepPanel({
             <Check size={12} weight="bold" />
           </span>
           <div className="min-w-0">
-            <p className="m-0 text-[0.875rem] leading-snug font-semibold text-(--text)">
+            <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
               Everyone
             </p>
-            <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+            <p className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
               Anyone on the academy can buy or join this course.
             </p>
           </div>
@@ -290,10 +290,10 @@ function LengthChoice({
         className="mt-0.5 size-4.5 shrink-0 cursor-pointer accent-(--accent) disabled:cursor-not-allowed"
       />
       <span className="min-w-0">
-        <span className="block text-[0.875rem] leading-snug font-semibold text-(--text)">
+        <span className="block text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
           {title}
         </span>
-        <span className="mt-0.5 block text-[0.8125rem] leading-normal text-(--le-text-2)">
+        <span className="mt-0.5 block text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           {line}
         </span>
       </span>
@@ -331,7 +331,7 @@ function FixedLength({
       <span className="flex items-center gap-2">
         <label
           htmlFor={inputId}
-          className="text-[0.84375rem] font-semibold text-(--text)"
+          className="text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)"
         >
           How long
         </label>
@@ -347,7 +347,7 @@ function FixedLength({
           aria-describedby={days ? totalId : undefined}
           onChange={(event) => onValueChange(parseInt(event.target.value, 10))}
           onBlur={onValueBlur}
-          className="le-field h-10 w-28 rounded-[10px] px-3.5 text-[0.875rem] font-semibold text-(--text) outline-none disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11"
+          className="le-field h-10 w-28 rounded-[10px] px-3.5 text-[calc(0.875rem*var(--le-scale,1))] font-semibold text-(--text) outline-none disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11"
         />
         <div className="w-44 max-sm:flex-1">
           <DescribedSelect<DurationUnit>
@@ -363,7 +363,7 @@ function FixedLength({
       {days ? (
         <p
           id={totalId}
-          className="m-0 text-[0.8125rem] leading-normal text-(--le-text-2)"
+          className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)"
         >
           = {dayCount(days)}. A learner who joins today has access until{" "}
           {formatLongDate(accessEndDate(days, new Date()))}.
@@ -401,12 +401,12 @@ function TakingPartRow({
       <IconTile colour={colour} icon={icon} size="sm" />
       <div className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="text-[0.875rem] leading-snug font-semibold text-(--text)">
+          <span className="text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
             {name}
           </span>
           {status}
         </span>
-        <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+        <p className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           {line}
         </p>
       </div>

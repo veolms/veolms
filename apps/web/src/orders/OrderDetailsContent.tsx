@@ -450,7 +450,7 @@ export function OrderDetailsContent({
 
       {footer.length > 0 && (
         <div
-          className={`grid shrink-0 grid-cols-2 gap-2 border-t border-(--border) p-3 ${variant === "phone" ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : ""}`}
+          className={`grid shrink-0 grid-cols-2 gap-2 border-t border-(--border) p-3 ${variant === "phone" ? "pb-[max(0.75rem,var(--app-inset-bottom))]" : ""}`}
         >
           {footer}
         </div>
