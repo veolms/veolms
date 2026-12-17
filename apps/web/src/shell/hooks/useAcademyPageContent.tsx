@@ -525,6 +525,7 @@ export function useAcademyPageContent({
             onExitSettings={onExitSettings}
             showBackButton={showPageBackButton}
             theme={theme}
+            resolvedTheme={resolvedTheme}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => void toggleFullscreen()}
             onThemeChange={(next, origin) => {

@@ -5,6 +5,10 @@ import {
   skipActiveThemeViewTransitions,
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
+import {
+  resumeCustomTheme,
+  suspendCustomTheme,
+} from "../../custom-themes/customThemeRuntime";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import type { ThemePreference, AppearanceOption } from "../academyShellTypes";
 
@@ -20,6 +24,8 @@ export interface UsePalettePreviewArgs {
   setReadingModeMenu: Dispatch<SetStateAction<"desktop" | "mobile" | null>>;
   setMobilePaletteMenu: Dispatch<SetStateAction<boolean>>;
   paletteStyleRequestRef: RefObject<number>;
+  paletteSelectionRequestRef: RefObject<number>;
+  paletteSelectionPendingRef: RefObject<boolean>;
   revertPalettePreviewRef: RefObject<
     ((origin?: ThemeRevealOrigin) => void) | null
   >;
@@ -64,6 +70,8 @@ export function usePalettePreview({
   setReadingModeMenu,
   setMobilePaletteMenu,
   paletteStyleRequestRef,
+  paletteSelectionRequestRef,
+  paletteSelectionPendingRef,
   revertPalettePreviewRef,
   activateAppearanceOptionRef,
   appearanceModeTriggerRef,
@@ -74,17 +82,23 @@ export function usePalettePreview({
   changePalette,
 }: UsePalettePreviewArgs): UsePalettePreviewResult {
   const previewAcademyTheme = (themeId: string, origin?: ThemeRevealOrigin) => {
+    // A custom theme paints inline tokens that would hide the previewed
+    // built-in palette. Take it off the screen only once the preview can be
+    // shown: a failed or superseded load must keep the custom theme in place.
+    // The selection is kept and put back if the preview is cancelled.
     const requestId = ++paletteStyleRequestRef.current;
     // No transition when the previewed theme already matches the displayed
     // one; keyboard previews carry the focused swatch's center and pointer
     // previews carry the pointer position as the reveal origin.
     if (themeId === displayedAcademyTheme) {
+      suspendCustomTheme();
       setPalettePreviewTheme(themeId);
       return;
     }
     void ensureAcademyPaletteStylesheets(themeId)
       .then(() => {
         if (paletteStyleRequestRef.current !== requestId) return;
+        suspendCustomTheme();
         applyWithThemeViewTransition(
           () =>
             flushSync(() => {
@@ -105,9 +119,19 @@ export function usePalettePreview({
   // swatch's center; other dismissals pass nothing for the corner
   // fallback.
   const revertPalettePreview = (origin?: ThemeRevealOrigin) => {
+    // Cancelling a preview invalidates a pending preview load, never the
+    // confirmed selection that is still loading its own stylesheet.
     paletteStyleRequestRef.current += 1;
+    if (paletteSelectionPendingRef.current) {
+      // The confirmed choice owns the palette until it commits; a menu close
+      // or hidden controls must not paint the old theme back over it.
+      return;
+    }
     if (!palettePreviewTheme || palettePreviewTheme === academyTheme) {
       setPalettePreviewTheme(null);
+      // The built-in palette was already on screen; a still-selected custom
+      // theme only needs painting again.
+      resumeCustomTheme();
       return;
     }
     const committedTheme = academyTheme;
@@ -116,6 +140,9 @@ export function usePalettePreview({
         flushSync(() => {
           setPalettePreviewTheme(null);
           commitPalette(committedTheme);
+          // Paint the still-selected custom theme again in the same commit
+          // the preview is reverted in.
+          resumeCustomTheme();
         }),
       "palette",
       origin,
