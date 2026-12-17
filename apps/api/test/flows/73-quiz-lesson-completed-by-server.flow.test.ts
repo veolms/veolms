@@ -325,9 +325,11 @@ await test("a pass on a removed quiz does not keep the lesson finished for the q
   const second = await publishedQuiz("New quiz");
   const secondLink = await assignQuiz(course, 1, second.versionId);
   assert.equal(secondLink.status, 201, failure(secondLink));
+  // Taking the old quiz out hid the now-empty lesson; staff show it again
+  // when they put the new quiz on it.
   await flow.database
     .updateTable("course_lessons")
-    .set({ content_type: "quiz" })
+    .set({ content_type: "quiz", is_published: true })
     .where("id", "=", lessonId)
     .execute();
   await takeQuiz(learner.client, secondLink.body.data!.id, false);
