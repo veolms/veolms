@@ -10,6 +10,11 @@ import {
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import {
+  VideoProcessingGears,
+  describeTimeLeft,
+  type VideoProcessing,
+} from "./VideoProcessingNotice";
+import {
   PlayerErrorNotice,
   PlayerThemeProvider,
   getPlayerThemeStyle,
@@ -349,6 +354,8 @@ export interface LessonVideoPlayerProps {
      * the one for things not found. Without it the message stands alone.
      */
     illustration?: OctopusKind;
+    /** A video still being prepared: turning gears and the time left. */
+    processing?: VideoProcessing;
     /**
      * A reading lesson's text (Markdown). The full player shows it where the
      * video would be, in place of the title and message.
@@ -2149,11 +2156,21 @@ export function LessonVideoPlayer({
                     </div>
                   )
                 ) : null}
+                {playbackAccessError.processing ? (
+                  <VideoProcessingGears />
+                ) : null}
                 <div className="space-y-1">
                   <h2 className="text-base font-semibold">{gateTitle}</h2>
                   <p className="text-sm text-white/70">
                     {playbackAccessError.message}
                   </p>
+                  {playbackAccessError.processing ? (
+                    <p role="status" className="text-sm font-medium text-white">
+                      {describeTimeLeft(
+                        playbackAccessError.processing.secondsLeft,
+                      )}
+                    </p>
+                  ) : null}
                 </div>
                 {playbackAccessError.onAction ? (
                   <button
