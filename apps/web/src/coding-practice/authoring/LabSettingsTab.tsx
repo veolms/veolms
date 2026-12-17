@@ -1,18 +1,33 @@
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
 import { InfoIcon } from "@phosphor-icons/react/Info";
 import { LifebuoyIcon } from "@phosphor-icons/react/Lifebuoy";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import type { CodingDifficulty } from "@veolms/contracts";
+import type {
+  CodingDifficulty,
+  CodingExercise,
+  CourseCodingExercise,
+  RestoreCodingExerciseRequest,
+} from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { ChoiceButtons } from "../../components/lesson-editor/ChoiceButtons";
 import {
   SettingGroup,
   SettingRow,
 } from "../../components/lesson-editor/SettingRow";
+import { useEditorDrafts } from "../../editing/drafts";
+import { usePageHistory } from "../../editing/history";
+import { type PendingDelete, usePageSave } from "../../editing/save";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
 import { getApiError } from "../../lib/api-error";
-import { useDeleteCodingExercise } from "../../services/coding-practice";
+import { useGetThingUses } from "../../services/courses";
+import {
+  codingKeys,
+  codingPracticeService,
+  useRestoreCodingExercise,
+} from "../../services/coding-practice";
+import { lessonNotesKeys } from "../../services/lesson-notes";
 import { LAB_FIELD } from "../shared/ui";
 import { MocksEditor } from "./ExtrasEditors";
 import {
@@ -20,6 +35,7 @@ import {
   PracticeFormatFields,
   TopicsRow,
 } from "./PracticeFormatFields";
+import { restoreLinksOf } from "./labAddStep";
 import type { ExerciseForm } from "./useExerciseForm";
 
 type Change = (patch: Partial<ExerciseForm>) => void;
@@ -30,15 +46,24 @@ type Change = (patch: Partial<ExerciseForm>) => void;
  * anything different from before; only the layout changed.
  */
 export function LabSettingsTab({
-  exerciseId,
+  exercise,
   form,
   change,
   onDeleted,
+  onClearPending,
+  titleBox,
 }: {
-  exerciseId: string;
+  exercise: CodingExercise;
   form: ExerciseForm;
   change: Change;
   onDeleted?: () => void;
+  onClearPending?: () => void;
+  /** Leaving or Escape in the title box; the line an emptied name shows. */
+  titleBox?: {
+    notice: string | null;
+    done: () => void;
+    escape: () => void;
+  };
 }) {
   const ids = useId();
   return (
@@ -56,11 +81,30 @@ export function LabSettingsTab({
         >
           <input
             id={`${ids}-title`}
+            data-edit-path={`lab:${exercise.id}.title`}
             value={form.title}
             onChange={(event) => change({ title: event.target.value })}
+            onBlur={() => titleBox?.done()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") titleBox?.done();
+              // Escape puts the saved name back.
+              if (event.key === "Escape") titleBox?.escape();
+            }}
+            aria-describedby={
+              titleBox?.notice ? `${ids}-title-notice` : undefined
+            }
             className={`${LAB_FIELD} h-9.5`}
             maxLength={160}
           />
+          {titleBox?.notice ? (
+            <p
+              id={`${ids}-title-notice`}
+              role="alert"
+              className="mt-1 text-[0.8rem] font-medium text-(--danger)"
+            >
+              {titleBox.notice}
+            </p>
+          ) : null}
         </SettingRow>
         <SettingRow name="Difficulty" reason="Shown as a label on the card.">
           <ChoiceButtons<CodingDifficulty>
@@ -79,18 +123,28 @@ export function LabSettingsTab({
           reason="A rough guess for one learner."
           controlId={`${ids}-minutes`}
         >
-          <MinutesField
-            id={`${ids}-minutes`}
-            value={form.estimatedMinutes}
-            min={1}
-            max={240}
-            fallback={1}
-            onChange={(estimatedMinutes) => change({ estimatedMinutes })}
-          />
+          <div
+            className="contents"
+            data-edit-path={`lab:${exercise.id}.estimatedMinutes`}
+          >
+            <MinutesField
+              id={`${ids}-minutes`}
+              value={form.estimatedMinutes}
+              min={1}
+              max={240}
+              fallback={1}
+              onChange={(estimatedMinutes) => change({ estimatedMinutes })}
+            />
+          </div>
         </SettingRow>
-        <TopicsRow form={form} change={change} />
+        <div className="contents" data-edit-path={`lab:${exercise.id}.topics`}>
+          <TopicsRow form={form} change={change} />
+        </div>
       </SettingGroup>
-      <PracticeFormatFields form={form} change={change} />
+      {/* Its one text box is the time limit, kept in the settings. */}
+      <div className="contents" data-edit-path={`lab:${exercise.id}.settings`}>
+        <PracticeFormatFields form={form} change={change} />
+      </div>
       <SettingGroup
         colour="teal"
         icon={LifebuoyIcon}
@@ -128,91 +182,147 @@ export function LabSettingsTab({
         title="Network requests"
         purpose="Code in this lab has no internet. List the requests it may make and what they answer."
       >
-        <MocksEditor
-          mocks={form.settings.mocks}
-          onChange={(mocks) =>
-            change({ settings: { ...form.settings, mocks } })
-          }
-        />
+        <div
+          className="contents"
+          data-edit-path={`lab:${exercise.id}.settings`}
+        >
+          <MocksEditor
+            mocks={form.settings.mocks}
+            onChange={(mocks) =>
+              change({ settings: { ...form.settings, mocks } })
+            }
+          />
+        </div>
       </SettingGroup>
       {onDeleted ? (
-        <DeleteLabGroup exerciseId={exerciseId} onDeleted={onDeleted} />
+        <DeleteLabGroup
+          exercise={exercise}
+          title={form.title}
+          onDeleted={onDeleted}
+          onClearPending={onClearPending}
+        />
       ) : null}
     </div>
   );
 }
 
 /**
- * "Delete this lab": "Delete lab" asks first ("Delete this lab?"), then
- * Delete or Cancel. Focus moves to Cancel when the question opens and back
- * to "Delete lab" when it closes, so the keyboard never lands on nothing.
+ * "Delete this lab": asks through the page (`askDelete` with `uses`) and
+ * queues deletion for Save, so Delete or Undo works before and after Save.
  */
 function DeleteLabGroup({
-  exerciseId,
+  exercise,
+  title,
   onDeleted,
+  onClearPending,
 }: {
-  exerciseId: string;
+  exercise: CodingExercise;
+  title: string;
   onDeleted: () => void;
+  onClearPending?: () => void;
 }) {
-  const remove = useDeleteCodingExercise();
-  const [confirming, setConfirming] = useState(false);
-  const askRef = useRef<HTMLButtonElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const qc = useQueryClient();
+  const { askDelete, queueDelete, cancelDelete } = usePageSave();
+  const { pushPendingDelete } = usePageHistory();
+  const restoreMutation = useRestoreCodingExercise();
+  // The page's course: the lab's first link may be in another course.
+  const courseId =
+    useEditorDrafts()?.courseId ?? exercise.assignments[0]?.courseId ?? "";
+  const getThingUses = useGetThingUses(courseId);
+
+  const requestDelete = async () => {
+    const labelTitle = title.trim() || exercise.title || "Untitled lab";
+    const links = restoreLinksOf(exercise);
+    const yes = await askDelete({
+      kind: "lab",
+      name: labelTitle,
+      uses: courseId ? () => getThingUses("lab", exercise.id) : undefined,
+    });
+    if (!yes) return;
+
+    const deleteKey = `lab:${exercise.id}`;
+    const deleteLabel = `Lab '${labelTitle}'`;
+    // While the delete waits, every list leaves the lab out by the page's
+    // queued deletes; the data itself is left alone.
+    const stageHide = () => {
+      const pending: PendingDelete = {
+        key: deleteKey,
+        label: deleteLabel,
+        part: "practice",
+        thing: `lab:${exercise.id}`,
+        send: async () => {
+          try {
+            await codingPracticeService.deleteExercise(exercise.id);
+            onClearPending?.();
+            // Gone on the server: out of the list before it is fetched.
+            if (courseId)
+              qc.setQueryData<CourseCodingExercise[]>(
+                codingKeys.courseExercises(courseId),
+                (old) => old?.filter((item) => item.id !== exercise.id),
+              );
+            void qc.invalidateQueries({ queryKey: codingKeys.all });
+            void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return { ok: false, reason: getApiError(error).message };
+          }
+        },
+        bringBack: () => {
+          void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+        },
+        restoreSaved: async () => {
+          try {
+            await restoreMutation.mutateAsync({
+              exerciseId: exercise.id,
+              payload: { links },
+            });
+            await qc.invalidateQueries({ queryKey: codingKeys.all });
+            void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return { ok: false, reason: getApiError(error).message };
+          }
+        },
+        serverAction: () => ({
+          kind: "codingExercise.delete",
+          ids: { exerciseId: exercise.id },
+          body: { links },
+        }),
+      };
+      queueDelete(pending);
+      onDeleted();
+    };
+
+    stageHide();
+    pushPendingDelete({
+      deleteKey,
+      label: deleteLabel,
+      part: "practice",
+      thing: `lab:${exercise.id}`,
+      cancel: () => cancelDelete(deleteKey),
+      requeue: () => stageHide(),
+    });
+  };
+
   return (
     <SettingGroup
       colour="red"
       icon={TrashIcon}
       title="Delete this lab"
-      purpose="You are asked to confirm first."
+      purpose="Removes the lab when you save the page."
     >
       <SettingRow
         name="Delete"
         reason="Removes the lab and learners' attempts on it."
       >
         <div className="flex flex-wrap items-center gap-2">
-          {confirming ? (
-            <>
-              <span className="text-sm font-semibold text-(--text)">
-                Delete this lab?
-              </span>
-              <Button
-                variant="danger"
-                disabled={remove.isPending}
-                onClick={() =>
-                  remove.mutate(exerciseId, { onSuccess: () => onDeleted() })
-                }
-              >
-                Delete
-              </Button>
-              <Button
-                ref={cancelRef}
-                variant="quiet"
-                onClick={() => {
-                  setConfirming(false);
-                  requestAnimationFrame(() => askRef.current?.focus());
-                }}
-              >
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <Button
-              ref={askRef}
-              variant="dangerOutline"
-              elevation="flat"
-              onClick={() => {
-                setConfirming(true);
-                requestAnimationFrame(() => cancelRef.current?.focus());
-              }}
-            >
-              Delete lab
-            </Button>
-          )}
-          {remove.error ? (
-            <span role="alert" className="text-sm text-(--danger)">
-              {getApiError(remove.error).message}
-            </span>
-          ) : null}
+          <Button
+            variant="dangerOutline"
+            elevation="flat"
+            onClick={() => void requestDelete()}
+          >
+            Delete lab
+          </Button>
         </div>
       </SettingRow>
     </SettingGroup>

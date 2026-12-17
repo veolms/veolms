@@ -66,6 +66,16 @@ export interface LessonContentPartProps {
   onMediaAttached?: (
     mediaAssetId: string,
   ) => void | boolean | Promise<void | boolean>;
+  /** Called with uploaded video's asset id when parent defers attach until Save. */
+  onMediaReady?: (mediaAssetId: string) => void;
+  /** See `LessonVideoUpload`'s `onWorkChange`. */
+  onVideoWorkChange?: (work: "uploading" | "processing" | null) => void;
+  /**
+   * The video handed over by `onMediaReady` and not saved yet. While it is
+   * the one shown, the file chosen for it plays here: the lesson's player
+   * plays only the saved video.
+   */
+  pendingVideoMediaId?: string | null;
   onProcessingComplete?: () => void | Promise<void>;
   /** Where "Import from YouTube" imports to; null hides the option. */
   youtubeImport?: YoutubeImportTarget | null;
@@ -192,6 +202,9 @@ export function LessonContentPart({
   savedContentType,
   onUploadMedia,
   onMediaAttached,
+  onMediaReady,
+  onVideoWorkChange,
+  pendingVideoMediaId = null,
   onProcessingComplete,
   youtubeImport = null,
   onVideoUploadActiveChange,
@@ -216,6 +229,36 @@ export function LessonContentPart({
   const [videoProcessing, setVideoProcessing] = useState<{
     secondsLeft: number | null;
   } | null>(null);
+  const previewFileRef = useRef(previewFile);
+  previewFileRef.current = previewFile;
+  // The file a handed-over video was made from, by its id.
+  const [readyVideoFile, setReadyVideoFile] = useState<{
+    id: string;
+    file: File;
+  } | null>(null);
+  const handOverVideo = useMemo(
+    () =>
+      onMediaReady
+        ? (mediaAssetId: string) => {
+            const file = previewFileRef.current;
+            if (file) setReadyVideoFile({ id: mediaAssetId, file });
+            onMediaReady(mediaAssetId);
+          }
+        : undefined,
+    [onMediaReady],
+  );
+  // Videos whose processing finished while this part was open.
+  const [processedVideoIds, setProcessedVideoIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const keptVideoFile =
+    !previewFile &&
+    contentType === "video" &&
+    readyVideoFile &&
+    pendingVideoMediaId === readyVideoFile.id &&
+    mediaInfo?.id === readyVideoFile.id
+      ? readyVideoFile.file
+      : null;
   // A text file dropped on the document's upload area, for the reading.
   const [pendingReadingFile, setPendingReadingFile] = useState<File | null>(
     null,
@@ -265,13 +308,15 @@ export function LessonContentPart({
         iconClassName="text-(--part-content)"
         place={place}
       >
-        <LessonContentTypeSelector
-          variant="compact"
-          value={contentType}
-          onChange={(type) => onDraftChange({ contentType: type })}
-          disabled={isSaving || !canEditContent}
-          filledTypes={filledContentTypes}
-        />
+        <div data-edit-path={isPage ? "lesson.contentType" : undefined}>
+          <LessonContentTypeSelector
+            variant="compact"
+            value={contentType}
+            onChange={(type) => onDraftChange({ contentType: type })}
+            disabled={isSaving || !canEditContent}
+            filledTypes={filledContentTypes}
+          />
+        </div>
         <p className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
           Add as many types as you like. Learners see the one selected.
         </p>
@@ -290,22 +335,27 @@ export function LessonContentPart({
         iconClassName="text-(--part-practice)"
         place={place}
       >
-        <DescribedSelect
-          ariaLabel="Lesson visibility"
-          value={isPublished ? "published" : "draft"}
-          onValueChange={(val) =>
-            onDraftChange({ isPublished: val === "published" })
-          }
-          options={PAGE_VISIBILITY_OPTIONS}
-          disabled={isSaving || !canPublish}
-          onPanel={place === "panel"}
-        />
+        <div data-edit-path={isPage ? "lesson.isPublished" : undefined}>
+          <DescribedSelect
+            ariaLabel="Lesson visibility"
+            value={isPublished ? "published" : "draft"}
+            onValueChange={(val) =>
+              onDraftChange({ isPublished: val === "published" })
+            }
+            options={PAGE_VISIBILITY_OPTIONS}
+            disabled={isSaving || !canPublish}
+            onPanel={place === "panel"}
+          />
+        </div>
         <p className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
           Learners see the lesson only while it is published.
         </p>
       </SettingsSection>
       <SettingsSection place={place}>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
+        <div
+          data-edit-path={isPage ? "lesson.isPreview" : undefined}
+          className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5"
+        >
           <Gift size={16} aria-hidden="true" className="text-(--part-notes)" />
           <span className="text-[calc(0.8125rem*var(--le-scale,1))] font-bold text-(--text)">
             Free preview
@@ -352,13 +402,20 @@ export function LessonContentPart({
           courseTitle={courseTitle}
           mediaInfo={workspaceMediaInfo}
           playbackRevision={playbackRevision}
-          previewFile={previewFile}
           videoProcessing={videoProcessing}
+          previewFile={previewFile ?? keptVideoFile}
+          previewFileReady={Boolean(
+            keptVideoFile &&
+            readyVideoFile &&
+            processedVideoIds.has(readyVideoFile.id),
+          )}
           // Without a way to attach what is uploaded, nothing is offered.
           disabled={
             isSaving ||
             !canEditContent ||
-            (contentType === "video" ? !onMediaAttached : !onUploadMedia)
+            (contentType === "video"
+              ? !onMediaAttached && !onMediaReady
+              : !onUploadMedia)
           }
           onUploadFile={(file) => {
             if (contentType === "video") {
@@ -368,7 +425,7 @@ export function LessonContentPart({
             void onUploadMedia?.(file);
           }}
           videoUploadSection={
-            onMediaAttached ? (
+            onMediaAttached || onMediaReady ? (
               <LessonVideoUpload
                 ref={videoUploadRef}
                 inline
@@ -379,12 +436,17 @@ export function LessonContentPart({
                 onPreviewFile={setPreviewFile}
                 onProcessingChange={setVideoProcessing}
                 onMediaAttached={onMediaAttached}
+                onMediaReady={handOverVideo}
+                onWorkChange={onVideoWorkChange}
                 youtubeImport={youtubeImport}
                 onActiveChange={onVideoUploadActiveChange}
                 uploadKey={lessonId}
                 uploadTitle={title}
                 onThumbnailAvailable={setProcessingThumbnailMediaId}
-                onProcessingComplete={() => {
+                onProcessingComplete={(mediaAssetId) => {
+                  setProcessedVideoIds((previous) =>
+                    new Set(previous).add(mediaAssetId),
+                  );
                   setPlaybackRevision((revision) => revision + 1);
                   void onProcessingComplete?.();
                 }}
@@ -401,15 +463,17 @@ export function LessonContentPart({
           onInvalidFile={onNotice}
           readingEditor={
             onReadingChange ? (
-              <LessonReadingEditor
-                id={readingEditorId}
-                value={readingBody ?? ""}
-                onChange={onReadingChange}
-                disabled={isSaving || !canEditContent}
-                onError={onNotice}
-                pendingFile={pendingReadingFile}
-                onPendingFileHandled={() => setPendingReadingFile(null)}
-              />
+              <div data-edit-path={isPage ? "lesson.readingBody" : undefined}>
+                <LessonReadingEditor
+                  id={readingEditorId}
+                  value={readingBody ?? ""}
+                  onChange={onReadingChange}
+                  disabled={isSaving || !canEditContent}
+                  onError={onNotice}
+                  pendingFile={pendingReadingFile}
+                  onPendingFileHandled={() => setPendingReadingFile(null)}
+                />
+              </div>
             ) : undefined
           }
           onReadingFile={onReadingChange ? setPendingReadingFile : undefined}

@@ -156,10 +156,13 @@ export function useKeptNotes({
         setCaptured(null);
         return;
       }
-      // A real edit: the note is "Not saved" until Save.
-      editor.commands.setContent(
-        json as Parameters<Editor["commands"]["setContent"]>[0],
-      );
+      // A real edit: the note is "Not saved" until Save. Put back, not
+      // typed: not an undo step.
+      editor
+        .chain()
+        .setMeta("addToHistory", false)
+        .setContent(json as Parameters<Editor["commands"]["setContent"]>[0])
+        .run();
       setCaptured(json);
     },
   });

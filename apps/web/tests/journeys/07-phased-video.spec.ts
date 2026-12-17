@@ -556,8 +556,6 @@ test("the editor explains that a submitted video remains after cancel", async ({
     .first()
     .click();
   await expect(
-    page.getByText(
-      "This submitted video stays attached if you cancel editing.",
-    ),
+    page.getByText("This video stays attached while it processes."),
   ).toBeVisible();
 });

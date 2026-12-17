@@ -55,6 +55,18 @@ export interface ConfirmActionModalProps {
    */
   closeOnConfirm?: boolean;
   /**
+   * With `closeOnConfirm`: runs at the confirming click, before `onClose`,
+   * so the close can tell a confirm from a cancel.
+   */
+  onConfirmStart?: () => void;
+  /**
+   * Shows the cancelling button only, highlighted: for a question whose
+   * only answer is no (the action would be refused). `cancelLabel` names it.
+   * Kept in the same list as the two buttons, so a dialog that turns into
+   * this one keeps focus on its cancelling button.
+   */
+  cancelOnly?: boolean;
+  /**
    * Form fields under the description, for an action that needs a few
    * values. The first field takes focus when the dialog opens, and Enter in
    * a field confirms.
@@ -102,6 +114,8 @@ export function ConfirmActionModal({
   tone = "accent",
   emphasis = "confirm",
   closeOnConfirm = false,
+  onConfirmStart,
+  cancelOnly = false,
   children,
   appearance = "default",
   emphasizedActions = false,
@@ -114,7 +128,7 @@ export function ConfirmActionModal({
   const titleId = `${id}-title`;
   const descriptionId = `${id}-description`;
   const isDanger = tone === "danger";
-  const cancelEmphasized = emphasis === "cancel";
+  const cancelEmphasized = emphasis === "cancel" || cancelOnly;
 
   const dismissThen = useBackDismiss({
     enabled: !isPending,
@@ -214,7 +228,14 @@ export function ConfirmActionModal({
         emphasizedActions && "min-h-11",
         cancelEmphasized && QUIET_ACTION_BUTTON_CLASS,
       )}
-      onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
+      onClick={
+        closeOnConfirm
+          ? () => {
+              onConfirmStart?.();
+              dismissThen(onConfirm);
+            }
+          : onConfirm
+      }
       disabled={isPending || confirmDisabled}
       aria-busy={isPending}
     >
@@ -237,7 +258,14 @@ export function ConfirmActionModal({
               ? "border-0 bg-(--danger) text-white hover:bg-[color-mix(in_srgb,var(--danger)_88%,black)] disabled:opacity-70"
               : loginButtonClasses.primary,
         )}
-        onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
+        onClick={
+          closeOnConfirm
+            ? () => {
+                onConfirmStart?.();
+                dismissThen(onConfirm);
+              }
+            : onConfirm
+        }
         disabled={isPending || confirmDisabled}
         aria-busy={isPending}
       >
@@ -318,9 +346,11 @@ export function ConfirmActionModal({
             {description}
           </p>
           <div className="mt-7 flex flex-col gap-2.5">
-            {cancelEmphasized
-              ? [loginCancelButton, loginConfirmButton]
-              : [loginConfirmButton, loginCancelButton]}
+            {cancelOnly
+              ? [loginCancelButton]
+              : cancelEmphasized
+                ? [loginCancelButton, loginConfirmButton]
+                : [loginConfirmButton, loginCancelButton]}
           </div>
         </div>
       </ModalOverlay>,
@@ -395,9 +425,11 @@ export function ConfirmActionModal({
         ) : null}
 
         <div className="mt-6 flex items-center justify-end gap-2.5 max-[480px]:flex-col-reverse">
-          {cancelEmphasized
-            ? [confirmButton, cancelButton]
-            : [cancelButton, confirmButton]}
+          {cancelOnly
+            ? [cancelButton]
+            : cancelEmphasized
+              ? [confirmButton, cancelButton]
+              : [cancelButton, confirmButton]}
         </div>
       </div>
     </ModalOverlay>,

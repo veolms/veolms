@@ -74,10 +74,8 @@ test("notes typed just before the tab is hidden and the page reloaded come back"
 
   // ---------------------------------- Keep and Save make it permanent
   await page.getByRole("button", { name: "Keep", exact: true }).click();
-  await page
-    .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  // The page's one Save (top bar) saves the notes too.
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
   // Saved: nothing is left in storage to be offered again.
   await expect

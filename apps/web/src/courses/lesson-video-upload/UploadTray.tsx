@@ -275,10 +275,15 @@ export function UploadTray({
 }
 
 /** The tray in a bottom dock of its own, for a page without one. */
-export function UploadTrayDock() {
+export function UploadTrayDock({
+  leaveQuestion = true,
+}: {
+  /** False where the page asks the leave question itself (one blocker only). */
+  leaveQuestion?: boolean;
+}) {
   return (
     <div className="pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
-      <UploadTray />
+      <UploadTray leaveQuestion={leaveQuestion} />
     </div>
   );
 }

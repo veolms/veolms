@@ -1,14 +1,16 @@
 /**
- * Discard pressed while the notes' Save is still on its way. The notes then
- * show the older text again, and when the Save answers they say "Not saved":
- * what the editor shows is not what that Save stored. The discarded words
- * are not shown again, and Save puts the older notes right.
+ * Discard, Save and leaving around notes that were put back after a reload.
+ * On the one-Save page, Save answers the offer (it keeps the put-back words),
+ * so Discard cannot be pressed while the notes Save is on its way. What stays
+ * true: a Save that is on its way stores the words it sent and they are not
+ * lost; leaving meanwhile loses nothing either; and words that were discarded
+ * never come back, not even after a Save.
  */
 import type { Page } from "@playwright/test";
 
 import { storedDrafts } from "./support/kept-work";
 import { CONTROL_URL } from "./support/ports";
-import { expect, test, type TestCourse } from "./support/test";
+import { expect, test, type Academy, type TestCourse } from "./support/test";
 
 const SAVED = "Steep for three minutes.";
 const ADDED = " Then add the milk.";
@@ -42,28 +44,19 @@ function saveStatus(page: Page, words: string) {
   return page.getByRole("status").filter({ hasText: new RegExp(`^${words}$`) });
 }
 
+// The page's one Save (top bar) saves the notes too.
 function notesSave(page: Page) {
-  return page
-    .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name: "Save", exact: true });
+  return page.getByRole("button", { name: "Save", exact: true });
 }
 
-test("Discard while the notes Save is on its way leaves them Not saved", async ({
-  page,
-  academy,
-}) => {
-  // The editor is built on first use.
-  test.setTimeout(240_000);
+/** Notes with a sentence added and the page reloaded: the sentence is offered back. */
+async function notesRestored(page: Page, academy: Academy) {
   const course = await academy.createCourse();
   const lessonId = course.lessons[0]!.id;
   await writeNotes(course);
   await academy.signInAsAdmin();
-  await page.goto(
-    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=notes`,
-  );
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
   await expect(notes(page).getByText(SAVED)).toBeVisible({ timeout: 90_000 });
-
-  // ------------ a sentence added, and the page reloaded before any save
   await notes(page).click();
   await page.keyboard.press("Control+End");
   await page.keyboard.insertText(ADDED);
@@ -77,10 +70,13 @@ test("Discard while the notes Save is on its way leaves them Not saved", async (
     page.getByText(/Restored your unsaved changes from/u),
   ).toBeVisible({ timeout: 90_000 });
   await expect(notes(page)).toContainText(ADDED.trim());
+  return { course, lessonId };
+}
 
-  // ---- Save goes out and is held on its way; Discard is pressed meanwhile
-  let sendSave!: () => void;
-  const mayAnswer = new Promise<void>((resolve) => (sendSave = resolve));
+/** The notes Save is held on its way until `release` is called. */
+async function holdNotesSave(page: Page) {
+  let release!: () => void;
+  const mayAnswer = new Promise<void>((resolve) => (release = resolve));
   let saveStarted!: () => void;
   const started = new Promise<void>((resolve) => (saveStarted = resolve));
   await page.route("**/notes/draft", async (route) => {
@@ -92,28 +88,83 @@ test("Discard while the notes Save is on its way leaves them Not saved", async (
     await mayAnswer;
     await route.continue();
   });
-  await notesSave(page).click();
-  await started;
-  await page.getByRole("button", { name: "Discard", exact: true }).click();
-  await expect(notes(page)).not.toContainText(ADDED.trim());
-  await expect(notes(page)).toContainText(SAVED);
+  return { started, release };
+}
 
-  // ----------- the Save answers: the older notes on screen are Not saved
+test("a Save on its way keeps the put-back words, and Discard is gone", async ({
+  page,
+  academy,
+}) => {
+  // The editor is built on first use.
+  test.setTimeout(240_000);
+  const { lessonId } = await notesRestored(page, academy);
+
+  const held = await holdNotesSave(page);
+  await notesSave(page).click();
+  await held.started;
+  // Save answered the offer: there is nothing left to discard.
+  await expect(
+    page.getByRole("button", { name: "Discard", exact: true }),
+  ).toHaveCount(0);
+  await expect(notes(page)).toContainText(ADDED.trim());
+
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "PUT" &&
       response.url().endsWith("/notes/draft"),
   );
-  sendSave();
+  held.release();
   await answered;
-  await expect(saveStatus(page, "Not saved")).toBeVisible();
-  await expect(notes(page)).not.toContainText(ADDED.trim());
   await page.unroute("**/notes/draft");
-
-  // ------------------- Save puts the older notes right, and they stay so
-  await notesSave(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  // Saved: nothing is left in storage to be offered again.
+  await expect
+    .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
+    .toEqual([]);
+  await page.reload();
+  await expect(notes(page).getByText(ADDED.trim())).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
+});
+
+test("leaving while the notes Save is on its way loses nothing", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const { course, lessonId } = await notesRestored(page, academy);
+
+  const held = await holdNotesSave(page);
+  await notesSave(page).click();
+  await held.started;
+  await page.getByRole("link", { name: /^Back to/u }).click();
+  // Moving away may ask first; the Save is still on its way either way.
+  const leave = page.getByRole("button", { name: "Leave", exact: true });
+  if (await leave.isVisible().catch(() => false)) await leave.click();
+  // A Save that is held is never answered: it dies with the page. The words
+  // are still kept on this computer, so they come back when the page opens.
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
+  await expect(notes(page)).toContainText(ADDED.trim(), { timeout: 90_000 });
+});
+
+test("Discarded words never come back, not even after a Save", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const { lessonId } = await notesRestored(page, academy);
+
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(notes(page)).not.toContainText(ADDED.trim());
+  await expect(notes(page)).toContainText(SAVED);
+
+  // A Save after Discard sends the older notes; the discarded words stay gone.
+  await notes(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText(" ");
+  await page.keyboard.press("Backspace");
+  const save = notesSave(page);
+  if (await save.isEnabled()) await save.click();
   await expect
     .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
     .toEqual([]);

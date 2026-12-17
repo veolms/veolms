@@ -1,10 +1,8 @@
 import type { Icon } from "@phosphor-icons/react";
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CubeIcon as Cube } from "@phosphor-icons/react/Cube";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
-import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -15,7 +13,6 @@ import { Button, buttonClassName } from "../../components/Button";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
 import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
-import { StateButton } from "../../components/StateButton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,10 +32,6 @@ export interface NoteActionsModel {
   stateWords: string;
   state: NotesSaveState;
   busy: boolean;
-  /** Something is not saved yet: "Save" is a button, else "All saved". */
-  dirty: boolean;
-  saving: boolean;
-  onSave: () => void;
   canPublish: boolean;
   publishing: boolean;
   onPublish: () => void;
@@ -96,7 +89,7 @@ const ROW_BUTTON = "h-8.5! rounded-[10px]! px-3! text-[0.8125rem]!";
 
 /**
  * "This note" on the Edit lesson page: the note's state and actions at the
- * top (Publish note, Save, Preview, and Delete notes in a menu), then the
+ * top (Publish note, Preview, and Delete notes in a menu), then the
  * settings of the block under the cursor ("Block") or the note's ideas and
  * headings ("Outline"). It closes fully; the part header keeps the state
  * and Publish note in reach.
@@ -154,21 +147,6 @@ export function NotePanel({
         </p>
         <PublishNoteButton actions={actions} className="h-9.5! w-full" />
         <div className="flex items-center gap-2">
-          <StateButton
-            resting={!actions.dirty}
-            busy={actions.busy}
-            name="Save"
-            activeLabel="Save"
-            restingLabel="All saved"
-            busyLabel={actions.saving ? "Saving…" : undefined}
-            activeVariant="helper"
-            activeIcon={FloppyDisk}
-            restingIcon={Check}
-            onClick={actions.onSave}
-            className={`flex-1 ${ROW_BUTTON}`}
-            // The status line above already says when the note is saved.
-            announce={false}
-          />
           <Button
             variant="helper"
             elevation="flat"

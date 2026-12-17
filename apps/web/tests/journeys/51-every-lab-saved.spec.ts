@@ -1,0 +1,78 @@
+/**
+ * Every lab's changes are saved: on the Edit lesson page's Practice part
+ * staff change lab 1, open lab 2, and press Save at the top; after a reload
+ * lab 1 still has the change.
+ */
+import type { Page } from "@playwright/test";
+
+import { CONTROL_URL } from "./support/ports";
+import { expect, test, type TestCourse } from "./support/test";
+
+const LAB_1 = "Double it";
+const LAB_2 = "Halve it";
+const ADDED = " Zero doubles to zero.";
+
+/** A published function lab on lesson 1, as staff leave it. */
+async function makeLab(course: TestCourse, title: string, name: string) {
+  const response = await fetch(`${CONTROL_URL}/note-labs`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId: course.lessons[0]!.id,
+      title,
+      statement: `Write ${name}(n).`,
+      starter: `function ${name}(n) {\n  return -1;\n}\n`,
+      answer: `function ${name}(n) {\n  return n * 2;\n}\n`,
+      entry: { file: "index.js", name },
+    }),
+  });
+  if (!response.ok) throw new Error(`Lab: ${await response.text()}`);
+}
+
+/** A lab in the "Labs in this lesson" list. */
+function labInList(page: Page, title: string) {
+  return page.getByRole("button", { name: new RegExp(title, "u") }).first();
+}
+
+test("Every lab's changes are saved", async ({ page, academy }) => {
+  // The editor and the lab editor are built on first use.
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await makeLab(course, LAB_1, "double");
+  await makeLab(course, LAB_2, "halve");
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+  const statement = page.getByRole("textbox", { name: "Problem statement" });
+
+  // ----------------------------------------------------- change lab 1
+  await labInList(page, LAB_1).click({ timeout: 90_000 });
+  await expect(statement).toContainText("Write double(n).", {
+    timeout: 60_000,
+  });
+  await statement.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(ADDED);
+  await expect(statement).toContainText(ADDED.trim());
+
+  // ------------------------------------------- open lab 2, then Save
+  await labInList(page, LAB_2).click();
+  await expect(statement).toContainText("Write halve(n).", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status", { name: "Save state" })).toContainText(
+    "Saved",
+    { timeout: 60_000 },
+  );
+
+  // ------------------------------ after a reload, lab 1 has the change
+  await page.reload();
+  await labInList(page, LAB_1).click({ timeout: 90_000 });
+  await expect(statement).toContainText("Write double(n).", {
+    timeout: 60_000,
+  });
+  await expect(statement).toContainText(ADDED.trim());
+  await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
+});

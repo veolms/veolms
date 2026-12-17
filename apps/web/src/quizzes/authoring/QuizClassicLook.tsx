@@ -106,7 +106,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                     }
                   }}
                   onBlur={() => {
-                    if (authoring.quizId) {
+                    if (authoring.quizId && authoring.saveMode !== "page") {
                       authoring.flushDetailsPersistence();
                     }
                   }}
@@ -141,7 +141,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                     }
                   }}
                   onBlur={() => {
-                    if (authoring.quizId) {
+                    if (authoring.quizId && authoring.saveMode !== "page") {
                       authoring.flushDetailsPersistence();
                     }
                   }}

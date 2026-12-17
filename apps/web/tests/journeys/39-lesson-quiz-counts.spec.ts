@@ -201,6 +201,11 @@ test("a note's lab deleted in Practice is no longer counted in the Notes header"
   await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  // The delete waits for the page's one Save, which asks once more.
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save and delete", exact: true })
+    .click();
 
   await partRow(page, "Notes").click();
   await expect(notesHeader.getByText("1 idea", { exact: true })).toBeVisible();

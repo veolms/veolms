@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useEditorDrafts, useKeptRecords } from "../../editing/drafts";
+import { usePageSave } from "../../editing/save";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
@@ -205,8 +206,8 @@ export function LessonPracticePanel({
     exercise.lectures.some((lecture) => lecture.lessonId === lessonId),
   );
 
-  // A lab just deleted: the list may hold it until it is fetched again.
-  const [goneId, setGoneId] = useState<string | null>(null);
+  // A lab waiting to be deleted is left out, whatever a refetch brings.
+  const { queuedDeletes } = usePageSave();
   // With labs and none chosen or being made, a lab with unsaved work kept
   // on this computer opens by itself, else the first.
   const keptLabRecords = useKeptRecords("lab:");
@@ -224,7 +225,9 @@ export function LessonPracticePanel({
       ),
     );
   }, [exercises.data, keptLabRecords, list, setAside]);
-  const openable = list.filter((exercise) => exercise.id !== goneId);
+  const openable = list.filter(
+    (exercise) => !queuedDeletes.has(`lab:${exercise.id}`),
+  );
   // Chosen for good: the record leaves the list once it is put back.
   const [keptOpen, setKeptOpen] = useState<string | null>(null);
   const keptLab = openable.find((exercise) => keptLabIds.includes(exercise.id));
@@ -247,9 +250,11 @@ export function LessonPracticePanel({
       fromAi={fromAi}
       renderHeading={renderLabHeading}
       onBack={() => {
-        // Called only once the lab is deleted.
-        setGoneId(openId);
-        setEditingId(null);
+        // Called once the lab is deleted (again, by Redo): only that lab
+        // closes, not one opened since.
+        setEditingId((current) =>
+          current === null || current === openId ? null : current,
+        );
         setFromAi(false);
       }}
       placement={
@@ -347,7 +352,7 @@ export function LessonPracticePanel({
     >
       {getApiError(exercises.error).message}
     </p>
-  ) : list.length === 0 ? (
+  ) : openable.length === 0 ? (
     <p
       className={`m-0 px-1 text-xs leading-snug text-(--muted) ${STRIP_HIDDEN}`}
     >
@@ -357,7 +362,7 @@ export function LessonPracticePanel({
     </p>
   ) : (
     <div className="grid gap-1">
-      {list.map((exercise, index) => (
+      {openable.map((exercise, index) => (
         <LabListItem
           key={exercise.id}
           number={index + 1}

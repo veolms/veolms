@@ -7,8 +7,7 @@ import { TIPTAP_NODE as N, walkNoteBlocks } from "@veolms/lesson-notes";
 import { NodeSelection } from "@tiptap/pm/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
-import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
-import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
+import { useChangeGroup, usePageSave } from "../../editing/save";
 import { uploadNotePicture, PICTURE_FILE_ACCEPT } from "./notePictureUpload";
 import { useImportNotionImage } from "../../services/lesson-notes";
 import { setLessonNotesUnsaved } from "../../store/unsavedLessonNotes";
@@ -36,6 +35,7 @@ import { NotesToolbar } from "./NotesToolbar";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
 import { useKeptNotes } from "./useKeptNotes";
 import { useNoteEditor } from "./useNoteEditor";
+import { useNotesHistoryBridge } from "./useNotesHistoryBridge";
 import {
   currentNote,
   NOTES_SAVE_STATE_WORDS,
@@ -132,7 +132,6 @@ export function NotesEditorSession({
   const [preview, setPreview] = useState<ReturnType<typeof currentNote> | null>(
     null,
   );
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const svgInputRef = useRef<HTMLInputElement | null>(null);
   // The quiz or lab open in the builder panel, and the control that opened
   // it (focus goes back there when the panel closes).
@@ -164,6 +163,10 @@ export function NotesEditorSession({
     pos: number;
   } | null>(null);
   const importImage = useImportNotionImage(courseId, lessonId);
+  // Notes waiting to be deleted take nothing in (a picture or a paste that
+  // finishes later included).
+  const lockedRef = useRef(false);
+  const pageSaving = usePageSave().state.kind === "saving";
 
   const {
     editor,
@@ -174,6 +177,7 @@ export function NotesEditorSession({
     addPictureFiles,
     choosePicture,
   } = useNoteEditor({
+    isLocked: () => lockedRef.current,
     placeholder: PLACEHOLDER,
     ariaLabel: "Lesson notes",
     initialDoc: initial ? initial.doc : null,
@@ -200,6 +204,7 @@ export function NotesEditorSession({
     initial,
     onNotice: setMessage,
   });
+  lockedRef.current = saving.queuedDelete;
   // What is typed is kept on this computer until it is saved.
   useKeptNotes({
     editor,
@@ -232,37 +237,29 @@ export function NotesEditorSession({
     [headings, renderLinkBlock],
   );
 
-  // Leaving with unsaved notes asks first: closing the tab, moving to
-  // another page in the app, and (through the store) the Edit lesson page
-  // or the course studio letting the lesson go.
-  useBeforeUnloadWarning(saving.dirty);
-  // Leaving the page with unsaved notes is asked by the Edit lesson page
-  // itself (UploadTray.tsx), together with a running video upload: a router
-  // keeps only one blocker, so a second one here would hide that question.
+  useNotesHistoryBridge({
+    editor,
+    thing: `notes:${lessonId}`,
+    disabled: saving.queuedDelete,
+  });
+
+  useChangeGroup({
+    id: "notes",
+    label: "Notes",
+    part: "notes",
+    order: 20,
+    unsaved: !saving.queuedDelete && saving.dirty ? ["notes.doc"] : [],
+    problem: null,
+    save: saving.saveForPage,
+  });
+
   useEffect(() => {
     setLessonNotesUnsaved(lessonId, saving.dirty);
   }, [lessonId, saving.dirty]);
   useEffect(() => () => setLessonNotesUnsaved(lessonId, false), [lessonId]);
+
   const busy =
     saving.saving || saving.publishing || saving.deleting || Boolean(importing);
-
-  // Ctrl or Cmd + S saves when the Save button would: not while busy, and
-  // not with nothing to save. The listener reads the latest through a ref.
-  const shortcut = useRef({ busy, dirty: saving.dirty, save: saving.save });
-  shortcut.current = { busy, dirty: saving.dirty, save: saving.save };
-  useEffect(() => {
-    if (!editor) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s")
-        return;
-      if (editor.isDestroyed || !editor.view.hasFocus()) return;
-      event.preventDefault();
-      const { busy: isBusy, dirty, save } = shortcut.current;
-      if (!isBusy && dirty) void save();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editor]);
 
   // Opened straight on the notes (?part=notes): ready to type. The page
   // turns `autoFocus` off once it is done, so a reload does not repeat it.
@@ -294,21 +291,40 @@ export function NotesEditorSession({
     stateWords: NOTES_SAVE_STATE_WORDS[saving.state],
     state: saving.state,
     busy,
-    dirty: saving.dirty,
-    saving: saving.saving,
-    onSave: () => void saving.save(),
     canPublish:
-      !busy && saving.state !== "published" && saving.state !== "empty",
+      !busy &&
+      !saving.queuedDelete &&
+      saving.state !== "published" &&
+      saving.state !== "empty",
     publishing: saving.publishing,
     onPublish: () => void saving.publish(),
     previewing: preview !== null,
     onTogglePreview: togglePreview,
-    canDelete: Boolean(saving.saved),
-    onDelete: () => setConfirmDelete(true),
+    canDelete: Boolean(saving.saved) && !saving.queuedDelete,
+    onDelete: () => void saving.requestDelete(lessonTitle),
   };
 
   const notices = (
     <>
+      {saving.queuedDelete ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+        >
+          <span>
+            These notes will be deleted when you save. Bring them back to write
+            in them again.
+          </span>
+          <Button
+            variant="quiet"
+            // Not while Save sends the delete: it can't be taken back then.
+            disabled={pageSaving}
+            onClick={saving.bringBack}
+          >
+            Bring back
+          </Button>
+        </div>
+      ) : null}
       {saving.conflict ? (
         <div
           role="alert"
@@ -380,16 +396,19 @@ export function NotesEditorSession({
                   />
                 }
                 tools={
-                  <NotesToolbar
-                    editor={editor}
-                    orientation="vertical"
-                    onChooseSvg={() => svgInputRef.current?.click()}
-                    lessonTools={{
-                      courseId,
-                      lessonId,
-                      onMessage: setMessage,
-                    }}
-                  />
+                  // Notes waiting to be deleted are read-only: no tools.
+                  saving.queuedDelete ? null : (
+                    <NotesToolbar
+                      editor={editor}
+                      orientation="vertical"
+                      onChooseSvg={() => svgInputRef.current?.click()}
+                      lessonTools={{
+                        courseId,
+                        lessonId,
+                        onMessage: setMessage,
+                      }}
+                    />
+                  )
                 }
                 onEditQuiz={
                   onEditQuiz ??
@@ -414,18 +433,6 @@ export function NotesEditorSession({
             const files = Array.from(event.target.files ?? []);
             event.target.value = "";
             addPictureFiles(files, null);
-          }}
-        />
-
-        <ConfirmDeleteModal
-          isOpen={confirmDelete}
-          title="Delete these notes?"
-          message="The draft and the published notes are both deleted. Learners will no longer see notes for this lesson. This cannot be undone."
-          confirmLabel="Delete notes"
-          onClose={() => setConfirmDelete(false)}
-          onConfirm={() => {
-            setConfirmDelete(false);
-            void saving.remove();
           }}
         />
         {changing ? (

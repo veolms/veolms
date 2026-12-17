@@ -46,6 +46,10 @@ export function QuestionEditor({
     undoRemoveExplanation,
   } = useQuestionExplanation(authoring, question, partLook);
   const stableQuestionKey = authoring.questionStableKey(question.id);
+  const editPathPrefix =
+    authoring.saveMode === "page" && authoring.quizId
+      ? `quiz:${authoring.quizId}.question:${question.id}`
+      : undefined;
 
   return (
     <div
@@ -152,7 +156,12 @@ export function QuestionEditor({
             }}
           />
           <div className="w-full min-[640px]:w-44">
-            <label className="block">
+            <label
+              className="block"
+              data-edit-path={
+                editPathPrefix ? `${editPathPrefix}.points` : undefined
+              }
+            >
               <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
                 Points <span className="text-(--accent)">*</span>
               </span>
@@ -176,6 +185,9 @@ export function QuestionEditor({
       {explanationOpen ? (
         <section
           aria-label="Explanation"
+          data-edit-path={
+            editPathPrefix ? `${editPathPrefix}.explanation` : undefined
+          }
           className="space-y-3 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center gap-3">
@@ -378,7 +390,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-(--text) outline-none placeholder:text-(--muted) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
                       aria-label={`Option ${optIndex + 1}`}
                       placeholder={`Option ${optIndex + 1}`}
@@ -399,7 +414,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-xs text-(--le-text-3) outline-none placeholder:text-(--le-text-4) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
                       aria-label={`Why option ${optIndex + 1} is wrong / right`}
                       placeholder="Why this is wrong / right"
@@ -464,7 +482,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
                       aria-label={`Option ${optIndex + 1}`}
                       placeholder={`Option ${optIndex + 1}`}
@@ -485,7 +506,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
                       aria-label={`Why option ${optIndex + 1} is wrong / right`}
                       placeholder="Why this is wrong / right"
@@ -542,10 +566,12 @@ export function QuestionEditor({
                   {authoring.editingProblem}.
                 </p>
               ) : (
-                <QuestionSaveStatus
-                  status={authoring.questionSaveStatus}
-                  onRetry={authoring.retryQuestionSave}
-                />
+                authoring.saveMode !== "page" && (
+                  <QuestionSaveStatus
+                    status={authoring.questionSaveStatus}
+                    onRetry={authoring.retryQuestionSave}
+                  />
+                )
               )}
             </div>
           </div>
@@ -612,7 +638,10 @@ export function QuestionEditor({
               {authoring.editingProblem}.
             </p>
           ) : (
-            <AutoSaveIndicator status={authoring.questionSaveStatus} />
+            <AutoSaveIndicator
+              status={authoring.questionSaveStatus}
+              saveMode={authoring.saveMode}
+            />
           )}
         </div>
       )}

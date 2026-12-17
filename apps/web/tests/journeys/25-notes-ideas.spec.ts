@@ -50,11 +50,16 @@ async function openNotesTab(page: Page, course: TestCourse) {
   );
 }
 
-/** Save or Publish of the notes, in the Edit lesson page's right panel. */
-function notesButton(page: Page, name: "Save" | "Publish note") {
+/** The page's top Save button. */
+function savePageButton(page: Page) {
+  return page.getByRole("button", { name: "Save", exact: true });
+}
+
+/** Publish of the notes, in the Edit lesson page's right panel. */
+function publishNoteButton(page: Page) {
   return page
     .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name, exact: true });
+    .getByRole("button", { name: "Publish note", exact: true });
 }
 
 function saveStatus(page: Page, words: string) {
@@ -93,9 +98,9 @@ test("an owner writes a one-idea note and a learner reads it idea by idea", asyn
   await page.keyboard.type("What is a client?");
   await expect(editor.getByText("What is a client?")).toBeVisible();
 
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
   // A learner opens the notes from the lesson card's Notes button.

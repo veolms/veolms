@@ -7,11 +7,27 @@ import {
   toDocWithChanges,
   type TiptapNode,
 } from "@veolms/lesson-notes";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { usePageHistory, useTabHistoryInternals } from "../../editing/history";
+import {
+  usePageSave,
+  type PendingDelete,
+  type SaveOutcome,
+} from "../../editing/save";
 import { getApiError } from "../../lib/api-error";
 import {
+  lessonNotesKeys,
+  lessonNotesService,
   useDeleteLessonNote,
   usePublishLessonNote,
+  useRestoreLessonNote,
   useSaveLessonNoteDraft,
 } from "../../services/lesson-notes";
 import {
@@ -111,16 +127,64 @@ export function useNotesSaving({
 }) {
   const [saved, setSaved] = useState(initial);
   const [dirty, setDirty] = useState(false);
+  const [queuedDelete, setQueuedDelete] = useState(false);
   const [empty, setEmpty] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
+  // Why Publish refused (links the notes can't show): kept until the next
+  // Publish, a delete or a restore; a page Save never checks them.
+  const [publishProblem, setPublishProblem] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const revision = useRef(0);
   // One save at a time: a second would send the same version time and be
   // refused as "changed somewhere else". Asking again joins the running one.
-  const inFlight = useRef<Promise<LessonNoteDraftResponse | null> | null>(null);
+  const inFlight = useRef<Promise<{
+    doc: LessonNoteDraftResponse | null;
+    outcome: SaveOutcome;
+  }> | null>(null);
+  const preDeleteDocRef = useRef<unknown>(null);
+  const preDeleteDirtyRef = useRef(false);
+  const deletedAtRef = useRef<string | null>(null);
+
+  const { askDelete, queueDelete, cancelDelete } = usePageSave();
+  const { pushPendingDelete, finalize } = usePageHistory();
+  const historyInternals = useTabHistoryInternals();
+  const queryClient = useQueryClient();
+  // The words for these notes in the Save question and the history.
+  const deleteLabelRef = useRef("Notes");
+
   const saveMutation = useSaveLessonNoteDraft(courseId, lessonId);
   const publishMutation = usePublishLessonNote(courseId, lessonId);
   const deleteMutation = useDeleteLessonNote(courseId, lessonId);
+  const restoreMutation = useRestoreLessonNote(courseId, lessonId);
+
+  const deleteKey = `notes:${lessonId}`;
+
+  // Sync post-reload restore/delete cache updates when clean.
+  useEffect(() => {
+    if (dirty || queuedDelete) return;
+    if ((initial === null) !== (saved === null)) {
+      setSaved(initial);
+      setConflict(false);
+      setProblem(null);
+      if (editor && !editor.isDestroyed) {
+        editor
+          .chain()
+          .setMeta(INTERNAL_CHANGE, true)
+          .setMeta("addToHistory", false)
+          .setContent(initial ? fromDoc(initial.doc) : "")
+          .run();
+      }
+    }
+  }, [dirty, editor, initial, queuedDelete, saved]);
+
+  // Notes waiting to be deleted are read-only: nothing typed there could be
+  // kept, so Undo or "Bring back" is the way to write them again.
+  // Before paint, so no key pressed with the confirm reaches it.
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (editor.isEditable === !queuedDelete) return;
+    editor.setEditable(!queuedDelete, false);
+  }, [editor, queuedDelete]);
 
   useEffect(() => {
     if (!editor) return undefined;
@@ -136,6 +200,8 @@ export function useNotesSaving({
       }
       revision.current += 1;
       setDirty(true);
+      // A problem's words stay while it is being fixed: the next save or
+      // Publish says them again or clears them.
     };
     editor.on("update", onUpdate);
     return () => {
@@ -143,89 +209,305 @@ export function useNotesSaving({
     };
   }, [editor]);
 
-  const saveNow =
-    useCallback(async (): Promise<LessonNoteDraftResponse | null> => {
-      if (!editor || editor.isDestroyed) return null;
-      const undated = checkTimelinesBeforeSave(editor.getJSON() as TiptapNode);
-      if (undated) {
-        setProblem(undated);
-        return null;
-      }
-      const { doc, changes } = currentNoteWithChanges(editor);
-      const check = checkNotesBeforeSave(doc);
-      if (check) {
-        setProblem(check);
-        return null;
-      }
-      setProblem(null);
-      const startedAt = revision.current;
-      try {
-        const result = await saveMutation.mutateAsync({
-          doc,
-          ...(saved ? { expectedUpdatedAt: saved.updatedAt } : {}),
-        });
-        setSaved(result);
-        const message = noteChangesMessage(changes);
-        if (message && !editor.isDestroyed) {
-          // The editor shows what was saved, not the blocks it could not hold.
-          if (revision.current === startedAt) {
-            editor
-              .chain()
-              .setMeta(INTERNAL_CHANGE, true)
-              .setContent(fromDoc(doc))
-              .run();
-          }
-          onNotice(message);
+  const saveNowWithOutcome = useCallback(async (): Promise<{
+    doc: LessonNoteDraftResponse | null;
+    outcome: SaveOutcome;
+  }> => {
+    if (!editor || editor.isDestroyed) {
+      return {
+        doc: null,
+        outcome: { ok: false, reason: "The notes editor is not ready." },
+      };
+    }
+    const undated = checkTimelinesBeforeSave(editor.getJSON() as TiptapNode);
+    if (undated) {
+      setProblem(undated);
+      return { doc: null, outcome: { ok: false, reason: undated } };
+    }
+    const { doc, changes } = currentNoteWithChanges(editor);
+    const check = checkNotesBeforeSave(doc);
+    if (check) {
+      setProblem(check);
+      return { doc: null, outcome: { ok: false, reason: check } };
+    }
+    setProblem(null);
+    const startedAt = revision.current;
+    try {
+      const result = await saveMutation.mutateAsync({
+        doc,
+        ...(saved ? { expectedUpdatedAt: saved.updatedAt } : {}),
+      });
+      setSaved(result);
+      setConflict(false);
+      const message = noteChangesMessage(changes);
+      if (message && !editor.isDestroyed) {
+        // The editor shows what was saved, not the blocks it could not hold.
+        if (revision.current === startedAt) {
+          editor
+            .chain()
+            .setMeta(INTERNAL_CHANGE, true)
+            .setMeta("addToHistory", false)
+            .setContent(fromDoc(doc))
+            .run();
         }
-        // Changed since the save began (typed on, or put back by Discard):
-        // the editor no longer shows what was saved.
-        setDirty(revision.current !== startedAt);
-        return result;
-      } catch (error) {
-        if (getApiError(error).code === "NOTES_CHANGED") setConflict(true);
-        else setProblem(notesErrorMessage(error));
-        return null;
+        onNotice(message);
       }
-    }, [editor, onNotice, saveMutation, saved]);
+      // Changed since the save began (typed on, or put back by Discard):
+      // the editor no longer shows what was saved.
+      setDirty(revision.current !== startedAt);
+      return { doc: result, outcome: { ok: true } };
+    } catch (error) {
+      if (getApiError(error).code === "NOTES_CHANGED") {
+        setConflict(true);
+        return {
+          doc: null,
+          outcome: {
+            ok: false,
+            reason: "These notes were changed somewhere else.",
+            changedElsewhere: true,
+          },
+        };
+      }
+      const reason = notesErrorMessage(error);
+      setProblem(reason);
+      return { doc: null, outcome: { ok: false, reason } };
+    }
+  }, [editor, onNotice, saveMutation, saved]);
 
-  const save = useCallback((): Promise<LessonNoteDraftResponse | null> => {
+  const runSaveShared = useCallback(() => {
     if (inFlight.current) return inFlight.current;
-    const running = saveNow().finally(() => {
+    const running = saveNowWithOutcome().finally(() => {
       if (inFlight.current === running) inFlight.current = null;
     });
     inFlight.current = running;
     return running;
-  }, [saveNow]);
+  }, [saveNowWithOutcome]);
+
+  const save = useCallback(
+    (): Promise<LessonNoteDraftResponse | null> =>
+      runSaveShared().then((res) => res.doc),
+    [runSaveShared],
+  );
+
+  const saveForPage = useCallback(
+    (): Promise<SaveOutcome> => runSaveShared().then((res) => res.outcome),
+    [runSaveShared],
+  );
 
   const publish = useCallback(async () => {
+    if (queuedDelete) return;
     if (dirty || !saved) {
       const result = await save();
       if (!result) return;
     }
+    setPublishProblem(null);
     try {
       setSaved(await publishMutation.mutateAsync());
       setProblem(null);
+      finalize(`notes:${lessonId}`);
     } catch (error) {
-      setProblem(
+      setPublishProblem(
         notesErrorMessage(
           error,
           editor && !editor.isDestroyed ? currentNote(editor) : undefined,
         ),
       );
     }
-  }, [dirty, editor, publishMutation, save, saved]);
+  }, [
+    dirty,
+    editor,
+    finalize,
+    lessonId,
+    publishMutation,
+    queuedDelete,
+    save,
+    saved,
+  ]);
 
-  const remove = useCallback(async () => {
+  const sendDelete = useCallback(async (): Promise<SaveOutcome> => {
     try {
-      await deleteMutation.mutateAsync();
+      const result = await deleteMutation.mutateAsync();
+      deletedAtRef.current = result.deletedAt ?? null;
+      setQueuedDelete(false);
       setSaved(null);
       setProblem(null);
-      editor?.chain().clearContent().setMeta(INTERNAL_CHANGE, true).run();
+      setPublishProblem(null);
+      setConflict(false);
+      if (editor && !editor.isDestroyed) {
+        editor
+          .chain()
+          .setMeta(INTERNAL_CHANGE, true)
+          .setMeta("addToHistory", false)
+          .clearContent()
+          .run();
+      }
       setDirty(false);
+      return { ok: true };
     } catch (error) {
-      setProblem(notesErrorMessage(error));
+      const reason = notesErrorMessage(error);
+      setProblem(reason);
+      return { ok: false, reason };
     }
   }, [deleteMutation, editor]);
+
+  const restoreSaved = useCallback(async (): Promise<SaveOutcome> => {
+    const deletedAt = deletedAtRef.current;
+    if (!deletedAt) {
+      if (preDeleteDocRef.current && editor && !editor.isDestroyed) {
+        editor
+          .chain()
+          .setMeta(INTERNAL_CHANGE, true)
+          .setMeta("addToHistory", false)
+          .setContent(
+            preDeleteDocRef.current as Parameters<
+              Editor["commands"]["setContent"]
+            >[0],
+          )
+          .run();
+        setDirty(preDeleteDirtyRef.current);
+      }
+      setQueuedDelete(false);
+      return { ok: true };
+    }
+    try {
+      await restoreMutation.mutateAsync({ deletedAt });
+      const restored = await lessonNotesService.getDraft(courseId, lessonId);
+      // The page's copy follows at once, so the editor is not emptied while
+      // the asked-again draft is on its way.
+      queryClient.setQueryData(
+        lessonNotesKeys.draft(courseId, lessonId),
+        restored,
+      );
+      setSaved(restored);
+      setQueuedDelete(false);
+      setProblem(null);
+      setPublishProblem(null);
+      setConflict(false);
+      if (editor && !editor.isDestroyed) {
+        editor
+          .chain()
+          .setMeta(INTERNAL_CHANGE, true)
+          .setMeta("addToHistory", false)
+          .setContent(restored ? fromDoc(restored.doc) : "")
+          .run();
+      }
+      setDirty(false);
+      return { ok: true };
+    } catch (error) {
+      const reason = notesErrorMessage(error);
+      setProblem(reason);
+      return { ok: false, reason };
+    }
+  }, [courseId, editor, lessonId, queryClient, restoreMutation]);
+
+  const bringBackFromQueue = useCallback(() => {
+    setQueuedDelete(false);
+    if (editor && !editor.isDestroyed && preDeleteDocRef.current) {
+      editor
+        .chain()
+        .setMeta(INTERNAL_CHANGE, true)
+        .setMeta("addToHistory", false)
+        .setContent(
+          preDeleteDocRef.current as Parameters<
+            Editor["commands"]["setContent"]
+          >[0],
+        )
+        .run();
+    }
+    setDirty(preDeleteDirtyRef.current);
+  }, [editor]);
+
+  const stageDeleteRef = useRef<() => void>(() => {});
+  const stageDelete = useCallback(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(false, false);
+      preDeleteDocRef.current = editor.getJSON();
+      preDeleteDirtyRef.current = dirty || (!saved && !empty);
+      editor
+        .chain()
+        .setMeta(INTERNAL_CHANGE, true)
+        .setMeta("addToHistory", false)
+        .clearContent()
+        .run();
+    }
+    setDirty(false);
+    setQueuedDelete(true);
+    setProblem(null);
+    const pending: PendingDelete = {
+      key: deleteKey,
+      label: deleteLabelRef.current,
+      detail:
+        "The draft and the published notes are both deleted. Learners will no longer see notes for this lesson.",
+      part: "notes",
+      thing: `notes:${lessonId}`,
+      send: sendDelete,
+      bringBack: bringBackFromQueue,
+      restoreSaved,
+      serverAction: () =>
+        deletedAtRef.current
+          ? {
+              kind: "lessonNotes.delete",
+              ids: { courseId, lessonId },
+              body: { deletedAt: deletedAtRef.current },
+            }
+          : undefined,
+    };
+    queueDelete(pending);
+  }, [
+    bringBackFromQueue,
+    courseId,
+    deleteKey,
+    dirty,
+    editor,
+    empty,
+    lessonId,
+    queueDelete,
+    restoreSaved,
+    saved,
+    sendDelete,
+  ]);
+  stageDeleteRef.current = stageDelete;
+
+  const requestDelete = useCallback(
+    async (lessonTitle?: string) => {
+      const yes = await askDelete({
+        kind: "notes",
+        name: lessonTitle || "This lesson",
+        detail:
+          "The draft and the published notes are both deleted. Learners will no longer see notes for this lesson.",
+      });
+      if (!yes) return;
+      deleteLabelRef.current = lessonTitle
+        ? `Notes of '${lessonTitle}'`
+        : "Notes";
+      stageDelete();
+      pushPendingDelete({
+        deleteKey,
+        label: "Notes",
+        part: "notes",
+        thing: `notes:${lessonId}`,
+        cancel: () => cancelDelete(deleteKey),
+        requeue: () => stageDeleteRef.current(),
+      });
+    },
+    [
+      askDelete,
+      cancelDelete,
+      deleteKey,
+      lessonId,
+      pushPendingDelete,
+      stageDelete,
+    ],
+  );
+
+  /**
+   * "Bring back": the same as undoing the delete, history included. Refused
+   * while Save is sending the delete: Undo restores it once it is sent.
+   */
+  const bringBack = useCallback(() => {
+    if (cancelDelete(deleteKey))
+      historyInternals?.bringBackPendingDelete(deleteKey);
+  }, [cancelDelete, deleteKey, historyInternals]);
 
   /** Puts the saved note back in the editor, as if nothing was typed. */
   const revert = useCallback(() => {
@@ -233,6 +515,7 @@ export function useNotesSaving({
     editor
       .chain()
       .setMeta(INTERNAL_CHANGE, true)
+      .setMeta("addToHistory", false)
       .setContent(saved ? fromDoc(saved.doc) : "")
       .run();
     // A save still running began from the note just put away: its answer must
@@ -241,28 +524,33 @@ export function useNotesSaving({
     setDirty(false);
   }, [editor, saved]);
 
-  const state: NotesSaveState = dirty
+  const state: NotesSaveState = queuedDelete
     ? "unsaved"
-    : !saved
-      ? empty
-        ? "empty"
-        : "unsaved"
-      : saved.status === "published"
-        ? "published"
-        : saved.publishedAt
-          ? "published-with-changes"
-          : "draft";
+    : dirty
+      ? "unsaved"
+      : !saved
+        ? empty
+          ? "empty"
+          : "unsaved"
+        : saved.status === "published"
+          ? "published"
+          : saved.publishedAt
+            ? "published-with-changes"
+            : "draft";
 
   return {
     saved,
-    dirty: dirty || (!saved && !empty),
+    dirty: !queuedDelete && (dirty || (!saved && !empty)),
+    queuedDelete,
     state,
-    problem,
+    problem: [problem, publishProblem].filter(Boolean).join("\n") || null,
     setProblem,
     conflict,
     save,
+    saveForPage,
     publish,
-    remove,
+    requestDelete,
+    bringBack,
     revert,
     saving: saveMutation.isPending,
     publishing: publishMutation.isPending,

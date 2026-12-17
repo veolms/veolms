@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   Category,
@@ -22,6 +27,8 @@ import type {
   PartialAccessOptionsResponse,
   MyCoursesListResponse,
   PublicCourse,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "./courses.keys";
@@ -484,6 +491,23 @@ export function useCourseValidation(
     enabled: Boolean(courseId && (options?.enabled ?? true)),
     staleTime: 10 * 1000,
   });
+}
+
+/**
+ * Asks what uses one thing of the course, fresh each time: for the `uses`
+ * of a delete question (`askDelete`).
+ */
+export function useGetThingUses(courseId: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (kind: ThingUsesKind, id: string) =>
+      queryClient.fetchQuery<ThingUses, ApiError>({
+        queryKey: courseKeys.uses(courseId, kind, id),
+        queryFn: () => coursesService.getThingUses(courseId, kind, id),
+        staleTime: 0,
+      }),
+    [courseId, queryClient],
+  );
 }
 
 export function useCategories(options?: { enabled?: boolean }) {
