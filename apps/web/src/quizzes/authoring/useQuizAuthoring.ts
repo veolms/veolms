@@ -105,6 +105,11 @@ export interface QuizAuthoringProps {
    */
   look?: "classic" | "part";
   /**
+   * With the part look: under 640px draw the inside for a phone (the Edit
+   * lesson page). Left off, the part look keeps its one layout.
+   */
+  phoneLayout?: boolean;
+  /**
    * The part look's settings are drawn into this element (the "Quiz
    * settings" panel); none are drawn while it is null.
    */
