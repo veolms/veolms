@@ -65,7 +65,7 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
   // the server has answered. The page's own run never makes it Solved.
   // (Honest code cannot be made to pass here and fail on the server, so this
   // checks the wait: nothing counts before the submit request is answered.)
-  await test.step("submitting a wrong answer that the page thinks passes is not accepted", async () => {
+  await test.step("nothing is Solved before the server answers the submit", async () => {
     const resultPanel = page.getByRole("tabpanel", {
       name: "Result",
       exact: true,

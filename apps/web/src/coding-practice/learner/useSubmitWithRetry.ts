@@ -86,7 +86,9 @@ export function useSubmitWithRetry(
   );
 
   // No stream (or a stream that missed it): the submit list is read every
-  // 10 s, and a check that takes over 2 minutes is called not checked.
+  // 10 s. After 2 minutes the page stops looking; the line keeps saying
+  // "checking" (the server goes on retrying), and only a server "error" says
+  // it could not check.
   const submissions = useCodingSubmissions(watching ? assignmentId : null, {
     pollUntil: watching?.giveUpAt,
   });
@@ -114,16 +116,11 @@ export function useSubmitWithRetry(
   useEffect(() => {
     if (!watching) return undefined;
     const gaveUp = window.setTimeout(
-      () => {
-        answered({
-          ...watching.response,
-          check: { ...watching.response.check, status: "error" },
-        });
-      },
+      () => setWatching(null),
       Math.max(0, watching.giveUpAt - Date.now()),
     );
     return () => window.clearTimeout(gaveUp);
-  }, [watching, answered]);
+  }, [watching]);
 
   const send = useCallback(
     (payload: SubmitCodingRequest) => {
