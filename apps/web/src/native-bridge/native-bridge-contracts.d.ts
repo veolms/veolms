@@ -42,6 +42,12 @@ export interface SystemBarsState {
   navigationBar: SystemBarState;
 }
 
+export interface MediaVolume {
+  level: number;
+  steps: number;
+  max: number;
+}
+
 export interface NotificationLaunchData {
   deepLink?: string | null;
   notificationId?: string | null;
@@ -131,6 +137,11 @@ export interface INotificationsContract {
   requestPermission(): Promise<NotificationPermissionState>;
 }
 
+export interface IVolumeContract {
+  getVolume(): Promise<MediaVolume>;
+  setVolume(level?: number | null): Promise<MediaVolume>;
+}
+
 export interface RootBridgeContract {
   platform(): Promise<PlatformInfo>;
 }
@@ -141,4 +152,5 @@ export interface NativeBridgeContract extends RootBridgeContract {
   readonly screen: IScreenContract;
   readonly firebase: IFirebaseContract;
   readonly notifications: INotificationsContract;
+  readonly volume: IVolumeContract;
 }
