@@ -95,4 +95,30 @@ export const CodingErrors = {
       "CODING_VERSION_CHANGED",
       "This exercise was updated. Reload the lesson to get the new tests; your code is kept.",
     ),
+  attemptNotFound: () =>
+    new AppError(404, "CODING_ATTEMPT_NOT_FOUND", "Attempt not found."),
+  attemptBroken: () =>
+    new AppError(
+      400,
+      "CODING_ATTEMPT_BROKEN",
+      "This attempt could not be opened. Run it again from the lesson.",
+    ),
+  unknownKey: () =>
+    new AppError(
+      400,
+      "CODING_SEALING_UNKNOWN_KEY",
+      "This attempt was sealed with a key the server no longer has. Fetch the new key and send it again.",
+    ),
+  attemptConflict: () =>
+    new AppError(
+      409,
+      "CODING_ATTEMPT_CONFLICT",
+      "This attempt id is already used by another attempt.",
+    ),
+  sealingUnavailable: () =>
+    new AppError(
+      503,
+      "CODING_SEALING_UNAVAILABLE",
+      "Sending attempts is not set up on this server.",
+    ),
 };

@@ -10,16 +10,19 @@ import type {
   CodingSubmissionSummary,
   CodingTestResult,
   CodingTests,
+  SubmitCodingResponse,
 } from "@veolms/contracts";
 import type {
   CodingExerciseVersionTable,
   CodingLearnerStateTable,
+  CodingSubmissionTable,
 } from "@veolms/database";
 import type { Selectable } from "kysely";
 import { DEFAULT_CODING_SETTINGS, type CodingContent } from "./coding.suite.ts";
 
 export type VersionRow = Selectable<CodingExerciseVersionTable>;
 export type StateRow = Selectable<CodingLearnerStateTable>;
+export type SubmissionRow = Selectable<CodingSubmissionTable>;
 export interface AssignmentRow {
   id: string;
   exercise_id: string;
@@ -196,5 +199,42 @@ export function presentSubmission(row: {
     status: row.status,
     attemptId: row.attempt_id,
     source: row.source,
+  };
+}
+
+/**
+ * One stored submission as the submit answer: the server's verdict once
+ * checked, and nothing counted (all false or 0) while checking or on error.
+ * A re-read says "first pass" when this very row set the learner's first pass.
+ */
+export function presentChecked(
+  assignment: Pick<
+    AssignmentRow,
+    "solution_policy" | "solution_after_failed_submits"
+  >,
+  row: SubmissionRow,
+  state: StateRow | null | undefined,
+): SubmitCodingResponse {
+  const checked = row.status === "checked";
+  const clientPassed = row.client_passed ?? row.passed;
+  return {
+    submissionId: row.id,
+    attemptId: row.attempt_id,
+    passed: checked && row.passed,
+    passedCount: checked ? row.passed_count : 0,
+    totalCount: checked ? row.total_count : 0,
+    firstPass:
+      checked &&
+      row.passed &&
+      row.checked_at !== null &&
+      state?.first_passed_at?.getTime() === row.checked_at.getTime(),
+    check: {
+      status: row.status,
+      clientPassed,
+      agreed: checked ? clientPassed === row.passed : null,
+      serverNodeVersion: checked ? row.server_node_version : null,
+      results: checked ? readResults(row.results) : [],
+    },
+    state: presentState(assignment, state),
   };
 }

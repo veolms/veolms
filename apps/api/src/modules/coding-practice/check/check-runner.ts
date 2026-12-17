@@ -64,3 +64,16 @@ export function getCodeCheckRunner(
     slot[TEST_RUNNER] ?? (created ??= createCodeCheckRunner(config, logger))
   );
 }
+
+/** How long a submit waits for the server's check before answering "checking". */
+export const CHECK_INLINE_WAIT_MS = 15_000;
+const TEST_INLINE_WAIT = Symbol.for("veolms.codeCheck.testInlineWait");
+const waitSlot = globalThis as { [TEST_INLINE_WAIT]?: number | null };
+
+/** Flow tests shorten the inline wait. The app never calls this. */
+export function setCheckInlineWaitMsForTests(ms: number | null) {
+  waitSlot[TEST_INLINE_WAIT] = ms;
+}
+
+export const checkInlineWaitMs = () =>
+  waitSlot[TEST_INLINE_WAIT] ?? CHECK_INLINE_WAIT_MS;

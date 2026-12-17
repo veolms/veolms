@@ -96,6 +96,20 @@ export function createCodingPracticeController({
         params<{ assignmentId: string }>(request).assignmentId,
         request.body as never,
       ),
+    sendAttempt: async (request: FastifyRequest) =>
+      learner.sendAttempt(
+        actor(request),
+        params<{ assignmentId: string }>(request).assignmentId,
+        request.body as never,
+      ),
+    getAttempt: async (request: FastifyRequest) => {
+      const { assignmentId, attemptId } = params<{
+        assignmentId: string;
+        attemptId: string;
+      }>(request);
+      return learner.getAttempt(actor(request), assignmentId, attemptId);
+    },
+    sealingKey: async () => learner.sealingKey(),
     listSubmissions: async (request: FastifyRequest) =>
       learner.listSubmissions(
         actor(request),

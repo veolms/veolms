@@ -575,6 +575,14 @@ export async function insertCheckingSubmission(
   return { inserted: false, id: existing.id };
 }
 
+export function findSubmissionById(database: DatabaseExecutor, id: string) {
+  return database
+    .selectFrom("coding_submissions")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
 export function findSubmissionByAttempt(
   database: DatabaseExecutor,
   input: { userId: string; attemptId: string },
@@ -597,7 +605,8 @@ export async function finishCheck(
     totalCount: number;
     failedTestIds: string[];
     results: unknown;
-    serverNodeVersion: string;
+    /** Null when no checker ran (the learner's own report was kept). */
+    serverNodeVersion: string | null;
     now: Date;
   },
 ): Promise<boolean> {
@@ -756,6 +765,7 @@ export async function pruneFailedSubmissions(
       and assignment_id = ${input.assignmentId}::uuid
       and passed = false
       and source = 'website'
+      and status <> 'checking'
       and files is not null
       and id not in (
         select id from coding_submissions
@@ -763,6 +773,7 @@ export async function pruneFailedSubmissions(
           and assignment_id = ${input.assignmentId}::uuid
           and passed = false
           and source = 'website'
+          and status <> 'checking'
         order by created_at desc
         limit ${input.keep}
       )
@@ -872,6 +883,7 @@ export async function listAttemptsToPass(
     join coding_learner_states st
       on st.user_id = sub.user_id and st.assignment_id = sub.assignment_id
     where sub.assignment_id = ${assignmentId}::uuid
+      and sub.status = 'checked'
       and st.first_passed_at is not null
       and sub.created_at <= st.first_passed_at
     group by sub.user_id
@@ -890,6 +902,7 @@ export async function countLatestFailuresByTest(
       select distinct on (user_id) failed_test_ids
       from coding_submissions
       where assignment_id = ${assignmentId}::uuid
+        and status = 'checked'
       order by user_id, created_at desc
     ) latest, unnest(latest.failed_test_ids) as test_id
     group by test_id
@@ -1042,6 +1055,7 @@ export async function listSubmissionDays(
     from coding_submissions s
     join coding_assignments a on a.id = s.assignment_id
     where s.user_id = ${input.userId}::uuid
+      and s.status = 'checked'
       and s.created_at > now() - interval '366 days'
       ${course}
     group by 1
@@ -1071,6 +1085,7 @@ export function listRecentSubmissions(
       "s.created_at",
     ])
     .where("s.user_id", "=", input.userId)
+    .where("s.status", "=", "checked")
     .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
     .orderBy("s.created_at", "desc")
