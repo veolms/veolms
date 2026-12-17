@@ -39,6 +39,8 @@ import {
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { MessageText } from "./MessageText";
+import { TaskChip } from "./TaskChip";
+import { readTask } from "./chatTasks";
 import {
   CopyCodeButton,
   parseSignInCode,
@@ -267,6 +269,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const deleted = message.deleted !== null;
+  const task = readTask(message.task);
   const chevron = (
     <span
       className={cn(
@@ -561,13 +564,13 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         ) : null}
 
-        {message.task && !deleted && message.seq > 0 ? (
+        {task && !deleted && message.seq > 0 ? (
           <TaskChip
-            done={message.task.done}
+            task={task}
             className={hasMedia ? "mx-1.5 mt-1" : undefined}
-            onToggle={() =>
-              onAction(message.task!.done ? "task-open" : "task-done", message)
-            }
+            onStatus={(status) => onAction(`task-${status}`, message)}
+            onEdit={() => onAction("task-edit", message)}
+            onRemove={() => onAction("untask", message)}
           />
         ) : null}
 
@@ -883,37 +886,6 @@ export const MessageBubble = memo(function MessageBubble({
     </ContextMenu>
   );
 }, sameBubble);
-
-/** `○ Task` while open, `✓ Done` once finished; a tap switches between them. */
-function TaskChip({
-  done,
-  onToggle,
-  className,
-}: {
-  done: boolean;
-  onToggle: () => void;
-  className?: string | undefined;
-}) {
-  const Icon = done ? CheckCircle : Circle;
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={done}
-      title={done ? "Done. Tap to open it again" : "Tap to mark it done"}
-      className={cn(
-        "mb-1 inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-px text-[0.7rem] font-semibold",
-        done
-          ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink)"
-          : "bg-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary)",
-        className,
-      )}
-    >
-      <Icon size={13} weight={done ? "fill" : "regular"} aria-hidden="true" />
-      {done ? "Done" : "Task"}
-    </button>
-  );
-}
 
 function Meta({
   overlay,

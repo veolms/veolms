@@ -85,9 +85,16 @@ export interface MessageRow {
   reply_to_room_id?: string | null;
   /** "Reply privately": the quoted group's name. */
   reply_room_name?: string | null;
-  /** Set when the message is a task (chat_tasks); done_at when finished. */
+  /** Set when the message is a task (chat_tasks). */
   task_seq?: string | null;
-  task_done_at?: Date | null;
+  task_title?: string | null;
+  task_status?: "todo" | "doing" | "done" | null;
+  task_due_on?: string | null;
+  task_status_changed_at?: Date | null;
+  task_assignee_id?: string | null;
+  task_assignee_name?: string | null;
+  task_assignee_avatar?: string | null;
+  task_assignee_deleted?: boolean | null;
 }
 
 export interface RoomListRow extends ChatRoomRow {
@@ -174,9 +181,17 @@ export function createChatRepository() {
           .onRef("tk.room_id", "=", "m.room_id")
           .onRef("tk.message_seq", "=", "m.seq"),
       )
+      .leftJoin("users as au", "au.id", "tk.assignee_id")
       .select([
         "tk.message_seq as task_seq",
-        "tk.done_at as task_done_at",
+        "tk.title as task_title",
+        "tk.status as task_status",
+        sql<string | null>`to_char(tk.due_on, 'YYYY-MM-DD')`.as("task_due_on"),
+        "tk.status_changed_at as task_status_changed_at",
+        "tk.assignee_id as task_assignee_id",
+        "au.display_name as task_assignee_name",
+        "au.avatar_data_url as task_assignee_avatar",
+        "au.is_deleted as task_assignee_deleted",
         "m.room_id",
         "m.seq",
         "m.id",
@@ -1137,6 +1152,15 @@ export function createChatRepository() {
         deleted_at: Date | null;
       }>,
     ) {
+      // Tasks given to someone who is no longer in the chat become nobody's.
+      if (patch.state !== undefined && patch.state !== "active") {
+        await db
+          .updateTable("chat_tasks")
+          .set({ assignee_id: null })
+          .where("room_id", "=", roomId)
+          .where("assignee_id", "=", userId)
+          .execute();
+      }
       return db
         .updateTable("chat_members")
         .set({ ...patch, updated_at: sql`now()` })
@@ -1899,13 +1923,23 @@ export function createChatRepository() {
     },
 
     /** Marks a message as a task (nothing changes when it already is). */
-    async setTask(db: Executor, userId: string, roomId: string, seq: number) {
+    async setTask(
+      db: Executor,
+      userId: string,
+      roomId: string,
+      seq: number,
+      task: { title: string; assigneeId: string | null; dueOn: string | null },
+    ) {
       await db
         .insertInto("chat_tasks")
         .values({
           room_id: roomId,
           message_seq: String(seq),
           created_by: userId,
+          title: task.title,
+          assignee_id: task.assigneeId,
+          due_on: task.dueOn,
+          status_changed_by: userId,
         })
         .onConflict((oc) => oc.doNothing())
         .execute();
@@ -1920,21 +1954,35 @@ export function createChatRepository() {
       return Number(result.numDeletedRows) > 0;
     },
 
-    /** Done or open again; false when the message is not a task. */
-    async setTaskDone(
+    /** Changes what is given (the rest stays); false when not a task. */
+    async updateTask(
       db: Executor,
       userId: string,
       roomId: string,
       seq: number,
-      done: boolean,
+      patch: {
+        status?: "todo" | "doing" | "done" | undefined;
+        title?: string | undefined;
+        assigneeId?: string | null | undefined;
+        dueOn?: string | null | undefined;
+      },
     ) {
+      const set: Record<string, unknown> = {};
+      if (patch.title !== undefined) set.title = patch.title;
+      if (patch.assigneeId !== undefined) set.assignee_id = patch.assigneeId;
+      if (patch.dueOn !== undefined) set.due_on = patch.dueOn;
+      if (patch.status !== undefined) {
+        set.status = patch.status;
+        set.status_changed_at = sql`now()`;
+        set.status_changed_by = userId;
+        // done_at / done_by keep saying when and who finished it.
+        set.done_at = patch.status === "done" ? sql`now()` : null;
+        set.done_by = patch.status === "done" ? userId : null;
+      }
+      if (Object.keys(set).length === 0) return true;
       const result = await db
         .updateTable("chat_tasks")
-        .set(
-          done
-            ? { done_at: sql`now()`, done_by: userId }
-            : { done_at: null, done_by: null },
-        )
+        .set(set)
         .where("room_id", "=", roomId)
         .where("message_seq", "=", String(seq))
         .executeTakeFirst();
@@ -1942,8 +1990,8 @@ export function createChatRepository() {
     },
 
     /**
-     * Open tasks per chat for one person: messages still there and not
-     * cleared for them. Chats without any are left out.
+     * To do and doing tasks per chat for one person: messages still there
+     * and not cleared for them. Chats without any are left out.
      */
     async countOpenTasks(
       db: Executor,
@@ -1965,7 +2013,7 @@ export function createChatRepository() {
         )
         .select(["t.room_id", sql<string>`count(*)`.as("n")])
         .where("t.room_id", "in", [...roomIds])
-        .where("t.done_at", "is", null)
+        .where("t.status", "<>", "done")
         .where("m.deleted_at", "is", null)
         .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`)
         .groupBy("t.room_id")
@@ -1974,15 +2022,16 @@ export function createChatRepository() {
     },
 
     /**
-     * One page of a chat's tasks, newest first (keyset on the message
-     * number): not deleted, not hidden or cleared for the viewer.
+     * One page of a chat's tasks in a status, newest first (keyset on the
+     * message number): not deleted, not hidden or cleared for the viewer.
      */
     async listTasks(
       db: Executor,
       viewerId: string,
       roomId: string,
       query: {
-        done: boolean;
+        status: "todo" | "doing" | "done";
+        assigneeId?: string | undefined;
         clearedSeq: number;
         before?: number | undefined;
         limit: number;
@@ -1992,8 +2041,10 @@ export function createChatRepository() {
         .where("m.room_id", "=", roomId)
         .where("m.seq", ">", String(query.clearedSeq))
         .where("m.deleted_at", "is", null)
-        .where("tk.message_seq", "is not", null)
-        .where("tk.done_at", query.done ? "is not" : "is", null);
+        .where("tk.status", "=", query.status);
+      if (query.assigneeId) {
+        rows = rows.where("tk.assignee_id", "=", query.assigneeId);
+      }
       if (query.before !== undefined) {
         rows = rows.where("m.seq", "<", String(query.before));
       }
@@ -2007,9 +2058,110 @@ export function createChatRepository() {
       };
     },
 
+    /** Chats the person is in that have a task (course groups have none). */
+    async listTaskRooms(db: Executor, userId: string) {
+      return db
+        .selectFrom("chat_rooms as r")
+        .innerJoin("chat_members as cm", (join) =>
+          join.onRef("cm.room_id", "=", "r.id").on("cm.user_id", "=", userId),
+        )
+        .select(["r.id", "r.kind", "r.title"])
+        .where("cm.state", "=", "active")
+        .where("r.kind", "<>", "course")
+        .where(({ exists, selectFrom }) =>
+          exists(
+            selectFrom("chat_tasks as t")
+              .select(sql`1`.as("one"))
+              .whereRef("t.room_id", "=", "r.id"),
+          ),
+        )
+        .execute();
+    },
+
     /**
-     * Who gets today's reminder: every active member of a chat that has open
-     * tasks (messages still there, after their cleared position), with how
+     * One page of tasks across the given chats, newest task first (keyset on
+     * the task's own number). `assigneeId` narrows it to one person.
+     */
+    async listTasksAcross(
+      db: Executor,
+      viewerId: string,
+      roomIds: readonly string[],
+      query: {
+        status: "todo" | "doing" | "done";
+        assigneeId?: string | undefined;
+        before?: number | undefined;
+        limit: number;
+      },
+    ) {
+      if (roomIds.length === 0) return { rows: [], hasMore: false };
+      let rows = messageQuery(db, viewerId)
+        .innerJoin("chat_members as vm", (join) =>
+          join
+            .onRef("vm.room_id", "=", "m.room_id")
+            .on("vm.user_id", "=", viewerId),
+        )
+        .select("tk.id as task_id")
+        .where("m.room_id", "in", [...roomIds])
+        .where(sql<boolean>`m.seq > coalesce(vm.cleared_seq, 0)`)
+        .where("m.deleted_at", "is", null)
+        .where("tk.status", "=", query.status);
+      if (query.assigneeId) {
+        rows = rows.where("tk.assignee_id", "=", query.assigneeId);
+      }
+      if (query.before !== undefined) {
+        rows = rows.where("tk.id", "<", String(query.before));
+      }
+      const found = (await rows
+        .orderBy("tk.id", "desc")
+        .limit(query.limit + 1)
+        .execute()) as Array<MessageRow & { task_id: string }>;
+      return {
+        rows: found.slice(0, query.limit),
+        hasMore: found.length > query.limit,
+      };
+    },
+
+    /** Per assignee over the given chats: to do, doing, and late. */
+    async summariseTasks(
+      db: Executor,
+      viewerId: string,
+      roomIds: readonly string[],
+      today: string,
+    ) {
+      if (roomIds.length === 0) return [];
+      const result = await sql<{
+        assignee_id: string;
+        todo: string;
+        doing: string;
+        overdue: string;
+      }>`
+        select t.assignee_id,
+          count(*) filter (where t.status = 'todo') as todo,
+          count(*) filter (where t.status = 'doing') as doing,
+          count(*) filter (where t.due_on < ${today}::date) as overdue
+        from chat_tasks t
+        join chat_messages m
+          on m.room_id = t.room_id and m.seq = t.message_seq
+        join chat_members vm
+          on vm.room_id = t.room_id and vm.user_id = ${viewerId}::uuid
+        where t.room_id in (${sql.join(roomIds.map((id) => sql`${id}::uuid`))})
+          and t.assignee_id is not null
+          and t.status <> 'done'
+          and m.deleted_at is null
+          and m.seq > coalesce(vm.cleared_seq, 0)
+        group by t.assignee_id
+      `.execute(db);
+      return result.rows.map((row) => ({
+        assigneeId: row.assignee_id,
+        todo: Number(row.todo),
+        doing: Number(row.doing),
+        overdue: Number(row.overdue),
+      }));
+    },
+
+    /**
+     * Unassigned tasks' reminder: every active member of a chat that has
+     * some (messages still there, after their cleared position), with how
      * many. Direct chats have no title of their own.
      */
     async listTaskReminders(db: Executor) {
@@ -2027,13 +2179,48 @@ export function createChatRepository() {
         join chat_rooms r on r.id = t.room_id
         join chat_members cm
           on cm.room_id = t.room_id and cm.state = 'active'
-        where t.done_at is null
+        where t.status <> 'done'
+          and t.assignee_id is null
           and m.deleted_at is null
           and r.kind <> 'course'
           and m.seq > coalesce(cm.cleared_seq, 0)
         group by cm.room_id, cm.user_id, r.kind, r.title
       `.execute(db);
       return result.rows.map((row) => ({ ...row, count: Number(row.n) }));
+    },
+
+    /** Assigned tasks' reminder: what each assignee has, per chat. */
+    async listAssigneeTaskReminders(db: Executor, today: string) {
+      const result = await sql<{
+        room_id: string;
+        user_id: string;
+        kind: string;
+        n: string;
+        late: string;
+      }>`
+        select t.assignee_id as user_id, t.room_id, r.kind,
+          count(*) as n,
+          count(*) filter (where t.due_on < ${today}::date) as late
+        from chat_tasks t
+        join chat_messages m
+          on m.room_id = t.room_id and m.seq = t.message_seq
+        join chat_rooms r on r.id = t.room_id
+        join chat_members cm
+          on cm.room_id = t.room_id and cm.user_id = t.assignee_id
+            and cm.state = 'active'
+        where t.status <> 'done'
+          and m.deleted_at is null
+          and r.kind <> 'course'
+          and m.seq > coalesce(cm.cleared_seq, 0)
+        group by t.assignee_id, t.room_id, r.kind
+      `.execute(db);
+      return result.rows.map((row) => ({
+        user_id: row.user_id,
+        room_id: row.room_id,
+        kind: row.kind,
+        count: Number(row.n),
+        overdue: Number(row.late),
+      }));
     },
 
     /** True for the one caller that gets to run a day's reminders. */

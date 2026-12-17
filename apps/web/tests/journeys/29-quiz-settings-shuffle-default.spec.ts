@@ -23,10 +23,6 @@ test("a new quiz starts with both shuffles on", async ({ page, academy }) => {
   await academy.signInAsAdmin();
 
   const settings = await openQuizPart(page, course);
-  await page
-    .getByRole("button", { name: "New quiz" })
-    .first()
-    .click({ timeout: 90_000 });
   await settings
     .getByRole("button", { name: /^Additional settings/u })
     .click({ timeout: 90_000 });

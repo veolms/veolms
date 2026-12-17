@@ -1,4 +1,9 @@
-import type { ChatTaskStatus, ChatTaskUpdateRequest } from "@veolms/contracts";
+import type {
+  ChatAllTasksQuery,
+  ChatTaskCreateRequest,
+  ChatTaskStatus,
+  ChatTaskUpdateRequest,
+} from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
 import type { TasksService } from "./tasks.service.ts";
@@ -7,11 +12,14 @@ type MessageParams = { Params: { roomId: string; seq: number } };
 
 export function createTasksController({ service }: { service: TasksService }) {
   return {
-    async make(request: FastifyRequest<MessageParams>) {
+    async make(
+      request: FastifyRequest<MessageParams & { Body?: ChatTaskCreateRequest }>,
+    ) {
       return service.make(
         request.user!.id,
         request.params.roomId,
         request.params.seq,
+        request.body ?? {},
       );
     },
 
@@ -23,21 +31,25 @@ export function createTasksController({ service }: { service: TasksService }) {
       );
     },
 
-    async setDone(
+    async update(
       request: FastifyRequest<MessageParams & { Body: ChatTaskUpdateRequest }>,
     ) {
-      return service.setDone(
+      return service.update(
         request.user!.id,
         request.params.roomId,
         request.params.seq,
-        request.body.done,
+        request.body,
       );
     },
 
     async list(
       request: FastifyRequest<{
         Params: { roomId: string };
-        Querystring: { status: ChatTaskStatus; cursor?: number };
+        Querystring: {
+          status: ChatTaskStatus;
+          mine?: "1";
+          cursor?: number;
+        };
       }>,
     ) {
       return service.list(
@@ -45,6 +57,10 @@ export function createTasksController({ service }: { service: TasksService }) {
         request.params.roomId,
         request.query,
       );
+    },
+
+    async listAll(request: FastifyRequest<{ Querystring: ChatAllTasksQuery }>) {
+      return service.listAll(request.user!.id, request.query);
     },
   };
 }

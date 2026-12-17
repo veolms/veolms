@@ -112,25 +112,44 @@ export function networkFailureHttpStatus(
  * refusal's body third in the data of the network error a failed licence
  * request (6007) wraps.
  */
-export function lessonLimitRefusal(error: VideoEngineError): string | null {
+export function lessonLimitNotice(
+  error: VideoEngineError,
+): { title: string; message: string } | null {
   if (error.code !== "SHAKA_6007") return null;
   const inner = error.details[0] as { data?: readonly unknown[] } | undefined;
   const body = inner && typeof inner === "object" ? inner.data?.[2] : null;
   if (typeof body !== "string") return null;
   try {
-    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+    const parsed = JSON.parse(body) as {
+      error?: unknown;
+      message?: unknown;
+      title?: unknown;
+    };
     if (
       typeof parsed?.error !== "string" ||
       !parsed.error.startsWith("LESSON_LIMIT_")
     ) {
       return null;
     }
-    return typeof parsed.message === "string" && parsed.message.trim()
-      ? parsed.message.trim()
-      : "You have opened many different lessons in a short time. Please take a short break and try again later.";
+    return {
+      // The server names a warning or a pause itself; a plain limit is a break.
+      title:
+        typeof parsed.title === "string" && parsed.title.trim()
+          ? parsed.title.trim()
+          : "Time for a short break",
+      message:
+        typeof parsed.message === "string" && parsed.message.trim()
+          ? parsed.message.trim()
+          : "You have watched a lot in a short time. Please take a short break and try again later.",
+    };
   } catch {
     return null;
   }
+}
+
+/** The refusal's message alone: see `lessonLimitNotice`. */
+export function lessonLimitRefusal(error: VideoEngineError): string | null {
+  return lessonLimitNotice(error)?.message ?? null;
 }
 
 /**

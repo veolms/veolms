@@ -156,6 +156,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         "ASSIGNMENT_NOT_FOUND",
         "Quiz assignment not found.",
       );
+    // Raw findAssignment stays for the grading of attempts already submitted.
+    if (assignment.deleted_at)
+      throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
     return assignment;
   }
 
@@ -349,12 +352,24 @@ export function createAttemptService(options: QuizServiceOptions) {
   ) {
     const assignment = await getAssignment(assignmentId);
     const placement = await loadPlacement(assignment);
-    await assertAssignmentReleased(
-      placement,
-      userId,
-      roles,
-      assignment.quiz_id,
-    );
+    try {
+      await assertAssignmentReleased(
+        placement,
+        userId,
+        roles,
+        assignment.quiz_id,
+      );
+    } catch (error) {
+      // The quiz may have been deleted after the link was read live: that is
+      // "removed" (410), not "not found".
+      if (
+        error instanceof AppError &&
+        error.statusCode === 404 &&
+        (await repo.findAssignment(database, assignmentId))?.deleted_at
+      )
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+      throw error;
+    }
     await assertAssignmentAccess(
       assignment,
       placement,
@@ -440,24 +455,30 @@ export function createAttemptService(options: QuizServiceOptions) {
         "You have used all allowed Quiz attempts.",
       );
     try {
-      const attempt = await repo.insertAttempt(database, {
-        id: crypto.randomUUID(),
-        assignment_id: assignmentId,
-        quiz_version_id: version.id,
-        user_id: userId,
-        attempt_number: attemptNumber,
-        status: "in_progress",
-        started_at: now,
-        expires_at: assignment.time_limit_seconds
-          ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
-          : null,
-        submitted_at: null,
-        score_obtained: null,
-        max_score: null,
-        score_percentage: null,
-        is_passed: null,
-        created_at: now,
-        updated_at: now,
+      // Locked live while the attempt is added: a removal waits for it, so no
+      // open attempt can appear after the removal has closed the open ones.
+      const attempt = await database.transaction().execute(async (trx) => {
+        if (!(await repo.lockLiveAssignment(trx, assignmentId)))
+          throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+        return await repo.insertAttempt(trx, {
+          id: crypto.randomUUID(),
+          assignment_id: assignmentId,
+          quiz_version_id: version.id,
+          user_id: userId,
+          attempt_number: attemptNumber,
+          status: "in_progress",
+          started_at: now,
+          expires_at: assignment.time_limit_seconds
+            ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
+            : null,
+          submitted_at: null,
+          score_obtained: null,
+          max_score: null,
+          score_percentage: null,
+          is_passed: null,
+          created_at: now,
+          updated_at: now,
+        });
       });
       return buildAttempt(attempt, assignment);
     } catch (error) {
@@ -651,7 +672,12 @@ export function createAttemptService(options: QuizServiceOptions) {
       );
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const locked = await repo.findAttemptForUpdate(trx, attemptId);
+      // Link first, then attempt: a removal waits for this save, or this
+      // save finds the link removed and writes nothing.
+      const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+      const locked = lockedRow?.attempt;
+      if (lockedRow && locked?.user_id === userId && !lockedRow.linkLive)
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
       if (
         !locked ||
         locked.user_id !== userId ||
@@ -774,8 +800,9 @@ export function createAttemptService(options: QuizServiceOptions) {
     const graded = await database
       .transaction()
       .execute(async (trx): Promise<GradedAttempt | null> => {
-        const locked = await repo.findAttemptForUpdate(trx, attemptId);
-        if (!locked || locked.user_id !== userId)
+        const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+        const locked = lockedRow?.attempt;
+        if (!lockedRow || !locked || locked.user_id !== userId)
           throw new AppError(
             404,
             "ATTEMPT_NOT_FOUND",
@@ -789,6 +816,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         return await gradeLockedAttempt(trx, {
           attempt: locked,
           assignment,
+          linkLive: lockedRow.linkLive,
           // Closed now, after the AI check and the lock: the worker's wait
           // counts from here, so it never scores while this request does.
           now: new Date(),

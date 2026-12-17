@@ -17,8 +17,12 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { copyTextToClipboard } from "../../lib/clipboard";
-import { useSupportNoteAction } from "../../services/support";
+import { useSupportMessageAction } from "../../services/support";
 import { SupportMessageBody } from "../SupportConversation";
+import {
+  SupportDeleteConfirm,
+  SupportMessageEditor,
+} from "./SupportMessageEditing";
 import { AssigneeAvatar } from "./supportQueueCatalog";
 
 const barButton =
@@ -56,43 +60,22 @@ export function SupportNoteCard({
   highlighted: boolean;
   onHandOff: () => void;
 }) {
-  const action = useSupportNoteAction(ticketId);
+  const action = useSupportMessageAction(ticketId);
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
-  const [draft, setDraft] = useState(note.content);
   const [copied, setCopied] = useState(false);
 
-  const startEdit = () => {
-    setDraft(note.content);
-    setMode("edit");
-  };
-  const save = () => {
-    const content = draft.trim();
-    if (!content) return;
-    if (content === note.content) {
-      setMode("view");
-      return;
-    }
+  const startEdit = () => setMode("edit");
+  const save = (content: string) =>
     action.mutate(
       { type: "edit", messageId: note.id, content },
       { onSuccess: () => setMode("view") },
     );
-  };
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
     if (await copyTextToClipboard(noteLink(ticketId, note.id))) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
-    }
-  };
-  const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      setMode("view");
-    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      save();
     }
   };
   // E edits and P pins while the note has the keyboard.
@@ -142,41 +125,15 @@ export function SupportNoteCard({
         </div>
 
         {mode === "edit" ? (
-          <div className="mt-2 flex flex-col gap-2">
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={onEditorKeyDown}
-              aria-label="Edit note"
-              rows={3}
-              className="w-full resize-y rounded-lg bg-(--surface) px-3 py-2 text-sm text-(--text) ring-1 ring-amber-400/40 outline-none ring-inset focus:ring-amber-400/80"
-            />
-            <div className="flex items-center justify-end gap-2">
-              {/* Keyboard hints, where there is a keyboard. */}
-              <span className="mr-auto text-xs text-(--muted) pointer-coarse:invisible">
-                Esc to cancel
-              </span>
-              <button
-                type="button"
-                onClick={() => setMode("view")}
-                className="h-8 rounded-lg px-3 text-[0.8rem] font-semibold text-(--text-secondary) hover:bg-(--hover)"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={save}
-                disabled={!draft.trim() || action.isPending}
-                className="h-8 rounded-lg bg-amber-400 px-3 text-[0.8rem] font-semibold whitespace-nowrap text-black hover:bg-amber-300 disabled:opacity-50"
-              >
-                {action.isPending ? "Saving…" : "Save changes"}
-                <kbd className="ml-1.5 font-sans text-[0.68rem] opacity-70 pointer-coarse:hidden">
-                  ⌘↵
-                </kbd>
-              </button>
-            </div>
-          </div>
+          <SupportMessageEditor
+            messageId={note.id}
+            content={note.content}
+            label="Edit note"
+            note
+            saving={action.isPending}
+            onSave={save}
+            onCancel={() => setMode("view")}
+          />
         ) : (
           <div className={`mt-1 ${deleting ? "opacity-60" : ""}`}>
             <SupportMessageBody
@@ -188,34 +145,16 @@ export function SupportNoteCard({
         )}
 
         {deleting ? (
-          <div
-            role="alertdialog"
-            aria-label="Delete this note?"
-            className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-rose-500/10 px-3 py-2.5"
-          >
-            <span className="w-full text-[0.8rem] text-(--text-secondary)">
-              Delete this note? Only your team can see it; this can&apos;t be
-              undone.
-            </span>
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setMode("view")}
-              className="h-8 rounded-lg px-3 text-[0.8rem] font-semibold text-(--text-secondary) hover:bg-(--hover)"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={action.isPending}
-              onClick={() =>
-                action.mutate({ type: "delete", messageId: note.id })
-              }
-              className="h-8 rounded-lg bg-rose-500 px-3 text-[0.8rem] font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
-            >
-              {action.isPending ? "Deleting…" : "Delete note"}
-            </button>
-          </div>
+          <SupportDeleteConfirm
+            title="Delete this note?"
+            text="Delete this note? Only your team can see it; this can't be undone."
+            confirmLabel="Delete note"
+            pending={action.isPending}
+            onCancel={() => setMode("view")}
+            onConfirm={() =>
+              action.mutate({ type: "delete", messageId: note.id })
+            }
+          />
         ) : null}
 
         {action.error ? (

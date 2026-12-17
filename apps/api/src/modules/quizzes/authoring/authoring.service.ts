@@ -18,7 +18,6 @@ import {
   shownAnswerLimits,
 } from "../shared/quiz.answer-limits.ts";
 import {
-  assertNoLearnerAttempts,
   reachesEveryQuiz,
   requireAcademyId,
   type QuizActor,
@@ -84,7 +83,7 @@ function isJsonObject(value: unknown): value is Record<string, Json> {
 }
 
 export function createAuthoringService(options: QuizServiceOptions) {
-  const { database } = options;
+  const { database, staticPages } = options;
 
   async function requireQuiz(
     quizId: string,
@@ -129,7 +128,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         published_at: null,
       });
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function createQuizWithQuestions(
@@ -201,7 +200,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       await repo.insertOptions(trx, optionRows);
     });
 
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   /**
@@ -232,7 +231,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
    * is the one the editor works on. Earlier versions are listed by number so
    * one can be picked for an assignment.
    */
-  async function presentQuiz(quiz: QuizRow) {
+  async function presentQuiz(quiz: QuizRow, actor: QuizActor) {
     const [versions, assignmentRows] = await Promise.all([
       repo.listVersions(database, quiz.id),
       repo.listAssignmentsForQuizzes(database, [quiz.id]),
@@ -246,6 +245,25 @@ export function createAuthoringService(options: QuizServiceOptions) {
       database,
       questions.map((question) => question.id),
     );
+    // What learners get from each published version (the lesson may sit on
+    // an older one): one count query, and the loaded draft is not read twice.
+    const publishedIds = versions
+      .filter((version) => version.published_at)
+      .map((version) => version.id);
+    const counts = await repo.countQuestionsByVersion(
+      database,
+      publishedIds.filter((id) => id !== editable?.id),
+    );
+    if (editable && publishedIds.includes(editable.id)) {
+      counts.set(editable.id, questions.length);
+    }
+    const learnerAttemptCount = await repo.countLearnerAttemptingUsers(
+      database,
+      {
+        assignmentIds: assignmentRows.map((assignment) => assignment.id),
+        actorId: actor.id,
+      },
+    );
     return {
       id: quiz.id,
       title: quiz.title,
@@ -255,6 +273,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         id: version.id,
         versionNumber: version.version_number,
         publishedAt: iso(version.published_at),
+        questionCount: counts.get(version.id) ?? null,
       })),
       editableVersion: editable
         ? {
@@ -285,18 +304,19 @@ export function createAuthoringService(options: QuizServiceOptions) {
           }
         : null,
       assignments: assignmentRows.map(presentAssignment),
+      learnerAttemptCount,
     };
   }
 
   /** For a caller that has already been authorized for this quiz. */
-  async function presentQuizById(quizId: string) {
+  async function presentQuizById(quizId: string, actor: QuizActor) {
     const quiz = await repo.findQuiz(database, quizId);
     if (!quiz) throw new AppError(404, "QUIZ_NOT_FOUND", "Quiz not found.");
-    return presentQuiz(quiz);
+    return presentQuiz(quiz, actor);
   }
 
   async function getQuiz(actor: QuizActor, quizId: string) {
-    return presentQuiz(await requireQuiz(quizId, actor, "quiz.read"));
+    return presentQuiz(await requireQuiz(quizId, actor, "quiz.read"), actor);
   }
 
   async function getEditableVersion(trx: DatabaseExecutor, quizId: string) {
@@ -448,7 +468,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         });
       }
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function addQuestion(
@@ -497,7 +517,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         })),
       );
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function updateQuestion(
@@ -576,7 +596,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         );
       }
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function deleteQuestion(
@@ -645,7 +665,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       await repo.updateVersion(trx, version.id, { published_at: new Date() });
       await repo.updateQuiz(trx, quizId, { status: visibility });
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   /**
@@ -664,7 +684,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       if (!frozen) return publish(actor, quizId, "published");
     }
     await repo.updateQuiz(database, quizId, { status });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function deleteQuiz(actor: QuizActor, quizId: string) {
@@ -673,34 +693,36 @@ export function createAuthoringService(options: QuizServiceOptions) {
     // content is cleared once this has committed.
     const changedCourseIds = new Set<string>();
     await database.transaction().execute(async (trx) => {
-      const assignments = await repo.listAssignmentRefsForQuizzes(trx, [
-        quizId,
-      ]);
-      assertNoLearnerAttempts(
-        await repo.countLearnerAttempts(trx, {
-          assignmentIds: assignments.map((assignment) => assignment.id),
-          actorId: actor.id,
-        }),
+      // The links are marked removed first: their row locks make a start
+      // that is in flight either finish before the close below or be refused.
+      // The rows this returns are exactly the links cleaned up below.
+      const assignments = await repo.removeAssignmentsByQuizId(trx, quizId);
+      // Learners' attempts stay. Attempts still open are closed without a
+      // score, so nothing is graded later.
+      await repo.expireOpenAttemptsOnAssignments(
+        trx,
+        assignments.map((assignment) => assignment.id),
+        new Date(),
       );
       const lessonIds = assignments
         .map((a) => a.lesson_id)
         .filter((id): id is string => Boolean(id));
       if (lessonIds.length > 0) {
-        // The lesson stays published; it just no longer has the quiz. There
-        // is no lesson type for "no video and no quiz", so it becomes a
-        // video lesson with no media. The learner's lesson page reads that
-        // from the course overview (`contentMediaId: null`): it says the
-        // lesson has no video, asks for no playback, and counts the lesson
-        // finished when it is opened, so the course can still reach 100%.
-        await repo.revertQuizLessonsToVideo(trx, lessonIds);
+        // The lesson no longer has the quiz. A lesson that held more stays
+        // as it is; one left with nothing is hidden from learners (owner,
+        // 17 Dec 2026), and those who finished it keep their stored credit.
+        await repo.takeQuizOutOfLessons(trx, lessonIds);
         for (const assignment of assignments) {
           if (assignment.lesson_id) changedCourseIds.add(assignment.course_id);
         }
       }
-      await repo.deleteAssignmentsByQuizId(trx, quizId);
       await repo.softDeleteQuiz(trx, quizId);
     });
     invalidateCache([...changedCourseIds].map((id) => cacheTags.course(id)));
+    // The public course page lists quizzes: rebuild it so signed-out visitors
+    // stop seeing the quiz icon.
+    for (const courseId of changedCourseIds)
+      staticPages?.requestRefresh({ courseId });
     return { success: true as const };
   }
 

@@ -423,7 +423,7 @@ export const routeDescriptors = {
     page: "settings",
     section: "Settings",
     settingsTab: "links",
-    title: "Links",
+    title: "Links \u00B7 Settings",
     description: "Short links on this site's address.",
   },
   "settings-student-storage": {
@@ -804,7 +804,7 @@ export const getEffectiveRouteId = (
   if (routeId === "settings") {
     if (normalizedPath === "/settings") return routeId;
     const match =
-      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|student-storage)$/.exec(
+      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|links|student-storage)$/.exec(
         normalizedPath,
       );
     return match?.[1] ? `settings-${match[1]}` : "home-fallback";

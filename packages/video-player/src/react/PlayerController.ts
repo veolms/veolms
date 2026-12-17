@@ -1234,15 +1234,19 @@ export class PlayerController {
         else await container.webkitRequestFullscreen?.();
       } catch (error) {
         if (!options.pageFallback) throw error;
-        this.enterPageFullscreenShell(container);
+        this.enterPageFullscreenShell(container, true);
       }
     }
     this.syncFullscreen();
   }
 
-  private enterPageFullscreenShell(container: HTMLElement): void {
+  private enterPageFullscreenShell(
+    container: HTMLElement,
+    turnWhenUpright = false,
+  ): void {
     this.#pageFullscreenShell = container;
     enterPageFullscreen(container, {
+      turnWhenUpright,
       contentLandscape: () => this.isContentLandscape(),
       onExitRequest: () => void this.exitFullscreen().catch(() => undefined),
     });

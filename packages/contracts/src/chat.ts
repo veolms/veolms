@@ -241,6 +241,22 @@ export const chatSenderSchema = chatPersonSchema.extend({
   title: z.string().nullable().optional(),
 });
 
+/** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
+/** A day, as `yyyy-mm-dd`. */
+const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const chatTaskSchema = z.object({
+  status: chatTaskStatusSchema,
+  title: z.string(),
+  /** A current member of the chat, or null while nobody has it. */
+  assignee: chatPersonSchema.nullable(),
+  dueOn: taskDaySchema.nullable(),
+  /** When the status last changed (the task's age in its status). */
+  statusChangedAt: z.string(),
+});
+export type ChatTask = z.infer<typeof chatTaskSchema>;
+
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   roomId: z.uuid(),
@@ -309,8 +325,8 @@ export const chatMessageSchema = z.object({
     .array(z.object({ kind: chatUploadKindSchema, name: z.string() }))
     .optional(),
   pinned: z.boolean(),
-  /** Marked as a task (staff-only chats): open or done. Absent when not a task. */
-  task: z.object({ done: z.boolean() }).nullable().optional(),
+  /** Marked as a task (staff-only chats). Absent when not a task. */
+  task: chatTaskSchema.nullable().optional(),
   createdAt: isoDate,
   editedAt: isoDate.nullable(),
   /** "This message was deleted" / "…deleted by admin X". */
@@ -909,25 +925,72 @@ export const chatStarListResponseSchema = z.object({
   ),
 });
 
-/** Chat tasks (CHAT_TASKS_PLAN.md): a message marked as a task, open or done. */
+/** Chat tasks (CHAT_TASKS_PLAN_V2.md): what a person sends to make or change one. */
 export const CHAT_TASKS_PAGE_SIZE = 30;
-export const chatTaskStatusSchema = z.enum(["open", "done"]);
-export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
+export const CHAT_TASK_TITLE_MAX_CHARS = 200;
+const taskTitleSchema = z.string().trim().min(1).max(CHAT_TASK_TITLE_MAX_CHARS);
+export const chatTaskCreateRequestSchema = z.strictObject({
+  /** Left out: the message's text (a message with only files needs one). */
+  title: taskTitleSchema.optional(),
+  /** Left out: the other person in a 2-person chat, else the maker. Null: nobody. */
+  assigneeId: z.uuid().nullable().optional(),
+  dueOn: taskDaySchema.nullable().optional(),
+});
+export type ChatTaskCreateRequest = z.infer<typeof chatTaskCreateRequestSchema>;
+export const chatTaskUpdateRequestSchema = z
+  .strictObject({
+    status: chatTaskStatusSchema.optional(),
+    title: taskTitleSchema.optional(),
+    assigneeId: z.uuid().nullable().optional(),
+    dueOn: taskDaySchema.nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+export type ChatTaskUpdateRequest = z.infer<typeof chatTaskUpdateRequestSchema>;
+
 export const chatTaskListQuerySchema = z.strictObject({
-  status: chatTaskStatusSchema.default("open"),
+  status: chatTaskStatusSchema.default("todo"),
+  /** "1": only the tasks given to you. */
+  mine: z.enum(["1"]).optional(),
   /** `nextCursor` of the previous page. */
   cursor: seqSchema.optional(),
 });
-export const chatTaskUpdateRequestSchema = z.strictObject({
-  done: z.boolean(),
-});
-export type ChatTaskUpdateRequest = z.infer<typeof chatTaskUpdateRequestSchema>;
 export const chatTaskListResponseSchema = z.object({
   /** Newest first. */
   messages: z.array(chatMessageSchema),
   nextCursor: z.number().int().nullable(),
 });
 export type ChatTaskListResponse = z.infer<typeof chatTaskListResponseSchema>;
+
+/** All tasks, across every chat the person is in (staff). */
+export const chatAllTasksQuerySchema = z.strictObject({
+  status: chatTaskStatusSchema.default("todo"),
+  /** "me" or a person's id; left out: everyone. */
+  person: z.union([z.literal("me"), z.uuid()]).optional(),
+  cursor: seqSchema.optional(),
+});
+export type ChatAllTasksQuery = z.infer<typeof chatAllTasksQuerySchema>;
+export const chatAllTasksResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      roomId: z.uuid(),
+      roomTitle: z.string(),
+      message: chatMessageSchema,
+    }),
+  ),
+  nextCursor: z.number().int().nullable(),
+  /** Per person, over all their tasks (first page only). */
+  summary: z
+    .array(
+      z.object({
+        person: chatPersonSchema,
+        todo: z.number().int(),
+        doing: z.number().int(),
+        overdue: z.number().int(),
+      }),
+    )
+    .optional(),
+});
+export type ChatAllTasksResponse = z.infer<typeof chatAllTasksResponseSchema>;
 
 /**
  * Speak to text (staff only): record, get English, Hindi (Devanagari) or

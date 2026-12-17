@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -268,12 +269,29 @@ export function useStarredMessages(enabled: boolean) {
   });
 }
 
-/** A chat's open or done tasks, newest first, more on demand. */
-export function useChatTasks(roomId: string, status: ChatTaskStatus) {
+/** A chat's tasks in a status, newest first, more on demand. */
+export function useChatTasks(
+  roomId: string,
+  status: ChatTaskStatus,
+  mine: boolean,
+) {
   return useInfiniteQuery({
-    queryKey: chatKeys.tasks(roomId, status),
+    queryKey: chatKeys.tasks(roomId, status, mine),
     queryFn: ({ pageParam }) =>
-      chatService.listTasks(roomId, status, pageParam ?? undefined),
+      chatService.listTasks(roomId, status, mine, pageParam ?? undefined),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+/** Tasks from every task chat (staff): everyone's, "me" or one person's. */
+export function useAllChatTasks(status: ChatTaskStatus, person?: string) {
+  return useInfiniteQuery({
+    queryKey: chatKeys.allTasks(status, person),
+    queryFn: ({ pageParam }) =>
+      chatService.listAllTasks(status, person, pageParam ?? undefined),
+    // The per-person summary stays while a filter reloads.
+    placeholderData: keepPreviousData,
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });

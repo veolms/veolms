@@ -252,21 +252,34 @@ export function createSupportStaffService({
     return { members };
   }
 
-  /** A note can be changed by whoever wrote it, or an admin. */
-  async function assertMayChangeNote(
+  /**
+   * A note can be changed by whoever wrote it, or an admin. A reply went out
+   * under its author's name, so only the author may reword it.
+   */
+  async function assertMayChange(
     staffId: string,
-    note: { author_id: string | null },
+    message: { author_id: string | null; internal: boolean },
+    action: "edit" | "delete",
   ) {
-    if (note.author_id === staffId) return;
-    if (await staffRepository.isAdmin(database, staffId)) return;
+    if (message.author_id === staffId) return;
+    if (
+      (message.internal || action === "delete") &&
+      (await staffRepository.isAdmin(database, staffId))
+    ) {
+      return;
+    }
     throw httpError(
       403,
       "FORBIDDEN",
-      "Only the note's author or an admin can change it.",
+      message.internal
+        ? "Only the note's author or an admin can change it."
+        : action === "edit"
+          ? "Only the author can edit a reply."
+          : "Only the author or an admin can delete a reply.",
     );
   }
 
-  async function editNote(
+  async function editMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
@@ -274,11 +287,11 @@ export function createSupportStaffService({
   ): Promise<void> {
     const trimmed = content.trim();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
       if (!note) throw noteNotFound();
-      await assertMayChangeNote(staffId, note);
+      await assertMayChange(staffId, note, "edit");
       if (note.content === trimmed) return;
-      await staffRepository.editNote(trx, messageId, {
+      await staffRepository.editMessage(trx, messageId, {
         content: trimmed,
         plainText: markdownToPlainText(trimmed),
         editorId: staffId,
@@ -296,8 +309,8 @@ export function createSupportStaffService({
   ): Promise<void> {
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
-      if (!note) throw noteNotFound();
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
+      if (!note?.internal) throw noteNotFound();
       if (note.pinned === pinned) return;
       await staffRepository.pinNote(trx, messageId, pinned, now);
       await staffRepository.insertEvent(trx, {
@@ -309,23 +322,26 @@ export function createSupportStaffService({
     });
   }
 
-  async function deleteNote(
+  async function deleteMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
   ): Promise<void> {
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
       if (!note) throw noteNotFound();
-      await assertMayChangeNote(staffId, note);
-      await staffRepository.deleteNote(trx, messageId, staffId, now);
-      await staffRepository.insertEvent(trx, {
-        ticketId,
-        actorId: staffId,
-        type: "note_deleted",
-        data: { messageId },
-      });
+      await assertMayChange(staffId, note, "delete");
+      await staffRepository.deleteMessage(trx, messageId, staffId, now);
+      // Event types are a closed set: only notes have a delete event.
+      if (note.internal) {
+        await staffRepository.insertEvent(trx, {
+          ticketId,
+          actorId: staffId,
+          type: "note_deleted",
+          data: { messageId },
+        });
+      }
     });
   }
 
@@ -337,9 +353,9 @@ export function createSupportStaffService({
     staffSection,
     updateTicket,
     listTeam,
-    editNote,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     assignedToMe,
   };
 }

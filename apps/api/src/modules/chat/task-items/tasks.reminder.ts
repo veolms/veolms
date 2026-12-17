@@ -4,28 +4,10 @@ import type { Kysely } from "kysely";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { createChatAccess } from "../shared/chat.access.ts";
 import { createChatRepository } from "../shared/chat.repository.ts";
+import { indiaClock } from "../shared/chat.task-dates.ts";
 
 /** The reminder goes out once a day, from 10:00 India time (CHAT_TASKS_PLAN.md D-4). */
 const REMINDER_HOUR = 10;
-const TIME_ZONE = "Asia/Kolkata";
-
-/** Today's date and hour in India, from a moment. */
-function indiaClock(now: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return {
-    date: `${get("year")}-${get("month")}-${get("day")}`,
-    hour: Number(get("hour")),
-  };
-}
 
 /** The day to run the reminders for, or null while it is before 10:00 there. */
 export function taskReminderDay(now: Date): string | null {
@@ -34,10 +16,35 @@ export function taskReminderDay(now: Date): string | null {
 }
 
 /**
- * The daily "3 open tasks in <chat>" reminder: one note to each member of a
- * task chat who has open tasks. The day is claimed in the database in the
- * same transaction that queues the notes, so it runs once however many API
- * servers tick, and a failed run is tried again on the next tick.
+ * What each assignee is told: their tasks to do and how many are late,
+ * added up over the chats where tasks are allowed.
+ */
+export function sumAssigneeReminders(
+  rows: ReadonlyArray<{
+    user_id: string;
+    room_id: string;
+    count: number;
+    overdue: number;
+  }>,
+  allowed: (roomId: string) => boolean,
+) {
+  const totals = new Map<string, { count: number; overdue: number }>();
+  for (const row of rows) {
+    if (!allowed(row.room_id)) continue;
+    const total = totals.get(row.user_id) ?? { count: 0, overdue: 0 };
+    total.count += row.count;
+    total.overdue += row.overdue;
+    totals.set(row.user_id, total);
+  }
+  return totals;
+}
+
+/**
+ * The daily task reminder. An assignee gets one note, "You have 3 tasks to
+ * do (1 overdue)"; tasks nobody has keep the old note, "3 open tasks in
+ * <chat>", to every member of that chat. The day is claimed in the database
+ * in the same transaction that queues the notes, so it runs once however
+ * many API servers tick, and a failed run is tried again on the next tick.
  */
 export function createChatTaskReminders() {
   const repository = createChatRepository();
@@ -52,18 +59,39 @@ export function createChatTaskReminders() {
       return database.transaction().execute(async (trx) => {
         if (!(await repository.claimTaskReminderRun(trx, day))) return 0;
         const eligible = new Map<string, boolean>();
-        let queued = 0;
-        for (const row of await repository.listTaskReminders(trx)) {
-          if (!eligible.has(row.room_id)) {
+        const allowed = async (roomId: string, kind: string) => {
+          if (!eligible.has(roomId)) {
             eligible.set(
-              row.room_id,
-              await access.allowsTasks(trx, {
-                id: row.room_id,
-                kind: row.kind,
-              }),
+              roomId,
+              await access.allowsTasks(trx, { id: roomId, kind }),
             );
           }
-          if (!eligible.get(row.room_id)) continue;
+          return eligible.get(roomId) === true;
+        };
+        let queued = 0;
+
+        const assigned = await repository.listAssigneeTaskReminders(trx, day);
+        for (const row of assigned) await allowed(row.room_id, row.kind);
+        for (const [userId, total] of sumAssigneeReminders(assigned, (id) =>
+          Boolean(eligible.get(id)),
+        )) {
+          await outbox.publish(trx, {
+            type: "chat.task_reminder",
+            version: 1,
+            dedupeKey: `chat.task_reminder:mine:${userId}:${day}`,
+            occurredAt: now,
+            payload: {
+              recipientUserId: userId,
+              openCount: total.count,
+              overdueCount: total.overdue,
+              deepLink: "/chat?tasks=all",
+            },
+          });
+          queued += 1;
+        }
+
+        for (const row of await repository.listTaskReminders(trx)) {
+          if (!(await allowed(row.room_id, row.kind))) continue;
           const [peer] =
             row.kind === "direct"
               ? await repository.listDirectPeers(trx, row.user_id, [

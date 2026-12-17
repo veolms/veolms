@@ -97,6 +97,7 @@ function presentLink(row: repository.ShortLinkRow): ShortLink {
     destination: row.destination,
     mode: row.mode,
     redirectStatus: row.redirect_status === 301 ? 301 : 302,
+    keepStorage: row.keep_storage,
     isActive: row.is_active,
     visitCount: Number(row.visit_count),
     lastVisitedAt: row.last_visited_at?.toISOString() ?? null,
@@ -333,6 +334,9 @@ export function createLinksService({
         destination,
         mode: input.mode ?? "redirect",
         redirectStatus: input.redirectStatus ?? 302,
+        keepStorage:
+          (input.mode ?? "redirect") === "rewrite" &&
+          (input.keepStorage ?? false),
         createdBy: userId,
       });
       purgeEdge([path]);
@@ -365,6 +369,13 @@ export function createLinksService({
         ...(input.redirectStatus !== undefined
           ? { redirectStatus: input.redirectStatus }
           : {}),
+        ...(input.keepStorage !== undefined || input.mode === "redirect"
+          ? {
+              keepStorage:
+                mode === "rewrite" &&
+                (input.keepStorage ?? current.keep_storage),
+            }
+          : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       });
       purgeEdge(path ? [current.path, path] : [current.path]);
@@ -389,6 +400,7 @@ export function createLinksService({
         destination: row.destination,
         mode: row.mode,
         redirectStatus: row.redirect_status === 301 ? 301 : 302,
+        keepStorage: row.mode === "rewrite" && row.keep_storage,
       };
     },
 

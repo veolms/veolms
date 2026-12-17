@@ -218,6 +218,15 @@ export interface ChatTaskTable {
   created_at: Generated<Date>;
   done_at: Date | null;
   done_by: string | null;
+  /** Counts tasks across chats (the all-tasks list pages by it). */
+  id: Generated<string>;
+  title: string;
+  assignee_id: string | null;
+  status: Generated<"todo" | "doing" | "done">;
+  /** `yyyy-mm-dd`. */
+  due_on: string | null;
+  status_changed_at: Generated<Date>;
+  status_changed_by: string | null;
 }
 
 export interface ChatTaskReminderRunTable {

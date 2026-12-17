@@ -16,10 +16,6 @@ async function openQuestion(page: Page, course: TestCourse) {
   await page.goto(
     `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=quiz`,
   );
-  await page
-    .getByRole("button", { name: new RegExp(TITLE, "u") })
-    .first()
-    .click({ timeout: 90_000 });
   await page.getByRole("button", { name: PROMPT }).click({ timeout: 60_000 });
   await expect(
     page.getByRole("textbox", { name: "Question prompt" }),

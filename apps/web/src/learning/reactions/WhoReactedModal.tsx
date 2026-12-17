@@ -49,6 +49,19 @@ export function WhoReactedModal({
     }
   }, [isOpen]);
 
+  // The page behind the modal stays still: a finger on the dim area scrolled
+  // it (and pulled the phone's address bar in and out), which flickered.
+  useEffect(() => {
+    if (!isOpen) return;
+    const root = document.documentElement.style;
+    const previous = [root.overflow, root.overscrollBehavior] as const;
+    root.overflow = "hidden";
+    root.overscrollBehavior = "none";
+    return () => {
+      [root.overflow, root.overscrollBehavior] = previous;
+    };
+  }, [isOpen]);
+
   const {
     data,
     isLoading,
@@ -83,7 +96,26 @@ export function WhoReactedModal({
         e.preventDefault();
         closeDialog();
       }}
-      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl overscroll-contain backdrop:bg-black/60"
+      // The modal sits inside the comment card, which opens its thread on a
+      // press: nothing pressed in or around the modal may reach the card.
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      // The card is the dialog itself, so a click that lands outside its box
+      // is a click on the backdrop around it.
+      onClick={(e) => {
+        e.stopPropagation();
+        // Only a click on the dialog itself (a keyboard press on a button
+        // inside reports position 0,0 and must not count).
+        if (e.target !== e.currentTarget) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const outside =
+          e.clientX < box.left ||
+          e.clientX > box.right ||
+          e.clientY < box.top ||
+          e.clientY > box.bottom;
+        if (outside) closeDialog();
+      }}
+      className="fixed inset-0 z-150 m-auto flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-0 text-(--text) shadow-2xl touch-none overscroll-contain backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-(--border) px-5 py-3.5">
@@ -142,7 +174,7 @@ export function WhoReactedModal({
       </div>
 
       {/* User list */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-3">
+      <div className="flex-1 touch-pan-y overflow-y-auto overscroll-contain p-3">
         {isError ? (
           <div className="flex h-40 flex-col items-center justify-center gap-3 text-center text-sm text-(--muted)">
             <p>Failed to load reactions.</p>

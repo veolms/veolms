@@ -12,7 +12,6 @@ import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
 import { presentAssignment } from "../shared/quiz.presenters.ts";
 import {
   assertCanManageCourse,
-  assertNoLearnerAttempts,
   reachesEveryQuiz,
   type QuizActor,
   type QuizServiceOptions,
@@ -35,7 +34,7 @@ function presentCoursePricing(row: PricingRow) {
 }
 
 export function createAssignmentService(options: QuizServiceOptions) {
-  const { database, courseService, getAcademyId } = options;
+  const { database, courseService, getAcademyId, staticPages } = options;
   const outbox = createOutboxService();
 
   async function requireCourse(courseId: string) {
@@ -50,7 +49,9 @@ export function createAssignmentService(options: QuizServiceOptions) {
     assignmentId: string,
   ) {
     const assignment = await repo.findAssignment(database, assignmentId);
-    if (!assignment)
+    // A link that was taken off its lesson is gone for staff: it cannot be
+    // edited, and removing it twice must not run the removal again.
+    if (!assignment || assignment.deleted_at)
       throw new AppError(
         404,
         "ASSIGNMENT_NOT_FOUND",
@@ -260,6 +261,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
           ? { available_until: payload.availableUntil }
           : {}),
       });
+      // Removed between the read above and this write: nothing to update.
+      if (!updated)
+        throw new AppError(
+          404,
+          "ASSIGNMENT_NOT_FOUND",
+          "Quiz assignment not found.",
+        );
       // The learners still working on the version being replaced restart on
       // the new one (see the repository function). A quiz whose window has
       // already closed has no one left to restart.
@@ -431,23 +439,33 @@ export function createAssignmentService(options: QuizServiceOptions) {
   async function deleteAssignment(actor: QuizActor, assignmentId: string) {
     const assignment = await assertAuthorAssignment(actor, assignmentId);
     await database.transaction().execute(async (trx) => {
-      assertNoLearnerAttempts(
-        await repo.countLearnerAttempts(trx, {
-          assignmentIds: [assignmentId],
-          actorId: actor.id,
-        }),
+      // The link is marked removed first: its row lock makes a start that is
+      // in flight either finish before the close below or be refused.
+      // A second concurrent delete updates nothing and must stop here, so it
+      // cannot expire or revert a replacement link's lesson.
+      if ((await repo.removeAssignment(trx, assignmentId)) === 0)
+        throw new AppError(
+          404,
+          "ASSIGNMENT_NOT_FOUND",
+          "Quiz assignment not found.",
+        );
+      // Learners' attempts stay. Attempts still open are closed without a
+      // score, so nothing is graded later.
+      await repo.expireOpenAttemptsOnAssignments(
+        trx,
+        [assignmentId],
+        new Date(),
       );
       if (assignment.lesson_id) {
-        // As when the quiz itself is deleted (`deleteQuiz`): the lesson
-        // stays published as a video lesson with no media, which the
-        // learner's lesson page shows as a lesson with no video.
-        await repo.revertQuizLessonToVideo(trx, assignment.lesson_id);
+        // As when the quiz itself is deleted (`deleteQuiz`).
+        await repo.takeQuizOutOfLessons(trx, [assignment.lesson_id]);
       }
-      await repo.deleteAssignment(trx, assignmentId);
     });
     // The lesson's type changed: the course's cached content is cleared.
     if (assignment.lesson_id) {
       invalidateCache([cacheTags.course(assignment.course_id)]);
+      // The public course page lists quizzes: rebuild it.
+      staticPages?.requestRefresh({ courseId: assignment.course_id });
     }
     return { success: true as const };
   }

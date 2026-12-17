@@ -90,7 +90,7 @@ export function QuizReadingSheet({
   if (!questions.length) return null;
 
   return (
-    <ol className="m-0 grid list-none gap-2.5 p-0">
+    <ol className="m-0 grid list-none grid-cols-1 gap-2.5 p-0">
       {questions.map((question) => {
         const isEditing = question.id === editingId;
         const pointsLabel = `${question.points} ${question.points === 1 ? "pt" : "pts"}`;
@@ -102,7 +102,8 @@ export function QuizReadingSheet({
             <li
               key={key}
               ref={editingItemRef}
-              className="le-card rounded-xl bg-(--le-card) ring-[1.5px] ring-inset ring-(--accent)"
+              data-quiz-question-id={question.id}
+              className="le-card scroll-mt-24 rounded-xl bg-(--le-card) ring-[1.5px] ring-inset ring-(--accent)"
             >
               <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
                 <div className="flex items-center gap-2.5">
@@ -136,7 +137,11 @@ export function QuizReadingSheet({
         const title = question.prompt || "Untitled question";
 
         return (
-          <li key={key} className="le-card rounded-xl bg-(--le-card)">
+          <li
+            key={key}
+            data-quiz-question-id={question.id}
+            className="le-card scroll-mt-24 rounded-xl bg-(--le-card)"
+          >
             <button
               type="button"
               data-quiz-sheet-question=""
