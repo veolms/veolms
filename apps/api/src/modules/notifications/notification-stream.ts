@@ -1,8 +1,14 @@
+import {
+  CODING_CHECKED_EVENT,
+  type CodingCheckedEvent,
+} from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import pg from "pg";
 
 import { AppError } from "../../lib/errors.ts";
 import {
+  CODING_SIGNAL_CHANNEL,
+  decodeCodingSignal,
   decodeLearningSignal,
   decodeNotificationSignal,
   LEARNING_SIGNAL_CHANNEL,
@@ -26,6 +32,9 @@ import {
  *   event: learning.changed  this learner finished a lesson or submitted a
  *   data: {"courseId":"…"}    quiz in that course (the VS Code extension's
  *                             tree reads the course's outline again)
+ *
+ *   event: coding.checked  the server finished checking this learner's lab
+ *   data: {assignmentId,…}  attempt (the extension and website show the verdict)
  *
  *   : ping                 a comment every 25 s, so proxies (Cloudflare
  *                          closes idle connections after ~100 s) and phone
@@ -59,6 +68,8 @@ interface StreamSubscriber {
   changed(): void;
   /** This learner's progress in the course moved. */
   learningChanged(courseId: string): void;
+  /** The server finished checking this learner's lab attempt. */
+  codingChecked(event: CodingCheckedEvent): void;
   /** The process is shutting down: end the response. */
   close(): void;
 }
@@ -148,6 +159,14 @@ export function createNotificationStreamHub({
         }
         return;
       }
+      if (notification.channel === CODING_SIGNAL_CHANNEL) {
+        const signal = decodeCodingSignal(notification.payload);
+        if (!signal) return;
+        for (const subscriber of subscribers.get(signal.userId) ?? []) {
+          subscriber.codingChecked(signal.event);
+        }
+        return;
+      }
       if (notification.channel !== NOTIFICATION_SIGNAL_CHANNEL) return;
       const userIds = decodeNotificationSignal(notification.payload);
       if (userIds) notifyUsers(userIds);
@@ -157,6 +176,7 @@ export function createNotificationStreamHub({
       await next.connect();
       await next.query(`LISTEN ${NOTIFICATION_SIGNAL_CHANNEL}`);
       await next.query(`LISTEN ${LEARNING_SIGNAL_CHANNEL}`);
+      await next.query(`LISTEN ${CODING_SIGNAL_CHANNEL}`);
     } catch (error) {
       logger.warn(
         { err: error },
@@ -314,6 +334,9 @@ export function createNotificationStreamHandler({
       },
       learningChanged(courseId) {
         write(formatServerSentEvent("learning.changed", { courseId }));
+      },
+      codingChecked(event) {
+        write(formatServerSentEvent(CODING_CHECKED_EVENT, event));
       },
       close: () => end(),
     });
