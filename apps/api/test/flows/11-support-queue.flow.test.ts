@@ -265,7 +265,7 @@ test("a note is edited, pinned and deleted by its author or an admin", async () 
     201,
   );
   const note = withNote.messages.find((message) => message.internal)!;
-  const notePath = `/v1/support/tickets/${first.id}/notes/${note.id}`;
+  const notePath = `/v1/support/tickets/${first.id}/messages/${note.id}`;
 
   const edited = ok<Detail>(
     await helper.client.patch(notePath, {
@@ -277,7 +277,9 @@ test("a note is edited, pinned and deleted by its author or an admin", async () 
   assert.ok(editedNote?.editedAt);
 
   const pinned = ok<Detail>(
-    await admin.put(`${notePath}/pin`, { pinned: true }),
+    await admin.put(`/v1/support/tickets/${first.id}/notes/${note.id}/pin`, {
+      pinned: true,
+    }),
   );
   assert.equal(
     pinned.messages.find((message) => message.id === note.id)?.pinned,
@@ -293,7 +295,7 @@ test("a note is edited, pinned and deleted by its author or an admin", async () 
     }),
     201,
   ).messages.findLast((message) => message.internal)!;
-  const adminNotePath = `/v1/support/tickets/${first.id}/notes/${adminNote.id}`;
+  const adminNotePath = `/v1/support/tickets/${first.id}/messages/${adminNote.id}`;
   refused(
     await helper.client.patch(adminNotePath, { content: "Mine now" }),
     403,
@@ -308,7 +310,7 @@ test("a note is edited, pinned and deleted by its author or an admin", async () 
   assert.equal(afterDelete.staff?.canModerateNotes, true);
   refused(await admin.delete(notePath), 404, "SUPPORT_NOTE_NOT_FOUND");
 
-  // A reply to the learner is not a note: it cannot be edited this way.
+  // A reply to the learner is not a note: it cannot be pinned.
   const withReply = ok<Detail>(
     await admin.post(`/v1/support/tickets/${first.id}/messages`, {
       content: "Which speed were you on?",
@@ -317,8 +319,8 @@ test("a note is edited, pinned and deleted by its author or an admin", async () 
   );
   const reply = withReply.messages.findLast((message) => !message.internal)!;
   refused(
-    await admin.patch(`/v1/support/tickets/${first.id}/notes/${reply.id}`, {
-      content: "Edited",
+    await admin.put(`/v1/support/tickets/${first.id}/notes/${reply.id}/pin`, {
+      pinned: true,
     }),
     404,
     "SUPPORT_NOTE_NOT_FOUND",

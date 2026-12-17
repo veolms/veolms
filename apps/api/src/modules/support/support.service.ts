@@ -305,7 +305,9 @@ export function createSupportService({
       isStaff ? staff.staffSection(ticket, viewerId) : null,
     ]);
 
-    const visibleMessageIds = new Set(messages.map((message) => message.id));
+    const visibleMessageIds = new Set(
+      messages.filter((message) => !message.deleted_at).map((m) => m.id),
+    );
     const byMessage = new Map<string, SupportAttachment[]>();
     const onTicket: SupportAttachment[] = [];
     for (const attachment of attachments) {
@@ -318,7 +320,10 @@ export function createSupportService({
       }
     }
     const staffReplies = messages.filter(
-      (message) => message.author_role === "staff" && !message.internal,
+      (message) =>
+        message.author_role === "staff" &&
+        !message.internal &&
+        !message.deleted_at,
     );
 
     return {
@@ -357,9 +362,10 @@ export function createSupportService({
         id: message.id,
         authorRole: message.author_role,
         internal: message.internal,
-        content: message.content,
+        content: message.deleted_at ? "" : message.content,
         createdAt: iso(message.created_at),
         editedAt: message.updated_at ? iso(message.updated_at) : null,
+        deletedAt: message.deleted_at ? iso(message.deleted_at) : null,
         pinned: message.internal && message.pinned,
         author: {
           id: message.author_id,
@@ -496,13 +502,13 @@ export function createSupportService({
     return await getTicket(staffId, ticketId, true);
   }
 
-  async function editNote(
+  async function editMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
     content: string,
   ): Promise<SupportTicketDetail> {
-    await staff.editNote(staffId, ticketId, messageId, content);
+    await staff.editMessage(staffId, ticketId, messageId, content);
     return await getTicket(staffId, ticketId, true);
   }
 
@@ -516,12 +522,12 @@ export function createSupportService({
     return await getTicket(staffId, ticketId, true);
   }
 
-  async function deleteNote(
+  async function deleteMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
   ): Promise<SupportTicketDetail> {
-    await staff.deleteNote(staffId, ticketId, messageId);
+    await staff.deleteMessage(staffId, ticketId, messageId);
     return await getTicket(staffId, ticketId, true);
   }
 
@@ -762,10 +768,10 @@ export function createSupportService({
       httpError(404, "SUPPORT_ATTACHMENT_NOT_FOUND", "File not found.");
     if (!attachment) throw notFound();
     // An internal note's file is for staff only, its uploader included.
-    const isUploader =
-      attachment.owner_id === viewerId && !attachment.message_internal;
-    const isTicketOwner =
-      attachment.ticket_user_id === viewerId && !attachment.message_internal;
+    const hidden =
+      attachment.message_internal || Boolean(attachment.message_deleted_at);
+    const isUploader = attachment.owner_id === viewerId && !hidden;
+    const isTicketOwner = attachment.ticket_user_id === viewerId && !hidden;
     if (!isUploader && !isTicketOwner && !(await canRead(viewerId))) {
       throw notFound();
     }
@@ -806,9 +812,9 @@ export function createSupportService({
     getTicket,
     postMessage,
     updateTicket,
-    editNote,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     listTeam: staff.listTeam,
     listForStaff,
     statsForStaff,

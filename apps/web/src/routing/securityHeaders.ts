@@ -209,6 +209,41 @@ export function securityHeaders(
   ];
 }
 
+const SELF_ONLY_FRAMING = "frame-ancestors 'self'";
+const SELF_AND_EDITOR_FRAMING = "frame-ancestors 'self' vscode-webview:";
+
+/** Whether an address is a page shown inside the VS Code extension's panel. */
+export function isEditorEmbed(address: string | URL): boolean {
+  try {
+    return new URL(address).searchParams.get("embed") === "editor";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lets the VS Code panel (a `vscode-webview:` page) frame a response. Only
+ * for addresses with `?embed=editor`: the `_headers` file cannot tell them
+ * apart (it matches paths, not queries), so the Worker applies this to the
+ * pages it answers. X-Frame-Options has no form that allows the panel, so
+ * it is dropped; the CSP's frame-ancestors still keeps everyone else out.
+ */
+export function allowEditorFraming(headers: Headers): void {
+  headers.delete("X-Frame-Options");
+  for (const name of [
+    "Content-Security-Policy",
+    "Content-Security-Policy-Report-Only",
+  ]) {
+    const policy = headers.get(name);
+    if (policy) {
+      headers.set(
+        name,
+        policy.replaceAll(SELF_ONLY_FRAMING, SELF_AND_EDITOR_FRAMING),
+      );
+    }
+  }
+}
+
 /** The `/*` block for Cloudflare's `_headers` file. */
 export function headersFileBlock(input: SecurityHeadersInput): string {
   const lines = securityHeaders(input).map(

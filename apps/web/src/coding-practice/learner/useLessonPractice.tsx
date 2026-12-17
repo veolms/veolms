@@ -14,6 +14,7 @@ import { practicePath, type PracticeReturn } from "../lab/practicePaths";
 import { preloadPracticeWorkspace } from "../lab/usePreloadPracticeWorkspace";
 import { CODE_TONES, FOCUS_RING } from "../shared/ui";
 import { PracticeCard, type PracticeItem } from "./PracticeCard";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /** An older link to a question (`?practice=<id>` on a lecture). */
 function practiceInAddress(): string | null {
@@ -63,8 +64,10 @@ function PracticePicker({
   }, [onClose]);
   const done = items.filter((item) => item.status === "done").length;
   return createPortal(
-    <div
-      className={`fixed inset-0 z-[1200] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${CODE_TONES}`}
+    <ModalOverlay
+      bottomBelow="sm"
+      flushBelow="sm"
+      className={`z-[1200] bg-black/50 ${CODE_TONES}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -73,7 +76,7 @@ function PracticePicker({
         role="dialog"
         aria-modal="true"
         aria-label={`Practice for ${title}`}
-        className="grid max-h-[85dvh] w-full max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
+        className="grid max-h-[85dvh] w-full max-w-lg max-sm:pr-(--app-inset-right) max-sm:pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
@@ -101,7 +104,7 @@ function PracticePicker({
           ))}
         </ul>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

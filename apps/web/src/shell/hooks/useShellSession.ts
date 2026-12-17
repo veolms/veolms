@@ -37,7 +37,10 @@ import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { isDashboardHomeHint, readHomeHint } from "../../store/homeHint";
 import { subscribeToNothing } from "../academyShellGeometry";
 import { useNavigate } from "react-router";
-import { useWorkshopHomeList } from "../../services/workshops";
+import {
+  useWorkshopHomeList,
+  useWorkshopsPublic,
+} from "../../services/workshops";
 import type { AuthUser } from "../../store/auth.store";
 import { APP_HOME_PATH } from "../../routing/routeAccess";
 import { isLearnerLiveEvent } from "../learnerLiveEvents";
@@ -256,23 +259,38 @@ export function useShellSession({
   });
   // Theirs (registered or invited), or any class running right now; an
   // open workshop they haven't joined doesn't bring the menu back.
-  // Hidden only once the list says so: no flash while it loads, and a
-  // failed check leaves the menu as it was.
+  // A signed-out visitor has nothing of their own, so Live shows only
+  // while a workshop is running (the public list); hidden until it says so.
+  const guestView = studentView && isAuthReady && !isAuthenticated;
+  const guestLive = useWorkshopsPublic({ enabled: guestView });
+  const guestLiveRunning =
+    guestLive.isSuccess &&
+    guestLive.data.upcoming.some((item) => item.state === "live");
+  // Shown only once a list says there is something on: until then (the
+  // session and the list still loading) or when the check failed, it is
+  // hidden, so it never shows for a moment and goes.
   const hideLive =
     studentView &&
-    learnerLive.isSuccess &&
-    !learnerLive.data.items.some(isLearnerLiveEvent);
+    !(isAuthenticated
+      ? learnerLive.isSuccess && learnerLive.data.items.some(isLearnerLiveEvent)
+      : guestView && guestLiveRunning);
   // The Live page itself follows the menu: a learner with nothing on it who
   // opens /workshops (typed in, a bookmark, an old link) goes home. Held
   // while the list loads, so the empty page does not flash first. A single
   // workshop's page (/workshops/<slug>) stays open: it is how a shared link
   // lets them register.
-  // Signed-in learners only: a guest's list is never asked for (it would
-  // stay pending), and the public page is theirs to browse.
-  const onLivePage =
-    isAuthenticated && studentView && page === "workshops-browse";
-  const leaveLivePage = onLivePage && hideLive;
-  const liveListHeld = onLivePage && (learnerLive.isPending || hideLive);
+  // A signed-out visitor follows the same rule, on the public list.
+  const onLivePage = studentView && page === "workshops-browse";
+  const liveListPending = isAuthenticated
+    ? learnerLive.isPending
+    : !isAuthReady || guestLive.isPending;
+  // Only once the list has answered: a failed load leaves the page as it was.
+  const liveListAnswered = isAuthenticated
+    ? learnerLive.isSuccess
+    : guestLive.isSuccess;
+  const leaveLivePage = onLivePage && hideLive && liveListAnswered;
+  const liveListHeld =
+    onLivePage && (liveListPending || (hideLive && liveListAnswered));
   const navigate = useNavigate();
   useEffect(() => {
     if (leaveLivePage) navigate(APP_HOME_PATH, { replace: true });

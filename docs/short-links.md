@@ -65,6 +65,13 @@ call our API with their session. So a rewrite:
   neither and reading them throws (a theme toggle would stop the page's
   script).
 
+A page we wrote ourselves can keep its real storage: switch on "Keep the
+page's settings" on the link (Settings > Links). That link is sent with
+`allow-same-origin` added, so the page's settings (theme, panel sizes) survive
+a reload, and the change reaches visitors at once (the edge copy is purged).
+Such a page shares our origin's storage and session, so use it only for pages
+we serve ourselves. Off by default.
+
 Works well: static pages (docs, syllabus pages, Astro/Next static exports).
 Does not work: pages that sign in, need their own cookies or storage that lasts,
 single-page apps that route by `location.pathname`, and addresses scripts

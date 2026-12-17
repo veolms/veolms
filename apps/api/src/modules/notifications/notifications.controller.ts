@@ -27,6 +27,7 @@ export function createNotificationController({
     hub: NotificationStreamHub;
     enabled: boolean;
     maxStreamsPerUser: number;
+    editorStillSignedIn?: (request: FastifyRequest) => Promise<boolean>;
   };
 }) {
   const streamHandler = createNotificationStreamHandler(stream);

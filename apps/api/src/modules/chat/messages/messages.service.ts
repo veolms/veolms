@@ -629,7 +629,15 @@ export function createMessagesService(runtime: ChatRuntime) {
       userId: string,
       roomId: string,
       input: ChatSendMessageRequest,
-      options: { forwarded?: boolean } = {},
+      options: {
+        forwarded?: boolean;
+        /**
+         * Runs once the message is saved, before anyone is told of it: a
+         * chat just opened announces itself here, so the other person's
+         * stream joins it before its first message arrives.
+         */
+        beforePublish?: () => Promise<void>;
+      } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
         throw new AppError(
@@ -796,6 +804,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       const message = presentMessage(await loadMessage(roomId, seq));
       if (result.outcome === "sent") {
+        await options.beforePublish?.();
         await publishMessage("message", message);
         // Phone pushes: the notification worker decides who gets one.
         await queueMessagePush({

@@ -111,17 +111,23 @@ function MessageItem({
               Internal note
             </span>
           ) : null}
-          <TimeAgo
-            value={message.createdAt}
-            className="text-xs text-(--muted)"
-          />
+          <span className="text-xs text-(--muted)">
+            <TimeAgo value={message.createdAt} />
+            {message.editedAt && !message.deletedAt ? " (edited)" : ""}
+          </span>
         </div>
         <div className="mt-1.5">
-          <SupportMessageBody
-            content={message.content}
-            attachments={message.attachments}
-            label={`Message from ${message.author.name}`}
-          />
+          {message.deletedAt ? (
+            <p className="m-0 text-[0.92rem] text-(--muted) italic">
+              Message deleted
+            </p>
+          ) : (
+            <SupportMessageBody
+              content={message.content}
+              attachments={message.attachments}
+              label={`Message from ${message.author.name}`}
+            />
+          )}
         </div>
       </div>
     </li>

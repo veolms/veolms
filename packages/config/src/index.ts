@@ -829,6 +829,8 @@ const serverConfigSchema = z.object({
     .min(0)
     .max(24 * 7)
     .default(6),
+  /** The daily 10:00 (India) reminder of open chat tasks. */
+  CHAT_TASK_REMINDERS: booleanEnvironmentValueSchema.default(true),
 
   // AI features (Platform → AI). The key an admin stores there wins; this
   // one is used when none is stored, so a server can be set up without
@@ -1044,6 +1046,7 @@ const serverConfigSchema = z.object({
       "worker-vm",
       "lambda",
       "fleet",
+      "usa",
     ])
     .default("mediaconvert"),
 
@@ -1135,6 +1138,13 @@ const serverConfigSchema = z.object({
   FLEET_MANAGER_SECRET_ACCESS_KEY: z.string().optional(),
 
   // Razorpay Gateway
+  /**
+   * Whether production refuses to start without the Razorpay keys. Our own
+   * servers keep the default (true) so a lost key fails loudly. A
+   * self-hosted academy that does not sell yet sets it to false: the API
+   * starts, and a paid checkout answers "not configured" until keys are added.
+   */
+  PAYMENTS_REQUIRED: booleanEnvironmentValueSchema.default(true),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
@@ -1261,6 +1271,7 @@ const REQUIRED_IN_PRODUCTION: Array<keyof ParsedServerConfig> = [
 ];
 
 function findMissingRequiredInProduction(parsed: ParsedServerConfig): string[] {
+  if (!parsed.PAYMENTS_REQUIRED) return [];
   return REQUIRED_IN_PRODUCTION.filter((key) => !parsed[key]);
 }
 

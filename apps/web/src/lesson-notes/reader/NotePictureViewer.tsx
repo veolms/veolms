@@ -9,6 +9,7 @@ import { usePhotoZoom } from "../../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../../components/photo-viewer/useViewerSwipe";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import type { NotePicture } from "./notePictures";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 
 const BAR_BUTTON_CLASS =
   "inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
@@ -190,16 +191,19 @@ export function NotePictureViewer({
     pictures.length > 1 ? `${index + 1} of ${pictures.length}` : null;
 
   return createPortal(
-    <div
+    <FullScreenLayer
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={picture.name || "Picture"}
       tabIndex={-1}
+      // The top bar and the caption clear the status bar and the home
+      // indicator themselves (max of their own padding and the inset).
+      insets="sides"
       // A lesson player behind (a note posted in the lesson's discussion)
       // leaves the viewer's keys alone: ← / → move pictures, not the video.
       data-video-player-shortcuts-off=""
-      className="fixed inset-0 z-1400 flex touch-none flex-col bg-black/95 text-white outline-none animate-in fade-in duration-150 motion-reduce:animate-none"
+      className="z-1400 touch-none bg-black/95 text-white outline-none animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={onClose}
       onKeyDown={(event) => {
         // Tab stays among the viewer's own buttons.
@@ -229,7 +233,7 @@ export function NotePictureViewer({
       }}
     >
       <div
-        className="flex shrink-0 items-center gap-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-2 pb-2 pl-4 sm:pr-3 sm:pl-5"
+        className="flex shrink-0 items-center gap-2 pt-[max(0.5rem,var(--app-inset-top))] pr-2 pb-2 pl-4 sm:pr-3 sm:pl-5"
         onClick={(event) => event.stopPropagation()}
       >
         <p
@@ -264,7 +268,9 @@ export function NotePictureViewer({
       </div>
       <div
         ref={stageRef}
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+        // With no caption below it, the stage itself stops above the home
+        // indicator (margin: its arrows are placed in its padding box).
+        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${picture.caption ? "" : "mb-(--app-inset-bottom)"}`}
       >
         {canPrevious ? (
           <button
@@ -324,15 +330,22 @@ export function NotePictureViewer({
         ) : null}
       </div>
       {picture.caption ? (
-        <p
-          ref={captionRef}
-          className="m-0 max-h-24 shrink-0 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[0.92rem] leading-snug break-words text-white/88"
+        // The home indicator's room sits below the scrolling caption, so its
+        // text never scrolls into it (0 where the screen has none). A tap on
+        // the caption or that room does not close the viewer.
+        <div
+          className="shrink-0 pb-(--app-inset-bottom)"
           onClick={(event) => event.stopPropagation()}
         >
-          {picture.caption}
-        </p>
+          <p
+            ref={captionRef}
+            className="m-0 max-h-24 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-3 text-center text-[0.92rem] leading-snug break-words text-white/88"
+          >
+            {picture.caption}
+          </p>
+        </div>
       ) : null}
-    </div>,
+    </FullScreenLayer>,
     document.body,
   );
 }

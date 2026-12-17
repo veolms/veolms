@@ -1,4 +1,8 @@
 import type { Kysely, Transaction } from "kysely";
+import type {
+  EditorEmbedCodeTable,
+  EditorTokenTable,
+} from "./editor-tokens.schema.ts";
 
 // Re-export all domain schema types
 export * from "./auth.schema.ts";
@@ -25,12 +29,14 @@ export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
+export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
+export * from "./user-themes.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -73,6 +79,7 @@ import type {
   CoursePricingTable,
   CourseSettingsTable,
   CourseIncludeTable,
+  CourseIncludeOptionTable,
   CourseLinkTable,
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
@@ -183,6 +190,8 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -222,6 +231,8 @@ import type {
   ChatSettingsTable,
   ChatSpeechUsageTable,
   ChatStarTable,
+  ChatTaskReminderRunTable,
+  ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
@@ -259,6 +270,8 @@ export interface Database {
   team_invitations: TeamInvitationTable;
   team_invitation_roles: TeamInvitationRoleTable;
   sessions: SessionTable;
+  editor_tokens: EditorTokenTable;
+  editor_embed_codes: EditorEmbedCodeTable;
   pending_device_sign_ins: PendingDeviceSignInTable;
   oauth_accounts: OauthAccountTable;
   otp_codes: OtpCodeTable;
@@ -282,6 +295,7 @@ export interface Database {
   course_pricing: CoursePricingTable;
   course_settings: CourseSettingsTable;
   course_includes: CourseIncludeTable;
+  course_include_options: CourseIncludeOptionTable;
   course_links: CourseLinkTable;
   course_deletion_jobs: CourseDeletionJobTable;
   course_deletion_storage_items: CourseDeletionStorageItemTable;
@@ -400,6 +414,12 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Learners' custom themes (per-owner, private)
+  user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
+
   // Workshops
   workshops: WorkshopTable;
   workshop_sessions: WorkshopSessionTable;
@@ -416,6 +436,8 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_tasks: ChatTaskTable;
+  chat_task_reminder_runs: ChatTaskReminderRunTable;
   chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;

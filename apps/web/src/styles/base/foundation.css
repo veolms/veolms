@@ -25,6 +25,77 @@
   }
 }
 
+/* The screen's safe-area insets, one per edge, for every surface that touches
+   an edge: the surface pads by the inset inside itself, so its own background
+   reaches the screen edge and only its content moves.
+
+   Straight from env() in every browser (0 where there is nothing to clear).
+   Components read them with Tailwind
+   (`pt-(--app-inset-top)`, `calc(20px + var(--app-inset-top))`, ...).
+
+   Plain-CSS exception (apps/web/AGENTS.md §4), kept here on purpose: these
+   are root tokens beside the existing safe-area tokens above, `@property`
+   has no Tailwind form, and as arbitrary properties on <html> the env() and
+   max() values below would be far harder to read. Add nothing else here. */
+/* Registered as lengths so a script reads them in px (shell/readAppInsets.ts);
+   they change only on rotation, the keyboard or a toolbar, never per frame,
+   so they may inherit. */
+@property --app-inset-top {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --app-inset-right {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --app-inset-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --app-inset-left {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+:root {
+  /* Every browser reports its own safe areas through env(): 0 on desktop,
+     the gesture bar (bottom) on Android Chrome, the status bar, island and
+     home indicator on iPhone and iPad. The WebKit gate sits only on the
+     island-side rules below (Android reports its cutout side by side). */
+  --app-inset-top: env(safe-area-inset-top, 0px);
+  --app-inset-right: env(safe-area-inset-right, 0px);
+  --app-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --app-inset-left: env(safe-area-inset-left, 0px);
+}
+
+@supports (-webkit-touch-callout: none) {
+  /* Turned sideways, an iPhone reports the Dynamic Island's inset on both
+     sides; only the island's side keeps it (data-cutout-side, set before the
+     first paint by shell/cutoutSide.ts; without it both sides keep theirs).
+     The other side keeps only what it has beyond the island's side, so a
+     screen with a real difference keeps it. */
+  :root[data-cutout-side="left"] {
+    --app-inset-right: max(
+      0px,
+      env(safe-area-inset-right, 0px) - env(safe-area-inset-left, 0px)
+    );
+  }
+
+  :root[data-cutout-side="right"] {
+    --app-inset-left: max(
+      0px,
+      env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+  }
+}
+
 html {
   background: var(--canvas);
   scroll-behavior: smooth;

@@ -1,4 +1,5 @@
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
@@ -36,6 +37,7 @@ import { academyThemes } from "./themes";
 import type { NavigateTo } from "./routing/navigation";
 import {
   LogoutConfirmModal,
+  NotificationsDrawer,
   Drawer,
   DrawerContent,
   DrawerTitle,
@@ -79,8 +81,10 @@ import { useThemeTransitionGestures } from "./shell/hooks/useThemeTransitionGest
 import { useCatalogueView } from "./shell/hooks/useCatalogueView";
 import { useMobileMenuActions } from "./shell/hooks/useMobileMenuActions";
 import { useSidebarPresentation } from "./shell/hooks/useSidebarPresentation";
+import { useEmbedMode } from "./shell/embedMode";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
+import { useCustomThemeControls } from "./custom-themes/useCustomThemeControls";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
 import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
@@ -435,6 +439,8 @@ export function CoursesPage({
     appliedThemeRef,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
@@ -628,7 +634,7 @@ export function CoursesPage({
     setSidebarOverlaySwipeOffset,
     compactNavigation,
     setEdgeSidebarOpen,
-    setPalettePreviewTheme,
+    revertPalettePreviewRef,
     mobileSidebarNavigationActive,
     showSidebarAppearanceControl,
     showSidebarThemeIcon,
@@ -811,6 +817,8 @@ export function CoursesPage({
     setIsFullscreen,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     appearanceControlsRef,
@@ -822,15 +830,74 @@ export function CoursesPage({
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
   });
+  useCustomThemeControls({
+    accountId: activeUser?.id ?? null,
+    storedPreferencesReady,
+    themePreference: theme,
+    setResolvedTheme,
+    displayedAcademyTheme,
+    setAppliedAcademyTheme,
+    appliedPaletteRef,
+  });
   // The bell in the sidebar's bottom row (and the phone menu's).
   const dockUnreadNotificationCount = isAuthenticated
     ? unreadNotificationCount
     : 0;
+  // The bell opens the notifications as a drawer over the page.
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
+  // /notifications (links from pushes and emails) is not a page: it opens
+  // the drawer over Home. The drawer opens only once the address is Home:
+  // opened earlier, the address change would replace the drawer's own Back
+  // step and close it again (seen on a full page load).
+  const [notificationsAfterRedirect, setNotificationsAfterRedirect] =
+    useState(false);
+  useEffect(() => {
+    // Signed out, the sign-in window comes first; it returns here after.
+    if (!isAuthenticated) return;
+    if (/^\/notifications\/?$/u.test(locationPathname)) {
+      setNotificationsAfterRedirect(true);
+      onNavigatePage("/", { replace: true });
+    } else if (notificationsAfterRedirect) {
+      setNotificationsAfterRedirect(false);
+      setNotificationsOpen(true);
+    } else if (takeReopenNotificationsOnBack()) {
+      // The router can show Home inside the Back event itself: open after
+      // it, or the drawer's new step is taken for the one Back is leaving.
+      window.setTimeout(() => setNotificationsOpen(true));
+    }
+  }, [
+    isAuthenticated,
+    locationPathname,
+    notificationsAfterRedirect,
+    onNavigatePage,
+  ]);
+  // The app's own step over a leftover layer entry changes no page, so the
+  // effect above misses it: catch that Back here, once the page is in.
+  const locationPathnameRef = useRef(locationPathname);
+  locationPathnameRef.current = locationPathname;
+  useEffect(() => {
+    const reopen = () => {
+      if (window.location.pathname !== locationPathnameRef.current) return;
+      if (takeReopenNotificationsOnBack()) setNotificationsOpen(true);
+    };
+    // After every Back listener has run (see above).
+    let timer = 0;
+    const reopenAfterBack = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reopen);
+    };
+    window.addEventListener("popstate", reopenAfterBack);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", reopenAfterBack);
+    };
+  }, []);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);
     setEdgeSidebarOpen(false);
-    dismissMobileMenuThen(() => onNavigatePage("/notifications"));
+    dismissMobileMenuThen(() => setNotificationsOpen(true));
   };
   const {
     previewAcademyTheme,
@@ -851,6 +918,8 @@ export function CoursesPage({
     setReadingModeMenu,
     setMobilePaletteMenu,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
     appearanceModeTriggerRef,
@@ -1127,6 +1196,9 @@ export function CoursesPage({
     if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
+  // In the VS Code panel the page shows without the sidebar and bottom bar.
+  const embedded = useEmbedMode();
+
   const shell = (
     <div
       ref={coursesAppRef}
@@ -1150,7 +1222,7 @@ export function CoursesPage({
         } as CSSProperties
       }
     >
-      {sidebarAvailable && (
+      {sidebarAvailable && !embedded && (
         <>
           {sidebarPresentedAsOverlay && !onLessonEditPage && (
             <div
@@ -1444,7 +1516,7 @@ export function CoursesPage({
         wideOnly
       />
 
-      {compactNavigation && !mobileSidebarNavigationActive && (
+      {compactNavigation && !mobileSidebarNavigationActive && !embedded && (
         <MobileBottomNavigation
           unreadChatCount={unreadChatCount}
           mobileBottomNavRef={mobileBottomNavRef}
@@ -1494,7 +1566,7 @@ export function CoursesPage({
               initialFocus={mobileSheetRef}
               finalFocus={mobileMoreRef}
               tabIndex={-1}
-              className="mobile-menu-sheet [--mobile-menu-sheet-top-space:3px] data-expanded:rounded-none data-[swipe-axis=y]:[--drawer-content-max-height:100dvh] rounded-t-[22px] px-3 pb-[max(14px,var(--app-safe-area-bottom))] [&>[data-slot=drawer-content]]:-mb-[max(14px,var(--app-safe-area-bottom))]"
+              className="mobile-menu-sheet [--mobile-menu-sheet-top-space:3px] data-expanded:rounded-none data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-var(--app-inset-top))] rounded-t-[22px] px-3 pb-[max(14px,var(--app-inset-bottom))] [&>[data-slot=drawer-content]]:-mb-[max(14px,var(--app-inset-bottom))]"
               // The content box clips its overflow; reaching into the bottom
               // padding keeps the dock tiles' shadows whole at full height.
               floatingContent={
@@ -1504,7 +1576,7 @@ export function CoursesPage({
                       themes={academyThemes}
                       selectedTheme={displayedAcademyTheme}
                       id="mobile-theme-menu"
-                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                      className="sidebar-palette-menu mobile-palette-menu absolute! right-auto bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-3 z-[190]! w-[min(216px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                       mobile
                       onSelect={changePalette}
                       onPreview={previewAcademyTheme}
@@ -1518,7 +1590,7 @@ export function CoursesPage({
                     <Suspense fallback={null}>
                       <SettingsQuickMenu
                         id="mobile-settings-quick-menu"
-                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_env(safe-area-inset-top))] overflow-y-auto"
+                        className="settings-quick-menu--mobile absolute! right-3 bottom-[calc(68px_+_var(--app-viewport-safe-area-bottom))] left-auto z-[190]! w-[min(250px,calc(100vw_-_24px))]! min-w-[min(200px,calc(100vw_-_24px))]! max-h-[calc(100dvh_-_92px_-_var(--app-inset-top))] overflow-y-auto"
                         isOpen={settingsQuickMenu === "mobile"}
                         activeTab={
                           page === "settings"
@@ -1647,6 +1719,17 @@ export function CoursesPage({
               </div>
             </DrawerContent>
           </Drawer>
+        </Suspense>
+      ) : null}
+
+      {notificationsOpen ? (
+        <Suspense fallback={null}>
+          <NotificationsDrawer
+            open
+            onClose={closeNotifications}
+            onNavigate={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       ) : null}
 

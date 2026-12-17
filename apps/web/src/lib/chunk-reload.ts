@@ -8,7 +8,15 @@
  *
  * One reload fetches the new build. It is attempted once per short window
  * so a file that is genuinely missing cannot put the tab in a reload loop.
+ *
+ * It never reloads while a video upload runs: the upload would be lost. The
+ * upload tray says a new version is ready instead.
  */
+import {
+  hasActiveLessonVideoUpload,
+  noteNewBuildWaiting,
+} from "../store/lessonVideoUploads";
+
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
 const RELOAD_WINDOW_MS = 60_000;
 
@@ -22,6 +30,10 @@ export function isChunkLoadError(error: unknown): boolean {
 /** Reloads the page unless it was already reloaded for this a moment ago. */
 export function reloadOnceForNewBuild(): boolean {
   if (typeof window === "undefined") return false;
+  if (hasActiveLessonVideoUpload()) {
+    noteNewBuildWaiting();
+    return false;
+  }
   try {
     const last = Number(window.sessionStorage.getItem(RELOAD_MARK_KEY) ?? 0);
     if (Date.now() - last < RELOAD_WINDOW_MS) return false;

@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import {
   PlaybackStrainDetector,
   STRAIN_GRACE_MS,
+  STRAIN_LAYOUT_GRACE_MS,
   STRAIN_WINDOW_MS,
   type PlaybackStrainReport,
   type PlaybackStrainSample,
@@ -227,5 +228,19 @@ describe("starting over", () => {
       play(detector, { seconds: 20, startAt: 20_000, stills: twoStops }).length,
       1,
     );
+  });
+
+  it("stops of a picture that has just changed size (full screen, the mini window) are not the device's", () => {
+    const detector = new PlaybackStrainDetector();
+    detector.reset(0, STRAIN_LAYOUT_GRACE_MS);
+    // Two stops, both inside the longer wait after the change.
+    const said = play(detector, {
+      seconds: 8,
+      stills: [
+        [2_200, 700],
+        [3_800, 700],
+      ],
+    });
+    assert.deepEqual(said, []);
   });
 });

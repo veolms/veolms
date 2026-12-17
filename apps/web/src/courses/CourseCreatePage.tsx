@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   accessIncludeTitle,
   videoIncludeWords,
@@ -7,7 +7,11 @@ import {
   accessRulesValidity,
   isAccessRuleConfigEqual,
 } from "./course-editor/accessRulesState";
-import { pricingSaleNote, validatePricing } from "./course-editor/pricingState";
+import {
+  isPricingEqual,
+  pricingSaleNote,
+  validatePricing,
+} from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
@@ -95,11 +99,21 @@ import { NextPartButton } from "./course-edit/NextPartButton";
 import { useStagedCourseChanges } from "./course-edit/useStagedCourseChanges";
 import { StagedChangeBar } from "./course-edit/StagedChangeBar";
 import { StagedChangesLeaveGuard } from "./course-edit/StagedChangesLeaveGuard";
+import { UploadTray } from "./lesson-video-upload/UploadTray";
+import { useUploadsSending } from "../store/lessonVideoUploadKeeper";
 import {
   accessChangeMessage,
   pricingChangeMessage,
 } from "./course-edit/stagedChangeMessages";
 import { partFact } from "./course-edit/CoursePartFacts";
+import { StatusWord } from "../components/lesson-editor/chips";
+import { CurriculumIssuesButton } from "./course-edit/CurriculumIssuesButton";
+import {
+  curriculumIssuesOf,
+  issueMarksOf,
+  issuesHoverText,
+} from "./course-edit/curriculumIssues";
+import { useCurriculumReveal } from "./course-editor/hooks/useCurriculumReveal";
 import { COURSE_PARTS } from "./course-edit/courseParts";
 import type { RailItem } from "./lesson-edit/LessonEditSideList";
 import { CoursePreviewModal } from "./course-editor/CoursePreviewModal";
@@ -136,6 +150,19 @@ import { UndoToast } from "./course-edit/UndoToast";
 import { AnimatePresence } from "motion/react";
 import { useCapabilities } from "../services/authorization/authorization.queries";
 import { useAuthStore } from "../store/auth.store";
+import {
+  EditorDraftsProvider,
+  KeptWorkNotice,
+  NEW_COURSE,
+} from "../editing/drafts";
+import { KeptCurriculum } from "./course-editor/KeptCurriculum";
+import { KeptIncludes } from "./course-editor/KeptIncludes";
+import { getLessonEditPath } from "./courseEditorRouting";
+import { moveLegacyCardDrafts } from "./course-editor/lessonEditorDraft";
+import {
+  useFormsHydrated,
+  useKeptCourseForms,
+} from "./course-editor/hooks/useKeptCourseForms";
 
 const getCurriculumLessonKey = (lesson: CurriculumLessonItem) => lesson.id;
 
@@ -172,11 +199,36 @@ export interface CourseCreatePageProps {
   onNavigatePage?: NavigateTo;
 }
 
-export function CourseCreatePage({
+/**
+ * The Edit course page (and the new-course page), with unsaved work kept
+ * on this computer under the course it belongs to ("new" until the title
+ * makes the course).
+ */
+export function CourseCreatePage(props: CourseCreatePageProps) {
+  const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
+  return (
+    <EditorDraftsProvider
+      page="course"
+      courseId={keptCourseId}
+      legacy={(userId) =>
+        keptCourseId === NEW_COURSE
+          ? []
+          : moveLegacyCardDrafts(userId, keptCourseId)
+      }
+    >
+      <CourseEditorPage {...props} onCourseIdChange={setKeptCourseId} />
+    </EditorDraftsProvider>
+  );
+}
+
+function CourseEditorPage({
   courseId: propCourseId,
   editCourseId: propEditCourseId,
   onNavigatePage,
-}: CourseCreatePageProps) {
+  onCourseIdChange,
+}: CourseCreatePageProps & {
+  onCourseIdChange: (courseId: string) => void;
+}) {
   const {
     navigate,
     routeEditTab,
@@ -217,6 +269,7 @@ export function CourseCreatePage({
 
   const {
     serverBasics,
+    basicsDraft,
     setServerBasics,
     setBasicsDraft,
     isBasicsDirty,
@@ -266,11 +319,14 @@ export function CourseCreatePage({
   });
 
   const {
-    uploadThumbnailFile,
+    pickThumbnailFile,
+    thumbnailAdjustDialog,
     handleThumbnailFileSelect,
     thumbnailUploadPercent,
     cancelThumbnailUpload,
     retryThumbnailUpload,
+    releaseFailedThumbnail,
+    holdFailedThumbnail,
   } = useCourseThumbnailUpload({
     currentCourseId,
     currentCourseIdRef,
@@ -334,6 +390,9 @@ export function CourseCreatePage({
     // Any upload or removal after this one is the active one.
     const requestId = ++thumbnailRequestIdRef.current;
     const isActive = () => thumbnailRequestIdRef.current === requestId;
+    // A file held after a failed upload is let go: the creator chose no
+    // thumbnail, so Try again must not send it. Undo holds it again.
+    const heldFailedFile = releaseFailedThumbnail();
     // Held while the removal waits, so a read of the course does not put
     // the saved thumbnail back.
     thumbnailDirtyRef.current = true;
@@ -350,6 +409,7 @@ export function CourseCreatePage({
 
     const putBack = () => {
       if (!isActive()) return;
+      if (heldFailedFile) holdFailedThumbnail(heldFailedFile);
       thumbnailMediaIdRef.current = previousMediaId;
       setThumbnailMediaId(previousMediaId);
       setThumbnail(previousThumbnail);
@@ -751,6 +811,8 @@ export function CourseCreatePage({
     markCurriculumItemFailed,
     getCurriculumItemDisplayStatus,
     curriculumOverallStatus,
+    scrollLessonIntoView,
+    scrollSectionHeaderIntoView,
   } = useCurriculumState({
     onNavigatePage,
     activeEditId,
@@ -799,6 +861,7 @@ export function CourseCreatePage({
   });
 
   const {
+    serverPricing,
     setServerPricing,
     serverPricingRef,
     pricingDraft,
@@ -835,6 +898,7 @@ export function CourseCreatePage({
 
   // On a published course the price and the access length wait for their
   // own Save; nothing else sends them.
+  const uploadsSending = useUploadsSending();
   const stagedChanges = useStagedCourseChanges({
     isPublished,
     pricing: { dirty: isPricingDirty, saved: serverPricingRef.current },
@@ -945,6 +1009,51 @@ export function CourseCreatePage({
     isExtrasDirtyRef,
   });
 
+  // Unsaved Basics text, price and access length are kept on this computer.
+  useEffect(() => {
+    onCourseIdChange(currentCourseId ?? NEW_COURSE);
+  }, [currentCourseId, onCourseIdChange]);
+  const formsHydrated = useFormsHydrated(
+    isEditing,
+    editorData,
+    currentCourseId,
+  );
+  useKeptCourseForms({
+    hydrated: formsHydrated,
+    basicsDraft,
+    serverBasics,
+    applyBasics: (basics) => {
+      basicsDraftRef.current = { ...basicsDraftRef.current, ...basics };
+      setBasicsDraft((previous) => ({ ...previous, ...basics }));
+    },
+    pricingDraft,
+    serverPricing,
+    applyPricing: (pricing) => {
+      pricingDraftRef.current = pricing;
+      setPricingDraft(pricing);
+      // A kept price put back on a published course waits for Save price,
+      // as if it had been typed.
+      if (!isPricingEqual(pricing, serverPricingRef.current)) {
+        stagedChanges.gate.stagesEdit("pricing");
+      }
+    },
+    accessRulesDraft,
+    serverAccessRules,
+    applyAccessRules: (accessRules) => {
+      accessRulesDraftRef.current = accessRules;
+      setAccessRulesDraft(accessRules);
+      if (!isAccessRuleConfigEqual(accessRules, serverAccessRules)) {
+        stagedChanges.gate.stagesEdit("access");
+      }
+    },
+    saving: {
+      basics: createCourseMutation.isPending || updateBasicsMutation.isPending,
+      pricing: upsertPricingMutation.isPending,
+      accessRules:
+        upsertAccessRulesMutation.isPending || upsertSettingsMutation.isPending,
+    },
+  });
+
   const {
     dragEnabledInclusionId,
     setDragEnabledInclusionId,
@@ -954,6 +1063,10 @@ export function CourseCreatePage({
     handleSetInclusionStyle,
     handleManualInclusionBlur,
     handleDeleteManualInclusion,
+    failedRestoreInclude,
+    isRetryingRestoreInclude,
+    handleRetryRestoreInclude,
+    handleDismissFailedRestoreInclude,
     handleInclusionDragStart,
     handleInclusionDragOver,
     handleInclusionDragEnd,
@@ -982,6 +1095,9 @@ export function CourseCreatePage({
     savingIncludeIdsRef,
     setSavingIncludeIds,
     removeLater: delayedRemoval.remove,
+    sendRemovalNow: delayedRemoval.sendNow,
+    settleRemovals: delayedRemoval.settle,
+    isRemovalWaiting: delayedRemoval.isPending,
     deletedIncludeIdsRef,
     setIsSavingCertificate,
     isSavingCertificateRef,
@@ -1097,6 +1213,8 @@ export function CourseCreatePage({
   } = useLessonHandlers({
     onLessonCreated: (sectionId, lessonId) =>
       navigateToCurriculumFocus(sectionId, lessonId),
+    // The server's check reads the attached file: ask it again.
+    onMediaChanged: () => void refetchValidation(),
     currentCourseId,
     currentCourseIdRef,
     refetchEditor,
@@ -1524,12 +1642,20 @@ export function CourseCreatePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStepAllowed, firstAllowedStep]);
 
+  // A thumbnail upload counts in Basics' save state: saving while it runs,
+  // failed while its file waits for Try again.
+  const basicsSaveStatus =
+    isThumbnailBusy || basicsOverallStatus === "saving"
+      ? "saving"
+      : retryThumbnailUpload
+        ? "failed"
+        : basicsOverallStatus;
   // Each part's save state, as the old footer showed it.
   const stepSaveStatus: Record<
     CourseWizardStepId,
     "saving" | "saved" | "failed" | null
   > = {
-    basics: basicsOverallStatus,
+    basics: basicsSaveStatus,
     curriculum: curriculumOverallStatus,
     "access-rules": accessRulesOverallStatus,
     pricing: pricingOverallStatus,
@@ -1560,6 +1686,19 @@ export function CourseCreatePage({
       },
     };
   };
+  // Basics' "Try again" also sends a thumbnail held after a failed upload,
+  // after the fields when they failed too.
+  const withThumbnailRetry = (part: PartSave): PartSave => {
+    const resendThumbnail = retryThumbnailUpload;
+    if (!resendThumbnail) return part;
+    return {
+      status: part.status,
+      retry: async () => {
+        if (part.retry) await part.retry();
+        await resendThumbnail();
+      },
+    };
+  };
   const { reports: reportedSaves, reportSave } = useCourseSaveReports();
   // A price that cannot be saved shows as "Save failed" once typing pauses,
   // so the words do not flash while a price is typed through a wrong value
@@ -1582,16 +1721,18 @@ export function CourseCreatePage({
     // Nothing to say while the editor's loading placeholder shows.
     courseExists: Boolean(currentCourseId) && !isInitialLoadingCourse,
     parts: [
-      partSave(
-        "basics",
-        isBasicsDirty,
-        // "Try again" is the click that lets a value held after a conflict
-        // go out over the other change.
-        () => {
-          releaseBasicsConflictHold();
-          BASICS_FIELD_KEYS.forEach(clearBasicsFieldStatus);
-        },
-        setBasicsSaveFailed,
+      withThumbnailRetry(
+        partSave(
+          "basics",
+          isBasicsDirty,
+          // "Try again" is the click that lets a value held after a conflict
+          // go out over the other change.
+          () => {
+            releaseBasicsConflictHold();
+            BASICS_FIELD_KEYS.forEach(clearBasicsFieldStatus);
+          },
+          setBasicsSaveFailed,
+        ),
       ),
       { status: stepSaveStatus.curriculum },
       partSave(
@@ -1686,6 +1827,26 @@ export function CourseCreatePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStep]);
 
+  // The Curriculum's problems from the server's check: each leads to its
+  // section or lesson, and marks its row.
+  const curriculumIssues = useMemo(
+    () => curriculumIssuesOf(serverValidation),
+    [serverValidation],
+  );
+  const curriculumIssueMarks = useMemo(
+    () => issueMarksOf(curriculumIssues),
+    [curriculumIssues],
+  );
+  const revealCurriculumItem = useCurriculumReveal({
+    activeStep,
+    sections,
+    setSections,
+    rememberLessonEditor,
+    scrollLessonIntoView,
+    scrollSectionHeaderIntoView,
+    goToCurriculum: () => void navigateToStep("curriculum"),
+  });
+
   // A publish blocked by a missing thumbnail: "Open Basics" shows why under
   // the course card and brings the card into view (its panel opened).
   const thumbnailProblem =
@@ -1741,7 +1902,7 @@ export function CourseCreatePage({
               </button>
               <div className="pt-0.5 min-w-0">
                 <h1 className="m-0 text-(--text) text-[clamp(1.2rem,1.8vw,1.55rem)] font-bold tracking-[-0.015em] leading-[1.2]">
-                  Edit Course
+                  Edit course
                 </h1>
                 <p className="m-0 mt-1 text-(--muted) text-[0.84rem] max-w-155 leading-[1.4]">
                   Unable to load course data.
@@ -1951,6 +2112,7 @@ export function CourseCreatePage({
         rememberLessonEditor={rememberLessonEditor}
         handleToggleLessonExpand={handleToggleLessonExpand}
         navigateToCurriculumFocus={navigateToCurriculumFocus}
+        issueMarks={curriculumIssueMarks}
         handleLessonDragStart={handleLessonDragStart}
         handleLessonDragOver={handleLessonDragOver}
         handleLessonDragOverSection={handleLessonDragOverSection}
@@ -2071,6 +2233,10 @@ export function CourseCreatePage({
         handleUpdateManualInclusionDetail={handleUpdateManualInclusionDetail}
         handleSetInclusionStyle={handleSetInclusionStyle}
         handleDeleteManualInclusion={handleDeleteManualInclusion}
+        failedRestoreInclude={failedRestoreInclude}
+        isRetryingRestoreInclude={isRetryingRestoreInclude}
+        handleRetryRestoreInclude={handleRetryRestoreInclude}
+        handleDismissFailedRestoreInclude={handleDismissFailedRestoreInclude}
         handleAddManualInclusion={handleAddManualInclusion}
       >
         <CourseNotificationsCard
@@ -2102,6 +2268,7 @@ export function CourseCreatePage({
         onUnpublish={() => setIsUnpublishModalOpen(true)}
         onCheckAgain={() => void handleValidateCourseAction()}
         onOpenPart={(step) => void openPartToFix(step)}
+        onGoToIssue={revealCurriculumItem}
         publishValidationError={publishValidationError}
       />
     );
@@ -2128,6 +2295,10 @@ export function CourseCreatePage({
       warn: said.warn,
       // The lock reason is the spec's sentence: shown in full, on two lines.
       factTwoLines: Boolean(locked),
+      hint:
+        part.id === "curriculum" && said.warn && curriculumIssues.length > 0
+          ? issuesHoverText(curriculumIssues, sections)
+          : undefined,
       locked,
       // A money change waiting for its Save.
       unsaved:
@@ -2150,8 +2321,35 @@ export function CourseCreatePage({
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
       data-course-wizard
     >
+      {thumbnailAdjustDialog}
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
+      />
+      {formsHydrated ? (
+        <KeptWorkNotice
+          lessonLink={(lessonId) => {
+            const lessons = sections.flatMap((section) => section.lessons);
+            const index = lessons.findIndex((lesson) => lesson.id === lessonId);
+            if (index < 0 || !currentCourseId) return null;
+            return {
+              name: `Lesson ${index + 1} '${lessons[index]!.title}'`,
+              href: getLessonEditPath(currentCourseId, lessonId),
+            };
+          }}
+        />
+      ) : null}
+      <KeptCurriculum
+        sections={sections}
+        hydrated={formsHydrated}
+        onLessonChange={handleUpdateLesson}
+        onEditSectionTitle={handleStartEditSectionTitle}
+      />
+      <KeptIncludes
+        items={manualIncludesDraft}
+        saved={serverIncludes}
+        hydrated={formsHydrated}
+        onText={handleUpdateManualInclusionText}
+        onDetail={handleUpdateManualInclusionDetail}
       />
       <CourseSaveReporterContext.Provider value={reportSave}>
         <CourseEditFrame
@@ -2178,13 +2376,21 @@ export function CourseCreatePage({
           previewOffReason={currentCourseId ? undefined : "Add a title first"}
           header={{
             facts: activeRow?.fact ? (
-              <span
-                className={
-                  activeRow.warn ? "text-(--status-changes)" : undefined
-                }
-              >
-                {activeRow.fact}
-              </span>
+              activeStep === "curriculum" &&
+              !editingLessonTarget &&
+              activeRow.warn &&
+              curriculumIssues.length > 0 ? (
+                <CurriculumIssuesButton
+                  issues={curriculumIssues}
+                  sections={sections}
+                  label={activeRow.fact}
+                  onGo={revealCurriculumItem}
+                />
+              ) : activeRow.warn ? (
+                <StatusWord tone="changes">{activeRow.fact}</StatusWord>
+              ) : (
+                <span>{activeRow.fact}</span>
+              )
             ) : null,
             actions:
               activeStep === "curriculum" && !editingLessonTarget ? (
@@ -2236,7 +2442,7 @@ export function CourseCreatePage({
                         onRetry: retryThumbnailUpload,
                         error: thumbnailUploadError,
                         onPick: triggerThumbnailUpload,
-                        onDropFile: (file) => void uploadThumbnailFile(file),
+                        onDropFile: pickThumbnailFile,
                         // A published course keeps its thumbnail: it can
                         // only be changed there.
                         onRemove:
@@ -2336,7 +2542,7 @@ export function CourseCreatePage({
           so neither covers the other. At phone width it sits above the
           app's bottom bar. Its live region is always there, so the Undo
           message is read out when it appears. */}
-      <div className="pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
+      <div className="le-scale-text pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
         <div role="status" className="flex w-full flex-col items-center">
           <AnimatePresence>
             {pendingRemoval ? (
@@ -2348,7 +2554,11 @@ export function CourseCreatePage({
             ) : null}
           </AnimatePresence>
         </div>
-        <StagedChangesLeaveGuard waiting={stagedChanges.count} />
+        <UploadTray leaveQuestion={false} />
+        <StagedChangesLeaveGuard
+          waiting={stagedChanges.count}
+          uploading={uploadsSending}
+        />
       </div>
 
       {/* Floating Action Feedback Toast */}

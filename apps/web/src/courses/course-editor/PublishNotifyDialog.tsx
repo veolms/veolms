@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /**
  * Asked before a draft course is published: whether its learners are
@@ -35,8 +36,9 @@ export function PublishNotifyDialog({
 
   if (!open) return null;
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
+      className="le-scale-text"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
@@ -50,11 +52,11 @@ export function PublishNotifyDialog({
           <div>
             <h3
               id="publish-notify-title"
-              className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)"
+              className="m-0 text-[calc(1.1rem*var(--le-scale,1))] font-bold tracking-tight text-(--text)"
             >
               Publish course
             </h3>
-            <p className="m-0 mt-1 text-[0.82rem] text-(--muted)">
+            <p className="m-0 mt-1 text-[calc(0.82rem*var(--le-scale,1))] text-(--muted)">
               The course goes live for learners.
             </p>
           </div>
@@ -74,7 +76,7 @@ export function PublishNotifyDialog({
             onCheckedChange={setNotify}
             label="Send notification to enrolled learners"
           />
-          <p className="m-0 mt-0.5 px-2.5 text-[0.78rem] text-(--muted)">
+          <p className="m-0 mt-0.5 px-2.5 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
             Off: nobody is notified. You can send one later from Extras.
           </p>
         </div>
@@ -94,7 +96,7 @@ export function PublishNotifyDialog({
           </Button>
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

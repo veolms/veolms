@@ -1,5 +1,7 @@
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
@@ -37,6 +39,8 @@ import {
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { MessageText } from "./MessageText";
+import { TaskChip } from "./TaskChip";
+import { readTask } from "./chatTasks";
 import {
   CopyCodeButton,
   parseSignInCode,
@@ -82,6 +86,8 @@ export interface BubbleContext {
   onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
+  /** Messages here can be made tasks (the chat is staff only). */
+  tasksEnabled?: boolean;
 }
 
 /** Longer messages show this much, then "Read more". */
@@ -170,6 +176,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     Boolean(a.assistantInlineSeqs?.has(seq)) ===
       Boolean(b.assistantInlineSeqs?.has(seq)) &&
     a.starred.has(id) === b.starred.has(id) &&
+    a.tasksEnabled === b.tasksEnabled &&
     Boolean(a.selected) === Boolean(b.selected) &&
     Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
     (!b.selected?.has(seq) ||
@@ -262,6 +269,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const deleted = message.deleted !== null;
+  const task = readTask(message.task);
   const chevron = (
     <span
       className={cn(
@@ -554,6 +562,16 @@ export const MessageBubble = memo(function MessageBubble({
             <ShareFat size={12} aria-hidden="true" />
             Forwarded
           </div>
+        ) : null}
+
+        {task && !deleted && message.seq > 0 ? (
+          <TaskChip
+            task={task}
+            className={hasMedia ? "mx-1.5 mt-1" : undefined}
+            onStatus={(status) => onAction(`task-${status}`, message)}
+            onEdit={() => onAction("task-edit", message)}
+            onRemove={() => onAction("untask", message)}
+          />
         ) : null}
 
         {message.replyTo && !deleted ? (

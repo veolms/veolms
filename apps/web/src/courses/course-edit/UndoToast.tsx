@@ -33,13 +33,13 @@ export function UndoToast({
         y: reduced ? 0 : 6,
         transition: { duration: reduced ? 0 : 0.16 },
       }}
-      className={`flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) py-2 pr-2 pl-4 text-[0.86rem] text-(--text) shadow-(--card-shadow) ${present ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) py-2 pr-2 pl-4 text-[calc(0.86rem*var(--le-scale,1))] text-(--text) shadow-(--card-shadow) ${present ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       <span className="min-w-0 truncate">{text}</span>
       <Button
         variant="quiet"
         onClick={onUndo}
-        className="h-9 shrink-0 px-3 text-[0.84rem] whitespace-nowrap max-sm:h-11"
+        className="h-9 shrink-0 px-3 text-[calc(0.84rem*var(--le-scale,1))] whitespace-nowrap max-sm:h-11"
       >
         <ArrowCounterClockwise size={15} weight="bold" aria-hidden="true" />
         Undo

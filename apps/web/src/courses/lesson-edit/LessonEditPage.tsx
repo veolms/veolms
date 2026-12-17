@@ -11,14 +11,21 @@ import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { useCourseEditor } from "../../services/courses";
 import { useHydrated } from "../viewerCourseState";
 import { getCourseEditorPath } from "../courseEditorRouting";
+import { EditorDraftsProvider } from "../../editing/drafts";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
+import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { UploadTrayDock } from "../lesson-video-upload/UploadTray";
+import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
+import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
 
 function Message({
   children,
   backHref,
+  backLabel,
 }: {
   children: string;
   backHref: string;
+  backLabel: string;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
@@ -28,7 +35,7 @@ function Message({
         className="inline-flex h-10 items-center gap-2 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text-secondary) no-underline hover:bg-(--hover) hover:text-(--text)"
       >
         <ArrowLeft size={16} weight="bold" aria-hidden="true" />
-        Back to the course
+        {backLabel}
       </Link>
     </div>
   );
@@ -99,7 +106,7 @@ export function LessonEditPage() {
   } else if (!editor.data) {
     const error = getApiError(editor.error);
     body = (
-      <Message backHref="/courses">
+      <Message backHref="/courses" backLabel="Back to Courses">
         {error.status === 403
           ? "You may not edit this course."
           : error.status === 404
@@ -109,7 +116,7 @@ export function LessonEditPage() {
     );
   } else if (!located) {
     body = (
-      <Message backHref={curriculumHref}>
+      <Message backHref={curriculumHref} backLabel="Back to Edit course">
         This lesson is not in the course any more.
       </Message>
     );
@@ -135,14 +142,27 @@ export function LessonEditPage() {
             </button>
           </div>
         ) : null}
-        <LessonEditWorkspace
+        <EditorDraftsProvider
           key={lessonId}
-          course={editor.data.course}
-          lesson={located.lesson}
-          courseWideNumber={located.courseWideNumber}
-          curriculumHref={curriculumHref}
-          onRefetch={() => void editor.refetch()}
-        />
+          page="lesson"
+          courseId={courseId}
+          lessonId={lessonId}
+          legacy={(userId) =>
+            // Both old browser drafts: this page's and the curriculum card's.
+            [
+              ...moveLegacyLessonPageDraft(userId, courseId, lessonId),
+              ...moveLegacyCardDrafts(userId, courseId, lessonId),
+            ]
+          }
+        >
+          <LessonEditWorkspace
+            course={editor.data.course}
+            lesson={located.lesson}
+            courseWideNumber={located.courseWideNumber}
+            curriculumHref={curriculumHref}
+            onRefetch={() => void editor.refetch()}
+          />
+        </EditorDraftsProvider>
       </>
     );
   }
@@ -154,9 +174,10 @@ export function LessonEditPage() {
   return createPortal(
     <MotionConfig reducedMotion="user">
       <LessonEditorDepthContext.Provider value={true}>
-        <div className="lesson-editor-depth fixed inset-0 z-48 flex flex-col bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
-        </div>
+          <UploadTrayDock />
+        </FullScreenLayer>
       </LessonEditorDepthContext.Provider>
     </MotionConfig>,
     document.body,

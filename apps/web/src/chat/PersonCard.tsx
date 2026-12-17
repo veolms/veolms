@@ -9,14 +9,12 @@ import { useNavigate } from "react-router";
 
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
+import { screenBox } from "../shell/readAppInsets";
+import { useAppInsetsKey } from "../shell/useScreenEdgePadding";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
-import {
-  useBlockUser,
-  useChatPersonCard,
-  useStartDirect,
-} from "../services/chat";
+import { useBlockUser, useChatPersonCard } from "../services/chat";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
@@ -24,12 +22,17 @@ import { roomAvatarUrl } from "./chatIcon";
 import { CHAT_THEME } from "./chatTheme";
 import { PersonTitleEditor } from "./PersonTitleEditor";
 import { useSwipeDownToClose } from "./useSwipeDownToClose";
-import { DIRECT_BLOCKED_REASON } from "./useStartDirectChat";
+import {
+  DIRECT_BLOCKED_REASON,
+  type DraftChatPerson,
+} from "./useStartDirectChat";
 
 export interface CardPerson {
   id: string;
   name: string;
   avatarUrl: string | null;
+  /** Known up front for message senders, so Profile is live at once. */
+  username?: string | null;
   role?: string;
   /** A team member's own badge ("Lead Engineer"). */
   title?: string | null;
@@ -49,6 +52,7 @@ export function PersonCard({
   viewerId,
   onMention,
   onOpenChat,
+  onMessagePerson,
   onClose,
   onToast,
 }: {
@@ -58,13 +62,14 @@ export function PersonCard({
   /** Put "@name" in the message being written (groups only). */
   onMention?: (person: CardPerson) => void;
   onOpenChat: (roomId: string) => void;
+  /** Message without a known chat: a draft chat with them, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onClose: () => void;
   onToast: (message: string) => void;
 }) {
   const navigate = useNavigate();
   const card = useChatPersonCard(person.id);
   const assistant = useAssistantInfo(Boolean(person.id));
-  const startDirect = useStartDirect();
   const block = useBlockUser();
   const boxRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -94,6 +99,10 @@ export function PersonCard({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  // Placed again when the insets change (the phone is turned) while open,
+  // and once more after it turns from the bottom sheet into the card, so it
+  // is measured at the card's own height.
+  const insetsKey = useAppInsetsKey();
   // Beside the name: right of it when there is room, else left; kept on screen.
   useLayoutEffect(() => {
     const narrow = window.innerWidth < 640;
@@ -101,18 +110,14 @@ export function PersonCard({
     if (narrow || !anchor || !boxRef.current) return;
     const at = anchor.getBoundingClientRect();
     const height = boxRef.current.offsetHeight;
-    const edge = 8;
+    // 8 px from the window's edges and clear of the safe areas.
+    const box = screenBox(8);
     let left = at.right + 8;
-    if (left + CARD_WIDTH > window.innerWidth - edge)
-      left = at.left - CARD_WIDTH - 8;
-    if (left < edge)
-      left = Math.min(at.left, window.innerWidth - CARD_WIDTH - edge);
-    const top = Math.max(
-      edge,
-      Math.min(at.top - 12, window.innerHeight - height - edge),
-    );
-    setPlace({ left: Math.max(edge, left), top });
-  }, [anchor, card.data]);
+    if (left + CARD_WIDTH > box.right) left = at.left - CARD_WIDTH - 8;
+    if (left < box.left) left = Math.min(at.left, box.right - CARD_WIDTH);
+    const top = Math.max(box.top, Math.min(at.top - 12, box.bottom - height));
+    setPlace({ left: Math.max(box.left, left), top });
+  }, [anchor, card.data, insetsKey, sheet]);
 
   const data = card.data;
   const shown = data?.person ?? person;
@@ -124,7 +129,9 @@ export function PersonCard({
   const [title, setTitle] = useState(person.title ?? null);
   const role =
     teamBadge(person.role, title) ?? (isAssistant ? "Assistant" : undefined);
-  const profilePath = getPublicProfilePath(data?.person.username);
+  // The card's answer wins once in, even "none" (a deleted account).
+  const username = data ? data.person.username : person.username;
+  const profilePath = getPublicProfilePath(username);
   const blockedReason = data?.messageBlocked ?? null;
 
   function message() {
@@ -133,12 +140,8 @@ export function PersonCard({
       dismissThen(() => onOpenChat(roomId));
       return;
     }
-    startDirect.mutate(person.id, {
-      onSuccess: ({ room }) => {
-        dismissThen(() => onOpenChat(room.id));
-      },
-      onError: (error) => onToast(getApiError(error).message),
-    });
+    const { id, name, avatarUrl } = shown;
+    dismissThen(() => onMessagePerson({ id, name, avatarUrl }));
   }
 
   const action =
@@ -173,7 +176,7 @@ export function PersonCard({
           className={cn(
             "overflow-hidden bg-(--chat-panel) text-(--text) shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
             sheet
-              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+              ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-(--app-inset-bottom)"
               : "fixed max-h-[80vh] overflow-y-auto rounded-2xl border border-solid border-(--chat-line)",
           )}
         >
@@ -195,9 +198,7 @@ export function PersonCard({
               {self ? `${shown.name} (You)` : shown.name}
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[0.8rem] text-(--muted)">
-              {data?.person.username ? (
-                <span>@{data.person.username}</span>
-              ) : null}
+              {username ? <span>@{username}</span> : null}
               {role ? (
                 <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-2 py-px text-[0.7rem] font-semibold text-(--accent-ink)">
                   {role}
@@ -219,11 +220,7 @@ export function PersonCard({
                 type="button"
                 className={action}
                 onClick={message}
-                disabled={
-                  !data ||
-                  startDirect.isPending ||
-                  (blockedReason !== null && !data.directRoomId)
-                }
+                disabled={blockedReason !== null && !data?.directRoomId}
                 title={
                   blockedReason
                     ? DIRECT_BLOCKED_REASON[blockedReason]
@@ -247,18 +244,18 @@ export function PersonCard({
                 Mention
               </button>
             ) : null}
-            {profilePath ? (
-              <button
-                type="button"
-                className={action}
-                onClick={() => {
-                  dismissThen(() => navigate(profilePath));
-                }}
-              >
-                <UserCircle size={22} aria-hidden="true" />
-                Profile
-              </button>
-            ) : null}
+            {/* Always drawn so the row never jumps; off until a username is known. */}
+            <button
+              type="button"
+              className={action}
+              disabled={!profilePath}
+              onClick={() => {
+                if (profilePath) dismissThen(() => navigate(profilePath));
+              }}
+            >
+              <UserCircle size={22} aria-hidden="true" />
+              Profile
+            </button>
           </div>
 
           {blockedReason && blockedReason !== "self" && !data?.directRoomId ? (

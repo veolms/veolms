@@ -5,15 +5,16 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { CourseValidationResponse } from "@veolms/contracts";
 import { buttonClassName } from "../../../components/Button";
+import { STATUS_DOTS } from "../../../components/lesson-editor/chips";
 import { IconTile } from "../../../components/lesson-editor/IconTile";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import type { CourseEditorStepId } from "../../courseEditorRouting";
 import { CourseEditSection } from "../CourseEditSection";
 import { partFact, type CoursePartFactData } from "../CoursePartFacts";
 import { COURSE_PARTS } from "../courseParts";
+import { curriculumIssuesOf, issueTarget } from "../curriculumIssues";
 
 /** Each part the server's check covers, and its key in the answer. */
 const CHECKED_PARTS: readonly {
@@ -64,6 +65,7 @@ export function PublishChecklist({
   factData,
   onCheckAgain,
   onOpenPart,
+  onGoToIssue,
 }: {
   validation: CourseValidationResponse | undefined;
   /** When the check was last read (ms); 0 or absent before the first. */
@@ -77,6 +79,8 @@ export function PublishChecklist({
   factData: CoursePartFactData;
   onCheckAgain: () => void;
   onOpenPart: (part: CourseEditorStepId) => void;
+  /** Takes the author to the section or lesson a Curriculum problem names. */
+  onGoToIssue?: (target: { sectionId?: string; lessonId?: string }) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const checked = Boolean(validation && checkedAt);
@@ -125,13 +129,26 @@ export function PublishChecklist({
           const part = COURSE_PARTS.find((each) => each.id === id)!;
           const section = validation?.sections[area];
           const problem = section && !section.valid;
-          const line = !section
-            ? isValidating
-              ? "Checking…"
-              : "Not checked yet"
+          const lines: { text: string; go?: () => void }[] = !section
+            ? [{ text: isValidating ? "Checking…" : "Not checked yet" }]
             : problem
-              ? (section.errors[0] ?? "Needs attention")
-              : partFact(id, factData).fact;
+              ? id === "curriculum" && onGoToIssue
+                ? curriculumIssuesOf(validation).map((issue) => {
+                    const target = issueTarget(issue);
+                    return {
+                      text: issue.message,
+                      go: target ? () => onGoToIssue(target) : undefined,
+                    };
+                  })
+                : (section.errors.length > 0
+                    ? section.errors
+                    : ["Needs attention"]
+                  ).map((text) => ({ text }))
+              : [{ text: partFact(id, factData).fact }];
+          // A part marked as a problem always says something.
+          if (lines.length === 0) lines.push({ text: "Needs attention" });
+          // One plain line, unless there is more than one or one can be gone to.
+          const asList = lines.length > 1 || Boolean(lines[0]?.go);
           return (
             <li
               key={id}
@@ -141,26 +158,51 @@ export function PublishChecklist({
               <div
                 className={`min-w-0 flex-1 ${problem ? "max-[480px]:basis-[calc(100%-2.25rem)]" : ""}`}
               >
-                <p className="m-0 text-[0.875rem] leading-snug font-semibold text-(--text)">
+                <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
                   {part.label}
                 </p>
-                <p
-                  className={`m-0 mt-0.5 flex items-start gap-1.5 text-[0.8125rem] leading-normal ${
-                    problem
-                      ? "font-medium text-(--status-changes)"
-                      : "text-(--le-text-2)"
-                  }`}
-                >
-                  {problem ? (
-                    <WarningCircle
-                      size={14}
-                      weight="fill"
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0"
-                    />
-                  ) : null}
-                  {line}
-                </p>
+                {asList ? (
+                  <ul className="m-0 mt-1 flex max-h-60 list-none flex-col gap-1.5 overflow-y-auto p-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--text)">
+                    {lines.map((line, index) => (
+                      <li
+                        key={`${index}-${line.text}`}
+                        className="flex flex-wrap items-start gap-x-2"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                        />
+                        <span className="min-w-0 max-sm:flex-1">
+                          {line.text}
+                        </span>
+                        {line.go ? (
+                          <button
+                            type="button"
+                            onClick={line.go}
+                            aria-label={`Show: ${line.text}`}
+                            className="cursor-pointer rounded-md px-1 text-(--le-text-2) underline underline-offset-2 hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:ml-4 max-sm:inline-flex max-sm:min-h-11 max-sm:basis-full max-sm:items-center"
+                          >
+                            Show
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p
+                    className={`m-0 mt-0.5 flex items-start gap-2 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal ${
+                      problem ? "text-(--text)" : "text-(--le-text-2)"
+                    }`}
+                  >
+                    {problem ? (
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                      />
+                    ) : null}
+                    {lines[0]!.text}
+                  </p>
+                )}
               </div>
               {problem ? (
                 <button

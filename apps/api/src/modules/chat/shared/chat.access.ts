@@ -49,6 +49,11 @@ const chatStaffCache = createCache<boolean>({
   ttlMs: 60_000,
   maxBytes: 1024 * 1024,
 });
+const teamMemberCache = createCache<boolean>({
+  name: "chat.team-member",
+  ttlMs: 60_000,
+  maxBytes: 1024 * 1024,
+});
 const courseAccessCache = createCache<boolean>({
   name: "chat.course-access",
   ttlMs: 30_000,
@@ -292,9 +297,40 @@ export function createChatAccess(repository: ChatRepository) {
     return off;
   }
 
+  /**
+   * On the team: chat staff, or anyone holding a platform role other than
+   * student (a TA, an editor, a reviewer...).
+   */
+  async function isTeamMember(db: Executor, userId: string) {
+    return teamMemberCache.fetch(
+      userId,
+      async () =>
+        (await isChatStaff(db, userId)) ||
+        (await listPlatformRoleNames(db, userId)).some(
+          (role) => role !== "student",
+        ),
+    );
+  }
+
+  /**
+   * Tasks live only in private and team chats where every active member is
+   * on the team (CHAT_TASKS_PLAN.md D-3): learners never see the feature.
+   * It once asked for chat staff, which left out TAs and editors (18 Dec).
+   */
+  async function allowsTasks(db: Executor, room: { id: string; kind: string }) {
+    if (room.kind === "course") return false;
+    const memberIds = await repository.listActiveMemberIds(db, room.id);
+    if (memberIds.length === 0) return false;
+    for (const memberId of memberIds) {
+      if (!(await isTeamMember(db, memberId))) return false;
+    }
+    return true;
+  }
+
   return {
     receiptsOff,
     receiptsOffIn,
+    allowsTasks,
     isPlatformModerator,
     isChatStaff,
     isManager,

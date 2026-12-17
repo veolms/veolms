@@ -198,7 +198,14 @@ export function usePlayerSwipeAdjustments(
 
       const kind = resolveSwipeAdjustmentZone(point.x, rect);
       if (!kind) return;
-      if (kind === "volume" && !canAdjustElementVolume()) return;
+      // The phone's media volume can be changed where the element's cannot.
+      if (
+        kind === "volume" &&
+        !controller.usesSystemVolume() &&
+        !canAdjustElementVolume()
+      ) {
+        return;
+      }
 
       const snapshot = controller.getSnapshot();
       const startValue =
@@ -206,7 +213,7 @@ export function usePlayerSwipeAdjustments(
           ? snapshot.ui.brightness
           : snapshot.media.muted
             ? 0
-            : snapshot.media.volume;
+            : controller.getUserVolume();
 
       gestureRef.current = {
         active: false,
@@ -243,6 +250,11 @@ export function usePlayerSwipeAdjustments(
         }
         gesture.active = true;
         controller.setSettingsView("closed");
+        // The screen's level may have come in since the finger went down
+        // (read on entering fullscreen); the swipe starts from it.
+        if (gesture.kind === "brightness") {
+          gesture.startValue = controller.getSnapshot().ui.brightness;
+        }
       }
 
       if (gesture.kind === "brightness") {
@@ -271,7 +283,7 @@ export function usePlayerSwipeAdjustments(
           controller.setMuted(false);
           gesture.wasMuted = false;
         }
-        controller.setVolume(next);
+        controller.setUserVolume(next);
         controller.showHud(`${Math.round(next * 100)}%`, {
           variant: "swipe-volume",
           level: next,

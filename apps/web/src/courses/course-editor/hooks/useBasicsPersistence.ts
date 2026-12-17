@@ -20,6 +20,7 @@ import {
 } from "./useBasicsSaveStatus";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { KEPT_BASICS_PATH, useRestoreHold } from "./useKeptCourseForms";
 
 /** Shown when a Basics save meets a change made somewhere else (HTTP 409). */
 export const BASICS_CONFLICT_MESSAGE =
@@ -261,12 +262,19 @@ export function useBasicsPersistence({
   sectionsRef,
   setToastMessage,
 }: UseBasicsPersistenceArgs): UseBasicsPersistenceResult {
+  const isRestoreHeld = useRestoreHold();
   const sendableBasicsDraft = (): BasicsFormState => {
     const held = basicsConflictHoldRef.current;
-    if (held.size === 0) return basicsDraftRef.current;
+    // Text put back from kept work waits for Keep, whatever save comes first.
+    const restoring = isRestoreHeld(null, KEPT_BASICS_PATH);
+    if (held.size === 0 && !restoring) return basicsDraftRef.current;
     const saved = serverBasicsRef.current;
     const draft = { ...basicsDraftRef.current };
     held.forEach((key) => Object.assign(draft, { [key]: saved[key] }));
+    if (restoring) {
+      for (const [key] of BASICS_TEXT_FIELDS)
+        Object.assign(draft, { [key]: saved[key] });
+    }
     return draft;
   };
 
@@ -575,6 +583,9 @@ export function useBasicsPersistence({
     fieldKey:
       "title" | "shortDescription" | "courseDescription" | "instructorAlias",
   ) => {
+    // Put back from kept work and not answered yet (Keep or Discard): a
+    // blur or flush does not send it; Discard would come too late.
+    if (isRestoreHeld(null, KEPT_BASICS_PATH)) return;
     const currentDraft = basicsDraftRef.current;
     const baseline = serverBasicsRef.current;
 

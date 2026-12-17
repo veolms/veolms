@@ -1,5 +1,10 @@
 import type { Executor } from "../shared/repository.types.ts";
-import { grantPlatformRole, type UserAvatarSource } from "@veolms/database";
+import {
+  ASSISTANT_USER_IDS,
+  grantPlatformRole,
+  SYSTEM_NOTICES_USER_ID,
+  type UserAvatarSource,
+} from "@veolms/database";
 import { sql } from "kysely";
 
 export function findUserById(database: Executor, userId: string) {
@@ -275,9 +280,15 @@ export async function usernameExists(
   return Boolean(row);
 }
 
+/**
+ * Counts real people. Built-in system accounts (the assistant and the notices
+ * sender, which migrations seed) are left out, so a fresh install still
+ * counts as empty and first-admin setup can run.
+ */
 export async function countUsers(database: Executor): Promise<number> {
   const row = await database
     .selectFrom("users")
+    .where("id", "not in", [...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID])
     .select((eb) => eb.fn.count<string>("id").as("count"))
     .executeTakeFirst();
 

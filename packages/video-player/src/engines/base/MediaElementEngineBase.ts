@@ -1,6 +1,9 @@
 import { VideoEngineError, normalizeUnknownError } from "../../core/errors";
 import type { VideoEngineEventMap } from "../../core/events";
-import { PlaybackStrainDetector } from "../../core/playbackStrain";
+import {
+  PlaybackStrainDetector,
+  STRAIN_LAYOUT_GRACE_MS,
+} from "../../core/playbackStrain";
 import {
   cloneVideoEngineSnapshot,
   createInitialVideoEngineSnapshot,
@@ -167,6 +170,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   readonly #mediaListeners = new Map<string, EventListener>();
   readonly #strain = new PlaybackStrainDetector();
   #strainTimer: ReturnType<typeof setInterval> | null = null;
+  /** The picture's size and parent at the last sample (see `watchStrain`). */
+  #strainLayout: string | null = null;
+  #strainParent: ParentNode | null = null;
   #media: HTMLMediaElement | null = null;
   #snapshot = createInitialVideoEngineSnapshot();
   #operationGeneration = 0;
@@ -630,6 +636,19 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         this.stopWatchingStrain();
         return;
       }
+      // Full screen, the mini window or a turned phone change the picture's
+      // size or its place in the page; the video stops for a moment then,
+      // and that must not be taken for a device that cannot keep up.
+      const layout = `${media.clientWidth}x${media.clientHeight}`;
+      if (
+        this.#strainLayout !== null &&
+        (layout !== this.#strainLayout ||
+          media.parentNode !== this.#strainParent)
+      ) {
+        this.#strain.reset(performance.now(), STRAIN_LAYOUT_GRACE_MS);
+      }
+      this.#strainLayout = layout;
+      this.#strainParent = media.parentNode;
       const report = this.#strain.sample({
         now: performance.now(),
         currentTime: media.currentTime,
@@ -652,6 +671,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     if (this.#strainTimer === null) return;
     clearInterval(this.#strainTimer);
     this.#strainTimer = null;
+    this.#strainLayout = null;
+    this.#strainParent = null;
   }
 
   protected startLoading(source: VideoSource): void {

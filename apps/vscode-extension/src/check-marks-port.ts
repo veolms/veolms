@@ -1,0 +1,56 @@
+import * as vscode from "vscode";
+
+import type { MarksPort } from "./check-marks.ts";
+import { FLAVOUR, id } from "./flavour.ts";
+
+/** The real editor side of check-marks: a Testing view controller; VS Code draws the failure note itself. */
+export function createMarksPort(runCheck: () => void): MarksPort & {
+  dispose(): void;
+} {
+  const controller = vscode.tests.createTestController(
+    id("checks"),
+    `${FLAVOUR.displayName} checks`,
+  );
+  controller.createRunProfile(
+    "Run & check",
+    vscode.TestRunProfileKind.Run,
+    runCheck,
+    true,
+  );
+  return {
+    items(items) {
+      controller.items.replace(
+        items.map((i) => {
+          const item = controller.createTestItem(
+            i.id,
+            i.label,
+            vscode.Uri.file(i.file),
+          );
+          item.range = new vscode.Range(i.line, 0, i.line, 0);
+          return item;
+        }),
+      );
+    },
+    finish(outcomes) {
+      const run = controller.createTestRun(
+        new vscode.TestRunRequest(),
+        undefined,
+        false,
+      );
+      for (const o of outcomes) {
+        const item = controller.items.get(o.id);
+        if (!item) continue;
+        if (o.passed) run.passed(item);
+        else {
+          const message = new vscode.TestMessage(o.text ?? "");
+          // Text only: with expected/actual set, VS Code's line note reads "undefined != 5".
+          run.failed(item, message);
+        }
+      }
+      run.end();
+    },
+    dispose() {
+      controller.dispose();
+    },
+  };
+}

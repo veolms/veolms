@@ -24,10 +24,8 @@ function publishOffReason(
   if (!validation) {
     return isValidating ? "Checking the course…" : "Check the course first.";
   }
-  // One checklist row per failing part: that is what "below" shows.
-  const count = Object.values(validation.sections).filter(
-    (section) => !section.valid,
-  ).length;
+  // Every problem counts once, as in each part's own count.
+  const count = validation.errors.length;
   if (count === 0) return "Fix the things below first.";
   return `Fix the ${count} ${count === 1 ? "thing" : "things"} below first.`;
 }
@@ -96,10 +94,10 @@ export function PublishStateCard({
           />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-[1.375rem] leading-tight font-bold text-(--text)">
+          <h3 className="m-0 text-[calc(1.375rem*var(--le-scale,1))] leading-tight font-bold text-(--text)">
             {isPublished ? "Published" : "Draft"}
           </h3>
-          <p className="m-0 mt-0.5 text-[0.84375rem] leading-normal text-(--le-text-2)">
+          <p className="m-0 mt-0.5 text-[calc(0.84375rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
             {line}
           </p>
         </div>
@@ -107,7 +105,7 @@ export function PublishStateCard({
           {offReason ? (
             <span
               id={reasonId}
-              className="text-[0.8125rem] leading-snug font-medium text-(--le-text-2) sm:max-w-50 sm:text-right"
+              className="text-[calc(0.8125rem*var(--le-scale,1))] leading-snug font-medium text-(--le-text-2) sm:max-w-50 sm:text-right"
             >
               {offReason}
             </span>
@@ -161,7 +159,7 @@ export function PublishStateCard({
       {publishValidationError ? (
         <p
           role="alert"
-          className="m-0 mt-3 flex items-center gap-2 text-[0.8125rem] font-semibold text-(--danger)"
+          className="m-0 mt-3 flex items-center gap-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--danger)"
         >
           <Info size={16} weight="bold" aria-hidden="true" />
           {publishValidationError}

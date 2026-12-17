@@ -11,7 +11,7 @@
  */
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { CONTROL_URL } from "./support/ports";
+import { CONTROL_URL, PORTS } from "./support/ports";
 import {
   expect,
   openCoursePage,
@@ -91,7 +91,7 @@ async function serveStorage(context: BrowserContext) {
   // A lesson's files are stored privately and are not on the CDN: the
   // editor must not depend on it to show them (as it once did, showing an
   // empty frame), so here the CDN refuses them.
-  await context.route("http://127.0.0.1:4190/protected/**", (route) =>
+  await context.route(`http://127.0.0.1:${PORTS.cdn}/protected/**`, (route) =>
     route.fulfill({ status: 403, headers: CORS }),
   );
   await context.route("http://127.0.0.1:9/**", async (route) => {

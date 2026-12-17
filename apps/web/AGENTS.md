@@ -209,6 +209,27 @@ Preserve existing UI, business logic, functionality, responsive behavior, access
 
 Code that talks to the native app (the WebView bridge) follows [docs/native-bridge.md](../../docs/native-bridge.md): which API to use for each job, where the code goes in `src/native-bridge/`, and how to keep native calls from running more than once.
 
+## 8. Layers and edges
+
+Anything drawn outside the page's normal flow (`fixed`, portalled, `inset-0`, a top or bottom bar, a sheet, a side panel, a full-screen viewer) has two parts that must stay separate:
+
+- **The layer**: its background, tint or backdrop. It reaches the screen's edges and is never shrunk by margins or `top`/`bottom` offsets.
+- **The content**: the card, the toolbar, the text. It sits in a padded box inside the layer, never against a screen edge.
+
+Build such surfaces from the shared layer components, which own that split, instead of hand-writing `fixed inset-0` boxes:
+
+| Surface                                                                        | Use                                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| A modal card on a tinted backdrop (centred, or at the bottom on small screens) | `components/layers/ModalOverlay.tsx`                                 |
+| A full-screen viewer, editor or page that takes over the screen                | `components/layers/FullScreenLayer.tsx`                              |
+| A bottom sheet or a side drawer                                                | `components/ui/drawer.tsx`                                           |
+| A panel sliding in from a side                                                 | `components/SlideOverPanel.tsx`                                      |
+| A menu, popover or context menu                                                | `components/ui/dropdown-menu.tsx`, `popover.tsx`, `context-menu.tsx` |
+
+Extend a component with a typed variant when a surface needs something it lacks; do not copy its classes into a new hand-built layer. Keep each surface's own behaviour (focus, Escape, dismissal, back navigation, ARIA) with the surface.
+
+The content box is also where the screen's safe-area insets are kept clear (status bar, notch or Dynamic Island, home indicator; 0 on desktop). The shell and the components above handle them; a bespoke surface at a screen edge pads by the `--app-inset-*` tokens itself. Never write raw `env(safe-area-inset-*)`. Rules, recipes and how to check a change: `docs/safe-area-insets.md`.
+
 ## Manual commit verification
 
 - Do not add or configure a pre-commit hook for the browser memory regression tests.

@@ -12,11 +12,13 @@ import {
   type AssignQuizRequest,
   type Quiz,
   type QuizAnswerLimits,
+  type QuizAssignment,
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { quizKeys } from "../../services/quizzes/quizzes.keys";
+import { quizzesService } from "../../services/quizzes/quizzes.service";
 import {
   useAddQuizQuestion,
   useAssignQuiz,
@@ -60,6 +62,7 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
+import { keptQuestionOf, useKeptQuizWork } from "./useKeptQuizWork";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -171,6 +174,7 @@ export function useQuizAuthoring({
   const [quizId, setQuizId] = useState<string | null>(initialQuizId);
   const lastLoadedQuizIdRef = useRef<string | null>(null);
   const [quizTitle, setQuizTitle] = useState(lessonTitle ?? "");
+  const startingTitleRef = useRef(lessonTitle ?? "");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [draftQuestions, setDraftQuestions] = useState<
@@ -236,6 +240,11 @@ export function useQuizAuthoring({
     "after_submit" | "after_attempt" | "never"
   >("after_submit");
   const [required, setRequired] = useState(true);
+  // The quiz's details and rules are in the fields (for kept work).
+  const [detailsLoadedFor, setDetailsLoadedFor] = useState<string | null>(null);
+  const [rulesLoadedFrom, setRulesLoadedFrom] = useState<QuizAssignment | null>(
+    null,
+  );
 
   // Auto-save states
   const [detailsSaveStatus, setDetailsSaveStatus] = useState<
@@ -260,6 +269,19 @@ export function useQuizAuthoring({
   const [questionSaveStatus, setQuestionSaveStatus] = useState<
     "saving" | "saved" | "failed" | null
   >(null);
+  // Why Save changes / Publish changes did nothing: a question's save failed,
+  // or someone else changed whether the quiz is shown.
+  const [publishNotice, setPublishNotice] = useState<
+    "failed-save" | "status-changed" | "question-gone" | null
+  >(null);
+  const publishingNowRef = useRef(false);
+  // The same, for the buttons: busy while the quiz's status is being asked for.
+  const [asksStatus, setAsksStatus] = useState(false);
+  /** What the quiz showed when the author pressed Save/Publish changes: the choice they made. */
+  const statusAtClickRef = useRef<{
+    quizId: string;
+    status: string | undefined;
+  } | null>(null);
   const questionDebounceRef = useRef<number | null>(null);
   const pendingSaveAfterCreateRef = useRef(false);
   // "Publish changes" in two steps, so that what is published is what is on
@@ -274,6 +296,9 @@ export function useQuizAuthoring({
     number: number;
     problem: string;
   } | null>(null);
+  // A publish or assignment write was held back because kept work put back
+  // still waits for Keep or Discard.
+  const [keptWaits, setKeptWaits] = useState(false);
 
   const create = useCreateQuizWithQuestions();
   const addQuestion = useAddQuizQuestion();
@@ -292,6 +317,24 @@ export function useQuizAuthoring({
   // Counts each time the saves run out, so the publish steps below look again.
   const [questionSavesSettled, setQuestionSavesSettled] = useState(0);
   const sendQuestionSaveRef = useRef<(save: QuestionSave) => void>(() => {});
+  /**
+   * The saves that failed, one per question, so "Retry saving" resends each
+   * even when another question is open by then, and Publish waits for all of
+   * them. Only the open quiz's entries count (see `hasFailedSave`).
+   */
+  const failedQuestionSavesRef = useRef(new Map<string, QuestionSave>());
+  const hasFailedSave = (forQuizId: string | null) =>
+    [...failedQuestionSavesRef.current.values()].some(
+      (failed) => failed.quizId === forQuizId,
+    );
+  /** Resent saves: their answers must not clear what the author kept since. */
+  const resentQuestionSavesRef = useRef(new Set<QuestionSave>());
+  const currentQuizIdRef = useRef(quizId);
+  currentQuizIdRef.current = quizId;
+  /** Questions deleted here: a save of theirs answering late is ignored. */
+  const deletedQuestionIdsRef = useRef<Set<string>>(new Set());
+  /** Set below, where the kept work is wired (it needs the open question). */
+  const keptWorkRef = useRef<ReturnType<typeof useKeptQuizWork> | null>(null);
   sendQuestionSaveRef.current = (save) => {
     questionSaveInFlightRef.current = true;
     if (updateQuestion.error) {
@@ -304,6 +347,14 @@ export function useQuizAuthoring({
     setQuestionSaveStatus("saving");
     updateQuestion.mutate(save, {
       onSuccess: (updatedQuiz) => {
+        failedQuestionSavesRef.current.delete(save.questionId);
+        // Closed before its save answered: its kept copy is saved now.
+        if (
+          editingQuestionIdRef.current !== save.questionId &&
+          !queuedQuestionSavesRef.current.has(save.questionId) &&
+          !resentQuestionSavesRef.current.has(save)
+        )
+          keptWorkRef.current?.forgetQuestion(save.questionId);
         // When the first edit on a published quiz clones it into a draft,
         // the server gives every question a new id. Remap the open id to
         // its clone so the question stays open in edit mode.
@@ -317,6 +368,9 @@ export function useQuizAuthoring({
             if (editingQuestionIdRef.current === save.questionId) {
               editingQuestionIdRef.current = cloned.id;
               setEditingQuestionId(cloned.id);
+              // Its kept work follows to the copy's own key; the old one
+              // would be left behind with an id that is gone.
+              keptWorkRef.current?.forgetQuestion(save.questionId);
             }
             if (sentQuestionRef.current?.questionId === save.questionId) {
               sentQuestionRef.current = {
@@ -334,13 +388,47 @@ export function useQuizAuthoring({
             }
           }
         }
+        // (A failed save keeps the id it was sent with: the server finds
+        // the copy of a question it cloned from that id, by itself.)
         if (queuedQuestionSavesRef.current.size > 0) return;
+        if (hasFailedSave(save.quizId)) {
+          setQuestionSaveStatus("failed");
+          return;
+        }
         setQuestionSaveStatus("saved");
         setTimeout(() => {
           setQuestionSaveStatus((curr) => (curr === "saved" ? null : curr));
         }, 1500);
       },
-      onError: () => {
+      onError: (error) => {
+        // A save of another quiz answering late: nothing of it belongs here.
+        if (save.quizId !== currentQuizIdRef.current) return;
+        if (deletedQuestionIdsRef.current.has(save.questionId)) {
+          // Nothing of it is left to show or to hold up Save changes, unless
+          // another question's save is still failed: that one stays
+          // retryable and keeps blocking Save changes.
+          const otherFailed = hasFailedSave(save.quizId);
+          if (!otherFailed) updateQuestion.reset();
+          setQuestionSaveStatus((curr) =>
+            curr === "saving" ? (otherFailed ? "failed" : null) : curr,
+          );
+          return;
+        }
+        if ((error as { code?: unknown }).code === "QUESTION_NOT_FOUND") {
+          // Someone else deleted the question: there is nothing to retry, and
+          // its failed save must not hold up Save changes.
+          deletedQuestionIdsRef.current.add(save.questionId);
+          queuedQuestionSavesRef.current.delete(save.questionId);
+          failedQuestionSavesRef.current.delete(save.questionId);
+          // (Another question's failed save still blocks Save changes by its
+          // own entry, so the error shown for this one can go.)
+          updateQuestion.reset();
+          setQuestionSaveStatus(hasFailedSave(save.quizId) ? "failed" : null);
+          setPublishNotice("question-gone");
+          void qc.invalidateQueries({ queryKey: quizKeys.detail(save.quizId) });
+          return;
+        }
+        failedQuestionSavesRef.current.set(save.questionId, save);
         setQuestionSaveStatus("failed");
         // Not saved: the same values may be sent again.
         if (sentQuestionRef.current?.questionId === save.questionId)
@@ -348,6 +436,7 @@ export function useQuizAuthoring({
       },
       onSettled: () => {
         questionSaveInFlightRef.current = false;
+        resentQuestionSavesRef.current.delete(save);
         const next = queuedQuestionSavesRef.current.values().next().value;
         if (next) {
           queuedQuestionSavesRef.current.delete(next.questionId);
@@ -375,9 +464,34 @@ export function useQuizAuthoring({
   const hasExplicitlyDeletedOrDetachedRef = useRef(false);
   const deleteQuizMutation = useDeleteQuiz();
   const deleteAssignmentMutation = useDeleteQuizAssignment();
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [showDetachConfirm, setShowDetachConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirmState] = useState(false);
+  const [showDetachConfirm, setShowDetachConfirmState] = useState(false);
+  // An old refusal must not show when a dialog opens again.
+  const setShowDeleteConfirm = (open: boolean) => {
+    if (open) {
+      deleteQuizMutation.reset();
+      // The count is fetched fresh, and again if the first try failed.
+      if (quizId)
+        void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+    }
+    setShowDeleteConfirmState(open);
+  };
+  const setShowDetachConfirm = (open: boolean) => {
+    if (open) {
+      deleteAssignmentMutation.reset();
+      if (quizId)
+        void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+    }
+    setShowDetachConfirmState(open);
+  };
   const quiz = useQuiz(quizId);
+  // Null until the quiz has said how many learners took it (still loading,
+  // or the request failed): the dialogs must not read that as "nobody".
+  const learnerAttemptCount: number | null = quizId
+    ? (quiz.data?.learnerAttemptCount ?? null)
+    : 0;
+  // Shown after a take-off, in the staff's own toast.
+  const [takenOffNotice, setTakenOffNotice] = useState(false);
   // Each action shows only to whoever may take it. The quiz routes take
   // these through any role (the services keep authors to their own); a
   // draft's questions and details go out with it when it is created.
@@ -476,8 +590,25 @@ export function useQuizAuthoring({
         feedbackMode,
       },
     };
+    // Nothing written yet: no draft is kept (and a kept one, emptied by the
+    // author, goes), so a lesson only looked at leaves nothing behind.
+    const untouched =
+      !draftQuestions.length &&
+      !description &&
+      !instructions &&
+      quizTitle === startingTitleRef.current &&
+      required &&
+      passPercentage === 70 &&
+      maxAttempts === 1 &&
+      timeLimitMinutes === 0 &&
+      shuffleQuestions &&
+      shuffleOptions &&
+      !availableFrom &&
+      !availableUntil &&
+      feedbackMode === "after_submit";
     try {
-      window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+      if (untouched) window.localStorage.removeItem(draftStorageKey);
+      else window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
     } catch {
       // The in-memory editor remains the source of truth for this session.
     }
@@ -530,6 +661,7 @@ export function useQuizAuthoring({
     setAvailableFrom(toDateTimeLocal(assignment.availableFrom));
     setAvailableUntil(toDateTimeLocal(assignment.availableUntil));
     setFeedbackMode(assignment.feedbackMode);
+    setRulesLoadedFrom(assignment);
   }, [assignment, courseId, lessonId, quizId]);
 
   useEffect(() => {
@@ -546,6 +678,7 @@ export function useQuizAuthoring({
         description: quiz.data.description ?? "",
         instructions: instr,
       };
+      setDetailsLoadedFor(quizId);
 
       if (
         !courseId &&
@@ -605,8 +738,8 @@ export function useQuizAuthoring({
     setDetailsSaveStatus(null);
     setCreateSaveStatus(null);
     setAssignmentSaveStatus(null);
-    setShowDeleteConfirm(false);
-    setShowDetachConfirm(false);
+    setShowDeleteConfirmState(false);
+    setShowDetachConfirmState(false);
     lastSavedDetailsRef.current = {
       title: lessonTitle ?? "",
       description: "",
@@ -661,7 +794,8 @@ export function useQuizAuthoring({
     if (!assignment || deleteAssignmentMutation.isPending) return;
     deleteAssignmentMutation.mutate(assignment.id, {
       onSuccess: () => {
-        setShowDetachConfirm(false);
+        setShowDetachConfirmState(false);
+        setTakenOffNotice(true);
         setAssignmentVersionId(null);
         if (courseId && lessonId) {
           handleResetAfterDelete();
@@ -809,6 +943,8 @@ export function useQuizAuthoring({
   const flushDetailsPersistence = useCallback(
     (overrideTitle?: string, overrideDesc?: string, overrideInstr?: string) => {
       if (!quizId || !editsSettings) return;
+      // Put back and waiting for Keep: sent after it (see `useKeptQuizWork`).
+      if (keptWorkRef.current?.detailsHeld) return;
       const t = (
         overrideTitle !== undefined ? overrideTitle : quizTitle
       ).trim();
@@ -864,6 +1000,7 @@ export function useQuizAuthoring({
                 if (editingQuestionIdRef.current === openId) {
                   editingQuestionIdRef.current = cloned.id;
                   setEditingQuestionId(cloned.id);
+                  keptWorkRef.current?.forgetQuestion(openId);
                 }
                 if (sentQuestionRef.current?.questionId === openId) {
                   sentQuestionRef.current = {
@@ -997,23 +1134,29 @@ export function useQuizAuthoring({
       const sent = sentQuestionRef.current;
       if (sent?.questionId === targetQuestionId && sent.key === payloadKey)
         return;
-      sentQuestionRef.current = {
-        questionId: targetQuestionId,
-        key: payloadKey,
-      };
       const save: QuestionSave = {
         quizId,
         questionId: targetQuestionId,
         payload,
       };
-      if (questionSaveInFlightRef.current) {
-        // Sent once the save on its way settles; a newer one replaces it.
-        queuedQuestionSavesRef.current.delete(targetQuestionId);
-        queuedQuestionSavesRef.current.set(targetQuestionId, save);
-        setQuestionSaveStatus("saving");
-        return;
-      }
-      sendQuestionSaveRef.current(save);
+      const send = () => {
+        sentQuestionRef.current = {
+          questionId: targetQuestionId,
+          key: payloadKey,
+        };
+        if (questionSaveInFlightRef.current) {
+          // Sent once the save on its way settles; a newer one replaces it.
+          queuedQuestionSavesRef.current.delete(targetQuestionId);
+          queuedQuestionSavesRef.current.set(targetQuestionId, save);
+          setQuestionSaveStatus("saving");
+          return;
+        }
+        sendQuestionSaveRef.current(save);
+      };
+      // Every way a question is saved ends here: one put back waits for Keep.
+      if (keptWorkRef.current) {
+        keptWorkRef.current.saveQuestionOrWait(targetQuestionId, send);
+      } else send();
     },
     [
       quizId,
@@ -1030,6 +1173,56 @@ export function useQuizAuthoring({
   );
   // The newest save function and editing question, for a callback that
   // outlives the render it was made in (the save after Add question).
+  const retryQuestionSave = () => {
+    const failedSaves = [...failedQuestionSavesRef.current.values()].filter(
+      (failed) => failed.quizId === quizId,
+    );
+    let resendOpenQuestion = failedSaves.length === 0;
+    for (const failed of failedSaves) {
+      // The open question may have newer edits than the one that failed.
+      if (failed.questionId === editingQuestionId) {
+        resendOpenQuestion = true;
+        continue;
+      }
+      failedQuestionSavesRef.current.delete(failed.questionId);
+      // A newer save of it is already waiting: that one goes out instead.
+      if (queuedQuestionSavesRef.current.has(failed.questionId)) continue;
+      resentQuestionSavesRef.current.add(failed);
+      queuedQuestionSavesRef.current.set(failed.questionId, failed);
+    }
+    const next = questionSaveInFlightRef.current
+      ? undefined
+      : queuedQuestionSavesRef.current.values().next().value;
+    if (next) {
+      queuedQuestionSavesRef.current.delete(next.questionId);
+      sendQuestionSaveRef.current(next);
+    }
+    if (queuedQuestionSavesRef.current.size > 0)
+      setQuestionSaveStatus("saving");
+    if (resendOpenQuestion) flushQuestionSave();
+  };
+
+  // A failed save belongs to its quiz: after a quiz change or Take quiz off
+  // this lesson, "Retry saving" must never write to the quiz that was left.
+  useEffect(() => {
+    for (const [questionId, failed] of failedQuestionSavesRef.current)
+      if (failed.quizId !== quizId)
+        failedQuestionSavesRef.current.delete(questionId);
+    // A retry that was waiting its turn goes with it.
+    for (const [questionId, queued] of queuedQuestionSavesRef.current)
+      if (
+        queued.quizId !== quizId &&
+        resentQuestionSavesRef.current.has(queued)
+      ) {
+        queuedQuestionSavesRef.current.delete(questionId);
+        resentQuestionSavesRef.current.delete(queued);
+      }
+    setQuestionSaveStatus((curr) => (curr === "failed" ? null : curr));
+    setPublishNotice(null);
+    // A publish waiting for its saves belongs to the quiz it was pressed on.
+    setPublishStep(null);
+  }, [quizId]);
+
   const flushQuestionSaveRef = useRef(flushQuestionSave);
   flushQuestionSaveRef.current = flushQuestionSave;
 
@@ -1136,9 +1329,21 @@ export function useQuizAuthoring({
   };
 
   const editQuestion = useCallback(
-    (question: EditableQuestion) => {
+    (saved: EditableQuestion) => {
+      // A put-back question closed before Keep opens with the text it showed
+      // (its save still waits for Keep), not the server's older text.
+      const question = {
+        ...saved,
+        ...keptWorkRef.current?.deferredQuestion(saved.id),
+      };
       if (updateQuestion.error) {
         updateQuestion.reset();
+      }
+      // Reopened, it shows what is stored, so an edit of it that did not save
+      // is let go: it is not left to hold up Save changes unseen.
+      if (failedQuestionSavesRef.current.delete(question.id)) {
+        if (!hasFailedSave(currentQuizIdRef.current))
+          setQuestionSaveStatus((curr) => (curr === "failed" ? null : curr));
       }
       setEditingQuestionId(question.id);
       setEditingStableKey(question.id);
@@ -1172,18 +1377,15 @@ export function useQuizAuthoring({
       }));
       setOptions(openedOptions);
       // The values as opened: closing the question unchanged sends nothing.
+      // Taken from the saved question, not from what is shown: text put back
+      // and closed before Keep has not reached the server, and typing it
+      // again after Discard must still be sent.
       sentQuestionRef.current = {
         questionId: question.id,
         key: JSON.stringify(
           questionSavePayload({
-            questionType: question.questionType,
-            prompt: question.prompt,
-            points: question.points,
-            explanation: question.explanation ?? "",
-            importance: question.importance ?? null,
-            category: question.category ?? null,
-            answerLimits: limits,
-            options: openedOptions,
+            ...keptQuestionOf(saved),
+            importance: saved.importance ?? null,
           }),
         ),
       };
@@ -1391,6 +1593,7 @@ export function useQuizAuthoring({
 
   const flushAssignmentPersistence = useCallback(() => {
     if (!assignment || !editsSettings) return;
+    if (keptWorkRef.current?.rulesHeld) return;
     if (assignmentTimerRef.current !== null) {
       window.clearTimeout(assignmentTimerRef.current);
       assignmentTimerRef.current = null;
@@ -1440,6 +1643,7 @@ export function useQuizAuthoring({
     publishedQuiz: NonNullable<typeof quiz.data>,
   ) => {
     if (!effectiveCourseId || !effectiveLessonId) return;
+    if (heldByKeptWork(true)) return;
     const published = publishedQuiz.versions
       .filter((item) => item.publishedAt)
       .at(-1);
@@ -1477,9 +1681,25 @@ export function useQuizAuthoring({
     return Boolean(problem);
   };
 
+  const heldByUnfinishedQuestionRef = useRef(heldByUnfinishedQuestion);
+  heldByUnfinishedQuestionRef.current = heldByUnfinishedQuestion;
+
+  /**
+   * True when kept work put back still waits for Keep or Discard, having told
+   * the author so: a publish would leave it out, and an assignment write
+   * (`rulesOnly`) would send the rules before they were kept.
+   */
+  function heldByKeptWork(rulesOnly = false) {
+    const kept = keptWorkRef.current;
+    const held = rulesOnly ? kept?.rulesHeld : kept?.waitsForKeep();
+    setKeptWaits(Boolean(held));
+    return Boolean(held);
+  }
+
   /** Points the lesson at a published version of this quiz. */
   const moveLessonToVersion = (versionId: string) => {
     if (!assignment || !editsSettings) return;
+    if (heldByKeptWork(true)) return;
     setAssignmentVersionId(versionId);
     setAssignmentSaveStatus("saving");
     updateAssignment.mutate(
@@ -1500,22 +1720,86 @@ export function useQuizAuthoring({
    * published quiz never changes what learners are taking; until this runs
    * they keep getting the version that was published before.
    */
-  const publishChangesNow = () => {
+  const publishChangesNow = async () => {
     if (!quizId) return;
-    publish.mutate(quizId, {
-      onSuccess: (publishedQuiz) => {
-        const published = publishedQuiz.versions
-          .filter((item) => item.publishedAt)
-          .at(-1);
-        if (published) moveLessonToVersion(published.id);
-        onPublished?.();
-      },
-    });
+    publishingNowRef.current = true;
+    setAsksStatus(true);
+    try {
+      // A draft stays hidden from learners while its edits are saved.
+      // (A note's quiz must be published to sit in the note, so its Publish
+      // button still publishes.) Whether it is a draft is asked of the
+      // server now. If someone else changed that since this copy loaded, the
+      // author's choice (save, or publish) no longer fits: nothing is
+      // written, the quiz is refreshed, and they choose again.
+      // The clicked quiz's own status: another quiz opened since is not it.
+      const clicked =
+        statusAtClickRef.current?.quizId === quizId
+          ? statusAtClickRef.current
+          : null;
+      if (!clicked && !forNote) return;
+      if (!forNote) {
+        let status: string | undefined;
+        try {
+          status = (await quizzesService.get(quizId)).status;
+        } catch {
+          // Out of reach: the publish below fails too, or goes as it was.
+        }
+        // Edits made while the status was being asked for: back to the
+        // first step, which waits for them and then comes here again.
+        if (currentQuizIdRef.current !== quizId) return;
+        if (
+          questionSaveInFlightRef.current ||
+          queuedQuestionSavesRef.current.size > 0 ||
+          questionDebounceRef.current !== null
+        ) {
+          setPublishStep("save");
+          return;
+        }
+        if (hasFailedSave(quizId)) {
+          setPublishNotice("failed-save");
+          return;
+        }
+        // Something typed meanwhile may not be fit to save: say so, as at
+        // the click, rather than publish without it.
+        if (heldByUnfinishedQuestionRef.current()) return;
+        if (status && status !== clicked?.status) {
+          setPublishNotice("status-changed");
+          void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+          return;
+        }
+      }
+      const shown = clicked?.status;
+      const keepHidden = !forNote && Boolean(shown) && shown !== "published";
+      publish.mutate(
+        keepHidden ? { id: quizId, visibility: "draft" } : quizId,
+        {
+          onSuccess: (publishedQuiz) => {
+            const published = publishedQuiz.versions
+              .filter((item) => item.publishedAt)
+              .at(-1);
+            if (published) moveLessonToVersion(published.id);
+            onPublished?.();
+          },
+        },
+      );
+    } finally {
+      publishingNowRef.current = false;
+      setAsksStatus(false);
+    }
   };
 
   const publishChanges = () => {
     if (!quizId || publish.isPending || updateAssignment.isPending) return;
+    if (publishingNowRef.current) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
+    // A question's edit did not go through: publishing would leave it out.
+    if (hasFailedSave(quizId)) {
+      setPublishNotice("failed-save");
+      return;
+    }
+    setPublishNotice(null);
+    statusAtClickRef.current = { quizId, status: quiz.data?.status };
     // Carried on by the effect below.
     setPublishStep("save");
   };
@@ -1541,6 +1825,7 @@ export function useQuizAuthoring({
       return;
     }
     if (!version) return;
+    if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
     if (
       version.publishedAt &&
@@ -1577,9 +1862,12 @@ export function useQuizAuthoring({
       return;
     }
     setPublishStep(null);
-    // The edit did not go through: publishing would leave it out.
-    if (updateQuestion.error) return;
-    publishChangesNow();
+    // An edit did not go through: publishing would leave it out.
+    if (hasFailedSave(quizId)) {
+      setPublishNotice("failed-save");
+      return;
+    }
+    void publishChangesNow();
     // Driven by the step and by the save settling; the functions it calls
     // are not reasons to run again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1719,7 +2007,89 @@ export function useQuizAuthoring({
     updateQuiz.error ||
     updateLessonMutation.error ||
     quiz.error;
-  const errorMessage = quizErrorMessage(anyError);
+  // The server gives every question a new id when it first clones a published
+  // quiz into a draft (from any save). A failed save follows its question to
+  // the copy, so a later Retry writes where the question is now. Mapped by
+  // position, and only while the list is as long as before and the question
+  // at that position is the same in everything but its ids: anything else (a
+  // question deleted, added or changed by someone else) drops the save and
+  // says so, rather than send it to a stranger.
+  const editableNow = (version?.questions ?? []).map((q) => ({
+    id: q.id,
+    content: JSON.stringify({
+      ...q,
+      id: undefined,
+      options: q.options.map((option) => ({ ...option, id: undefined })),
+    }),
+  }));
+  const editableKey = `${quizId}|${editableNow.map((q) => q.id).join(",")}`;
+  const editableThenRef = useRef<{
+    quizId: string | null;
+    questions: typeof editableNow;
+  }>({ quizId, questions: editableNow });
+  useEffect(() => {
+    const then = editableThenRef.current;
+    editableThenRef.current = { quizId, questions: editableNow };
+    if (then.quizId !== quizId) return;
+    const nowIds = new Set(editableNow.map((q) => q.id));
+    let dropped = false;
+    for (const [id, failed] of [...failedQuestionSavesRef.current]) {
+      if (failed.quizId !== quizId || nowIds.has(id)) continue;
+      failedQuestionSavesRef.current.delete(id);
+      const at = then.questions.findIndex((q) => q.id === id);
+      const copy =
+        at >= 0 && then.questions.length === editableNow.length
+          ? editableNow[at]
+          : undefined;
+      if (copy && copy.content === then.questions[at]?.content)
+        failedQuestionSavesRef.current.set(copy.id, {
+          ...failed,
+          questionId: copy.id,
+        });
+      else dropped = true;
+    }
+    if (dropped) {
+      setQuestionSaveStatus((curr) =>
+        curr === "failed" && !hasFailedSave(quizId) ? null : curr,
+      );
+      setPublishNotice("question-gone");
+    }
+    // Driven by the list of ids; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editableKey]);
+
+  /** The banner's X: the question save on its way keeps its callbacks. */
+  const dismissErrors = () => {
+    // Only what holds an error: resetting a request still on its way would
+    // cut it loose from the callbacks that finish its work.
+    if (create.error) create.reset();
+    if (addQuestion.error) addQuestion.reset();
+    if (updateQuestion.error && !questionSaveInFlightRef.current)
+      updateQuestion.reset();
+    if (deleteQuestion.error) deleteQuestion.reset();
+    if (deleteQuizMutation.error) deleteQuizMutation.reset();
+    if (deleteAssignmentMutation.error) deleteAssignmentMutation.reset();
+    if (publish.error) publish.reset();
+    if (assign.error) assign.reset();
+    if (updateAssignment.error) updateAssignment.reset();
+    if (updateQuiz.error) updateQuiz.reset();
+    setPublishNotice(null);
+  };
+  // The failed-save notice goes once none is left (retried, or its question
+  // deleted); each of those changes the status or the delete's pending state.
+  useEffect(() => {
+    if (publishNotice === "failed-save" && !hasFailedSave(quizId))
+      setPublishNotice(null);
+  }, [publishNotice, questionSaveStatus, quizId, deleteQuestion.isPending]);
+  const errorMessage =
+    quizErrorMessage(anyError) ??
+    (publishNotice === "failed-save"
+      ? "A question's edit did not save. Retry saving it, or reopen the question to see what is stored, then try again."
+      : publishNotice === "question-gone"
+        ? "A question was changed or deleted by someone else, so its unsaved edit was dropped."
+        : publishNotice === "status-changed"
+          ? "Someone else changed whether this quiz is shown to learners, so nothing was published. The quiz is refreshed; check it, then try again."
+          : null);
   const editableQuestions: readonly EditableQuestion[] = quizId
     ? (version?.questions ?? [])
     : draftQuestions;
@@ -1746,7 +2116,10 @@ export function useQuizAuthoring({
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
   const publishingChanges =
-    publishStep !== null || publish.isPending || updateAssignment.isPending;
+    publishStep !== null ||
+    asksStatus ||
+    publish.isPending ||
+    updateAssignment.isPending;
   // The buttons below, offered only with every permission their steps take:
   // creating the quiz, publishing it, pointing the lesson at it.
   const assignsToLesson = Boolean(effectiveCourseId && effectiveLessonId);
@@ -1804,10 +2177,28 @@ export function useQuizAuthoring({
       return;
     }
     if (quizId) {
-      deleteQuestion.mutate({
-        quizId,
-        questionId: question.id,
-      });
+      deleteQuestion.mutate(
+        { quizId, questionId: question.id },
+        // Its kept work is of a question that is gone now.
+        {
+          onSuccess: () => {
+            keptWorkRef.current?.forgetDeletedQuestion(question.id);
+            deletedQuestionIdsRef.current.add(question.id);
+            queuedQuestionSavesRef.current.delete(question.id);
+            // Only its own failed save goes; another question's stays.
+            failedQuestionSavesRef.current.delete(question.id);
+            if (!hasFailedSave(quizId)) {
+              setQuestionSaveStatus((curr) =>
+                curr === "failed" ? null : curr,
+              );
+              // Clears the error shown for it (not while another save is on
+              // its way: resetting would cut it loose from its callbacks).
+              if (updateQuestion.error && !questionSaveInFlightRef.current)
+                updateQuestion.reset();
+            }
+          },
+        },
+      );
     }
   };
 
@@ -1837,6 +2228,83 @@ export function useQuizAuthoring({
       );
     }
   };
+
+  // What is typed is kept on this computer until its save is confirmed.
+  const keptWork = useKeptQuizWork({
+    quizId,
+    quiz: quiz.data,
+    settled: !quiz.isFetching,
+    detailsLoaded: detailsLoadedFor === quizId,
+    rulesFrom: rulesLoadedFrom,
+    details: { title: quizTitle, description, instructions },
+    applyDetails: (details) => {
+      setQuizTitle(details.title);
+      setDescription(details.description);
+      setInstructions(details.instructions);
+    },
+    saveDetails: () => scheduleAutoSaveDetails(),
+    rules: {
+      passPercentage,
+      maxAttempts,
+      timeLimitMinutes,
+      shuffleQuestions,
+      shuffleOptions,
+      availableFrom,
+      availableUntil,
+      feedbackMode,
+      required,
+    },
+    applyRules: (rules) => {
+      setPassPercentage(rules.passPercentage);
+      setMaxAttempts(rules.maxAttempts);
+      setTimeLimitMinutes(rules.timeLimitMinutes);
+      setShuffleQuestions(rules.shuffleQuestions);
+      setShuffleOptions(rules.shuffleOptions);
+      setAvailableFrom(rules.availableFrom);
+      setAvailableUntil(rules.availableUntil);
+      setFeedbackMode(rules.feedbackMode as typeof feedbackMode);
+      setRequired(rules.required);
+    },
+    saveRules: () => scheduleAutoSaveAssignment(),
+    openQuestionId: editingQuestionId,
+    question: {
+      questionType,
+      prompt,
+      points,
+      explanation,
+      category,
+      answerLimits,
+      options,
+    },
+    applyQuestion: (question) => {
+      setQuestionType(question.questionType);
+      setPrompt(question.prompt);
+      setPoints(question.points);
+      setPointsInput(String(question.points));
+      setExplanation(question.explanation);
+      setCategory(question.category);
+      setAnswerLimits(question.answerLimits);
+      setAnswerLimitsInput({
+        minLength: String(question.answerLimits.minLength),
+        maxLength: String(question.answerLimits.maxLength),
+      });
+      setOptions(question.options);
+    },
+    saveQuestion: () => scheduleAutoSaveQuestion(),
+    openQuestion: editQuestion,
+    questions: version?.questions ?? [],
+    editsDetails,
+    editsSettings,
+    editsQuestions,
+  });
+  keptWorkRef.current = keptWork;
+  // Gone as soon as the kept work is answered.
+  const keptNotice =
+    keptWaits && keptWork.waitsForKeep()
+      ? keptWork.waitsForQuestions
+        ? "Kept changes to another question are not on screen yet. Finish the open question with Done, then try again."
+        : "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+      : null;
 
   return {
     courseId,
@@ -1945,7 +2413,10 @@ export function useQuizAuthoring({
     publishStep,
     setPublishStep,
     unfinishedQuestion,
-    setUnfinishedQuestion,
+    setUnfinishedQuestion: (value: typeof unfinishedQuestion) => {
+      setUnfinishedQuestion(value);
+      setKeptWaits(false);
+    },
     create,
     addQuestion,
     updateQuestion,
@@ -1970,6 +2441,9 @@ export function useQuizAuthoring({
     hasExplicitlyDeletedOrDetachedRef,
     deleteQuizMutation,
     deleteAssignmentMutation,
+    learnerAttemptCount,
+    takenOffNotice,
+    setTakenOffNotice,
     showDeleteConfirm,
     setShowDeleteConfirm,
     showDetachConfirm,
@@ -1996,6 +2470,8 @@ export function useQuizAuthoring({
     flushDetailsPersistence,
     scheduleAutoSaveDetails,
     flushQuestionSave,
+    retryQuestionSave,
+    dismissErrors,
     flushQuestionSaveRef,
     editingQuestionIdRef,
     scheduleAutoSaveQuestion,
@@ -2037,7 +2513,7 @@ export function useQuizAuthoring({
     noteQuizDraft,
     noteQuizHasUnpublishedChanges,
     editingProblem,
-    unfinishedNotice,
+    unfinishedNotice: keptNotice ?? unfinishedNotice,
     removeQuestion,
     setLessonPreview,
   };

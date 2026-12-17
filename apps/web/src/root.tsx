@@ -1,5 +1,11 @@
 import { OctopusIllustration } from "./components/OctopusIllustration";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   isRouteErrorResponse,
   Links,
@@ -37,12 +43,18 @@ import {
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
+import {
+  hasActiveLessonVideoUpload,
+  subscribeLessonVideoUploads,
+} from "./store/lessonVideoUploads";
 import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
+import { EditorTheme } from "./shell/EditorTheme";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
 import { getOutdatedBrowserScript } from "./shell/outdatedBrowser";
 import { getTrailingDotHostRedirectScript } from "./shell/trailingDotHost";
+import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
@@ -352,6 +364,7 @@ export function Layout({ children }: LayoutProps) {
         <script
           dangerouslySetInnerHTML={{ __html: getSurfaceDepthBootstrapScript() }}
         />
+        <script dangerouslySetInnerHTML={{ __html: getCutoutSideScript() }} />
         <script
           dangerouslySetInnerHTML={{ __html: getScrollbarBootstrapScript() }}
         />
@@ -527,9 +540,16 @@ export function ErrorBoundary() {
   const error = useRouteError();
   const isStaleBuild = isChunkLoadError(error);
 
+  // Video uploads keep running behind this screen; reloading would lose them.
+  const uploading = useSyncExternalStore(
+    subscribeLessonVideoUploads,
+    () => hasActiveLessonVideoUpload(),
+    () => false,
+  );
+
   useEffect(() => {
-    if (isStaleBuild) reloadOnceForNewBuild();
-  }, [isStaleBuild]);
+    if (isStaleBuild && !uploading) reloadOnceForNewBuild();
+  }, [isStaleBuild, uploading]);
 
   const isNotFound = isRouteErrorResponse(error) && error.status === 404;
   const title = isNotFound
@@ -540,7 +560,9 @@ export function ErrorBoundary() {
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
     : isStaleBuild
-      ? "This tab was open during an update. Reload to continue."
+      ? uploading
+        ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
+        : "This tab was open during an update. Reload to continue."
       : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
 
   return (
@@ -588,6 +610,7 @@ export default function Root() {
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />
+        <EditorTheme />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

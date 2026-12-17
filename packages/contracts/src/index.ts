@@ -1,4 +1,5 @@
 export * from "./auth/index.ts";
+export * from "./editor.ts";
 export * from "./navigation.ts";
 export * from "./course/index.ts";
 export * from "./academy-brand.ts";
@@ -51,3 +52,6 @@ export * from "./chat.ts";
 export * from "./assistant.ts";
 export * from "./storage.ts";
 export * from "./fuzzy-text.ts";
+export * from "./theme.ts";
+export * from "./theme-json-schema.ts";
+export * from "./settings.ts";

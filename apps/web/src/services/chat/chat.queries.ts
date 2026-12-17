@@ -1,10 +1,15 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { ChatRoomDetail, ChatRoomSummary } from "@veolms/contracts";
+import type {
+  ChatRoomDetail,
+  ChatRoomSummary,
+  ChatTaskStatus,
+} from "@veolms/contracts";
 import {
   useCallback,
   useEffect,
@@ -261,6 +266,34 @@ export function useStarredMessages(enabled: boolean) {
     queryKey: chatKeys.stars(),
     queryFn: () => chatService.listStars(),
     enabled,
+  });
+}
+
+/** A chat's tasks in a status, newest first, more on demand. */
+export function useChatTasks(
+  roomId: string,
+  status: ChatTaskStatus,
+  mine: boolean,
+) {
+  return useInfiniteQuery({
+    queryKey: chatKeys.tasks(roomId, status, mine),
+    queryFn: ({ pageParam }) =>
+      chatService.listTasks(roomId, status, mine, pageParam ?? undefined),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+/** Tasks from every task chat (staff): everyone's, "me" or one person's. */
+export function useAllChatTasks(status: ChatTaskStatus, person?: string) {
+  return useInfiniteQuery({
+    queryKey: chatKeys.allTasks(status, person),
+    queryFn: ({ pageParam }) =>
+      chatService.listAllTasks(status, person, pageParam ?? undefined),
+    // The per-person summary stays while a filter reloads.
+    placeholderData: keepPreviousData,
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 

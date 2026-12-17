@@ -17,6 +17,19 @@ export async function readAvc1CodecString(
   return `avc1.${hex(bytes[at + 5])}${hex(bytes[at + 6])}${hex(bytes[at + 7])}`;
 }
 
+/**
+ * ffmpeg's fMP4 HLS writes each track's start (the picture's B-frame delay,
+ * the sound's AAC priming) as MP4 edit lists. Chrome ignores those in media
+ * source, so on Next.js lessons the sound played about 60 ms before the
+ * lips. With these options the starts are in the fragments' own timestamps
+ * (`tfdt`, negative composition offsets), which every player reads.
+ * See docs/video-hls-fmp4-start-offsets.md.
+ */
+export const FMP4_HLS_START_IN_TIMESTAMPS_ARGS = [
+  "-hls_segment_options",
+  "use_editlist=0:movflags=+frag_discont+negative_cts_offsets",
+] as const;
+
 /** A local path as ffmpeg takes it on every platform (forward slashes). */
 export function toFfmpegPath(filePath: string): string {
   return filePath.split(path.sep).join("/");

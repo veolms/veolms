@@ -165,6 +165,28 @@ export function presentMessage(row: MessageRow): ChatMessage {
             url: chatUploadUrl(attachment.id),
           })),
     pinned: !deleted && row.pinned_at !== null,
+    task:
+      !deleted && row.task_seq
+        ? {
+            status: row.task_status ?? "todo",
+            title: row.task_title ?? "",
+            assignee: row.task_assignee_id
+              ? {
+                  id: row.task_assignee_id,
+                  name: row.task_assignee_deleted
+                    ? DELETED_USER
+                    : (row.task_assignee_name ?? DELETED_USER),
+                  avatarUrl: row.task_assignee_deleted
+                    ? null
+                    : (row.task_assignee_avatar ?? null),
+                }
+              : null,
+            dueOn: row.task_due_on ?? null,
+            statusChangedAt: (
+              row.task_status_changed_at ?? row.created_at
+            ).toISOString(),
+          }
+        : null,
     createdAt: row.created_at.toISOString(),
     editedAt: deleted ? null : (row.edited_at?.toISOString() ?? null),
     deleted: deleted

@@ -7,6 +7,7 @@ export interface ShortLinkRow {
   destination: string;
   mode: "redirect" | "rewrite";
   redirect_status: 301 | 302;
+  keep_storage: boolean;
   is_active: boolean;
   visit_count: string;
   last_visited_at: Date | null;
@@ -26,6 +27,7 @@ function selectLinks(database: DatabaseExecutor) {
       "short_links.destination",
       "short_links.mode",
       "short_links.redirect_status",
+      "short_links.keep_storage",
       "short_links.is_active",
       "short_links.visit_count",
       "short_links.last_visited_at",
@@ -60,7 +62,14 @@ export async function findActiveLinkByPath(
 ) {
   return await database
     .selectFrom("short_links")
-    .select(["id", "path", "destination", "mode", "redirect_status"])
+    .select([
+      "id",
+      "path",
+      "destination",
+      "mode",
+      "redirect_status",
+      "keep_storage",
+    ])
     .where("path", "=", path)
     .where("is_active", "=", true)
     .executeTakeFirst();
@@ -103,6 +112,7 @@ export async function insertLink(
     destination: string;
     mode: "redirect" | "rewrite";
     redirectStatus: 301 | 302;
+    keepStorage: boolean;
     createdBy: string | null;
   },
 ): Promise<string> {
@@ -113,6 +123,7 @@ export async function insertLink(
       destination: link.destination,
       mode: link.mode,
       redirect_status: link.redirectStatus,
+      keep_storage: link.keepStorage,
       created_by: link.createdBy,
     })
     .returning("id")
@@ -128,6 +139,7 @@ export async function updateLink(
     destination?: string;
     mode?: "redirect" | "rewrite";
     redirectStatus?: 301 | 302;
+    keepStorage?: boolean;
     isActive?: boolean;
   },
 ): Promise<boolean> {
@@ -141,6 +153,9 @@ export async function updateLink(
       ...(changes.mode !== undefined ? { mode: changes.mode } : {}),
       ...(changes.redirectStatus !== undefined
         ? { redirect_status: changes.redirectStatus }
+        : {}),
+      ...(changes.keepStorage !== undefined
+        ? { keep_storage: changes.keepStorage }
         : {}),
       ...(changes.isActive !== undefined
         ? { is_active: changes.isActive }

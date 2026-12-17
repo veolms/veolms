@@ -139,6 +139,12 @@ import {
   resolveActiveRouteSection,
 } from "../routing/activeRouteSection";
 import { useHydrated } from "../courses/viewerCourseState";
+import {
+  currentHistoryIndex,
+  EDITOR_RETURN_INDEX_KEY,
+  EDITOR_RETURN_STATE_KEY,
+  nextEditorReturn,
+} from "../courses/editorReturn";
 import { rememberNavigationOrigin } from "../routing/navigationOriginEarlyState";
 import { NO_VIDEO_NOTICE } from "../learning/lessonWithoutVideo";
 import { videoPlaybackFailureNotice } from "../learning/videoPlaybackFailure";
@@ -868,6 +874,21 @@ export default function AcademyLayout() {
             activeLocationPath;
         } else {
           delete navigationState[ACADEMY_NAVIGATION_LESSON_RETURN_PATH];
+        }
+        // An editor (Edit course, Edit lesson) remembers the page it was
+        // opened from, for its Back; moving inside it keeps that page.
+        const editorReturn = nextEditorReturn(
+          activeLocationPath,
+          path,
+          navigationState,
+          currentHistoryIndex(),
+        );
+        if (editorReturn) {
+          navigationState[EDITOR_RETURN_STATE_KEY] = editorReturn.path;
+          navigationState[EDITOR_RETURN_INDEX_KEY] = editorReturn.index;
+        } else {
+          delete navigationState[EDITOR_RETURN_STATE_KEY];
+          delete navigationState[EDITOR_RETURN_INDEX_KEY];
         }
         if (
           !restoringPlayerRef.current &&

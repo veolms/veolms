@@ -10,7 +10,8 @@ export type VideoDispatchStrategy =
   | "distributed"
   | "worker-vm"
   | "lambda"
-  | "fleet";
+  | "fleet"
+  | "usa";
 
 export interface VideoDispatchResult {
   /** Provider-assigned job id (e.g. MediaConvert's), for later cancellation. */

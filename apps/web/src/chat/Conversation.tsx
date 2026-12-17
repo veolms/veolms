@@ -1,10 +1,10 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
@@ -34,6 +34,7 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
+  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -60,7 +61,6 @@ import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
 import { chatKeys } from "../services/chat/chat.keys";
-import { ChatAvatar } from "./ChatAvatar";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
 import {
@@ -70,7 +70,7 @@ import {
   ReportDialog,
   RestrictDialog,
 } from "./ChatDialogs";
-import { chatIconButton } from "./ChatControls";
+import { ChatHeader, chatIconButton } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
 import { copiedMessagesText, lastSeenLabel } from "./chatFormat";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -84,19 +84,24 @@ import { MessageList, type MessageFocus } from "./MessageList";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
+import { VoiceMiniBar } from "./VoiceMiniBar";
+import { clearActiveVoice } from "./voicePlayback";
+import { TaskDialog } from "./TaskDialog";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
+import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
   takePendingPrivateReply,
 } from "./privateReply";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
 
 /** Saves one sent file (its name kept). */
 /** The pinned bar's one line: the text, else what the file is. */
-function pinnedPreview(message: ChatMessage): string {
+export function pinnedPreview(message: ChatMessage): string {
   const text = message.body.replace(/\s+/g, " ").trim();
   if (text) return text;
   const first = message.attachments[0];
@@ -122,6 +127,7 @@ type DialogState =
   | { kind: "report"; message: ChatMessage }
   | { kind: "restrict"; message: ChatMessage; mode: "mute" | "ban" }
   | { kind: "react"; message: ChatMessage }
+  | { kind: "task"; message: ChatMessage }
   | { kind: "clear-chat"; mode: "clear" | "delete" }
   | { kind: "mute" }
   | null;
@@ -133,9 +139,11 @@ export function Conversation({
   onOpenInfo,
   onOpenMessageInfo,
   onOpenSearch,
+  onOpenTasks,
   jumpRequest,
   mediaRequest,
   onOpenChat,
+  onMessagePerson,
   onToast,
   focusComposerToken,
 }: {
@@ -145,10 +153,13 @@ export function Conversation({
   onOpenInfo: () => void;
   onOpenMessageInfo: (message: ChatMessage) => void;
   onOpenSearch: () => void;
+  onOpenTasks: () => void;
   jumpRequest: { seq: number; token: number } | null;
   /** A photo or video tapped in the chat's info: open the viewer at it. */
   mediaRequest?: { url: string; token: number } | null;
   onOpenChat: (roomId: string) => void;
+  /** Message: your chat with them, or a draft chat, at once. */
+  onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
 }) {
@@ -344,6 +355,7 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
+  const chatTask = useChatTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -367,7 +379,12 @@ export function Conversation({
     // Another chat opened (Forward to one chat, Reply privately): the
     // viewer showed this one's files.
     setViewer(null);
-    return () => setChatOnScreen(room.id, false);
+    return () => {
+      setChatOnScreen(room.id, false);
+      // A voice message must not go on playing, out of reach, once its
+      // chat is left.
+      clearActiveVoice();
+    };
   }, [room.id]);
 
   useEffect(() => {
@@ -442,6 +459,7 @@ export function Conversation({
     canModerate: room.me.canModerate,
     isHelper: room.me.isHelper,
     starred: starredIds,
+    tasksEnabled: room.tasksEnabled === true,
     myReactions,
     onOpenPerson: (who, anchor) => setPerson({ person: who, anchor }),
     selected,
@@ -573,6 +591,25 @@ export function Conversation({
       case "unstar":
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
+      case "task":
+      case "task-edit":
+        setDialog({ kind: "task", message });
+        return;
+      case "untask":
+        chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
+        return;
+      case "task-todo":
+      case "task-doing":
+      case "task-done":
+        chatTask.mutate(
+          {
+            ...base,
+            change: "update",
+            task: { status: action.slice(5) as "todo" | "doing" | "done" },
+          },
+          { onError: fail },
+        );
+        return;
       case "restore":
         restoreMessage.mutate(base, { onError: fail });
         return;
@@ -611,10 +648,8 @@ export function Conversation({
         return;
       case "message-sender":
         if (message.sender) {
-          startDirect.mutate(message.sender.id, {
-            onSuccess: ({ room: direct }) => onOpenChat(direct.id),
-            onError: fail,
-          });
+          const { id, name, avatarUrl } = message.sender;
+          onMessagePerson({ id, name, avatarUrl });
         }
         return;
     }
@@ -839,55 +874,25 @@ export function Conversation({
           }}
         />
       ) : null}
-      <header
-        className={cn(
-          "z-10 flex h-16 shrink-0 items-center gap-1 border-b border-solid border-(--chat-line) bg-(--chat-panel) pr-2 pl-2 @[720px]/chat:pl-4",
-          selected && "hidden",
-        )}
+      <ChatHeader
+        title={room.title}
+        subtitle={subtitle}
+        active={
+          typing.length > 0 ||
+          !!(isAssistantRoom
+            ? assistant.data?.online && !assistant.data.problem
+            : presence?.online)
+        }
+        avatar={{
+          url: roomAvatarUrl(room),
+          group: room.kind !== "direct",
+          assistant: isAssistantRoom,
+        }}
+        infoLabel={room.kind === "direct" ? "Contact info" : "Group info"}
+        onBack={onBack}
+        onOpenInfo={onOpenInfo}
+        hidden={!!selected}
       >
-        <button
-          type="button"
-          className={cn(iconButton, "@[720px]/chat:hidden")}
-          onClick={onBack}
-          aria-label="Back to chats"
-        >
-          <ArrowLeft size={24} />
-        </button>
-        <button
-          type="button"
-          onClick={onOpenInfo}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-          aria-label={room.kind === "direct" ? "Contact info" : "Group info"}
-        >
-          <ChatAvatar
-            name={room.title}
-            url={roomAvatarUrl(room)}
-            group={room.kind !== "direct"}
-            assistant={isAssistantRoom}
-            size="md"
-          />
-          <span className="min-w-0">
-            <span className="block truncate text-[1rem] font-semibold">
-              {room.title}
-            </span>
-            <span
-              // Cut with "…" on the smallest screens; the whole line is in
-              // the tooltip (and contact info shows it too).
-              title={subtitle || undefined}
-              className={cn(
-                "block truncate text-[0.8rem]",
-                typing.length > 0 ||
-                  (isAssistantRoom
-                    ? assistant.data?.online && !assistant.data.problem
-                    : presence?.online)
-                  ? "text-(--accent-ink)"
-                  : "text-(--muted)",
-              )}
-            >
-              {subtitle}
-            </span>
-          </span>
-        </button>
         {/* On a phone the name and "last seen" need the room; Search
             messages stays in the ⋮ menu. */}
         <button
@@ -911,6 +916,9 @@ export function Conversation({
               <DropdownMenuItem onClick={onOpenSearch}>
                 Search messages
               </DropdownMenuItem>
+              {room.tasksEnabled ? (
+                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 onClick={() =>
                   isRoomMuted(room.me)
@@ -997,7 +1005,7 @@ export function Conversation({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-      </header>
+      </ChatHeader>
 
       {shownPin ? (
         <button
@@ -1037,6 +1045,25 @@ export function Conversation({
           />
           <span className="min-w-0 flex-1 truncate text-[0.84rem] leading-5 text-(--text-secondary)">
             {pinnedPreview(shownPin)}
+          </span>
+        </button>
+      ) : null}
+      <VoiceMiniBar />
+
+      {room.tasksEnabled && (room.openTaskCount ?? 0) > 0 ? (
+        <button
+          type="button"
+          onClick={onOpenTasks}
+          className="z-10 flex h-10 w-full shrink-0 cursor-pointer items-center gap-2 border-0 border-b border-solid border-(--chat-line) bg-(--chat-panel) px-3 text-left text-(--text) hover:bg-(--chat-hover)"
+        >
+          <ListChecks
+            size={16}
+            className="shrink-0 text-(--accent-ink)"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate text-[0.84rem] leading-5 text-(--text-secondary)">
+            {room.openTaskCount} open{" "}
+            {room.openTaskCount === 1 ? "task" : "tasks"}
           </span>
         </button>
       ) : null}
@@ -1098,7 +1125,7 @@ export function Conversation({
       </div>
 
       {isRequestForMe ? (
-        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4">
+        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">
           <p className="m-0 text-center text-[0.9rem] text-(--text-secondary)">
             {room.title} is not in your chats. You both take the same course.
           </p>
@@ -1165,6 +1192,15 @@ export function Conversation({
         ref={setMediaSlot}
         className="pointer-events-none absolute inset-0 z-35"
       />
+
+      {dialog?.kind === "task" ? (
+        <TaskDialog
+          message={dialog.message}
+          viewerId={viewerId}
+          onClose={() => setDialog(null)}
+          onToast={onToast}
+        />
+      ) : null}
 
       {dialog?.kind === "mute" ? (
         <MuteChatDialog
@@ -1278,11 +1314,11 @@ export function Conversation({
         />
       ) : null}
       {dialog?.kind === "react" ? (
-        <div
+        <ModalOverlay
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="fixed inset-0 z-250 flex items-center justify-center bg-black/40 p-4"
+          className="z-250 bg-black/40"
           onClick={() => setDialog(null)}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -1299,7 +1335,7 @@ export function Conversation({
               }}
             />
           </div>
-        </div>
+        </ModalOverlay>
       ) : null}
       {forwarding ? (
         <ForwardDialog
@@ -1328,6 +1364,7 @@ export function Conversation({
               : undefined
           }
           onOpenChat={onOpenChat}
+          onMessagePerson={onMessagePerson}
           onClose={() => setPerson(null)}
           onToast={onToast}
         />

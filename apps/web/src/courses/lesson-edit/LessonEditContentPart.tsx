@@ -109,7 +109,7 @@ export function LessonEditContentPart({
   // workspace shows what the server last said.
   const mediaLesson = {
     contentMediaId: saved.contentMediaId,
-    contentType: fields.contentType,
+    contentType: kind,
     durationSeconds: lesson.durationSeconds,
     contents: lesson.contents,
     initialState: saved,
@@ -141,9 +141,11 @@ export function LessonEditContentPart({
   return (
     <LessonContentPart
       layout="page"
+      lessonId={lesson.id}
       draft={{
         title: fields.title,
-        contentType: fields.contentType,
+        // The Content part has no quiz kind: a quiz lesson opens on Video.
+        contentType: kind,
         isPublished: fields.isPublished,
         isPreview: fields.isPreview,
       }}

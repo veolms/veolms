@@ -86,10 +86,13 @@ export function HeroCopyEnd() {
 
 /**
  * The hero's own box, whatever stands in it: the picture's navy by night
- * (dark theme) and the sunlit wall by day.
+ * (dark theme) and the sunlit wall by day. Where it reaches the top of the
+ * screen (the phone layout, or the edge-to-edge layout), it runs under the
+ * status bar and its content starts below the bar (`--app-inset-top`, 0
+ * where the screen has none); in the framed layout the frame already starts below it.
  */
 export const heroSceneClasses =
-  "relative isolate flex flex-col overflow-clip bg-[#050915] text-white [:root[data-theme=light]_&]:bg-[#f4ecdf] [:root[data-theme=light]_&]:text-slate-900";
+  "relative isolate flex flex-col overflow-clip max-[640px]:pt-(--app-inset-top) [:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) bg-[#050915] text-white [:root[data-theme=light]_&]:bg-[#f4ecdf] [:root[data-theme=light]_&]:text-slate-900";
 
 /**
  * A faint wash of the theme's accent over the side of the hero the copy

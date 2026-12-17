@@ -44,6 +44,13 @@ export const STRAIN_WINDOW_MS = 30_000;
  * pictures come from the previous key frame, and a fast start waits for them.
  */
 export const STRAIN_GRACE_MS = 2_000;
+/**
+ * Longer after the picture changes size or place (full screen, the mini
+ * window, a turned phone): the video then stops for a moment while the
+ * decoder and the screen are set up again. That is the page changing, not
+ * the device being unable to keep up.
+ */
+export const STRAIN_LAYOUT_GRACE_MS = 5_000;
 
 export interface PlaybackStrainSample {
   /** A clock in milliseconds (`performance.now()`). */
@@ -80,9 +87,9 @@ export class PlaybackStrainDetector {
    * Starts over: a new video, a seek, a new speed. What came before says
    * nothing about what follows.
    */
-  reset(now: number): void {
+  reset(now: number, graceMs = STRAIN_GRACE_MS): void {
     this.#last = null;
-    this.#graceUntil = now + STRAIN_GRACE_MS;
+    this.#graceUntil = now + graceMs;
     this.#stillSince = null;
     this.#counted = false;
     this.#stops = [];

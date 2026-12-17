@@ -6,17 +6,12 @@ import type {
 import { TIPTAP_NODE as N, walkNoteBlocks } from "@veolms/lesson-notes";
 import { NodeSelection } from "@tiptap/pm/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useBlocker } from "react-router";
 import { Button } from "../../components/Button";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { uploadNotePicture, PICTURE_FILE_ACCEPT } from "./notePictureUpload";
 import { useImportNotionImage } from "../../services/lesson-notes";
-import {
-  LEAVE_UNSAVED_NOTES,
-  hasUnsavedLessonNotes,
-  setLessonNotesUnsaved,
-} from "../../store/unsavedLessonNotes";
+import { setLessonNotesUnsaved } from "../../store/unsavedLessonNotes";
 import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
 import { NoteLinkBlockCard } from "./NoteLinkCards";
@@ -39,6 +34,7 @@ import { NotesPageLayout } from "./NotesPageLayout";
 import { SettingsNoticeProvider } from "./settings/SettingsGroup";
 import { NotesToolbar } from "./NotesToolbar";
 import { OwnerNoteMediaImage } from "./OwnerNoteMediaImage";
+import { useKeptNotes } from "./useKeptNotes";
 import { useNoteEditor } from "./useNoteEditor";
 import {
   currentNote,
@@ -204,6 +200,13 @@ export function NotesEditorSession({
     initial,
     onNotice: setMessage,
   });
+  // What is typed is kept on this computer until it is saved.
+  useKeptNotes({
+    editor,
+    saved: saving.saved,
+    dirty: saving.dirty,
+    revert: saving.revert,
+  });
 
   // The cards the editor shows for a quiz or lab, also in Preview. In
   // Preview a card finds its place among the same kind from the preview note.
@@ -233,25 +236,13 @@ export function NotesEditorSession({
   // another page in the app, and (through the store) the Edit lesson page
   // or the course studio letting the lesson go.
   useBeforeUnloadWarning(saving.dirty);
-  // Not asked twice: an owner who already chose to leave in the studio
-  // (which marks these notes as given up) is let go.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      saving.dirty &&
-      hasUnsavedLessonNotes([lessonId]) &&
-      // Another part of the Edit lesson page (?part=) keeps the notes
-      // editor mounted: only another page is leaving.
-      currentLocation.pathname !== nextLocation.pathname,
-  );
+  // Leaving the page with unsaved notes is asked by the Edit lesson page
+  // itself (UploadTray.tsx), together with a running video upload: a router
+  // keeps only one blocker, so a second one here would hide that question.
   useEffect(() => {
     setLessonNotesUnsaved(lessonId, saving.dirty);
   }, [lessonId, saving.dirty]);
   useEffect(() => () => setLessonNotesUnsaved(lessonId, false), [lessonId]);
-  // A save that finishes while the question is open answers it.
-  useEffect(() => {
-    if (blocker.state === "blocked" && !saving.dirty) blocker.proceed();
-  }, [blocker, saving.dirty]);
-
   const busy =
     saving.saving || saving.publishing || saving.deleting || Boolean(importing);
 
@@ -340,23 +331,6 @@ export function NotesEditorSession({
         >
           {saving.problem}
         </p>
-      ) : null}
-      {blocker.state === "blocked" ? (
-        <div
-          role="alertdialog"
-          aria-label="Leave without saving?"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
-        >
-          <span>{LEAVE_UNSAVED_NOTES}</span>
-          <span className="flex gap-2">
-            <Button variant="quiet" onClick={() => blocker.reset()}>
-              Stay
-            </Button>
-            <Button variant="danger" onClick={() => blocker.proceed()}>
-              Leave without saving
-            </Button>
-          </span>
-        </div>
       ) : null}
       <NotePasteStatus importing={importing} message={message} />
     </>

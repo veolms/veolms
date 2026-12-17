@@ -488,18 +488,13 @@ test("the studio asks before leaving notes that are not saved", async ({
   await expect(saveStatus(page, "Not saved")).toBeVisible();
 
   // Leaving the Edit lesson page asks; the owner stays and loses nothing.
-  const questions: string[] = [];
-  const answer = (accept: boolean) => {
-    page.once("dialog", (dialog) => {
-      questions.push(dialog.message());
-      void (accept ? dialog.accept() : dialog.dismiss());
-    });
-  };
-  answer(false);
-  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
-  await expect
-    .poll(() => questions)
-    .toEqual(["These notes have changes that are not saved. Leave anyway?"]);
+  const leaveQuestion = page.getByRole("alertdialog", {
+    name: "Leave without saving?",
+  });
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
+  await expect(leaveQuestion).toBeVisible();
+  await leaveQuestion.getByRole("button", { name: "Stay" }).click();
+  await expect(leaveQuestion).toBeHidden();
   await expect(page).toHaveURL(
     new RegExp(
       `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}`,
@@ -512,17 +507,13 @@ test("the studio asks before leaving notes that are not saved", async ({
   // Once saved, leaving does not ask.
   await notesButton(page, "Save").click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  page.on("dialog", (dialog) => {
-    questions.push(dialog.message());
-    void dialog.dismiss();
-  });
-  await page.getByRole("link", { name: "Curriculum", exact: true }).click();
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
   );
+  await expect(leaveQuestion).toBeHidden();
   await page.getByRole("tab", { name: "Pricing", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/pricing`, "u"),
   );
-  expect(questions).toHaveLength(1);
 });

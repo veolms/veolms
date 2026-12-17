@@ -8,15 +8,10 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import type { Icon } from "@phosphor-icons/react";
-import { ListIcon as ListGlyph } from "@phosphor-icons/react/List";
 import { LockIcon } from "@phosphor-icons/react/Lock";
-import { WarningIcon } from "@phosphor-icons/react/Warning";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../components/ui/popover";
 import { Drawer, DrawerContent } from "../../components/ui/drawer";
+import { useSidePanelVariant } from "../../components/useSidePanelVariant";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import {
   LESSON_EDITOR_HAIRLINE,
@@ -54,6 +49,8 @@ export interface RailItem<Id extends string> {
   fact?: string;
   /** The fact is a warning. */
   warn?: boolean;
+  /** On hover, what the fact means (the row's own title otherwise). */
+  hint?: string;
   /**
    * Opt-in, stacked rows only: the fact may wrap to a second line, so a
    * longer one (a lock reason) shows in full. Off, it truncates.
@@ -150,6 +147,7 @@ function PartList<Id extends string>({
   tabIds?: boolean;
 }) {
   const indicatorId = useId();
+  const reduced = useReducedMotion();
   const idBase = useId();
   const iconsOnly = mode === "icons";
   const tabs = role === "tablist";
@@ -168,11 +166,16 @@ function PartList<Id extends string>({
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = order.indexOf(tabStop);
+    const last = order.length - 1;
     let next: number;
-    if (event.key === "ArrowDown") next = Math.min(order.length - 1, at + 1);
-    else if (event.key === "ArrowUp") next = Math.max(0, at - 1);
+    // As tabs the arrows go round (Up on the first row reaches the last);
+    // the lesson list stops at its ends.
+    if (event.key === "ArrowDown")
+      next = tabs && at === last ? 0 : Math.min(last, at + 1);
+    else if (event.key === "ArrowUp")
+      next = tabs && at === 0 ? last : Math.max(0, at - 1);
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = order.length - 1;
+    else if (event.key === "End") next = last;
     else return;
     event.preventDefault();
     const id = order[next];
@@ -185,6 +188,12 @@ function PartList<Id extends string>({
     <div
       className="flex flex-col"
       onKeyDown={moveFocus}
+      onBlur={(event) => {
+        // As tabs, coming back into the list lands on the chosen part,
+        // not on the row the arrows last reached.
+        if (tabs && !event.currentTarget.contains(event.relatedTarget))
+          setFocused(null);
+      }}
       role={tabs ? "tablist" : undefined}
       aria-label={tabs ? label : undefined}
       aria-orientation={tabs ? "vertical" : undefined}
@@ -195,7 +204,7 @@ function PartList<Id extends string>({
             iconsOnly ? (
               <div className="h-3.5" aria-hidden="true" />
             ) : (
-              <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[0.78rem] font-semibold whitespace-nowrap text-(--muted)">
+              <p className="m-0 h-8.5 truncate px-2 pt-3 pb-1 text-[calc(0.78rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--muted)">
                 {groupLabel}
               </p>
             )
@@ -238,13 +247,13 @@ function PartList<Id extends string>({
                 aria-disabled={tabs && item.locked ? true : undefined}
                 tabIndex={item.id === tabStop ? 0 : -1}
                 aria-current={!tabs && selected ? "page" : undefined}
-                title={iconsOnly ? item.label : (item.locked ?? undefined)}
+                title={iconsOnly ? item.label : (item.locked ?? item.hint)}
                 onFocus={() => setFocused(item.id)}
                 onClick={() => {
                   if (tabs && item.locked) return;
                   onSelect(item.id);
                 }}
-                className={`relative flex w-full items-center gap-2.5 rounded-xl px-2 text-left text-sm font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+                className={`relative flex w-full items-center gap-2.5 rounded-xl px-2 text-left text-sm font-semibold whitespace-nowrap transition-colors duration-100 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
                   stacked ? "min-h-12 py-1.5 max-sm:min-h-13" : "h-10"
                 } ${
                   tabs && item.locked ? "cursor-not-allowed" : "cursor-pointer"
@@ -259,10 +268,11 @@ function PartList<Id extends string>({
                     layoutId={indicatorId}
                     aria-hidden="true"
                     className="absolute inset-0 rounded-xl bg-(--selected)"
+                    // Quick enough that a new part feels instant (100 ms,
+                    // a transform); with less motion it does not move.
                     transition={{
-                      type: "spring",
-                      bounce: 0,
-                      visualDuration: 0.25,
+                      duration: reduced ? 0 : 0.1,
+                      ease: "easeOut",
                     }}
                   />
                 ) : null}
@@ -287,13 +297,18 @@ function PartList<Id extends string>({
                     {item.fact ? (
                       <span
                         id={factId}
-                        className={`${item.factTwoLines ? "line-clamp-2 whitespace-normal" : "truncate"} text-[0.75rem] font-medium ${
-                          item.warn
-                            ? "text-(--status-changes)"
-                            : "text-(--muted)"
-                        }`}
+                        className="flex items-start gap-1.5 text-[calc(0.75rem*var(--le-scale,1))] font-medium text-(--muted)"
                       >
-                        {item.fact}
+                        {item.warn ? <WarnDot className="mt-1" /> : null}
+                        <span
+                          className={
+                            item.factTwoLines
+                              ? "line-clamp-2 min-w-0 whitespace-normal"
+                              : "min-w-0 truncate"
+                          }
+                        >
+                          {item.fact}
+                        </span>
                       </span>
                     ) : null}
                   </span>
@@ -315,29 +330,17 @@ function PartList<Id extends string>({
                         className={
                           iconsOnly
                             ? "sr-only"
-                            : `relative shrink-0 text-[0.78rem] font-medium ${
-                                item.warn
-                                  ? "text-(--status-changes)"
-                                  : "text-(--muted)"
-                              }`
+                            : "relative inline-flex shrink-0 items-center gap-1.5 text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--muted)"
                         }
                       >
+                        {item.warn ? <WarnDot /> : null}
                         {item.fact}
                       </span>
                     ) : null}
                   </>
                 )}
-                {item.warn && !item.locked ? (
-                  <WarningIcon
-                    size={iconsOnly ? 12 : 15}
-                    weight="bold"
-                    aria-hidden="true"
-                    className={
-                      iconsOnly
-                        ? "absolute bottom-1 left-7.5 text-(--status-changes)"
-                        : "relative shrink-0 text-(--status-changes)"
-                    }
-                  />
+                {item.warn && !item.locked && iconsOnly ? (
+                  <WarnDot className="absolute bottom-1 left-7.5" />
                 ) : null}
                 {item.locked ? (
                   <>
@@ -383,7 +386,7 @@ function PartList<Id extends string>({
                       className={
                         iconsOnly
                           ? "sr-only"
-                          : "text-[0.78rem] font-medium text-(--muted)"
+                          : "text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--muted)"
                       }
                     >
                       {item.badge}
@@ -448,7 +451,7 @@ export function PartRail<Id extends string>({
           />
         </button>
         {open ? (
-          <div className="min-w-0 truncate text-[0.8125rem] font-semibold whitespace-nowrap text-(--muted)">
+          <div className="min-w-0 truncate text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--muted)">
             {heading}
           </div>
         ) : keepHeading ? (
@@ -469,10 +472,20 @@ export function PartRail<Id extends string>({
   );
 }
 
+/** The small amber dot that marks a part (or its fact) needing a fix. */
+function WarnDot({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes} ${className}`}
+    />
+  );
+}
+
 /**
- * Below 1024 px: the same list behind a button, in a popover or (`sheet`)
- * a sheet that rises from the bottom. `buttonLabel` names the button
- * (its words are the current part); an amber mark on it when any part
+ * Below 1024 px: the same list behind a button, in a sheet that rises
+ * from the bottom. `buttonLabel` names the button
+ * (its words are the current part); an amber dot on it when any part
  * warns.
  */
 export function PartRailMenu<Id extends string>({
@@ -483,12 +496,16 @@ export function PartRailMenu<Id extends string>({
   className = "",
   ...list
 }: RailListProps<Id> & {
-  /** Open as a bottom sheet with this heading, not a popover. */
-  sheet?: { heading: string };
+  /** The sheet's heading. */
+  sheet: { heading: string };
   buttonLabel?: string;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // From 1024 px the rail shows the parts and this button is hidden: a
+  // sheet left open as the window widens closes.
+  const desktop = useSidePanelVariant() === "desktop";
+  if (desktop && open) setOpen(false);
   const current = list.items.find((item) => item.id === list.active);
   const warns = list.items.some((item) => item.warn);
   const listProps = {
@@ -500,87 +517,59 @@ export function PartRailMenu<Id extends string>({
       list.onSelect(id);
     },
   };
-  if (sheet) {
-    return (
-      <>
-        <button
-          type="button"
-          aria-label={buttonLabel}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onClick={() => setOpen(true)}
-          className={`inline-flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-(--surface-strong) px-2.5 text-sm font-semibold whitespace-nowrap text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11 ${className}`}
-        >
-          {current ? (
-            <IconTile
-              colour={current.tile.colour}
-              icon={current.tile.icon}
-              size="sm"
-            />
-          ) : null}
-          <span className="min-w-0 flex-1 truncate text-left">
-            {current?.label ?? label}
-          </span>
-          {warns ? (
-            <WarningIcon
-              size={15}
-              weight="bold"
-              aria-hidden="true"
-              className="shrink-0 text-(--status-changes)"
-            />
-          ) : null}
-          <CaretDown size={12} weight="bold" aria-hidden="true" />
-        </button>
-        <Drawer
-          open={open}
-          onOpenChange={setOpen}
-          swipeDirection="down"
-          showSwipeHandle
-        >
-          <DrawerContent
-            aria-label={label}
-            className="rounded-t-[18px] px-2.5 pb-[max(14px,var(--app-safe-area-bottom,0px))]"
-          >
-            {/* Not a heading: the page's own h1 says the same. */}
-            <p className="m-0 px-2 pt-2 pb-2 text-[0.8125rem] font-semibold text-(--muted)">
-              {sheet.heading}
-            </p>
-            {role === "tablist" ? (
-              <PartList {...listProps} />
-            ) : (
-              <nav aria-label={label}>
-                <PartList {...listProps} />
-              </nav>
-            )}
-          </DrawerContent>
-        </Drawer>
-      </>
-    );
-  }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      {/* On a phone the part's name is read, not shown: the part's own
-          heading says it just below, and the bar's room goes to the
-          lesson title. The button is 44 px tall there. */}
-      <PopoverTrigger
-        title={label}
+    <>
+      <button
+        type="button"
         aria-label={buttonLabel}
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:h-11 lg:hidden"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className={`inline-flex h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-(--surface-strong) px-2.5 text-sm font-semibold whitespace-nowrap text-(--text) transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11 ${className}`}
       >
-        <ListGlyph size={16} weight="bold" aria-hidden="true" />
-        <span className="max-sm:sr-only">{current?.label ?? "Parts"}</span>
+        {current ? (
+          <IconTile
+            colour={current.tile.colour}
+            icon={current.tile.icon}
+            size="sm"
+          />
+        ) : null}
+        <span className="min-w-0 flex-1 truncate text-left">
+          {current?.label ?? label}
+        </span>
+        {warns ? <WarnDot /> : null}
         <CaretDown size={12} weight="bold" aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-60 p-2">
-        {role === "tablist" ? (
-          <PartList {...listProps} />
-        ) : (
-          <nav aria-label={label}>
-            <PartList {...listProps} />
-          </nav>
-        )}
-      </PopoverContent>
-    </Popover>
+      </button>
+      <Drawer
+        open={open}
+        onOpenChange={setOpen}
+        swipeDirection="down"
+        showSwipeHandle
+      >
+        <DrawerContent
+          aria-label={label}
+          className="rounded-t-[18px] px-2.5 pb-[max(14px,var(--app-safe-area-bottom,0px))]"
+        >
+          {/* Not a heading: the page's own h1 says the same. */}
+          <p className="m-0 px-2 pt-2 pb-2 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--muted)">
+            {sheet.heading}
+          </p>
+          {/* On a short screen the parts scroll inside the sheet. */}
+          {role === "tablist" ? (
+            <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+              <PartList {...listProps} />
+            </div>
+          ) : (
+            <nav
+              aria-label={label}
+              className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
+            >
+              <PartList {...listProps} />
+            </nav>
+          )}
+        </DrawerContent>
+      </Drawer>
+    </>
   );
 }
 
@@ -635,14 +624,21 @@ export function LessonEditSideList({
   );
 }
 
-/** Below 1024 px: the lesson's parts behind a button. */
+/**
+ * Below 1024 px: the lesson's parts behind a button named after the part
+ * shown, opening a sheet (as Edit course's parts do).
+ */
 export function LessonEditPartMenu({ parts, active, onSelect }: PartListProps) {
+  const current = parts.find((part) => part.id === active);
   return (
     <PartRailMenu
       label="Lesson parts"
       items={lessonRailItems(parts)}
       active={active}
       onSelect={onSelect}
+      sheet={{ heading: "Lesson parts" }}
+      buttonLabel={`Lesson parts: ${current?.label ?? ""}`}
+      className="max-w-80 flex-1"
     />
   );
 }

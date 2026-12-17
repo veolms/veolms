@@ -2,7 +2,11 @@ import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
 import { usePlayerTheme } from "../themes/PlayerThemeContext";
 import { classNames } from "../utils/classNames";
-import { lessonLimitRefusal, type VideoEngineError } from "../core/errors";
+import {
+  lessonLimitNotice,
+  lessonLimitRefusal,
+  type VideoEngineError,
+} from "../core/errors";
 import type { VideoSource } from "../core/types";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -259,8 +263,8 @@ export function playerErrorWords(error: VideoEngineError): {
     };
   }
   // Not a fault: the learner opened more lessons than the hour allows.
-  const limit = lessonLimitRefusal(error);
-  if (limit) return { title: "Time for a short break", message: limit };
+  const limit = lessonLimitNotice(error);
+  if (limit) return limit;
   if (error.category === "MEDIA") {
     return {
       title: "This video can't play right now",

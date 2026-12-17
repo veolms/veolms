@@ -3,6 +3,7 @@ import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** The note fields of the storage dialogs (as the refund request's). */
 export const storageFieldClass =
@@ -45,8 +46,8 @@ export function StorageDialog({
 
   if (!open) return null;
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]"
+    <ModalOverlay
+      tone="editor"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -82,7 +83,7 @@ export function StorageDialog({
         {children}
         <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

@@ -13,6 +13,7 @@ import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { procodrrLogoSvg } from "../shell/academyShellConstants";
+import { useEmbedMode } from "../shell/embedMode";
 import type { LegalDocument } from "./legalDocument";
 import { leaveLegalPages } from "./legalReturn";
 import {
@@ -320,36 +321,43 @@ export function LegalPageLayout({
 }) {
   const current = useCurrentSection(page.sections);
   const onContactPage = page.path === "/contact";
+  // In the VS Code panel the page is the document alone.
+  const embedded = useEmbedMode();
 
   return (
     <div
       className={`flex min-h-dvh flex-col bg-(--canvas) text-(--text-secondary) ${PRINT_COLORS}`}
     >
-      <header className="border-b border-(--border) bg-(--header,var(--surface))">
-        {/* Laid out like the page below: on a wide screen the back button
+      {!embedded && (
+        <header className="border-b border-(--border) bg-(--header,var(--surface))">
+          {/* Laid out like the page below: on a wide screen the back button
             takes the side menu's column, so the logo starts where the
             content does. */}
-        <div className="mx-auto flex h-15 w-full max-w-340 items-center gap-2 px-2 sm:h-auto sm:gap-4 sm:px-8 sm:py-3.5 lg:justify-between lg:gap-14">
-          <div className="flex shrink-0 items-center lg:w-55">
-            <BackButton />
-          </div>
-          <span
-            aria-hidden="true"
-            className="hidden h-6 w-px bg-(--border) sm:block lg:hidden"
-          />
-          <span className="flex-1 pl-1.5 sm:pl-0 lg:max-w-180">
-            <Logo />
-          </span>
-          {/* The "On this page" column's room, so the logo sits over the
+          <div className="mx-auto flex h-15 w-full max-w-340 items-center gap-2 px-2 sm:h-auto sm:gap-4 sm:px-8 sm:py-3.5 lg:justify-between lg:gap-14">
+            <div className="flex shrink-0 items-center lg:w-55">
+              <BackButton />
+            </div>
+            <span
+              aria-hidden="true"
+              className="hidden h-6 w-px bg-(--border) sm:block lg:hidden"
+            />
+            <span className="flex-1 pl-1.5 sm:pl-0 lg:max-w-180">
+              <Logo />
+            </span>
+            {/* The "On this page" column's room, so the logo sits over the
               text column as the page spreads its columns apart. */}
-          <span aria-hidden="true" className="hidden w-55 shrink-0 xl:block" />
-        </div>
-      </header>
+            <span
+              aria-hidden="true"
+              className="hidden w-55 shrink-0 xl:block"
+            />
+          </div>
+        </header>
+      )}
 
-      <PageChips currentPath={page.path} />
+      {!embedded && <PageChips currentPath={page.path} />}
 
       <div className="mx-auto flex w-full max-w-340 flex-1 items-start justify-between gap-14 px-5 pt-7 pb-16 sm:px-8 lg:pt-12">
-        <SideNavigation currentPath={page.path} />
+        {!embedded && <SideNavigation currentPath={page.path} />}
 
         <main className="min-w-0 max-w-180 flex-1">
           <LegalArticle document={page} />
@@ -415,28 +423,30 @@ export function LegalPageLayout({
         </aside>
       </div>
 
-      <footer className="border-t border-(--border) bg-(--surface)">
-        <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-8 text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:py-5">
-          <span>© 2026 ProCodrr Labs LLP. All rights reserved.</span>
-          <span className="flex flex-wrap gap-x-5 gap-y-2">
-            {LEGAL_PAGES.map((link) => (
-              <Link
-                key={link.path}
-                replace
-                to={link.path}
-                aria-current={link.path === page.path ? "page" : undefined}
-                className={`no-underline hover:text-(--text) ${FOCUS_RING} ${
-                  link.path === page.path
-                    ? "text-(--text-secondary)"
-                    : "text-(--muted)"
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
-          </span>
-        </div>
-      </footer>
+      {!embedded && (
+        <footer className="border-t border-(--border) bg-(--surface)">
+          <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-8 text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:py-5">
+            <span>© 2026 ProCodrr Labs LLP. All rights reserved.</span>
+            <span className="flex flex-wrap gap-x-5 gap-y-2">
+              {LEGAL_PAGES.map((link) => (
+                <Link
+                  key={link.path}
+                  replace
+                  to={link.path}
+                  aria-current={link.path === page.path ? "page" : undefined}
+                  className={`no-underline hover:text-(--text) ${FOCUS_RING} ${
+                    link.path === page.path
+                      ? "text-(--text-secondary)"
+                      : "text-(--muted)"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </span>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

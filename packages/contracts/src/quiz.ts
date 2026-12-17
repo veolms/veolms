@@ -171,6 +171,8 @@ export const quizSchema = z.strictObject({
       id: uuid,
       versionNumber: z.number().int().positive(),
       publishedAt: z.string().nullable(),
+      /** Questions learners get from a published version; null for a draft. */
+      questionCount: z.number().int().min(0).nullable(),
     }),
   ),
   /**
@@ -186,6 +188,12 @@ export const quizSchema = z.strictObject({
     })
     .nullable(),
   assignments: z.array(quizAssignmentSchema),
+  /**
+   * How many different learners have taken this quiz on a lesson it is still
+   * on, leaving out the person asking and the course creator. Staff see it in
+   * the warning before deleting or taking the quiz off a lesson.
+   */
+  learnerAttemptCount: z.number().int().min(0),
 });
 export const createQuizRequestSchema = z.strictObject({
   title: z.string().trim().min(1).max(255),

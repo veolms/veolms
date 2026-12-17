@@ -3,7 +3,9 @@ import pg from "pg";
 
 import { AppError } from "../../lib/errors.ts";
 import {
+  decodeLearningSignal,
   decodeNotificationSignal,
+  LEARNING_SIGNAL_CHANNEL,
   NOTIFICATION_SIGNAL_CHANNEL,
 } from "./notification-signal.ts";
 
@@ -21,12 +23,18 @@ import {
  *   event: changed         this user's notifications changed
  *   data: {}
  *
+ *   event: learning.changed  this learner finished a lesson or submitted a
+ *   data: {"courseId":"…"}    quiz in that course (the VS Code extension's
+ *                             tree reads the course's outline again)
+ *
  *   : ping                 a comment every 25 s, so proxies (Cloudflare
  *                          closes idle connections after ~100 s) and phone
  *                          networks keep the connection open
  *
  * A stream ends after about 15 minutes; EventSource reconnects by itself,
  * which also re-checks the session, so a signed-out cookie stops the stream.
+ * The extension's editor token is checked again every 5 minutes as well: a
+ * revoked or refused token ends its stream within that time.
  */
 
 const RECONNECT_MIN_MS = 1_000;
@@ -38,6 +46,8 @@ const MAX_STREAM_MS = 15 * 60 * 1000;
 const MAX_STREAM_JITTER_MS = 60 * 1000;
 /** At most one "changed" a second per stream: a fan-out sends many. */
 const CHANGED_THROTTLE_MS = 1_000;
+/** How often a stream opened with an editor token checks the token again. */
+const EDITOR_TOKEN_CHECK_MS = 5 * 60 * 1000;
 
 interface HubLogger {
   info(object: object, message: string): void;
@@ -47,6 +57,8 @@ interface HubLogger {
 interface StreamSubscriber {
   /** This user's notifications changed (or may have: after a lost signal). */
   changed(): void;
+  /** This learner's progress in the course moved. */
+  learningChanged(courseId: string): void;
   /** The process is shutting down: end the response. */
   close(): void;
 }
@@ -128,6 +140,14 @@ export function createNotificationStreamHub({
     next.on("error", (error) => onConnectionLost(error));
     next.on("end", () => onConnectionLost());
     next.on("notification", (notification) => {
+      if (notification.channel === LEARNING_SIGNAL_CHANNEL) {
+        const signal = decodeLearningSignal(notification.payload);
+        if (!signal) return;
+        for (const subscriber of subscribers.get(signal.userId) ?? []) {
+          subscriber.learningChanged(signal.courseId);
+        }
+        return;
+      }
       if (notification.channel !== NOTIFICATION_SIGNAL_CHANNEL) return;
       const userIds = decodeNotificationSignal(notification.payload);
       if (userIds) notifyUsers(userIds);
@@ -136,6 +156,7 @@ export function createNotificationStreamHub({
     try {
       await next.connect();
       await next.query(`LISTEN ${NOTIFICATION_SIGNAL_CHANNEL}`);
+      await next.query(`LISTEN ${LEARNING_SIGNAL_CHANNEL}`);
     } catch (error) {
       logger.warn(
         { err: error },
@@ -209,10 +230,17 @@ export function createNotificationStreamHandler({
   hub,
   enabled,
   maxStreamsPerUser,
+  editorStillSignedIn,
 }: {
   hub: NotificationStreamHub;
   enabled: boolean;
   maxStreamsPerUser: number;
+  /**
+   * Whether the editor token behind this request is still good. Asked every
+   * 5 minutes of a stream the VS Code extension opened with its token;
+   * cookie streams are never asked.
+   */
+  editorStillSignedIn?: (request: FastifyRequest) => Promise<boolean>;
 }) {
   return async function streamNotifications(
     request: FastifyRequest,
@@ -284,6 +312,9 @@ export function createNotificationStreamHandler({
         changedPending = true;
         throttleTimer = setTimeout(sendChanged, wait);
       },
+      learningChanged(courseId) {
+        write(formatServerSentEvent("learning.changed", { courseId }));
+      },
       close: () => end(),
     });
 
@@ -293,10 +324,26 @@ export function createNotificationStreamHandler({
       MAX_STREAM_MS + Math.floor(Math.random() * MAX_STREAM_JITTER_MS),
     );
 
+    // Only for the extension's token: it carries no session whose end would
+    // close the stream, so a revoked token is found here instead.
+    const tokenCheck =
+      request.editorBearer && editorStillSignedIn
+        ? setInterval(() => {
+            void editorStillSignedIn(request)
+              .then((stillGood) => {
+                if (!stillGood) end();
+              })
+              .catch(() => {
+                // Can't tell right now (database busy): keep the stream.
+              });
+          }, EDITOR_TOKEN_CHECK_MS)
+        : undefined;
+
     function end() {
       if (ended) return;
       ended = true;
       clearInterval(heartbeat);
+      clearInterval(tokenCheck);
       clearTimeout(lifetime);
       clearTimeout(throttleTimer);
       unsubscribe();

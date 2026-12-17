@@ -1,7 +1,9 @@
 import type {
+  ChatAllTasksResponse,
   ChatAttachment,
   ChatBlockListResponse,
   ChatChangesResponse,
+  ChatCreateTeamRoomRequest,
   ChatForwardRequest,
   ChatForwardResponse,
   ChatMessage,
@@ -10,6 +12,12 @@ import type {
   ChatUploadLink,
   ChatMessageSearchResponse,
   ChatPersonCardResponse,
+  ChatStartDirectRequest,
+  ChatStartDirectResponse,
+  ChatTaskCreateRequest,
+  ChatTaskListResponse,
+  ChatTaskUpdateRequest,
+  ChatTaskStatus,
   ChatProfile,
   ChatReason,
   ChatReport,
@@ -395,6 +403,41 @@ export const chatService = {
     starred
       ? api.put<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`)
       : api.delete<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`),
+  makeTask: (roomId: string, seq: number, body: ChatTaskCreateRequest) =>
+    api.put<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+      body,
+    ),
+  removeTask: (roomId: string, seq: number) =>
+    api.delete<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+    ),
+  updateTask: (roomId: string, seq: number, body: ChatTaskUpdateRequest) =>
+    api.patch<{ message: ChatMessage }>(
+      `/chat/rooms/${roomId}/messages/${seq}/task`,
+      body,
+    ),
+  listTasks: (
+    roomId: string,
+    status: ChatTaskStatus,
+    mine: boolean,
+    cursor?: number,
+  ) =>
+    api.get<ChatTaskListResponse>(`/chat/rooms/${roomId}/tasks`, {
+      params: {
+        status,
+        ...(mine ? { mine: "1" } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+    }),
+  listAllTasks: (status: ChatTaskStatus, person?: string, cursor?: number) =>
+    api.get<ChatAllTasksResponse>("/chat/tasks", {
+      params: {
+        status,
+        ...(person ? { person } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+    }),
   listStars: () =>
     api.get<{
       messages: Array<ChatMessage & { roomTitle: string; starredAt: string }>;
@@ -457,10 +500,17 @@ export const chatService = {
   /** A person's card: your chat with them and the groups you share. */
   personCard: (userId: string) =>
     api.get<ChatPersonCardResponse>(`/chat/people/${userId}`),
-  startDirect: (userId: string) =>
-    api.post<{ room: ChatRoomDetail; created: boolean }>("/chat/direct", {
-      userId,
+  /** Opens (or reuses) your private chat; with `message`, sends it too. */
+  startDirect: (input: ChatStartDirectRequest) =>
+    api.post<ChatStartDirectResponse>("/chat/direct", input),
+  createTeamRoom: (input: ChatCreateTeamRoomRequest) =>
+    api.post<{ room: ChatRoomDetail }>("/chat/team-rooms", input),
+  addTeamMembers: (roomId: string, userIds: string[]) =>
+    api.post<{ room: ChatRoomDetail }>(`/chat/rooms/${roomId}/members`, {
+      userIds,
     }),
+  removeTeamMember: (roomId: string, userId: string) =>
+    api.delete<{ ok: true }>(`/chat/rooms/${roomId}/members/${userId}`),
   acceptDirect: (roomId: string) =>
     api.post<{ room: ChatRoomDetail }>(`/chat/direct/${roomId}/accept`),
   declineDirect: (roomId: string) =>

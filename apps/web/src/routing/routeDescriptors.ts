@@ -196,8 +196,8 @@ export const routeDescriptors = {
   "course-edit": {
     kind: "shell",
     page: "course-create",
-    section: "Edit Course",
-    title: "Edit Course",
+    section: "Edit course",
+    title: "Edit course",
     description: "Edit and publish a ProCodrr course.",
   },
   // One lesson on its own full page; it renders its own route.
@@ -370,6 +370,14 @@ export const routeDescriptors = {
     title: "Settings",
     description: "Manage your personal preferences and interface experience.",
   },
+  "settings-json": {
+    kind: "shell",
+    page: "settings",
+    section: "Settings",
+    settingsTab: "appearance",
+    title: "settings.json",
+    description: "Edit your settings as JSON.",
+  },
   "settings-sidebar": {
     kind: "shell",
     page: "settings",
@@ -415,7 +423,7 @@ export const routeDescriptors = {
     page: "settings",
     section: "Settings",
     settingsTab: "links",
-    title: "Links",
+    title: "Links \u00B7 Settings",
     description: "Short links on this site's address.",
   },
   "settings-student-storage": {
@@ -744,6 +752,7 @@ const canonicalPathsByRouteId = {
   settings: "/settings",
   "settings-profile": "/settings/profile",
   "settings-appearance": "/settings/appearance",
+  "settings-json": "/settings/settings.json",
   "settings-sidebar": "/settings/sidebar",
   "settings-notifications": "/settings/notifications",
   "settings-learning": "/settings/learning",
@@ -795,10 +804,18 @@ export const getEffectiveRouteId = (
   if (routeId === "settings") {
     if (normalizedPath === "/settings") return routeId;
     const match =
-      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|student-storage)$/.exec(
+      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|links|student-storage)$/.exec(
         normalizedPath,
       );
     return match?.[1] ? `settings-${match[1]}` : "home-fallback";
+  }
+
+  // settings.json is a file-shaped address under Settings, not a settings
+  // tab, so it is matched by its canonical path rather than the tab pattern.
+  if (routeId === "settings-json") {
+    return normalizedPath === "/settings/settings.json"
+      ? routeId
+      : "home-fallback";
   }
 
   if (routeId === "platform") {

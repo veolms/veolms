@@ -44,6 +44,7 @@ import {
   selectTriggerClass,
   wallValueToInstant,
 } from "./workshopHelpers";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> & {
   email?: string | null;
@@ -87,15 +88,17 @@ export function MeetingDialog({
   if (!open) return null;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out] max-[480px]:items-end max-[480px]:p-0"
+    <ModalOverlay
+      tone="editor"
+      bottomBelow="480"
+      flushBelow="480"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
     >
       <div
-        className="relative flex max-h-[min(680px,calc(100dvh-2rem))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none"
+        className="relative flex max-h-[min(680px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
@@ -145,7 +148,7 @@ export function MeetingDialog({
           />
         )}
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

@@ -152,6 +152,19 @@ export const moderationUserSuspendedEventSchema = z.strictObject({
   expiresAt: z.string().optional().nullable(),
 });
 
+/**
+ * The key server's warning to a learner who took more video than anyone can
+ * watch in an hour (cloud plugin-drm). Level 1 is the warning; level 2 and
+ * above also pause the learner's video until `blockedUntil`.
+ */
+export const drmWatchWarningEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  level: z.number().int().min(1).max(99),
+  usedMinutes: z.number().int().min(0).max(100000),
+  budgetMinutes: z.number().int().min(1).max(100000),
+  blockedUntil: z.string().optional().nullable(),
+});
+
 export const moderationUserUnsuspendedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   reason: z.string().max(1000).optional().nullable(),
@@ -177,6 +190,28 @@ export const chatMentionedEventSchema = z.strictObject({
   actorName: z.string().min(1).max(255),
   roomTitle: z.string().min(1).max(255),
   snippet: z.string().min(1).max(500),
+  deepLink: internalDeepLink,
+});
+
+/**
+ * The daily 10:00 note. For unassigned tasks: this many open tasks in one
+ * chat (`roomTitle`). For an assignee: this many tasks to do, across their
+ * chats, `overdueCount` of them late (no `roomTitle`).
+ */
+export const chatTaskReminderEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  roomTitle: z.string().min(1).max(255).optional(),
+  openCount: z.number().int().min(1),
+  overdueCount: z.number().int().min(0).optional(),
+  deepLink: internalDeepLink,
+});
+
+/** Someone gave the recipient a chat task. */
+export const chatTaskAssignedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  actorName: z.string().min(1).max(255),
+  roomTitle: z.string().min(1).max(255),
+  taskTitle: z.string().min(1).max(255),
   deepLink: internalDeepLink,
 });
 

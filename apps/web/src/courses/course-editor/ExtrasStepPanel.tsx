@@ -61,8 +61,12 @@ export interface ExtrasStepPanelProps {
     id: string,
     focusAfterUndo?: () => void,
   ) => void;
+  failedRestoreInclude: { label: string } | null;
+  isRetryingRestoreInclude: boolean;
+  handleRetryRestoreInclude: () => Promise<void>;
+  handleDismissFailedRestoreInclude: () => void;
   handleAddManualInclusion: (
-    preset?: Partial<Omit<CourseIncludePreset, "color">>,
+    preset?: Partial<CourseIncludePreset>,
   ) => Promise<void>;
   /** The course being edited; none before its first save. */
   courseId?: string | null;
@@ -103,6 +107,10 @@ export function ExtrasStepPanel({
   handleSetInclusionStyle,
   handleDeleteManualInclusion,
   handleAddManualInclusion,
+  failedRestoreInclude,
+  isRetryingRestoreInclude,
+  handleRetryRestoreInclude,
+  handleDismissFailedRestoreInclude,
   courseId,
   children,
 }: ExtrasStepPanelProps) {
@@ -129,7 +137,7 @@ export function ExtrasStepPanel({
         purpose="Short lines learners see on the course page"
         trailing={
           orderSaving ? (
-            <span className="inline-flex items-center gap-1 text-[0.75rem] font-semibold whitespace-nowrap text-(--accent)">
+            <span className="inline-flex items-center gap-1 text-[calc(0.75rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--accent)">
               <CircleNotch
                 size={12}
                 aria-hidden="true"
@@ -143,7 +151,7 @@ export function ExtrasStepPanel({
                 status={extrasControlStatus["inclusions"] ?? null}
                 testId="extras-field-status-inclusions"
               />
-              <span className="text-[0.8125rem] font-semibold whitespace-nowrap text-(--le-text-3)">
+              <span className="text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--le-text-3)">
                 {manualIncludesDraft.length} of {MAX_COURSE_INCLUDES}
               </span>
             </>
@@ -165,6 +173,16 @@ export function ExtrasStepPanel({
           onCommit={(id) => void handleManualInclusionBlur(id)}
           onStyle={(id, style) => void handleSetInclusionStyle(id, style)}
           onDelete={handleDeleteManualInclusion}
+          failedRestore={
+            failedRestoreInclude
+              ? {
+                  label: failedRestoreInclude.label,
+                  retrying: isRetryingRestoreInclude,
+                  onRetry: () => void handleRetryRestoreInclude(),
+                  onDismiss: handleDismissFailedRestoreInclude,
+                }
+              : null
+          }
           onDragStart={handleInclusionDragStart}
           onDragOver={handleInclusionDragOver}
           onDragEnd={() => void handleInclusionDragEnd()}
