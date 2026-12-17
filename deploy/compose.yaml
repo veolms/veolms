@@ -1,0 +1,177 @@
+# VeoLMS self-hosted stack. One command starts everything:
+#
+#   docker compose --env-file .env up -d
+#
+# Use deploy/install.sh the first time: it writes .env with fresh secrets.
+#
+#   caddy      HTTPS for your domain, the website files, /v1 -> api
+#   api        the VeoLMS API (Node.js)
+#   postgres   the database (never published to the internet)
+#   migrate    runs once on every start: brings the database up to date
+#   web-build  runs once: builds the website for your domain into a volume
+name: veolms
+
+x-app: &app
+  image: ${VEOLMS_IMAGE:-veolms:local}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://veolms:${POSTGRES_PASSWORD:?run install.sh first}@postgres:5432/veolms
+  API_HOST: 0.0.0.0
+  API_PORT: "4000"
+  # Caddy is the one proxy in front of the API.
+  TRUST_PROXY: "1"
+  # PUBLIC_URL is only needed when the site is not on port 443.
+  WEB_URL: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
+  RP_ID: ${VEOLMS_DOMAIN}
+  WEBAUTHN_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
+  CORS_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
+  ACADEMY_NAME: ${ACADEMY_NAME:-My Academy}
+  SESSION_SECRET: ${SESSION_SECRET:?run install.sh first}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?run install.sh first}
+  CDN_SIGNING_SECRET: ${CDN_SIGNING_SECRET:?run install.sh first}
+  SETUP_TOKEN: ${SETUP_TOKEN:?run install.sh first}
+  # Payments are added later, in the admin panel or .env.
+  PAYMENTS_REQUIRED: ${PAYMENTS_REQUIRED:-false}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+  RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+  # Sign in with Google (optional). Guide: https://veolms.org/docs/self-host/google-sign-in
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  # Email. Until SMTP is set, sign-in codes are written to the API log
+  # (./veolms codes shows them).
+  EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-console}
+  EMAIL_FROM: ${EMAIL_FROM:-noreply@${VEOLMS_DOMAIN}}
+  SMTP_HOST: ${SMTP_HOST:-localhost}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  # Storage for videos and files: VeoLMS Media or any S3-compatible bucket.
+  STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+  STORAGE_REGION: ${STORAGE_REGION:-auto}
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-veolms}
+  STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:-}
+  STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:-}
+  STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-false}
+  CDN_URL: ${CDN_URL:-/cdn}
+  # Video processing: VeoLMS Media speaks the MediaConvert API.
+  MEDIACONVERT_ENDPOINT: ${MEDIACONVERT_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: veolms
+      POSTGRES_USER: veolms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run install.sh first}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veolms -d veolms"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  migrate:
+    <<: *app
+    restart: "no"
+    # The same settings as the API: the shared config check refuses to run
+    # in production without the real secrets.
+    working_dir: /app/packages/database
+    command: ["node", "src/migrate.ts"]
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    environment: *api-env
+    volumes:
+      - api-data:/app/apps/api/.data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  web-build:
+    <<: *app
+    restart: "no"
+    user: root
+    working_dir: /app
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=3072
+      STATIC_BUILD_API_URL: http://api:4000/v1
+      VITE_API_BASE_URL: /v1
+      VITE_CDN_URL: ${CDN_URL:-/cdn}
+      VITE_SITE_URL: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
+    # Builds only when the site is missing or older than this release, so a
+    # restart takes seconds. ./veolms rebuild-web forces a fresh build.
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        stamp="$$(cat /app/.release 2>/dev/null || echo dev)-${VEOLMS_DOMAIN}"
+        if [ -f /web-out/index.html ] && [ "$$(cat /web-out/.built-for 2>/dev/null)" = "$$stamp" ] && [ "$${FORCE_WEB_BUILD:-}" != "1" ]; then
+          echo "Website is up to date."; exit 0
+        fi
+        echo "Building the website for https://${VEOLMS_DOMAIN} (a few minutes)..."
+        pnpm build:web
+        find /web-out -mindepth 1 -delete
+        cp -a apps/web/build/client/. /web-out/
+        echo "$$stamp" > /web-out/.built-for
+        echo "Website built."
+    volumes:
+      - web-dist:/web-out
+    depends_on:
+      api: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VEOLMS_DOMAIN: ${VEOLMS_DOMAIN}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./setup:/srv/setup:ro
+      - web-dist:/srv/web:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web-build: { condition: service_completed_successfully }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  postgres-data:
+  api-data:
+  web-dist:
+  caddy-data:
+  caddy-config:

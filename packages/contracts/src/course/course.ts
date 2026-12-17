@@ -1046,6 +1046,9 @@ export const courseValidationAreaSchema = z.enum([
 
 export const courseValidationIssueSchema = z.object({
   message: z.string(),
+  // Where the problem is, when it belongs to one section or lesson.
+  sectionId: z.string().uuid().optional(),
+  lessonId: z.string().uuid().optional(),
 });
 
 export const validationItemSchema = z.object({

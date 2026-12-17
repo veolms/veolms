@@ -159,6 +159,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "notifications",
       caseSensitive: true,
     }),
+    route("settings/settings.json", marker, {
+      id: "settings-json",
+      caseSensitive: true,
+    }),
     route("settings/:settingsTab?", "routes/settings-marker.tsx", {
       id: "settings",
       caseSensitive: true,

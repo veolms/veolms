@@ -36,6 +36,7 @@ export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
+export * from "./user-themes.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -189,6 +190,8 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -410,6 +413,12 @@ export interface Database {
   // TA accounts (sign-in codes by chat) and what they did
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
+
+  // Learners' custom themes (per-owner, private)
+  user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
 
   // Workshops
   workshops: WorkshopTable;

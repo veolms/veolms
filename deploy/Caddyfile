@@ -1,0 +1,68 @@
+# VeoLMS web server. Caddy gets and renews the HTTPS certificate for
+# VEOLMS_DOMAIN by itself (Let's Encrypt). For "localhost" it uses a local
+# certificate instead.
+{
+	servers {
+		# HTTP/1.1 and HTTP/2 only. HTTP/3 (QUIC) gave some learners loading
+		# trouble, so it stays off.
+		protocols h1 h2
+		# Behind Cloudflare's proxy (orange cloud), the learner's own address
+		# comes in CF-Connecting-IP. It is believed only from Cloudflare's
+		# ranges (www.cloudflare.com/ips), so nobody else can fake it.
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+{$VEOLMS_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# The API.
+	handle /v1/* {
+		reverse_proxy api:4000 {
+			# One address only: the learner's (see trusted_proxies above).
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# One-time first-administrator page (it stops working once setup is done).
+	handle_path /setup* {
+		root * /srv/setup
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Built files never change under the same name.
+	handle /assets/* {
+		root * /srv/web
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle /.well-known/* {
+		respond 404
+	}
+
+	# Other files (favicon, manifest, images): served as they are.
+	@file path_regexp \.[A-Za-z0-9]{1,8}$
+	handle @file {
+		root * /srv/web
+		file_server
+	}
+
+	# Pages: the prerendered file when there is one, otherwise the app shell
+	# (the same rule as the hosted site's Worker).
+	handle {
+		root * /srv/web
+		header Cache-Control "no-cache"
+		try_files {path} {path}.html {path}/index.html /__spa-fallback.html
+		file_server
+	}
+}
