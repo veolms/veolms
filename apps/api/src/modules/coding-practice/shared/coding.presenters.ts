@@ -190,5 +190,9 @@ export function presentSubmission(row: {
     results: readResults(row.results),
     durationMs: row.duration_ms,
     solveSeconds: row.solve_seconds,
+    // Until sealed attempts are stored, every row is a website check.
+    status: "checked",
+    attemptId: null,
+    source: "website",
   };
 }

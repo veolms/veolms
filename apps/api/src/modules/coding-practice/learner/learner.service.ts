@@ -845,10 +845,18 @@ export function createLearnerService(options: CodingServiceOptions) {
     if (firstPass) learningSignal.changed(actor.id, assignment.course_id);
     return {
       submissionId,
+      attemptId: null,
       passed,
       passedCount: expected.length - failedTestIds.length,
       totalCount: expected.length,
       firstPass,
+      check: {
+        status: "checked" as const,
+        clientPassed: passed,
+        agreed: true,
+        serverNodeVersion: null,
+        results,
+      },
       state: presentState(assignment, state),
     };
   }

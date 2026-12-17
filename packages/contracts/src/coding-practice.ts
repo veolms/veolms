@@ -66,6 +66,10 @@ export const CODING_LIMITS = {
   /** Failed submissions per learner per lesson that keep their code. */
   keptFailedSubmissions: 5,
   submitsPerHour: 30,
+  /** Sealed editor attempts per learner per hour. */
+  attemptsPerHour: 120,
+  /** Editor attempts per learner per lesson that keep their code. */
+  keptEditorAttempts: 500,
   draftSavesPerMinute: 6,
 } as const;
 
@@ -471,13 +475,70 @@ export const submitCodingRequestSchema = z.strictObject({
     .optional(),
   activeSeconds: activeSecondsSchema.optional(),
 });
+export const codingCheckStatusSchema = z.enum(["checking", "checked", "error"]);
+
+/** What the learner's computer made: one run, before it is sealed. */
+export const attemptPlainSchema = z.strictObject({
+  /** UUIDv7 made on the learner's computer. */
+  attemptId: uuid,
+  assignmentId: uuid,
+  versionId: uuid,
+  suiteHash: z.string().min(1).max(128),
+  files: codingFilesSchema,
+  results: z.array(codingTestResultSchema).max(CODING_LIMITS.maxTests),
+  durationMs: z.number().int().min(0).max(600_000),
+  madeAt: z.iso.datetime(),
+  nodeVersion: z.string().max(40),
+});
+/** An attempt sealed to the server's key; only the server can open it. */
+export const attemptEnvelopeSchema = z.strictObject({
+  v: z.literal(1),
+  kid: z.string().min(1).max(40),
+  epk: z.string().max(64),
+  iv: z.string().max(32),
+  tag: z.string().max(32),
+  ct: z.string().max(400_000),
+});
+export const sendAttemptRequestSchema = z.strictObject({
+  envelope: attemptEnvelopeSchema,
+});
+export const sealingKeyResponseSchema = z.strictObject({
+  kid: z.string(),
+  publicKey: z.string(),
+});
+
+/** The server's check of an attempt, next to what the learner's run said. */
+export const codingCheckSchema = z.strictObject({
+  status: codingCheckStatusSchema,
+  clientPassed: z.boolean(),
+  /** Null while checking or on error. */
+  agreed: z.boolean().nullable(),
+  serverNodeVersion: z.string().nullable(),
+  /** The server's once checked; empty while checking. */
+  results: z.array(codingTestResultSchema),
+});
+
+/** Stream event sent when a check finishes. */
+export const CODING_CHECKED_EVENT = "coding.checked";
+export const codingCheckedEventSchema = z.strictObject({
+  assignmentId: uuid,
+  submissionId: uuid,
+  attemptId: uuid.nullable(),
+});
+
+/**
+ * `passed`, `passedCount`, `totalCount` and `firstPass` are the server's
+ * verdict: false or 0 while `check.status` is "checking" or "error".
+ */
 export const submitCodingResponseSchema = z.strictObject({
   submissionId: uuid,
+  attemptId: uuid.nullable(),
   passed: z.boolean(),
   passedCount: z.number().int().nonnegative(),
   totalCount: z.number().int().nonnegative(),
   /** True when this submission completed the lesson for the first time. */
   firstPass: z.boolean(),
+  check: codingCheckSchema,
   state: codingLearnerStateSchema,
 });
 
@@ -496,6 +557,9 @@ export const codingSubmissionSummarySchema = z.strictObject({
   durationMs: z.number().int().nonnegative().nullable(),
   /** The learner's timer at this submit. */
   solveSeconds: z.number().int().nonnegative().nullable(),
+  status: codingCheckStatusSchema,
+  attemptId: uuid.nullable(),
+  source: z.enum(["website", "editor"]),
 });
 export const codingSubmissionsResponseSchema = z.strictObject({
   submissions: z.array(codingSubmissionSummarySchema),
@@ -693,6 +757,12 @@ export type SaveCodingDraftRequest = z.infer<
 >;
 export type CodingTestResult = z.infer<typeof codingTestResultSchema>;
 export type SubmitCodingRequest = z.infer<typeof submitCodingRequestSchema>;
+export type AttemptPlain = z.infer<typeof attemptPlainSchema>;
+export type AttemptEnvelope = z.infer<typeof attemptEnvelopeSchema>;
+export type SendAttemptRequest = z.infer<typeof sendAttemptRequestSchema>;
+export type SealingKeyResponse = z.infer<typeof sealingKeyResponseSchema>;
+export type CodingCheck = z.infer<typeof codingCheckSchema>;
+export type CodingCheckedEvent = z.infer<typeof codingCheckedEventSchema>;
 export type SubmitCodingResponse = z.infer<typeof submitCodingResponseSchema>;
 export type CodingSubmissionSummary = z.infer<
   typeof codingSubmissionSummarySchema
