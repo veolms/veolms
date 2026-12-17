@@ -190,7 +190,7 @@ describe("run & check", () => {
     const states: RunState[] = [];
     rc.onState((e) => states.push(e.state));
     await rc.run(lab("function"), "/f");
-    assert.equal(t.posts[0]!.path, `/coding-assignments/${ID}/submit`);
+    assert.equal(t.posts[0]!.path, `/coding-assignments/${ID}/submissions`);
     assert.equal(t.posts[0]!.body.versionId, VERSION);
     assert.equal(t.posts[0]!.body.suiteHash, "sh");
     assert.deepEqual(t.posts[0]!.body.results, [

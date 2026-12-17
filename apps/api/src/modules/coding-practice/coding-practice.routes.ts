@@ -297,7 +297,11 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token reads the lab too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.getPractice,
   );
@@ -341,7 +345,11 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token sends its result too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.submit,
   );

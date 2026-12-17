@@ -183,7 +183,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       try {
         const response = await deps.api.post(
           lab.site,
-          `/coding-assignments/${encodeURIComponent(lab.assignmentId)}/submit`,
+          `/coding-assignments/${encodeURIComponent(lab.assignmentId)}/submissions`,
           submitCodingResponseSchema,
           body,
         );

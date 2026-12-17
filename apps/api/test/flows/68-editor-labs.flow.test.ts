@@ -537,33 +537,67 @@ await test("a learner's first lab pass tells their streams, a second pass does n
   }
 });
 
-await test("the extension's token cannot submit a lab: submissions stay with the page's own session", async () => {
-  const learner = await grantedLearner(course, "labsnosubmit");
+await test("the extension's token reads a lab and submits it, and the page's own session still can", async () => {
+  const learner = await grantedLearner(course, "labssubmit");
   const { editor, token } = await editorTokenFor(flow, learner);
-  const practice = await learner.get<Practice>(
+  const practice = await editor.request<Practice>(
+    "GET",
     `/v1/coding-assignments/${lab2.assignmentId}`,
+    undefined,
+    bearer(token),
   );
   assert.equal(practice.status, 200, JSON.stringify(practice.body));
   const { exercise } = practice.body.data!;
+  assert.ok(exercise.tests.cases.length > 0, "the token reads the checks");
   const body = {
     versionId: exercise.versionId,
     suiteHash: exercise.suiteHash,
     files: [{ path: "index.js", content: PASSING_CODE }],
     results: exercise.tests.cases.map((c) => ({ id: c.id, passed: true })),
   };
-  const byToken = await editor.request(
+  const byToken = await editor.request<{ passed: boolean }>(
     "POST",
     `/v1/coding-assignments/${lab2.assignmentId}/submissions`,
     body,
     bearer(token),
   );
-  assert.equal(byToken.status, 401, JSON.stringify(byToken.body));
-  // The same body is good: the page's own session submits it.
+  assert.equal(byToken.status, 200, JSON.stringify(byToken.body));
+  assert.equal(byToken.body.data!.passed, true);
+  // The same body from the page's own session works too.
   const byPage = await learner.post(
     `/v1/coding-assignments/${lab2.assignmentId}/submissions`,
     body,
   );
   assert.equal(byPage.status, 200, JSON.stringify(byPage.body));
+});
+
+await test("a token without the course gets the cookie's refusal on reading and submitting a lab", async () => {
+  const outsider = (await signedUpLearner(flow, "labsreadout")).client;
+  const { editor, token } = await editorTokenFor(flow, outsider);
+  const path = `/v1/coding-assignments/${lab2.assignmentId}`;
+  const body = {
+    versionId: "00000000-0000-4000-8000-000000000000",
+    suiteHash: "x",
+    files: [{ path: "index.js", content: PASSING_CODE }],
+    results: [],
+  };
+  const answers = [
+    [
+      "read",
+      await editor.request("GET", path, undefined, bearer(token)),
+      await outsider.request("GET", path),
+    ],
+    [
+      "submit",
+      await editor.request("POST", `${path}/submissions`, body, bearer(token)),
+      await outsider.request("POST", `${path}/submissions`, body),
+    ],
+  ] as const;
+  for (const [what, byToken, byCookie] of answers) {
+    assert.equal(byCookie.status, 403, `${what} by cookie`);
+    assert.equal(byToken.status, byCookie.status, `${what}: token matches`);
+    assert.equal(byToken.body.error?.code, byCookie.body.error?.code, what);
+  }
 });
 
 await flow.close();
