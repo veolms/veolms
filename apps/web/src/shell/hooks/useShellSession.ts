@@ -259,8 +259,6 @@ export function useShellSession({
   });
   // Theirs (registered or invited), or any class running right now; an
   // open workshop they haven't joined doesn't bring the menu back.
-  // Hidden only once the list says so: no flash while it loads, and a
-  // failed check leaves the menu as it was.
   // A signed-out visitor has nothing of their own, so Live shows only
   // while a workshop is running (the public list); hidden until it says so.
   const guestView = studentView && isAuthReady && !isAuthenticated;
@@ -268,12 +266,14 @@ export function useShellSession({
   const guestLiveRunning =
     guestLive.isSuccess &&
     guestLive.data.upcoming.some((item) => item.state === "live");
+  // Shown only once a list says there is something on: until then (the
+  // session and the list still loading) or when the check failed, it is
+  // hidden, so it never shows for a moment and goes.
   const hideLive =
     studentView &&
-    (isAuthenticated
-      ? learnerLive.isSuccess &&
-        !learnerLive.data.items.some(isLearnerLiveEvent)
-      : guestView && !guestLiveRunning);
+    !(isAuthenticated
+      ? learnerLive.isSuccess && learnerLive.data.items.some(isLearnerLiveEvent)
+      : guestView && guestLiveRunning);
   // The Live page itself follows the menu: a learner with nothing on it who
   // opens /workshops (typed in, a bookmark, an old link) goes home. Held
   // while the list loads, so the empty page does not flash first. A single
