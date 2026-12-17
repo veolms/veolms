@@ -612,6 +612,12 @@ export function createAuthoringService(options: QuizServiceOptions) {
     return { success: true as const };
   }
 
+  /** Locks the quiz for a publish or hide; a quiz deleted meanwhile is gone. */
+  async function requireQuizLock(trx: DatabaseExecutor, quizId: string) {
+    if (!(await repo.lockQuiz(trx, quizId)))
+      throw new AppError(404, "QUIZ_NOT_FOUND", "Quiz not found.");
+  }
+
   /**
    * Freezes the quiz's draft questions as a version, the one a lecture
    * can carry. The quiz is then shown to learners, unless `visibility` is
@@ -624,14 +630,27 @@ export function createAuthoringService(options: QuizServiceOptions) {
     visibility: "draft" | "published" = "published",
   ) {
     await requireQuiz(quizId, actor, "quiz.publish");
-    const version = await repo.findLatestVersion(database, quizId, false);
+    await database.transaction().execute(async (trx) => {
+      await requireQuizLock(trx, quizId);
+      await publishLocked(trx, quizId, visibility);
+    });
+    return presentQuizById(quizId, actor);
+  }
+
+  /** Publish's work, with the quiz already locked by the caller. */
+  async function publishLocked(
+    trx: DatabaseExecutor,
+    quizId: string,
+    visibility: "draft" | "published",
+  ) {
+    const version = await repo.findLatestVersion(trx, quizId, false);
     if (!version)
       throw new AppError(
         409,
         "QUIZ_VERSION_MISSING",
         "Quiz has no draft version.",
       );
-    const questions = await repo.listQuestions(database, version.id);
+    const questions = await repo.listQuestions(trx, version.id);
     if (!questions.length)
       throw new AppError(
         400,
@@ -639,7 +658,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         "Add at least one question before publishing.",
       );
     const options = await repo.listOptions(
-      database,
+      trx,
       questions.map((question) => question.id),
     );
     for (const question of questions) {
@@ -661,17 +680,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
         })),
       });
     }
-    await database.transaction().execute(async (trx) => {
-      await repo.updateVersion(trx, version.id, { published_at: new Date() });
-      await repo.updateQuiz(trx, quizId, { status: visibility });
-    });
-    return presentQuizById(quizId, actor);
+    await repo.updateVersion(trx, version.id, { published_at: new Date() });
+    await repo.updateQuiz(trx, quizId, { status: visibility });
   }
 
   /**
    * Shows the quiz to learners ("published") or hides it again ("draft"),
    * wherever it is attached. Publishing a quiz whose questions were never
-   * frozen freezes them first, as Publish does.
+   * frozen freezes them first, as Publish does. Taken under the same lock as
+   * Publish, so a hide and a publish never cross.
    */
   async function setStatus(
     actor: QuizActor,
@@ -679,11 +696,17 @@ export function createAuthoringService(options: QuizServiceOptions) {
     status: "draft" | "published",
   ) {
     await requireQuiz(quizId, actor, "quiz.publish");
-    if (status === "published") {
-      const frozen = await repo.findLatestVersion(database, quizId, true);
-      if (!frozen) return publish(actor, quizId, "published");
-    }
-    await repo.updateQuiz(database, quizId, { status });
+    await database.transaction().execute(async (trx) => {
+      await requireQuizLock(trx, quizId);
+      if (
+        status === "published" &&
+        !(await repo.findLatestVersion(trx, quizId, true))
+      ) {
+        await publishLocked(trx, quizId, "published");
+      } else {
+        await repo.updateQuiz(trx, quizId, { status });
+      }
+    });
     return presentQuizById(quizId, actor);
   }
 
