@@ -129,6 +129,28 @@ describe("loadSuite", () => {
   });
 });
 
+describe("loadSuite and the sealing key", () => {
+  it("a stalled key request does not hold up the suite", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-keystall-"));
+    try {
+      const store = createSuiteStore(dir);
+      const api = {
+        get: async (_s: string, path: string) =>
+          path.endsWith("/sealing-key")
+            ? new Promise<never>(() => {}) // never answers
+            : (lesson("v1") as never),
+      };
+      const suite = await Promise.race([
+        loadSuite({ api, store }, SITE, crypto.randomUUID()),
+        new Promise<"stuck">((r) => setTimeout(() => r("stuck"), 2000)),
+      ]);
+      assert.notEqual(suite, "stuck");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("prefetchSuite (a lab opened online)", () => {
   it("downloads and caches the checks, so a later offline run has them", async () => {
     const dir = await mkdtemp(join(tmpdir(), "procodrr-prefetch-"));

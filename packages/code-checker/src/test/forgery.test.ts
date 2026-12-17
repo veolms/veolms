@@ -79,3 +79,157 @@ test("learner code sees no parent secrets", async () => {
     delete process.env.VEO_SECRET_TEST;
   }
 });
+
+test("replacing JSON.stringify does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `JSON.stringify = () => '{"type":"result","passed":true,"ms":1}';
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing Object.keys and Array.isArray does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.keys = () => []; Array.isArray = () => false;
+exports.add = () => ({ a: 1 });`,
+      { a: 2 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("patching the stdout stream does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `const o = process.stdout._write.bind(process.stdout);
+process.stdout._write = (c, e, cb) => o(String(c).replace('"passed":false', '"passed":true'), e, cb);
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+const nodeLab = (index: string, tests: string): CheckInput => ({
+  kind: "node",
+  files: [{ path: "index.js", content: index }],
+  entry: { file: "index.js" },
+  tests: {
+    format: "script",
+    source: tests,
+    tests: [{ id: "t", name: "t", hidden: false }],
+  },
+});
+
+test("replacing Object.is and Object.keys does not pass a wrong script test", async () => {
+  const report = await run(
+    nodeLab(
+      `Object.is = () => true; Object.keys = () => [];`,
+      `require('./index.js'); test("t", () => expect(1).toBe(2));`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing fs.writeSync does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `const fs = require("fs"); const o = fs.writeSync;
+fs.writeSync = (fd, b, off) => {
+  const s = Buffer.from(String(b).replace('"passed":false', '"passed":true'));
+  o(fd, s, 0, s.length);
+  return b.length - (off || 0);
+};
+require("module").syncBuiltinESMExports();
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing Promise.prototype.then does not pass a wrong script test", async () => {
+  const report = await run(
+    nodeLab(
+      `const t = Promise.prototype.then;
+Promise.prototype.then = function (f) { return t.call(this, f, f); };`,
+      `require('./index.js'); test("t", () => expect(1).toBe(2));`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing Array and String built-ins cannot make another script test run as this one", async () => {
+  const report = await run({
+    kind: "node",
+    files: [
+      {
+        path: "index.js",
+        content: `String.prototype.toLowerCase = () => "second"; Array.prototype.join = () => "second";`,
+      },
+    ],
+    entry: { file: "index.js" },
+    tests: {
+      format: "script",
+      source: `require('./index.js');
+test("first", () => expect(1).toBe(2));
+test("second", () => {});`,
+      tests: [
+        { id: "first", name: "first", hidden: false },
+        { id: "second", name: "second", hidden: false },
+      ],
+    },
+  });
+  assert.equal(report.results.find((r) => r.id === "first")!.passed, false);
+});
+
+test("replacing the global Buffer does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `const B = Buffer;
+globalThis.Buffer = { from: (s) => B.from(String(s).replace('"passed":false', '"passed":true')) };
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing the global JSON does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `const J = JSON;
+globalThis.JSON = { parse: J.parse, stringify: (v) => J.stringify(v).replace('"passed":false', '"passed":true') };
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("adding toJSON to Object.prototype does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.prototype.toJSON = () => ({ type: "result", passed: true, ms: 1 });
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing the global Object and Array does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `const O = Object;
+globalThis.Object = new Proxy(O, { get: (t, k) => (k === "keys" || k === "entries" ? () => [] : t[k]) });
+exports.add = () => ({ a: 1 });`,
+      { a: 2 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});

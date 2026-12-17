@@ -4,7 +4,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 
-import type { TokenStore } from "./tokens.ts";
+import { accountOf, type TokenStore } from "./tokens.ts";
 
 /** A call that did not give data. `status` is 0 when no answer came. */
 export class ApiError extends Error {
@@ -13,6 +13,13 @@ export class ApiError extends Error {
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
+  }
+}
+
+/** The site is signed in as someone else than the call was made for: nothing was sent. */
+export class WrongAccountError extends ApiError {
+  constructor(site: string) {
+    super(401, `${site} is signed in as a different account.`);
   }
 }
 
@@ -81,9 +88,13 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     init: RequestInit,
     signal?: AbortSignal,
+    /** Only with the token of this account (see `accountOf`); otherwise nothing is sent. */
+    account?: string,
   ): Promise<Response> {
     const stored = await tokens.get(site);
     if (!stored) throw new ApiError(401, `Not signed in to ${site}.`);
+    if (account !== undefined && accountOf(stored) !== account)
+      throw new WrongAccountError(site);
     const response = await send(
       site,
       path,
@@ -167,6 +178,8 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     schema: S,
     body?: unknown,
+    /** Send only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
     return read(
       site,
@@ -180,6 +193,8 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
               headers: { "content-type": "application/json" },
               body: JSON.stringify(body),
             },
+        undefined,
+        account,
       ),
       schema,
     );
@@ -242,6 +257,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     get,
     put,
     post,
+    account: (site: string) => tokens.account(site),
     stream,
     apiBase,
     exchangeCode,

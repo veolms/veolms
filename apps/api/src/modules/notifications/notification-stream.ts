@@ -55,6 +55,8 @@ const MAX_STREAM_MS = 15 * 60 * 1000;
 const MAX_STREAM_JITTER_MS = 60 * 1000;
 /** At most one "changed" a second per stream: a fan-out sends many. */
 const CHANGED_THROTTLE_MS = 1_000;
+/** How far back a verdict resend reaches past the moment LISTEN dropped. */
+const CLOCK_SKEW_MS = 5_000;
 /** How often a stream opened with an editor token checks the token again. */
 const EDITOR_TOKEN_CHECK_MS = 5 * 60 * 1000;
 
@@ -92,10 +94,20 @@ export interface NotificationStreamHub {
 export function createNotificationStreamHub({
   connectionString,
   logger,
+  settledCodingChecks,
 }: {
   /** A direct (writer) connection string: LISTEN does not work on a replica. */
   connectionString: string;
   logger: HubLogger;
+  /**
+   * The lab checks these users had settled since `since`. Asked when LISTEN
+   * comes back, because a "coding.checked" sent meanwhile is gone and a
+   * client stops waiting for one only when it hears it.
+   */
+  settledCodingChecks?: (
+    userIds: string[],
+    since: Date,
+  ) => Promise<{ userId: string; event: CodingCheckedEvent }[]>;
 }): NotificationStreamHub {
   const subscribers = new Map<string, Set<StreamSubscriber>>();
   let client: pg.Client | null = null;
@@ -105,6 +117,8 @@ export function createNotificationStreamHub({
   let stopped = false;
   let retryTimer: NodeJS.Timeout | undefined;
   let retryDelay = RECONNECT_MIN_MS;
+  /** When signals started being missed; cleared once they are caught up. */
+  let missedSince: Date | undefined;
 
   function notifyUsers(userIds: Iterable<string>) {
     for (const userId of userIds) {
@@ -133,6 +147,7 @@ export function createNotificationStreamHub({
       );
     }
     listening = false;
+    missedSince ??= new Date();
     const lost = client;
     client = null;
     lost?.removeAllListeners();
@@ -198,12 +213,39 @@ export function createNotificationStreamHub({
     // Signals sent while not listening were missed.
     if (hasListenedBefore) notifyUsers(subscribers.keys());
     hasListenedBefore = true;
+    void resyncCodingChecks();
+  }
+
+  /** Sends the verdicts that settled while LISTEN was down. */
+  async function resyncCodingChecks(): Promise<void> {
+    const since = missedSince;
+    missedSince = undefined;
+    const users = [...subscribers.keys()];
+    if (!since || !settledCodingChecks || users.length === 0) return;
+    try {
+      // A little earlier than the drop: the settling server's clock may differ.
+      const missed = await settledCodingChecks(
+        users,
+        new Date(since.getTime() - CLOCK_SKEW_MS),
+      );
+      for (const { userId, event } of missed) {
+        for (const subscriber of subscribers.get(userId) ?? []) {
+          subscriber.codingChecked(event);
+        }
+      }
+    } catch (error) {
+      logger.warn({ err: error }, "Could not resend missed lab verdicts");
+      // The next reconnect tries again.
+      missedSince = since;
+    }
   }
 
   return {
     subscribe(userId, subscriber) {
       if (!started && !stopped) {
         started = true;
+        // Until the first LISTEN is up, signals are missed too.
+        missedSince = new Date();
         void connect();
       }
       let forUser = subscribers.get(userId);

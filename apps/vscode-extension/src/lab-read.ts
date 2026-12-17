@@ -17,6 +17,7 @@ export class LabFilesError extends Error {}
 export interface LabReaderDeps {
   /** The folder of the lab with this id, when the learner has one. */
   folderOf(assignmentId: string): Promise<string | undefined>;
+  /** "offline" and "signed-out" (a 401): no answer from the site. "error": this computer's files. "failed": the site refused. */
   check(folder: string, opts: { wait: boolean }): Promise<string>;
   /** Save the folder's open, unsaved files. */
   saveDirty(folder: string): Promise<void>;
@@ -120,10 +121,21 @@ export function createLabReader(deps: LabReaderDeps) {
           "Your online and local code differ. Answer the question in VS Code, then press the button again.",
         );
       const checked = await deps.check(folder, { wait: false });
-      const offline = checked === "failed";
+      if (checked === "error")
+        throw new LabFilesError(
+          "The lab files could not be read on this computer. Close any program using them and check the folder, then press the button again.",
+        );
+      // Only a site that gave no answer may be run past (offline, or signed out): one that answered and refused is not.
+      if (checked === "failed")
+        throw new LabFilesError(
+          "The site would not check your code. Open this lab from the course list again.",
+        );
+      const offline = checked === "offline" || checked === "signed-out";
       if (offline && !opts.allowOffline)
         throw new LabFilesError(
-          "Could not reach the site to check your code. Try again.",
+          checked === "signed-out"
+            ? "You are signed out of the site. Sign in, then press the button again."
+            : "Could not reach the site to check your code. Try again.",
         );
       if (checked === "blocked") throw differ();
       // A failed upload does not stop the read: the submission carries its own files.

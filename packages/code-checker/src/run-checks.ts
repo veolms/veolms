@@ -145,6 +145,11 @@ export async function runChecks(
         deadline,
       );
       if (outcome === "aborted") break;
+      if ("unavailable" in outcome) {
+        // Node itself would not start: not a verdict on the learner's code.
+        error = outcome.unavailable;
+        break;
+      }
       if (outcome.message === STOPPED) outOfTime = true;
       const result: CheckResult = { ...base, ...outcome };
       results.push(result);
@@ -162,7 +167,7 @@ export async function runChecks(
   return { results, durationMs: Date.now() - began, error };
 }
 
-type Outcome = Partial<CheckResult>;
+type Outcome = Partial<CheckResult> | { unavailable: string };
 
 /** Runs one harness process; resolves "aborted" when the signal fires first. */
 function runCase(
@@ -183,7 +188,7 @@ function runCase(
     });
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
-    let result: Outcome | undefined;
+    let result: Partial<CheckResult> | undefined;
     let buffer = "";
     const marker = PREFIX + nonce + " ";
     let stderr = "";
@@ -225,7 +230,7 @@ function runCase(
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
         if (!line.startsWith(marker)) continue;
-        let message: { type: string } & Outcome;
+        let message: { type: string } & Partial<CheckResult>;
         try {
           message = JSON.parse(line.slice(marker.length));
         } catch {
@@ -264,10 +269,7 @@ function runCase(
       (chunk: Buffer) => (stderr = (stderr + chunk).slice(-500)),
     );
     child.on("error", (error) =>
-      done({
-        passed: false,
-        message: `Could not start Node: ${error.message}`,
-      }),
+      done({ unavailable: `Could not start Node: ${error.message}` }),
     );
     child.on("close", () =>
       done(

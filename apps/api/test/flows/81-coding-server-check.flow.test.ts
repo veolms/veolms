@@ -4,13 +4,14 @@
  * node or function lab counts only after the server re-runs the code; a
  * pending check counts as neither a pass nor a fail anywhere.
  */
-import "./setup/flow-env.ts";
+import { FLOW_DATABASE_URL } from "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { clearAllCaches } from "@veolms/api-core";
+import { sql } from "kysely";
 import type { CheckInput } from "@veolms/code-checker";
 import { generateSealingKeyPair, sealAttempt } from "@veolms/code-checker/seal";
 import type { CodingTestResult } from "@veolms/contracts";
@@ -25,6 +26,8 @@ import { createCourseService } from "../../src/modules/courses/course/course.ser
 import { createLearnerService } from "../../src/modules/coding-practice/learner/learner.service.ts";
 import { createLearningActivityCredit } from "../../src/modules/learning-progress/index.ts";
 import { inProcessRunner } from "../../src/modules/coding-practice/check/in-process-runner.ts";
+import { settledChecksSince } from "../../src/modules/coding-practice/check/settled-checks.ts";
+import { createNotificationStreamHub } from "../../src/modules/notifications/notification-stream.ts";
 import {
   checkStore,
   sweepStuckChecks,
@@ -32,6 +35,8 @@ import {
 import {
   insertCheckingSubmission,
   findSubmissionByAttempt,
+  listAttemptsToPass,
+  recordAttempt,
 } from "../../src/modules/coding-practice/shared/coding.repository.ts";
 import {
   signedInAdmin,
@@ -783,6 +788,62 @@ await test("two first passes of one learner settling at once credit one completi
   }
 });
 
+await test("the submission that set the first pass is named, even when two settle in the same millisecond", async () => {
+  const { assignmentId, userId, version } = await labAndLearner();
+  const now = new Date();
+  const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+  const record = (submissionId: string) =>
+    recordAttempt(flow.database, {
+      userId,
+      assignmentId,
+      versionId: version.id,
+      submissionId,
+      passed: true,
+      solveSeconds: null,
+      now,
+    });
+  assert.equal((await record(first)).first_pass_submission_id, first);
+  assert.equal((await record(second)).first_pass_submission_id, first);
+});
+
+await test("attempts to pass count what was made before the first passing attempt was made, not before it was settled", async () => {
+  const { assignmentId, userId, version } = await labAndLearner();
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 1, hour));
+  const row = (id: string, passed: boolean, createdAt: Date) =>
+    flow.database
+      .insertInto("coding_submissions")
+      .values({
+        id,
+        user_id: userId,
+        assignment_id: assignmentId,
+        exercise_version_id: version.id,
+        suite_hash: version.suite_hash,
+        passed,
+        passed_count: passed ? 2 : 0,
+        total_count: 2,
+        failed_test_ids: [],
+        created_at: createdAt,
+        source: "editor",
+        status: "checked",
+      })
+      .execute();
+  const pass = crypto.randomUUID();
+  await row(crypto.randomUUID(), false, at(9));
+  await row(pass, true, at(10));
+  // Made after the passing attempt, but sent and settled later.
+  await row(crypto.randomUUID(), false, at(11));
+  await recordAttempt(flow.database, {
+    userId,
+    assignmentId,
+    versionId: version.id,
+    submissionId: pass,
+    passed: true,
+    solveSeconds: null,
+    now: at(12),
+  });
+  assert.deepEqual(await listAttemptsToPass(flow.database, assignmentId), [2]);
+});
+
 await test("a sealed attempt for a lab the server cannot run is refused", async () => {
   const setup = await attemptSetup("sealedweb");
   await flow.database
@@ -895,6 +956,115 @@ await test("editor attempts are kept past five failures; website failed submits 
   assert.equal(kept("editor"), 7);
   assert.equal(rows.filter((row) => row.source === "website").length, 7);
   assert.equal(kept("website"), 5);
+  // A pruned failure keeps no copy of the test report either.
+  const websiteRows = rows.filter((row) => row.source === "website");
+  assert.equal(
+    websiteRows.filter((row) => row.client_results !== null).length,
+    5,
+  );
+  assert.ok(websiteRows.every((row) => row.total_count > 0));
+});
+
+await test("a 64 KB file of control characters (six times larger once sealed as JSON) is accepted", async () => {
+  const setup = await attemptSetup("nulbig");
+  const sealed = setup.sealed("\u0001".repeat(64 * 1024), false);
+  const sent = await setup.send({ envelope: sealed.envelope });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body).slice(0, 300));
+});
+
+await test("code holding a NUL character is refused with a 400, never a 500 the extension would retry forever", async () => {
+  const setup = await attemptSetup("nul");
+  const code = `${PASSING_CODE}// \u0000`;
+  const sealed = await setup.send({ envelope: setup.sealed(code).envelope });
+  assert.equal(sealed.status, 400, JSON.stringify(sealed.body));
+  assert.equal(sealed.body.error?.code, "CODING_ATTEMPT_BROKEN");
+  const website = await setup.website(code);
+  assert.equal(website.status, 400, JSON.stringify(website.body));
+  assert.equal(website.body.error?.code, "INVALID_CHARACTERS");
+  assert.equal((await setup.rows()).length, 0);
+});
+
+await test("history can be limited to editor or website submissions before the limit applies", async () => {
+  const setup = await attemptSetup("sourcefilter");
+  assert.equal(
+    (await setup.send({ envelope: setup.sealed(WRONG_CODE, false).envelope }))
+      .status,
+    200,
+  );
+  // More website submits than the history shows: they would push the editor attempt out.
+  for (let n = 0; n < 21; n += 1)
+    assert.equal((await setup.website(WRONG_CODE, false)).status, 200);
+  const list = (query: string) =>
+    setup.editor.request<{ submissions: { source: string }[] }>(
+      "GET",
+      `/v1/coding-assignments/${setup.lab.assignmentId}/submissions${query}`,
+      undefined,
+      bearer(setup.token),
+    );
+  const all = await list("");
+  assert.equal(all.status, 200);
+  assert.equal(all.body.data!.submissions.length, 20);
+  assert.ok(
+    all.body.data!.submissions.every((row) => row.source === "website"),
+  );
+  const editorOnly = await list("?source=editor");
+  assert.deepEqual(
+    editorOnly.body.data!.submissions.map((row) => row.source),
+    ["editor"],
+  );
+  const websiteOnly = await list("?source=website");
+  assert.equal(websiteOnly.body.data!.submissions.length, 20);
+  assert.equal((await list("?source=other")).status, 400);
+});
+
+await test("a verdict settled while LISTEN was down is sent when it comes back", async () => {
+  const { assignmentId, userId, version } = await labAndLearner();
+  const heard: string[] = [];
+  const quiet = { info() {}, warn() {} };
+  const hub = createNotificationStreamHub({
+    connectionString: FLOW_DATABASE_URL,
+    logger: quiet,
+    settledCodingChecks: (userIds, since) =>
+      settledChecksSince(flow.database, userIds, since),
+  });
+  const waitFor = async (done: () => boolean) => {
+    for (let i = 0; i < 100 && !done(); i += 1) await sleep(100);
+    assert.ok(done());
+  };
+  try {
+    hub.subscribe(userId, {
+      changed() {},
+      learningChanged() {},
+      codingChecked: (event) => void heard.push(event.submissionId),
+      close() {},
+    });
+    await waitFor(() => hub.isListening());
+    // Cut every LISTEN connection (the flow app's own included; it reconnects).
+    await sql`select pg_terminate_backend(pid) from pg_stat_activity
+      where application_name = 'veolms-notification-stream'
+        and pid <> pg_backend_pid()`.execute(flow.database);
+    await waitFor(() => !hub.isListening());
+    const id = crypto.randomUUID();
+    await flow.database
+      .insertInto("coding_submissions")
+      .values({
+        id,
+        user_id: userId,
+        assignment_id: assignmentId,
+        exercise_version_id: version.id,
+        suite_hash: version.suite_hash,
+        passed: true,
+        passed_count: 2,
+        total_count: 2,
+        failed_test_ids: [],
+        status: "checked",
+        checked_at: new Date(),
+      })
+      .execute();
+    await waitFor(() => heard.includes(id));
+  } finally {
+    await hub.stop();
+  }
 });
 
 await test("the sweep takes a due checking row, and gives up on one a day old", async () => {

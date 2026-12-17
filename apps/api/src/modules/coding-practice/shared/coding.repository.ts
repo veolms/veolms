@@ -665,6 +665,22 @@ export async function failCheck(
     .executeTakeFirst();
 }
 
+/** Checks that finished since `since` for these learners (newest 500). */
+export function listCheckedSince(
+  database: DatabaseExecutor,
+  input: { userIds: string[]; since: Date },
+) {
+  return database
+    .selectFrom("coding_submissions")
+    .select(["id", "user_id", "assignment_id", "attempt_id"])
+    .where("user_id", "in", input.userIds)
+    .where("status", "=", "checked")
+    .where("checked_at", ">=", input.since)
+    .orderBy("checked_at", "desc")
+    .limit(500)
+    .execute();
+}
+
 /** Takes the oldest due "checking" row for `leaseMs`; undefined when none. */
 export async function claimCheckingSubmission(
   database: DatabaseExecutor,
@@ -722,13 +738,14 @@ export async function pruneEditorAttempts(
   `.execute(database);
 }
 
-/** Counts the attempt; the first pass is kept, never moved. */
+/** Counts the attempt; the first pass (and the submission that set it) is kept, never moved. */
 export function recordAttempt(
   database: DatabaseExecutor,
   input: {
     userId: string;
     assignmentId: string;
     versionId: string;
+    submissionId: string;
     passed: boolean;
     /** The learner's timer at this submit; a pass keeps the fastest. */
     solveSeconds: number | null;
@@ -738,6 +755,7 @@ export function recordAttempt(
   const failed = input.passed ? 0 : 1;
   const passedAt = input.passed ? input.now : null;
   const passedVersion = input.passed ? input.versionId : null;
+  const passedSubmission = input.passed ? input.submissionId : null;
   const solve = input.passed ? input.solveSeconds : null;
   return database
     .insertInto("coding_learner_states")
@@ -748,6 +766,7 @@ export function recordAttempt(
       failed_attempts_count: failed,
       first_opened_at: input.now,
       first_passed_at: passedAt,
+      first_pass_submission_id: passedSubmission,
       passed_version_id: passedVersion,
       last_submitted_at: input.now,
       best_solve_seconds: solve,
@@ -757,6 +776,7 @@ export function recordAttempt(
       conflict.columns(["user_id", "assignment_id"]).doUpdateSet({
         attempts_count: sql`coding_learner_states.attempts_count + 1`,
         failed_attempts_count: sql`coding_learner_states.failed_attempts_count + ${failed}`,
+        first_pass_submission_id: sql`case when coding_learner_states.first_passed_at is null then ${passedSubmission}::uuid else coding_learner_states.first_pass_submission_id end`,
         first_passed_at: sql`coalesce(coding_learner_states.first_passed_at, ${passedAt}::timestamptz)`,
         passed_version_id: sql`coalesce(coding_learner_states.passed_version_id, ${passedVersion}::uuid)`,
         best_solve_seconds: sql`least(coding_learner_states.best_solve_seconds, ${solve}::int)`,
@@ -778,7 +798,7 @@ export async function pruneFailedSubmissions(
 ) {
   await sql`
     update coding_submissions
-    set files = null, results = null
+    set files = null, results = null, client_results = null
     where user_id = ${input.userId}::uuid
       and assignment_id = ${input.assignmentId}::uuid
       and passed = false
@@ -825,7 +845,13 @@ export function recordSolutionView(
 
 export function listSubmissions(
   database: DatabaseExecutor,
-  input: { userId: string; assignmentId: string; limit: number },
+  input: {
+    userId: string;
+    assignmentId: string;
+    /** Only this source's submissions; the limit applies after this. */
+    source?: "editor" | "website";
+    limit: number;
+  },
 ) {
   return database
     .selectFrom("coding_submissions as s")
@@ -848,6 +874,9 @@ export function listSubmissions(
     ])
     .where("s.user_id", "=", input.userId)
     .where("s.assignment_id", "=", input.assignmentId)
+    .$if(input.source !== undefined, (query) =>
+      query.where("s.source", "=", input.source!),
+    )
     .orderBy("s.created_at", "desc")
     .limit(input.limit)
     .execute();
@@ -890,7 +919,11 @@ export async function countDraftOnlyLearners(
   return row?.count ?? 0;
 }
 
-/** Per learner: attempts up to and including their first pass. */
+/**
+ * Per learner: attempts up to and including their first pass. An editor
+ * attempt is dated when it was made, so the cutoff is when the first passing
+ * submission was made, not when the server settled it.
+ */
 export async function listAttemptsToPass(
   database: DatabaseExecutor,
   assignmentId: string,
@@ -900,10 +933,11 @@ export async function listAttemptsToPass(
     from coding_submissions sub
     join coding_learner_states st
       on st.user_id = sub.user_id and st.assignment_id = sub.assignment_id
+    left join coding_submissions first_pass on first_pass.id = st.first_pass_submission_id
     where sub.assignment_id = ${assignmentId}::uuid
       and sub.status = 'checked'
       and st.first_passed_at is not null
-      and sub.created_at <= st.first_passed_at
+      and sub.created_at <= coalesce(first_pass.created_at, st.first_passed_at)
     group by sub.user_id
   `.execute(database);
   return result.rows.map((row) => row.attempts);

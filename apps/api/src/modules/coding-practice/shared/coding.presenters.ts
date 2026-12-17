@@ -224,10 +224,7 @@ export function presentChecked(
     passedCount: checked ? row.passed_count : 0,
     totalCount: checked ? row.total_count : 0,
     firstPass:
-      checked &&
-      row.passed &&
-      row.checked_at !== null &&
-      state?.first_passed_at?.getTime() === row.checked_at.getTime(),
+      checked && row.passed && state?.first_pass_submission_id === row.id,
     check: {
       status: row.status,
       clientPassed,

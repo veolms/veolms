@@ -113,6 +113,8 @@ export interface CodingLearnerStateTable {
   failed_attempts_count: Generated<number>;
   first_opened_at: Generated<Date>;
   first_passed_at: Date | null;
+  /** The submission that set `first_passed_at`; empty on rows from before. */
+  first_pass_submission_id: string | null;
   passed_version_id: string | null;
   solution_viewed_at: Date | null;
   solution_viewed_before_pass: Generated<boolean>;

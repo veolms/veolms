@@ -7,6 +7,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
+import { pristine } from "./pristine.ts";
 
 export interface Veo {
   equal(a: unknown, b: unknown, approx?: boolean): boolean;
@@ -70,7 +71,12 @@ export function createTestApi(ctx: ApiContext) {
     return true;
   }
 
-  function matchers(actual: any, negate: boolean): Record<string, any> {
+  // Both run with the original built-ins: expect() is called after learner code loaded,
+  // and the wrapping below must not depend on anything the learner can replace.
+  const matchers = (actual: any, negate: boolean) =>
+    pristine(() => buildMatchers(actual, negate));
+
+  function buildMatchers(actual: any, negate: boolean): Record<string, any> {
     const check = (ok: boolean, message: string, negated: string) => {
       if (negate ? ok : !ok) fail(negate ? negated : message);
     };
@@ -289,10 +295,17 @@ export function createTestApi(ctx: ApiContext) {
         );
       },
     };
+    // Each check runs with the originals too.
+    for (const name of Object.keys(api)) {
+      const matcher = api[name];
+      api[name] = (...args: unknown[]) => pristine(() => matcher(...args));
+    }
     return api;
   }
 
-  function expect(actual: unknown) {
+  const expect = (actual: unknown) => pristine(() => buildExpect(actual));
+
+  function buildExpect(actual: unknown) {
     const api: Record<string, any> = matchers(actual, false);
     api.not = matchers(actual, true);
     api.resolves = {};

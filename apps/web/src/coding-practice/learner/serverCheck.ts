@@ -26,6 +26,9 @@ export function withServerResults(
             ...test,
             status: "failed" as const,
             message: theirs.message ?? test.message,
+            // What this device saw is not what the server saw.
+            actual: undefined,
+            value: undefined,
           }
         : test;
     }),

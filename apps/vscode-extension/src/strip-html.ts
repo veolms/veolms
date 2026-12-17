@@ -13,7 +13,10 @@ export interface StripModel {
   task: string;
   state: RunState;
   /** Newest first. */
-  attempts: Pick<Attempt, "n" | "at" | "passed" | "total" | "status">[];
+  attempts: Pick<
+    Attempt,
+    "n" | "at" | "passed" | "total" | "status" | "server"
+  >[];
   /** The attempt shown beside the code, if any. */
   viewing?: number;
   /** For "4 min ago"; defaults to now. */
@@ -168,7 +171,9 @@ export function stripHtml(
 <div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
 ${line}`;
     } else if (newest) {
-      score = `<div class="score"><b>${newest.passed} of ${newest.total}</b><span>checks passed</span></div>`;
+      // The server's count once it has answered: after a reload it still says what ProCodrr found.
+      const { passed, total } = newest.server ?? newest;
+      score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>`;
     }
   }
 

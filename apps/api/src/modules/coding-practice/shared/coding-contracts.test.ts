@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { generateSealingKeyPair, sealAttempt } from "@veolms/code-checker/seal";
 import {
+  ATTEMPT_REQUEST_MAX_BYTES,
   CODING_CHECKED_EVENT,
   CODING_LIMITS,
   attemptEnvelopeSchema,
+  attemptPlainSchema,
+  sendAttemptRequestSchema,
   codingCheckedEventSchema,
   submitCodingResponseSchema,
 } from "@veolms/contracts";
@@ -55,4 +59,32 @@ test("the coding.checked event has a name and a strict shape", () => {
   const event = { assignmentId: id, submissionId: id, attemptId: null };
   assert.ok(codingCheckedEventSchema.safeParse(event).success);
   assert.ok(!codingCheckedEventSchema.safeParse({ ...event, x: 1 }).success);
+});
+
+test("the largest attempt the server accepts, full of NULs, still fits the envelope and the request limit", () => {
+  const half = CODING_LIMITS.maxSubmissionBytes / 2;
+  const plain = attemptPlainSchema.parse({
+    attemptId: id,
+    assignmentId: id,
+    versionId: id,
+    suiteHash: "h".repeat(128),
+    // NUL is one byte of code but six characters of JSON (\u0000).
+    files: ["a.js", "b.js"].map((path) => ({
+      path,
+      content: "\u0000".repeat(half),
+    })),
+    results: Array.from({ length: CODING_LIMITS.maxTests }, () => ({
+      id: "t".repeat(64),
+      passed: false,
+      ms: 60_000,
+      message: "\u0000".repeat(500),
+    })),
+    durationMs: 600_000,
+    madeAt: new Date().toISOString(),
+    nodeVersion: "v".repeat(40),
+  });
+  const pair = generateSealingKeyPair();
+  const request = { envelope: sealAttempt(plain, { kid: "k1", ...pair }) };
+  assert.ok(sendAttemptRequestSchema.safeParse(request).success);
+  assert.ok(JSON.stringify(request).length <= ATTEMPT_REQUEST_MAX_BYTES);
 });

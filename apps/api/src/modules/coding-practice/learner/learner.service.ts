@@ -812,15 +812,16 @@ export function createLearnerService(options: LearnerServiceOptions) {
       userId: row.userId,
       assignmentId: row.assignmentId,
       versionId: row.versionId,
+      submissionId: row.id,
       passed: verdict.passed,
       solveSeconds: row.solveSeconds,
       now,
     });
-    // The upsert row-locks the learner's state: only the attempt that set
-    // first_passed_at (this very `now`) is the first pass, even when two
-    // checks settle at once.
+    // The upsert row-locks the learner's state: only the submission it
+    // recorded as the first pass is the first pass, even when two checks
+    // settle at once (in the same millisecond too).
     const firstPass =
-      verdict.passed && state.first_passed_at?.getTime() === now.getTime();
+      verdict.passed && state.first_pass_submission_id === row.id;
     await creditActivity(trx, row.userId, input.courseId, {
       assignmentId: row.assignmentId,
       activeSeconds: input.activeSeconds,
@@ -1059,7 +1060,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
 
     if (serverChecks) {
       // Stored as "checking" first, so a crash or a slow checker loses nothing.
-      const stored = await withLocalCommit(database, async (trx) => {
+      // Normal commit (waits for the standby): clients stop retrying once told
+      // "checking", so this row is the only copy the sweep can finish.
+      const stored = await database.transaction().execute(async (trx) => {
         const inserted = await repo.insertCheckingSubmission(trx, row);
         if (inserted?.inserted)
           await creditActivity(trx, actor.id, assignment.course_id, {
@@ -1182,7 +1185,12 @@ export function createLearnerService(options: LearnerServiceOptions) {
         throw CodingErrors.unknownKey();
       throw CodingErrors.attemptBroken();
     }
-    if (plain.assignmentId !== assignmentId) throw CodingErrors.attemptBroken();
+    if (
+      plain.assignmentId !== assignmentId ||
+      // jsonb cannot hold NUL; broken so the extension drops it, not retries.
+      plain.files.some((file) => file.content.includes("\u0000"))
+    )
+      throw CodingErrors.attemptBroken();
     const existing = await repo.findSubmissionByAttempt(database, {
       userId: actor.id,
       attemptId: plain.attemptId,
@@ -1224,12 +1232,17 @@ export function createLearnerService(options: LearnerServiceOptions) {
     return await answerRow(assignment, row.id);
   }
 
-  async function listSubmissions(actor: CodingActor, assignmentId: string) {
+  async function listSubmissions(
+    actor: CodingActor,
+    assignmentId: string,
+    source?: "editor" | "website",
+  ) {
     const assignment = await requireAssignment(assignmentId);
     await requireLessonAccess(actor, assignment);
     const rows = await repo.listSubmissions(database, {
       userId: actor.id,
       assignmentId,
+      source,
       limit: SUBMISSION_HISTORY_LIMIT,
     });
     return {

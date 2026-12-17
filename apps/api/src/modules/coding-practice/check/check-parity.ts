@@ -1,5 +1,6 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import { readContent } from "../shared/coding.presenters.ts";
+import { hasTests } from "../shared/coding.suite.ts";
 import { buildCheckInput } from "./check-input.ts";
 import { inProcessRunner } from "./in-process-runner.ts";
 import type { CodeCheckRunner } from "./check-runner.ts";
@@ -26,6 +27,11 @@ export async function parityLines(
     const content = readContent(row);
     const label = `${row.title} (${row.exercise_id} v${row.version_number})`;
     let verdict: string;
+    // An empty suite fails nothing, so its starter would look like it passes.
+    if (!hasTests(content.tests)) {
+      lines.push(`- ${label}: no tests`);
+      continue;
+    }
     try {
       const solution = await runner.check(
         buildCheckInput(kind, content, content.solutionFiles),

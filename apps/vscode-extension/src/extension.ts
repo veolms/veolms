@@ -55,7 +55,8 @@ export async function activate(
   });
   const labResults = createLabResults();
   const storageRoot = context.globalStorageUri.fsPath;
-  const attempts = createAttempts(storageRoot);
+  // Each signed-in account keeps its own attempts, so one learner's never show for another.
+  const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
   const model = createTreeModel({
     sites,
     tokens,
@@ -123,8 +124,9 @@ export async function activate(
   const stripRef: { refresh?(labKey: string): void } = {};
   // The outbox is made before the labs that own the run-check.
   const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
-  // The live stream's state: polling for a verdict is only for when it is not live.
+  // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
   let streamState: LiveStatus["state"] = "off";
+  let streamSite: string | undefined;
   const outbox = createOutbox({
     root: storageRoot,
     api,
@@ -133,9 +135,9 @@ export async function activate(
     onAnswer: async (labKey, attemptId, response) => {
       await labsRef.labs?.answer(labKey, attemptId, response);
     },
+    // Through the run-check, so what the strip shows follows the stored status.
     onRefused: async (labKey, attemptId) => {
-      await attempts.setStatus(labKey, attemptId, "not-checked");
-      stripRef.refresh?.(labKey);
+      await labsRef.labs?.refused(labKey, attemptId);
     },
   });
   const labs = createLabs({
@@ -170,7 +172,7 @@ export async function activate(
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
-      streamLive: () => streamState === "live",
+      streamLive: (site) => streamState === "live" && streamSite === site,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: {
         get text() {
@@ -210,6 +212,7 @@ export async function activate(
   statusItem.command = id("showView");
   const showStatus = (status: LiveStatus) => {
     streamState = status.state;
+    streamSite = status.site;
     if (status.reason)
       output.appendLine(
         `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
@@ -254,7 +257,13 @@ export async function activate(
       if (site) void labs.topUp(site, courseId);
     },
     onCodingChecked: (event, site) =>
-      void labs.checked(site, event.assignmentId, event.attemptId),
+      void labs
+        .checked(site, event.assignmentId, event.attemptId)
+        .catch((error) =>
+          output.appendLine(
+            `[${new Date().toISOString()}] live: could not read a verdict — ${String(error)}`,
+          ),
+        ),
     onReady: () => {
       model.refresh();
       void labs.flushAttempts();
@@ -392,6 +401,7 @@ export async function activate(
     if (!site) return;
     await api.signOut(site);
     live.signedOut(site);
+    void labs.accountChanged(site).catch(() => {});
     model.refresh();
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
@@ -591,6 +601,8 @@ export async function activate(
         }
         model.refresh();
         syncLive();
+        for (const site of sites.list())
+          void labs.accountChanged(site).catch(() => {});
         void labs.syncAll();
         void labs.flushAttempts();
         if (parts.path !== "/open") await deepLink.resume();
@@ -599,6 +611,7 @@ export async function activate(
     {
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
+        void labs.accountChanged(site).catch(() => {});
         model.refresh();
       }),
     },

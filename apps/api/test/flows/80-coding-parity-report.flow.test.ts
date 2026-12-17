@@ -57,6 +57,18 @@ await test("each lab gets ok, starter passes or solution fails", async () => {
   assert.equal(verdict("Parity solution fails"), "solution fails: t1, t2");
 });
 
+await test("a lab with no tests says so instead of 'starter passes'", async () => {
+  const noTests = await lab("Parity no tests");
+  await flow.database
+    .updateTable("coding_exercise_versions")
+    .set({ tests: JSON.stringify({ format: "cases", cases: [] }) })
+    .where("exercise_id", "=", noTests)
+    .execute();
+  const lines = await parityLines(flow.database);
+  const line = lines.find((entry) => entry.startsWith("- Parity no tests ("));
+  assert.ok(line?.endsWith("): no tests"), line);
+});
+
 await test("a lab that was never published is not in the report", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const created = await admin.post(

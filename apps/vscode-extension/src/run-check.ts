@@ -52,13 +52,13 @@ export type StateEvent = (
 type Finished = Extract<RunState, { phase: "finished" }>;
 
 export interface RunCheckDeps {
-  api: Pick<Api, "get">;
+  api: Pick<Api, "get" | "account">;
   /** The name learners see; defaults to the flavour's. */
   name?: string;
   /** An attempt's stored status changed with nothing in memory to show it: redraw the strip. */
   refreshStrip?(labKey: string): void;
-  /** True while the live stream is open: it tells of a verdict, so nobody polls. */
-  streamLive?(): boolean;
+  /** True while the live stream is open for this site: it tells of a verdict, so nobody polls. */
+  streamLive?(site: string): boolean;
   /** Polling uses these; the defaults do not keep the process alive. */
   timers?: { setTimeout(fn: () => void, ms: number): unknown };
   attempts: Attempts;
@@ -130,8 +130,10 @@ export function createRunCheck(deps: RunCheckDeps) {
   // Made but not yet sealed (no key yet): kept in memory only, never written unsealed.
   const unsealed = new Map<
     string,
-    { labKey: string; site: string; plain: AttemptPlain }
+    { labKey: string; site: string; author: string; plain: AttemptPlain }
   >();
+  // Attempts a flush is sealing now: a second flush leaves them to the first.
+  const sealing = new Set<string>();
   const name = deps.name ?? FLAVOUR.displayName;
   const timers = deps.timers ?? timersOf;
   // Whether the status bar has anything to say about `barLab`.
@@ -147,6 +149,8 @@ export function createRunCheck(deps: RunCheckDeps) {
     string,
     { lab: LabState; state: Finished; node: string; printed?: AttemptStatus }
   >();
+  // Who was signed in to a site when its results were last made, so another account never sees them.
+  const viewers = new Map<string, string | undefined>();
   let nodeVersion: string | undefined;
   /** Asked once per session; a failed `node -v` is not kept, so the next run asks again. */
   const learnersNode = async (node: string) => {
@@ -165,24 +169,33 @@ export function createRunCheck(deps: RunCheckDeps) {
   async function flush(): Promise<void> {
     const queued: Array<[string, string]> = [];
     for (const [id, u] of [...unsealed]) {
-      const key = await deps.sealingKey(u.site);
-      if (!key) continue;
-      await deps.outbox.add(
-        u.labKey,
-        u.site,
-        u.plain.assignmentId,
-        id,
-        sealAttempt(u.plain, key),
-      );
-      unsealed.delete(id);
-      await deps.attempts.setStatus(u.labKey, id, "checking");
-      queued.push([u.labKey, id]);
+      if (sealing.has(id)) continue;
+      sealing.add(id);
+      try {
+        const key = await deps.sealingKey(u.site);
+        if (!key) continue;
+        await deps.outbox.add(
+          u.labKey,
+          u.site,
+          u.plain.assignmentId,
+          id,
+          sealAttempt(u.plain, key),
+          u.author,
+        );
+        unsealed.delete(id);
+        queued.push([u.labKey, id]);
+      } finally {
+        sealing.delete(id);
+      }
     }
     await deps.outbox.flush();
-    // Still queued after the send: nothing was delivered, so it waits.
+    // Gone from the outbox: it was sent. Still there: nothing was delivered, so it waits.
+    // The store refuses this if a verdict got in meanwhile.
     for (const [labKey, id] of queued)
-      if (await deps.outbox.has(id))
-        await deps.attempts.setStatus(labKey, id, "waiting");
+      if (!(await deps.outbox.has(id))) {
+        const stored = await deps.attempts.setStatus(labKey, id, "checking");
+        if (stored) show(labKey, stored);
+      }
   }
 
   /** Shows what is known of a lab's newest attempt: course list, status bar, terminal, strip. */
@@ -245,35 +258,47 @@ export function createRunCheck(deps: RunCheckDeps) {
     emit(labKey, state);
   }
 
-  /** The server's answer to an attempt: kept on disk, then shown. One mapping for every way it arrives. */
+  /** What is stored of an attempt, shown: by the run in memory when it is that attempt's, else by the strip. */
+  function show(labKey: string, stored: Attempt): void {
+    const entry = shown.get(labKey);
+    if (entry?.state.attempt.attemptId === stored.attemptId) {
+      entry.state = {
+        ...entry.state,
+        status: stored.status,
+        server: stored.server,
+      };
+      present(labKey);
+    } else deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
+  }
+
+  /** The server's answer to an attempt: kept on disk, then shown from what the store kept. One mapping for every way it arrives. */
   async function answer(
     labKey: string,
     attemptId: string,
     response: SubmitCodingResponse,
   ): Promise<void> {
-    const { status, server } = answerToStatus(response);
-    // A verdict already in is never taken back by a late "still checking".
-    if (status === "checking") {
-      const stored = (await deps.attempts.list(labKey)).find(
-        (a) => a.attemptId === attemptId,
-      )?.status;
-      if (
-        stored === "confirmed" ||
-        stored === "different" ||
-        stored === "not-checked"
-      )
-        return;
-    }
-    await deps.attempts.setStatus(labKey, attemptId, status, server);
-    const entry = shown.get(labKey);
-    if (entry?.state.attempt.attemptId === attemptId) {
-      entry.state = { ...entry.state, status, server };
-      present(labKey);
-    } else deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
-    if (status === "checking") poll(labKey, attemptId);
+    const tests = (await deps.suites.read(labKey).catch(() => undefined))
+      ?.tests;
+    const { status, server } = answerToStatus(response, tests);
+    // A verdict already in is never taken back by a late "still checking": the store decides.
+    const stored = await deps.attempts.setStatus(
+      labKey,
+      attemptId,
+      status,
+      server,
+    );
+    if (!stored) return;
+    show(labKey, stored);
+    if (stored.status === "checking") poll(labKey, attemptId);
   }
 
-  /** Asks the server how an attempt did. A failed ask changes nothing: the next event or poll asks again. */
+  const isChecking = async (labKey: string, attemptId: string) =>
+    (await deps.attempts.list(labKey)).find((a) => a.attemptId === attemptId)
+      ?.status === "checking";
+
+  // Attempts whose last ask failed: a live stream does not excuse them from being asked again.
+  const unanswered = new Set<string>();
+  /** Asks the server how an attempt did. A failed ask changes nothing, and the attempt is asked about again by polling. */
   async function refreshAttempt(
     labKey: string,
     attemptId: string,
@@ -287,29 +312,39 @@ export function createRunCheck(deps: RunCheckDeps) {
         submitCodingResponseSchema,
       );
     } catch {
+      // Only a polled attempt is remembered; poll() forgets it when it stops.
+      if (await isChecking(labKey, attemptId)) {
+        unanswered.add(attemptId);
+        poll(labKey, attemptId);
+      } else unanswered.delete(attemptId);
       return;
     }
+    unanswered.delete(attemptId);
     await answer(labKey, attemptId, response);
   }
 
-  const isChecking = async (labKey: string, attemptId: string) =>
-    (await deps.attempts.list(labKey)).find((a) => a.attemptId === attemptId)
-      ?.status === "checking";
-
   const polling = new Set<string>();
-  /** Without the live stream, asks every 10 s for 2 min; the attempt stays `checking` after that. */
+  /** Asks every 10 s for 2 min (not while a live stream of the site covers it); the attempt stays `checking` after that. */
   function poll(labKey: string, attemptId: string): void {
     if (polling.has(attemptId)) return;
     polling.add(attemptId);
     let waited = 0;
+    const done = () => {
+      polling.delete(attemptId);
+      unanswered.delete(attemptId);
+    };
     const tick = () => {
       waited += POLL_MS;
       void (async () => {
-        if (!deps.streamLive?.()) await refreshAttempt(labKey, attemptId);
+        if (
+          !deps.streamLive?.(labKey.slice(0, labKey.indexOf("|"))) ||
+          unanswered.has(attemptId)
+        )
+          await refreshAttempt(labKey, attemptId);
         if ((await isChecking(labKey, attemptId)) && waited < POLL_FOR_MS)
           timers.setTimeout(tick, POLL_MS);
-        else polling.delete(attemptId);
-      })().catch(() => void polling.delete(attemptId));
+        else done();
+      })().catch(done);
     };
     timers.setTimeout(tick, POLL_MS);
   }
@@ -397,6 +432,9 @@ export function createRunCheck(deps: RunCheckDeps) {
         return say(report.error);
       }
       const attemptId = uuidv7();
+      // Who made it, fixed now: it is only ever sent with this account's token.
+      const author = await deps.api.account(lab.site);
+      viewers.set(lab.site, author);
       const attempt = await deps.attempts.add(
         labKey,
         files,
@@ -404,32 +442,40 @@ export function createRunCheck(deps: RunCheckDeps) {
         suite.versionId,
         { attemptId, suiteHash: suite.suiteHash, status: "waiting" },
       );
-      // Until the server has answered, the bar says so; present() replaces it.
-      setBar(`$(sync~spin) Checking on ${name}`);
-      say(
-        ...formatChecklist({
-          attempt: attempt.n,
-          report,
-          files: files.map((f) => f.path),
-          showHiddenInputs: suite.settings.showHiddenInputs,
-        }),
-      );
+      // A newer run took over while this one was being recorded: the attempt stays in the
+      // history and is still sent, but the bar and the terminal are the newer run's.
+      if (current === mine) {
+        // Until the server has answered, the bar says so; present() replaces it.
+        setBar(`$(sync~spin) Checking on ${name}`);
+        say(
+          ...formatChecklist({
+            attempt: attempt.n,
+            report,
+            files: files.map((f) => f.path),
+            showHiddenInputs: suite.settings.showHiddenInputs,
+          }),
+        );
+      }
       const localNode = await learnersNode(node);
-      unsealed.set(attemptId, {
-        labKey,
-        site: lab.site,
-        plain: {
-          attemptId,
-          assignmentId: lab.assignmentId,
-          versionId: suite.versionId,
-          suiteHash: suite.suiteHash,
-          files,
-          results: report.results.map(toSubmitted),
-          durationMs: Math.min(600_000, Math.round(report.durationMs)),
-          madeAt: attempt.at,
-          nodeVersion: localNode,
-        },
-      });
+      if (author)
+        unsealed.set(attemptId, {
+          labKey,
+          site: lab.site,
+          author,
+          plain: {
+            attemptId,
+            assignmentId: lab.assignmentId,
+            versionId: suite.versionId,
+            suiteHash: suite.suiteHash,
+            files,
+            results: report.results.map(toSubmitted),
+            durationMs: Math.min(600_000, Math.round(report.durationMs)),
+            madeAt: attempt.at,
+            nodeVersion: localNode,
+          },
+        });
+      // Nobody was signed in to make it: it is never sent under whoever signs in later.
+      else await deps.attempts.setStatus(labKey, attemptId, "not-checked");
       try {
         await flush();
       } catch {
@@ -439,6 +485,9 @@ export function createRunCheck(deps: RunCheckDeps) {
         (a) => a.attemptId === attemptId,
       );
       const status = stored?.status ?? "waiting";
+      if (status === "checking") poll(labKey, attemptId);
+      // A newer run of this lab has the screen now: this result is in the history only.
+      if (owners.get(labKey) !== mine) return;
       shown.set(labKey, {
         lab,
         node: localNode,
@@ -454,7 +503,6 @@ export function createRunCheck(deps: RunCheckDeps) {
         },
       });
       present(labKey, true);
-      if (status === "checking") poll(labKey, attemptId);
       finished = true;
     } finally {
       const newest = current === mine;
@@ -472,6 +520,29 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
+  /** Another account is signed in to the site (or none): the old account's results leave the screen. They stay in its own history. */
+  async function accountChanged(site: string): Promise<void> {
+    const now = await deps.api.account(site);
+    if (!viewers.has(site) || viewers.get(site) === now) return;
+    viewers.set(site, now);
+    const mine = (labKey: string) => labKey.startsWith(`${site}|`);
+    for (const [labKey, controller] of [...owners])
+      if (mine(labKey)) {
+        controller.abort(); // a run in progress must not show under the new account
+        owners.delete(labKey);
+        emit(labKey, { phase: "idle" });
+      }
+    for (const labKey of [...shown.keys()])
+      if (mine(labKey)) {
+        shown.delete(labKey);
+        emit(labKey, { phase: "idle" });
+      }
+    if (barLab && mine(barLab)) {
+      setBar(undefined);
+      barLab = undefined;
+    }
+  }
+
   /** Attempts still checking from before (a reloaded window, a dropped stream): ask once, then keep asking. */
   async function reask(labKey: string): Promise<void> {
     for (const a of await deps.attempts.list(labKey))
@@ -485,6 +556,7 @@ export function createRunCheck(deps: RunCheckDeps) {
     run,
     flush,
     reask,
+    accountChanged,
     /** Attempts still to be sent: sealed and queued, or waiting for a key. */
     async pending() {
       return unsealed.size + (await deps.outbox.pending());
@@ -493,10 +565,29 @@ export function createRunCheck(deps: RunCheckDeps) {
     showStatusFor(labKey: string) {
       if (labKey === barLab && barShown) deps.statusBar.show();
       else deps.statusBar.hide?.();
+      void accountChanged(labKey.slice(0, labKey.indexOf("|"))).catch(() => {});
       void reask(labKey).catch(() => {});
     },
     /** The server's answer to an attempt (from the outbox or a fetch). */
     answer,
+    /** An attempt's status changed outside a run (the server refused it): kept, then shown. */
+    async setStatus(
+      labKey: string,
+      attemptId: string,
+      status: AttemptStatus,
+    ): Promise<void> {
+      const stored = await deps.attempts.setStatus(labKey, attemptId, status);
+      if (stored) show(labKey, stored);
+    },
+    /** The lab's stored attempts changed behind our back (the server's history was merged): show what the newest run's attempt says now. */
+    async resync(labKey: string): Promise<void> {
+      const id = shown.get(labKey)?.state.attempt.attemptId;
+      const stored = (await deps.attempts.list(labKey)).find(
+        (a) => a.attemptId === id,
+      );
+      if (stored) show(labKey, stored);
+      if (stored?.status === "checking") poll(labKey, stored.attemptId!);
+    },
     /** A `coding.checked` event: fetch that attempt if it is one of ours. */
     async checked(
       site: string,

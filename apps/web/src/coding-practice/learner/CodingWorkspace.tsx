@@ -296,9 +296,15 @@ export function CodingWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [max, restore]);
 
+  // The code last submitted, until the server's first answer acknowledges it.
+  const submittedFiles = useRef<CodingFile[] | null>(null);
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(editableOnly(draft.files));
+      // Once: a later check verdict must not mark newer edits as saved.
+      if (submittedFiles.current) {
+        draft.markSaved(editableOnly(submittedFiles.current));
+        submittedFiles.current = null;
+      }
       const { status, agreed } = response.check;
       if (status === "checking" || status === "error") {
         // Nothing counts yet: the counts stay the ones from this device.
@@ -476,6 +482,7 @@ export function CodingWorkspace({
       );
       return;
     }
+    submittedFiles.current = files;
     submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,

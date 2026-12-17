@@ -114,6 +114,7 @@ export function createCodingPracticeController({
       learner.listSubmissions(
         actor(request),
         params<{ assignmentId: string }>(request).assignmentId,
+        (request.query as { source?: "editor" | "website" }).source,
       ),
     solution: async (request: FastifyRequest) =>
       learner.solution(

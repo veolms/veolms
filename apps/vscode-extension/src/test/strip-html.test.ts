@@ -188,6 +188,22 @@ describe("strip html", () => {
     assert.ok(out.indexOf("Attempt 5 ·") < out.indexOf("Attempt 1 ·"));
   });
 
+  it("after a window reload the score is the server's when it has answered, else the local one", () => {
+    const server = { passed: 2, total: 8, results: [], nodeVersion: null };
+    const idle = { phase: "idle" } as const;
+    const out = html(
+      model({
+        state: idle,
+        attempts: [{ ...row(3, "different"), server }, row(2, "confirmed")],
+      }),
+    );
+    assert.match(out, /<b>2 of 8<\/b>/);
+    assert.match(
+      html(model({ state: idle, attempts: [row(3, "waiting")] })),
+      /<b>5 of 8<\/b>/,
+    );
+  });
+
   it("a restored copy has no status suffix", () => {
     assert.match(
       html(model({ attempts: [row(2, "local")] })),

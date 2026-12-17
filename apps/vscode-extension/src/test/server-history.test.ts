@@ -157,6 +157,43 @@ describe("server history", () => {
     assert.equal((await at.list(key)).length, 0);
   });
 
+  it("asks for editor attempts only, so the history limit counts them alone", async () => {
+    const { at, key } = fresh();
+    const asked: string[] = [];
+    await refreshServerHistory({
+      api: {
+        get: async (_s: string, path: string) => {
+          asked.push(path);
+          return { submissions: [] };
+        },
+      } as never,
+      attempts: at,
+      site: "s",
+      assignmentId: "a1",
+      log: () => {},
+      changed: () => {},
+    });
+    void key;
+    assert.deepEqual(asked, [
+      "/coding-assignments/a1/submissions?source=editor",
+    ]);
+  });
+
+  it("test names for imported results come from the suite when given", async () => {
+    const { at, key } = fresh();
+    await at.mergeServer(
+      key,
+      [row({ results: [{ id: "t1", passed: false, message: "m" }] })],
+      {
+        format: "cases",
+        cases: [{ id: "t1", name: "adds", hidden: false }],
+      } as never,
+    );
+    const [a] = await at.list(key);
+    assert.equal(a!.results[0]!.name, "adds");
+    assert.equal(a!.results[0]!.hidden, false);
+  });
+
   it("offline opening does not wait for history", async () => {
     const { at, key } = fresh();
     const logs: string[] = [];

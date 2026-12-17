@@ -73,6 +73,21 @@ export const CODING_LIMITS = {
   draftSavesPerMinute: 6,
 } as const;
 
+/**
+ * The most characters a sealed attempt's `ct` can need. The server accepts
+ * 128 KB of code; JSON writes a control character (a NUL) as 6 characters,
+ * and a test message (500 characters) the same; base64url adds a third.
+ */
+const MAX_ATTEMPT_JSON_CHARS =
+  6 * CODING_LIMITS.maxSubmissionBytes +
+  CODING_LIMITS.maxTests * (6 * 500 + 200) +
+  16 * 1024;
+export const ATTEMPT_CIPHERTEXT_MAX_CHARS = Math.ceil(
+  (MAX_ATTEMPT_JSON_CHARS * 4) / 3,
+);
+/** The attempt request body: the ciphertext and the rest of the envelope. */
+export const ATTEMPT_REQUEST_MAX_BYTES = ATTEMPT_CIPHERTEXT_MAX_CHARS + 4096;
+
 const uuid = z.uuid();
 const shortId = z
   .string()
@@ -497,7 +512,7 @@ export const attemptEnvelopeSchema = z.strictObject({
   epk: z.string().max(64),
   iv: z.string().max(32),
   tag: z.string().max(32),
-  ct: z.string().max(400_000),
+  ct: z.string().max(ATTEMPT_CIPHERTEXT_MAX_CHARS),
 });
 export const sendAttemptRequestSchema = z.strictObject({
   envelope: attemptEnvelopeSchema,
@@ -560,6 +575,10 @@ export const codingSubmissionSummarySchema = z.strictObject({
   status: codingCheckStatusSchema,
   attemptId: uuid.nullable(),
   source: z.enum(["website", "editor"]),
+});
+/** `source` keeps only that source's submissions, before the history limit. */
+export const codingSubmissionsQuerySchema = z.object({
+  source: z.enum(["editor", "website"]).optional(),
 });
 export const codingSubmissionsResponseSchema = z.strictObject({
   submissions: z.array(codingSubmissionSummarySchema),

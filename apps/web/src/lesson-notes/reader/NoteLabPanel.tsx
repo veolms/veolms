@@ -30,7 +30,12 @@ import {
   useCodingDraft,
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
-import { withServerResults } from "../../coding-practice/learner/serverCheck";
+import {
+  CHECKING_TEXT,
+  COULD_NOT_CHECK_TEXT,
+  DIFFERENT_TEXT,
+  withServerResults,
+} from "../../coding-practice/learner/serverCheck";
 import { serverChecksLab } from "../../services/coding-practice";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
 import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
@@ -86,7 +91,7 @@ export function NoteLabPanel({
   const [confirmReset, setConfirmReset] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
   // The code last submitted: what the server has once it answers.
-  const submitted = useRef<CodingFile[]>([]);
+  const submitted = useRef<CodingFile[] | null>(null);
 
   const statement = useMemo(
     () => createDiscussionDraft(exercise.statement),
@@ -96,12 +101,18 @@ export function NoteLabPanel({
 
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(
-        editableOnly(
-          submitted.current.length ? submitted.current : draft.latestFiles(),
-        ),
-      );
-      if (response.passed) {
+      // Once, and only the submitted code: newer edits stay unsaved.
+      if (submitted.current) {
+        draft.markSaved(editableOnly(submitted.current));
+        submitted.current = null;
+      }
+      const { status, agreed } = response.check;
+      // Counts are placeholders until the server has checked.
+      if (status === "checking" || status === "error") {
+        setAnnouncement(
+          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+        );
+      } else if (response.passed) {
         // Solved (the server's word, also for a submit sent again later).
         pauseTimer();
         setAnnouncement(
@@ -111,7 +122,9 @@ export function NoteLabPanel({
         );
       } else {
         setAnnouncement(
-          `${response.passedCount} of ${response.totalCount} tests passed.`,
+          agreed === false
+            ? DIFFERENT_TEXT
+            : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
     },

@@ -77,6 +77,7 @@ async function wire(down: ApiError) {
     get: unreachable,
     put: unreachable,
     post: unreachable,
+    account: async () => "u1",
   } as never;
   // What the lab's last open left on disk.
   const suites = createSuiteStore(join(root, "store"));

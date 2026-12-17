@@ -1,4 +1,5 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -46,9 +47,15 @@ export interface SuiteStore {
 
 /** Write to a temp file, then rename: a crash never leaves half a file. */
 export async function writeAtomic(file: string, text: string): Promise<void> {
-  const temp = `${file}.${process.pid}.tmp`;
-  await writeFile(temp, text, "utf8");
-  await rename(temp, file);
+  // Unique per write: two writes of one file (the same blob) in a window cannot share a temp file.
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, text, "utf8");
+    await rename(temp, file);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 const safeJson = (text: string): unknown => {
@@ -160,8 +167,10 @@ export async function loadSuite(
     cached.suiteHash !== suite.suiteHash
   )
     await deps.store.write(labKey, suite);
-  // So an offline run later can still seal its attempt.
-  await loadSealingKey(deps, site);
+  // So an offline run later can still seal its attempt. Not waited for: a stalled
+  // key request (15 s at most, see api.ts) must not hold up reading the lab's files or a check.
+  // The send path asks for the key itself when it seals.
+  void loadSealingKey(deps, site);
   return suite;
 }
 

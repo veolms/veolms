@@ -10,6 +10,8 @@ import {
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
   codingSolutionResponseSchema,
+  ATTEMPT_REQUEST_MAX_BYTES,
+  codingSubmissionsQuerySchema,
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   createCodingExerciseRequestSchema,
@@ -370,6 +372,7 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
         operationId: "listMyCodingSubmissions",
         tags,
         params: assignmentParams,
+        querystring: codingSubmissionsQuerySchema,
         response: {
           200: jsonResponse("My submissions", codingSubmissionsResponseSchema),
           ...errors,
@@ -386,6 +389,8 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/coding-assignments/:assignmentId/attempts",
     {
+      // Over Fastify's 1 MB default: a sealed 128 KB attempt can be larger.
+      bodyLimit: ATTEMPT_REQUEST_MAX_BYTES,
       config: {
         rateLimit: perUser(CODING_LIMITS.attemptsPerHour, "1 hour"),
       },

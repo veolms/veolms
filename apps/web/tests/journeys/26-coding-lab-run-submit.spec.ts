@@ -70,32 +70,40 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
       name: "Result",
       exact: true,
     });
-    let answered = false;
-    const submitAnswered = page
-      .waitForResponse(
-        (reply) =>
-          reply.request().method() === "POST" &&
-          /\/coding-assignments\/[^/]+\/submissions$/u.test(reply.url()),
-        { timeout: 60_000 },
-      )
-      .then(() => {
-        answered = true;
-      });
+    // The reply is held until both checks below are done, so they cannot
+    // race with it.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held: () => void = () => {};
+    const submitHeld = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const submitUrl = /\/coding-assignments\/[^/]+\/submissions$/u;
+    await page.route(submitUrl, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      held();
+      await gate;
+      return route.continue();
+    });
+    const submitAnswered = page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "POST" && submitUrl.test(reply.url()),
+      { timeout: 60_000 },
+    );
     await page.getByRole("button", { name: "Submit", exact: true }).click();
-    // The flag is set when the reply's headers arrive, before the page can
-    // draw it, so a sample that ends with the flag still false is from
-    // before the answer.
-    do {
-      const solved = await page.getByText("Solved", { exact: true }).count();
-      const accepted = await resultPanel
-        .getByRole("heading", { name: "Accepted" })
-        .count();
-      if (!answered) {
-        expect(solved).toBe(0);
-        expect(accepted).toBe(0);
-      }
-    } while (!answered);
+    await submitHeld;
+    try {
+      expect(await page.getByText("Solved", { exact: true }).count()).toBe(0);
+      expect(
+        await resultPanel.getByRole("heading", { name: "Accepted" }).count(),
+      ).toBe(0);
+    } finally {
+      release();
+    }
     await submitAnswered;
+    await page.unroute(submitUrl);
     await expect(
       resultPanel.getByRole("heading", {
         name: /^(Checking your code on ProCodrr…|Accepted)$/u,

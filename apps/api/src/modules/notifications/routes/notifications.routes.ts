@@ -23,6 +23,7 @@ import {
 } from "../../../middlewares/auth.middleware.ts";
 import { createSessionService } from "../../auth/index.ts";
 import { config } from "../../../config.ts";
+import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
@@ -45,6 +46,8 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   const hub = createNotificationStreamHub({
     connectionString: config.DATABASE_URL,
     logger: app.log,
+    settledCodingChecks: (userIds, since) =>
+      settledChecksSince(options.database, userIds, since),
   });
   app.addHook("onClose", async () => {
     await hub.stop();

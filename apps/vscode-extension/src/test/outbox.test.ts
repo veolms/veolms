@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   rm,
@@ -9,11 +10,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 
 import type { AttemptEnvelope, SubmitCodingResponse } from "@veolms/contracts";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import { createOutbox } from "../outbox.ts";
 
 const SITE = "https://x.test";
@@ -38,6 +39,8 @@ describe("outbox", () => {
       ANSWER,
     root = join(dir, String(Math.random())),
     clock = { t: 1_000_000 },
+    /** Who is signed in to the site now. */
+    who = { current: "u1" },
   ) {
     const posts: Array<{ path: string; body: any }> = [];
     const answers: string[] = [];
@@ -51,22 +54,30 @@ describe("outbox", () => {
           path: string,
           _schema: unknown,
           body: any,
+          account?: string,
         ) => {
+          if (account !== undefined && account !== who.current)
+            throw new WrongAccountError(SITE);
           posts.push({ path, body });
           const id = body.envelope.ct as string;
           return reply(id, posts.length);
         },
+        account: async () => who.current,
       } as never,
       onAnswer: (_k, id) => void answers.push(id),
       onRefused: (_k, id) => void refused.push(id),
     });
-    const add = (id: string) =>
-      outbox.add(`${SITE}|${ASSIGNMENT}`, SITE, ASSIGNMENT, id, {
-        ...ENVELOPE,
-        ct: id,
-      });
+    const add = (id: string, author?: string) =>
+      outbox.add(
+        `${SITE}|${ASSIGNMENT}`,
+        SITE,
+        ASSIGNMENT,
+        id,
+        { ...ENVELOPE, ct: id },
+        author,
+      );
     const file = (id: string) => join(root, "outbox", `${id}.json`);
-    return { outbox, posts, answers, refused, add, root, clock, file };
+    return { outbox, posts, answers, refused, add, root, clock, file, who };
   }
 
   it("an attempt is sealed and queued, then sent once when online", async () => {
@@ -141,6 +152,47 @@ describe("outbox", () => {
     );
   });
 
+  it("a lock with a half-written stamp is removed by its own window", async () => {
+    const t = setup();
+    await t.add("a1");
+    const handle = await open(join(t.root, "outbox", "probe"), "w");
+    const proto = Object.getPrototypeOf(handle);
+    await handle.close();
+    const original = proto.writeFile;
+    const patched = mock.method(
+      proto,
+      "writeFile",
+      async function (this: any, data: string) {
+        await original.call(this, data.slice(0, 3)); // a short write, then the disk fails
+        throw new Error("ENOSPC");
+      },
+    );
+    await assert.rejects(t.outbox.flush(), /ENOSPC/);
+    patched.mock.restore();
+    await assert.rejects(readFile(join(t.root, "outbox", ".lock")));
+    await t.outbox.flush(); // not blocked for the stale wait
+    assert.equal(t.posts.length, 1);
+  });
+
+  it("a stored outcome is told only when its author is signed in", async () => {
+    const t = setup();
+    await t.add("a1"); // made by u1
+    const item = JSON.parse(await readFile(t.file("a1"), "utf8"));
+    await writeFile(
+      t.file("a1"),
+      JSON.stringify({ ...item, outcome: { answer: ANSWER } }),
+    );
+    t.who.current = "u2";
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, []);
+    assert.equal(await t.outbox.pending(), 1); // kept for u1
+    t.who.current = "u1";
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, ["a1"]);
+    assert.equal(await t.outbox.pending(), 0);
+    assert.equal(t.posts.length, 0); // told, never sent again
+  });
+
   it("a callback that throws does not stop the pass", async () => {
     const root = join(dir, "throwing");
     const posts: string[] = [];
@@ -152,16 +204,92 @@ describe("outbox", () => {
           posts.push(body.envelope.ct);
           return ANSWER;
         },
+        account: async () => "u1",
       } as never,
       onAnswer: () => {
-        throw new Error("disk full");
+        if (broken) throw new Error("disk full");
+        saved.push("ok");
       },
       onRefused: () => {},
     });
+    let broken = true;
+    const saved: string[] = [];
     for (const id of ["a1", "a2"])
       await outbox.add("k", SITE, ASSIGNMENT, id, { ...ENVELOPE, ct: id });
     await outbox.flush();
-    assert.equal(posts.length, 2);
+    assert.equal(posts.length, 2); // the failure did not stop the pass
+    // The delivery record stays until the local outcome is saved.
+    assert.equal(await outbox.pending(), 2);
+    broken = false;
+    await outbox.flush();
+    assert.equal(posts.length, 2); // told again, not sent again
+    assert.deepEqual(saved, ["ok", "ok"]);
+    assert.equal(await outbox.pending(), 0);
+  });
+
+  it("a refusal whose local record failed is told again, not sent again", async () => {
+    let broken = true;
+    const told: string[] = [];
+    const root = join(dir, "refused-retry");
+    const outbox = createOutbox({
+      root,
+      now: () => 1_000_000,
+      api: {
+        post: async () => {
+          throw new ApiError(409, "taken");
+        },
+        account: async () => "u1",
+      } as never,
+      onAnswer: () => {},
+      onRefused: (_k, id) => {
+        if (broken) throw new Error("disk full");
+        told.push(id);
+      },
+    });
+    await outbox.add("k", SITE, ASSIGNMENT, "a1", ENVELOPE);
+    await outbox.flush();
+    assert.equal(await outbox.pending(), 1);
+    broken = false;
+    await outbox.flush();
+    assert.deepEqual(told, ["a1"]);
+    assert.equal(await outbox.pending(), 0);
+  });
+
+  it("an attempt is sent only under the account that made it", async () => {
+    const t = setup();
+    await t.add("a1"); // made while u1 is signed in
+    t.who.current = "u2"; // another learner signs in on this computer
+    await t.add("b1"); // u2's own attempt
+    await t.outbox.flush();
+    // u1's code was not sent with u2's token, and was not touched.
+    assert.deepEqual(
+      t.posts.map((p) => p.body.envelope.ct),
+      ["b1"],
+    );
+    assert.equal(JSON.parse(await readFile(t.file("a1"), "utf8")).author, "u1");
+    assert.equal(JSON.parse(await readFile(t.file("a1"), "utf8")).tries, 0);
+    assert.deepEqual(t.refused, []);
+    t.who.current = "u1"; // u1 signs in again
+    await t.outbox.flush();
+    assert.deepEqual(
+      t.posts.map((p) => p.body.envelope.ct),
+      ["b1", "a1"],
+    );
+    assert.deepEqual(t.answers, ["b1", "a1"]);
+  });
+
+  it("an attempt queued with no one signed in is refused, not kept without an author", async () => {
+    const outbox = createOutbox({
+      root: join(dir, "nobody"),
+      now: () => 1_000_000,
+      api: {
+        post: async () => ANSWER,
+        account: async () => undefined,
+      } as never,
+      onAnswer: () => {},
+      onRefused: () => {},
+    });
+    await assert.rejects(outbox.add("k", SITE, ASSIGNMENT, "a1", ENVELOPE));
     assert.equal(await outbox.pending(), 0);
   });
 

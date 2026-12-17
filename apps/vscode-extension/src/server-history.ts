@@ -1,6 +1,7 @@
 import {
   codingSubmissionsResponseSchema,
   type CodingSubmissionSummary,
+  type CodingTests,
 } from "@veolms/contracts";
 
 import type { Api } from "./api.ts";
@@ -14,7 +15,7 @@ export function pullServerHistory(
   return api
     .get(
       site,
-      `/coding-assignments/${encodeURIComponent(assignmentId)}/submissions`,
+      `/coding-assignments/${encodeURIComponent(assignmentId)}/submissions?source=editor`,
       codingSubmissionsResponseSchema,
     )
     .then((data) => data.submissions);
@@ -31,6 +32,8 @@ export async function refreshServerHistory(deps: {
   assignmentId: string;
   log(line: string): void;
   changed(): void;
+  /** The lab's suite (named tests, which are hidden), when it is on disk. */
+  tests?(labKey: string): Promise<CodingTests | undefined>;
 }): Promise<void> {
   try {
     const rows = await pullServerHistory(
@@ -39,7 +42,8 @@ export async function refreshServerHistory(deps: {
       deps.assignmentId,
     );
     const labKey = `${deps.site}|${deps.assignmentId}`;
-    if (await deps.attempts.mergeServer(labKey, rows)) deps.changed();
+    const tests = await deps.tests?.(labKey).catch(() => undefined);
+    if (await deps.attempts.mergeServer(labKey, rows, tests)) deps.changed();
   } catch (error) {
     deps.log(`Server attempts not pulled: ${String(error)}`);
   }

@@ -43,7 +43,10 @@ export function useSubmitWithRetry(
   const [watching, setWatching] = useState<{
     response: SubmitCodingResponse;
     giveUpAt: number;
+    run: number;
   } | null>(null);
+  // Counts the runs and sends: a verdict belongs to the run it was sent in.
+  const run = useRef(0);
   const attempt = useRef(0);
   const timer = useRef<number | null>(null);
   const recorded = useRef(onRecorded);
@@ -53,12 +56,17 @@ export function useSubmitWithRetry(
 
   /** The server's word on a submit, or that it is still checking. */
   const answered = useCallback(
-    (response: SubmitCodingResponse, local?: SubmitCodingRequest) => {
+    (
+      response: SubmitCodingResponse,
+      runOf: number,
+      local?: SubmitCodingRequest,
+    ) => {
       const { status, agreed } = response.check;
       if (status === "checking") {
         setWatching({
           response,
           giveUpAt: Date.now() + CHECK_GIVE_UP_MS,
+          run: runOf,
         });
         setOutcome({
           kind: "checking",
@@ -100,18 +108,26 @@ export function useSubmitWithRetry(
   useEffect(() => {
     if (!watching || !row || row.status === "checking") return;
     refreshAfterCheck();
-    answered({
-      ...watching.response,
-      passed: row.passed,
-      passedCount: row.passedCount,
-      totalCount: row.totalCount,
-      check: {
-        ...watching.response.check,
-        status: row.status,
-        agreed: row.status === "checked" ? row.passed : null,
-        results: row.results,
+    // A newer run has started since: its screen is not this verdict's.
+    if (watching.run !== run.current) {
+      setWatching(null);
+      return;
+    }
+    answered(
+      {
+        ...watching.response,
+        passed: row.passed,
+        passedCount: row.passedCount,
+        totalCount: row.totalCount,
+        check: {
+          ...watching.response.check,
+          status: row.status,
+          agreed: row.status === "checked" ? row.passed : null,
+          results: row.results,
+        },
       },
-    });
+      watching.run,
+    );
   }, [watching, row, answered, refreshAfterCheck]);
   useEffect(() => {
     if (!watching) return undefined;
@@ -125,11 +141,12 @@ export function useSubmitWithRetry(
   const send = useCallback(
     (payload: SubmitCodingRequest) => {
       if (timer.current) window.clearTimeout(timer.current);
+      const sentIn = ++run.current;
       mutation.mutate(payload, {
         onSuccess: (response) => {
           writePendingSubmit(assignmentId, null);
           attempt.current = 0;
-          answered(response, payload);
+          answered(response, sentIn, payload);
         },
         onError: (error) => {
           const apiError = getApiError(error);
@@ -196,6 +213,9 @@ export function useSubmitWithRetry(
     submit: send,
     sending: mutation.isPending,
     outcome,
-    clearOutcome: () => setOutcome(null),
+    clearOutcome: () => {
+      run.current += 1;
+      setOutcome(null);
+    },
   };
 }

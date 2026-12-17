@@ -29,14 +29,20 @@ interface Queued {
   site: string;
   assignmentId: string;
   envelope: AttemptEnvelope;
+  /** The account that made it (`accountOf`): only that account's token may send it. */
+  author?: string;
+  /** What the server said, kept until the local record has it. */
+  outcome?: Outcome;
   tries: number;
   /** Not before this time (ms since 1970). */
   nextAt: number;
 }
 
+type Outcome = { answer: SubmitCodingResponse } | { refused: true };
+
 export interface OutboxDeps {
   root: string;
-  api: Pick<Api, "post">;
+  api: Pick<Api, "post" | "account">;
   now(): number;
   log?(line: string): void;
   /** The server took the attempt (it may still be checking it). */
@@ -56,6 +62,8 @@ export interface Outbox {
     assignmentId: string,
     attemptId: string,
     envelope: AttemptEnvelope,
+    /** Who made it; default: the account signed in to `site` now. */
+    author?: string,
   ): Promise<void>;
   /** Sends what is due, once, even with two windows open. Never throws for a failed send. */
   flush(): Promise<void>;
@@ -91,9 +99,20 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     for (let again = 0; again < 3; again++) {
       try {
         const handle = await open(lockFile, "wx");
-        await handle.writeFile(stamp(owner));
-        await handle.close();
-        return true;
+        const mine = stamp(owner);
+        try {
+          await handle.writeFile(mine);
+          await handle.close();
+          return true;
+        } catch (error) {
+          // A lock with no stamp would block every window for a minute: give it back.
+          await handle.close().catch(() => {});
+          // Ours if it holds nothing or only the start of our own stamp (a short write).
+          const text = await readIfExists(lockFile);
+          if (text !== undefined && mine.startsWith(text))
+            await rm(lockFile, { force: true });
+          throw error;
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         const held = await readLock();
@@ -125,10 +144,22 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     return true;
   }
 
-  /** A failing callback must not stop the pass; the envelope is already gone, so the failure is only logged. */
-  async function tell(callback: () => void | Promise<void>): Promise<void> {
+  /**
+   * The server's word is written into the envelope first and the envelope goes only
+   * once the local record has it; if that fails it stays, and the next pass tells
+   * again without sending. A failure never stops the pass.
+   */
+  async function settle(id: string, item: Queued, outcome: Outcome) {
+    if (!item.outcome) {
+      item.outcome = outcome;
+      // Not saved: the local record is tried anyway, and the envelope stays if that fails too.
+      await writeAtomic(fileOf(id), JSON.stringify(item)).catch(() => {});
+    }
     try {
-      await callback();
+      if ("answer" in outcome)
+        await deps.onAnswer(item.labKey, id, outcome.answer);
+      else await deps.onRefused(item.labKey, id);
+      await rm(fileOf(id), { force: true });
     } catch (error) {
       deps.log?.(`Could not record the server's answer: ${String(error)}`);
     }
@@ -146,7 +177,14 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       await rename(fileOf(id), join(dir, `${id}.broken`));
       return;
     }
-    if (item.nextAt > deps.now() || signedOut.has(item.site)) return;
+    if (item.outcome) {
+      // Told only to its author's record; under another account it is kept for them.
+      if (item.author && (await deps.api.account(item.site)) !== item.author)
+        return;
+      return settle(id, item, item.outcome);
+    }
+    const waitKey = `${item.site}\n${item.author ?? ""}`;
+    if (item.nextAt > deps.now() || signedOut.has(waitKey)) return;
     let response: SubmitCodingResponse;
     try {
       response = await deps.api.post(
@@ -154,16 +192,16 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         `/coding-assignments/${encodeURIComponent(item.assignmentId)}/attempts`,
         submitCodingResponseSchema,
         { envelope: item.envelope },
+        item.author,
       );
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       // 404: the lab is gone for good. 403 keeps retrying: access may come back.
       if (status === 400 || status === 404 || status === 409) {
-        await rm(fileOf(id), { force: true });
-        await tell(() => deps.onRefused(item.labKey, id));
+        await settle(id, item, { refused: true });
       } else if (status === 401) {
-        // The token is gone: asking again waits for a sign-in.
-        signedOut.add(item.site);
+        // The token is gone, or it is another account's: the attempt waits, untouched, for its author to sign in.
+        signedOut.add(waitKey);
       } else {
         // Offline, 429, 5xx, or any other answer: kept, tried again later.
         item.nextAt =
@@ -174,18 +212,20 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       }
       return;
     }
-    await rm(fileOf(id), { force: true });
-    await tell(() => deps.onAnswer(item.labKey, id, response));
+    await settle(id, item, { answer: response });
   }
 
   return {
-    async add(labKey, site, assignmentId, attemptId, envelope) {
+    async add(labKey, site, assignmentId, attemptId, envelope, author) {
+      const by = author ?? (await deps.api.account(site));
+      if (!by) throw new Error(`Not signed in to ${site}.`);
       await mkdir(dir, { recursive: true });
       const item: Queued = {
         labKey,
         site,
         assignmentId,
         envelope,
+        author: by,
         tries: 0,
         nextAt: 0,
       };

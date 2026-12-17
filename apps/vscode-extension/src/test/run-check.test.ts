@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
 import { generateSealingKeyPair, openAttempt } from "@veolms/code-checker/seal";
 import { attemptPlainSchema, type AttemptEnvelope } from "@veolms/contracts";
 
-import { ApiError } from "../api.ts";
-import type { Attempt } from "../attempts.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
+import { mayMove, type Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
 import { showLab } from "../lab-run.ts";
+import { createOutbox } from "../outbox.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
 
@@ -39,7 +43,11 @@ const suiteOf = (kind: "function" | "node"): LabSuite => ({
   statement: "",
   kind,
   entry: { file: "main.js" },
-  tests: { format: "cases", cases: [] } as never,
+  // The server names a test by its id: names and hidden come from here.
+  tests: {
+    format: "cases",
+    cases: ["a", "b"].map((id) => ({ id, name: id, hidden: false })),
+  } as never,
   supportFiles: [],
   readOnlyFiles: [],
   hints: [],
@@ -75,6 +83,10 @@ function setup(
     /** What GET .../attempts/:id answers; throws offline by default. */
     get?: (path: string) => Promise<unknown>;
     streamLive?: boolean;
+    /** The site the live stream is open for; default: the lab's own. */
+    streamFor?: string;
+    /** Who made the attempt; null: nobody was signed in. */
+    author?: string | null;
   } = {},
 ) {
   const kind = opts.kind ?? "function";
@@ -82,7 +94,11 @@ function setup(
   const written: string[] = [];
   const attemptsAdded: Attempt[] = [];
   const statuses: Array<[string, string]> = [];
-  const queued: Array<{ attemptId: string; envelope: AttemptEnvelope }> = [];
+  const queued: Array<{
+    attemptId: string;
+    envelope: AttemptEnvelope;
+    author?: string;
+  }> = [];
   let flushes = 0;
   const posts: Array<{ path: string; body: any }> = [];
   const programs: any[] = [];
@@ -102,6 +118,8 @@ function setup(
   let runIndex = 0;
   const deps = {
     api: {
+      account: async () =>
+        opts.author === null ? undefined : (opts.author ?? "acct-A"),
       get: async (_s: string, path: string) => {
         // The lab's checks are fetched here too; only attempt asks are counted.
         if (opts.get && path.includes("/attempts/")) {
@@ -145,6 +163,7 @@ function setup(
         attemptsAdded.push(a);
         return a;
       },
+      // Like the real store: a pending write never takes back a verdict; returns what is kept.
       setStatus: async (
         _k: string,
         id: string,
@@ -153,8 +172,12 @@ function setup(
       ) => {
         statuses.push([id, status]);
         const a = attemptsAdded.find((x) => x.attemptId === id);
-        if (a) a.status = status as never;
-        if (a && server) a.server = server;
+        if (!a) return undefined;
+        if (mayMove(a.status, status as never)) {
+          a.status = status as never;
+          if (server) a.server = server;
+        }
+        return { ...a };
       },
       list: async () => [...attemptsAdded].reverse(),
     } as never,
@@ -165,7 +188,8 @@ function setup(
         _a: string,
         attemptId: string,
         envelope: AttemptEnvelope,
-      ) => void queued.push({ attemptId, envelope }),
+        author?: string,
+      ) => void queued.push({ attemptId, envelope, author }),
       flush: async () => void flushes++,
       has: async () => opts.stillQueued ?? false,
       pending: async () => 0,
@@ -198,7 +222,8 @@ function setup(
       },
     },
     refreshStrip: (k: string) => void refreshed.push(k),
-    streamLive: () => opts.streamLive ?? false,
+    streamLive: (site: string) =>
+      (opts.streamLive ?? false) && (opts.streamFor ?? site) === site,
     reportResult: (_lab: unknown, passed: number, total: number) => {
       reports.push([passed, total]);
       bar.text = "page";
@@ -829,5 +854,367 @@ describe("the server's verdict", () => {
     t.timers.shift()!();
     await settle();
     assert.deepEqual(t.gets, []);
+  });
+});
+
+const confirmedOf = (id: string) =>
+  answerOf(id, { agreed: true, results: [result("a", true)] });
+
+describe("who made an attempt, and what its answer is called", () => {
+  it("an attempt is queued under the account that made it, even if another signs in before it is sealed", async () => {
+    const t = setup({ key: false, author: "acct-A" });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    // Another learner signs in on this computer before the key arrives.
+    (t.deps as any).api.account = async () => "acct-B";
+    (t.deps as any).sealingKey = async () => KEY;
+    await rc.flush();
+    assert.deepEqual(
+      t.queued.map((q) => q.author),
+      ["acct-A"],
+    );
+  });
+
+  it("an attempt made with nobody signed in is never queued: it is not checked", async () => {
+    const t = setup({ author: null });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(t.queued, []);
+    assert.equal(await rc.pending(), 0);
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "not-checked");
+  });
+
+  it("an attempt made by account A is never sent with account B's token, and goes out once A is back", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pc-run-"));
+    try {
+      const t = setup({ author: "acct-A" });
+      const who = { current: "acct-A", online: false };
+      const clock = { t: 1_000_000 };
+      const delivered: Array<{ as: string; id: string }> = [];
+      const outbox = createOutbox({
+        root,
+        now: () => clock.t,
+        api: {
+          account: async () => who.current,
+          // Like api.post with an account: another account's token sends nothing.
+          post: async (
+            _s: string,
+            _p: string,
+            _schema: unknown,
+            body: any,
+            account?: string,
+          ) => {
+            if (account !== undefined && account !== who.current)
+              throw new WrongAccountError(SITE);
+            if (!who.online) throw new ApiError(0, "offline");
+            delivered.push({ as: who.current, id: body.envelope.ct });
+            return answerOf("x", { status: "checking" });
+          },
+        } as never,
+        onAnswer: async () => {},
+        onRefused: async () => {},
+      });
+      (t.deps as any).outbox = outbox;
+      const rc = createRunCheck(t.deps);
+      await rc.run(lab("function"), "/f"); // offline: queued
+      assert.equal(await rc.pending(), 1);
+      who.current = "acct-B";
+      who.online = true;
+      await rc.flush();
+      assert.equal(delivered.length, 0);
+      assert.equal(await rc.pending(), 1);
+      who.current = "acct-A";
+      clock.t += 3_600_000; // past the retry wait of the first failed send
+      await rc.flush();
+      assert.deepEqual(
+        delivered.map((d) => d.as),
+        ["acct-A"],
+      );
+      assert.equal(await rc.pending(), 0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("when another account signs in, the old account's result leaves the strip, the list and the status bar", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.equal(seen.at(-1)!.phase, "finished");
+    await rc.accountChanged(SITE); // same account: nothing moves
+    assert.equal(seen.at(-1)!.phase, "finished");
+    t.calls.length = 0;
+    who.current = "acct-B"; // A signed out and B signed in, no reload
+    await rc.accountChanged(SITE);
+    assert.deepEqual(seen.at(-1), { phase: "idle" });
+    assert.equal(t.calls.at(-1), "hide");
+    // A's answer arriving late shows nothing for B.
+    const id = t.attemptsAdded[0]!.attemptId!;
+    const before = seen.length;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { status: "confirmed" } as never),
+    );
+    assert.equal(seen.length, before);
+  });
+
+  it("the server's results are named from the lab's suite; a test it does not know stays hidden", async () => {
+    const t = setup({ results: [[result("a", true), result("b", true)]] });
+    (t.deps as any).suites.read = async () => ({
+      ...suiteOf("function"),
+      tests: {
+        format: "cases",
+        cases: [
+          { id: "a", name: "first", hidden: false },
+          { id: "b", name: "second", hidden: true },
+        ],
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, {
+        agreed: false,
+        results: [result("a", true), result("b", false), result("zzz", false)],
+      }),
+    );
+    assert.deepEqual(
+      t.attemptsAdded[0]!.server!.results.map((r) => [r.name, r.hidden]),
+      [
+        ["first", false],
+        ["second", true],
+        ["zzz", true],
+      ],
+    );
+  });
+});
+
+describe("sealing and sending", () => {
+  it("two flushes at once seal and queue an attempt once", async () => {
+    const t = setup({ key: false });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    (t.deps as any).sealingKey = async () => {
+      await gate;
+      return KEY;
+    };
+    const both = Promise.all([rc.flush(), rc.flush()]);
+    await settle();
+    release();
+    await both;
+    assert.equal(t.queued.length, 1);
+    assert.equal(await rc.pending(), 0);
+  });
+
+  it("a flush that failed leaves the attempt to be sealed by the next one", async () => {
+    const t = setup({ key: false });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    (t.deps as any).sealingKey = async () => KEY;
+    const add = (t.deps as any).outbox.add;
+    (t.deps as any).outbox.add = async () => {
+      throw new Error("disk full");
+    };
+    await assert.rejects(rc.flush(), { message: "disk full" });
+    assert.equal(await rc.pending(), 1);
+    (t.deps as any).outbox.add = add;
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+    assert.equal(await rc.pending(), 0);
+  });
+
+  it("a verdict that arrives while the flush sends is not taken back by the flush", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    (t.deps as any).outbox.flush = async () => {
+      const id = t.attemptsAdded[0]!.attemptId!;
+      await rc.answer(keyOf(ID), id, confirmedOf(id));
+    };
+    await rc.run(lab("function"), "/f");
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "confirmed");
+  });
+
+  it("a late still-checking answer shows what the store kept, not what it asked for", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: false, results: [result("a", false)] }),
+    );
+    // This answer read the old status before the verdict was saved.
+    const list = (t.deps as any).attempts.list;
+    (t.deps as any).attempts.list = async () =>
+      (await list()).map((a: Attempt) => ({ ...a, status: "checking" }));
+    await rc.answer(keyOf(ID), id, answerOf(id, { status: "checking" }));
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "different");
+    assert.equal(t.timers.length, 1); // only the poll the run started
+  });
+});
+
+describe("the strip follows the stored status", () => {
+  it("a refused offline attempt shows not checked, not the cached waiting", async () => {
+    const t = setup({ stillQueued: true });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    assert.ok((seen.at(-1) as any).status === "waiting");
+    await rc.setStatus(keyOf(ID), id, "not-checked");
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "not-checked");
+  });
+
+  it("a merged server history that finished the attempt shows its verdict", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.ok((seen.at(-1) as any).status === "checking");
+    // The history merge wrote this behind the run's back.
+    t.attemptsAdded[0]!.status = "confirmed";
+    t.attemptsAdded[0]!.server = {
+      passed: 1,
+      total: 1,
+      results: [],
+      nodeVersion: null,
+    };
+    await rc.resync(keyOf(ID));
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "confirmed");
+    assert.equal(t.bar.text, "✓ 1 of 1");
+  });
+});
+
+describe("a run that lost the lab to a newer run", () => {
+  it("keeps its attempt in the history and sends it, but does not replace what the newer run shows", async () => {
+    const t = setup({ results: [[result("a", true)], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let sends = 0;
+    // Only the first run's send waits.
+    (t.deps as any).outbox.flush = async () => {
+      if (sends++ === 0) await gate;
+    };
+    const first = rc.run(lab("function"), "/f");
+    await settle();
+    await rc.run(lab("function"), "/f");
+    const second = t.attemptsAdded[1]!;
+    release();
+    await first;
+    assert.equal(t.attemptsAdded.length, 2);
+    assert.equal(t.queued.length, 2);
+    // What the lab shows is still the second run's attempt, and its answer reaches it.
+    const last = seen.at(-1)!;
+    assert.ok(
+      last.phase === "finished" && last.attempt.attemptId === second.attemptId,
+    );
+    await rc.answer(
+      keyOf(ID),
+      second.attemptId!,
+      confirmedOf(second.attemptId!),
+    );
+    const after = seen.at(-1)!;
+    assert.ok(
+      after.phase === "finished" &&
+        after.attempt.attemptId === second.attemptId &&
+        after.status === "confirmed",
+    );
+  });
+});
+
+describe("asking for a verdict again", () => {
+  it("a failed fetch after coding.checked is retried by polling even while the stream is live", async () => {
+    let fail = true;
+    let answer: unknown;
+    const t = setup({
+      streamLive: true,
+      get: async () => {
+        if (fail) throw new ApiError(0, "offline");
+        return answer;
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.checked(SITE, ID, id); // the event came; the fetch failed
+    assert.equal(t.gets.length, 1);
+    fail = false;
+    answer = confirmedOf(id);
+    t.timers.shift()!();
+    await settle();
+    assert.equal(t.gets.length, 2);
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+  });
+
+  it("a failed fetch for an attempt that is not checking is not remembered as unanswered", async () => {
+    const t = setup({
+      streamLive: true,
+      stillQueued: true, // the attempt is still waiting, not checking
+      get: async () => {
+        throw new ApiError(0, "offline");
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.checked(SITE, ID, id);
+    assert.equal(t.gets.length, 1);
+    t.attemptsAdded[0]!.status = "checking"; // later it starts checking
+    await rc.resync(keyOf(ID));
+    t.timers.shift()!(); // the live stream covers it: nothing to ask
+    await settle();
+    assert.equal(t.gets.length, 1);
+  });
+
+  it("the retries stop after the usual 2 minutes", async () => {
+    const t = setup({
+      streamLive: true,
+      get: async () => {
+        throw new ApiError(0, "offline");
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    await rc.checked(SITE, ID, t.attemptsAdded[0]!.attemptId!);
+    for (let i = 0; i < 12; i++) {
+      t.timers.splice(0)[0]!();
+      await settle();
+    }
+    assert.equal(t.timers.length, 0);
+    assert.equal(t.gets.length, 13);
+  });
+
+  it("a stream open for another site does not excuse this site's attempt from polling", async () => {
+    const t = setup({
+      streamLive: true,
+      streamFor: "https://other.test",
+      get: async () => answerOf("x", { status: "checking" }),
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.timers.shift()!();
+    await settle();
+    assert.equal(t.gets.length, 1);
   });
 });

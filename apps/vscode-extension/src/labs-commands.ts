@@ -283,7 +283,19 @@ export function createLabs(deps: LabsDeps) {
           site: args.site,
           assignmentId: args.assignmentId,
           log: deps.log,
-          changed: () => deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
+          tests: async (k) => (await deps.check.suites.read(k))?.tests,
+          // The merge can finish an attempt the strip still shows as checking.
+          changed: () => {
+            const labKey = `${args.site}|${args.assignmentId}`;
+            deps.suiteReady?.(labKey);
+            void runCheckNow
+              .resync(labKey)
+              .catch((error) =>
+                deps.log(
+                  `labs: could not refresh the attempt — ${reason(error)}`,
+                ),
+              );
+          },
         });
         await deps.enterFocus({
           folder: lab.folder,
@@ -580,6 +592,8 @@ export function createLabs(deps: LabsDeps) {
     flushAttempts: () => runCheckNow.flush().catch(() => {}),
     pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
+    /** Another account (or nobody) is signed in to the site: the old results leave the screen. */
+    accountChanged: runCheckNow.accountChanged,
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
     async reaskChecking(): Promise<void> {
       try {
@@ -596,6 +610,9 @@ export function createLabs(deps: LabsDeps) {
     },
     /** The server's answer to an attempt, from the outbox or a fetch. */
     answer: runCheckNow.answer,
+    /** The server refused an attempt: it is `not-checked`, here and on screen. */
+    refused: (labKey: string, attemptId: string) =>
+      runCheckNow.setStatus(labKey, attemptId, "not-checked"),
     /** A `coding.checked` event arrived. */
     checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */

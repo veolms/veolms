@@ -92,7 +92,14 @@ export interface LabSyncDeps {
 }
 
 type Outcome = "none" | "pulled" | "pushed" | "recorded" | "resolved";
-type Result = Outcome | "blocked" | "failed";
+/**
+ * "offline": the site could not be reached (or was too busy), so the call will be tried again.
+ * "signed-out": nobody (or the wrong account) is signed in, a 401; not retried, the extension already asks to sign in.
+ * "failed": the site answered and refused. "error": this computer's files could not be read or written.
+ */
+type Result =
+  Outcome | "blocked" | "failed" | "offline" | "signed-out" | "error";
+type Refusal = "failed" | "offline" | "signed-out";
 /** A question the learner has not answered yet. It never rejects. */
 interface Question {
   pending: Promise<Result>;
@@ -163,16 +170,19 @@ export function createLabSync(deps: LabSyncDeps) {
     if (dirty.size > 0) schedule(QUIET_MS);
   }
 
-  /** Not uploaded, not lost: it stays dirty and goes again later. */
-  function failed(folder: string, error: unknown): "failed" {
+  /** Not uploaded, not lost: a call that can be tried again stays dirty and goes again later. */
+  function failed(folder: string, error: unknown): Refusal {
     if (!(error instanceof ApiError)) throw error;
     const { status } = error;
+    if (status === 401) return "signed-out";
     if (status === 429 || status === 0 || status >= 500) {
       const delay = status === 429 ? RETRY_429_MS : RETRY_MS;
       dirty.add(folder);
       notBefore = deps.now() + delay;
       schedule(delay);
-    } else showError(error.message);
+      return "offline";
+    }
+    showError(error.message);
     return "failed";
   }
 
@@ -253,7 +263,7 @@ export function createLabSync(deps: LabSyncDeps) {
     folder: string,
     state: LabState,
     texts: Record<string, string | undefined>,
-  ): Promise<"pushed" | "none" | "failed"> {
+  ): Promise<"pushed" | "none" | Refusal> {
     const files: { path: string; content: string }[] = [];
     const skipped: string[] = [];
     for (const [path, content] of Object.entries(texts)) {
@@ -342,7 +352,7 @@ export function createLabSync(deps: LabSyncDeps) {
     const pending = ask()
       .catch((): Result => {
         showError("The lab files could not be synced. Check the folder.");
-        return "failed";
+        return "error";
       })
       .finally(() => questions.delete(folder));
     questions.set(folder, pending);
@@ -443,8 +453,10 @@ export function createLabSync(deps: LabSyncDeps) {
           if (!now) return "none";
           if (choice === USE_ONLINE)
             await pull(folder, now.state, draft.files, draft.updatedAt);
-          else if ((await push(folder, now.state, now.texts)) === "failed")
-            return "failed";
+          else {
+            const pushed = await push(folder, now.state, now.texts);
+            if (pushed !== "pushed" && pushed !== "none") return pushed;
+          }
           return "resolved";
         } catch (error) {
           return failed(folder, error);
@@ -479,7 +491,7 @@ export function createLabSync(deps: LabSyncDeps) {
     locked(folder, () => reconcile(folder));
 
   return {
-    /** "blocked": a question is open. "failed": the site could not be reached or refused. */
+    /** "blocked": a question is open. "offline": the site could not be reached. "signed-out": a 401. "failed": the site refused. "error": this computer's files. */
     async check(folder: string, opts: { wait: boolean }): Promise<Result> {
       dismissed.delete(folder);
       const result = await run(folder);
@@ -507,10 +519,13 @@ export function createLabSync(deps: LabSyncDeps) {
       if (typeof result !== "string") return "blocked";
       return result === "pushed"
         ? "uploaded"
-        : result === "failed"
-          ? "failed"
-          : result === "blocked"
-            ? "blocked"
+        : result === "blocked"
+          ? "blocked"
+          : result === "failed" ||
+              result === "offline" ||
+              result === "signed-out" ||
+              result === "error"
+            ? "failed"
             : "nothing";
     },
 

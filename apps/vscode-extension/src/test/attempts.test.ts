@@ -13,7 +13,12 @@ import { after, before, describe, it } from "node:test";
 
 import type { CheckReport } from "@veolms/code-checker";
 
-import { MAX_ATTEMPTS, answerToStatus, createAttempts } from "../attempts.ts";
+import {
+  MAX_ATTEMPTS,
+  answerToStatus,
+  createAttempts,
+  serverResults,
+} from "../attempts.ts";
 import { sha256 } from "../local-fs.ts";
 
 const report = (passed: boolean, count = 1): CheckReport => ({
@@ -81,6 +86,41 @@ describe("attempts", () => {
     assert.equal(a!.status, "confirmed");
     assert.deepEqual(a!.server, server);
     assert.equal(a!.suiteHash, "h");
+  });
+
+  it("a late waiting or checking write never takes back a verdict", async () => {
+    const { at, key } = fresh();
+    await at.add(key, file("a"), report(true), "v1", {
+      attemptId: "a1",
+      suiteHash: "h",
+      status: "waiting",
+    });
+    const server = { passed: 0, total: 1, results: [], nodeVersion: null };
+    assert.equal(
+      (await at.setStatus(key, "a1", "different", server))!.status,
+      "different",
+    );
+    for (const late of ["checking", "waiting"] as const) {
+      const kept = await at.setStatus(key, "a1", late);
+      assert.equal(kept!.status, "different");
+      assert.deepEqual(kept!.server, server);
+    }
+    assert.equal((await at.list(key))[0]!.status, "different");
+    // Forward moves still work: waiting, checking, then the verdict.
+    await at.add(key, file("b"), report(true), "v1", {
+      attemptId: "a2",
+      suiteHash: "h",
+      status: "waiting",
+    });
+    assert.equal(
+      (await at.setStatus(key, "a2", "checking"))!.status,
+      "checking",
+    );
+    assert.equal(
+      (await at.setStatus(key, "a2", "waiting"))!.status,
+      "checking",
+    );
+    assert.equal(await at.setStatus(key, "nope", "checking"), undefined);
   });
 
   it("add and setStatus at the same time keep both changes", async () => {
@@ -164,6 +204,105 @@ describe("attempts", () => {
       answerToStatus(answer({ status: "checked", agreed: false })).status,
       "different",
     );
+  });
+
+  it("each signed-in account has its own attempts for a lab", async () => {
+    let who: string | undefined = "u1";
+    const at = createAttempts(dir, async () => who);
+    const key = `s|${crypto.randomUUID()}`;
+    await at.add(key, file("mine"), report(false), "v1", {
+      attemptId: "id1",
+      suiteHash: "h",
+      status: "waiting",
+    });
+    who = "u2";
+    assert.deepEqual(await at.list(key), []);
+    await at.add(key, file("theirs"), report(true), "v1");
+    assert.equal((await at.list(key)).length, 1);
+    assert.deepEqual(await at.files(key, 1), [
+      { path: "index.js", content: "theirs" },
+    ]);
+    // u2 cannot reach u1's attempt, even by its id.
+    await at.setStatus(key, "id1", "confirmed");
+    who = "u1";
+    const back = await at.list(key);
+    assert.equal(back.length, 1);
+    assert.equal(back[0]!.passed, 0); // u1's failed attempt, not u2's pass
+    assert.equal(back[0]!.status, "waiting");
+  });
+
+  it("two adds of the same file at once do not collide on its blob", async () => {
+    const { at, key } = fresh();
+    await Promise.all(
+      [1, 2, 3, 4].map(() =>
+        at.add(`${key}${Math.random()}`, file("same-blob"), report(true), "v"),
+      ),
+    );
+    assert.equal(
+      (await readdir(join(dir, "blobs"))).filter((b) => b.endsWith(".tmp"))
+        .length,
+      0,
+    );
+  });
+
+  it("server results take name and hidden from the lab's suite", () => {
+    const tests = {
+      format: "cases",
+      cases: [
+        { id: "a", name: "adds", hidden: false },
+        { id: "h", name: "big input", hidden: true },
+      ],
+    } as never;
+    const out = serverResults(
+      [
+        { id: "a", passed: false, message: "nope" },
+        { id: "h", passed: false, message: "secret" },
+        { id: "zz", passed: false, message: "who knows" },
+      ],
+      tests,
+    );
+    assert.deepEqual(
+      out.map((r) => [r.id, r.name, r.hidden]),
+      [
+        ["a", "adds", false],
+        ["h", "big input", true],
+        ["zz", "zz", true], // unknown: the id is the label and it is hidden
+      ],
+    );
+    // With no suite at all, nothing is visible and nothing reads "undefined".
+    assert.ok(
+      serverResults([{ id: "a", passed: false }]).every((r) => r.hidden),
+    );
+    const script = {
+      format: "script",
+      source: "",
+      tests: [{ id: "s", name: "script test", hidden: false }],
+    } as never;
+    assert.equal(
+      serverResults([{ id: "s", passed: true }], script)[0]!.name,
+      "script test",
+    );
+  });
+
+  it("an answer's results carry the suite's names", () => {
+    const tests = {
+      format: "cases",
+      cases: [{ id: "a", name: "adds", hidden: false }],
+    } as never;
+    const res = answerToStatus(
+      {
+        passedCount: 0,
+        totalCount: 1,
+        check: {
+          status: "checked",
+          agreed: false,
+          serverNodeVersion: null,
+          results: [{ id: "a", passed: false }],
+        },
+      } as never,
+      tests,
+    );
+    assert.equal(res.server!.results[0]!.name, "adds");
   });
 
   it("past 500 the oldest failed attempt is dropped, passed ones are kept", async () => {
