@@ -185,6 +185,11 @@ async function runTransfer(key: string, controller: AbortController) {
           patch(key, { percent, loadedBytes, note: null }),
         onCompleting: () => patch(key, { status: "confirming" }),
       });
+      // Cancelled (or replaced by another file) while the last step ran:
+      // this result is not wanted.
+      if (controller.signal.aborted || runtime.controller !== controller) {
+        return;
+      }
       runtime.controller = null;
       patch(key, {
         status: "processing",
@@ -296,10 +301,13 @@ async function attachUnwatched(key: string, runtime: Runtime) {
   if (!entry?.mediaAssetId || !unwatched()) return;
   patch(key, { status: "attaching", error: null });
   try {
-    const attached = await runtime.attach(entry.mediaAssetId);
+    const sentId = entry.mediaAssetId;
+    const attached = await runtime.attach(sentId);
     if (attached === false) throw new Error(ATTACH_FAILED);
-    remove(key);
+    finishKeptUpload(key, sentId);
   } catch (error) {
+    // Another upload may have replaced this entry meanwhile: leave it be.
+    if (entries.get(key)?.mediaAssetId !== entry.mediaAssetId) return;
     patch(key, {
       status: "attach-failed",
       error: error instanceof Error ? error.message : ATTACH_FAILED,
@@ -391,7 +399,8 @@ export function pauseKeptUploads() {
       remove(key);
       continue;
     }
-    if (entry.status !== "uploading" && entry.status !== "confirming") continue;
+    // Confirming is the last, short step: it finishes and the keeper attaches.
+    if (entry.status !== "uploading") continue;
     const runtime = runtimes.get(key);
     if (runtime) {
       runtime.discard = false;
@@ -420,9 +429,20 @@ export function claimKeptUpload(key: string): boolean {
   return true;
 }
 
-/** The card attached the video: nothing is left to keep. */
-export function finishKeptUpload(key: string) {
-  remove(key);
+/**
+ * The video `mediaId` was attached: nothing is left to keep for it. A newer
+ * upload of the same lesson is not touched.
+ */
+export function finishKeptUpload(key: string, mediaId: string) {
+  if (entries.get(key)?.mediaAssetId === mediaId) remove(key);
+}
+
+/** A sent video could not be processed (the card on screen saw it). */
+export function failKeptUpload(key: string, mediaId: string, error: string) {
+  const entry = entries.get(key);
+  if (entry?.mediaAssetId !== mediaId) return;
+  if (entry.status !== "processing" && entry.status !== "attaching") return;
+  patch(key, { status: "failed", error });
 }
 
 /** The card's way to attach, current as long as it is on screen. */
@@ -469,6 +489,16 @@ export function useKeptUpload(key: string | null): KeptUpload | null {
 /** Whether a video is still being sent, or waits to be added to its lesson. */
 export function useUploadsRunning(): boolean {
   return useKeptUploads().some((upload) => isWorking(upload.status));
+}
+
+/**
+ * A video is still being sent: leaving the editor stops it. (A video that
+ * is sent and waits to be attached goes on by itself, so it is not asked.)
+ */
+export function useUploadsSending(): boolean {
+  return useKeptUploads().some(
+    (upload) => upload.status === "uploading" || upload.status === "confirming",
+  );
 }
 
 export function useKeptUploads(): readonly KeptUpload[] {

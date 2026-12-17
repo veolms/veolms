@@ -35,6 +35,7 @@ import type {
 } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { cancelKeptUpload } from "../../../store/lessonVideoUploadKeeper";
 import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
@@ -668,6 +669,8 @@ export function useLessonHandlers({
               courseId: currentCourseId,
               lessonId,
             });
+            // A video still on its way to this lesson has nowhere to go.
+            cancelKeptUpload(lessonId);
             setSections((prev) =>
               prev.map((s) => {
                 if (s.id !== sectionId) return s;

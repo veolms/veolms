@@ -10,6 +10,16 @@ function editorBase(pathname: string): string {
 }
 
 /**
+ * The editor page an address belongs to: the Edit lesson page is its own
+ * page; every other /courses/:id/edit/… address is the course editor.
+ */
+export function editorPage(pathname: string): string {
+  const lesson = /^\/courses\/[^/]+\/edit\/lessons\/[^/]+/u.exec(pathname);
+  if (lesson) return lesson[0];
+  return editorBase(pathname);
+}
+
+/**
  * Leaving the course editor (an in-app link, or closing or reloading the
  * tab) while a money change waits for its Save, or while a video uploads,
  * asks first. (A router keeps only one blocker, the last one set, so the
@@ -34,9 +44,13 @@ export function StagedChangesLeaveGuard({
   useBeforeUnloadWarning(guarding);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      guarding &&
-      editorBase(currentLocation.pathname) !==
-        editorBase(nextLocation.pathname),
+      (waiting > 0 &&
+        editorBase(currentLocation.pathname) !==
+          editorBase(nextLocation.pathname)) ||
+      // The Edit lesson page is another page: the upload would stop there too.
+      (uploading &&
+        editorPage(currentLocation.pathname) !==
+          editorPage(nextLocation.pathname)),
   );
   const blocked = blocker.state === "blocked";
   const textId = useId();

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { useBlocker } from "react-router";
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
+import { editorPage } from "../course-edit/StagedChangesLeaveGuard";
 import { Button } from "../../components/Button";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import {
@@ -16,19 +17,9 @@ import {
   useKeptUploads,
   useNewBuildWaiting,
   useUploadsRunning,
+  useUploadsSending,
   type KeptUpload,
 } from "../../store/lessonVideoUploadKeeper";
-
-/**
- * The editor page an address belongs to: the Edit lesson page is its own
- * page; every other /courses/:id/edit/… address is the course editor.
- */
-function editorPage(pathname: string): string {
-  const lesson = /^\/courses\/[^/]+\/edit\/lessons\/[^/]+/u.exec(pathname);
-  if (lesson) return lesson[0];
-  const course = /^\/courses\/(?:create|[^/]+\/edit)/u.exec(pathname);
-  return course ? course[0] : pathname;
-}
 
 function statusText(upload: KeptUpload): string {
   switch (upload.status) {
@@ -72,7 +63,7 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
               Retry
             </Button>
           ) : null}
-          {upload.status === "failed" ? (
+          {failed ? (
             <Button
               variant="quiet"
               className="h-8 px-3 text-[0.76rem]"
@@ -125,8 +116,8 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
  * editor, in StagedChangesLeaveGuard) registers no second blocker: a router
  * keeps only the last one. The notes editor registers none either.
  */
-function UploadLeaveQuestion({ idle }: { idle: boolean }) {
-  const uploading = !idle;
+function UploadLeaveQuestion() {
+  const uploading = useUploadsSending();
   const notesUnsaved = useSyncExternalStore(
     subscribeToUnsavedLessonNotes,
     () => hasUnsavedLessonNotes(),
@@ -137,8 +128,10 @@ function UploadLeaveQuestion({ idle }: { idle: boolean }) {
       (uploading &&
         editorPage(currentLocation.pathname) !==
           editorPage(nextLocation.pathname)) ||
-      // Another part of the page (?part=) is not leaving it.
-      (notesUnsaved && currentLocation.pathname !== nextLocation.pathname),
+      // Another part of the page (?part=) is not leaving it. Read live: the
+      // Back button may just have asked about the notes and been answered.
+      (hasUnsavedLessonNotes() &&
+        currentLocation.pathname !== nextLocation.pathname),
   );
   const blocked = blocker.state === "blocked";
   const textId = useId();
@@ -242,7 +235,7 @@ export function UploadTray({
 
   return (
     <div className="pointer-events-auto mt-2 flex empty:hidden w-full max-w-xl flex-col gap-3">
-      {leaveQuestion ? <UploadLeaveQuestion idle={idle} /> : null}
+      {leaveQuestion ? <UploadLeaveQuestion /> : null}
 
       {uploads.length > 0 || newBuildWaiting ? (
         <section

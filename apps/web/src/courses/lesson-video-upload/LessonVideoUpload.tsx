@@ -38,6 +38,7 @@ import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import {
   cancelKeptUpload,
   claimKeptUpload,
+  failKeptUpload,
   finishKeptUpload,
   hasKeptUpload,
   retryKeptUpload,
@@ -323,7 +324,7 @@ export const LessonVideoUpload = forwardRef<
         const result = await onMediaAttachedRef.current(candidateId);
         // Attached: the keeper has nothing left to do, even if this card
         // was closed while the lesson was being saved.
-        if (result !== false) finishKeptUpload(keeperKey);
+        if (result !== false) finishKeptUpload(keeperKey, candidateId);
         if (!mountedRef.current) return;
 
         if (result === false) {
@@ -499,6 +500,13 @@ export const LessonVideoUpload = forwardRef<
         receivedTerminalEvent = true;
         setStreamConnectionState("terminal");
         setPhase(next.playbackReady ? "ready" : "failed");
+        if (!next.playbackReady && activeMediaId) {
+          failKeptUpload(
+            keeperKey,
+            activeMediaId,
+            next.error || "The video could not be transcoded.",
+          );
+        }
         setTrackProgress(false);
         setErrorMessage(
           next.playbackReady
@@ -589,6 +597,7 @@ export const LessonVideoUpload = forwardRef<
     };
   }, [
     activeMediaId,
+    keeperKey,
     candidateMediaId,
     commitCandidate,
     clearScheduledReconnect,
@@ -1006,6 +1015,7 @@ export const LessonVideoUpload = forwardRef<
     },
     [
       mediaAssetId,
+      keeperKey,
       onPreviewFile,
       phase,
       playbackReady,
@@ -1084,7 +1094,11 @@ export const LessonVideoUpload = forwardRef<
       setPhase("failed");
       setErrorMessage(kept.error);
     } else if (kept.status === "failed" && kept.mediaAssetId) {
-      // Sent, but the keeper found its processing failed.
+      // Sent, but its processing failed. Once Retry Transcoding makes it
+      // play, it is still the video to attach.
+      replacementForMediaIdRef.current = kept.replacesMediaId;
+      committedMediaIdRef.current = null;
+      setCandidateMediaId(kept.mediaAssetId);
       setActiveMediaId(kept.mediaAssetId);
       setTransferFailed(false);
       setTrackProgress(false);
