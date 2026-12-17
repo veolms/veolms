@@ -152,6 +152,7 @@ export interface SwipeAdjustmentHandlers {
 export interface UsePlayerSwipeAdjustmentsOptions {
   enabled: boolean;
   mode?: SwipeAdjustmentMode;
+  onBrightnessChange?: (brightness: number) => void;
 }
 
 /**
@@ -161,11 +162,21 @@ export interface UsePlayerSwipeAdjustmentsOptions {
  */
 export function usePlayerSwipeAdjustments(
   controller: PlayerController,
-  { enabled, mode = "fullscreen" }: UsePlayerSwipeAdjustmentsOptions,
+  {
+    enabled,
+    mode = "fullscreen",
+    onBrightnessChange,
+  }: UsePlayerSwipeAdjustmentsOptions,
 ): SwipeAdjustmentHandlers {
   const gestureRef = useRef<ActiveAdjustmentGesture | null>(null);
   const lastPointerEventAtRef = useRef(Number.NEGATIVE_INFINITY);
   const suppressLegacyTouchUntilRef = useRef(Number.NEGATIVE_INFINITY);
+  const onBrightnessRef = useRef(onBrightnessChange);
+
+  useEffect(() => {
+    onBrightnessRef.current = onBrightnessChange;
+  }, [onBrightnessChange]);
+
   const isModeAllowed = useCallback(() => {
     if (!enabled || mode === "off") return false;
     const { ui } = controller.getSnapshot();
@@ -242,9 +253,8 @@ export function usePlayerSwipeAdjustments(
           minValue: MIN_PLAYER_BRIGHTNESS,
           maxValue: 1,
         });
-        // The screen's brightness too, inside the app (see
-        // `PlayerController.setSystemBrightnessHandler`).
         controller.setBrightness(next);
+        onBrightnessRef.current?.(next);
         controller.showHud(`${Math.round(next * 100)}%`, {
           variant: "swipe-brightness",
           level: next,

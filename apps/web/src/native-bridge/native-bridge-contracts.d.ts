@@ -110,6 +110,12 @@ export interface IFirebaseContract {
   getPreviousInstallationId(): Promise<string | null>;
 }
 
+export interface IScreenContract {
+  setBrightness(value?: number | null): Promise<number>;
+  getBrightness(): Promise<number>;
+  setKeepScreenOn(on?: boolean | null): Promise<void>;
+}
+
 export interface INotificationsContract {
   getLaunchData(): Promise<NotificationLaunchData | null>;
   setChatOnScreen(
@@ -125,12 +131,6 @@ export interface INotificationsContract {
   requestPermission(): Promise<NotificationPermissionState>;
 }
 
-export interface IScreenContract {
-  setBrightness(value?: number | null): Promise<number>;
-  getBrightness(): Promise<number>;
-  setKeepScreenOn(on?: boolean | null): Promise<void>;
-}
-
 export interface RootBridgeContract {
   platform(): Promise<PlatformInfo>;
 }
@@ -138,7 +138,7 @@ export interface RootBridgeContract {
 export interface NativeBridgeContract extends RootBridgeContract {
   readonly auth: IAuthContract;
   readonly systemBars: ISystemBarsContract;
+  readonly screen: IScreenContract;
   readonly firebase: IFirebaseContract;
   readonly notifications: INotificationsContract;
-  readonly screen: IScreenContract;
 }

@@ -185,6 +185,7 @@ export class PlayerController {
   #media: HTMLVideoElement | null = null;
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
+  #systemBrightnessHandler: ((brightness: number) => void) | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -234,7 +235,6 @@ export class PlayerController {
   #scrubLessonTime: number | null = null;
   readonly #activeMediaListeners = new Set<ActiveMediaListener>();
   readonly #controlsRevealListeners = new Set<() => void>();
-  #systemBrightnessHandler: ((brightness: number) => void) | null = null;
 
   constructor(engine: VideoEngine) {
     this.engine = engine;

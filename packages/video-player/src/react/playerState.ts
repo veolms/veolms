@@ -89,14 +89,14 @@ export interface PlayerUiState {
   theater: boolean;
   hud: PlayerHudMessage | null;
   brightness: number;
+  strainNotice: PlayerStrainNotice | null;
+  zoom: PlayerZoomState;
   /**
    * Whether the brightness is the screen's (`systemBrightness` on the
    * player, inside a native app). Then the screen itself dims and the
    * player draws no scrim of its own.
    */
   systemBrightness: boolean;
-  strainNotice: PlayerStrainNotice | null;
-  zoom: PlayerZoomState;
 }
 
 export interface PlayerSnapshot {
@@ -123,9 +123,9 @@ export function createInitialPlayerUiState(): PlayerUiState {
     theater: false,
     hud: null,
     brightness: MAX_PLAYER_BRIGHTNESS,
-    systemBrightness: false,
     strainNotice: null,
     zoom: createInitialPlayerZoomState(),
+    systemBrightness: false,
   };
 }
 
