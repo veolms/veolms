@@ -16,6 +16,9 @@ export interface CurriculumRevealTarget {
 
 const SCROLL_TRIES = 40;
 const SCROLL_EVERY_MS = 50;
+// An ask the author walked away from (they cancelled the move to the
+// Curriculum, say) must not fire when they arrive there later by hand.
+const ASK_LIVES_MS = 15000;
 
 /**
  * Takes the author to one section or lesson of the Curriculum: moves to the
@@ -41,7 +44,7 @@ export function useCurriculumReveal({
   goToCurriculum: () => void;
 }): (target: CurriculumRevealTarget) => void {
   const [ask, setAsk] = useState<
-    (CurriculumRevealTarget & { n: number }) | null
+    (CurriculumRevealTarget & { n: number; at: number }) | null
   >(null);
   const askCount = useRef(0);
   const doneFor = useRef(0);
@@ -58,13 +61,24 @@ export function useCurriculumReveal({
     if (!ask || activeStep !== "curriculum" || doneFor.current === ask.n) {
       return;
     }
-    const section = sections.find(
-      (each) =>
-        each.id === ask.sectionId ||
-        (ask.lessonId && each.lessons.some((l) => l.id === ask.lessonId)),
-    );
-    // The list is not drawn yet: this runs again when it is.
-    if (!section) return;
+    if (Date.now() - ask.at > ASK_LIVES_MS) {
+      doneFor.current = ask.n;
+      return;
+    }
+    // The lesson's own section first: after a lesson was moved, the issue
+    // may still name the section it left.
+    const section =
+      (ask.lessonId
+        ? sections.find((each) =>
+            each.lessons.some((l) => l.id === ask.lessonId),
+          )
+        : undefined) ?? sections.find((each) => each.id === ask.sectionId);
+    if (!section) {
+      // The list is drawn but the place is gone (deleted): nothing to show.
+      if (sections.length > 0) doneFor.current = ask.n;
+      // Otherwise the list is not drawn yet: this runs again when it is.
+      return;
+    }
     doneFor.current = ask.n;
 
     const lessonId =
@@ -114,7 +128,7 @@ export function useCurriculumReveal({
   return useCallback(
     (target: CurriculumRevealTarget) => {
       askCount.current += 1;
-      setAsk({ ...target, n: askCount.current });
+      setAsk({ ...target, n: askCount.current, at: Date.now() });
       if (activeStep !== "curriculum") goToCurriculum();
     },
     [activeStep, goToCurriculum],

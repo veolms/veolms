@@ -2374,6 +2374,7 @@ function CourseEditorPage({
           header={{
             facts: activeRow?.fact ? (
               activeStep === "curriculum" &&
+              !editingLessonTarget &&
               activeRow.warn &&
               curriculumIssues.length > 0 ? (
                 <CurriculumIssuesButton

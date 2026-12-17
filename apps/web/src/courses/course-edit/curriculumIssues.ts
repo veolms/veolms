@@ -77,12 +77,17 @@ export function issueWhere(
   issue: CourseValidationIssue,
   sections: readonly CurriculumSectionItem[],
 ): string | null {
-  const sectionIndex = sections.findIndex(
-    (section) =>
-      section.id === issue.sectionId ||
-      (issue.lessonId &&
-        section.lessons.some((lesson) => lesson.id === issue.lessonId)),
-  );
+  // The lesson's own section first: a moved lesson's issue may still name
+  // the section it left.
+  const byLesson = issue.lessonId
+    ? sections.findIndex((section) =>
+        section.lessons.some((lesson) => lesson.id === issue.lessonId),
+      )
+    : -1;
+  const sectionIndex =
+    byLesson >= 0
+      ? byLesson
+      : sections.findIndex((section) => section.id === issue.sectionId);
   if (sectionIndex < 0) return null;
   const where = `Section ${sectionIndex + 1}`;
   if (!issue.lessonId) return where;

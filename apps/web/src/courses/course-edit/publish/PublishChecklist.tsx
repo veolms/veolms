@@ -145,6 +145,8 @@ export function PublishChecklist({
                     : ["Needs attention"]
                   ).map((text) => ({ text }))
               : [{ text: partFact(id, factData).fact }];
+          // A part marked as a problem always says something.
+          if (lines.length === 0) lines.push({ text: "Needs attention" });
           // One plain line, unless there is more than one or one can be gone to.
           const asList = lines.length > 1 || Boolean(lines[0]?.go);
           return (
@@ -164,24 +166,25 @@ export function PublishChecklist({
                     {lines.map((line, index) => (
                       <li
                         key={`${index}-${line.text}`}
-                        className="flex items-start gap-2"
+                        className="flex flex-wrap items-start gap-x-2"
                       >
                         <span
                           aria-hidden="true"
                           className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
                         />
-                        <span className="min-w-0">
+                        <span className="min-w-0 max-sm:flex-1">
                           {line.text}
-                          {line.go ? (
-                            <button
-                              type="button"
-                              onClick={line.go}
-                              className="ml-2 cursor-pointer rounded-md px-1 text-(--le-text-2) underline underline-offset-2 hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
-                            >
-                              Show
-                            </button>
-                          ) : null}
                         </span>
+                        {line.go ? (
+                          <button
+                            type="button"
+                            onClick={line.go}
+                            aria-label={`Show: ${line.text}`}
+                            className="cursor-pointer rounded-md px-1 text-(--le-text-2) underline underline-offset-2 hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:ml-4 max-sm:inline-flex max-sm:min-h-11 max-sm:basis-full max-sm:items-center"
+                          >
+                            Show
+                          </button>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

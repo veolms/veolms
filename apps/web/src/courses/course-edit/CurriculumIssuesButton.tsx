@@ -55,7 +55,6 @@ export function CurriculumIssuesButton({
       >
         {dot}
         {words}
-        <span className="sr-only">: {hover}. Go there</span>
       </button>
     );
   }
@@ -71,6 +70,7 @@ export function CurriculumIssuesButton({
         {words}
       </PopoverTrigger>
       <PopoverContent
+        aria-label={label}
         align="start"
         className="w-[min(24rem,calc(100vw-1rem))] p-1.5"
       >
