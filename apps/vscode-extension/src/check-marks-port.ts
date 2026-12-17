@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 
-import type { MarksPort } from "./check-marks.ts";
+import { keyOf, type MarksPort } from "./check-marks.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 
 /** The real editor side of check-marks: a Testing view controller and line decorations. */
@@ -20,7 +20,10 @@ export function createMarksPort(runCheck: () => void): MarksPort & {
   const type = vscode.window.createTextEditorDecorationType({});
   const marks = new Map<string, vscode.DecorationOptions[]>();
   const paint = (editor: vscode.TextEditor) =>
-    editor.setDecorations(type, marks.get(editor.document.uri.fsPath) ?? []);
+    editor.setDecorations(
+      type,
+      marks.get(keyOf(editor.document.uri.fsPath)) ?? [],
+    );
   const watch = vscode.window.onDidChangeVisibleTextEditors((editors) =>
     editors.forEach(paint),
   );
@@ -61,7 +64,8 @@ export function createMarksPort(runCheck: () => void): MarksPort & {
       }
       run.end();
     },
-    decorate(file, list) {
+    decorate(path, list) {
+      const file = keyOf(path);
       if (list.length === 0) marks.delete(file);
       else
         marks.set(

@@ -104,4 +104,29 @@ describe("createCheckMarks", () => {
       [{ line: 0, text: "✗ m" }],
     ]);
   });
+  it("marks paint and clear when the editor reports a lowercase drive letter", () => {
+    const { calls, marks } = setup();
+    marks.finished({
+      folder: "D:\\lab",
+      entry: "a.js",
+      showHiddenInputs: false,
+      results: [r({ passed: false, message: "m" })] as never,
+    });
+    const key = calls.decorate[0]![0];
+    assert.match(key, /^d:/);
+    marks.edited("d:\\lab\\a.js");
+    assert.deepEqual(calls.decorate[1], [key, []]);
+  });
+  it("a new run clears the previous run's marks", () => {
+    const { calls, finished } = setup();
+    finished([{ passed: false, message: "m", file: "a.js", line: 1 }]);
+    finished([{ passed: true }]);
+    assert.deepEqual(calls.decorate[1], [join(folder, "a.js"), []]);
+  });
+  it("the after-text is one line, cut by characters", () => {
+    const { calls, finished } = setup();
+    finished([{ passed: false, message: "a\n  b " + "😀".repeat(70) }]);
+    const t = calls.decorate[0]![1][0]!.text;
+    assert.equal(t, "✗ a b " + "😀".repeat(56));
+  });
 });

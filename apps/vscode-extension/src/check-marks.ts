@@ -36,6 +36,10 @@ export interface FinishedRun {
   results: CheckResult[];
 }
 
+/** VS Code reports fsPath with a lowercase drive letter; one key form on both sides. */
+export const keyOf = (path: string) =>
+  path.replace(/^[A-Za-z]:/, (d) => d.toLowerCase());
+
 const HIDDEN = "Hidden check failed.";
 
 export function createCheckMarks(port: MarksPort) {
@@ -70,9 +74,12 @@ export function createCheckMarks(port: MarksPort) {
           file,
           line,
         });
-        const list = marks.get(file) ?? [];
-        list.push({ line, text: `✗ ${text.slice(0, 60)}` });
-        marks.set(file, list);
+        const key = keyOf(file);
+        const list = marks.get(key) ?? [];
+        // One line only; cut by characters so a surrogate pair stays whole.
+        const one = Array.from(text.replace(/\s+/g, " ")).slice(0, 60).join("");
+        list.push({ line, text: `✗ ${one}` });
+        marks.set(key, list);
       }
       port.items(items);
       port.finish(outcomes);
@@ -83,7 +90,8 @@ export function createCheckMarks(port: MarksPort) {
     },
     /** A file was edited: its marks no longer match the code. */
     edited(file: string): void {
-      if (decorated.delete(file)) port.decorate(file, []);
+      const key = keyOf(file);
+      if (decorated.delete(key)) port.decorate(key, []);
     },
   };
 }
