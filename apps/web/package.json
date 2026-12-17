@@ -69,6 +69,7 @@
     "@tiptap/react": "3.33.1",
     "@tiptap/starter-kit": "3.33.1",
     "@veolms/analytics-ui": "workspace:*",
+    "@veolms/code-checker": "workspace:*",
     "@veolms/config": "workspace:*",
     "@veolms/contracts": "workspace:*",
     "@veolms/image-editor": "workspace:*",

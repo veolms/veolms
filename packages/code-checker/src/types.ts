@@ -1,0 +1,56 @@
+import type { CodingEntry, CodingFile, CodingTests } from "@veolms/contracts";
+
+/** Marks the harness's own stdout lines; learner console output is ignored. */
+export const PREFIX = "@@veo@@ ";
+
+export interface CheckInput {
+  kind: "function" | "node";
+  /** Editable, read-only and support (hidden) files. */
+  files: CodingFile[];
+  entry: CodingEntry;
+  tests: CodingTests;
+}
+
+/** A superset of `codingTestResultSchema`: {id, passed, ms, message} goes straight into submit. */
+export interface CheckResult {
+  id: string;
+  name: string;
+  hidden: boolean;
+  passed: boolean;
+  ms: number;
+  message?: string;
+  expected?: string;
+  actual?: string;
+  call?: string;
+  file?: string;
+  line?: number;
+}
+
+export interface CheckReport {
+  results: CheckResult[];
+  durationMs: number;
+  error?: string;
+}
+
+export interface CheckOptions {
+  /** Path of the learner's node, or "node". */
+  node: string;
+  /** Absolute path of the harness file (`.ts` runs through tsx). */
+  harness: string;
+  signal?: AbortSignal;
+  onResult?(result: CheckResult): void;
+}
+
+/** What run-checks hands the harness for one case (written as job.json). */
+export interface CaseJob {
+  dir: string;
+  entry: CodingEntry;
+  files: string[];
+  test: {
+    id: string;
+    args: unknown[];
+    expected: unknown;
+    compare?: string;
+    timeoutMs: number;
+  };
+}

@@ -376,6 +376,9 @@ importers:
       '@veolms/analytics-ui':
         specifier: workspace:*
         version: link:../../packages/analytics-ui
+      '@veolms/code-checker':
+        specifier: workspace:*
+        version: link:../../packages/code-checker
       '@veolms/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -628,6 +631,22 @@ importers:
       '@types/pg':
         specifier: 8.15.5
         version: 8.15.5
+
+  packages/code-checker:
+    dependencies:
+      '@veolms/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      sucrase:
+        specifier: 3.35.1
+        version: 3.35.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/config:
     dependencies:
