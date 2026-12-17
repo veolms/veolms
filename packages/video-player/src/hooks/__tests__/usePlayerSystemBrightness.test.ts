@@ -547,6 +547,34 @@ describe("SystemBrightnessSync", () => {
     sync.dispose();
   });
 
+  it("ignores a read from a fullscreen that is over", async () => {
+    for (const answer of ["reject", "null"] as const) {
+      const { controller, player, setFullscreen } = createPlayer();
+      const fake = createManualScreen();
+      const sync = new SystemBrightnessSync(player, fake.screen, {
+        scheduleFrame: createFrames().scheduleFrame,
+        warn: silent,
+      });
+      setFullscreen(true);
+      sync.start();
+      setFullscreen(false);
+      sync.exitFullscreen();
+      if (answer === "reject") fake.gets[0]!.reject(new Error("late"));
+      else fake.gets[0]!.resolve(null);
+      await flush();
+      assert.equal(
+        controller.getSnapshot().ui.systemBrightness,
+        true,
+        `still the screen's after a late ${answer}`,
+      );
+      // The next fullscreen reads the screen again.
+      setFullscreen(true);
+      sync.enterFullscreen();
+      assert.equal(fake.gets.length, 2);
+      sync.dispose();
+    }
+  });
+
   it("gives the scrim back on dispose", () => {
     const { controller, player } = createPlayer();
     const sync = new SystemBrightnessSync(player, createFakeScreen().screen, {

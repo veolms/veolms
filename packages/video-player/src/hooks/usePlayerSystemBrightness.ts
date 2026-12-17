@@ -108,6 +108,10 @@ export class SystemBrightnessSync {
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#queued = null;
+    // Answers still on their way belong to that fullscreen: a late failed
+    // read must not give brightness back for the next one.
+    this.#reads += 1;
+    this.#sent += 1;
   }
 
   pageShown(): void {
