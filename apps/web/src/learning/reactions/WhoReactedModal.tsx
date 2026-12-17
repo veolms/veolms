@@ -96,9 +96,14 @@ export function WhoReactedModal({
         e.preventDefault();
         closeDialog();
       }}
+      // The modal sits inside the comment card, which opens its thread on a
+      // press: nothing pressed in or around the modal may reach the card.
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       // The card is the dialog itself, so a click that lands outside its box
       // is a click on the backdrop around it.
       onClick={(e) => {
+        e.stopPropagation();
         // Only a click on the dialog itself (a keyboard press on a button
         // inside reports position 0,0 and must not count).
         if (e.target !== e.currentTarget) return;
