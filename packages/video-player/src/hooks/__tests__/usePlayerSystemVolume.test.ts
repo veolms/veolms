@@ -498,4 +498,104 @@ describe("SystemVolumeSync", () => {
     assert.equal(controller.getSnapshot().ui.systemVolume, 0.2);
     sync.dispose();
   });
+
+  it("keeps a hardware key's level over a level still waiting for its frame", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+
+    controller.setUserVolume(0.3);
+    fake.emit(0.8);
+    frames.run();
+    assert.equal(fake.sets.length, 0);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.8);
+
+    // A request made after the outside change is still sent.
+    controller.setUserVolume(0.5);
+    frames.run();
+    assert.deepEqual(
+      fake.sets.map((set) => set.level),
+      [0.5],
+    );
+    fake.sets[0]!.resolve(0.5);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.5);
+    sync.dispose();
+  });
+
+  it("corrects a showing volume pill when the phone is read after a failed level", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.4);
+    await flush();
+    controller.setUserVolume(0.9);
+    controller.showHud("90%", { variant: "swipe-volume", level: 0.9 });
+    frames.run();
+    fake.sets[0]!.resolve(null);
+    await flush();
+    fake.gets[1]!.resolve(0.4);
+    await flush();
+    const { ui } = controller.getSnapshot();
+    assert.equal(ui.systemVolume, 0.4);
+    assert.equal(ui.hud?.text, "40%");
+    assert.equal(ui.hud?.level, 0.4);
+    sync.dispose();
+
+    // With no pill showing, a read shows none.
+    const other = createController().controller;
+    const again = createFakeVolume();
+    const againSync = new SystemVolumeSync(other, again.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    againSync.start();
+    again.gets[0]!.resolve(0.4);
+    await flush();
+    assert.equal(other.getSnapshot().ui.hud, null);
+    againSync.dispose();
+  });
+
+  it("keeps following the phone when a failed first read comes after a change", async () => {
+    const outside = createController().controller;
+    const first = createFakeVolume();
+    const outsideSync = new SystemVolumeSync(outside, first.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    outsideSync.start();
+    first.emit(0.8);
+    first.gets[0]!.reject(new Error("late"));
+    await flush();
+    assert.equal(outside.usesSystemVolume(), true);
+    assert.equal(outside.getSnapshot().ui.systemVolume, 0.8);
+    outsideSync.dispose();
+
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    controller.setUserVolume(0.7);
+    frames.run();
+    fake.gets[0]!.resolve(null);
+    await flush();
+    assert.equal(controller.usesSystemVolume(), true);
+    sync.dispose();
+  });
 });

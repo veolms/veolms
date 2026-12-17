@@ -53,16 +53,19 @@ const VOLUME_HUD_VARIANTS = new Set(["swipe-volume", "volume"]);
  *    goes to the phone; the element's own volume rests at 1.
  * 2. Reads the phone's level on start and on `refresh` (entering fullscreen).
  * 3. Sends levels at most once a frame, the latest one; the level the phone
- *    took replaces the one asked for (a volume pill showing is updated), unless
- *    a newer one was asked for meanwhile.
+ *    took replaces the one asked for, unless a newer one was asked for
+ *    meanwhile.
  * 4. Shows changes made outside the page, with the volume pill in fullscreen.
  *    An answer to a read or a level asked for before such a change is older
- *    than it and is not shown.
+ *    than it and is not shown; a level still waiting for its frame is dropped.
  * 5. Reads the phone again when the latest level sent did not take, so the
  *    player does not keep showing a level the phone does not have.
+ * 6. Updates a volume pill showing whenever a level from the phone is taken
+ *    (after a set or a read); it never shows one that is not showing.
  *
  * A failed first read gives the volume back to the element and stops
- * following the phone.
+ * following the phone, unless the phone was heard from meanwhile (a change
+ * outside the page, or a level sent).
  */
 export class SystemVolumeSync {
   readonly #player: SystemVolumeSyncPlayer;
@@ -119,11 +122,15 @@ export class SystemVolumeSync {
     // older than their change.
     const sentBefore = this.#sent;
     const seenBefore = this.#seen;
+    // A failed first read counts against the phone only when nothing else
+    // was heard from it meanwhile.
+    const heardNothing = () =>
+      this.#sent === sentBefore && this.#seen === seenBefore;
     this.#volume.get().then(
       (level) => {
         if (this.#disposed) return;
         if (level === null) {
-          if (first) this.#giveBackToElement();
+          if (first && heardNothing()) this.#giveBackToElement();
           return;
         }
         if (
@@ -133,12 +140,12 @@ export class SystemVolumeSync {
         ) {
           return;
         }
-        this.#player.setSystemVolumeLevel(level);
+        this.#accept(level);
       },
       (error: unknown) => {
         if (this.#disposed) return;
         this.#warn("[VideoPlayer] Reading the system volume failed:", error);
-        if (first) this.#giveBackToElement();
+        if (first && heardNothing()) this.#giveBackToElement();
       },
     );
   }
@@ -174,15 +181,7 @@ export class SystemVolumeSync {
           this.#read(false);
           return;
         }
-        this.#player.setSystemVolumeLevel(taken);
-        const hud = this.#player.getSnapshot().ui.hud;
-        if (hud?.variant && VOLUME_HUD_VARIANTS.has(hud.variant)) {
-          this.#player.showHud(`${Math.round(taken * 100)}%`, {
-            direction: hud.direction,
-            level: taken,
-            variant: hud.variant,
-          });
-        }
+        this.#accept(taken);
       },
       (error: unknown) => {
         if (this.#disposed) return;
@@ -192,9 +191,26 @@ export class SystemVolumeSync {
     );
   }
 
+  /** Takes the phone's level as the player's, and corrects a volume pill showing. */
+  #accept(level: number): void {
+    this.#player.setSystemVolumeLevel(level);
+    const hud = this.#player.getSnapshot().ui.hud;
+    if (hud?.variant && VOLUME_HUD_VARIANTS.has(hud.variant)) {
+      this.#player.showHud(`${Math.round(level * 100)}%`, {
+        direction: hud.direction,
+        level,
+        variant: hud.variant,
+      });
+    }
+  }
+
   #onOutsideChange(level: number): void {
     if (this.#disposed || !Number.isFinite(level)) return;
     this.#seen += 1;
+    // A level still waiting for its frame is older than this change.
+    this.#cancelFrame?.();
+    this.#cancelFrame = null;
+    this.#queued = null;
     const { ui } = this.#player.getSnapshot();
     if (ui.systemVolume === level) return;
     this.#player.setSystemVolumeLevel(level);
