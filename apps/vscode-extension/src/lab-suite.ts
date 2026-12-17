@@ -66,9 +66,9 @@ export function createSuiteStore(root: string): SuiteStore {
   };
 }
 
-/** Network failure (not an ApiError) or a 5xx: the cache may stand in. 401/403/404 must show. */
+/** Offline (ApiError status 0, or any non-ApiError) or a 5xx: the cache may stand in. 401/403/404 must show. */
 const mayUseCache = (error: unknown) =>
-  !(error instanceof ApiError) || error.status >= 500;
+  !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
 
 export async function loadSuite(
   deps: { api: Pick<Api, "get">; store: SuiteStore },

@@ -75,6 +75,7 @@ describe("loadSuite", () => {
 
   it("uses the cached suite when the request fails", async () => {
     for (const error of [
+      new ApiError(0, "Could not reach https://learn.example.com."),
       new TypeError("fetch failed"),
       new ApiError(503, "down"),
     ]) {
@@ -100,7 +101,12 @@ describe("loadSuite", () => {
   it("throws NOT_DOWNLOADED when offline with no cache", async () => {
     await assert.rejects(
       loadSuite(
-        { api: apiFailing(new TypeError("x")), store },
+        {
+          api: apiFailing(
+            new ApiError(0, "Could not reach https://learn.example.com."),
+          ),
+          store,
+        },
         SITE,
         crypto.randomUUID(),
       ),
