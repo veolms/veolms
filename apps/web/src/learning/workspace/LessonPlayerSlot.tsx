@@ -188,6 +188,7 @@ export function LessonPlayerSlot({
                 onBackToVideo={
                   isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
                 }
+                onQuizRemoved={resumeLessonVideoPlayback}
                 onPassed={() => updateSelectedLessonProgress(100)}
                 lessonBadge={`Lesson ${selectedLesson} Quiz`}
                 onContinueCourse={

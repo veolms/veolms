@@ -32,7 +32,8 @@ export function createAnalyticsService(options: QuizServiceOptions) {
 
   async function assertOwned(actor: QuizActor, assignmentId: string) {
     const assignment = await repo.findAssignment(database, assignmentId);
-    if (!assignment)
+    // A removed quiz shows nowhere for staff, its old scores included.
+    if (!assignment || assignment.deleted_at)
       throw new AppError(
         404,
         "ASSIGNMENT_NOT_FOUND",

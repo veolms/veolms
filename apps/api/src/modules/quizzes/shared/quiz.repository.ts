@@ -27,6 +27,7 @@ const ASSIGNMENT_COLUMNS = [
   "feedback_mode",
   "available_from",
   "available_until",
+  "deleted_at",
 ] as const;
 
 export async function findQuiz(database: DatabaseExecutor, quizId: string) {
@@ -577,6 +578,24 @@ export async function findAssignment(
     .executeTakeFirst();
 }
 
+/**
+ * Locks a live assignment against removal until the transaction ends, and
+ * says whether it is still live. A removal waits for the lock holder.
+ */
+export async function lockLiveAssignment(
+  database: DatabaseExecutor,
+  assignmentId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("quiz_assignments")
+    .select("id")
+    .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 export async function lessonHasAssignment(
   database: DatabaseExecutor,
   lessonId: string,
@@ -585,6 +604,7 @@ export async function lessonHasAssignment(
     .selectFrom("quiz_assignments")
     .select("id")
     .where("lesson_id", "=", lessonId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
   return Boolean(row);
 }
@@ -597,6 +617,7 @@ export async function listAssignmentsForCourse(
     .selectFrom("quiz_assignments")
     .select(ASSIGNMENT_COLUMNS)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -619,6 +640,7 @@ export async function listAssignmentsForCourses(
       "available_until",
     ])
     .where("course_id", "in", courseIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -691,6 +713,7 @@ export async function listAssignmentsForQuizzes(
     .selectFrom("quiz_assignments")
     .select(ASSIGNMENT_COLUMNS)
     .where("quiz_id", "in", quizIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -705,6 +728,7 @@ export async function listAssignmentRefsForQuizzes(
     .selectFrom("quiz_assignments")
     .select(["id", "quiz_id", "lesson_id", "course_id"])
     .where("quiz_id", "in", quizIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -729,16 +753,18 @@ export async function updateAssignment(
     .updateTable("quiz_assignments")
     .set({ ...values, updated_at: new Date() })
     .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
     .returning(ASSIGNMENT_COLUMNS)
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
 }
 
 /**
- * Attempts on these assignments made by learners — everyone except the
- * acting author and the owner of the course the quiz sits in, whose own
- * trial runs should not stand in the way of removing a quiz.
+ * How many different learners have attempted these assignments: everyone
+ * except the acting author and the owner of the course the quiz sits in,
+ * whose own trial runs are not "learners". Only live (not removed) links are
+ * counted, whatever ids are passed.
  */
-export async function countLearnerAttempts(
+export async function countLearnerAttemptingUsers(
   database: DatabaseExecutor,
   input: { assignmentIds: readonly string[]; actorId: string },
 ): Promise<number> {
@@ -751,31 +777,70 @@ export async function countLearnerAttempts(
       "quiz_attempts.assignment_id",
     )
     .innerJoin("courses", "courses.id", "quiz_assignments.course_id")
-    .select(({ fn }) => fn.countAll<string>().as("count"))
+    .select(({ fn }) =>
+      fn.count<string>("quiz_attempts.user_id").distinct().as("count"),
+    )
     .where("quiz_attempts.assignment_id", "in", [...input.assignmentIds])
+    .where("quiz_assignments.deleted_at", "is", null)
     .where("quiz_attempts.user_id", "<>", input.actorId)
     .whereRef("quiz_attempts.user_id", "<>", "courses.creator_id")
     .executeTakeFirst();
   return Number(row?.count ?? 0);
 }
 
-export async function deleteAssignment(
+/**
+ * Takes a quiz off a lesson without erasing anything: the link is marked
+ * removed and its attempts, answers and scores stay. Removing a removed link
+ * does nothing and returns 0, so a second concurrent remove can stop.
+ */
+export async function removeAssignment(
   database: DatabaseExecutor,
   assignmentId: string,
-) {
-  return await database
-    .deleteFrom("quiz_assignments")
+): Promise<number> {
+  const now = new Date();
+  const result = await database
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: now, updated_at: now })
     .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
+  return Number(result.numUpdatedRows);
 }
 
-export async function deleteAssignmentsByQuizId(
+/**
+ * As `removeAssignment`, for every live link of one quiz. Returns exactly the
+ * links this statement removed, so callers clean up those and no others.
+ */
+export async function removeAssignmentsByQuizId(
   database: DatabaseExecutor,
   quizId: string,
 ) {
+  const now = new Date();
   return await database
-    .deleteFrom("quiz_assignments")
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: now, updated_at: now })
     .where("quiz_id", "=", quizId)
+    .where("deleted_at", "is", null)
+    .returning(["id", "lesson_id", "course_id"])
+    .execute();
+}
+
+/**
+ * Closes every in-progress attempt on these assignments as expired. No score
+ * is written and the saved answers stay, so a removed quiz is never graded
+ * and the overdue reaper never meets it.
+ */
+export async function expireOpenAttemptsOnAssignments(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+  now: Date,
+): Promise<void> {
+  if (assignmentIds.length === 0) return;
+  await database
+    .updateTable("quiz_attempts")
+    .set({ status: "expired", updated_at: now })
+    .where("assignment_id", "in", [...assignmentIds])
+    .where("status", "=", "in_progress")
     .execute();
 }
 
@@ -814,15 +879,21 @@ export async function listAttemptHistory(
   return await database
     .selectFrom("quiz_attempts")
     .select([
-      "id",
-      "attempt_number",
-      "status",
-      "score_percentage",
-      "is_passed",
-      "submitted_at",
+      "quiz_attempts.id",
+      "quiz_attempts.attempt_number",
+      "quiz_attempts.status",
+      "quiz_attempts.score_percentage",
+      "quiz_attempts.is_passed",
+      "quiz_attempts.submitted_at",
     ])
-    .where("user_id", "=", userId)
-    .orderBy("created_at", "desc")
+    .where("quiz_attempts.user_id", "=", userId)
+    .where("quiz_attempts.assignment_id", "in", (eb) =>
+      eb
+        .selectFrom("quiz_assignments")
+        .select("quiz_assignments.id")
+        .where("quiz_assignments.deleted_at", "is", null),
+    )
+    .orderBy("quiz_attempts.created_at", "desc")
     .limit(limit)
     .execute();
 }
@@ -896,6 +967,26 @@ export async function findAttemptForUpdate(
     .where("id", "=", attemptId)
     .forUpdate()
     .executeTakeFirst();
+}
+
+/**
+ * Locks an attempt for update, taking its link's share lock first (lock order
+ * is always link before attempt, as in a removal). `linkLive` says whether the
+ * link was still live when locked; a removed link is not locked.
+ */
+export async function lockAttemptForUpdate(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  const head = await database
+    .selectFrom("quiz_attempts")
+    .select("assignment_id")
+    .where("id", "=", attemptId)
+    .executeTakeFirst();
+  if (!head) return undefined;
+  const linkLive = await lockLiveAssignment(database, head.assignment_id);
+  const attempt = await findAttemptForUpdate(database, attemptId);
+  return attempt ? { attempt, linkLive } : undefined;
 }
 
 /**
@@ -1354,6 +1445,7 @@ export async function listPassedLessonIds(
     .distinct()
     .where("quiz_attempts.user_id", "=", userId)
     .where("quiz_assignments.lesson_id", "in", [...lessonIds])
+    .where("quiz_assignments.deleted_at", "is", null)
     .execute();
   return rows.map((row) => row.lessonId);
 }
@@ -1384,6 +1476,12 @@ export async function listOverdueAttempts(
     .selectFrom("quiz_attempts")
     .select(["id", "user_id", "assignment_id", "attempt_number"])
     .where("status", "=", "in_progress")
+    .where("assignment_id", "in", (eb) =>
+      eb
+        .selectFrom("quiz_assignments")
+        .select("quiz_assignments.id")
+        .where("quiz_assignments.deleted_at", "is", null),
+    )
     .where((eb) =>
       eb.or([
         eb.and([
@@ -1454,7 +1552,8 @@ export async function listNoteUsableQuizzes(
           eb
             .selectFrom("quiz_assignments as qa")
             .select("qa.id")
-            .whereRef("qa.quiz_id", "=", "q.id"),
+            .whereRef("qa.quiz_id", "=", "q.id")
+            .where("qa.deleted_at", "is", null),
         ),
       ),
     )

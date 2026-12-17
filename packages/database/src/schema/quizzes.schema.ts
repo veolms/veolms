@@ -74,6 +74,8 @@ export interface QuizAssignmentTable {
   available_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the quiz was taken off the lesson; attempts are kept. */
+  deleted_at: Date | null;
 }
 
 /**

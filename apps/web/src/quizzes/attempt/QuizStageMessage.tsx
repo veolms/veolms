@@ -4,6 +4,8 @@ import { QuizStage, QuizStageBar, QuizStageBody } from "./QuizStage";
 interface QuizStageMessageProps {
   lessonBadge?: string;
   onBackToVideo?: () => void;
+  /** The top bar's way-back words; "Back to video" unless given. */
+  backLabel?: string;
   /** Sits above the title: a spinner, an icon. */
   visual?: ReactNode;
   title?: string;
@@ -21,6 +23,7 @@ interface QuizStageMessageProps {
 export function QuizStageMessage({
   lessonBadge,
   onBackToVideo,
+  backLabel,
   visual,
   title,
   children,
@@ -30,7 +33,11 @@ export function QuizStageMessage({
 }: QuizStageMessageProps) {
   return (
     <QuizStage>
-      <QuizStageBar onBackToVideo={onBackToVideo} context={lessonBadge} />
+      <QuizStageBar
+        onBackToVideo={onBackToVideo}
+        backLabel={backLabel}
+        context={lessonBadge}
+      />
       <QuizStageBody
         width="narrow"
         className="items-center justify-center py-10 text-center sm:py-12"

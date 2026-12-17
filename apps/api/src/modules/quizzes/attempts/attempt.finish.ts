@@ -29,6 +29,8 @@ export async function publishOutcome(
   input: {
     attempt: Pick<AttemptRow, "id" | "user_id" | "attempt_number">;
     assignment: AssignmentRow;
+    /** Decided under the link lock taken before the attempt lock. */
+    linkLive: boolean;
     findCourse?: FindAttemptCourse;
     now: Date;
     score: number;
@@ -39,6 +41,8 @@ export async function publishOutcome(
 ) {
   const { attempt, assignment, now, score, maxScore, percentage, passed } =
     input;
+  // A removed link tells the learner nothing: the score is kept, quietly.
+  if (!input.linkLive) return;
   const course = await input.findCourse?.(assignment.course_id);
   // The quiz is only named in the notice, and no course means no notice.
   const quiz = course ? await repo.findQuiz(trx, assignment.quiz_id) : null;
@@ -109,8 +113,9 @@ export async function finishAttempt(
     afterClose?: AfterClose;
   },
 ) {
-  const locked = await repo.findAttemptForUpdate(trx, input.attemptId);
-  if (!locked) return null;
+  const lockedRow = await repo.lockAttemptForUpdate(trx, input.attemptId);
+  if (!lockedRow) return null;
+  const locked = lockedRow.attempt;
   if (locked.status !== (input.rescore ? "graded" : "submitted")) return null;
   const assignment = await repo.findAssignment(trx, locked.assignment_id);
   if (!assignment) return null;
@@ -149,6 +154,7 @@ export async function finishAttempt(
     await publishOutcome(trx, {
       attempt: locked,
       assignment,
+      linkLive: lockedRow.linkLive,
       findCourse: input.findCourse,
       now: input.now,
       score: totals.score,

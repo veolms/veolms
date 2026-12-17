@@ -3,6 +3,7 @@ import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
 import { Notice } from "../../components/lesson-editor/Notice";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
+import { ToastNotification } from "../../ToastNotification";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
 /** A held-back save or publish, and a refused one. */
@@ -52,7 +53,75 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
   );
 }
 
+/**
+ * Who has taken the quiz, in the words of both dialogs; empty when nobody has
+ * or the count is not known (the dialog then says so, see `unknownCount`).
+ */
+function attemptsWarning(count: number | null, action: string) {
+  return count !== null && count > 0
+    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz${action}`
+    : "";
+}
+
+/** The plain line shown in place of the learner line while the count is unknown. */
+function unknownCountLine(failed: boolean) {
+  return failed
+    ? "We could not check whether learners have taken this quiz. Close this box and try again."
+    : "Checking how many learners have taken this quiz...";
+}
+
+/**
+ * The dialog's text as separate lines, so the warning is not lost in a block:
+ * the question, the learner warning (stronger, with a yellow dot), and a
+ * quiet last line. Spans, since the dialog puts all of it inside one <p>.
+ */
+function ConfirmLines({
+  question,
+  warning,
+  quiet,
+}: {
+  question: React.ReactNode;
+  warning: string;
+  quiet: string;
+}) {
+  return (
+    <>
+      <span className="block">{question}</span>
+      {warning ? (
+        <span className="mt-3 flex items-start gap-2.5 font-medium text-(--text)">
+          <span
+            aria-hidden="true"
+            className="mt-2 size-2 shrink-0 rounded-full bg-amber-500"
+          />
+          <span>{warning}</span>
+        </span>
+      ) : null}
+      <span className="mt-3 block text-(--muted)">{quiet}</span>
+    </>
+  );
+}
+
+/** A refused delete or take-off, full size, for inside the dialog's text. */
+function DialogError({ message }: { message: string }) {
+  return (
+    <span
+      role="alert"
+      className="mt-3 block text-sm leading-6 font-medium text-(--danger)"
+    >
+      {message}
+    </span>
+  );
+}
+
 export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
+  const taken = authoring.learnerAttemptCount;
+  const unknown = taken === null;
+  const unknownLine = unknownCountLine(authoring.quiz.isError);
+  const quizName = (
+    <strong className="font-semibold text-(--text)">
+      &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
+    </strong>
+  );
   return (
     <>
       <ConfirmActionModal
@@ -61,34 +130,38 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         isPending={authoring.deleteQuizMutation.isPending}
         onClose={() => authoring.setShowDeleteConfirm(false)}
         onConfirm={authoring.handleDeleteQuiz}
+        confirmDisabled={unknown}
         icon={Trash}
         title="Delete this Quiz?"
         description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              Are you sure you want to permanently delete{" "}
-              <strong className="font-semibold text-(--text)">
-                &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
-              </strong>
-              ?
-            </p>
-            <p className="text-rose-500 font-medium">
-              This will remove all questions and unassign this quiz from any
-              attached lessons. This action cannot be undone.
-            </p>
-            {authoring.deleteQuizMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Failed to delete:{" "}
-                {authoring.deleteQuizMutation.error?.message ||
-                  "Something went wrong."}
-              </p>
-            )}
-          </div>
+          <>
+            <ConfirmLines
+              question={<>Delete {quizName}?</>}
+              warning={
+                unknown
+                  ? unknownLine
+                  : attemptsWarning(
+                      taken,
+                      ". Deleting it removes it for them too. Lessons they finished stay finished.",
+                    )
+              }
+              quiet="This removes its questions and takes it off any lesson it is on. You cannot bring it back from here."
+            />
+            {authoring.deleteQuizMutation.isError ? (
+              <DialogError
+                message={`Could not delete the quiz: ${
+                  authoring.deleteQuizMutation.error?.message ||
+                  "Something went wrong."
+                }`}
+              />
+            ) : null}
+          </>
         }
         cancelLabel="Cancel"
         confirmLabel="Yes, Delete Quiz"
         pendingLabel="Deleting quiz..."
         tone="danger"
+        emphasizedActions
       />
 
       <ConfirmActionModal
@@ -97,31 +170,47 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         isPending={authoring.deleteAssignmentMutation.isPending}
         onClose={() => authoring.setShowDetachConfirm(false)}
         onConfirm={authoring.handleDetachAssignment}
+        confirmDisabled={unknown}
         icon={X}
         title="Take this quiz off the lesson?"
         description={
-          <div className="space-y-2 text-xs sm:text-sm text-(--muted)">
-            <p>
-              <strong className="font-semibold text-(--text)">
-                &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
-              </strong>{" "}
-              and its questions are kept. This lesson stops being a quiz lesson,
-              and learners can no longer open the quiz from this lesson.
-            </p>
-            {authoring.deleteAssignmentMutation.isError && (
-              <p className="text-red-400 font-medium pt-1">
-                Could not take it off:{" "}
-                {authoring.deleteAssignmentMutation.error?.message ||
-                  "Something went wrong."}
-              </p>
-            )}
-          </div>
+          <>
+            <ConfirmLines
+              question={<>Take {quizName} off this lesson?</>}
+              warning={
+                unknown
+                  ? unknownLine
+                  : attemptsWarning(
+                      taken,
+                      " (on any lesson it is on). Taking it off this lesson hides it here; their scores stay and lessons they finished stay finished.",
+                    )
+              }
+              quiet="The quiz and its questions are kept. This lesson stops being a quiz lesson, and learners can no longer open the quiz from this lesson."
+            />
+            {authoring.deleteAssignmentMutation.isError ? (
+              <DialogError
+                message={`Could not take the quiz off this lesson: ${
+                  authoring.deleteAssignmentMutation.error?.message ||
+                  "Something went wrong."
+                }`}
+              />
+            ) : null}
+          </>
         }
         cancelLabel="Cancel"
         confirmLabel="Take quiz off lesson"
         pendingLabel="Taking it off..."
         tone="accent"
+        emphasizedActions
       />
+
+      {authoring.takenOffNotice ? (
+        <ToastNotification
+          message="Quiz taken off this lesson."
+          type="success"
+          onDismiss={() => authoring.setTakenOffNotice(false)}
+        />
+      ) : null}
     </>
   );
 }
