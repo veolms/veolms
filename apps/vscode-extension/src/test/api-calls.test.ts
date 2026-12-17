@@ -68,6 +68,21 @@ describe("api.post", () => {
     );
   });
 
+  it("sends a body as JSON when given one", async () => {
+    const { api, calls } = await setup(() => json(200, { code: "c1" }));
+    await api.post(
+      A,
+      "/auth/editor/embed-code",
+      editorEmbedCodeResponseSchema,
+      { a: 1 },
+    );
+    assert.equal(calls[0]!.init.body, '{"a":1}');
+    assert.equal(
+      new Headers(calls[0]!.init.headers).get("content-type"),
+      "application/json",
+    );
+  });
+
   it("treats a 401 as signed out, once, like every other call", async () => {
     const { api, tokens, notices, signedOut } = await setup(() =>
       json(401, { message: "no" }),

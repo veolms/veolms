@@ -20,13 +20,7 @@ const inMenu = (m: any, menu: string, command: string) =>
 describe("lab commands in the manifest", () => {
   it("declares the lab commands and leaves no veolms in the ProCodrr build", () => {
     const declared = pro.contributes.commands.map((c: any) => c.command);
-    for (const name of [
-      "setupCourse",
-      "openLab",
-      "runLab",
-      "runTests",
-      "runFile",
-    ])
+    for (const name of ["setupCourse", "openLab", "runCheck", "runFile"])
       assert.ok(declared.includes(`procodrr.${name}`), name);
     assert.ok(!JSON.stringify(pro).includes("veolms"));
   });
@@ -47,11 +41,9 @@ describe("lab commands in the manifest", () => {
   it("puts the buttons on the rows they belong to", () => {
     const [setup] = inMenu(pro, "view/item/context", "procodrr.setupCourse");
     assert.ok(setup.when.endsWith("viewItem == course-labs"));
-    for (const name of ["runLab", "runTests"]) {
-      const [entry] = inMenu(pro, "view/item/context", `procodrr.${name}`);
-      assert.ok(entry.when.includes("viewItem == lab"), name);
-      assert.ok(entry.group.startsWith("inline"), name);
-    }
+    const [entry] = inMenu(pro, "view/item/context", "procodrr.runCheck");
+    assert.ok(entry.when.includes("viewItem == lab"));
+    assert.ok(entry.group.startsWith("inline"));
   });
 
   it("keeps Run with Node hidden until something sets runnable", () => {
@@ -61,17 +53,32 @@ describe("lab commands in the manifest", () => {
     }
   });
 
-  it("shows Check my answer in the editor title only inside a lab", () => {
-    const [entry] = inMenu(pro, "editor/title", "procodrr.runTests");
+  it("shows Run & check in the editor title only inside a lab", () => {
+    const [entry] = inMenu(pro, "editor/title", "procodrr.runCheck");
     assert.equal(entry.when, "procodrr.inLab");
     assert.equal(entry.group, "navigation");
+  });
+
+  it("Ctrl+Enter runs the check only inside a lab", () => {
+    const keys = pro.contributes.keybindings.filter(
+      (k: any) => k.command === "procodrr.runCheck",
+    );
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0].key, "ctrl+enter");
+    assert.equal(keys[0].mac, "cmd+enter");
+    assert.equal(keys[0].when, "procodrr.inLab");
+    const cmd = pro.contributes.commands.find(
+      (c: any) => c.command === "procodrr.runCheck",
+    );
+    assert.equal(cmd.title, "Run & check");
+    assert.equal(cmd.icon, "$(play)");
   });
 
   it("keeps the commands that need arguments out of the Command Palette", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")
       .map((e: any) => e.command);
-    for (const name of ["setupCourse", "openLab", "runLab", "runTests"])
+    for (const name of ["setupCourse", "openLab"])
       assert.ok(hidden.includes(`procodrr.${name}`), name);
   });
 });

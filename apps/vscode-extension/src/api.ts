@@ -166,8 +166,23 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     site: string,
     path: string,
     schema: S,
+    body?: unknown,
   ): Promise<z.infer<S>> {
-    return read(site, await authed(site, path, { method: "POST" }), schema);
+    return read(
+      site,
+      await authed(
+        site,
+        path,
+        body === undefined
+          ? { method: "POST" }
+          : {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            },
+      ),
+      schema,
+    );
   }
 
   /** A long-lived text/event-stream: ends only when `signal` aborts or the site closes it. */

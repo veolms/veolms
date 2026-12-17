@@ -1,4 +1,10 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 
 import { build } from "esbuild";
 
@@ -13,18 +19,37 @@ const flavour = readJson(`flavours/${name}.json`);
 const out = `dist/${name}`;
 // Everything except the editor's own `vscode` module goes in one file,
 // including @veolms/contracts (and zod), so the extension has no node_modules.
-build({
-  entryPoints: ["src/extension.ts"],
+// Both bundles are cjs, where `import.meta.url` does not exist: it becomes the bundle's own address.
+const common = {
   bundle: true,
   platform: "node",
   format: "cjs",
   target: "node20",
-  outfile: `${out}/extension.js`,
-  external: ["vscode"],
   sourcemap: true,
   minify: process.argv.includes("--production"),
-  define: { __VEOLMS_FLAVOUR__: JSON.stringify(flavour) },
-})
+  banner: {
+    js: 'const __importMetaUrl=require("url").pathToFileURL(__filename).href;',
+  },
+} as const;
+Promise.all([
+  build({
+    ...common,
+    entryPoints: ["src/extension.ts"],
+    outfile: `${out}/extension.js`,
+    external: ["vscode"],
+    define: {
+      __VEOLMS_FLAVOUR__: JSON.stringify(flavour),
+      "import.meta.url": "__importMetaUrl",
+    },
+  }),
+  // The learner's checks run in this file, in the learner's own node.
+  build({
+    ...common,
+    entryPoints: ["../../packages/code-checker/src/harness.ts"],
+    outfile: `${out}/check-harness.js`,
+    define: { "import.meta.url": "__importMetaUrl" },
+  }),
+])
   .then(() => {
     writeFileSync(
       `${out}/package.json`,
@@ -36,6 +61,23 @@ build({
     cpSync(`media/${name}.svg`, `${out}/media/${name}.svg`);
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
+    // The harness finds these two next to itself.
+    mkdirSync(`${out}/sandbox`, { recursive: true });
+    cpSync(
+      "../../packages/code-checker/src/sandbox/shared.js",
+      `${out}/sandbox/shared.js`,
+    );
+    cpSync(
+      "../../packages/code-checker/src/server-hook.cjs",
+      `${out}/server-hook.cjs`,
+    );
+    for (const needed of [
+      "check-harness.js",
+      "sandbox/shared.js",
+      "server-hook.cjs",
+    ])
+      if (!existsSync(`${out}/${needed}`))
+        throw new Error(`The build is missing ${needed}`);
     try {
       cpSync(`media/${name}.png`, `${out}/media/${name}.png`);
     } catch {

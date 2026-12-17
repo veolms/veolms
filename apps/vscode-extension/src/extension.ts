@@ -5,6 +5,8 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
+import { createAttempts } from "./attempts.ts";
+import { createCheckTerminal, type CheckTerminal } from "./check-terminal.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
@@ -12,6 +14,7 @@ import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
+import { createSuiteStore } from "./lab-suite.ts";
 import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
@@ -75,6 +78,19 @@ export function activate(context: vscode.ExtensionContext): void {
     fixedSite,
   });
 
+  // Our own terminal, made the first time a lab is checked.
+  let checkTerminal: CheckTerminal | undefined;
+  const term = () =>
+    (checkTerminal ??= createCheckTerminal(FLAVOUR.displayName));
+  const terminal: CheckTerminal = {
+    show: () => term().show(),
+    runProgram: (a) => term().runProgram(a),
+    write: (l) => term().write(l),
+    clear: () => term().clear(),
+    linkProvider: (f, files) => term().linkProvider(f, files),
+    dispose: () => checkTerminal?.dispose(),
+  };
+  const storageRoot = context.globalStorageUri.fsPath;
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -90,6 +106,37 @@ export function activate(context: vscode.ExtensionContext): void {
     showError,
     log: (line) => output.appendLine(line),
     openRunTests: (args) => panel.open(args),
+    check: {
+      api,
+      attempts: createAttempts(storageRoot),
+      suites: createSuiteStore(storageRoot),
+      terminal,
+      harness: context.asAbsolutePath("check-harness.js"),
+      nodePath: async () => "node",
+      // The result item: reportResult runs first, so the run's own text is what stays.
+      statusBar: {
+        get text() {
+          return resultItem.text;
+        },
+        set text(text: string) {
+          resultItem.text = text;
+        },
+        show: () => resultItem.show(),
+      },
+      reportResult: (lab, passed, total) => {
+        if (lab.lessonId === null) return;
+        labResults.set(
+          {
+            site: lab.site,
+            courseId: lab.courseId,
+            lessonId: lab.lessonId,
+            assignmentId: lab.assignmentId,
+          },
+          passed,
+          total,
+        );
+      },
+    },
   });
 
   // The status bar: the live stream's state, and where to look when it is not live.
@@ -359,9 +406,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
-    vscode.commands.registerCommand(id("runLab"), labs.runLab),
+    vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
+    { dispose: () => terminal.dispose() },
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
-    vscode.commands.registerCommand(id("runTests"), labs.runTests),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>
       vscode.commands.executeCommand(

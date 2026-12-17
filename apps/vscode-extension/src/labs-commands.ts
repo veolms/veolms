@@ -8,7 +8,7 @@ import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
-import { createLabReader } from "./lab-read.ts";
+import { createLabReader, LabFilesError } from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
 import {
@@ -19,6 +19,7 @@ import {
   UNSAFE_NAME,
 } from "./lab-run.ts";
 import { OpenFileError } from "./local-fs.ts";
+import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import {
   hasLabs,
@@ -43,8 +44,10 @@ export interface LabsDeps {
   showInfo(message: string): void;
   showError(message: string): void;
   log(line: string): void;
-  /** Opens the Run tests page for a lab. */
+  /** Opens the lab's page beside its files. */
   openRunTests(args: OpenArgs): Promise<void>;
+  /** What Run & check needs from outside; the lab's own files come from here. */
+  check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
 }
 
 /** Where Compare shows the online text. */
@@ -338,23 +341,6 @@ export function createLabs(deps: LabsDeps) {
     await runIn(folder, file);
   }
 
-  async function runLab(arg: LabArgs | LabRow): Promise<void> {
-    try {
-      const lab = await prepareLab(toLabArgs(arg));
-      if (!lab) return;
-      const state = await readLabState(lab.folder);
-      if (!state)
-        return showError("This lab's files are missing. Open it again.");
-      // The entry comes from the server: it must lie inside the lab folder.
-      const entry = join(lab.folder, state.entry);
-      if (!folderOf(entry, [lab.folder]))
-        return showError("This lab's entry file is outside its folder.");
-      await runIn(lab.folder, entry);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
   /** A tree row or its arguments; from the editor's title button (a file address or nothing), the active file's lab. */
   async function labArgsFor(arg?: LabArgs | LabRow | vscode.Uri) {
     if (arg && ("lab" in arg || "assignmentId" in arg)) return toLabArgs(arg);
@@ -372,23 +358,52 @@ export function createLabs(deps: LabsDeps) {
     };
   }
 
-  async function runTests(arg?: LabArgs | LabRow | vscode.Uri): Promise<void> {
+  const nodeAt = async (file: string) => {
+    const check = await checkNode({ exec: nodeVersion }, file);
+    if (!check.ok) throw new Error(check.message);
+    return "node";
+  };
+  const linked = new Set<string>();
+  const runCheckNow = createRunCheck({
+    ...deps.check,
+    saveFiles: (folder) => saveDirty(folder),
+    readFiles: async (_folder, state) =>
+      (await reader.read(state.assignmentId)).files,
+    nodePath: () => nodeAt(currentEntry),
+  });
+  let currentEntry = "";
+
+  /** Run & check: a tree row, its arguments, or the active lab file. */
+  async function runCheck(arg?: LabArgs | LabRow | vscode.Uri): Promise<void> {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
-      // Prepares the lab and settles any question about newer online code before the page opens.
-      if (!(await prepareLab(args))) return;
-      await deps.openRunTests({
-        site: args.site,
-        courseId: args.courseId,
-        lessonId: args.lessonId,
-        kind: "lab-run",
-        assignmentId: args.assignmentId,
-      });
+      const lab = await prepareLab(args);
+      if (!lab) return;
+      const state = await readLabState(lab.folder);
+      if (!state)
+        return showError("This lab's files are missing. Open it again.");
+      // The entry comes from the server: it must lie inside the lab folder.
+      currentEntry = join(lab.folder, state.entry);
+      if (!folderOf(currentEntry, [lab.folder]))
+        return showError("This lab's entry file is outside its folder.");
+      if (!linked.has(lab.folder)) {
+        linked.add(lab.folder);
+        linkDisposables.push(
+          vscode.window.registerTerminalLinkProvider(
+            deps.check.terminal.linkProvider(lab.folder, () =>
+              Object.keys(state.files),
+            ),
+          ),
+        );
+      }
+      await runCheckNow.run(state, lab.folder);
     } catch (error) {
-      fail(error);
+      if (error instanceof LabFilesError) showError(error.message);
+      else fail(error);
     }
   }
+  const linkDisposables: vscode.Disposable[] = [];
 
   let askedForFolder = false;
 
@@ -462,6 +477,23 @@ export function createLabs(deps: LabsDeps) {
     }
   }
 
+  async function saveDirty(folder: string): Promise<void> {
+    await Promise.all(
+      vscode.workspace.textDocuments
+        .filter((doc) => {
+          const from = relative(folder, doc.uri.fsPath);
+          return (
+            doc.isDirty &&
+            doc.uri.scheme === "file" &&
+            from !== "" &&
+            !from.startsWith("..") &&
+            !isAbsolute(from)
+          );
+        })
+        .map((doc) => doc.save()),
+    );
+  }
+
   const reader = createLabReader({
     async folderOf(assignmentId) {
       await scanned;
@@ -474,22 +506,7 @@ export function createLabs(deps: LabsDeps) {
       return undefined;
     },
     check: (folder, opts) => sync.check(folder, opts),
-    async saveDirty(folder) {
-      await Promise.all(
-        vscode.workspace.textDocuments
-          .filter((doc) => {
-            const from = relative(folder, doc.uri.fsPath);
-            return (
-              doc.isDirty &&
-              doc.uri.scheme === "file" &&
-              from !== "" &&
-              !from.startsWith("..") &&
-              !isAbsolute(from)
-            );
-          })
-          .map((doc) => doc.save()),
-      );
-    },
+    saveDirty,
     flush: (folder) => sync.flush(folder),
   });
 
@@ -500,8 +517,8 @@ export function createLabs(deps: LabsDeps) {
         : Promise.resolve(),
     openLab,
     runFile,
-    runLab,
-    runTests,
+    runCheck,
+    runLab: runCheck,
     /** A quiz was opened: its code examples go to a folder. */
     quizOpened: (args: OpenArgs): Promise<void> =>
       args.kind === "quiz" ? makeExamples(args) : Promise.resolve(),
@@ -573,6 +590,7 @@ export function createLabs(deps: LabsDeps) {
       onlineProvider.dispose();
       onlineText.clear();
       closeListener.dispose();
+      linkDisposables.forEach((d) => d.dispose());
       editorListener.dispose();
     },
   };

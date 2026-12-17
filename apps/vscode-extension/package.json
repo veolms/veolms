@@ -139,22 +139,24 @@
         "category": "VeoLMS"
       },
       {
-        "command": "veolms.runLab",
-        "title": "Run",
+        "command": "veolms.runCheck",
+        "title": "Run & check",
         "category": "VeoLMS",
         "icon": "$(play)"
-      },
-      {
-        "command": "veolms.runTests",
-        "title": "Check my answer",
-        "category": "VeoLMS",
-        "icon": "$(check-all)"
       },
       {
         "command": "veolms.runFile",
         "title": "Run with Node",
         "category": "VeoLMS",
         "icon": "$(play)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "veolms.runCheck",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "veolms.inLab"
       }
     ],
     "menus": {
@@ -176,12 +178,8 @@
           "when": "false"
         },
         {
-          "command": "veolms.runLab",
-          "when": "false"
-        },
-        {
-          "command": "veolms.runTests",
-          "when": "false"
+          "command": "veolms.runCheck",
+          "when": "veolms.inLab"
         },
         {
           "command": "veolms.runFile",
@@ -217,7 +215,7 @@
           "group": "navigation"
         },
         {
-          "command": "veolms.runTests",
+          "command": "veolms.runCheck",
           "when": "veolms.inLab",
           "group": "navigation"
         }
@@ -229,14 +227,9 @@
           "group": "inline"
         },
         {
-          "command": "veolms.runLab",
+          "command": "veolms.runCheck",
           "when": "view == veolms.courses && viewItem == lab",
           "group": "inline@1"
-        },
-        {
-          "command": "veolms.runTests",
-          "when": "view == veolms.courses && viewItem == lab",
-          "group": "inline@2"
         }
       ]
     }
