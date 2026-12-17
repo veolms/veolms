@@ -164,6 +164,17 @@
         "title": "Run with Node",
         "category": "VeoLMS",
         "icon": "$(play)"
+      },
+      {
+        "command": "veolms.enterFocus",
+        "title": "Focus on this lab",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.leaveFocus",
+        "title": "Leave focus",
+        "category": "VeoLMS",
+        "icon": "$(screen-normal)"
       }
     ],
     "keybindings": [
@@ -172,6 +183,11 @@
         "key": "ctrl+enter",
         "mac": "cmd+enter",
         "when": "veolms.inLab"
+      },
+      {
+        "command": "veolms.leaveFocus",
+        "key": "escape escape",
+        "when": "veolms.focus"
       }
     ],
     "menus": {
@@ -199,6 +215,14 @@
         {
           "command": "veolms.runFile",
           "when": "veolms.runnable"
+        },
+        {
+          "command": "veolms.enterFocus",
+          "when": "veolms.inLab && !veolms.focus"
+        },
+        {
+          "command": "veolms.leaveFocus",
+          "when": "veolms.focus"
         }
       ],
       "view/title": [
@@ -232,6 +256,11 @@
         {
           "command": "veolms.runCheck",
           "when": "veolms.inLab",
+          "group": "navigation"
+        },
+        {
+          "command": "veolms.leaveFocus",
+          "when": "veolms.focus",
           "group": "navigation"
         }
       ],

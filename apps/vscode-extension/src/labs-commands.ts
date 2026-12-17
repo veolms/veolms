@@ -49,6 +49,8 @@ export interface LabsDeps {
   openRunTests(args: OpenArgs): Promise<void>;
   /** What Run & check needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
+  /** Focus mode: hide the clutter once the lab's file is open. */
+  enterFocus(lab: { folder: string; files: string[] }): Promise<void>;
 }
 
 /** Where Compare shows the online text. */
@@ -262,6 +264,11 @@ export function createLabs(deps: LabsDeps) {
         state?.kind ?? "function",
         lab.entryFile,
       );
+      if (state && (state.kind === "node" || state.kind === "function"))
+        await deps.enterFocus({
+          folder: lab.folder,
+          files: Object.keys(state.files).map((f) => join(lab.folder, f)),
+        });
     } catch (error) {
       fail(error);
     }

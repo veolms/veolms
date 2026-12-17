@@ -10,6 +10,7 @@ import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal } from "./check-terminal.ts";
+import { createFocusMode } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
@@ -121,6 +122,7 @@ export function activate(context: vscode.ExtensionContext): void {
     showError,
     log: (line) => output.appendLine(line),
     openRunTests: (args) => panel.open(args),
+    enterFocus: (lab) => focus.enter(lab),
     check: {
       api,
       attempts,
@@ -377,6 +379,85 @@ export function activate(context: vscode.ExtensionContext): void {
     onCheckState: labs.onCheckState,
   });
   context.subscriptions.push(strip.register());
+  const focusItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -3,
+  );
+  focusItem.text = `${FLAVOUR.displayName} focus · Esc Esc to leave`;
+  focusItem.command = id("leaveFocus");
+  const focus = createFocusMode({
+    commands: vscode.commands,
+    state: context.globalState,
+    tabs: {
+      open: () =>
+        vscode.window.tabGroups.all.flatMap((g) =>
+          g.tabs.flatMap((t) =>
+            t.input instanceof vscode.TabInputText
+              ? [
+                  {
+                    path: t.input.uri.fsPath,
+                    dirty: t.isDirty,
+                    active: g.isActive && t.isActive,
+                  },
+                ]
+              : [],
+          ),
+        ),
+      close: async (paths) => {
+        const tabs = vscode.window.tabGroups.all
+          .flatMap((g) => g.tabs)
+          .filter(
+            (t) =>
+              t.input instanceof vscode.TabInputText &&
+              paths.includes(t.input.uri.fsPath),
+          );
+        await vscode.window.tabGroups.close(tabs);
+      },
+      show: async (paths, active) => {
+        for (const p of paths)
+          if (p !== active)
+            await vscode.window.showTextDocument(vscode.Uri.file(p), {
+              preview: false,
+              preserveFocus: true,
+            });
+        if (active)
+          await vscode.window.showTextDocument(vscode.Uri.file(active), {
+            preview: false,
+          });
+      },
+    },
+    activityBar: {
+      saved: () =>
+        vscode.workspace
+          .getConfiguration("workbench")
+          .inspect("activityBar.location")?.globalValue,
+      // Global, never Workspace: that would write .vscode/settings.json into the lab folder.
+      set: async (value) => {
+        await vscode.workspace
+          .getConfiguration("workbench")
+          .update(
+            "activityBar.location",
+            value,
+            vscode.ConfigurationTarget.Global,
+          );
+      },
+    },
+    folders: () =>
+      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    status: {
+      show: () => focusItem.show(),
+      hide: () => focusItem.hide(),
+    },
+    reveal: async () => {
+      terminal.show();
+      await vscode.commands.executeCommand(`${id("strip")}.focus`);
+      await vscode.commands.executeCommand(
+        "workbench.action.focusActiveEditorGroup",
+      );
+    },
+  });
+  context.subscriptions.push(focusItem);
+  void focus.restoreIfLeftOpen();
   syncLive();
   labs.updateRunnable();
   void labs.resume();
@@ -460,6 +541,21 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
+    vscode.commands.registerCommand(id("enterFocus"), async () => {
+      const file = vscode.window.activeTextEditor?.document.uri;
+      const found =
+        file?.scheme === "file"
+          ? await labs.labForFile(file.fsPath)
+          : undefined;
+      if (found)
+        await focus.enter({
+          folder: found.folder,
+          files: Object.keys(found.state.files).map((f) =>
+            join(found.folder, f),
+          ),
+        });
+    }),
+    vscode.commands.registerCommand(id("leaveFocus"), () => focus.leave()),
     { dispose: () => terminal.dispose() },
     markPort,
     labs.onCheckState((e) => {
