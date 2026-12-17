@@ -39,11 +39,11 @@ export function VideoProcessingGears() {
     >
       <Gear
         weight="bold"
-        className="size-6 animate-spin [animation-direction:reverse] [animation-duration:3s] motion-reduce:animate-none [@container_(min-height:17rem)]:size-9"
+        className="size-5 animate-spin [animation-direction:reverse] [animation-duration:3s] motion-reduce:animate-none [@container_(min-height:17rem)]:size-9"
       />
       <GearSix
         weight="fill"
-        className="size-9 animate-spin [animation-duration:3s] motion-reduce:animate-none [@container_(min-height:17rem)]:size-14"
+        className="size-7 animate-spin [animation-duration:3s] motion-reduce:animate-none [@container_(min-height:17rem)]:size-14"
       />
     </div>
   );

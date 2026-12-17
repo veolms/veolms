@@ -2127,11 +2127,23 @@ export function LessonVideoPlayer({
         ) : reading || miniReading ? null : isReadingPending ? (
           <LessonReadingPlaceholder compact={presentation === "mini"} />
         ) : (
-          <div className="[container-type:size] pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-white">
+          <div
+            className={cn(
+              "[container-type:size] pointer-events-none absolute inset-0 grid place-items-center text-center text-white",
+              playbackAccessError?.processing ? "p-2" : "p-6",
+            )}
+          >
             {isPending ? (
               <VideoLoadingSpinner />
             ) : (
-              <div className="relative z-20 max-w-md space-y-4">
+              <div
+                className={cn(
+                  "relative z-20 max-w-md space-y-4",
+                  // A phone's player is short: tighter until it is tall.
+                  playbackAccessError.processing &&
+                    "space-y-2 [@container_(min-height:17rem)]:space-y-4",
+                )}
+              >
                 {/* Drawn only where the player is tall enough to keep the
                     message and its action whole under it. A notice has no
                     action, so it keeps the drawing in a shorter player. */}
@@ -2161,7 +2173,13 @@ export function LessonVideoPlayer({
                 ) : null}
                 <div className="space-y-1">
                   <h2 className="text-base font-semibold">{gateTitle}</h2>
-                  <p className="text-sm text-white/70">
+                  <p
+                    className={cn(
+                      "text-sm text-white/70",
+                      playbackAccessError.processing &&
+                        "hidden [@container_(min-height:15rem)]:block",
+                    )}
+                  >
                     {playbackAccessError.message}
                   </p>
                   {playbackAccessError.processing ? (
