@@ -11,7 +11,11 @@ import * as repo from "../shared/quiz.repository.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
-import { publishOutcome, totalsFor } from "./attempt.finish.ts";
+import {
+  finishLessonOnPass,
+  publishOutcome,
+  totalsFor,
+} from "./attempt.finish.ts";
 import { resultScope } from "./attempt.result.ts";
 import {
   answerIssues,
@@ -332,6 +336,13 @@ export async function gradeLockedAttempt(
     maxScore,
     percentage,
     passed,
+  });
+  await finishLessonOnPass(trx, {
+    userId: attempt.user_id,
+    assignment,
+    linkLive: input.linkLive,
+    passed,
+    now,
   });
   return {
     outcome: "graded" as const,
