@@ -34,10 +34,12 @@ const GAP = 5;
 /** The academy-wide view draws the always-needed first half as this many locked squares. */
 const ACADEMY_LOCKED_SQUARES = 4;
 /**
- * More lessons than this are grouped, so there are at most this many squares
- * and each square is at least 1%: a whole share can always point at it.
+ * More lessons than this are grouped into this many equal shares of the
+ * course, so there are at most this many squares in all (locked ones
+ * included) and each is at least 2.5%: a whole share can always point at it.
  */
-const MOST_SQUARES = 100;
+const MOST_SQUARES = 40;
+const HINT = "Click a square to set the share";
 /** The academy-wide view: 10 squares of 5% after the locked 50%. */
 const ACADEMY_SQUARES = 10;
 const ACADEMY_STEP = 5;
@@ -66,9 +68,9 @@ type Layout = {
   squares: number;
   /** Square size in px. */
   size: number;
-  /** The tooltip of locked square `index` (0-based). */
+  /** The name of locked square `index` (0-based). */
   lockedTitle: (index: number) => string;
-  /** The tooltip of choosable square `square` (1-based), if any. */
+  /** The name of choosable square `square` (1-based), if any. */
   squareTitle: (square: number) => string | undefined;
   /** The share clicking square `square` (1-based) sets. */
   shareFor: (square: number) => number;
@@ -80,13 +82,13 @@ type Layout = {
 
 /** Square size by how many choosable squares there are. */
 const sizeFor = (squares: number) =>
-  squares <= 12 ? 36 : squares <= 30 ? 30 : squares <= 60 ? 24 : 16;
+  squares <= 12 ? 36 : squares <= 30 ? 30 : 24;
 
 /**
  * One square per published lesson: the always-needed first half locked,
  * the rest choosable, the last one 100%. No count (Platform) or no
  * published lessons: 4 locked squares and 10 squares of 5% each. More than
- * 100 lessons: each square stands for g lessons.
+ * 40 lessons: 40 squares, each an equal share of the course.
  */
 function layoutFor(lessonCount: number | null, titles?: string[]): Layout {
   if (!lessonCount) {
@@ -108,16 +110,24 @@ function layoutFor(lessonCount: number | null, titles?: string[]): Layout {
   const total = lessonCount;
   const needed = (share: number) => Math.ceil((total * share) / 100);
   const always = needed(LOWEST);
-  const perSquare = total > MOST_SQUARES ? Math.ceil(total / MOST_SQUARES) : 1;
-  const locked = Math.ceil(always / perSquare);
-  const squares = Math.ceil((total - always) / perSquare);
+  /** All squares, locked ones included: one per lesson up to MOST_SQUARES. */
+  const count = Math.min(total, MOST_SQUARES);
+  /** The square (1-based, locked ones first) that holds lesson number `lessons`. */
+  const squareOf = (lessons: number) => Math.ceil((lessons * count) / total);
+  /** Lessons of square `k` (1-based) run from `firstOf(k)` to `lastOf(k)`. */
+  const firstOf = (k: number) => Math.floor(((k - 1) * total) / count) + 1;
+  const lastOf = (k: number) => Math.floor((k * total) / count);
+  const locked = squareOf(always);
+  const squares = count - locked;
   /** A lesson's title by its number, when the titles are known. */
   const named = (lesson: number) => titles?.[lesson - 1]?.trim() || null;
   /**
    * "Lesson 4 of 6: Streams", or "Lessons 7 to 12 of 300: Buffers to
    * Pipes" for a group (no names when the titles are not known).
    */
-  const lessonsTitle = (first: number, last: number) => {
+  const squareName = (k: number) => {
+    const first = firstOf(k);
+    const last = lastOf(k);
     if (first === last) {
       const name = named(first);
       return `Lesson ${first} of ${total}${name ? `: ${name}` : ""}`;
@@ -129,27 +139,20 @@ function layoutFor(lessonCount: number | null, titles?: string[]): Layout {
   return {
     locked,
     squares,
-    size: sizeFor(locked + squares),
+    size: sizeFor(count),
     lockedTitle: (index) =>
-      `${lessonsTitle(index * perSquare + 1, Math.min(always, (index + 1) * perSquare))} (always needed: the ${LOWEST}% minimum)`,
-    squareTitle: (square) =>
-      lessonsTitle(
-        always + (square - 1) * perSquare + 1,
-        Math.min(total, always + square * perSquare),
+      `${squareName(index + 1)} (always needed: the ${LOWEST}% minimum)`,
+    squareTitle: (square) => squareName(locked + square),
+    // The highest whole share that ends in the square, so the last square
+    // is 100%. Each square is at least 2.5%, so this share's lessons always
+    // end in this square.
+    shareFor: (square) =>
+      clampShare(
+        Math.floor((Math.min(total, lastOf(locked + square)) * 100) / total),
       ),
-    // The highest share that asks for the square's lessons, so the last
-    // square is 100%. Each square is at least 1%, so this share's lessons
-    // always end in this square.
-    shareFor: (square) => {
-      const lessons = Math.min(total, always + square * perSquare);
-      return clampShare(Math.floor((lessons * 100) / total));
-    },
-    goalFor: (share) => {
-      const lessons = needed(share);
-      return lessons <= always ? 0 : Math.ceil((lessons - always) / perSquare);
-    },
+    goalFor: (share) => Math.max(0, squareOf(needed(share)) - locked),
     readout: (share) =>
-      `${needed(share)} of ${total} lessons${perSquare > 1 ? ` · each square is ${perSquare} lessons` : ""}`,
+      `${needed(share)} of ${total} lessons${total > count ? ` · each square is about ${Math.round(total / count)} lesson${Math.round(total / count) === 1 ? "" : "s"}` : ""}`,
     lowBar: (share) =>
       `Low bar: the certificate comes after only ${needed(share)} of ${total} lessons.`,
   };
@@ -202,6 +205,11 @@ export function PassMarkMosaic({
 
   const [whole, setWhole] = useState(() => value ?? LOADING_SHARE);
   const [messageOpen, setMessageOpen] = useState(false);
+  // The square under the pointer (0 = a locked one), and whether the mosaic has focus.
+  const [hovered, setHovered] = useState<number | null>(null);
+  // Which locked square is under the pointer, when `hovered` is 0.
+  const [hoveredLocked, setHoveredLocked] = useState(0);
+  const [focused, setFocused] = useState(false);
 
   const latest = useRef({ onCommit, onTurnStart, still, layout });
   useLayoutEffect(() => {
@@ -459,6 +467,15 @@ export function PassMarkMosaic({
         : ""
     }`;
 
+  // The caption names the hovered square, else the one the share ends in.
+  const captionSquare = hovered ?? (focused ? goal : null);
+  const caption =
+    captionSquare === null || loading
+      ? HINT
+      : captionSquare === 0
+        ? layout.lockedTitle(hovered === 0 ? hoveredLocked : layout.locked - 1)
+        : `${layout.squareTitle(captionSquare) ? `${layout.squareTitle(captionSquare)} · ` : ""}sets ${layout.shareFor(captionSquare)}%`;
+
   const squareStyle = { width: size, height: size, borderRadius: size / 4 };
   const grid = (
     <>
@@ -466,7 +483,8 @@ export function PassMarkMosaic({
         <div
           key={`locked-${index}`}
           data-square={0}
-          title={layout.lockedTitle(index)}
+          data-locked-index={index}
+          role="img"
           aria-label={layout.lockedTitle(index)}
           className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${lockedClass(index)}`}
           style={squareStyle}
@@ -477,9 +495,14 @@ export function PassMarkMosaic({
           <div
             key={square}
             data-square={square}
-            title={layout.squareTitle(square)}
+            role="img"
             aria-label={layout.squareTitle(square)}
-            className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${squareClass(square)}`}
+            className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${squareClass(square)} ${
+              still
+                ? ""
+                : "hover:ring-2 hover:ring-(--text) group-focus-visible:data-goal:ring-2 group-focus-visible:data-goal:ring-(--text)"
+            }`}
+            data-goal={square === goal ? "" : undefined}
             style={squareStyle}
           />
         ),
@@ -487,7 +510,7 @@ export function PassMarkMosaic({
     </>
   );
 
-  const gridClass = `flex flex-wrap rounded-lg p-0.5 select-none touch-pan-y ${
+  const gridClass = `group flex flex-wrap rounded-lg p-0.5 select-none touch-pan-y ${
     still
       ? `cursor-not-allowed opacity-60 ${loading ? "animate-pulse motion-reduce:animate-none" : ""}`
       : "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--accent)"
@@ -538,13 +561,32 @@ export function PassMarkMosaic({
             if (event.target === event.currentTarget) onPointerUp(event);
           }}
           onKeyDown={onKeyDown}
+          onPointerOver={(event) => {
+            const target = (event.target as HTMLElement).closest<HTMLElement>(
+              "[data-square]",
+            );
+            setHovered(target ? Number(target.dataset.square) : null);
+            setHoveredLocked(Number(target?.dataset.lockedIndex ?? 0));
+          }}
+          onPointerLeave={() => setHovered(null)}
+          onFocus={() => setFocused(true)}
           onBlur={() => {
+            setFocused(false);
             if (!held.current) commitNow();
           }}
         >
           {grid}
         </div>
       )}
+
+      {!loading ? (
+        <p
+          aria-hidden="true"
+          className="m-0 min-h-[1.4em] text-[0.8rem] leading-[1.4] font-semibold text-(--muted)"
+        >
+          {caption}
+        </p>
+      ) : null}
 
       {/* The 50% message: a row under the squares that opens and closes. */}
       <div
