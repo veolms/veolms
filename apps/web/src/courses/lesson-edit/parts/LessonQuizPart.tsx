@@ -18,6 +18,7 @@ import {
   partTile,
 } from "../../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../../components/lesson-editor/SidePanel";
+import { useEditorPhone } from "../../../components/lesson-editor/useEditorPhone";
 import {
   LESSON_EDIT_STORAGE,
   useStoredLayoutState,
@@ -114,6 +115,7 @@ export function LessonQuizPart({
   lessonNumber,
   lessonTitle,
   shown,
+  phoneSheet,
 }: {
   courseId: string;
   courseSlug: string;
@@ -122,6 +124,11 @@ export function LessonQuizPart({
   lessonTitle: string;
   /** The Quiz part is the one on screen. */
   shown: boolean;
+  /**
+   * On a phone "Quiz settings" is a sheet from the bottom, opened from the
+   * button beside the parts menu (the page holds whether it is open).
+   */
+  phoneSheet?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
   const { items, hasLessonQuiz, isLoading, isError, refetch } =
     useLessonQuizzes(courseId, lessonId, true);
@@ -139,7 +146,14 @@ export function LessonQuizPart({
     narrow ? { forceOnLoad: "closed" } : undefined,
   );
   const panelId = useId();
-  const panelOpen = panel === "open";
+  const phone = useEditorPhone();
+  const sheet = phone ? phoneSheet : undefined;
+  const closeSheet = phoneSheet?.onOpenChange;
+  // Back on a laptop width, a sheet left open must not pop up on the next phone width.
+  useEffect(() => {
+    if (!phone) closeSheet?.(false);
+  }, [phone, closeSheet]);
+  const panelOpen = sheet ? sheet.open : panel === "open";
 
   const keys = items.map(keyOf);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -204,12 +218,17 @@ export function LessonQuizPart({
       document.getElementById(panelId)?.contains(focused)
     )
       focused.blur();
-    setPanel(open ? "open" : "closed");
+    if (sheet) sheet.onOpenChange(open);
+    else setPanel(open ? "open" : "closed");
   };
   const headerRef = useRef<HTMLDivElement | null>(null);
   const focusPanelToggle = () =>
-    headerRef.current
-      ?.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(panelId)}"]`)
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `[aria-controls="${CSS.escape(panelId)}"]`,
+      ),
+    )
+      .find((el) => el.getClientRects().length > 0)
       ?.focus();
 
   const lessonItem = items.find((item) => item.usedIn === "lesson");
@@ -249,7 +268,9 @@ export function LessonQuizPart({
   ];
 
   const header = (
-    <div ref={headerRef} className="contents">
+    // Hidden on a phone: the parts menu row names the part and holds its
+    // settings button.
+    <div ref={headerRef} className="contents max-sm:hidden">
       <PartHeader
         tile={partTile("quiz")}
         title="Quiz"
@@ -283,7 +304,7 @@ export function LessonQuizPart({
   return (
     <QuizPartFrame
       header={header}
-      panelOpen={panelOpen}
+      panelOpen={panelOpen && !phone}
       panel={
         <SidePanel
           id={panelId}
@@ -294,6 +315,7 @@ export function LessonQuizPart({
             focusPanelToggle();
           }}
           open={panelOpen}
+          sheetOnPhone
           tile={{ colour: "violet", icon: Sliders }}
         >
           {active ? null : (
@@ -333,11 +355,18 @@ export function LessonQuizPart({
         </div>
       ) : null}
       {opened.map((key) => (
-        <div key={key} hidden={key !== active}>
+        // On a phone the quiz fills the work area, so its bar of actions
+        // can sit at the bottom of it.
+        <div
+          key={key}
+          hidden={key !== active}
+          className="max-sm:flex max-sm:min-h-full max-sm:flex-col"
+        >
           <Suspense fallback={FALLBACK}>
             {key === LESSON_QUIZ ? (
               <QuizAuthoringPanel
                 look="part"
+                phoneLayout
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
@@ -350,6 +379,7 @@ export function LessonQuizPart({
             ) : (
               <QuizAuthoringPanel
                 look="part"
+                phoneLayout
                 active={shown && key === active}
                 initialQuizId={key}
                 forNote

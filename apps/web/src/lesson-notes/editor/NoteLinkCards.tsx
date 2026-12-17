@@ -28,7 +28,8 @@ const ACTION_CLASS =
 const PAGE_ACTION_CLASS = buttonClassName({
   variant: "helper",
   elevation: "flat",
-  className: "h-8.5! gap-1.75! rounded-[10px]! px-3! text-[0.8125rem]!",
+  className:
+    "h-8.5! gap-1.75! rounded-[10px]! px-3! text-[0.8125rem]! max-sm:col-span-2 max-sm:h-12! max-sm:w-full! max-sm:rounded-xl!",
 });
 
 /**
@@ -98,7 +99,7 @@ function CardFrame({
     const tone = PAGE_CARD[icon];
     return (
       <div
-        className={`my-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.25 rounded-[13px] px-3.5 py-3 ring-1 ring-inset ${tone.frame}`}
+        className={`my-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.25 max-sm:grid-cols-[auto_minmax(0,1fr)] rounded-[13px] px-3.5 py-3 ring-1 ring-inset ${tone.frame}`}
       >
         <IconTile
           colour={icon === "quiz" ? "violet" : "green"}

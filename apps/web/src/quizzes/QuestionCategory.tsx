@@ -34,11 +34,17 @@ export function CategoryPicker({
   value,
   onChange,
   name,
+  touch = false,
 }: {
   value: QuizQuestionCategory | null;
   onChange(next: QuizQuestionCategory | null): void;
   /** Tells this question's segments apart from another question's. */
   name: string;
+  /**
+   * The phone's look: "How important" over three equal 44px segments across
+   * the width, without the bars.
+   */
+  touch?: boolean;
 }) {
   const segments = useRef<(HTMLButtonElement | null)[]>([]);
   // One segment takes the Tab key: the chosen one, else the first.
@@ -57,12 +63,14 @@ export function CategoryPicker({
         id={`${name}-label`}
         className="mb-1.5 block text-xs font-semibold text-(--text-secondary)"
       >
-        Category
+        {touch ? "How important" : "Category"}
       </span>
       <div
         role="radiogroup"
         aria-labelledby={`${name}-label`}
-        className="inline-flex flex-wrap gap-1.5 rounded-xl border border-(--le-field-line) bg-(--le-field) p-1"
+        className={`rounded-xl border border-(--le-field-line) bg-(--le-field) p-1 ${
+          touch ? "grid grid-cols-3 gap-1" : "inline-flex flex-wrap gap-1.5"
+        }`}
       >
         {QUESTION_CATEGORIES.map((category, index) => {
           const chosen = value === category;
@@ -99,11 +107,11 @@ export function CategoryPicker({
                     }
                   : undefined
               }
-              className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-[box-shadow,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) motion-reduce:transition-none ${
+              className={`inline-flex ${touch ? "h-11 justify-center px-1 text-center leading-tight" : "h-9 px-3"} cursor-pointer items-center gap-2 rounded-lg text-sm font-semibold transition-[box-shadow,background-color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) motion-reduce:transition-none ${
                 chosen ? "" : "text-(--text) hover:bg-(--hover)"
               }`}
             >
-              <CategoryBars category={category} />
+              {touch ? null : <CategoryBars category={category} />}
               {QUIZ_QUESTION_CATEGORY_LABELS[category]}
             </button>
           );

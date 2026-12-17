@@ -23,6 +23,7 @@ import {
   partTile,
 } from "../../components/lesson-editor/partIdentity";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
+import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import {
   LESSON_EDIT_STORAGE,
   RAIL_STATES,
@@ -68,7 +69,7 @@ import {
   LessonEditSideList,
   type LessonEditSideListItem,
 } from "./LessonEditSideList";
-import { LessonEditTopBar } from "./LessonEditTopBar";
+import { LessonEditTopBar, PublishedWord } from "./LessonEditTopBar";
 import { useEditorBack } from "../editorReturn";
 import { LessonPartFacts } from "./lessonPartFacts";
 import {
@@ -151,6 +152,11 @@ export function LessonEditWorkspace({
   const opensQuizzes = capabilities.can("quiz.read");
   const opensPractice = capabilities.can("coding.read");
   const managesPractice = capabilities.canOnCourse("coding.manage", course);
+
+  // On a phone each part's settings open in a sheet from the bottom, from a
+  // button beside the parts menu (the part header is hidden there).
+  const phone = useEditorPhone();
+  const [quizSheetOpen, setQuizSheetOpen] = useState(false);
 
   const lessonFields = useLessonEditFields(course.id, lesson);
   const { fields, saved, update, dirtyParts } = lessonFields;
@@ -414,6 +420,10 @@ export function LessonEditWorkspace({
         lessonNumber={courseWideNumber}
         lessonTitle={saved.title}
         shown={active === "quiz"}
+        phoneSheet={{
+          open: quizSheetOpen && active === "quiz",
+          onOpenChange: setQuizSheetOpen,
+        }}
       />
     ),
     practice: () => (
@@ -453,73 +463,79 @@ export function LessonEditWorkspace({
       focused.blur();
     setContentPanel(open ? "open" : "closed");
   };
+  // On a phone the part header is hidden: the visible button for the panel
+  // is the settings button in the top bar.
+  const focusToggle = (panel: string) =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `[aria-controls="${CSS.escape(panel)}"]`,
+      ),
+    )
+      .find((el) => el.getClientRects().length > 0)
+      ?.focus();
   const contentHeaderRef = useRef<HTMLDivElement | null>(null);
-  const focusContentPanelToggle = () =>
-    contentHeaderRef.current
-      ?.querySelector<HTMLElement>(
-        `[aria-controls="${CSS.escape(contentPanelId)}"]`,
-      )
-      ?.focus();
+  const focusContentPanelToggle = () => focusToggle(contentPanelId);
   const notesHeaderRef = useRef<HTMLDivElement | null>(null);
-  const focusNotesPanelToggle = () =>
-    notesHeaderRef.current
-      ?.querySelector<HTMLElement>(
-        `[aria-controls="${CSS.escape(notesPanelId)}"]`,
-      )
-      ?.focus();
+  const focusNotesPanelToggle = () => focusToggle(notesPanelId);
 
+  // On a phone the header is hidden (the parts menu row names the part and
+  // holds its settings button); the labs keep theirs, with the lab list.
   const headerOf = (part: LessonEditSideListItem, ownActions?: ReactNode) => (
-    <PartHeader
-      tile={partTile(part.id)}
-      title={part.label}
-      purpose={PART_PURPOSES[part.id]}
-      facts={
-        <LessonPartFacts
-          part={part.id}
-          unsaved={Boolean(part.unsaved)}
-          noteCounts={noteCounts}
-          contentKind={contentKind}
-          contentSeconds={contentSeconds}
-          isPublished={saved.isPublished}
-          description={fields.description}
-          resources={lesson.resources}
-          labs={{ total: labs.length, live: liveLabs }}
-          fact={facts[part.id]}
-        />
-      }
-      actions={
-        ownActions ??
-        (part.id === "practice" && practiceList === "closed" ? (
-          <InnerListReopenButton
-            listId={practiceListId}
-            onOpen={() => setPracticeList("open")}
-          >
-            Lab list
-          </InnerListReopenButton>
-        ) : undefined)
-      }
-      {...(part.id === "notes"
-        ? {
-            panelToggle: {
-              panelId: notesPanelId,
-              open: notesPanel === "open",
-              onToggle: () => setNotesPanelOpen(notesPanel !== "open"),
-              label: "Note panel",
-              icon: SidebarRightIcon,
-            },
-          }
-        : part.id === "content"
+    <div
+      className={part.id === "practice" ? "contents" : "contents max-sm:hidden"}
+    >
+      <PartHeader
+        tile={partTile(part.id)}
+        title={part.label}
+        purpose={PART_PURPOSES[part.id]}
+        facts={
+          <LessonPartFacts
+            part={part.id}
+            unsaved={Boolean(part.unsaved)}
+            noteCounts={noteCounts}
+            contentKind={contentKind}
+            contentSeconds={contentSeconds}
+            isPublished={saved.isPublished}
+            description={fields.description}
+            resources={lesson.resources}
+            labs={{ total: labs.length, live: liveLabs }}
+            fact={facts[part.id]}
+          />
+        }
+        actions={
+          ownActions ??
+          (part.id === "practice" && practiceList === "closed" ? (
+            <InnerListReopenButton
+              listId={practiceListId}
+              onOpen={() => setPracticeList("open")}
+            >
+              Lab list
+            </InnerListReopenButton>
+          ) : undefined)
+        }
+        {...(part.id === "notes"
           ? {
               panelToggle: {
-                panelId: contentPanelId,
-                open: contentPanel === "open",
-                onToggle: () => setContentPanelOpen(contentPanel !== "open"),
-                label: "Content settings",
-                icon: SlidersIcon,
+                panelId: notesPanelId,
+                open: notesPanel === "open",
+                onToggle: () => setNotesPanelOpen(notesPanel !== "open"),
+                label: "Note panel",
+                icon: SidebarRightIcon,
               },
             }
-          : {})}
-    />
+          : part.id === "content"
+            ? {
+                panelToggle: {
+                  panelId: contentPanelId,
+                  open: contentPanel === "open",
+                  onToggle: () => setContentPanelOpen(contentPanel !== "open"),
+                  label: "Content settings",
+                  icon: SlidersIcon,
+                },
+              }
+            : {})}
+      />
+    </div>
   );
   const practicePart = parts.find((part) => part.id === "practice");
   const notesPart = parts.find((part) => part.id === "notes");
@@ -531,7 +547,7 @@ export function LessonEditWorkspace({
           </div>
         ),
         panelId: notesPanelId,
-        panelOpen: notesPanel === "open",
+        panelOpen: notesPanel === "open" && (!phone || active === "notes"),
         onPanelOpenChange: setNotesPanelOpen,
         focusPanelToggle: focusNotesPanelToggle,
       }
@@ -571,7 +587,39 @@ export function LessonEditWorkspace({
             if (ok) showNotice("Lesson saved.", "success");
           })
         }
-        partMenu={<LessonEditPartMenu {...sideList} />}
+        partMenu={
+          <LessonEditPartMenu
+            {...sideList}
+            trailing={
+              <span className="sm:hidden">
+                <PublishedWord isPublished={saved.isPublished} />
+              </span>
+            }
+          />
+        }
+        partSettings={
+          active === "content"
+            ? {
+                label: "Content settings",
+                open: contentPanel === "open",
+                panelId: contentPanelId,
+                onToggle: () => setContentPanelOpen(contentPanel !== "open"),
+              }
+            : active === "notes"
+              ? {
+                  label: "Note settings",
+                  open: notesPanel === "open",
+                  panelId: notesPanelId,
+                  onToggle: () => setNotesPanelOpen(notesPanel !== "open"),
+                }
+              : active === "quiz"
+                ? {
+                    label: "Quiz settings",
+                    open: quizSheetOpen,
+                    onToggle: () => setQuizSheetOpen((open) => !open),
+                  }
+                : null
+        }
       />
       <LessonEditNotices
         problem={lessonFields.problem}
@@ -611,7 +659,7 @@ export function LessonEditWorkspace({
                     panel={
                       part.id === "content"
                         ? {
-                            open: contentPanel === "open",
+                            open: contentPanel === "open" && !phone,
                             width: 340,
                             node: (
                               <SidePanel
@@ -623,7 +671,11 @@ export function LessonEditWorkspace({
                                   setContentPanelOpen(false);
                                   focusContentPanelToggle();
                                 }}
-                                open={contentPanel === "open"}
+                                open={
+                                  contentPanel === "open" &&
+                                  (!phone || active === "content")
+                                }
+                                sheetOnPhone
                               >
                                 <div ref={setContentSettingsHost} />
                               </SidePanel>
