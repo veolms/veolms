@@ -1482,16 +1482,52 @@ export async function listPassedLessonIds(
   return rows.map((row) => row.lessonId);
 }
 
-/** The learners who have a passed attempt on the quiz of this lesson. */
+/**
+ * Records a quiz lesson as finished for a learner who passed its quiz, and
+ * says whether this is the first time. A lesson that is not a quiz lesson
+ * (a video lesson with a quiz beside it) is left alone: its progress is the
+ * video's. Stored progress only rises, so a repeat changes nothing.
+ */
+export async function finishQuizLesson(
+  database: DatabaseExecutor,
+  input: { userId: string; courseId: string; lessonId: string; now: Date },
+): Promise<boolean> {
+  const result = await sql<{ newly_finished: boolean }>`
+    insert into learning_progress
+      (id, user_id, course_id, lesson_id, progress_percent, created_at, updated_at)
+    select gen_random_uuid(), ${input.userId}::uuid, ${input.courseId}::uuid, l.id, 100, ${input.now}::timestamptz, ${input.now}::timestamptz
+    from course_lessons l
+    where l.id = ${input.lessonId}::uuid and l.content_type = 'quiz'
+      -- Only someone who holds the course: a free-preview quiz can be taken by anyone.
+      and exists (select 1 from access_grants g
+        where g.user_id = ${input.userId}::uuid and g.course_id = ${input.courseId}::uuid
+          and g.status = 'active' and (g.valid_until is null or g.valid_until >= ${input.now}::timestamptz))
+    on conflict (user_id, course_id, lesson_id) do update set
+      progress_percent = GREATEST(learning_progress.progress_percent, 100),
+      updated_at = EXCLUDED.updated_at
+    -- A lesson already at 100 is left alone: its time stamp feeds the watch-time allowance.
+    where learning_progress.progress_percent < 100
+    returning (old.progress_percent is null or old.progress_percent < 99.5) as newly_finished`.execute(
+    database,
+  );
+  return result.rows[0]?.newly_finished === true;
+}
+
+/**
+ * The learners who have a passed attempt on the quiz of this lesson.
+ * `liveOnly` counts only the quiz the lesson holds now, not one taken off.
+ */
 export async function listLearnerIdsWhoPassedLesson(
   database: DatabaseExecutor,
   lessonId: string,
+  liveOnly = false,
 ): Promise<string[]> {
-  const rows = await passedAttemptsWithLesson(database)
+  let query = passedAttemptsWithLesson(database)
     .select("quiz_attempts.user_id as userId")
     .distinct()
-    .where("quiz_assignments.lesson_id", "=", lessonId)
-    .execute();
+    .where("quiz_assignments.lesson_id", "=", lessonId);
+  if (liveOnly) query = query.where("quiz_assignments.deleted_at", "is", null);
+  const rows = await query.execute();
   return rows.map((row) => row.userId);
 }
 

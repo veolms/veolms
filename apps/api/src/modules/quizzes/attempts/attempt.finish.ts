@@ -20,6 +20,44 @@ export function totalsFor(
 }
 
 /**
+ * A passed quiz finishes its quiz lesson on the server, so a pass that
+ * arrives after the learner left (late AI grading, a re-score) still counts
+ * and the page need not report it. Only on a live link: a removed quiz
+ * tells the learner nothing. The course is told once per learner and lesson.
+ */
+export async function finishLessonOnPass(
+  trx: Transaction<Database>,
+  input: {
+    userId: string;
+    assignment: Pick<AssignmentRow, "course_id" | "lesson_id">;
+    linkLive: boolean;
+    passed: boolean;
+    now: Date;
+  },
+) {
+  if (!input.passed || !input.linkLive) return;
+  const { userId, assignment, now } = input;
+  const newly = await repo.finishQuizLesson(trx, {
+    userId,
+    courseId: assignment.course_id,
+    lessonId: assignment.lesson_id,
+    now,
+  });
+  if (!newly) return;
+  await createOutboxService().publish(trx, {
+    type: "learning.lesson_completed",
+    version: 1,
+    dedupeKey: `learning.lesson_completed:${userId}:${assignment.lesson_id}`,
+    occurredAt: now,
+    payload: {
+      userId,
+      courseId: assignment.course_id,
+      lessonId: assignment.lesson_id,
+    },
+  });
+}
+
+/**
  * The learner's result notice: "passed", or "failed with no attempts
  * left". Sent once an attempt's score is final, inside the transaction
  * that records it.
@@ -162,6 +200,13 @@ export async function finishAttempt(
       percentage: totals.percentage,
       passed,
     });
+  await finishLessonOnPass(trx, {
+    userId: locked.user_id,
+    assignment,
+    linkLive: lockedRow.linkLive,
+    passed,
+    now: input.now,
+  });
   await input.afterClose?.(trx, { before: locked, after: closed, assignment });
   return closed;
 }
