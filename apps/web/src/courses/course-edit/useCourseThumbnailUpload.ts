@@ -49,9 +49,11 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
     title: "Adjust your thumbnail",
     description:
       "Drag the picture and zoom to frame it. Learners see this 16:9 shape on the course card and page.",
+    // A pick made in one course is dropped if the page moves to another.
+    scope: deps.currentCourseId,
+    onReady: (adjusted) => void uploadThumbnailFile(adjusted),
   });
-  const pickThumbnailFile = (file: File) =>
-    adjust.request(file, (adjusted) => void uploadThumbnailFile(adjusted));
+  const pickThumbnailFile = adjust.request;
 
   // Counts every file chosen, a rejected one too: a file let go of before
   // a newer choice is not held again.
@@ -254,6 +256,8 @@ export function useCourseThumbnailUpload(deps: CourseThumbnailUploadDeps) {
      * the thumbnail instead) and returns it, so Undo can hold it again.
      */
     releaseFailedThumbnail: () => {
+      // The thumbnail is being removed: a picture still being framed is dropped.
+      adjust.cancel();
       const held = failedFile
         ? { file: failedFile, selection: selectionRef.current }
         : null;

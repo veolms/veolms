@@ -28,7 +28,32 @@ interface Pending {
   url: string;
   /** What had focus when the picture was picked; gets it back afterwards. */
   opener: Element | null;
-  onReady: (adjusted: File) => void;
+  /** Which pick this is; a later pick or `cancel` makes it stale. */
+  turn: number;
+}
+
+/**
+ * Puts focus back on what opened the dialog. That button is disabled while
+ * the upload runs, so wait until it is enabled again (unless focus has gone
+ * somewhere else meanwhile).
+ */
+function restoreFocus(opener: Element | null) {
+  if (!(opener instanceof HTMLElement) || !opener.isConnected) return;
+  const focusIfFree = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body) return false;
+    opener.focus();
+    return true;
+  };
+  if (!opener.matches(":disabled") && focusIfFree()) return;
+  // The upload may disable it a moment from now: focus it when it is enabled.
+  const watcher = new MutationObserver(() => {
+    if (!opener.isConnected) watcher.disconnect();
+    else if (!opener.matches(":disabled") && focusIfFree())
+      watcher.disconnect();
+  });
+  watcher.observe(opener, { attributes: true, attributeFilter: ["disabled"] });
+  setTimeout(() => watcher.disconnect(), 60_000);
 }
 
 /**
@@ -39,13 +64,22 @@ interface Pending {
  * show (or whose dialog cannot be fetched) skips the dialog and goes
  * straight to `onReady`, so the upload's own message shows. Render `dialog`
  * once.
+ *
+ * `onReady` is the editor's latest upload, read when the picture is ready,
+ * not when it was picked. A pick belongs to its `scope` (the course being
+ * edited): when that changes, or on `cancel()` (the picture was removed, or
+ * a file was refused), a pick still being read or adjusted is dropped.
  */
 export function usePictureAdjust(options: {
   shape: keyof typeof PICTURE_SHAPES;
   title: string;
   description: string;
+  scope?: string | null;
+  onReady: (adjusted: File) => void;
 }) {
-  const { shape, title, description } = options;
+  const { shape, title, description, scope } = options;
+  const onReadyRef = useRef(options.onReady);
+  onReadyRef.current = options.onReady;
   const [pending, setPending] = useState<Pending | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,41 +102,55 @@ export function usePictureAdjust(options: {
     [pendingUrl],
   );
 
-  const request = useCallback(
-    (file: File, onReady: (adjusted: File) => void) => {
-      // Every pick counts, also one that skips the dialog: it cancels an earlier one still reading.
-      const turn = ++latest.current;
-      const adjustable =
-        (LESSON_CONTENT_MIME_TYPES.image as readonly string[]).includes(
-          file.type.toLowerCase(),
-        ) &&
-        file.size > 0 &&
-        file.size <= MEDIA_MAX_SIZES.image;
-      if (!adjustable) {
-        onReady(file);
-        return;
-      }
-      const url = URL.createObjectURL(file);
-      const opener = document.activeElement;
-      // Everything that can fail happens before the dialog opens, so it is
-      // never left blank or crashing the editor.
-      Promise.all([loadImage(url), loadDialog()]).then(
-        () => {
-          if (!mounted.current || turn !== latest.current) {
-            URL.revokeObjectURL(url);
-            return;
-          }
-          setError(null);
-          setPending({ file, url, opener, onReady });
-        },
-        () => {
+  /** Drops a pick that is still being read or adjusted. */
+  const cancel = useCallback(() => {
+    latest.current += 1;
+    setPending(null);
+    setError(null);
+  }, []);
+
+  // A pick belongs to the course it was made in.
+  // Saving a new course gives it an id (null → id): that is not a move.
+  const lastScope = useRef(scope);
+  useEffect(() => {
+    if (lastScope.current && lastScope.current !== scope) cancel();
+    lastScope.current = scope;
+  }, [scope, cancel]);
+
+  const request = useCallback((file: File) => {
+    // Every pick counts, also one that skips the dialog: it cancels an earlier one still reading.
+    const turn = ++latest.current;
+    const adjustable =
+      (LESSON_CONTENT_MIME_TYPES.image as readonly string[]).includes(
+        file.type.toLowerCase(),
+      ) &&
+      file.size > 0 &&
+      file.size <= MEDIA_MAX_SIZES.image;
+    if (!adjustable) {
+      onReadyRef.current(file);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const opener = document.activeElement;
+    // Everything that can fail happens before the dialog opens, so it is
+    // never left blank or crashing the editor.
+    Promise.all([loadImage(url), loadDialog()]).then(
+      () => {
+        if (!mounted.current || turn !== latest.current) {
           URL.revokeObjectURL(url);
-          if (turn === latest.current) onReady(file);
-        },
-      );
-    },
-    [],
-  );
+          return;
+        }
+        setError(null);
+        setPending({ file, url, opener, turn });
+      },
+      () => {
+        URL.revokeObjectURL(url);
+        if (mounted.current && turn === latest.current) {
+          onReadyRef.current(file);
+        }
+      },
+    );
+  }, []);
 
   const dialog = pending ? (
     <Suspense fallback={null}>
@@ -125,13 +173,12 @@ export function usePictureAdjust(options: {
             pending.file.name,
           )
             .then((adjusted) => {
+              // Removed, replaced or left meanwhile: nothing to send.
+              if (!mounted.current || pending.turn !== latest.current) return;
               setPending(null);
-              const { opener } = pending;
-              if (opener instanceof HTMLElement && opener.isConnected) {
-                // The dialog is still on screen for this render.
-                setTimeout(() => opener.focus(), 0);
-              }
-              pending.onReady(adjusted);
+              // The dialog is still on screen for this render.
+              setTimeout(() => restoreFocus(pending.opener), 0);
+              onReadyRef.current(adjusted);
             })
             .catch((caught: unknown) =>
               setError(
@@ -146,5 +193,5 @@ export function usePictureAdjust(options: {
     </Suspense>
   ) : null;
 
-  return { request, dialog };
+  return { request, cancel, dialog };
 }

@@ -72,6 +72,8 @@ export function CourseBannerUpload({
     title: "Adjust your banner",
     description:
       "Drag the picture and zoom to frame it. It is shown 3:1 across the top of the course page.",
+    scope: courseId,
+    onReady: (adjusted) => void uploadFile(adjusted),
   });
 
   // The server's banner wins whenever nothing of ours is in flight.
@@ -102,7 +104,7 @@ export function CourseBannerUpload({
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) adjust.request(file, (adjusted) => void uploadFile(adjusted));
+    if (file) adjust.request(file);
   }
 
   async function uploadFile(file: File) {
@@ -205,6 +207,7 @@ export function CourseBannerUpload({
   // Undo message ends (useDelayedRemoval).
   function remove() {
     if (busy) return;
+    adjust.cancel();
     const previous = banner;
     const previousName = fileName;
     const requestId = ++requestIdRef.current;
@@ -311,9 +314,7 @@ export function CourseBannerUpload({
           onRetry={failedFile ? () => void uploadFile(failedFile) : undefined}
           onChooseAnother={() => inputRef.current?.click()}
           disabled={locked}
-          onDropFile={(file) =>
-            adjust.request(file, (adjusted) => void uploadFile(adjusted))
-          }
+          onDropFile={adjust.request}
           dropLabel="Drop an image for the banner"
           actions={
             <>

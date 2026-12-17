@@ -503,27 +503,34 @@ export function LessonMediaWorkspace({
 
   // A picked or dropped picture is framed in the thumbnail's 16:9 first; the
   // framed copy is what is sent, and what the row previews while it goes.
-  const { request: requestAdjust, dialog: adjustDialog } = usePictureAdjust({
+  const {
+    request: requestAdjust,
+    cancel: cancelAdjust,
+    dialog: adjustDialog,
+  } = usePictureAdjust({
     shape: "thumbnail",
     title: "Adjust the lesson thumbnail",
     description:
       "Drag the picture and zoom to frame it. Learners see this 16:9 shape on the lesson.",
+    onReady: (adjusted) => {
+      setThumbnailPreviewFile(adjusted);
+      void onUploadThumbnail?.(adjusted);
+    },
   });
 
   const applyThumbnail = useCallback(
     (file: File) => {
       if (disabled || isThumbnailBusy || !onUploadThumbnail) return;
       if (!isImageFile(file)) {
+        // This pick replaces an earlier one still being read.
+        cancelAdjust();
         setNotAPicture(true);
         return;
       }
       setNotAPicture(false);
-      requestAdjust(file, (adjusted) => {
-        setThumbnailPreviewFile(adjusted);
-        void onUploadThumbnail?.(adjusted);
-      });
+      requestAdjust(file);
     },
-    [disabled, isThumbnailBusy, onUploadThumbnail, requestAdjust],
+    [disabled, isThumbnailBusy, onUploadThumbnail, requestAdjust, cancelAdjust],
   );
 
   const handleFileDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -1162,6 +1169,7 @@ export function LessonMediaWorkspace({
                       onLessonPage={onLessonPage}
                       disabled={disabled || isThumbnailBusy}
                       onClick={() => {
+                        cancelAdjust();
                         setThumbnailPreviewFile(null);
                         setNotAPicture(false);
                         void onRemoveThumbnail();

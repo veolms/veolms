@@ -248,7 +248,7 @@ export function PictureAdjustDialog({
         <Button
           variant="primary"
           className="inline-flex items-center gap-1.5 rounded-lg px-4 text-[0.84rem] font-semibold"
-          disabled={isSaving || !area}
+          disabled={isSaving || !area || area.width < 1 || area.height < 1}
           onClick={() => area && onConfirm(area)}
         >
           {isSaving ? (

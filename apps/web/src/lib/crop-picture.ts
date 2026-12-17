@@ -36,6 +36,11 @@ export async function cropPictureToFile(
   maxWidth: number,
   fileName: string,
 ): Promise<File> {
+  if (!(area.width >= 1 && area.height >= 1)) {
+    throw new Error(
+      "That part of the picture is too small. Zoom out a little.",
+    );
+  }
   const image = await loadImage(imageUrl);
   const width = Math.max(1, Math.round(Math.min(maxWidth, area.width)));
   const height = Math.max(1, Math.round((width * area.height) / area.width));
@@ -70,12 +75,12 @@ export async function cropPictureToFile(
   }
   if (!blob) throw new Error("This browser could not prepare the picture.");
 
-  const base = fileName.replace(/\.[^./]+$/, "").trim() || "picture";
-  return new File(
-    [blob],
-    `${base}.${blob.type === "image/webp" ? "webp" : "jpg"}`,
-    {
-      type: blob.type,
-    },
-  );
+  const extension = blob.type === "image/webp" ? "webp" : "jpg";
+  // The upload refuses a name over 255 characters, extension included.
+  const base =
+    fileName
+      .replace(/\.[^./]+$/, "")
+      .trim()
+      .slice(0, 255 - extension.length - 1) || "picture";
+  return new File([blob], `${base}.${extension}`, { type: blob.type });
 }
