@@ -56,6 +56,7 @@ import {
 } from "../../components/youtube-import/YoutubeImportPanel";
 import type { YoutubeImportTarget } from "./youtube-import-target";
 import { ModalOverlay } from "../../components/layers/ModalOverlay";
+import { useProcessingSecondsLeft } from "../../learning/player/VideoProcessingNotice";
 
 export interface LessonVideoUploadProps {
   mediaAssetId?: string | null;
@@ -93,6 +94,13 @@ export interface LessonVideoUploadProps {
    * closing the uploader then would lose the video.
    */
   onActiveChange?: (active: boolean) => void;
+  /**
+   * Set while the lesson's video is being processed (null otherwise), with
+   * the time left when it can be told: the preview shows the gears.
+   */
+  onProcessingChange?: (
+    processing: { secondsLeft: number | null } | null,
+  ) => void;
   /**
    * The lesson this uploader belongs to. The upload keeper finds the upload
    * by it, so the upload runs on when this card is closed or unmounted.
@@ -174,6 +182,7 @@ export const LessonVideoUpload = forwardRef<
     onThumbnailAvailable,
     youtubeImport = null,
     onActiveChange,
+    onProcessingChange,
     uploadKey,
     uploadTitle,
   },
@@ -1415,6 +1424,33 @@ export const LessonVideoUpload = forwardRef<
       </div>
     );
   };
+
+  // The same reading as the card's "Processing" badge, for the preview.
+  const processingNow =
+    uploadStage === "processing" &&
+    !isReplacingVideo &&
+    !isPendingReplacement &&
+    !(
+      playbackReady ||
+      transcodeStatus === "ready" ||
+      transcodeStatus === "completed"
+    ) &&
+    !(transcodeStatus === "failed" || transcodeStatus === "cancelled") &&
+    !(isStreamError ? null : errorMessage);
+  const processingSecondsLeft = useProcessingSecondsLeft(
+    hasReceivedProgress ? transcodeProgress : null,
+    processingNow,
+  );
+  const onProcessingChangeRef = useRef(onProcessingChange);
+  useEffect(() => {
+    onProcessingChangeRef.current = onProcessingChange;
+  }, [onProcessingChange]);
+  useEffect(() => {
+    onProcessingChangeRef.current?.(
+      processingNow ? { secondsLeft: processingSecondsLeft } : null,
+    );
+  }, [processingNow, processingSecondsLeft]);
+  useEffect(() => () => onProcessingChangeRef.current?.(null), []);
 
   const stageContent = isReplacingVideo ? (
     <div className="min-w-0 space-y-3.5 sm:space-y-4">

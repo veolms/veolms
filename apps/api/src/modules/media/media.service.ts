@@ -55,6 +55,7 @@ import {
   isAcceptableStoredType,
   UPLOAD_SNIFF_BYTES,
 } from "./uploaded-file-type.ts";
+import { estimateProcessingSecondsLeft } from "./processing-estimate.ts";
 import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
@@ -1724,10 +1725,29 @@ export function createMediaService({
     }
 
     if (media.media_status !== "ready") {
+      // Told how far along it is, so the learner sees an estimate and not
+      // just "check back later".
+      const job = await mediaRepo.findVideoJobProgress(database, mediaId);
+      const percent = Math.max(
+        0,
+        Math.min(100, Math.floor(Number(job?.progress_percent ?? 0))),
+      );
       throw new AppError(
         409,
         "MEDIA_NOT_READY",
         "This video is still being prepared.",
+        undefined,
+        {
+          processing: {
+            percent,
+            secondsLeft: estimateProcessingSecondsLeft({
+              status: job?.job_status ?? "",
+              progressPercent: percent,
+              startedAt: job?.started_at ? new Date(job.started_at) : null,
+              now: new Date(),
+            }),
+          },
+        },
       );
     }
 

@@ -37,6 +37,10 @@ import type {
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import type { CourseLesson } from "@veolms/contracts";
 import type { OctopusKind } from "../../../components/OctopusIllustration";
+import {
+  readVideoProcessing,
+  type VideoProcessing,
+} from "../../player/VideoProcessingNotice";
 import { reportPlaybackIncident } from "../../player/playbackIncidents";
 import {
   cannotStreamLesson,
@@ -99,6 +103,8 @@ export interface UseLessonStagePlanResult {
         title?: string;
         link?: { label: string; href: string };
         illustration?: OctopusKind;
+        /** A video still being prepared: drawn as turning gears and a time left. */
+        processing?: VideoProcessing;
         article?: string;
       }
     | null
@@ -394,10 +400,13 @@ export function useLessonStagePlan({
     if (playbackBootstrapError.code === "MEDIA_NOT_READY") {
       return {
         kind: "retry",
-        title: "Video not ready yet",
-        message:
-          "This video is still being prepared. Please check back in a few minutes.",
-        actionLabel: "Try again",
+        title: "Getting this video ready",
+        message: "This video is still being prepared.",
+        processing: readVideoProcessing(playbackBootstrapError.details) ?? {
+          percent: 0,
+          secondsLeft: null,
+        },
+        actionLabel: "Check again",
         onAction: retryPlaybackBootstrap,
       };
     }
