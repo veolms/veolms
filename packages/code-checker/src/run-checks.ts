@@ -69,7 +69,7 @@ export async function runChecks(
     );
     const jobs: {
       base: CheckResult;
-      job: CaseJob | ScriptJob;
+      job: Omit<CaseJob, "nonce"> | Omit<ScriptJob, "nonce">;
       timeoutMs: number;
     }[] =
       tests.format === "cases"
