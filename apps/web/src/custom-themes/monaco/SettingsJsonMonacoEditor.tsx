@@ -72,9 +72,10 @@ jsonDefaults.setDiagnosticsOptions({
   ],
 });
 
-// The settings file is small and only needs these language services. Others
-// (hover, symbols, colors, folding ranges, selection ranges) would register
-// providers that never run here.
+// The settings file is small and only needs these language services. Hover,
+// symbols, colors and selection ranges would register providers that never
+// run here. JSON folding stays available because indentation-based folding
+// cannot fold a multiline object that arrives without indentation.
 jsonDefaults.setModeConfiguration({
   documentFormattingEdits: true,
   documentRangeFormattingEdits: true,
@@ -83,7 +84,7 @@ jsonDefaults.setModeConfiguration({
   documentSymbols: false,
   tokens: true,
   colors: false,
-  foldingRanges: false,
+  foldingRanges: true,
   diagnostics: true,
   selectionRanges: false,
 });
@@ -291,6 +292,12 @@ function buildDraftTheme(
 
 export interface SettingsJsonMonacoEditorProps {
   value: string;
+  /**
+   * Bumped only when `value` is replaced externally. Editor typing keeps the
+   * model as the source of truth, so a delayed render of an older `value`
+   * cannot overwrite newer edits.
+   */
+  valueRevision?: number;
   mode: ThemeMode;
   onChange: (value: string) => void;
   /** Semantic problems from the same parse that gates Apply. */
@@ -322,6 +329,7 @@ function applyDiagnostics(
  */
 export default function SettingsJsonMonacoEditor({
   value,
+  valueRevision = 0,
   mode,
   onChange,
   issues = [],
@@ -334,10 +342,8 @@ export default function SettingsJsonMonacoEditor({
   onChangeRef.current = onChange;
   const initialValueRef = useRef(value);
   const initialModeRef = useRef(mode);
-  // What the editor last sent upwards. A render can arrive with an older value
-  // while the user is still typing; writing that stale prop back would undo
-  // the keys typed since, so only genuinely external values replace the model.
-  const emittedRef = useRef(value);
+  // Only an external replacement revision may replace the model text.
+  const appliedValueRevisionRef = useRef(valueRevision);
   const issuesRef = useRef(issues);
   issuesRef.current = issues;
   const ariaLabelRef = useRef(ariaLabel);
@@ -417,9 +423,7 @@ export default function SettingsJsonMonacoEditor({
     editorRef.current = editor;
     applyDiagnostics(editor, issuesRef.current);
     const subscription = model.onDidChangeContent(() => {
-      const next = model.getValue();
-      emittedRef.current = next;
-      onChangeRef.current(next);
+      onChangeRef.current(model.getValue());
     });
     return () => {
       subscription.dispose();
@@ -431,14 +435,14 @@ export default function SettingsJsonMonacoEditor({
   }, []);
 
   useEffect(() => {
+    if (valueRevision === appliedValueRevisionRef.current) return;
+    appliedValueRevisionRef.current = valueRevision;
     const editor = editorRef.current;
     if (!editor) return;
     const model = editor.getModel();
     if (!model || model.getValue() === value) return;
-    if (value === emittedRef.current) return;
     model.setValue(value);
-    emittedRef.current = value;
-  }, [value]);
+  }, [value, valueRevision]);
 
   useEffect(() => {
     const editor = editorRef.current;

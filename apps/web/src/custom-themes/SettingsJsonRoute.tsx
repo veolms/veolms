@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from "react";
 
+import { useSettingsAccountId } from "../services/settings";
 import type { ThemeMode } from "./themeKit";
 import { preloadSettingsJsonEditor } from "./settingsJsonRouting";
 import { SettingsJsonEditorSkeleton } from "./SettingsJsonEditorSkeleton";
@@ -21,6 +22,7 @@ export function SettingsJsonRoute({
   currentMode,
   canEdit,
 }: SettingsJsonRouteProps) {
+  const accountId = useSettingsAccountId();
   // Start the Monaco download as soon as the address opens; the settings read
   // runs alongside it instead of before it.
   useEffect(() => {
@@ -44,6 +46,7 @@ export function SettingsJsonRoute({
   return (
     <Suspense fallback={<SettingsJsonEditorSkeleton />}>
       <SettingsJsonEditor
+        key={accountId ?? "anonymous"}
         academyTheme={academyTheme}
         currentMode={currentMode}
       />

@@ -128,6 +128,15 @@ export default function SettingsJsonEditor({
   const [baseAttempt, setBaseAttempt] = useState(0);
   const [revealRequest, setRevealRequest] = useState(0);
   const [dragActive, setDragActive] = useState(false);
+  const [externalValueRevision, setExternalValueRevision] = useState(0);
+
+  // Only a document replacement that is not the editor's own typing asks
+  // Monaco to replace its model text. A delayed prop render from an older
+  // edit must not overwrite text the learner has typed since.
+  const replaceExternalText = useCallback((next: string) => {
+    setExternalValueRevision((revision) => revision + 1);
+    setText(next);
+  }, []);
 
   // Parsing is deferred so a burst of typing stays responsive; the editor's
   // squiggles and the header status catch up in the next low-priority render.
@@ -170,7 +179,7 @@ export default function SettingsJsonEditor({
       textRef.current = next;
       savedTextRef.current = next;
       loadedKeyRef.current = nextKey;
-      setText(next);
+      replaceExternalText(next);
       setSavedText(next);
       setLoadedKey(nextKey);
       setBaseRevision(revision);
@@ -178,7 +187,7 @@ export default function SettingsJsonEditor({
       setActionError(null);
       setBaseError(null);
     },
-    [],
+    [replaceExternalText],
   );
 
   // A saved document can arrive after the learner has already typed a draft
@@ -206,10 +215,10 @@ export default function SettingsJsonEditor({
       if (!keepDraft) {
         draftGenerationRef.current += 1;
         textRef.current = next;
-        setText(next);
+        replaceExternalText(next);
       }
     },
-    [],
+    [replaceExternalText],
   );
 
   // Reset the draft, loaded revision and pending work when the signed-in
@@ -225,7 +234,7 @@ export default function SettingsJsonEditor({
     textRef.current = "";
     savedTextRef.current = "";
     loadedKeyRef.current = null;
-    setText("");
+    replaceExternalText("");
     setSavedText("");
     setLoadedKey(null);
     setBaseRevision(null);
@@ -238,7 +247,7 @@ export default function SettingsJsonEditor({
     setDragActive(false);
     createSettings.reset();
     updateSettings.reset();
-  }, [accountScopeToken, createSettings, updateSettings]);
+  }, [accountScopeToken, createSettings, replaceExternalText, updateSettings]);
 
   // A saved document arrives after the first read. Load it once per account;
   // a background revision change must not discard what is being typed.
@@ -449,7 +458,7 @@ export default function SettingsJsonEditor({
       if (!keepNewerText) {
         draftGenerationRef.current += 1;
         textRef.current = savedDraft;
-        setText(savedDraft);
+        replaceExternalText(savedDraft);
       }
       const applied = activateCustomTheme(
         snapshotFromRecord(saved, savedTheme),
@@ -568,7 +577,7 @@ export default function SettingsJsonEditor({
     }
     const next = serializeSettingsDraft(imported.draft);
     textRef.current = next;
-    setText(next);
+    replaceExternalText(next);
     setNotice("Loaded settings.json. Apply to save it.");
   };
 
@@ -779,6 +788,7 @@ export default function SettingsJsonEditor({
           <Suspense fallback={<SettingsJsonCodeSkeleton />}>
             <SettingsJsonMonacoEditor
               value={text}
+              valueRevision={externalValueRevision}
               mode={currentMode}
               onChange={handleEditorChange}
               issues={issues}

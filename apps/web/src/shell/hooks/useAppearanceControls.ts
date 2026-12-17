@@ -416,9 +416,13 @@ export function useAppearanceControls({
   // the account has one. The write happens after the page has committed, so
   // it never delays the reveal; a failure is reported without undoing the
   // theme the learner chose.
-  const syncSettingsFile = (paletteId: string, writeIntent: number) => {
-    const accountId = authStore.getState().user?.id ?? null;
+  const syncSettingsFile = (
+    accountId: string | null,
+    paletteId: string,
+    writeIntent: number,
+  ) => {
     if (!accountId) return;
+    if ((authStore.getState().user?.id ?? null) !== accountId) return;
     void queueSettingsPaletteSync(accountId, paletteId, writeIntent).then(
       (result) => {
         // The answer belongs to the account that asked. If another account is
@@ -440,6 +444,10 @@ export function useAppearanceControls({
   };
 
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
+    // A pending palette belongs to the account that chose it. Signing in as
+    // someone else before the stylesheet arrives must neither paint nor save
+    // it for the new account.
+    const accountId = authStore.getState().user?.id ?? null;
     // Choosing a built-in palette is choosing to leave a custom theme, but
     // only once its stylesheet is actually ready: a failed or superseded load
     // must leave the current custom theme in place.
@@ -454,9 +462,6 @@ export function useAppearanceControls({
     // Shared theme-action identity: a later custom-theme Apply changes it and
     // invalidates this palette choice. Closing the menu does not.
     const actionGeneration = getThemeActionGeneration();
-    // This is the newest settings.json intent, so an earlier palette sync or
-    // an editor save still in flight cannot be overwritten by it.
-    const writeIntent = claimSettingsWriteIntent();
     // Only the newest confirmed choice may clear the pending marker, so
     // closing the menu may revert previews again once it has settled.
     const releaseSelection = () => {
@@ -471,12 +476,17 @@ export function useAppearanceControls({
       deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
-      syncSettingsFile(nextTheme, writeIntent);
+      const writeIntent = claimSettingsWriteIntent();
+      syncSettingsFile(accountId, nextTheme, writeIntent);
       return;
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
         if (paletteSelectionRequestRef.current !== requestId) return;
+        if ((authStore.getState().user?.id ?? null) !== accountId) {
+          releaseSelection();
+          return;
+        }
         if (!isCustomThemeActionCurrent(actionGeneration)) {
           releaseSelection();
           return;
@@ -486,10 +496,18 @@ export function useAppearanceControls({
         applyWithThemeViewTransition(
           () => {
             if (paletteSelectionRequestRef.current !== requestId) return;
+            if ((authStore.getState().user?.id ?? null) !== accountId) {
+              releaseSelection();
+              return;
+            }
             if (!isCustomThemeActionCurrent(commitGeneration)) {
               releaseSelection();
               return;
             }
+            // Only a choice that really commits becomes the newest
+            // settings.json intent. A failed stylesheet must not invalidate
+            // an earlier save or palette sync.
+            const writeIntent = claimSettingsWriteIntent();
             flushSync(() => {
               setAcademyTheme(nextTheme);
               setPalettePreviewTheme(null);
@@ -498,7 +516,7 @@ export function useAppearanceControls({
               // close may revert previews normally.
               releaseSelection();
             });
-            syncSettingsFile(nextTheme, writeIntent);
+            syncSettingsFile(accountId, nextTheme, writeIntent);
           },
           "palette",
           origin,
@@ -510,6 +528,7 @@ export function useAppearanceControls({
         // a later custom-theme Apply already owns the screen.
         if (paletteSelectionRequestRef.current !== requestId) return;
         releaseSelection();
+        if ((authStore.getState().user?.id ?? null) !== accountId) return;
         if (!isCustomThemeActionCurrent(actionGeneration)) return;
         revertPalettePreviewRef.current?.();
       });

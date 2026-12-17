@@ -234,6 +234,23 @@
     };
     /** URLs being fetched or written right now; never evicted. */
     const activeUrls = new Set();
+    const activeUrlHolds = new Map();
+    /** Cache-hit lookups and deletions for one URL run in order. */
+    const lookupLocks = new Map();
+    /** Cache writes and deletes for one URL run in order. */
+    const writeLocks = new Map();
+    /** Metadata work for one URL run in order, outside cache locks. */
+    const metaLocks = new Map();
+    /**
+     * Access markers whose metadata write has not finished. While present,
+     * eviction treats the asset as accessed at this time.
+     */
+    const recentAccess = new Map();
+    /** Bumps when an access marker is published or settled, for rechecks. */
+    const accessEpochs = new Map();
+    let accessToken = 0;
+    let accessRevision = 0;
+    let protectionRevision = 0;
     /** Build caches whose warm is running; cleanup must not prune them. */
     const warmingCaches = new Set();
     /**
@@ -410,59 +427,242 @@
     }
 
     async function remember(entry) {
-      if (!metaStore) return;
+      if (!metaStore) return false;
       try {
-        await metaStore.put(entry);
+        const saved = await metaStore.put(entry);
+        return saved !== false;
       } catch {
         // Access bookkeeping must never fail a request.
+        return false;
       }
     }
 
-    async function touch(url, cacheName, version) {
-      const at = now();
-      let existing;
-      if (metaStore) {
-        try {
-          existing = await metaStore.get(metaKey(cacheName, url));
-        } catch {
-          existing = undefined;
+    /** Keeps an in-progress fetch or cache write from being evicted. */
+    function retainActiveUrl(url) {
+      activeUrls.add(url);
+      activeUrlHolds.set(url, (activeUrlHolds.get(url) || 0) + 1);
+      protectionRevision += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const remaining = (activeUrlHolds.get(url) || 1) - 1;
+        if (remaining > 0) {
+          activeUrlHolds.set(url, remaining);
+        } else {
+          activeUrlHolds.delete(url);
+          activeUrls.delete(url);
         }
-      }
-      await remember({
-        key: metaKey(cacheName, url),
-        url,
-        cache: cacheName,
-        cachedAt: existing ? existing.cachedAt || at : at,
-        lastAccessedAt: at,
-        version,
+        protectionRevision += 1;
+      };
+    }
+
+    function withKeyLock(locks, key, action) {
+      const previous = locks.get(key) || Promise.resolve();
+      const run = previous.catch(() => undefined).then(action);
+      const tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      locks.set(key, tail);
+      void tail.then(() => {
+        if (locks.get(key) === tail) locks.delete(key);
       });
+      return run;
     }
 
-    async function evict(entries) {
-      for (const entry of entries) {
-        let gone = false;
-        try {
-          const cache = await caches.open(entry.cache);
-          // Resolving with false means the resource is already absent.
-          await cache.delete(entry.url);
-          gone = true;
-        } catch {
-          // Keep the row when the delete failed; the next cleanup retries it.
-        }
-        if (!gone) continue;
-        if (metaStore) {
+    function withLookupLock(key, action) {
+      return withKeyLock(lookupLocks, key, action);
+    }
+
+    function withWriteLock(key, action) {
+      return withKeyLock(writeLocks, key, action);
+    }
+
+    /** Serializes metadata work without blocking cache-hit lookups. */
+    function withMetaLock(key, action) {
+      return withKeyLock(metaLocks, key, action);
+    }
+
+    /**
+     * Deletes coordinate with cache-hit lookups and cache writes. Hits only
+     * take the lookup lock, so a slow write never blocks serving a hit.
+     */
+    function withCacheDeleteLock(key, action) {
+      return withWriteLock(key, () => withLookupLock(key, action));
+    }
+
+    function bumpAccessEpoch(key) {
+      accessEpochs.set(key, (accessEpochs.get(key) || 0) + 1);
+      accessRevision += 1;
+    }
+
+    /**
+     * Publishes an access marker and queues its metadata write in publication
+     * order, before the cache lock is released.
+     */
+    function publishAccess(
+      key,
+      url,
+      cacheName,
+      version,
+      at,
+      freshCache = false,
+    ) {
+      const token = ++accessToken;
+      recentAccess.set(key, { at, token });
+      bumpAccessEpoch(key);
+      const saved = withMetaLock(key, async () => {
+        let existing;
+        if (!freshCache) {
           try {
-            await metaStore.delete(
-              entry.key || metaKey(entry.cache, entry.url),
-            );
+            existing = await metaStore.get(key);
           } catch {
-            // A stale metadata row is harmless; it is retried next cleanup.
+            existing = undefined;
           }
         }
+        return remember({
+          key,
+          url,
+          cache: cacheName,
+          cachedAt: freshCache ? at : existing ? existing.cachedAt || at : at,
+          lastAccessedAt: at,
+          version,
+        });
+      });
+      const done = saved.then(
+        (ok) => finishAccess(key, token, ok),
+        () => finishAccess(key, token, false),
+      );
+      return { at, token, done };
+    }
+
+    async function waitForAccessBookkeeping(access) {
+      if (!access) return;
+      try {
+        await withDeadline(access.done, assetTimeoutMs);
+      } catch {
+        // Access metadata is best-effort and must not hold up serving or warming.
       }
     }
 
-    async function evictExpired(protectedScope) {
+    function finishAccess(key, token, saved) {
+      if (saved) {
+        const current = recentAccess.get(key);
+        if (current && current.token === token) {
+          recentAccess.delete(key);
+        }
+      }
+      bumpAccessEpoch(key);
+    }
+
+    function withKnownAccess(entry) {
+      if (!entry) return entry;
+      const key = entry.key || metaKey(entry.cache, entry.url);
+      const recent = recentAccess.get(key);
+      if (!recent) return entry;
+      const current = entry.lastAccessedAt;
+      return {
+        ...entry,
+        lastAccessedAt:
+          typeof current === "number"
+            ? Math.max(current, recent.at)
+            : recent.at,
+      };
+    }
+
+    function retireAccess(key, marker) {
+      const current = recentAccess.get(key);
+      if (current !== undefined && current !== marker) return;
+      recentAccess.delete(key);
+      accessEpochs.delete(key);
+    }
+
+    async function evictOne(cache, key, recheck) {
+      const epoch = accessEpochs.get(key) || 0;
+      let current;
+      try {
+        current = await metaStore.get(key);
+      } catch {
+        return false;
+      }
+      if (!current) return false;
+      let removed = false;
+      let metaTask = null;
+      await withCacheDeleteLock(key, async () => {
+        // Access bookkeeping changed since the metadata read, so that
+        // snapshot is stale. Leave the entry for the next pass.
+        if ((accessEpochs.get(key) || 0) !== epoch) return;
+        const marker = recentAccess.get(key);
+        const checked = withKnownAccess(current);
+        if (!recheck(checked)) return;
+        let gone;
+        try {
+          // Resolving with false means the resource is already absent.
+          gone = await cache.delete(checked.url);
+        } catch {
+          // Keep the row when the delete failed; the next cleanup retries it.
+          return;
+        }
+        if (gone) removed = true;
+        // A stale row with no cached response frees no room; clear it but do
+        // not count it as a deletion. Retire the removed entry's access state
+        // without clearing a replacement's marker.
+        metaTask = withMetaLock(key, async () => {
+          try {
+            await metaStore.delete(key);
+          } finally {
+            retireAccess(key, marker);
+          }
+        });
+      });
+      if (metaTask) {
+        try {
+          await metaTask;
+        } catch {
+          // A stale metadata row is harmless; it is retried next cleanup.
+        }
+      }
+      return removed;
+    }
+
+    async function evict(entries, recheck) {
+      let removed = 0;
+      for (const candidate of entries) {
+        let cache;
+        try {
+          cache = await caches.open(candidate.cache);
+        } catch {
+          // Keep the row when the cache could not be opened; retry later.
+          continue;
+        }
+        const key = candidate.key || metaKey(candidate.cache, candidate.url);
+        if (await evictOne(cache, key, recheck)) removed += 1;
+      }
+      return removed;
+    }
+
+    /** Every cache currently being warmed, as expiry protection scopes. */
+    function warmProtectionScopes() {
+      const scopes = [];
+      for (const [cacheName, protection] of warmProtections) {
+        if (protection && protection.urls && protection.urls.size > 0) {
+          scopes.push({ cacheName, urls: protection.urls });
+        }
+      }
+      return scopes;
+    }
+
+    function protectionScopes(protectedScope) {
+      const scopes = Array.isArray(protectedScope)
+        ? protectedScope.filter(Boolean)
+        : protectedScope
+          ? [protectedScope]
+          : [];
+      return [...scopes, ...warmProtectionScopes()];
+    }
+
+    async function evictExpired(protectedScope, protectionResolver) {
       if (!metaStore) return 0;
       let entries;
       try {
@@ -470,44 +670,104 @@
       } catch {
         return 0;
       }
+      const resolveScopes = () =>
+        protectionScopes(
+          typeof protectionResolver === "function"
+            ? protectionResolver()
+            : protectedScope,
+        );
       const expired = expiredEntries(
         entries,
         now(),
         activeUrls,
-        protectedScope,
+        resolveScopes(),
       );
       if (expired.length === 0) return 0;
-      await evict(expired);
-      return expired.length;
+      const removed = await evict(expired, (current) => {
+        if (activeUrls.has(current.url)) return false;
+        const scopes = resolveScopes();
+        if (scopes.some((scope) => isInProtectedScope(current, scope))) {
+          return false;
+        }
+        return isExpired(current, now());
+      });
+      return removed;
     }
 
     async function makeRoom(cache, cacheName, url, protectedUrls) {
       if (!metaStore) return false;
-      let entries;
-      try {
-        entries = await metaStore.all();
-      } catch {
-        return false;
+      let budget = null;
+      let removed = 0;
+      const attempted = new Set();
+      let ranked = null;
+      let rankedRevision = -1;
+      let rankedProtectionRevision = -1;
+      while (budget === null || removed < budget) {
+        if (
+          !ranked ||
+          rankedRevision !== accessRevision ||
+          rankedProtectionRevision !== protectionRevision
+        ) {
+          let entries;
+          try {
+            entries = await metaStore.all();
+          } catch {
+            break;
+          }
+          const mine = entries.filter((entry) => entry.cache === cacheName);
+          if (budget === null) {
+            // Give up some of the cache, not all of it, so the editor still opens.
+            budget = Math.max(1, Math.floor(mine.length / 4));
+          }
+          const scopes = warmProtectionScopes();
+          ranked = mine
+            .map((entry) => withKnownAccess(entry))
+            .filter(
+              (entry) =>
+                entry &&
+                entry.url &&
+                !attempted.has(entry.key || metaKey(entry.cache, entry.url)) &&
+                !activeUrls.has(entry.url) &&
+                entry.url !== url &&
+                !(protectedUrls && protectedUrls.has(entry.url)) &&
+                !scopes.some((scope) => isInProtectedScope(entry, scope)),
+            )
+            .sort(
+              (left, right) =>
+                (left.lastAccessedAt || left.cachedAt || 0) -
+                (right.lastAccessedAt || right.cachedAt || 0),
+            );
+          rankedRevision = accessRevision;
+          rankedProtectionRevision = protectionRevision;
+        }
+        const candidate = ranked.shift();
+        if (!candidate) break;
+        const key = candidate.key || metaKey(candidate.cache, candidate.url);
+        if (attempted.has(key)) continue;
+        attempted.add(key);
+        const selectedTime =
+          candidate.lastAccessedAt || candidate.cachedAt || 0;
+        const evicted = await evictOne(cache, key, (current) => {
+          // Eviction can wait for the cache and the URL lock. A page request
+          // may have started using the asset, or a new warm may have claimed
+          // it, since the victim was chosen; never trade that asset away.
+          if (activeUrls.has(current.url)) return false;
+          if (current.url === url) return false;
+          if (protectedUrls && protectedUrls.has(current.url)) return false;
+          const scopes = warmProtectionScopes();
+          if (scopes.some((scope) => isInProtectedScope(current, scope))) {
+            return false;
+          }
+          // If the chosen victim was accessed while eviction waited, it is no
+          // longer the least recently used candidate. Skip it and rank the
+          // remaining entries again.
+          const currentTime = current.lastAccessedAt || current.cachedAt || 0;
+          if (currentTime > selectedTime) return false;
+          return true;
+        });
+        if (evicted) removed += 1;
       }
-      const mine = entries.filter((entry) => entry.cache === cacheName);
-      // A running warm owns this cache's manifest assets until it settles,
-      // whichever write path hits the quota limit. Page requests therefore
-      // cannot trade away the build the warm is still assembling.
-      const warm = warmProtections.get(cacheName);
-      const protectedSet = new Set([
-        ...activeUrls,
-        url,
-        ...(protectedUrls || []),
-        ...(warm ? warm.urls : []),
-      ]);
-      // Give up some of the cache, not all of it, so the editor still opens.
-      const victims = quotaVictims(
-        mine,
-        protectedSet,
-        Math.max(1, Math.floor(mine.length / 4)),
-      );
-      await evict(victims);
-      return victims.length > 0;
+      return removed > 0;
     }
 
     function releaseResponse(response) {
@@ -527,6 +787,17 @@
       version,
       protectedUrls,
     ) {
+      const key = metaKey(cacheName, url);
+      let access = null;
+      const put = async (body) => {
+        await withWriteLock(key, async () => {
+          await cache.put(url, body);
+          if (metaStore) {
+            const at = now();
+            access = publishAccess(key, url, cacheName, version, at, true);
+          }
+        });
+      };
       let retry = null;
       try {
         // Cache.put consumes its response body. Keep an unread branch for a
@@ -538,7 +809,7 @@
         return false;
       }
       try {
-        await cache.put(url, response);
+        await put(response);
       } catch (error) {
         releaseResponse(response);
         if (!isQuotaError(error)) {
@@ -555,7 +826,7 @@
           return false;
         }
         try {
-          await cache.put(url, retry);
+          await put(retry);
           retry = null;
         } catch (retryError) {
           releaseResponse(retry);
@@ -564,14 +835,7 @@
         }
       }
       if (retry) releaseResponse(retry);
-      await remember({
-        key: metaKey(cacheName, url),
-        url,
-        cache: cacheName,
-        cachedAt: now(),
-        lastAccessedAt: now(),
-        version,
-      });
+      if (access) await access.done;
       return true;
     }
 
@@ -588,7 +852,7 @@
         };
         inFlight.set(url, pending);
         pending.request = (async () => {
-          activeUrls.add(url);
+          const releaseActive = retainActiveUrl(url);
           try {
             return await fetchImpl(url, {
               credentials: "same-origin",
@@ -599,7 +863,7 @@
             if (inFlight.get(url) === pending) inFlight.delete(url);
             throw error;
           } finally {
-            activeUrls.delete(url);
+            releaseActive();
           }
         })();
         entry = pending;
@@ -643,20 +907,51 @@
       };
     }
 
+    async function repairHtml(cache, key, url) {
+      try {
+        await withCacheDeleteLock(key, async () => {
+          const current = await cache.match(url);
+          if (!current) return;
+          const html = isHtmlResponse(current);
+          releaseResponse(current);
+          if (!html) return;
+          try {
+            await cache.delete(url);
+          } catch {
+            // The invalid entry is ignored; the network copy can replace it.
+          }
+        });
+      } catch {
+        // The invalid entry is ignored; the network copy can replace it.
+      }
+    }
+
     async function warmOne(cache, cacheName, version, url, protectedUrls) {
-      const hit = await cache.match(url);
+      const cacheKey = metaKey(cacheName, url);
+      let sawHtml = false;
+      const hit = await withLookupLock(cacheKey, async () => {
+        const found = await cache.match(url);
+        if (!found) return null;
+        if (isHtmlResponse(found)) {
+          releaseResponse(found);
+          sawHtml = true;
+          return null;
+        }
+        if (!metaStore) return { found, access: null };
+        const at = now();
+        return {
+          found,
+          access: publishAccess(cacheKey, url, cacheName, version, at),
+        };
+      });
+      if (sawHtml) void repairHtml(cache, cacheKey, url);
       if (hit) {
-        if (!isHtmlResponse(hit)) {
-          await touch(url, cacheName, version);
+        await waitForAccessBookkeeping(hit.access);
+        if (!protectedUrls.has(url)) {
           protectedUrls.add(url);
-          return true;
+          protectionRevision += 1;
         }
-        releaseResponse(hit);
-        try {
-          await cache.delete(url);
-        } catch {
-          // The invalid entry is ignored; the network copy can replace it.
-        }
+        return true;
       }
       const download = fetchAsset(url);
       let response;
@@ -673,22 +968,37 @@
         releaseResponse(response);
         return false;
       }
-      activeUrls.add(url);
+      const releaseActive = retainActiveUrl(url);
+      const storing = store(
+        cache,
+        cacheName,
+        url,
+        response,
+        version,
+        protectedUrls,
+      );
+      // A deadline only ends this caller's wait. Keep the URL protected until
+      // the cache write itself settles, or cleanup can delete what it wrote.
+      void storing.then(
+        (stored) => {
+          if (stored && !protectedUrls.has(url)) {
+            protectedUrls.add(url);
+            protectionRevision += 1;
+          }
+          releaseActive();
+        },
+        () => releaseActive(),
+      );
       try {
-        const stored = await withDeadline(
-          store(cache, cacheName, url, response, version, protectedUrls),
-          assetTimeoutMs,
-          () => download.release(true),
+        return await withDeadline(storing, assetTimeoutMs, () =>
+          download.release(true),
         );
-        if (stored) protectedUrls.add(url);
-        return stored;
       } catch (error) {
         download.release(true);
         releaseResponse(response);
         throw error;
       } finally {
         download.release(false);
-        activeUrls.delete(url);
       }
     }
 
@@ -698,6 +1008,10 @@
      * other's still-incomplete cache.
      */
     async function warmOnce() {
+      // A warm can arrive before startup init restores the saved fallback.
+      // Restore it first so a failed warm cannot expire the build a restarted
+      // offline worker still needs.
+      await restoreSavedManifest();
       // Re-read the manifest on every warm: a deploy may have replaced the
       // hashed files while this worker kept running. A failed read keeps the
       // build that is already cached.
@@ -739,6 +1053,7 @@
       } else {
         warmProtections.set(cacheName, { urls: new Set(urls), count: 1 });
       }
+      protectionRevision += 1;
       let cached = 0;
       let rejected = 0;
       try {
@@ -772,11 +1087,17 @@
         // this build. Verify the whole set once more before promoting it.
         if (rejected === 0) {
           for (const url of urls) {
-            let present;
+            let present = false;
             try {
-              const cached = await cache.match(url);
-              present = Boolean(cached) && !isHtmlResponse(cached);
-              if (cached && !present) releaseResponse(cached);
+              present = await withLookupLock(
+                metaKey(cacheName, url),
+                async () => {
+                  const cached = await cache.match(url);
+                  const valid = Boolean(cached) && !isHtmlResponse(cached);
+                  if (cached && !valid) releaseResponse(cached);
+                  return valid;
+                },
+              );
             } catch {
               present = false;
             }
@@ -815,12 +1136,12 @@
             // and expired normally.
             await cleanup(expiryProtection);
           } else {
-            await evictExpired(withSavedProtection());
+            await evictExpired(undefined, withSavedProtection);
           }
         } else {
           // A failed warm leaves the previous build routed; protect both it
           // and whatever this build managed to verify.
-          await evictExpired(withSavedProtection());
+          await evictExpired(undefined, withSavedProtection);
         }
       } finally {
         warmingCaches.delete(cacheName);
@@ -829,6 +1150,7 @@
           runningProtection.count -= 1;
           if (runningProtection.count <= 0) warmProtections.delete(cacheName);
         }
+        protectionRevision += 1;
       }
       return { cached, rejected, version: manifest.version };
     }
@@ -877,6 +1199,15 @@
             // Orphaned rows point at a cache that no longer exists.
           }
         }
+        for (const key of new Set([
+          ...recentAccess.keys(),
+          ...accessEpochs.keys(),
+        ])) {
+          if (key.startsWith(`${name}|`)) {
+            recentAccess.delete(key);
+            accessEpochs.delete(key);
+          }
+        }
       }
       return removed;
     }
@@ -899,7 +1230,10 @@
      * quota-limited warm never throws away the only working copy).
      */
     async function cleanup(protectedScope) {
-      const expired = await evictExpired(cleanupProtection(protectedScope));
+      await restoreSavedManifest();
+      const expired = await evictExpired(undefined, () =>
+        cleanupProtection(protectedScope),
+      );
       if (!state.cacheName) return { expired, oldCaches: 0 };
       const oldCaches =
         state.warmed && state.canPruneOldCaches
@@ -934,22 +1268,38 @@
         return fetchImpl(request);
       }
       let hit;
+      let sawHtml = false;
+      let access = null;
+      const cacheKey = metaKey(cacheName, request.url);
       try {
-        hit = await cache.match(request);
+        hit = await withLookupLock(cacheKey, async () => {
+          const found = await cache.match(request);
+          if (!found) return null;
+          if (isHtmlResponse(found)) {
+            releaseResponse(found);
+            sawHtml = true;
+            return null;
+          }
+          // Record the access before releasing the lookup lock, so cleanup
+          // cannot delete an asset this response is about to serve.
+          if (metaStore) {
+            const at = now();
+            access = publishAccess(
+              cacheKey,
+              request.url,
+              cacheName,
+              version,
+              at,
+            );
+          }
+          return found;
+        });
       } catch {
         hit = null;
       }
-      if (hit && isHtmlResponse(hit)) {
-        releaseResponse(hit);
-        try {
-          await cache.delete(request.url);
-        } catch {
-          // Ignore a failed delete and fetch the real asset again.
-        }
-        hit = null;
-      }
+      if (sawHtml) event.waitUntil(repairHtml(cache, cacheKey, request.url));
       if (hit) {
-        event.waitUntil(touch(request.url, cacheName, version));
+        if (access) event.waitUntil(waitForAccessBookkeeping(access));
         return hit;
       }
       const download = fetchAsset(request.url);
@@ -965,9 +1315,22 @@
       download.protect();
       if (isCacheableAsset(response)) {
         const cloned = response.clone();
+        const releaseActive = retainActiveUrl(request.url);
+        const storing = store(
+          cache,
+          cacheName,
+          request.url,
+          cloned,
+          version,
+          null,
+        );
+        // A deadline only ends this caller's wait. Keep the URL protected
+        // until the cache write itself settles, so cleanup cannot delete an
+        // asset that is still being written.
+        void storing.then(releaseActive, releaseActive);
         event.waitUntil(
           withDeadline(
-            store(cache, cacheName, request.url, cloned, version, null),
+            storing,
             assetTimeoutMs,
             // The page already has this response. Aborting the shared fetch
             // here would also abort the body it is still reading.
@@ -981,7 +1344,9 @@
                 error,
               );
             })
-            .finally(() => download.release(false)),
+            .finally(() => {
+              download.release(false);
+            }),
         );
       } else {
         download.release(false);
