@@ -405,7 +405,11 @@ export async function activate(
     readFiles: async (lab) => {
       const found = await labs.labForFile(join(lab.folder, lab.entry));
       return found
-        ? (await labs.readLabFiles(found.state.assignmentId)).files
+        ? (
+            await labs.readLabFiles(found.state.assignmentId, {
+              allowOffline: true,
+            })
+          ).files
         : [];
     },
     writeFile: writeInsideLab,
