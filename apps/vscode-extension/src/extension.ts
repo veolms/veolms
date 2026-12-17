@@ -589,9 +589,6 @@ export async function activate(
           results: e.state.report.results,
         });
     }),
-    vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length > 0) checkMarks.edited(e.document.uri.fsPath);
-    }),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>

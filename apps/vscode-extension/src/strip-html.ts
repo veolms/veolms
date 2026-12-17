@@ -61,7 +61,7 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .task{color:var(--vscode-descriptionForeground);margin:-6px 0 0;font-size:13px;white-space:pre-line}
 .link{background:none;border:0;padding:0;color:var(--vscode-textLink-foreground);cursor:pointer;font:inherit;text-align:left;width:fit-content}
 .link:hover{color:var(--vscode-textLink-activeForeground);text-decoration:underline}
-.big{height:44px;width:100%;border:0;border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
+.big{height:44px;width:100%;border:1px solid var(--vscode-button-border,var(--vscode-contrastBorder,transparent));border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
 .big:hover:not(:disabled){background:var(--vscode-button-hoverBackground)}
 .big:disabled{opacity:.7;cursor:default}
 .big kbd{font:12px var(--vscode-font-family);opacity:.8;border:1px solid var(--vscode-button-foreground);border-radius:3px;padding:0 5px}
