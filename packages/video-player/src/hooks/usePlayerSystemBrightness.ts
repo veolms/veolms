@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { PlayerController } from "../react/PlayerController";
+import { MAX_PLAYER_BRIGHTNESS } from "../react/playerState";
 
 /**
  * The screen's brightness, given to the player by a page that runs inside a
@@ -73,6 +74,8 @@ export class SystemBrightnessSync {
   #reads = 0;
   /** Brightness went back to the scrim: the screen is left alone. */
   #givenBack = false;
+  /** The screen took a level from the player (it may still show it). */
+  #dimmed = false;
   /** Whether the person chose a level in this fullscreen. */
   #chosenInFullscreen = false;
 
@@ -94,6 +97,10 @@ export class SystemBrightnessSync {
 
   enterFullscreen(): void {
     this.#chosenInFullscreen = false;
+    // A level still waiting for its frame belongs to the last fullscreen.
+    this.#cancelFrame?.();
+    this.#cancelFrame = null;
+    this.#queued = null;
     this.#read();
   }
 
@@ -153,6 +160,12 @@ export class SystemBrightnessSync {
     this.#cancelFrame = null;
     this.#queued = null;
     this.#givenBack = true;
+    // The screen may still show a level the player set; a scrim at that
+    // level on top would dim the video twice. The scrim starts undimmed,
+    // and the screen goes back to the system brightness on leaving
+    // fullscreen. (Before the handler goes: the level is ignored without.)
+    if (this.#dimmed)
+      this.#player.setSystemBrightnessLevel(MAX_PLAYER_BRIGHTNESS);
     this.#player.setSystemBrightnessHandler(null);
   }
 
@@ -171,13 +184,17 @@ export class SystemBrightnessSync {
     this.#queued = null;
     if (level === null || this.#disposed || this.#givenBack) return;
     const id = ++this.#sent;
+    const readsBefore = this.#reads;
+    // A newer level, or a newer read (entering fullscreen), has the say.
     const isLatest = () =>
       !this.#disposed &&
       !this.#givenBack &&
       id === this.#sent &&
+      this.#reads === readsBefore &&
       this.#queued === null;
     this.#brightness.set(level).then(
       (shown) => {
+        if (shown !== null) this.#dimmed = true;
         if (!isLatest()) return;
         // Not taken: the screen shows what it showed before.
         if (shown === null) this.#read();

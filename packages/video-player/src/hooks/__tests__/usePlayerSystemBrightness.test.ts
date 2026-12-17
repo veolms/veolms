@@ -426,6 +426,81 @@ describe("SystemBrightnessSync", () => {
     }
   });
 
+  it("drops a level from the last fullscreen still waiting for its frame", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    controller.setBrightness(0.3);
+    // Out of fullscreen and in again before the frame ran.
+    sync.enterFullscreen();
+    frames.run();
+    assert.equal(fake.sets.length, 0);
+    fake.gets[1]!.resolve(0.8);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.8);
+    sync.dispose();
+  });
+
+  it("does not let a level's late answer replace a newer read", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    controller.setBrightness(0.3);
+    frames.run();
+    sync.enterFullscreen();
+    fake.gets[1]!.resolve(0.8);
+    await flush();
+    fake.sets[0]!.resolve(0.3);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.8);
+    sync.dispose();
+  });
+
+  it("draws no scrim over a screen it dimmed when giving brightness back", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    controller.setBrightness(0.4);
+    frames.run();
+    fake.sets[0]!.resolve(0.4);
+    await flush();
+    // The next level fails, and so does the read after it.
+    controller.setBrightness(0.2);
+    frames.run();
+    fake.sets[1]!.reject(new Error("refused"));
+    await flush();
+    fake.gets[1]!.resolve(null);
+    await flush();
+    const { ui } = controller.getSnapshot();
+    assert.equal(ui.systemBrightness, false);
+    assert.equal(ui.brightness, MAX_PLAYER_BRIGHTNESS);
+    sync.dispose();
+  });
+
   it("gives the scrim back on dispose", () => {
     const { controller, player } = createPlayer();
     const sync = new SystemBrightnessSync(player, createFakeScreen().screen, {
