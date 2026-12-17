@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   accessIncludeTitle,
   videoIncludeWords,
@@ -104,6 +104,14 @@ import {
   pricingChangeMessage,
 } from "./course-edit/stagedChangeMessages";
 import { partFact } from "./course-edit/CoursePartFacts";
+import { StatusWord } from "../components/lesson-editor/chips";
+import { CurriculumIssuesButton } from "./course-edit/CurriculumIssuesButton";
+import {
+  curriculumIssuesOf,
+  issueMarksOf,
+  issuesHoverText,
+} from "./course-edit/curriculumIssues";
+import { useCurriculumReveal } from "./course-editor/hooks/useCurriculumReveal";
 import { COURSE_PARTS } from "./course-edit/courseParts";
 import type { RailItem } from "./lesson-edit/LessonEditSideList";
 import { CoursePreviewModal } from "./course-editor/CoursePreviewModal";
@@ -801,6 +809,8 @@ function CourseEditorPage({
     markCurriculumItemFailed,
     getCurriculumItemDisplayStatus,
     curriculumOverallStatus,
+    scrollLessonIntoView,
+    scrollSectionHeaderIntoView,
   } = useCurriculumState({
     onNavigatePage,
     activeEditId,
@@ -1200,6 +1210,8 @@ function CourseEditorPage({
   } = useLessonHandlers({
     onLessonCreated: (sectionId, lessonId) =>
       navigateToCurriculumFocus(sectionId, lessonId),
+    // The server's check reads the attached file: ask it again.
+    onMediaChanged: () => void refetchValidation(),
     currentCourseId,
     currentCourseIdRef,
     refetchEditor,
@@ -1812,6 +1824,26 @@ function CourseEditorPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStep]);
 
+  // The Curriculum's problems from the server's check: each leads to its
+  // section or lesson, and marks its row.
+  const curriculumIssues = useMemo(
+    () => curriculumIssuesOf(serverValidation),
+    [serverValidation],
+  );
+  const curriculumIssueMarks = useMemo(
+    () => issueMarksOf(curriculumIssues),
+    [curriculumIssues],
+  );
+  const revealCurriculumItem = useCurriculumReveal({
+    activeStep,
+    sections,
+    setSections,
+    rememberLessonEditor,
+    scrollLessonIntoView,
+    scrollSectionHeaderIntoView,
+    goToCurriculum: () => void navigateToStep("curriculum"),
+  });
+
   // A publish blocked by a missing thumbnail: "Open Basics" shows why under
   // the course card and brings the card into view (its panel opened).
   const thumbnailProblem =
@@ -2077,6 +2109,7 @@ function CourseEditorPage({
         rememberLessonEditor={rememberLessonEditor}
         handleToggleLessonExpand={handleToggleLessonExpand}
         navigateToCurriculumFocus={navigateToCurriculumFocus}
+        issueMarks={curriculumIssueMarks}
         handleLessonDragStart={handleLessonDragStart}
         handleLessonDragOver={handleLessonDragOver}
         handleLessonDragOverSection={handleLessonDragOverSection}
@@ -2232,6 +2265,7 @@ function CourseEditorPage({
         onUnpublish={() => setIsUnpublishModalOpen(true)}
         onCheckAgain={() => void handleValidateCourseAction()}
         onOpenPart={(step) => void openPartToFix(step)}
+        onGoToIssue={revealCurriculumItem}
         publishValidationError={publishValidationError}
       />
     );
@@ -2258,6 +2292,10 @@ function CourseEditorPage({
       warn: said.warn,
       // The lock reason is the spec's sentence: shown in full, on two lines.
       factTwoLines: Boolean(locked),
+      hint:
+        part.id === "curriculum" && said.warn && curriculumIssues.length > 0
+          ? issuesHoverText(curriculumIssues, sections)
+          : undefined,
       locked,
       // A money change waiting for its Save.
       unsaved:
@@ -2335,13 +2373,21 @@ function CourseEditorPage({
           previewOffReason={currentCourseId ? undefined : "Add a title first"}
           header={{
             facts: activeRow?.fact ? (
-              <span
-                className={
-                  activeRow.warn ? "text-(--status-changes)" : undefined
-                }
-              >
-                {activeRow.fact}
-              </span>
+              activeStep === "curriculum" &&
+              !editingLessonTarget &&
+              activeRow.warn &&
+              curriculumIssues.length > 0 ? (
+                <CurriculumIssuesButton
+                  issues={curriculumIssues}
+                  sections={sections}
+                  label={activeRow.fact}
+                  onGo={revealCurriculumItem}
+                />
+              ) : activeRow.warn ? (
+                <StatusWord tone="changes">{activeRow.fact}</StatusWord>
+              ) : (
+                <span>{activeRow.fact}</span>
+              )
             ) : null,
             actions:
               activeStep === "curriculum" && !editingLessonTarget ? (

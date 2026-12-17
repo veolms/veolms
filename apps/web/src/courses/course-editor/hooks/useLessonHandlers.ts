@@ -39,6 +39,8 @@ import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
+  /** A lesson's file was attached or removed, or its video finished. */
+  onMediaChanged?: () => void;
   currentCourseId: string | null;
   currentCourseIdRef: RefObject<string | null>;
   refetchEditor: (options?: RefetchOptions) => Promise<
@@ -394,6 +396,7 @@ export interface UseLessonHandlersResult {
 
 export function useLessonHandlers({
   onLessonCreated,
+  onMediaChanged,
   currentCourseId,
   currentCourseIdRef,
   refetchEditor,
@@ -1125,6 +1128,8 @@ export function useLessonHandlers({
         payload: { mediaId: mediaAssetId },
       });
       handleUpdateLesson(sectionId, lessonId, { contents: response.contents });
+      // The server checks any attached file, whichever kind it is on.
+      onMediaChanged?.();
       if (kind !== (lesson.initialState?.contentType ?? lesson.contentType)) {
         // Not the saved kind: nothing learners see changed.
         return true;
@@ -1179,6 +1184,7 @@ export function useLessonHandlers({
       });
       applyLessonContents(sectionId, lessonId, response);
       clearVideoPlaybackBootstrapCache();
+      onMediaChanged?.();
       return true;
     } catch (err: unknown) {
       setToastMessage({
@@ -1198,6 +1204,8 @@ export function useLessonHandlers({
     // reports completion, refresh the derived editor/preview data so
     // duration and readiness are reflected everywhere without polling.
     await Promise.allSettled([refetchEditor(), refetchPreview()]);
+    // A video that is ready no longer fails the publish check.
+    onMediaChanged?.();
   };
 
   const saveAllDirtyLessons = async (

@@ -9,9 +9,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import type { Icon } from "@phosphor-icons/react";
 import { LockIcon } from "@phosphor-icons/react/Lock";
-import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { Drawer, DrawerContent } from "../../components/ui/drawer";
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import {
   LESSON_EDITOR_HAIRLINE,
@@ -49,6 +49,8 @@ export interface RailItem<Id extends string> {
   fact?: string;
   /** The fact is a warning. */
   warn?: boolean;
+  /** On hover, what the fact means (the row's own title otherwise). */
+  hint?: string;
   /**
    * Opt-in, stacked rows only: the fact may wrap to a second line, so a
    * longer one (a lock reason) shows in full. Off, it truncates.
@@ -245,7 +247,7 @@ function PartList<Id extends string>({
                 aria-disabled={tabs && item.locked ? true : undefined}
                 tabIndex={item.id === tabStop ? 0 : -1}
                 aria-current={!tabs && selected ? "page" : undefined}
-                title={iconsOnly ? item.label : (item.locked ?? undefined)}
+                title={iconsOnly ? item.label : (item.locked ?? item.hint)}
                 onFocus={() => setFocused(item.id)}
                 onClick={() => {
                   if (tabs && item.locked) return;
@@ -295,13 +297,18 @@ function PartList<Id extends string>({
                     {item.fact ? (
                       <span
                         id={factId}
-                        className={`${item.factTwoLines ? "line-clamp-2 whitespace-normal" : "truncate"} text-[calc(0.75rem*var(--le-scale,1))] font-medium ${
-                          item.warn
-                            ? "text-(--status-changes)"
-                            : "text-(--muted)"
-                        }`}
+                        className="flex items-start gap-1.5 text-[calc(0.75rem*var(--le-scale,1))] font-medium text-(--muted)"
                       >
-                        {item.fact}
+                        {item.warn ? <WarnDot className="mt-1" /> : null}
+                        <span
+                          className={
+                            item.factTwoLines
+                              ? "line-clamp-2 min-w-0 whitespace-normal"
+                              : "min-w-0 truncate"
+                          }
+                        >
+                          {item.fact}
+                        </span>
                       </span>
                     ) : null}
                   </span>
@@ -323,29 +330,17 @@ function PartList<Id extends string>({
                         className={
                           iconsOnly
                             ? "sr-only"
-                            : `relative shrink-0 text-[calc(0.78rem*var(--le-scale,1))] font-medium ${
-                                item.warn
-                                  ? "text-(--status-changes)"
-                                  : "text-(--muted)"
-                              }`
+                            : "relative inline-flex shrink-0 items-center gap-1.5 text-[calc(0.78rem*var(--le-scale,1))] font-medium text-(--muted)"
                         }
                       >
+                        {item.warn ? <WarnDot /> : null}
                         {item.fact}
                       </span>
                     ) : null}
                   </>
                 )}
-                {item.warn && !item.locked ? (
-                  <WarningIcon
-                    size={iconsOnly ? 12 : 15}
-                    weight="bold"
-                    aria-hidden="true"
-                    className={
-                      iconsOnly
-                        ? "absolute bottom-1 left-7.5 text-(--status-changes)"
-                        : "relative shrink-0 text-(--status-changes)"
-                    }
-                  />
+                {item.warn && !item.locked && iconsOnly ? (
+                  <WarnDot className="absolute bottom-1 left-7.5" />
                 ) : null}
                 {item.locked ? (
                   <>
@@ -477,10 +472,20 @@ export function PartRail<Id extends string>({
   );
 }
 
+/** The small amber dot that marks a part (or its fact) needing a fix. */
+function WarnDot({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes} ${className}`}
+    />
+  );
+}
+
 /**
  * Below 1024 px: the same list behind a button, in a sheet that rises
  * from the bottom. `buttonLabel` names the button
- * (its words are the current part); an amber mark on it when any part
+ * (its words are the current part); an amber dot on it when any part
  * warns.
  */
 export function PartRailMenu<Id extends string>({
@@ -532,14 +537,7 @@ export function PartRailMenu<Id extends string>({
         <span className="min-w-0 flex-1 truncate text-left">
           {current?.label ?? label}
         </span>
-        {warns ? (
-          <WarningIcon
-            size={15}
-            weight="bold"
-            aria-hidden="true"
-            className="shrink-0 text-(--status-changes)"
-          />
-        ) : null}
+        {warns ? <WarnDot /> : null}
         <CaretDown size={12} weight="bold" aria-hidden="true" />
       </button>
       <Drawer
