@@ -49,6 +49,12 @@ const chatStaffCache = createCache<boolean>({
   ttlMs: 60_000,
   maxBytes: 1024 * 1024,
 });
+/**
+ * The ProCodrr "VeoLMS" team group: everyone in it gives and takes tasks,
+ * whatever their role (owner, 18 Dec). Only this group, not other groups.
+ */
+const OPEN_TASK_ROOM_IDS = new Set(["95365303-9f52-4a85-abea-f3d2d58a162f"]);
+
 const teamMemberCache = createCache<boolean>({
   name: "chat.team-member",
   ttlMs: 60_000,
@@ -319,6 +325,7 @@ export function createChatAccess(repository: ChatRepository) {
    */
   async function allowsTasks(db: Executor, room: { id: string; kind: string }) {
     if (room.kind === "course") return false;
+    if (OPEN_TASK_ROOM_IDS.has(room.id)) return true;
     const memberIds = await repository.listActiveMemberIds(db, room.id);
     if (memberIds.length === 0) return false;
     for (const memberId of memberIds) {
