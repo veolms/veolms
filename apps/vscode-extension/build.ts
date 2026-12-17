@@ -58,7 +58,8 @@ Promise.all([
     );
     mkdirSync(`${out}/media`, { recursive: true });
     // The activity-bar icon is required; only the marketplace PNG may be absent.
-    cpSync(`media/${name}.svg`, `${out}/media/${name}.svg`);
+    const icon = flavour.activityIcon ?? name;
+    cpSync(`media/${icon}.svg`, `${out}/media/${icon}.svg`);
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
     // The harness finds these two next to itself.

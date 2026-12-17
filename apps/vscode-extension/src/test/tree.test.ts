@@ -109,10 +109,7 @@ describe("tree model", () => {
     assert.deepEqual(changed, [courseNode]);
     assert.equal(model.describe(courseNode!).description, "1/3");
     assert.equal(model.describe(sectionNode!).description, "1/3");
-    assert.deepEqual(model.describe(courseNode!).icon, {
-      id: "mortar-board",
-      color: "veolms.courseIcon",
-    });
+    assert.equal(model.describe(courseNode!).icon, undefined);
   });
 
   it("marks lessons with a shape: done, locked or not started, with no emoji", async () => {
@@ -131,7 +128,10 @@ describe("tree model", () => {
     });
     assert.deepEqual(b!.icon, { id: "lock", color: "disabledForeground" });
     assert.equal(b!.description, "Locked");
-    assert.deepEqual(c!.icon, { id: "circle-large-outline" });
+    assert.deepEqual(c!.icon, {
+      id: "circle-large-outline",
+      color: "descriptionForeground",
+    });
     assert.deepEqual([a!.label, b!.label, c!.label], ["A", "B", "C"]);
   });
 
@@ -182,8 +182,8 @@ describe("tree model", () => {
     const [notes, qz] = (await model.children(lessonNodes[3]!)).map((k) =>
       model.describe(k),
     );
-    assert.deepEqual(notes!.icon, { id: "note", color: "veolms.notesIcon" });
-    assert.deepEqual(qz!.icon, { id: "checklist", color: "veolms.quizIcon" });
+    assert.equal(notes!.icon, undefined);
+    assert.equal(qz!.icon, undefined);
     assert.equal(model.describe(lessonNodes[0]!).collapsible, "none");
     assert.equal(model.describe(lessonNodes[3]!).collapsible, "collapsed");
   });

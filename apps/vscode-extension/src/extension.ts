@@ -51,7 +51,13 @@ export async function activate(
     apiBase: (site) => discovery.apiBaseOf(site),
     notify: (message) => void vscode.window.showInformationMessage(message),
   });
-  const model = createTreeModel({ sites, tokens, api });
+  const labResults = createLabResults();
+  const model = createTreeModel({
+    sites,
+    tokens,
+    api,
+    started: (assignmentId) => labResults.get(assignmentId) !== undefined,
+  });
   const provider = new CoursesTreeProvider(model);
   const treeView = vscode.window.createTreeView(id("courses"), {
     treeDataProvider: provider,
@@ -177,7 +183,6 @@ export async function activate(
     statusItem.show();
   };
   // What the lab pages reported: a badge on the lab's row, and a status bar item.
-  const labResults = createLabResults();
   const decorationsChanged = new vscode.EventEmitter<undefined>();
   const resultItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
@@ -200,6 +205,7 @@ export async function activate(
     // A run's result shows in its own item, not in this one.
     if (!fromRun) showResult();
     decorationsChanged.fire(undefined);
+    model.redraw();
   });
   const live = createLive({
     api,

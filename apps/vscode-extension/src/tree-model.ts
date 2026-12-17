@@ -120,6 +120,8 @@ export function lockMessage(reason: string | null): string {
 
 export interface TreeDeps {
   sites: { active(): string | undefined };
+  /** True when the learner has run checks on this lab (so it is started, not just unopened). */
+  started?: (assignmentId: string) => boolean;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
   api: {
     get<S extends z.ZodType>(
@@ -146,7 +148,7 @@ function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
 }
 
 /** The tree's data and shape, free of the editor so it can be tested. */
-export function createTreeModel({ sites, tokens, api }: TreeDeps) {
+export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
   // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
@@ -301,7 +303,6 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           id: node.id,
           label: node.course.title,
           description: progressByCourse.get(`${node.site}|${node.course.id}`),
-          icon: { id: "mortar-board", color: id("courseIcon") },
           collapsible: "collapsed",
           // Only a course known to have labs gets the Set up button.
           contextValue: hasLabsByCourse.get(`${node.site}|${node.course.id}`)
@@ -328,7 +329,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
             ? { id: "lock", color: "disabledForeground" }
             : lesson.done
               ? { id: "pass-filled", color: "testing.iconPassed" }
-              : { id: "circle-large-outline" },
+              : { id: "circle-large-outline", color: "descriptionForeground" },
           collapsible: hasKids ? "collapsed" : "none",
         };
         if (lesson.locked) {
@@ -346,15 +347,10 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       case "child": {
         const { lesson } = node;
         const label = node.child === "notes" ? "Notes" : "Quiz";
-        const icon =
-          node.child === "notes"
-            ? { id: "note", color: id("notesIcon") }
-            : { id: "checklist", color: id("quizIcon") };
         if (lesson.locked) {
           return {
             id: node.id,
             label,
-            icon,
             collapsible: "none",
             command: {
               command: id("lockedInfo"),
@@ -374,7 +370,6 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
         return {
           id: node.id,
           label,
-          icon,
           collapsible: "none",
           command: { command: id("open"), title: "Open", arguments: [args] },
         };
@@ -405,9 +400,12 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           id: node.id,
           label: lab.title,
           description: local ? undefined : "Online",
-          icon: local
-            ? { id: "code", color: id("practiceIcon") }
-            : { id: "globe" },
+          // The one status mark: done, started, or not started.
+          icon: lab.done
+            ? { id: "pass-filled", color: "testing.iconPassed" }
+            : started?.(lab.assignmentId)
+              ? { id: "circle-large-filled", color: "focusBorder" }
+              : { id: "circle-large-outline", color: "descriptionForeground" },
           resourceUri: local
             ? `${LAB_SCHEME}:/${lab.assignmentId}?done=${lab.done ? 1 : 0}`
             : undefined,
@@ -441,6 +439,10 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
         outlines.clear();
         courses.clear();
       }
+      for (const listener of listeners) listener();
+    },
+    /** Draw the rows again without reading anything (a lab's started mark changed). */
+    redraw(): void {
       for (const listener of listeners) listener();
     },
     onDidChange(listener: (node?: TreeNode) => void): () => void {

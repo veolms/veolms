@@ -50,48 +50,6 @@
         }
       ]
     },
-    "colors": [
-      {
-        "id": "veolms.notesIcon",
-        "description": "Colour of the Notes symbol in the course list.",
-        "defaults": {
-          "dark": "#dfb04e",
-          "light": "#a4720f",
-          "highContrast": "#dfb04e",
-          "highContrastLight": "#7a5208"
-        }
-      },
-      {
-        "id": "veolms.quizIcon",
-        "description": "Colour of the Quiz symbol in the course list.",
-        "defaults": {
-          "dark": "#a48ce6",
-          "light": "#6a4fc4",
-          "highContrast": "#a48ce6",
-          "highContrastLight": "#4b33a0"
-        }
-      },
-      {
-        "id": "veolms.practiceIcon",
-        "description": "Colour of the Practice (lab) symbol in the course list.",
-        "defaults": {
-          "dark": "#62bd82",
-          "light": "#25814a",
-          "highContrast": "#62bd82",
-          "highContrastLight": "#1b6338"
-        }
-      },
-      {
-        "id": "veolms.courseIcon",
-        "description": "Colour of the course symbol in the course list.",
-        "defaults": {
-          "dark": "#8c9eff",
-          "light": "#4352c9",
-          "highContrast": "#8c9eff",
-          "highContrastLight": "#2f3c9e"
-        }
-      }
-    ],
     "commands": [
       {
         "command": "veolms.addSite",

@@ -135,10 +135,27 @@ describe("display name", () => {
 });
 
 describe("icons", () => {
+  it("shows the ProCodrr mark in the ProCodrr build and keeps the VeoLMS icon", () => {
+    for (const c of ["activitybar", "panel"] as const) {
+      assert.equal(
+        pro.contributes.viewsContainers[c][0].icon,
+        "media/procodrr-mark.svg",
+      );
+      assert.equal(
+        veo.contributes.viewsContainers[c][0].icon,
+        "media/veolms.svg",
+      );
+    }
+    const svg = read("../../media/procodrr-mark.svg");
+    assert.ok(svg.includes('viewBox="0 0 24 24"'));
+    assert.ok(svg.includes("currentColor"));
+  });
+
   it("ships every icon a manifest names", () => {
     for (const m of [pro, veo]) {
       const paths = [
         m.contributes.viewsContainers.activitybar[0].icon,
+        m.contributes.viewsContainers.panel[0].icon,
         ...(m.icon ? [m.icon] : []),
       ];
       for (const path of paths)
