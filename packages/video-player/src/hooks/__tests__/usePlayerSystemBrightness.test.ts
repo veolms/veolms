@@ -575,6 +575,24 @@ describe("SystemBrightnessSync", () => {
     }
   });
 
+  it("gives the scrim back undimmed when the screen's brightness is taken away", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.3);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.3);
+    sync.dispose();
+    const { ui } = controller.getSnapshot();
+    assert.equal(ui.systemBrightness, false);
+    assert.equal(ui.brightness, MAX_PLAYER_BRIGHTNESS);
+  });
+
   it("gives the scrim back on dispose", () => {
     const { controller, player } = createPlayer();
     const sync = new SystemBrightnessSync(player, createFakeScreen().screen, {

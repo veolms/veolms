@@ -134,6 +134,11 @@ export class SystemBrightnessSync {
     this.#disposed = true;
     this.#cancelFrame?.();
     this.#cancelFrame = null;
+    // The scrim may draw again (the screen's brightness was taken away):
+    // the level is the screen's, not one for a scrim (see `#giveBackToScrim`).
+    if (!this.#givenBack) {
+      this.#player.setSystemBrightnessLevel(MAX_PLAYER_BRIGHTNESS);
+    }
     this.#player.setSystemBrightnessHandler(null);
   }
 
