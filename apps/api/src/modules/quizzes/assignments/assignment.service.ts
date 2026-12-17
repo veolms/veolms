@@ -457,10 +457,8 @@ export function createAssignmentService(options: QuizServiceOptions) {
         new Date(),
       );
       if (assignment.lesson_id) {
-        // As when the quiz itself is deleted (`deleteQuiz`): the lesson
-        // stays published as a video lesson with no media, which the
-        // learner's lesson page shows as a lesson with no video.
-        await repo.revertQuizLessonToVideo(trx, assignment.lesson_id);
+        // As when the quiz itself is deleted (`deleteQuiz`).
+        await repo.takeQuizOutOfLessons(trx, [assignment.lesson_id]);
       }
     });
     // The lesson's type changed: the course's cached content is cleared.
