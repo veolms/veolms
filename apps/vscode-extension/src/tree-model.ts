@@ -46,6 +46,8 @@ export type TreeNode =
       courseId: string;
       lesson: Lesson;
       lab: EditorOutlineLab;
+      /** Read when the row is listed: the learner has run checks on it. */
+      started?: boolean;
     };
 
 /** URI scheme of lab rows; the editor's file decorations match on it. */
@@ -121,7 +123,7 @@ export function lockMessage(reason: string | null): string {
 export interface TreeDeps {
   sites: { active(): string | undefined };
   /** True when the learner has run checks on this lab (so it is started, not just unopened). */
-  started?: (assignmentId: string) => boolean;
+  started?: (site: string, assignmentId: string) => boolean | Promise<boolean>;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
   api: {
     get<S extends z.ZodType>(
@@ -278,6 +280,13 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
               kind: "lab",
               id: `${node.id}/lab:${lab.assignmentId}`,
               lab,
+              // One small log read per local lab that is not done yet.
+              started:
+                !lab.done && isLocalLab(lab) && started
+                  ? await Promise.resolve(
+                      started(node.site, lab.assignmentId),
+                    ).catch(() => false)
+                  : undefined,
               ...base,
             });
         return kids;
@@ -403,7 +412,7 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
           // The one status mark: done, started, or not started.
           icon: lab.done
             ? { id: "pass-filled", color: "testing.iconPassed" }
-            : started?.(lab.assignmentId)
+            : node.started
               ? { id: "circle-large-filled", color: "focusBorder" }
               : { id: "circle-large-outline", color: "descriptionForeground" },
           resourceUri: local

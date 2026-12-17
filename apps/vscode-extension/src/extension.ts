@@ -52,11 +52,16 @@ export async function activate(
     notify: (message) => void vscode.window.showInformationMessage(message),
   });
   const labResults = createLabResults();
+  const storageRoot = context.globalStorageUri.fsPath;
+  const attempts = createAttempts(storageRoot);
   const model = createTreeModel({
     sites,
     tokens,
     api,
-    started: (assignmentId) => labResults.get(assignmentId) !== undefined,
+    // A saved attempt survives a window reload; a result from this session counts too.
+    started: async (site, assignmentId) =>
+      labResults.get(assignmentId) !== undefined ||
+      (await attempts.list(`${site}|${assignmentId}`)).length > 0,
   });
   const provider = new CoursesTreeProvider(model);
   const treeView = vscode.window.createTreeView(id("courses"), {
@@ -102,8 +107,6 @@ export async function activate(
     -2,
   );
   let fromRun = false;
-  const storageRoot = context.globalStorageUri.fsPath;
-  const attempts = createAttempts(storageRoot);
   const suites = createSuiteStore(storageRoot);
   // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
   const markPort = createMarksPort(() => {

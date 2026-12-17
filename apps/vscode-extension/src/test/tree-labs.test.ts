@@ -28,7 +28,10 @@ const lesson = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function setup(lessons: unknown[], started?: (id: string) => boolean) {
+function setup(
+  lessons: unknown[],
+  started?: (site: string, id: string) => boolean | Promise<boolean>,
+) {
   const outline = {
     course,
     sections: [{ id: id(), title: "Basics", lessons }],
@@ -101,7 +104,7 @@ describe("lab rows", () => {
 
   it("a lab with a check result but no pass shows the filled mark", async () => {
     const started = new Set<string>([double.assignmentId]);
-    const { model } = setup([withLabs], (a) => started.has(a));
+    const { model } = setup([withLabs], (_site, a) => started.has(a));
     const { lessonNode } = await dig(model);
     const views = (await model.children(lessonNode))
       .slice(1)
@@ -112,6 +115,22 @@ describe("lab rows", () => {
     });
     // Done wins over started.
     assert.equal(views[1]!.icon?.id, "pass-filled");
+  });
+
+  it("a lab with a saved attempt shows the started mark after reload", async () => {
+    const saved = new Map([[`${SITE}|${double.assignmentId}`, [{ n: 1 }]]]);
+    const asked: string[] = [];
+    const { model } = setup([withLabs], async (site, a) => {
+      asked.push(a);
+      return (saved.get(`${site}|${a}`) ?? []).length > 0;
+    });
+    const { lessonNode } = await dig(model);
+    const views = (await model.children(lessonNode))
+      .slice(1)
+      .map((k) => model.describe(k));
+    assert.equal(views[0]!.icon?.id, "circle-large-filled");
+    // Done labs and online labs are not looked up.
+    assert.deepEqual(asked, [double.assignmentId]);
   });
 
   it("open a local lab on the machine", async () => {
