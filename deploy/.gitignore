@@ -1,0 +1,6 @@
+# Created by install.sh: your secrets. Never commit.
+.env
+backups/
+# Built at release time (packages/deploy-agent), and the installer's log.
+veolms-setup.mjs
+install.log
