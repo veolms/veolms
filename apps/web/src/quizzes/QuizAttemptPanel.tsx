@@ -442,15 +442,18 @@ export function QuizAttemptPanel({
   // "Back to lesson", not at once: refreshing now would swap the lesson under
   // the card before the learner has read it.
   const leaveRemovedQuiz = () => {
-    void qc.invalidateQueries({ queryKey: quizKeys.mineAssignments() });
-    void qc.invalidateQueries({ queryKey: courseKeys.all });
+    // Course first: the lesson must read as a video lesson before the quiz
+    // leaves the lists, or the learner sees a quiz that is "not assigned".
+    void qc
+      .invalidateQueries({ queryKey: courseKeys.all })
+      .then(() => qc.invalidateQueries({ queryKey: quizKeys.assignments() }));
     onBackToVideo?.();
   };
   if (quizRemoved) {
     return (
       <QuizStageMessage
         lessonBadge={lessonBadge}
-        onBackToVideo={onBackToVideo}
+        onBackToVideo={leaveRemovedQuiz}
         role="alert"
         visual={
           <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--quiz-negative)_13%,transparent)] text-(--quiz-negative)">

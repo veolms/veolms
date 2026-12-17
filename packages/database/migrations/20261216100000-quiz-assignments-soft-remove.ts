@@ -31,6 +31,14 @@ export async function up(database: Kysely<unknown>): Promise<void> {
  * deleted to make it pass; clean those rows by hand first.
  */
 export async function down(database: Kysely<unknown>): Promise<void> {
+  // A removed link would come back to life as a live one: refuse instead.
+  const removed = await sql<{ n: string }>`
+    select count(*)::text as n from quiz_assignments where deleted_at is not null
+  `.execute(database);
+  if (Number(removed.rows[0]?.n ?? 0) > 0)
+    throw new Error(
+      "Removed quiz links exist: purge them by hand before rolling back.",
+    );
   await sql`drop index if exists quiz_assignments_lesson_live_unique`.execute(
     database,
   );

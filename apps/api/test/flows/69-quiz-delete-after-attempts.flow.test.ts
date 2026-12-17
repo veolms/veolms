@@ -682,6 +682,14 @@ await test("a submit waiting for AI grading when the quiz is removed is graded l
     now: new Date(Date.now() + 60_000),
   });
 
+  const finished = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["status", "is_passed"])
+    .where("id", "=", attempt.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(finished.status, "graded", "the waiting attempt is graded");
+  assert.notEqual(finished.is_passed, null, "its score is stored");
+
   const events = await flow.database
     .selectFrom("outbox_events")
     .select("dedupe_key")

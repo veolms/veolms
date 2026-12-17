@@ -443,24 +443,30 @@ export function createAttemptService(options: QuizServiceOptions) {
         "You have used all allowed Quiz attempts.",
       );
     try {
-      const attempt = await repo.insertAttempt(database, {
-        id: crypto.randomUUID(),
-        assignment_id: assignmentId,
-        quiz_version_id: version.id,
-        user_id: userId,
-        attempt_number: attemptNumber,
-        status: "in_progress",
-        started_at: now,
-        expires_at: assignment.time_limit_seconds
-          ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
-          : null,
-        submitted_at: null,
-        score_obtained: null,
-        max_score: null,
-        score_percentage: null,
-        is_passed: null,
-        created_at: now,
-        updated_at: now,
+      // Locked live while the attempt is added: a removal waits for it, so no
+      // open attempt can appear after the removal has closed the open ones.
+      const attempt = await database.transaction().execute(async (trx) => {
+        if (!(await repo.lockLiveAssignment(trx, assignmentId)))
+          throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+        return await repo.insertAttempt(trx, {
+          id: crypto.randomUUID(),
+          assignment_id: assignmentId,
+          quiz_version_id: version.id,
+          user_id: userId,
+          attempt_number: attemptNumber,
+          status: "in_progress",
+          started_at: now,
+          expires_at: assignment.time_limit_seconds
+            ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
+            : null,
+          submitted_at: null,
+          score_obtained: null,
+          max_score: null,
+          score_percentage: null,
+          is_passed: null,
+          created_at: now,
+          updated_at: now,
+        });
       });
       return buildAttempt(attempt, assignment);
     } catch (error) {

@@ -683,8 +683,11 @@ export function createAuthoringService(options: QuizServiceOptions) {
       const assignments = await repo.listAssignmentRefsForQuizzes(trx, [
         quizId,
       ]);
-      // Learners' attempts stay (the link is only marked removed). Attempts
-      // still open are closed without a score, so nothing is graded later.
+      // The links are marked removed first: their row locks make a start
+      // that is in flight either finish before the close below or be refused.
+      await repo.removeAssignmentsByQuizId(trx, quizId);
+      // Learners' attempts stay. Attempts still open are closed without a
+      // score, so nothing is graded later.
       await repo.expireOpenAttemptsOnAssignments(
         trx,
         assignments.map((assignment) => assignment.id),
@@ -705,7 +708,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
           if (assignment.lesson_id) changedCourseIds.add(assignment.course_id);
         }
       }
-      await repo.removeAssignmentsByQuizId(trx, quizId);
       await repo.softDeleteQuiz(trx, quizId);
     });
     invalidateCache([...changedCourseIds].map((id) => cacheTags.course(id)));

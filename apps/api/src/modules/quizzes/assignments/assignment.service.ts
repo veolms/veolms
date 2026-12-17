@@ -432,8 +432,11 @@ export function createAssignmentService(options: QuizServiceOptions) {
   async function deleteAssignment(actor: QuizActor, assignmentId: string) {
     const assignment = await assertAuthorAssignment(actor, assignmentId);
     await database.transaction().execute(async (trx) => {
-      // Learners' attempts stay (the link is only marked removed). Attempts
-      // still open are closed without a score, so nothing is graded later.
+      // The link is marked removed first: its row lock makes a start that is
+      // in flight either finish before the close below or be refused.
+      await repo.removeAssignment(trx, assignmentId);
+      // Learners' attempts stay. Attempts still open are closed without a
+      // score, so nothing is graded later.
       await repo.expireOpenAttemptsOnAssignments(
         trx,
         [assignmentId],
@@ -445,7 +448,6 @@ export function createAssignmentService(options: QuizServiceOptions) {
         // learner's lesson page shows as a lesson with no video.
         await repo.revertQuizLessonToVideo(trx, assignment.lesson_id);
       }
-      await repo.removeAssignment(trx, assignmentId);
     });
     // The lesson's type changed: the course's cached content is cleared.
     if (assignment.lesson_id) {

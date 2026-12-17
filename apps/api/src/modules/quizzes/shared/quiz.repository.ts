@@ -578,6 +578,24 @@ export async function findAssignment(
     .executeTakeFirst();
 }
 
+/**
+ * Locks a live assignment against removal until the transaction ends, and
+ * says whether it is still live. A removal waits for the lock holder.
+ */
+export async function lockLiveAssignment(
+  database: DatabaseExecutor,
+  assignmentId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("quiz_assignments")
+    .select("id")
+    .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 export async function lessonHasAssignment(
   database: DatabaseExecutor,
   lessonId: string,

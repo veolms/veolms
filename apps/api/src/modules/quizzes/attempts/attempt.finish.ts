@@ -39,6 +39,8 @@ export async function publishOutcome(
 ) {
   const { attempt, assignment, now, score, maxScore, percentage, passed } =
     input;
+  // A removed link tells the learner nothing: the score is kept, quietly.
+  if (assignment.deleted_at) return;
   const course = await input.findCourse?.(assignment.course_id);
   // The quiz is only named in the notice, and no course means no notice.
   const quiz = course ? await repo.findQuiz(trx, assignment.quiz_id) : null;
