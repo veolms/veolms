@@ -1,0 +1,374 @@
+/// <reference types="node" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { createInitialVideoEngineSnapshot } from "../../core/snapshot";
+import type { VideoEngine } from "../../core/VideoEngine";
+import { PlayerController } from "../../react/PlayerController";
+import {
+  SystemVolumeSync,
+  type PlayerSystemVolume,
+} from "../usePlayerSystemVolume";
+
+interface EngineCalls {
+  volumes: number[];
+  muted: boolean[];
+}
+
+/** An engine whose media never becomes ready: settings wait as pending. */
+function createStubEngine(calls: EngineCalls): VideoEngine {
+  const snapshot = createInitialVideoEngineSnapshot();
+  return {
+    name: "native",
+    async attach() {},
+    async detach() {},
+    async load() {},
+    async unload() {},
+    async destroy() {},
+    async play() {},
+    pause() {},
+    seek() {},
+    setVolume(volume) {
+      calls.volumes.push(volume);
+    },
+    setMuted(muted) {
+      calls.muted.push(muted);
+    },
+    setPlaybackRate() {},
+    getCapabilities: () => ({
+      browserSupported: true,
+      adaptiveStreaming: false,
+      drm: false,
+      nativeHls: false,
+      pictureInPicture: false,
+    }),
+    getSnapshot: () => snapshot,
+    getQualities: () => [],
+    selectQuality() {},
+    enableAutoQuality() {},
+    getAudioTracks: () => [],
+    selectAudioTrack() {},
+    getTextTracks: () => [],
+    selectTextTrack() {},
+    on: () => () => undefined,
+  };
+}
+
+function createController() {
+  const calls: EngineCalls = { volumes: [], muted: [] };
+  return { controller: new PlayerController(createStubEngine(calls)), calls };
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** A phone volume whose answers the test gives by hand. */
+function createFakeVolume() {
+  const gets: Array<Deferred<number | null>> = [];
+  const sets: Array<{ level: number } & Deferred<number | null>> = [];
+  const listeners = new Set<(level: number) => void>();
+  const volume: PlayerSystemVolume = {
+    get() {
+      const next = deferred<number | null>();
+      gets.push(next);
+      return next.promise;
+    },
+    set(level) {
+      const next = deferred<number | null>();
+      sets.push({ level, ...next });
+      return next.promise;
+    },
+    subscribe(onChange) {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+  };
+  const emit = (level: number) => {
+    for (const listener of listeners) listener(level);
+  };
+  return { volume, gets, sets, listeners, emit };
+}
+
+/** Frames that run only when the test says so. */
+function createFrames() {
+  const queue: Array<() => void> = [];
+  return {
+    scheduleFrame: (callback: () => void) => {
+      queue.push(callback);
+      return () => {
+        const index = queue.indexOf(callback);
+        if (index >= 0) queue.splice(index, 1);
+      };
+    },
+    run() {
+      for (const callback of queue.splice(0)) callback();
+    },
+    get pending() {
+      return queue.length;
+    },
+  };
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const silent = () => undefined;
+
+describe("PlayerController system volume", () => {
+  it("keeps the element's volume when no system volume is given", () => {
+    const { controller } = createController();
+    assert.equal(controller.usesSystemVolume(), false);
+    controller.setSystemVolumeLevel(0.4);
+    assert.equal(controller.getSnapshot().ui.systemVolume, null);
+    assert.equal(controller.getUserVolume(), 1);
+  });
+
+  it("sends the person's volume to the handler, clamped, and shows it at once", () => {
+    const { controller } = createController();
+    const sent: number[] = [];
+    controller.setSystemVolumeHandler((level) => sent.push(level));
+    controller.setUserVolume(0.3);
+    controller.setUserVolume(1.4);
+    controller.setUserVolume(-1);
+    assert.deepEqual(sent, [0.3, 1, 0]);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0);
+    assert.equal(controller.getUserVolume(), 0);
+    assert.throws(() => controller.setUserVolume(Number.NaN));
+  });
+
+  it("rests the element at 1 without unmuting it", async () => {
+    const { controller, calls } = createController();
+    controller.activate();
+    const media = {
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLVideoElement;
+    await controller.attachMedia(media);
+    controller.setVolume(0.4);
+    controller.setMuted(true);
+    calls.volumes.length = 0;
+    calls.muted.length = 0;
+
+    controller.setSystemVolumeHandler(() => undefined);
+    assert.deepEqual(calls.volumes, [1]);
+    assert.deepEqual(calls.muted, []);
+
+    controller.setUserVolume(0);
+    assert.deepEqual(calls.muted, []);
+    // The stub engine never reports the mute back, so the snapshot is
+    // unmuted: a raise from a muted player is checked by the swipe instead.
+    controller.setUserVolume(0.5);
+    assert.deepEqual(calls.volumes, [1]);
+    controller.deactivate();
+  });
+
+  it("forgets the phone's level when the handler is taken away", () => {
+    const { controller } = createController();
+    controller.setSystemVolumeHandler(() => undefined);
+    controller.setSystemVolumeLevel(0.25);
+    assert.equal(controller.getUserVolume(), 0.25);
+    controller.setSystemVolumeHandler(null);
+    assert.equal(controller.getSnapshot().ui.systemVolume, null);
+    assert.equal(controller.getUserVolume(), 1);
+  });
+});
+
+describe("SystemVolumeSync", () => {
+  it("reads the phone's level on start, subscribed before reading", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    assert.equal(fake.listeners.size, 1);
+    assert.equal(fake.gets.length, 1);
+    fake.gets[0]!.resolve(0.4);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.4);
+    sync.dispose();
+    assert.equal(fake.listeners.size, 0);
+    assert.equal(controller.usesSystemVolume(), false);
+  });
+
+  it("sends at most one level a frame, the latest, and shows the level the phone took", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+
+    controller.showHud("40%", { variant: "swipe-volume", level: 0.4 });
+    controller.setUserVolume(0.3);
+    controller.setUserVolume(0.4);
+    controller.setUserVolume(0.5);
+    assert.equal(frames.pending, 1);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.5);
+    frames.run();
+    assert.deepEqual(
+      fake.sets.map((set) => set.level),
+      [0.5],
+    );
+
+    fake.sets[0]!.resolve(0.533);
+    await flush();
+    const { ui } = controller.getSnapshot();
+    assert.equal(ui.systemVolume, 0.533);
+    assert.equal(ui.hud?.text, "53%");
+    assert.equal(ui.hud?.level, 0.533);
+    sync.dispose();
+  });
+
+  it("drops an answer older than the latest request", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+
+    controller.setUserVolume(0.3);
+    frames.run();
+    controller.setUserVolume(0.8);
+    frames.run();
+    fake.sets[0]!.resolve(0.333);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.8);
+    fake.sets[1]!.resolve(0.8);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.8);
+    sync.dispose();
+  });
+
+  it("ignores a read that comes back after the person changed the volume", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    controller.setUserVolume(0.7);
+    frames.run();
+    fake.gets[0]!.resolve(0.1);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.7);
+    sync.dispose();
+  });
+
+  it("shows outside changes, with the volume pill only in fullscreen", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.5);
+    await flush();
+
+    fake.emit(0.6);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.6);
+    assert.equal(controller.getSnapshot().ui.hud, null);
+    sync.dispose();
+
+    // In fullscreen (a player whose snapshot says so) the pill shows.
+    const fullscreenUi = {
+      ...controller.getSnapshot().ui,
+      fullscreen: true,
+      systemVolume: 0.5,
+    };
+    const huds: Array<{ text: string; level?: number; variant?: string }> = [];
+    const fullscreenPlayer = {
+      getSnapshot: () => ({ ...controller.getSnapshot(), ui: fullscreenUi }),
+      setSystemVolumeHandler: () => undefined,
+      setSystemVolumeLevel: (level: number) => {
+        fullscreenUi.systemVolume = level;
+      },
+      showHud: (text: string, options?: { level?: number; variant?: string }) =>
+        huds.push({ text, ...options }),
+    };
+    const other = createFakeVolume();
+    const fullscreenSync = new SystemVolumeSync(
+      fullscreenPlayer,
+      other.volume,
+      { scheduleFrame: createFrames().scheduleFrame, warn: silent },
+    );
+    fullscreenSync.start();
+    other.emit(0.8);
+    other.emit(0.8); // the same level again shows nothing new
+    assert.deepEqual(huds, [
+      { text: "80%", level: 0.8, variant: "swipe-volume" },
+    ]);
+    fullscreenSync.dispose();
+  });
+
+  it("gives the volume back to the element when the first read fails", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    assert.equal(controller.usesSystemVolume(), true);
+    fake.gets[0]!.reject(new Error("no bridge"));
+    await flush();
+    assert.equal(controller.usesSystemVolume(), false);
+    assert.equal(controller.getSnapshot().ui.systemVolume, null);
+    sync.dispose();
+  });
+
+  it("gives the volume back to the element when the phone has no answer", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(null);
+    await flush();
+    assert.equal(controller.usesSystemVolume(), false);
+    sync.dispose();
+  });
+
+  it("reads again on refresh (entering fullscreen)", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.5);
+    await flush();
+    sync.refresh();
+    fake.gets[1]!.resolve(0.2);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.2);
+    sync.dispose();
+  });
+});

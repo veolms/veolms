@@ -33,6 +33,10 @@ import type { VideoPlayerEventListener } from "./playerEvents";
 import type { PlayerSnapshot } from "./playerState";
 import { usePlayerZoomGestures } from "../hooks/usePlayerZoomGestures";
 import { usePlayerFullscreenSwipe } from "../hooks/usePlayerFullscreenSwipe";
+import {
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+} from "../hooks/usePlayerSystemVolume";
 import { usePlaybackWakeLock } from "../hooks/usePlaybackWakeLock";
 import {
   usePlayerSwipeAdjustments,
@@ -113,6 +117,13 @@ export interface PlayerRootProps extends Omit<
   wakeLockEnabled?: boolean;
   onWakeLockChange?: (active: boolean) => void;
   onBrightnessChange?: (brightness: number) => void;
+  /**
+   * The phone's media volume, from a page inside a native app. Given, the
+   * person's volume (slider, swipe, keys) is the phone's and the element's
+   * volume rests at 1; mute stays the element's. Keep it the same object
+   * between renders.
+   */
+  systemVolume?: PlayerSystemVolume;
 }
 
 function assignRef<Value>(
@@ -178,6 +189,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       wakeLockEnabled = true,
       onWakeLockChange,
       onBrightnessChange,
+      systemVolume,
       className,
       style,
       ...containerProps
@@ -214,6 +226,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     const swipeAdjustmentsActive =
       swipeAdjustmentsMode !== "off" && (mobileInteraction || touchScreen);
     usePlaybackWakeLock(controller, wakeLockEnabled, onWakeLockChange);
+    usePlayerSystemVolume(controller, systemVolume);
     const swipeAdjust = usePlayerSwipeAdjustments(controller, {
       enabled: swipeAdjustmentsActive,
       mode: swipeAdjustmentsMode,

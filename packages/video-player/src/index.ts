@@ -289,6 +289,13 @@ export {
   type UsePlayerSwipeAdjustmentsOptions,
 } from "./hooks/usePlayerSwipeAdjustments";
 export {
+  SystemVolumeSync,
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+  type SystemVolumeSyncOptions,
+  type SystemVolumeSyncPlayer,
+} from "./hooks/usePlayerSystemVolume";
+export {
   MIN_PLAYER_BRIGHTNESS,
   MAX_PLAYER_BRIGHTNESS,
 } from "./react/playerState";

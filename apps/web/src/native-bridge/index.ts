@@ -22,6 +22,7 @@ export {
 } from "./googleSignIn";
 export { setNativeSystemBarColors, useSystemBarsSupported } from "./systemBars";
 export { useNativeMediaScreenHandlers } from "./mediaScreen";
+export { useNativeMediaVolume } from "./mediaVolume";
 export type {
   GoogleSignInMode,
   NotificationLaunchData,

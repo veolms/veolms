@@ -234,6 +234,7 @@ export class PlayerController {
   #scrubLessonTime: number | null = null;
   readonly #activeMediaListeners = new Set<ActiveMediaListener>();
   readonly #controlsRevealListeners = new Set<() => void>();
+  #systemVolumeHandler: ((level: number) => void) | null = null;
 
   constructor(engine: VideoEngine) {
     this.engine = engine;
@@ -928,6 +929,80 @@ export class PlayerController {
     }
     this.engine.setVolume(volume);
     if (volume > 0 && this.#snapshot.media.muted) this.engine.setMuted(false);
+  }
+
+  /**
+   * Gives the player the phone's media volume (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, the person's volume
+   * (`setUserVolume`, `useVolume`) is the phone's, and the element's own
+   * volume rests at 1: it multiplies on top of the phone's, so anything else
+   * would turn the sound down twice. Mute stays the element's.
+   */
+  setSystemVolumeHandler(handler: ((level: number) => void) | null): void {
+    this.#systemVolumeHandler = handler;
+    if (handler) {
+      // Not `setVolume`: that also brings a muted video's sound back.
+      if (this.isMediaReady()) this.engine.setVolume(1);
+      else this.#pendingMediaProperties.volume = 1;
+      return;
+    }
+    if (this.#snapshot.ui.systemVolume !== null) {
+      this.updateUi({ systemVolume: null });
+    }
+  }
+
+  /**
+   * The phone's media volume as the phone says it is (read, changed outside
+   * the page, or set by `setUserVolume`), 0 to 1. Ignored while no handler
+   * is set.
+   */
+  setSystemVolumeLevel(level: number): void {
+    if (!this.#systemVolumeHandler || !Number.isFinite(level)) return;
+    const clamped = Math.min(1, Math.max(0, level));
+    if (this.#snapshot.ui.systemVolume === clamped) return;
+    this.updateUi({ systemVolume: clamped });
+  }
+
+  /** Whether the person's volume is the phone's (see `setSystemVolumeHandler`). */
+  usesSystemVolume(): boolean {
+    return this.#systemVolumeHandler !== null;
+  }
+
+  /**
+   * The volume the person sees and changes: the phone's media volume while
+   * the player has it, otherwise the element's.
+   */
+  getUserVolume(): number {
+    return this.#snapshot.ui.systemVolume ?? this.#snapshot.media.volume;
+  }
+
+  /**
+   * Sets the volume the person chose (a slider, a swipe, the keys): the
+   * phone's media volume while the player has it, otherwise the element's
+   * (`setVolume`). A level above 0 brings a muted video's sound back, as
+   * `setVolume` does.
+   */
+  setUserVolume(volume: number): void {
+    const handler = this.#systemVolumeHandler;
+    if (!handler) {
+      this.setVolume(volume);
+      return;
+    }
+    if (!Number.isFinite(volume)) {
+      throw new VideoEngineError({
+        category: "PLAYER",
+        code: "INVALID_VOLUME",
+        message: "Volume must be a finite number.",
+      });
+    }
+    const level = Math.min(1, Math.max(0, volume));
+    if (this.#snapshot.ui.systemVolume !== level) {
+      this.updateUi({ systemVolume: level });
+    }
+    handler(level);
+    const muted =
+      this.#pendingMediaProperties.muted ?? this.#snapshot.media.muted;
+    if (level > 0 && muted) this.setMuted(false);
   }
 
   setMuted(muted: boolean): void {

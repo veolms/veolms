@@ -120,7 +120,8 @@ export function usePlayerKeyboard({
           controller.revealControls();
         },
         adjustVolume: (direction) => {
-          const { muted, volume } = controller.getSnapshot().media;
+          const { muted } = controller.getSnapshot().media;
+          const volume = controller.getUserVolume();
           if (muted && direction < 0) {
             // Down leaves a muted video muted (setVolume would unmute it).
             controller.showHud("Muted", {
@@ -140,7 +141,7 @@ export function usePlayerKeyboard({
               Math.round((volume + direction * KEYBOARD_VOLUME_STEP) * 20) / 20,
             ),
           );
-          if (next !== volume) controller.setVolume(next);
+          if (next !== volume) controller.setUserVolume(next);
           else if (muted && next > 0) controller.setMuted(false);
           controller.showVolume(next, direction);
           controller.revealControls();
