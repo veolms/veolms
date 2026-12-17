@@ -3,6 +3,7 @@ import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
 import { Notice } from "../../components/lesson-editor/Notice";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
+import { ToastNotification } from "../../ToastNotification";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
 /** A held-back save or publish, and a refused one. */
@@ -52,11 +53,21 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
   );
 }
 
-/** Who has taken the quiz, in the words of both dialogs; empty when nobody has. */
-function attemptsWarning(count: number, action: string) {
-  return count > 0
-    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz. ${action} Lessons they finished stay finished.`
+/**
+ * Who has taken the quiz, in the words of both dialogs; empty when nobody has
+ * or the count is not known (the dialog then says so, see `unknownCount`).
+ */
+function attemptsWarning(count: number | null, action: string) {
+  return count !== null && count > 0
+    ? `${count} learner${count === 1 ? " has" : "s have"} taken this quiz${action}`
     : "";
+}
+
+/** The plain line shown in place of the learner line while the count is unknown. */
+function unknownCountLine(failed: boolean) {
+  return failed
+    ? "We could not check whether learners have taken this quiz. Close this box and try again."
+    : "Checking how many learners have taken this quiz...";
 }
 
 /**
@@ -104,6 +115,8 @@ function DialogError({ message }: { message: string }) {
 
 export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
   const taken = authoring.learnerAttemptCount;
+  const unknown = taken === null;
+  const unknownLine = unknownCountLine(authoring.quiz.isError);
   const quizName = (
     <strong className="font-semibold text-(--text)">
       &quot;{authoring.quizTitle || "Untitled Quiz"}&quot;
@@ -117,16 +130,21 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         isPending={authoring.deleteQuizMutation.isPending}
         onClose={() => authoring.setShowDeleteConfirm(false)}
         onConfirm={authoring.handleDeleteQuiz}
+        confirmDisabled={unknown}
         icon={Trash}
         title="Delete this Quiz?"
         description={
           <>
             <ConfirmLines
               question={<>Delete {quizName}?</>}
-              warning={attemptsWarning(
-                taken,
-                "Deleting it removes it for them too.",
-              )}
+              warning={
+                unknown
+                  ? unknownLine
+                  : attemptsWarning(
+                      taken,
+                      ". Deleting it removes it for them too. Lessons they finished stay finished.",
+                    )
+              }
               quiet="This removes its questions and takes it off any lesson it is on. You cannot bring it back from here."
             />
             {authoring.deleteQuizMutation.isError ? (
@@ -152,16 +170,21 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         isPending={authoring.deleteAssignmentMutation.isPending}
         onClose={() => authoring.setShowDetachConfirm(false)}
         onConfirm={authoring.handleDetachAssignment}
+        confirmDisabled={unknown}
         icon={X}
         title="Take this quiz off the lesson?"
         description={
           <>
             <ConfirmLines
               question={<>Take {quizName} off this lesson?</>}
-              warning={attemptsWarning(
-                taken,
-                "Taking it off this lesson removes it for them too.",
-              )}
+              warning={
+                unknown
+                  ? unknownLine
+                  : attemptsWarning(
+                      taken,
+                      " (on any lesson it is on). Taking it off this lesson hides it here; their scores stay and lessons they finished stay finished.",
+                    )
+              }
               quiet="The quiz and its questions are kept. This lesson stops being a quiz lesson, and learners can no longer open the quiz from this lesson."
             />
             {authoring.deleteAssignmentMutation.isError ? (
@@ -180,6 +203,14 @@ export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
         tone="accent"
         emphasizedActions
       />
+
+      {authoring.takenOffNotice ? (
+        <ToastNotification
+          message="Quiz taken off this lesson."
+          type="success"
+          onDismiss={() => authoring.setTakenOffNotice(false)}
+        />
+      ) : null}
     </>
   );
 }

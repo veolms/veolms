@@ -476,7 +476,13 @@ export function useQuizAuthoring({
     setShowDetachConfirmState(open);
   };
   const quiz = useQuiz(quizId);
-  const learnerAttemptCount = quiz.data?.learnerAttemptCount ?? 0;
+  // Null until the quiz has said how many learners took it (still loading,
+  // or the request failed): the dialogs must not read that as "nobody".
+  const learnerAttemptCount: number | null = quizId
+    ? (quiz.data?.learnerAttemptCount ?? null)
+    : 0;
+  // Shown after a take-off, in the staff's own toast.
+  const [takenOffNotice, setTakenOffNotice] = useState(false);
   // Each action shows only to whoever may take it. The quiz routes take
   // these through any role (the services keep authors to their own); a
   // draft's questions and details go out with it when it is created.
@@ -780,6 +786,7 @@ export function useQuizAuthoring({
     deleteAssignmentMutation.mutate(assignment.id, {
       onSuccess: () => {
         setShowDetachConfirmState(false);
+        setTakenOffNotice(true);
         setAssignmentVersionId(null);
         if (courseId && lessonId) {
           handleResetAfterDelete();
@@ -2426,6 +2433,8 @@ export function useQuizAuthoring({
     deleteQuizMutation,
     deleteAssignmentMutation,
     learnerAttemptCount,
+    takenOffNotice,
+    setTakenOffNotice,
     showDeleteConfirm,
     setShowDeleteConfirm,
     showDetachConfirm,

@@ -12,8 +12,8 @@ import {
   isAutosaveUnsaved,
   useAutosync,
 } from "../lib/autosync";
-import { courseKeys } from "../services/courses/courses.keys";
-import { quizKeys } from "../services/quizzes/quizzes.keys";
+import { courseKeys } from "../services/courses";
+import { quizKeys } from "../services/quizzes";
 import {
   useMyQuizAssignments,
   useQuizAttempt,
@@ -106,6 +106,12 @@ interface QuizAttemptPanelProps {
   latestPassed?: boolean | null;
   onContinueCourse?: () => void;
   onBackToVideo?: () => void;
+  /**
+   * The learner leaves a quiz the teacher removed, once the lesson has been
+   * asked again: the caller puts the lesson itself on screen. A quiz lesson
+   * has no "back to video", so this is how it leaves the quiz view.
+   */
+  onQuizRemoved?: () => void;
   onPassed?: (result: QuizResult) => void;
   lessonBadge?: string;
 }
@@ -121,6 +127,7 @@ export function QuizAttemptPanel({
   latestPassed = null,
   onContinueCourse,
   onBackToVideo,
+  onQuizRemoved,
   onPassed,
   lessonBadge,
 }: QuizAttemptPanelProps) {
@@ -441,19 +448,27 @@ export function QuizAttemptPanel({
   // The lesson no longer lists the quiz once it has been asked again. Done on
   // "Back to lesson", not at once: refreshing now would swap the lesson under
   // the card before the learner has read it.
-  const leaveRemovedQuiz = () => {
+  const leaveRemovedQuiz = async () => {
     // Course first: the lesson must read as a video lesson before the quiz
     // leaves the lists, or the learner sees a quiz that is "not assigned".
-    void qc
-      .invalidateQueries({ queryKey: courseKeys.all })
-      .then(() => qc.invalidateQueries({ queryKey: quizKeys.assignments() }));
-    onBackToVideo?.();
+    try {
+      await qc.invalidateQueries({ queryKey: courseKeys.all });
+      await qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+    } finally {
+      onQuizRemoved?.();
+    }
   };
+  // Its unsaved answers can never be saved: dropped, so they do not hold up
+  // signing out.
+  useEffect(() => {
+    if (quizRemoved) discardAutosync();
+  }, [quizRemoved, discardAutosync]);
   if (quizRemoved) {
     return (
       <QuizStageMessage
         lessonBadge={lessonBadge}
-        onBackToVideo={leaveRemovedQuiz}
+        onBackToVideo={() => void leaveRemovedQuiz()}
+        backLabel="Back to lesson"
         role="alert"
         visual={
           <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--quiz-negative)_13%,transparent)] text-(--quiz-negative)">
@@ -464,7 +479,7 @@ export function QuizAttemptPanel({
         actions={
           <Button
             motion="static"
-            onClick={leaveRemovedQuiz}
+            onClick={() => void leaveRemovedQuiz()}
             className={QUIZ_SECONDARY_ACTION}
           >
             Back to lesson
