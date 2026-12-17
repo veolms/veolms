@@ -8,6 +8,8 @@ export interface LessonQuizItem {
   /** Unknown until the quiz is loaded. */
   questionCount: number | null;
   status: "published" | "draft";
+  /** A published quiz has edits that learners do not have yet. */
+  hasUnpublishedChanges: boolean;
   /** On the lesson itself, or in a Check yourself block of its notes. */
   usedIn: "lesson" | "note";
 }
@@ -48,8 +50,16 @@ export function useLessonQuizzes(
     items.push({
       quizId: assignment.quizId,
       title: quiz?.title ?? assignment.quizTitle,
-      questionCount: quiz?.editableVersion?.questions.length ?? null,
+      // The version the lesson is on (what learners get), else the draft.
+      questionCount:
+        quiz?.versions.find((v) => v.id === assignment.quizVersionId)
+          ?.questionCount ??
+        quiz?.editableVersion?.questions.length ??
+        null,
       status: quiz?.status === "published" ? "published" : "draft",
+      hasUnpublishedChanges:
+        quiz?.editableVersion?.publishedAt === null &&
+        quiz.versions.some((version) => version.publishedAt !== null),
       usedIn: "lesson",
     });
   }
@@ -65,6 +75,7 @@ export function useLessonQuizzes(
           ? null
           : (entry?.questionCount ?? null),
       status: entry && entry.problem !== "unpublished" ? "published" : "draft",
+      hasUnpublishedChanges: false,
       usedIn: "note",
     });
   }

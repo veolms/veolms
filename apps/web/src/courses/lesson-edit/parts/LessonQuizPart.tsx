@@ -241,9 +241,10 @@ export function LessonQuizPart({
           ? item.usedIn === "note"
             ? "In a note"
             : "In this lesson"
-          : item.questionCount === 0
-            ? "No questions"
-            : count(item.questionCount, "question", "questions"),
+          : (item.questionCount === 0
+              ? "No questions"
+              : count(item.questionCount, "question", "questions")) +
+            (item.hasUnpublishedChanges ? " · unpublished changes" : ""),
     })),
   ];
 

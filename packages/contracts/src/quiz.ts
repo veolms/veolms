@@ -171,6 +171,8 @@ export const quizSchema = z.strictObject({
       id: uuid,
       versionNumber: z.number().int().positive(),
       publishedAt: z.string().nullable(),
+      /** Questions learners get from a published version; null for a draft. */
+      questionCount: z.number().int().min(0).nullable(),
     }),
   ),
   /**
