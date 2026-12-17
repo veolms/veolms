@@ -542,7 +542,9 @@ export function NotesToolbar({
         >
           <ListDashes size={17} />
         </NotesToolButton>
-        {vertical ? (
+        {/* The Edit lesson page's tools (the rail, and the phone's row) add an
+            equation and a bookmark. */}
+        {vertical || nowrap ? (
           <>
             <NotesToolButton
               label="Equation"

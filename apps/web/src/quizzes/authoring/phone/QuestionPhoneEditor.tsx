@@ -128,6 +128,36 @@ export function QuestionPhoneEditor({
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.stopPropagation();
           authoring.leaveQuestionEdit();
+          return;
+        }
+        // Tab stays inside the layer. A menu or sheet opened from it is
+        // portalled, so only keys pressed on the layer's own elements count.
+        const layer = layerRef.current;
+        if (
+          event.key !== "Tab" ||
+          !layer ||
+          !(event.target instanceof Node) ||
+          !layer.contains(event.target)
+        ) {
+          return;
+        }
+        const stops = Array.from(
+          layer.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.getClientRects().length > 0);
+        const first = stops[0];
+        const last = stops[stops.length - 1];
+        if (!first || !last) return;
+        if (
+          event.shiftKey &&
+          (event.target === first || event.target === layer)
+        ) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && event.target === last) {
+          event.preventDefault();
+          first.focus();
         }
       }}
       className="outline-none lesson-editor-depth z-150 bg-(--main-surface) text-(--text)"

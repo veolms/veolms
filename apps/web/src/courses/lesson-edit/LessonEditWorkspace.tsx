@@ -420,7 +420,10 @@ export function LessonEditWorkspace({
         lessonNumber={courseWideNumber}
         lessonTitle={saved.title}
         shown={active === "quiz"}
-        phoneSheet={{ open: quizSheetOpen, onOpenChange: setQuizSheetOpen }}
+        phoneSheet={{
+          open: quizSheetOpen && active === "quiz",
+          onOpenChange: setQuizSheetOpen,
+        }}
       />
     ),
     practice: () => (
@@ -544,7 +547,7 @@ export function LessonEditWorkspace({
           </div>
         ),
         panelId: notesPanelId,
-        panelOpen: notesPanel === "open",
+        panelOpen: notesPanel === "open" && (!phone || active === "notes"),
         onPanelOpenChange: setNotesPanelOpen,
         focusPanelToggle: focusNotesPanelToggle,
       }
@@ -668,7 +671,10 @@ export function LessonEditWorkspace({
                                   setContentPanelOpen(false);
                                   focusContentPanelToggle();
                                 }}
-                                open={contentPanel === "open"}
+                                open={
+                                  contentPanel === "open" &&
+                                  (!phone || active === "content")
+                                }
                                 sheetOnPhone
                               >
                                 <div ref={setContentSettingsHost} />

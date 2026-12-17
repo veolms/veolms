@@ -15,6 +15,7 @@ import { QuizAlerts } from "../QuizAlerts";
 import type { QuizAuthoring } from "../useQuizAuthoring";
 import { PhoneSheet } from "./PhoneSheet";
 import { QuestionPhoneEditor } from "./QuestionPhoneEditor";
+import { QuizReadingSheet } from "../../part/QuizReadingSheet";
 import { QuestionRows } from "./QuestionRows";
 import { QuestionTypeSheet } from "./QuestionTypeSheet";
 
@@ -188,12 +189,27 @@ export function QuizPhoneLook({
               ) : null}
             </div>
 
-            <QuestionRows
-              questions={questions}
-              canEdit={authoring.editsQuestions}
-              questionKey={authoring.questionStableKey}
-              onEdit={onEdit}
-            />
+            {authoring.editsQuestions ? (
+              <QuestionRows
+                questions={questions}
+                canEdit
+                questionKey={authoring.questionStableKey}
+                onEdit={onEdit}
+              />
+            ) : (
+              // A reader who cannot edit sees every question open, with its
+              // options and right answer, as on the laptop.
+              <QuizReadingSheet
+                questions={questions}
+                editingId={null}
+                canEdit={false}
+                shuffled={false}
+                questionKey={authoring.questionStableKey}
+                onEdit={onEdit}
+                onLeaveEdit={authoring.leaveQuestionEdit}
+                editor={null}
+              />
+            )}
 
             {total ? null : (
               <div className="grid gap-1 rounded-xl bg-(--track) p-5">

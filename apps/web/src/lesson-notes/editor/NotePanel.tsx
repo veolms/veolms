@@ -14,6 +14,7 @@ import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
 import { Button, buttonClassName } from "../../components/Button";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { SidePanel } from "../../components/lesson-editor/SidePanel";
+import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import { StateButton } from "../../components/StateButton";
 import {
   DropdownMenu,
@@ -115,6 +116,7 @@ export function NotePanel({
   actions: NoteActionsModel;
   onClose: () => void;
 }) {
+  const phone = useEditorPhone();
   const [view, setView] = useState<PanelView>("block");
   const tabIds = useId();
   const tabId = (tab: PanelView) => `${tabIds}-${tab}-tab`;
@@ -247,7 +249,12 @@ export function NotePanel({
           hidden={view !== "outline"}
           className="pt-4"
         >
-          {view === "outline" ? <OutlineSettings editor={editor} /> : null}
+          {view === "outline" ? (
+            <OutlineSettings
+              editor={editor}
+              onJump={phone ? onClose : undefined}
+            />
+          ) : null}
         </div>
       </div>
     </SidePanel>
