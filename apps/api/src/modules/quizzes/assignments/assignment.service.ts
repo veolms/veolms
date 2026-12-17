@@ -225,8 +225,6 @@ export function createAssignmentService(options: QuizServiceOptions) {
         "INVALID_AVAILABILITY_WINDOW",
         "Quiz availability must end after it starts.",
       );
-    const movesToAnotherVersion =
-      quizVersionId !== undefined && quizVersionId !== current.quiz_version_id;
     const now = new Date();
     const row = await database.transaction().execute(async (trx) => {
       const updated = await repo.updateAssignment(trx, assignmentId, {
@@ -268,20 +266,6 @@ export function createAssignmentService(options: QuizServiceOptions) {
           "ASSIGNMENT_NOT_FOUND",
           "Quiz assignment not found.",
         );
-      // The learners still working on the version being replaced restart on
-      // the new one (see the repository function). A quiz whose window has
-      // already closed has no one left to restart.
-      if (
-        movesToAnotherVersion &&
-        !(updated.available_until && updated.available_until < now)
-      ) {
-        await repo.deleteOpenAttemptsOnOtherVersions(
-          trx,
-          assignmentId,
-          updated.quiz_version_id,
-          now,
-        );
-      }
       return updated;
     });
     return presentAssignment(row);
