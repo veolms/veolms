@@ -5085,9 +5085,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (action.type === "switch-codec-h264") {
       return this.switchH264OnPressure(source, action.reason);
     }
-    if (action.type === "exhausted-strain") {
-      this.emitPlaybackStrain({ stops: 2, cause: action.cause });
-    }
     return false;
   }
 

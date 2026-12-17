@@ -299,7 +299,7 @@ describe("AutoQualityPressureController", () => {
     });
   });
 
-  it("emits exhausted-strain once at >1x only after cooldown and all adaptations finish", () => {
+  it("never stops the learner itself when nothing is left to lower (drops and lag alone)", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);
     controller.markCodecFallbackApplied(1_000, false);
@@ -308,16 +308,16 @@ describe("AutoQualityPressureController", () => {
     let now = 1_000 + ADAPTATION_COOLDOWN_MS;
     let totalFrames = 0;
     let droppedFrames = 0;
-    const tickExhausted = (bufferedAhead = 12) => {
+    for (let i = 0; i < 10; i += 1) {
       now += 1_000;
       totalFrames += 30;
       droppedFrames += 15;
-      return controller.evaluateTick(
+      const action = controller.evaluateTick(
         makeSample({
           now,
           currentTime: now / 1000,
           playbackRate: 1.5,
-          bufferedAhead,
+          bufferedAhead: 12,
           currentHeight: 360,
           availableHeights: [1080, 720, 480, 360],
           isAv1Active: false,
@@ -327,15 +327,7 @@ describe("AutoQualityPressureController", () => {
           videoLagSeconds: 0.45,
         }),
       );
-    };
-
-    assert.equal(tickExhausted().type, "none");
-    assert.equal(tickExhausted().type, "none");
-    assert.deepEqual(tickExhausted(12), {
-      type: "exhausted-strain",
-      cause: "device",
-    });
-    // Does not spam exhausted-strain repeatedly once emitted.
-    assert.equal(tickExhausted(12).type, "none");
+      assert.equal(action.type, "none");
+    }
   });
 });

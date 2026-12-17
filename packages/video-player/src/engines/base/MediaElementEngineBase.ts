@@ -800,16 +800,6 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#strain.reset(performance.now());
   }
 
-  /** Emits a `playbackstrain` warning directly when adaptation options have exhausted. */
-  protected emitPlaybackStrain(
-    report: Omit<VideoEngineEventMap["playbackstrain"], "playbackRate">,
-  ): void {
-    this.#events.emit("playbackstrain", {
-      playbackRate: this.#snapshot.playbackRate,
-      ...report,
-    });
-  }
-
   /**
    * Given a fatal media failure (the element could not decode what it was
    * handed, the media source broke) before it is shown. True when the

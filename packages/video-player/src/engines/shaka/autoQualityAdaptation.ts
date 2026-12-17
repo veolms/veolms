@@ -47,10 +47,6 @@ export type AdaptationAction =
   | {
       type: "switch-codec-h264";
       reason: string;
-    }
-  | {
-      type: "exhausted-strain";
-      cause: "device" | "loading";
     };
 
 export interface SamplePressureAssessment {
@@ -195,7 +191,6 @@ export class AutoQualityPressureController {
   #adaptationCapHeight: number | null = null;
   #stepDownCount = 0;
   #codecFallbackTried = false;
-  #exhaustedNoticeEmitted = false;
   #lastPressuredAt = 0;
 
   get adaptationCapHeight(): number | null {
@@ -219,7 +214,6 @@ export class AutoQualityPressureController {
     this.#adaptationCapHeight = null;
     this.#stepDownCount = 0;
     this.#codecFallbackTried = false;
-    this.#exhaustedNoticeEmitted = false;
     this.#lastPressuredAt = 0;
   }
 
@@ -232,7 +226,6 @@ export class AutoQualityPressureController {
     this.#window = [];
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
-    this.#exhaustedNoticeEmitted = false;
     if (options.clearCap) {
       this.#adaptationCapHeight = null;
       this.#stepDownCount = 0;
@@ -387,17 +380,8 @@ export class AutoQualityPressureController {
       };
     }
 
-    // 4. Exhausted all adaptation steps and codec fallbacks at elevated speed.
-    if (sample.playbackRate > 1 && !this.#exhaustedNoticeEmitted) {
-      this.#exhaustedNoticeEmitted = true;
-      this.#window = [];
-      this.#consecutiveSevere = 0;
-      return {
-        type: "exhausted-strain",
-        cause: sample.bufferedAhead >= 1.5 ? "device" : "loading",
-      };
-    }
-
+    // Nothing left to lower: the strain notice is for real stops only (see
+    // `PlaybackStrainDetector`); drops and lag alone are no reason to stop the learner.
     return { type: "none" };
   }
 }
