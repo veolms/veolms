@@ -26,6 +26,10 @@ import { createLearnerService } from "../../src/modules/coding-practice/learner/
 import { createLearningActivityCredit } from "../../src/modules/learning-progress/index.ts";
 import { inProcessRunner } from "../../src/modules/coding-practice/check/in-process-runner.ts";
 import {
+  checkStore,
+  sweepStuckChecks,
+} from "../../src/modules/coding-practice/check/check.worker.ts";
+import {
   insertCheckingSubmission,
   findSubmissionByAttempt,
 } from "../../src/modules/coding-practice/shared/coding.repository.ts";
@@ -782,6 +786,53 @@ await test("editor attempts are kept past five failures; website failed submits 
   assert.equal(kept("editor"), 7);
   assert.equal(rows.filter((row) => row.source === "website").length, 7);
   assert.equal(kept("website"), 5);
+});
+
+await test("the sweep takes a due checking row, and gives up on one a day old", async () => {
+  const setup = await attemptSetup("sweep");
+  await withRunner(
+    {
+      kind: "lambda",
+      check: async () => {
+        throw new Error("the checker is down");
+      },
+    },
+    async () => {
+      await setup.send({ envelope: setup.sealed(PASSING_CODE).envelope });
+    },
+  );
+  const [row] = await setup.rows();
+  const store = checkStore(flow.database);
+  const due = (created: Date) =>
+    flow.database
+      .updateTable("coding_submissions")
+      .set({ check_next_at: new Date(), created_at: created })
+      .where("id", "=", row!.id)
+      .execute();
+  await due(new Date());
+  const seen: string[] = [];
+  const first = await sweepStuckChecks({
+    store,
+    finish: async (id) => void seen.push(id),
+  });
+  assert.deepEqual(seen, [row!.id]);
+  assert.equal(first.finished, 1);
+  // Its lease now holds it: a second sweep leaves it alone.
+  assert.equal(
+    (await sweepStuckChecks({ store, finish: async () => undefined })).finished,
+    0,
+  );
+  await flow.database
+    .updateTable("coding_submissions")
+    .set({ check_lease_until: null })
+    .where("id", "=", row!.id)
+    .execute();
+  await due(new Date(Date.now() - 25 * 3600_000));
+  const last = await sweepStuckChecks({ store, finish: async () => undefined });
+  assert.equal(last.gaveUp, 1);
+  const [gone] = await setup.rows();
+  assert.equal(gone!.status, "error");
+  assert.equal(gone!.check_error, "gave up");
 });
 
 await flow.close();

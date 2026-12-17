@@ -640,12 +640,15 @@ export async function finishCheck(
   return done !== undefined;
 }
 
-/** A check that could not run: retried at `nextAt`, or given up as "error". */
+/**
+ * A check that could not run: retried at `nextAt`, or given up as "error".
+ * Returns the row it changed, undefined when it was no longer "checking".
+ */
 export async function failCheck(
   database: DatabaseExecutor,
   input: { id: string; error: string; giveUp: boolean; nextAt: Date },
 ) {
-  await database
+  return await database
     .updateTable("coding_submissions")
     .set({
       check_error: input.error.slice(0, 500),
@@ -656,7 +659,8 @@ export async function failCheck(
     })
     .where("id", "=", input.id)
     .where("status", "=", "checking")
-    .execute();
+    .returning(["id", "user_id", "assignment_id", "attempt_id"])
+    .executeTakeFirst();
 }
 
 /** Takes the oldest due "checking" row for `leaseMs`; undefined when none. */
@@ -664,7 +668,11 @@ export async function claimCheckingSubmission(
   database: DatabaseExecutor,
   input: { leaseMs: number; now: Date },
 ) {
-  const result = await sql<{ id: string; check_tries: number }>`
+  const result = await sql<{
+    id: string;
+    check_tries: number;
+    created_at: Date;
+  }>`
     update coding_submissions
     set check_lease_until = ${new Date(input.now.getTime() + input.leaseMs)},
         check_tries = check_tries + 1
@@ -677,7 +685,7 @@ export async function claimCheckingSubmission(
       limit 1
       for update skip locked
     )
-    returning id, check_tries
+    returning id, check_tries, created_at
   `.execute(database);
   return result.rows[0];
 }
