@@ -468,11 +468,18 @@ export function useQuizAuthoring({
   const [showDetachConfirm, setShowDetachConfirmState] = useState(false);
   // An old refusal must not show when a dialog opens again.
   const setShowDeleteConfirm = (open: boolean) => {
-    if (open) deleteQuizMutation.reset();
+    if (open) {
+      deleteQuizMutation.reset();
+      // The count is fetched fresh, and again if the first try failed.
+      void quiz.refetch();
+    }
     setShowDeleteConfirmState(open);
   };
   const setShowDetachConfirm = (open: boolean) => {
-    if (open) deleteAssignmentMutation.reset();
+    if (open) {
+      deleteAssignmentMutation.reset();
+      void quiz.refetch();
+    }
     setShowDetachConfirmState(open);
   };
   const quiz = useQuiz(quizId);

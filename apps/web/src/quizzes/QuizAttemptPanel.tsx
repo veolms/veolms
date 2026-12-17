@@ -448,13 +448,18 @@ export function QuizAttemptPanel({
   // The lesson no longer lists the quiz once it has been asked again. Done on
   // "Back to lesson", not at once: refreshing now would swap the lesson under
   // the card before the learner has read it.
+  const leavingRemovedQuizRef = useRef(false);
   const leaveRemovedQuiz = async () => {
+    // A second press while the refresh runs does nothing.
+    if (leavingRemovedQuizRef.current) return;
+    leavingRemovedQuizRef.current = true;
     // Course first: the lesson must read as a video lesson before the quiz
     // leaves the lists, or the learner sees a quiz that is "not assigned".
     try {
       await qc.invalidateQueries({ queryKey: courseKeys.all });
       await qc.invalidateQueries({ queryKey: quizKeys.assignments() });
     } finally {
+      leavingRemovedQuizRef.current = false;
       onQuizRemoved?.();
     }
   };
