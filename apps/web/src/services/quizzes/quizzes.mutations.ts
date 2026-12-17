@@ -221,8 +221,11 @@ export function useUpdateQuizAssignment() {
       id: string;
       payload: UpdateQuizAssignmentRequest;
     }) => quizzesService.updateAssignment(id, payload),
-    onSuccess: () =>
-      void qc.invalidateQueries({ queryKey: quizKeys.assignments() }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+      // A quiz carries its assignments: a copy read before this change is stale.
+      void qc.invalidateQueries({ queryKey: quizKeys.details() });
+    },
   });
 }
 

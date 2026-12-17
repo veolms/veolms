@@ -1,7 +1,8 @@
 export const quizKeys = {
   all: ["quizzes"] as const,
   mine: () => [...quizKeys.all, "mine"] as const,
-  detail: (id: string) => [...quizKeys.all, "detail", id] as const,
+  details: () => [...quizKeys.all, "detail"] as const,
+  detail: (id: string) => [...quizKeys.details(), id] as const,
   assignments: () => [...quizKeys.all, "assignments"] as const,
   mineAssignments: () => [...quizKeys.assignments(), "mine"] as const,
   coursePricing: (courseId: string) =>
