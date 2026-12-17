@@ -13,6 +13,7 @@ import { cacheTags, createCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
 import { scopeOpensSection } from "../../access/index.ts";
 import { createAiService } from "../../ai/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import { createWrittenGradingService } from "../grading/written-grading.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
@@ -109,6 +110,8 @@ function checkRateLimit(
 
 export function createAttemptService(options: QuizServiceOptions) {
   const { database, accessService, courseService } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
   const findCourse = (courseId: string) =>
     courseService.findCourseById(courseId);
   const grading = createWrittenGradingService({
@@ -399,24 +402,12 @@ export function createAttemptService(options: QuizServiceOptions) {
         now,
         ANSWER_SAVE_GRACE_MS,
       );
-      if (stillOpen && existing.quiz_version_id === version.id)
-        return buildAttempt(existing, assignment);
-      if (stillOpen) {
-        // Open on a version the assignment has since moved away from. The
-        // move clears these out; this one was started while it happened.
-        // It goes the same way, and a fresh attempt on the current version
-        // is opened below under the same attempt number.
-        await repo.deleteOpenAttemptsOnOtherVersions(
-          database,
-          assignmentId,
-          version.id,
-          now,
-        );
-      } else {
-        // Time ran out on the previous attempt: grade what was saved
-        // before a new attempt is opened.
-        await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
-      }
+      // An attempt keeps the version it was started on, even when the
+      // assignment has moved on: the learner finishes what they began.
+      if (stillOpen) return buildAttempt(existing, assignment);
+      // Time ran out on the previous attempt: grade what was saved before
+      // a new attempt is opened.
+      await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
     }
     // The last attempt's written answers are still with the AI: its result
     // (and whether a new attempt is needed at all) is not known yet.
@@ -831,8 +822,10 @@ export function createAttemptService(options: QuizServiceOptions) {
     if (!graded) return result(userId, attemptId);
     if (graded.outcome === "submitted") {
       await scoreNow(attemptId);
+      learningSignal.changed(userId, assignment.course_id);
       return result(userId, attemptId);
     }
+    learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
     return presentAttemptResult({ ...graded, assignment });
   }

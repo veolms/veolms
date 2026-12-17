@@ -1,0 +1,255 @@
+{
+  "name": "veolms",
+  "displayName": "VeoLMS",
+  "description": "Open your VeoLMS courses, notes and quizzes inside the editor.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "veolms",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Education"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onUri",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "veolms",
+          "title": "VeoLMS",
+          "icon": "media/veolms.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "veolms-focus",
+          "title": "Lab",
+          "icon": "media/veolms.svg"
+        }
+      ]
+    },
+    "views": {
+      "veolms-focus": [
+        {
+          "id": "veolms.strip",
+          "name": "Lab",
+          "type": "webview",
+          "when": "veolms.focus || veolms.inLab"
+        }
+      ],
+      "veolms": [
+        {
+          "id": "veolms.courses",
+          "name": "Courses"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "veolms.addSite",
+        "title": "Add a site",
+        "category": "VeoLMS",
+        "icon": "$(add)"
+      },
+      {
+        "command": "veolms.signIn",
+        "title": "Sign in",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.signOut",
+        "title": "Sign out",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.switchSite",
+        "title": "Switch site",
+        "category": "VeoLMS",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "veolms.refresh",
+        "title": "Refresh",
+        "category": "VeoLMS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "veolms.open",
+        "title": "Open lesson item",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.lockedInfo",
+        "title": "Show why a lesson is locked",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.reload",
+        "title": "Reload page",
+        "category": "VeoLMS",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "veolms.showView",
+        "title": "Show courses",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.setupCourse",
+        "title": "Set up course locally",
+        "category": "VeoLMS",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "veolms.openLab",
+        "title": "Open lab locally",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.runCheck",
+        "title": "Run & check",
+        "category": "VeoLMS",
+        "icon": "$(play)"
+      },
+      {
+        "command": "veolms.runFile",
+        "title": "Run with Node",
+        "category": "VeoLMS",
+        "icon": "$(play)"
+      },
+      {
+        "command": "veolms.enterFocus",
+        "title": "Focus on this lab",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.leaveFocus",
+        "title": "Leave focus",
+        "category": "VeoLMS",
+        "icon": "$(screen-normal)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "veolms.runCheck",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "veolms.inLab"
+      },
+      {
+        "command": "veolms.leaveFocus",
+        "key": "escape escape",
+        "when": "veolms.focus && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !editorHasSelection && !inlineSuggestionVisible && !referenceSearchVisible && !testing.isPeekVisible && !editorHoverVisible && !notificationToastsVisible && !markersNavigationVisible && !breakpointWidgetVisible && !exceptionWidgetVisible && !linkedEditingInputVisible && !terminalFocus && !inQuickOpen"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "veolms.open",
+          "when": "false"
+        },
+        {
+          "command": "veolms.lockedInfo",
+          "when": "false"
+        },
+        {
+          "command": "veolms.setupCourse",
+          "when": "false"
+        },
+        {
+          "command": "veolms.openLab",
+          "when": "false"
+        },
+        {
+          "command": "veolms.runCheck",
+          "when": "veolms.inLab"
+        },
+        {
+          "command": "veolms.runFile",
+          "when": "veolms.runnable"
+        },
+        {
+          "command": "veolms.enterFocus",
+          "when": "veolms.inLab && !veolms.focus"
+        },
+        {
+          "command": "veolms.leaveFocus",
+          "when": "veolms.focus"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "veolms.switchSite",
+          "when": "view == veolms.courses",
+          "group": "navigation@1"
+        },
+        {
+          "command": "veolms.addSite",
+          "when": "view == veolms.courses",
+          "group": "navigation@2"
+        },
+        {
+          "command": "veolms.refresh",
+          "when": "view == veolms.courses",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "veolms.reload",
+          "when": "activeWebviewPanelId == 'veolms.panel'",
+          "group": "navigation"
+        },
+        {
+          "command": "veolms.runFile",
+          "when": "veolms.runnable",
+          "group": "navigation"
+        },
+        {
+          "command": "veolms.runCheck",
+          "when": "veolms.inLab",
+          "group": "navigation"
+        },
+        {
+          "command": "veolms.leaveFocus",
+          "when": "veolms.focus",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "veolms.setupCourse",
+          "when": "view == veolms.courses && viewItem == course-labs",
+          "group": "inline"
+        },
+        {
+          "command": "veolms.runCheck",
+          "when": "view == veolms.courses && viewItem == lab",
+          "group": "inline@1"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "pnpm build:procodrr && pnpm build:veolms",
+    "build:procodrr": "node --import tsx build.ts --flavour procodrr",
+    "build:veolms": "node --import tsx build.ts --flavour veolms",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "@types/vscode": "~1.93.0",
+    "@veolms/contracts": "workspace:*",
+    "@veolms/code-checker": "workspace:*",
+    "esbuild": "^0.28.1",
+    "tsx": "^4.23.15",
+    "zod": "catalog:"
+  }
+}

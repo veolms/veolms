@@ -1,0 +1,50 @@
+{
+  "note": "hidden case, with a support file the code imports",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "const { double } = require('./helper.js');\nfunction quad(n) { return double(double(n)); }\n"
+      },
+      {
+        "path": "helper.js",
+        "content": "exports.double = (n) => n * 2;\n",
+        "hidden": true
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "quad"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Four",
+          "args": [1],
+          "expected": 4,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Hidden twelve",
+          "args": [3],
+          "expected": 12,
+          "compare": "deepEqual",
+          "hidden": true
+        },
+        {
+          "id": "c",
+          "name": "Hidden wrong",
+          "args": [3],
+          "expected": 13,
+          "compare": "deepEqual",
+          "hidden": true
+        }
+      ]
+    }
+  }
+}

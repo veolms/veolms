@@ -12,6 +12,7 @@ import {
 import { useLessonPractice } from "../coding-practice/learner/useLessonPractice";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import { FloatingScrollbar } from "../shell/FloatingScrollbar";
+import { useEmbedMode } from "../shell/embedMode";
 import type {
   LessonPlayerMinimizeGestureState,
   RegisterPersistentLearningPlayer,
@@ -140,6 +141,8 @@ export function LearningWorkspace({
   const holdsPartOfCourse = Boolean(
     courseAccessQuery.data?.openSectionIds?.length,
   );
+  // The editor's panel shows the lesson's content only: no description, no discussion.
+  const embedded = useEmbedMode();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   // Stable: the locked lesson's prompt is built from it and handed up to
   // the page header, which a new function every render kept updating.
@@ -923,39 +926,43 @@ export function LearningWorkspace({
             readingGrowable={readingGrowable}
           />
 
-          <LessonContentPanel
-            lessonContentRef={lessonContentRef}
-            desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
-            courseUnavailable={courseUnavailable}
-            phoneLessonDrawerViewport={phoneLessonDrawerViewport}
-            lessonHeader={lessonHeader}
-            isLearningBootstrapLoading={isLearningBootstrapLoading}
-            isLearningDeepLinkReady={isLearningDeepLinkReady}
-            discussionPersistenceKey={discussionPersistenceKey}
-            courseSlug={courseSlug}
-            courseId={courseId}
-            courseCreatorId={courseOverview?.course?.creatorId}
-            backendLessonId={backendLessonId}
-            noteDeepLinkId={noteDeepLinkId}
-            mobileBottomNavigation={mobileBottomNavigation}
-            selectedLessonReading={selectedLessonReading}
-            selectedLessonDescription={selectedLessonDescription}
-            videoDurationSeconds={videoDurationSeconds}
-            isApiRoute={isApiRoute}
-            isCourseOverviewLoading={isCourseOverviewLoading}
-            isLessonDescriptionPending={isLessonDescriptionPending}
-            interactionCapabilities={interactionCapabilities}
-            lessonContentAccess={lessonContentAccess}
-            lessonContentAccessReason={lessonContentAccessReason}
-            canParticipateInLessonDiscussion={canParticipateInLessonDiscussion}
-            lessonParticipationState={lessonParticipationState}
-            isAuthenticated={isAuthenticated}
-            onOpenCourseOverview={onOpenCourseOverview}
-            onOpenLogin={onOpenLogin}
-            seekCurrentLessonToTimestamp={seekCurrentLessonToTimestamp}
-            isLearningDeepLinkError={isLearningDeepLinkError}
-            refetchCourseOverview={refetchCourseOverview}
-          />
+          {embedded ? null : (
+            <LessonContentPanel
+              lessonContentRef={lessonContentRef}
+              desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
+              courseUnavailable={courseUnavailable}
+              phoneLessonDrawerViewport={phoneLessonDrawerViewport}
+              lessonHeader={lessonHeader}
+              isLearningBootstrapLoading={isLearningBootstrapLoading}
+              isLearningDeepLinkReady={isLearningDeepLinkReady}
+              discussionPersistenceKey={discussionPersistenceKey}
+              courseSlug={courseSlug}
+              courseId={courseId}
+              courseCreatorId={courseOverview?.course?.creatorId}
+              backendLessonId={backendLessonId}
+              noteDeepLinkId={noteDeepLinkId}
+              mobileBottomNavigation={mobileBottomNavigation}
+              selectedLessonReading={selectedLessonReading}
+              selectedLessonDescription={selectedLessonDescription}
+              videoDurationSeconds={videoDurationSeconds}
+              isApiRoute={isApiRoute}
+              isCourseOverviewLoading={isCourseOverviewLoading}
+              isLessonDescriptionPending={isLessonDescriptionPending}
+              interactionCapabilities={interactionCapabilities}
+              lessonContentAccess={lessonContentAccess}
+              lessonContentAccessReason={lessonContentAccessReason}
+              canParticipateInLessonDiscussion={
+                canParticipateInLessonDiscussion
+              }
+              lessonParticipationState={lessonParticipationState}
+              isAuthenticated={isAuthenticated}
+              onOpenCourseOverview={onOpenCourseOverview}
+              onOpenLogin={onOpenLogin}
+              seekCurrentLessonToTimestamp={seekCurrentLessonToTimestamp}
+              isLearningDeepLinkError={isLearningDeepLinkError}
+              refetchCourseOverview={refetchCourseOverview}
+            />
+          )}
         </section>
 
         {/* On desktop this is the second card of the page. Theater mode hides
@@ -1008,7 +1015,7 @@ export function LearningWorkspace({
         />
       </main>
 
-      <PrerenderedMobileCommentComposer />
+      {embedded ? null : <PrerenderedMobileCommentComposer />}
 
       <FloatingScrollbar
         // The list it scrolls comes and goes with the column.

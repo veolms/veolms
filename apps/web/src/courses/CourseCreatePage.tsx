@@ -309,7 +309,8 @@ function CourseEditorPage({
   });
 
   const {
-    uploadThumbnailFile,
+    pickThumbnailFile,
+    thumbnailAdjustDialog,
     handleThumbnailFileSelect,
     thumbnailUploadPercent,
     cancelThumbnailUpload,
@@ -2279,6 +2280,7 @@ function CourseEditorPage({
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
       data-course-wizard
     >
+      {thumbnailAdjustDialog}
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
       />
@@ -2391,7 +2393,7 @@ function CourseEditorPage({
                         onRetry: retryThumbnailUpload,
                         error: thumbnailUploadError,
                         onPick: triggerThumbnailUpload,
-                        onDropFile: (file) => void uploadThumbnailFile(file),
+                        onDropFile: pickThumbnailFile,
                         // A published course keeps its thumbnail: it can
                         // only be changed there.
                         onRemove:

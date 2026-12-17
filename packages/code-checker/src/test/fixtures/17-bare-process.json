@@ -1,0 +1,32 @@
+{
+  "note": "KNOWN DIFFERENCE: bare process in a test file",
+  "knownDifference": "In the website a test file has no bare `process` (the sandbox builds it with new Function and only require(\"process\") gives the world one), so it fails with a ReferenceError there; real Node has process, so the checker passes.",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": ""
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "test(\"Env reset\", () => { expect(process.env.FOO).toBeUndefined(); process.env.FOO = \"x\"; });\ntest(\"Env reset again\", () => expect(process.env.FOO).toBeUndefined());\n",
+      "tests": [
+        {
+          "id": "env-reset",
+          "name": "Env reset",
+          "hidden": false
+        },
+        {
+          "id": "env-reset-again",
+          "name": "Env reset again",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

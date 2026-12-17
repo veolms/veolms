@@ -84,6 +84,7 @@ test("staff add a lesson's own picture, learners see it in place of the video's 
     mimeType: "image/png",
     buffer: TEST_PICTURE,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   const patch = await saved;
   expect(patch.status()).toBe(200);
   const pictureId = (
@@ -158,6 +159,7 @@ test("on the Edit lesson page a file that is not a picture is refused with a mes
     mimeType: "image/png",
     buffer: TEST_PICTURE,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await saved).status()).toBe(200);
   await expect(page.getByText("Custom thumbnail")).toBeVisible();
 

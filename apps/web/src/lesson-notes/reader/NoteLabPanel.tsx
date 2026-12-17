@@ -30,10 +30,8 @@ import {
   useCodingDraft,
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
-import {
-  useSubmitWithRetry,
-  type SubmitOutcome,
-} from "../../coding-practice/learner/useSubmitWithRetry";
+import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
+import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
 import {
   createRunner,
   type RunReport,
@@ -50,56 +48,6 @@ interface NoteLabPanelProps {
 }
 
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
-
-/** The lab's word on a submit: what the server recorded, never the local run. */
-function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
-  const heading = (text: string, good: boolean, detail: ReactNode) => (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-3">
-      <h3
-        className={`text-lg font-bold ${good ? "text-(--code-pass)" : "text-(--code-fail)"}`}
-      >
-        {text}
-      </h3>
-      {detail ? (
-        <span className="text-sm text-(--text-secondary)">{detail}</span>
-      ) : null}
-    </div>
-  );
-  if (outcome.kind === "passed" || outcome.kind === "failed") {
-    const { passedCount, totalCount } = outcome.response;
-    if (outcome.kind === "passed" && totalCount === 0)
-      return heading("Done", true, "Marked as done.");
-    return heading(
-      outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
-      outcome.kind === "passed",
-      `${passedCount} / ${totalCount} passed`,
-    );
-  }
-  if (outcome.kind === "saving") {
-    return (
-      <div className="px-4 pt-3 text-sm text-(--text)">
-        <p className="font-semibold">
-          {outcome.passed ? "Passed. Saving…" : "Saving your submit…"}
-        </p>
-        <p className="mt-0.5 text-(--text-secondary)">
-          We could not reach the server. Your code is safe on this device and
-          will be sent when you are back online.
-        </p>
-      </div>
-    );
-  }
-  if (outcome.kind === "updated") {
-    return (
-      <p className="px-4 pt-3 text-sm text-(--text)">
-        This lab was just updated. Open the full lab to get the new tests; your
-        code is kept.
-      </p>
-    );
-  }
-  return (
-    <p className="px-4 pt-3 text-sm text-(--code-fail)">{outcome.message}</p>
-  );
-}
 
 /**
  * The lab inside a note: the task, one editor, Run, Submit and Reset, and

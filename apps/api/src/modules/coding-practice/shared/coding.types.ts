@@ -7,6 +7,7 @@ import type { AuthService } from "../../auth/index.ts";
 import { hasAcademyPermission } from "../../authorization/index.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import type { LearningSignalService } from "../../notifications/learning-signal.service.ts";
 import type { LearningActivityCredit } from "../../learning-progress/index.ts";
 
 export interface CodingServiceOptions {
@@ -23,6 +24,8 @@ export interface CodingServiceOptions {
   accessService: AccessService;
   /** Counts practice time and solves into the learner's day. */
   activityCredit: LearningActivityCredit;
+  /** Tells the learner's open streams a first pass moved their progress. */
+  learningSignal?: LearningSignalService;
 }
 
 export interface CodingActor {
