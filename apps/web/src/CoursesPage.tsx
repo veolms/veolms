@@ -834,10 +834,12 @@ export function CoursesPage({
   // the drawer over Home. The address is swapped first, so the drawer's own
   // Back step sits on top of Home.
   useEffect(() => {
+    // Signed out, the sign-in window comes first; it returns here after.
+    if (!isAuthenticated) return;
     if (!/^\/notifications\/?$/u.test(locationPathname)) return;
     onNavigatePage("/", { replace: true });
     setNotificationsOpen(true);
-  }, [locationPathname, onNavigatePage]);
+  }, [isAuthenticated, locationPathname, onNavigatePage]);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);

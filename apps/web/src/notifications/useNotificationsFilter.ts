@@ -6,7 +6,6 @@ import {
 } from "../hooks/useDebounce";
 
 import {
-  useArchiveNotification,
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useMarkNotificationUnread,
@@ -17,7 +16,6 @@ import {
   toNotificationItem,
   type NotificationDateGroup,
   type NotificationItem,
-  type NotificationTabId,
 } from "./notificationsData";
 
 export interface UseNotificationsFilterReturn {
@@ -26,18 +24,14 @@ export interface UseNotificationsFilterReturn {
     readonly NotificationItem[]
   >;
   totalFilteredCount: number;
-  activeTab: NotificationTabId;
-  setActiveTab: (tab: NotificationTabId) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   unreadOnly: boolean;
   setUnreadOnly: (unreadOnly: boolean) => void;
-  /** Unread count per tab; Done has none. */
-  tabCounts: Record<Exclude<NotificationTabId, "done">, number>;
+  unreadCount: number;
   markAllAsRead: () => void;
   markAsRead: (id: string) => void;
   markAsUnread: (id: string) => void;
-  archiveNotification: (id: string) => void;
   resetFilters: () => void;
   isLoading: boolean;
   isError: boolean;
@@ -50,7 +44,6 @@ export interface UseNotificationsFilterReturn {
 export function useNotificationsFilter(
   setNotice?: (message: string) => void,
 ): UseNotificationsFilterReturn {
-  const [activeTab, setActiveTab] = useState<NotificationTabId>("for-you");
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [debouncedSearch, setDebouncedSearchImmediately] = useDebounceValue(
@@ -59,26 +52,20 @@ export function useNotificationsFilter(
   );
 
   const feed = useNotifications({
-    group: activeTab,
-    ...(unreadOnly && activeTab !== "done" ? { unread: true } : {}),
+    ...(unreadOnly ? { unread: true } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
   });
   const summary = useNotificationSummary();
   const markReadMutation = useMarkNotificationRead();
   const markUnreadMutation = useMarkNotificationUnread();
   const markAllReadMutation = useMarkAllNotificationsRead();
-  const archiveMutation = useArchiveNotification();
 
   const notifications = useMemo(
     () =>
       feed.data?.pages
         .flatMap((page) => page.items)
-        .map((item) => toNotificationItem(item))
-        // Done is finished business: no unread dots there.
-        .map((item) =>
-          activeTab === "done" ? { ...item, isRead: true } : item,
-        ) ?? [],
-    [feed.data, activeTab],
+        .map((item) => toNotificationItem(item)) ?? [],
+    [feed.data],
   );
 
   const groupedNotifications = useMemo(() => {
@@ -100,16 +87,11 @@ export function useNotificationsFilter(
   return {
     groupedNotifications,
     totalFilteredCount: notifications.length,
-    activeTab,
-    setActiveTab,
     searchQuery,
     setSearchQuery,
     unreadOnly,
     setUnreadOnly,
-    tabCounts: {
-      "for-you": summary.data?.forYouUnreadCount ?? 0,
-      updates: summary.data?.updatesUnreadCount ?? 0,
-    },
+    unreadCount: summary.data?.unreadCount ?? 0,
     // A failed action used to show nothing at all: the notification simply
     // stayed as it was, with no hint that the request had been refused.
     markAllAsRead: () =>
@@ -127,12 +109,6 @@ export function useNotificationsFilter(
       markUnreadMutation.mutate(id, {
         onError: () =>
           setNotice?.("Couldn't mark this as unread. Please try again."),
-      }),
-    archiveNotification: (id) =>
-      archiveMutation.mutate(id, {
-        onSuccess: () => setNotice?.("Moved to Done."),
-        onError: () =>
-          setNotice?.("Couldn't move this to Done. Please try again."),
       }),
     resetFilters,
     isLoading: feed.isPending,

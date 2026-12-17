@@ -239,7 +239,6 @@ export function createNotificationService({
       ...(query.category ? { category: query.category } : {}),
       ...(query.unread !== undefined ? { unread: query.unread } : {}),
       ...(query.search ? { search: query.search } : {}),
-      ...(query.group ? { group: query.group } : {}),
       ...(cursor ? { cursor } : {}),
       limit: query.limit,
     });
@@ -263,8 +262,6 @@ export function createNotificationService({
       mentionCount: Number(row.mention_count),
       learningCount: Number(row.learning_count),
       announcementCount: Number(row.announcement_count),
-      forYouUnreadCount: Number(row.for_you_unread_count),
-      updatesUnreadCount: Number(row.updates_unread_count),
     };
   }
 

@@ -10,7 +10,6 @@ import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/reac
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
-import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
 import type { NotificationItem } from "./notificationsData";
@@ -20,8 +19,6 @@ export interface NotificationCardProps {
   notification: NotificationItem;
   onMarkRead: (id: string) => void;
   onMarkUnread: (id: string) => void;
-  /** Moves it to Done. Absent on the Done tab. */
-  onArchive?: (id: string) => void;
   onOpen?: (destination: string) => void;
 }
 
@@ -76,7 +73,6 @@ export function NotificationCard({
   notification,
   onMarkRead,
   onMarkUnread,
-  onArchive,
   onOpen,
 }: NotificationCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -104,7 +100,7 @@ export function NotificationCard({
       tabIndex={0}
       data-read={notification.isRead}
       aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
-      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none transition-colors sm:pl-5 ${
+      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none sm:pl-5 ${
         notification.isRead
           ? "hover:bg-(--hover) focus-visible:bg-(--hover)"
           : "bg-[color-mix(in_srgb,var(--accent)_13%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
@@ -153,9 +149,17 @@ export function NotificationCard({
         </h4>
         <p className="m-0 mt-0.5 line-clamp-2 text-[13px] leading-snug text-(--muted)">
           {notification.body}
-        </p>
+        </p>{" "}
+      </div>
+
+      {notification.thumbnail && (
+        <NotificationThumbnail thumbnail={notification.thumbnail} />
+      )}
+
+      {/* Time at the top right, the menu under it, as LinkedIn does. */}
+      <div className="relative z-10 flex shrink-0 flex-col items-end gap-0.5">
         <time
-          className={`mt-1 block text-xs ${
+          className={`whitespace-nowrap pr-2 pt-0.5 text-xs ${
             notification.isRead
               ? "text-(--muted)"
               : "font-semibold text-(--accent)"
@@ -164,13 +168,6 @@ export function NotificationCard({
         >
           {notification.timestamp}
         </time>
-      </div>
-
-      {notification.thumbnail && (
-        <NotificationThumbnail thumbnail={notification.thumbnail} />
-      )}
-
-      <div className="relative z-10 shrink-0">
         <button
           type="button"
           onClick={() => setMenuOpen((prev) => !prev)}
@@ -207,17 +204,6 @@ export function NotificationCard({
                 )}
                 {notification.isRead ? "Mark as unread" : "Mark as read"}
               </button>
-              {onArchive && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={run(() => onArchive(notification.id))}
-                  className={menuItem}
-                >
-                  <Archive size={16} />
-                  Mark as done
-                </button>
-              )}
             </div>
           </>
         )}

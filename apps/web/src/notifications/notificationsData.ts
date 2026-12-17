@@ -33,8 +33,6 @@ export interface NotificationItem {
   thumbnail?: { src: string; srcSet?: string };
 }
 
-export type NotificationTabId = "for-you" | "updates" | "done";
-
 function startOfLocalDay(value: Date): number {
   return new Date(
     value.getFullYear(),

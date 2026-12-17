@@ -13,7 +13,6 @@ import type {
 import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
-import { UPDATE_NOTIFICATION_TYPES } from "@veolms/contracts/notification-types";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
 import { NOTIFICATION_SIGNAL_CHANNEL } from "./notification-signal.ts";
 
@@ -28,7 +27,6 @@ export interface FindNotificationsInput {
   category?: NotificationCategory;
   unread?: boolean;
   search?: string;
-  group?: "for-you" | "updates" | "done";
   cursor?: NotificationCursor;
   limit: number;
 }
@@ -73,21 +71,8 @@ export async function findNotifications(
       "linked_course.thumbnail_media_id as thumbnail_media_id",
     ])
     .where("notifications.recipient_user_id", "=", input.userId)
-    .where(
-      "notifications.archived_at",
-      input.group === "done" ? "is not" : "is",
-      null,
-    );
+    .where("notifications.archived_at", "is", null);
 
-  if (input.group === "updates") {
-    query = query.where("notifications.type", "in", UPDATE_NOTIFICATION_TYPES);
-  } else if (input.group === "for-you") {
-    query = query.where(
-      "notifications.type",
-      "not in",
-      UPDATE_NOTIFICATION_TYPES,
-    );
-  }
   if (input.type) {
     query = query.where("notifications.type", "=", input.type);
   }
@@ -162,14 +147,6 @@ export async function getSummary(database: DatabaseExecutor, userId: string) {
           'system.important_message'
         )
       )`.as("announcement_count"),
-      sql<string>`count(*) filter (
-        where notifications.read_at is null
-          and notifications.type <> all(${[...UPDATE_NOTIFICATION_TYPES]}::text[])
-      )`.as("for_you_unread_count"),
-      sql<string>`count(*) filter (
-        where notifications.read_at is null
-          and notifications.type = any(${[...UPDATE_NOTIFICATION_TYPES]}::text[])
-      )`.as("updates_unread_count"),
     ])
     .where("notifications.recipient_user_id", "=", userId)
     .where("notifications.archived_at", "is", null)
