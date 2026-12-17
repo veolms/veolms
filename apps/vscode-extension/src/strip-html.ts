@@ -107,7 +107,7 @@ export function stripHtml(
 
   let action: string;
   if (viewing !== undefined)
-    action = `<button class="big" data-type="restore" data-n="${viewing}">Restore attempt ${viewing}</button>
+    action = `<button class="big" data-type="restore" data-n="${Number(viewing)}">Restore attempt ${viewing}</button>
 <button class="ghost" data-type="back">Back to my code</button>`;
   else if (state.phase === "running")
     action = `<button class="big" id="run" disabled>Checking… ${state.done} of ${state.total}</button>`;
@@ -168,4 +168,24 @@ ${score}
 ${select}
 <script nonce="${nonce}">${SCRIPT}</script>
 </body></html>`;
+}
+
+export type StripMessage =
+  { type: "run" | "task" | "back" } | { type: "view" | "restore"; n: number };
+
+/** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
+export function parseStripMessage(
+  m: unknown,
+  knownAttempts: number[],
+): StripMessage | undefined {
+  if (typeof m !== "object" || m === null) return undefined;
+  const { type, n } = m as { type?: unknown; n?: unknown };
+  if (type === "run" || type === "task" || type === "back") return { type };
+  if (
+    (type === "view" || type === "restore") &&
+    Number.isInteger(n) &&
+    knownAttempts.includes(n as number)
+  )
+    return { type, n: n as number };
+  return undefined;
 }

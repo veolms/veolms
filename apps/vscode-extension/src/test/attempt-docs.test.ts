@@ -124,4 +124,18 @@ describe("attempt docs", () => {
     );
     assert.ok(s.lines.some((l) => l.includes("confirmed by ProCodrr")));
   });
+
+  it("restore does nothing when the current files cannot be read", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(5, 8),
+      "v1",
+    );
+    await s.docs.restore(lab, 1);
+    assert.equal((await s.attempts.list(lab.labKey)).length, 1);
+    assert.deepEqual(s.written, []);
+    assert.ok(s.lines.some((l) => l.includes("nothing was restored")));
+  });
 });

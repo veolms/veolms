@@ -11,7 +11,12 @@ import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
-import { plainTask, stripHtml } from "./strip-html.ts";
+import {
+  parseStripMessage,
+  plainTask,
+  stripHtml,
+  type StripMessage,
+} from "./strip-html.ts";
 
 export interface StripDeps {
   nonce(): string;
@@ -27,13 +32,6 @@ export interface StripDeps {
 
 const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
-
-type Message =
-  | { type: "run" }
-  | { type: "task" }
-  | { type: "back" }
-  | { type: "view"; n: number }
-  | { type: "restore"; n: number };
 
 /** The small view in the panel area: task, Run & check, score, attempts. */
 export function createStripView(deps: StripDeps) {
@@ -82,8 +80,13 @@ export function createStripView(deps: StripDeps) {
     );
   }
 
-  async function handle(m: Message): Promise<void> {
+  async function handle(raw: unknown): Promise<void> {
     if (!current) return;
+    const m = parseStripMessage(
+      raw,
+      (await deps.attempts.list(current.labKey)).map((a) => a.n),
+    );
+    if (!m) return;
     const lab = await labFor();
     if (!lab) return;
     if (m.type === "run") {
@@ -128,8 +131,8 @@ export function createStripView(deps: StripDeps) {
 
   async function resolve(v: vscode.WebviewView): Promise<void> {
     view = v;
-    v.webview.options = { enableScripts: true };
-    v.webview.onDidReceiveMessage((m: Message) => void handle(m));
+    v.webview.options = { enableScripts: true, localResourceRoots: [] };
+    v.webview.onDidReceiveMessage((m: unknown) => void handle(m));
     v.onDidDispose(() => (view = undefined));
     const file = vscode.window.activeTextEditor?.document.uri;
     if (file?.scheme === "file") await retarget(file.fsPath);
@@ -173,7 +176,12 @@ export async function writeInsideLab(
   content: string,
 ): Promise<void> {
   const parts = path.split(/[\\/]/);
-  if (parts.some((p) => p === ".." || p === "" || p === META_DIR))
+  if (
+    parts.some(
+      (p) =>
+        p === ".." || p === "" || p.toLowerCase() === META_DIR.toLowerCase(),
+    )
+  )
     throw new Error("That file would be outside the lab folder.");
   await writeFile(await placeFile(folder, parts), content, "utf8");
 }

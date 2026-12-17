@@ -93,9 +93,17 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       const old = await deps.attempts.files(lab.labKey, n);
       if (!latest || old.length === 0) return;
       await deps.saveFiles(lab.folder);
+      const current = await deps.readFiles(lab).catch(() => []);
+      if (!current.some((f) => f.path === lab.entry)) {
+        deps.terminal.show();
+        deps.terminal.write([
+          "Could not save your current code, so nothing was restored.",
+        ]);
+        return;
+      }
       await deps.attempts.add(
         lab.labKey,
-        await deps.readFiles(lab),
+        current,
         { durationMs: 0, results: latest.results },
         lab.versionId,
       );

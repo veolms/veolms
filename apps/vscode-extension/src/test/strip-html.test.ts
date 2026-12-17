@@ -4,7 +4,12 @@ import { describe, it } from "node:test";
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { Attempt } from "../attempts.ts";
-import { plainTask, stripHtml, type StripModel } from "../strip-html.ts";
+import {
+  parseStripMessage,
+  plainTask,
+  stripHtml,
+  type StripModel,
+} from "../strip-html.ts";
 
 const report = (passed: number, total: number): CheckReport => ({
   durationMs: 1,
@@ -99,5 +104,29 @@ describe("strip html", () => {
       plainTask("# Health\n\nReply to **GET** `/health`.\n- one\n- two"),
       "Health\nReply to GET /health.",
     );
+  });
+
+  it("an unknown or malformed attempt number from the strip is ignored", () => {
+    const known = [1, 2];
+    assert.deepEqual(parseStripMessage({ type: "view", n: 2 }, known), {
+      type: "view",
+      n: 2,
+    });
+    assert.deepEqual(parseStripMessage({ type: "run" }, known), {
+      type: "run",
+    });
+    for (const bad of [
+      null,
+      "x",
+      5,
+      {},
+      { type: "boom" },
+      { type: "view" },
+      { type: "view", n: 9 },
+      { type: "restore", n: 1.5 },
+      { type: "restore", n: "1" },
+      { type: "view", n: NaN },
+    ])
+      assert.equal(parseStripMessage(bad, known), undefined);
   });
 });
