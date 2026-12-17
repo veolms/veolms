@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
@@ -848,7 +848,9 @@ export function CoursesPage({
       setNotificationsAfterRedirect(false);
       setNotificationsOpen(true);
     } else if (takeReopenNotificationsOnBack()) {
-      setNotificationsOpen(true);
+      // The router can show Home inside the Back event itself: open after
+      // it, or the drawer's new step is taken for the one Back is leaving.
+      window.setTimeout(() => setNotificationsOpen(true));
     }
   }, [
     isAuthenticated,
@@ -856,6 +858,27 @@ export function CoursesPage({
     notificationsAfterRedirect,
     onNavigatePage,
   ]);
+  // The app's own step over a leftover layer entry changes no page, so the
+  // effect above misses it: catch that Back here, once the page is in.
+  const locationPathnameRef = useRef(locationPathname);
+  locationPathnameRef.current = locationPathname;
+  useEffect(() => {
+    const reopen = () => {
+      if (window.location.pathname !== locationPathnameRef.current) return;
+      if (takeReopenNotificationsOnBack()) setNotificationsOpen(true);
+    };
+    // After every Back listener has run (see above).
+    let timer = 0;
+    const reopenAfterBack = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reopen);
+    };
+    window.addEventListener("popstate", reopenAfterBack);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", reopenAfterBack);
+    };
+  }, []);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);
