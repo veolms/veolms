@@ -128,16 +128,18 @@ export function NotificationCard({
         <h4
           className={`m-0 text-sm leading-snug ${
             notification.isRead
-              ? "font-medium text-(--text-secondary)"
+              ? "font-medium text-(--text)"
               : "font-semibold text-(--text)"
           }`}
         >
-          {notification.actionUrl ? (
+          {/* An unread one is marked read where it is, the drawer staying
+              open; a read one opens its page. */}
+          {!notification.isRead || notification.actionUrl ? (
             <button
               type="button"
               onClick={() => {
                 if (!notification.isRead) onMarkRead(notification.id);
-                onOpen?.(notification.actionUrl!);
+                else onOpen?.(notification.actionUrl!);
               }}
               className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
             >
@@ -147,7 +149,7 @@ export function NotificationCard({
             notification.title
           )}
         </h4>
-        <p className="m-0 mt-0.5 line-clamp-2 text-[13px] leading-snug text-(--muted)">
+        <p className="m-0 mt-0.5 line-clamp-2 text-[13px] leading-snug text-(--text-secondary)">
           {notification.body}
         </p>{" "}
       </div>
@@ -161,7 +163,7 @@ export function NotificationCard({
         <time
           className={`whitespace-nowrap pr-2 pt-0.5 text-xs ${
             notification.isRead
-              ? "text-(--muted)"
+              ? "text-(--text-secondary)"
               : "font-semibold text-(--accent)"
           }`}
           title={notification.fullTimestamp}

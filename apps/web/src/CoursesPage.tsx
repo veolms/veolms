@@ -831,15 +831,27 @@ export function CoursesPage({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
   // /notifications (links from pushes and emails) is not a page: it opens
-  // the drawer over Home. The address is swapped first, so the drawer's own
-  // Back step sits on top of Home.
+  // the drawer over Home. The drawer opens only once the address is Home:
+  // opened earlier, the address change would replace the drawer's own Back
+  // step and close it again (seen on a full page load).
+  const [notificationsAfterRedirect, setNotificationsAfterRedirect] =
+    useState(false);
   useEffect(() => {
     // Signed out, the sign-in window comes first; it returns here after.
     if (!isAuthenticated) return;
-    if (!/^\/notifications\/?$/u.test(locationPathname)) return;
-    onNavigatePage("/", { replace: true });
-    setNotificationsOpen(true);
-  }, [isAuthenticated, locationPathname, onNavigatePage]);
+    if (/^\/notifications\/?$/u.test(locationPathname)) {
+      setNotificationsAfterRedirect(true);
+      onNavigatePage("/", { replace: true });
+    } else if (notificationsAfterRedirect) {
+      setNotificationsAfterRedirect(false);
+      setNotificationsOpen(true);
+    }
+  }, [
+    isAuthenticated,
+    locationPathname,
+    notificationsAfterRedirect,
+    onNavigatePage,
+  ]);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);

@@ -96,7 +96,7 @@ export function NotificationsPanel({
             </span>
           )}
         </h2>
-        <label className="mr-1 flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-(--muted)">
+        <label className="mr-1 flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-(--text-secondary)">
           <span aria-hidden="true">Unread</span>
           <ToggleSwitch
             checked={unreadOnly}
