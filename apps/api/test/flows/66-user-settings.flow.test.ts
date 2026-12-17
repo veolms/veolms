@@ -1,0 +1,435 @@
+/**
+ * A learner's settings.json, through the real API and database: one file per
+ * account, saved from empty, read back, replaced under a revision guard, and
+ * isolated from other accounts. Invalid or oversized files answer with stable
+ * codes, and the versioned JSON Schemas are public and deterministic.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  SETTINGS_ACCOUNT_HEADER,
+  SETTINGS_SCHEMA_ID,
+  SETTINGS_SCHEMA_VERSION,
+  THEME_SCHEMA_ID,
+  THEME_SCHEMA_VERSION,
+  THEME_TOKEN_KEYS,
+  type SettingsDocument,
+  type SettingsRecord,
+  type SettingsResponse,
+  type ThemeDocument,
+  type ThemeTokenSet,
+  type ThemeTokens,
+} from "@veolms/contracts";
+
+import {
+  signedUpLearner,
+  startFlowApp,
+  type FlowClient,
+} from "./setup/flow-app.ts";
+
+const flow = await startFlowApp();
+const ana = await signedUpLearner(flow, "themesa");
+const tim = await signedUpLearner(flow, "settingstim");
+const cory = await signedUpLearner(flow, "themesc");
+const dana = await signedUpLearner(flow, "themesd");
+const eric = await signedUpLearner(flow, "themese");
+const visitor = flow.visitor();
+
+interface ApiError {
+  code?: string;
+  message?: string;
+  issues?: Array<{ path: string; message: string }>;
+}
+
+function palette(color = "#123456"): ThemeTokenSet {
+  return Object.fromEntries(
+    THEME_TOKEN_KEYS.map((key) => [key, color]),
+  ) as ThemeTokenSet;
+}
+
+function themeDocument(
+  name: string,
+  tokens: ThemeTokens = { light: palette(), dark: palette() },
+): ThemeDocument {
+  return {
+    $schema: THEME_SCHEMA_ID,
+    schemaVersion: THEME_SCHEMA_VERSION,
+    name,
+    basedOn: "graphite",
+    tokens,
+  };
+}
+
+/**
+ * Valid fixtures use the shared ThemeTokens type. Deliberately invalid ones
+ * pass loose token maps and are intentionally rejected by the server.
+ */
+function settingsDocument(
+  name: string,
+  tokens?: ThemeTokens,
+  overrides: Record<string, unknown> = {},
+): SettingsDocument {
+  return {
+    $schema: SETTINGS_SCHEMA_ID,
+    settingsVersion: SETTINGS_SCHEMA_VERSION,
+    methods: { theme: themeDocument(name, tokens) },
+    ...overrides,
+  };
+}
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+function refused(
+  response: {
+    status: number;
+    body: { error?: ApiError } & Record<string, unknown>;
+  },
+  status: number,
+  code: string,
+): ApiError {
+  assert.equal(response.status, status, JSON.stringify(response.body));
+  assert.equal(response.body.error?.code, code, JSON.stringify(response.body));
+  return response.body.error!;
+}
+
+async function createSettings(
+  client: FlowClient,
+  name: string,
+  tokens?: ThemeTokens,
+): Promise<SettingsRecord> {
+  return ok<SettingsRecord>(
+    await client.post("/v1/settings", {
+      settings: settingsDocument(name, tokens),
+    }),
+    201,
+  );
+}
+
+async function readSettings(client: FlowClient): Promise<SettingsResponse> {
+  return ok<SettingsResponse>(await client.get("/v1/settings"));
+}
+
+await test("a learner saves, reads and replaces one settings.json", async () => {
+  assert.deepEqual(await readSettings(ana.client), { settings: null });
+
+  const created = await createSettings(ana.client, "Forest");
+  assert.equal(created.revision, 1);
+  assert.deepEqual(created.settings, settingsDocument("Forest"));
+
+  assert.deepEqual(await readSettings(ana.client), { settings: created });
+
+  // Both modes were supplied; removing dark keeps exactly the light mode.
+  const lightOnly = ok<SettingsRecord>(
+    await ana.client.put("/v1/settings", {
+      revision: created.revision,
+      settings: settingsDocument("Forest Light", { light: palette("#fafafa") }),
+    }),
+  );
+  assert.equal(lightOnly.revision, 2);
+  assert.deepEqual(Object.keys(lightOnly.settings.methods.theme.tokens), [
+    "light",
+  ]);
+
+  // And removing light keeps exactly the dark mode.
+  const darkOnly = ok<SettingsRecord>(
+    await ana.client.put("/v1/settings", {
+      revision: lightOnly.revision,
+      settings: settingsDocument("Forest Dark", { dark: palette("#101010") }),
+    }),
+  );
+  assert.equal(darkOnly.revision, 3);
+  assert.deepEqual(Object.keys(darkOnly.settings.methods.theme.tokens), [
+    "dark",
+  ]);
+
+  // Revision 1 is now stale.
+  refused(
+    await ana.client.put("/v1/settings", {
+      revision: 1,
+      settings: settingsDocument("Too late"),
+    }),
+    409,
+    "SETTINGS_REVISION_CONFLICT",
+  );
+
+  assert.deepEqual(await readSettings(ana.client), { settings: darkOnly });
+});
+
+await test("a second create is refused and leaves the saved file alone", async () => {
+  const created = await createSettings(cory.client, "Only One");
+
+  refused(
+    await cory.client.post("/v1/settings", {
+      settings: settingsDocument("A Second File"),
+    }),
+    409,
+    "SETTINGS_ALREADY_EXISTS",
+  );
+
+  assert.deepEqual(await readSettings(cory.client), { settings: created });
+});
+
+await test("a learner cannot read or replace someone else's settings.json", async () => {
+  const mine = await createSettings(dana.client, "Dana Only");
+
+  const theirSettings = await readSettings(eric.client);
+  assert.notDeepEqual(theirSettings.settings, mine);
+  assert.equal(theirSettings.settings, null);
+
+  refused(
+    await eric.client.put("/v1/settings", {
+      revision: mine.revision,
+      settings: settingsDocument("Hijacked"),
+    }),
+    404,
+    "SETTINGS_NOT_FOUND",
+  );
+
+  // The owner still has the untouched file.
+  assert.deepEqual(await readSettings(dana.client), { settings: mine });
+});
+
+await test("the expected account header must match the signed-in session", async () => {
+  const danaBefore = await readSettings(dana.client);
+  const wrongAccount = { [SETTINGS_ACCOUNT_HEADER]: dana.userId };
+
+  refused(
+    await tim.client.request("GET", "/v1/settings", undefined, wrongAccount),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+  refused(
+    await tim.client.request(
+      "POST",
+      "/v1/settings",
+      { settings: settingsDocument("Wrong Account") },
+      wrongAccount,
+    ),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+  refused(
+    await tim.client.request(
+      "PUT",
+      "/v1/settings",
+      { revision: 1, settings: settingsDocument("Wrong Account") },
+      wrongAccount,
+    ),
+    409,
+    "SETTINGS_ACCOUNT_MISMATCH",
+  );
+
+  // Refused requests wrote nothing for either account.
+  assert.equal((await readSettings(tim.client)).settings, null);
+  assert.deepEqual(await readSettings(dana.client), danaBefore);
+
+  // A header naming the signed-in account is accepted.
+  assert.deepEqual(
+    ok<SettingsResponse>(
+      await tim.client.request("GET", "/v1/settings", undefined, {
+        [SETTINGS_ACCOUNT_HEADER]: tim.userId,
+      }),
+    ),
+    { settings: null },
+  );
+});
+
+await test("a file that was never saved cannot be replaced", async () => {
+  refused(
+    await tim.client.put("/v1/settings", {
+      revision: 1,
+      settings: settingsDocument("Nothing Saved"),
+    }),
+    404,
+    "SETTINGS_NOT_FOUND",
+  );
+  assert.equal((await readSettings(tim.client)).settings, null);
+});
+
+await test("invalid documents answer with stable codes and the offending path", async () => {
+  // The deliberately invalid fixtures diverge from the strict shared token
+  // set; build them as loose records in the request body itself.
+  const invalidTokens = (): Record<string, string> => ({ ...palette() });
+  const looseDocument = (tokens: Record<string, unknown>) => ({
+    $schema: SETTINGS_SCHEMA_ID,
+    settingsVersion: SETTINGS_SCHEMA_VERSION,
+    methods: {
+      theme: {
+        $schema: THEME_SCHEMA_ID,
+        schemaVersion: THEME_SCHEMA_VERSION,
+        name: "Invalid",
+        basedOn: "graphite",
+        tokens,
+      },
+    },
+  });
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: looseDocument({}),
+    }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  const missingToken = invalidTokens();
+  delete missingToken["--track"];
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: looseDocument({ light: missingToken }),
+    }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  const unknownToken = invalidTokens();
+  unknownToken["--not-a-token"] = "#123456";
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: looseDocument({ light: unknownToken }),
+    }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  const badColor = invalidTokens();
+  badColor["--accent"] = "var(--accent)";
+  const colorError = refused(
+    await ana.client.post("/v1/settings", {
+      settings: looseDocument({ light: badColor }),
+    }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+  assert.ok(
+    colorError.issues?.some(
+      (issue) => issue.path === "/methods/theme/tokens/light/--accent",
+    ),
+    JSON.stringify(colorError.issues),
+  );
+
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: settingsDocument("Unknown Field", undefined, { extra: true }),
+    }),
+    400,
+    "SETTINGS_DOCUMENT_INVALID",
+  );
+
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: settingsDocument("Unsupported Envelope", undefined, {
+        settingsVersion: SETTINGS_SCHEMA_VERSION + 1,
+      }),
+    }),
+    400,
+    "SETTINGS_SCHEMA_VERSION_UNSUPPORTED",
+  );
+
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: settingsDocument("Unsupported Theme", undefined, {
+        methods: {
+          theme: {
+            ...themeDocument("Unsupported Theme"),
+            schemaVersion: THEME_SCHEMA_VERSION + 1,
+          },
+        },
+      }),
+    }),
+    400,
+    "THEME_SCHEMA_VERSION_UNSUPPORTED",
+  );
+
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: {
+        ...settingsDocument("Too Large"),
+        padding: "x".repeat(100_000),
+      },
+    }),
+    413,
+    "SETTINGS_DOCUMENT_TOO_LARGE",
+  );
+
+  let deep: unknown[] = [];
+  const root = deep;
+  for (let level = 0; level < 20; level += 1) {
+    const next: unknown[] = [];
+    deep.push(next);
+    deep = next;
+  }
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: { ...settingsDocument("Too Deep"), deep: root },
+    }),
+    400,
+    "SETTINGS_DOCUMENT_TOO_DEEP",
+  );
+});
+
+await test("request bodies are strict about the envelope fields", async () => {
+  refused(
+    await ana.client.post("/v1/settings", {
+      settings: settingsDocument("Strict Request"),
+      visibility: "public",
+    }),
+    400,
+    "REQUEST_VALIDATION_FAILED",
+  );
+});
+
+await test("the JSON Schemas are public, stable and describe the envelope", async () => {
+  const settingsFirst = ok<Record<string, unknown>>(
+    await visitor.get("/v1/settings-schema/v1"),
+  );
+  const settingsSecond = ok<Record<string, unknown>>(
+    await visitor.get("/v1/settings-schema/v1"),
+  );
+  assert.deepEqual(settingsFirst, settingsSecond);
+  assert.equal(settingsFirst.$id, SETTINGS_SCHEMA_ID);
+  assert.equal(
+    settingsFirst.$schema,
+    "https://json-schema.org/draft/2020-12/schema",
+  );
+  const properties = settingsFirst.properties as Record<string, unknown>;
+  assert.ok(properties.methods);
+
+  const themeFirst = ok<Record<string, unknown>>(
+    await visitor.get("/v1/theme-schema/v1"),
+  );
+  assert.equal(themeFirst.$id, THEME_SCHEMA_ID);
+  const themeProperties = themeFirst.properties as Record<string, unknown>;
+  assert.ok(themeProperties.tokens);
+});
+
+await test("settings routes need a session, but the schema endpoints do not", async () => {
+  refused(await visitor.get("/v1/settings"), 401, "UNAUTHORIZED");
+  refused(
+    await visitor.post("/v1/settings", {
+      settings: settingsDocument("No Session"),
+    }),
+    401,
+    "UNAUTHORIZED",
+  );
+  refused(
+    await visitor.put("/v1/settings", {
+      revision: 1,
+      settings: settingsDocument("No Session"),
+    }),
+    401,
+    "UNAUTHORIZED",
+  );
+});
+
+await flow.close();

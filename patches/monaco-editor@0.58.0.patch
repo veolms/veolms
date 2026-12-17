@@ -1,0 +1,83 @@
+diff --git a/esm/vs/base/common/fuzzyScorer.js b/esm/vs/base/common/fuzzyScorer.js
+index 134da707394d3a9c9fd29359d323226e2b651292..bd58b5d79722c86a911f439ab48bd2b7e76c91e8 100644
+--- a/esm/vs/base/common/fuzzyScorer.js
++++ b/esm/vs/base/common/fuzzyScorer.js
+@@ -133,7 +133,7 @@ function normalizeQuery(original) {
+     // - whitespace: are used to separate queries
+     // - ellipsis: sometimes used to indicate any path segments
+     // - trailing hash: used by some language servers (e.g. rust-analyzer) as query modifiers
+-    const normalized = pathNormalized.replace(/[\*\u2026\s"]/g, '').replace(/(?<=.)#$/, '');
++    const normalized = pathNormalized.replace(/[\*\u2026\s"]/g, '').replace(/(.)#$/, '$1');
+     return {
+         pathNormalized,
+         normalized,
+diff --git a/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js b/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
+index 4eddd48186ba7887485f8520561a40110d302677..51d6a04316c1ba5f95b1f3351d42538b716673d8 100644
+--- a/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
++++ b/esm/vs/editor/common/languages/defaultDocumentColorsComputer.js
+@@ -86,7 +86,7 @@ function _findMatches(model, regex) {
+ function computeColors(model) {
+     const result = [];
+     // Early validation for RGB and HSL (including CSS Level 4 syntax with / separator)
+-    const initialValidationRegex = /\b(rgb|rgba|hsl|hsla)(\([0-9\s,.\%\/]*\))|^(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|(?<=['"\s])(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)/gm;
++    const initialValidationRegex = /\b(rgb|rgba|hsl|hsla)(\([0-9\s,.\%\/]*\))|^(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|^(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)|(^|[\s'"])(#)([A-Fa-f0-9]{3})(?=[\s'";,)]|$)|(^|[\s'"])(#)([A-Fa-f0-9]{4})(?=[\s'";,)]|$)|(^|[\s'"])(#)([A-Fa-f0-9]{6})(?=[\s'";,)]|$)|(^|[\s'"])(#)([A-Fa-f0-9]{8})(?=[\s'";,)]|$)/gm;
+     const initialValidationMatches = _findMatches(model, initialValidationRegex);
+     // Potential colors have been found, validate the parameters
+     if (initialValidationMatches.length > 0) {
+@@ -98,7 +98,20 @@ function computeColors(model) {
+                 continue;
+             }
+             let colorInformation;
+-            if (colorScheme === 'rgb') {
++            // A hex match puts either the '#' (line start, original form) or
++            // the '#' with a leading quote/whitespace (inline form). In both
++            // cases colorParameters carries the digits and colorScheme the '#'
++            // or the prefix; the picker range excludes the prefix.
++            if (colorScheme === '#') {
++                colorInformation = _findHexColorInformation(_findRange(model, initialMatch), colorScheme + colorParameters);
++            }
++            else if (colorParameters === '#') {
++                const colorRange = _findRange(model, initialMatch);
++                const prefixLength = (initialCaptureGroups[1] || '').length;
++                colorRange.startColumn += prefixLength;
++                colorInformation = _findHexColorInformation(colorRange, '#' + initialCaptureGroups[3]);
++            }
++            else if (colorScheme === 'rgb') {
+                 // Supports both comma-separated (rgb(255, 0, 0)) and CSS Level 4 space-separated syntax (rgb(255 0 0))
+                 const regexParameters = /^\(\s*(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\s*[\s,]\s*(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\s*[\s,]\s*(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\s*\)$/gm;
+                 colorInformation = _findRGBColorInformation(_findRange(model, initialMatch), _findMatches(colorParameters, regexParameters), false);
+diff --git a/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js b/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
+index 05ee2f24626e6955adf34557cc8817e7e4017ebd..43fcaf883d5a02e9f6f974c7fb4785c9b59c7f81 100644
+--- a/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
++++ b/esm/vs/editor/contrib/linesOperations/browser/linesOperations.js
+@@ -1083,7 +1083,7 @@ class CamelCaseAction extends AbstractCaseAction {
+ }
+ class PascalCaseAction extends AbstractCaseAction {
+     static { this.wordBoundary = new BackwardsCompatibleRegExp('[_ \\t-]', 'gm'); }
+-    static { this.wordBoundaryToMaintain = new BackwardsCompatibleRegExp('(?<=\\.)', 'gm'); }
++    static { this.wordBoundaryToMaintain = new BackwardsCompatibleRegExp('(\\.)', 'gm'); }
+     static { this.upperCaseWordMatcher = new BackwardsCompatibleRegExp('^\\p{Lu}+$', 'mu'); }
+     constructor() {
+         super({
+@@ -1103,7 +1103,20 @@ class PascalCaseAction extends AbstractCaseAction {
+         }
+         const wordsWithMaintainBoundaries = text.split(wordBoundaryToMaintain);
+         const words = wordsWithMaintainBoundaries.map(word => word.split(wordBoundary)).flat();
+-        return words.map(word => {
++        // A dot must stay attached to the segment before it while the case
++        // conversion runs: FOO.bar stays FOO.Bar, never Foo.Bar. Split keeps
++        // the captured dot as its own entry, so re-attach it to the word that
++        // precedes it before converting.
++        const dot = '.';
++        const attached = [];
++        for (const word of words) {
++            if (word === dot && attached.length > 0) {
++                attached[attached.length - 1] += dot;
++                continue;
++            }
++            attached.push(word);
++        }
++        return attached.map(word => {
+             const normalizedWord = word.charAt(0).toLocaleUpperCase() + word.slice(1);
+             const isAllCaps = normalizedWord.length > 1 && upperCaseWordMatcher.test(normalizedWord);
+             if (isAllCaps) {

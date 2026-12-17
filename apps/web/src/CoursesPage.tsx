@@ -84,6 +84,7 @@ import { useSidebarPresentation } from "./shell/hooks/useSidebarPresentation";
 import { useEmbedMode } from "./shell/embedMode";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
+import { useCustomThemeControls } from "./custom-themes/useCustomThemeControls";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
 import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
@@ -441,6 +442,8 @@ export function CoursesPage({
     appliedThemeRef,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
@@ -634,7 +637,7 @@ export function CoursesPage({
     setSidebarOverlaySwipeOffset,
     compactNavigation,
     setEdgeSidebarOpen,
-    setPalettePreviewTheme,
+    revertPalettePreviewRef,
     mobileSidebarNavigationActive,
     showSidebarAppearanceControl,
     showSidebarThemeIcon,
@@ -817,6 +820,8 @@ export function CoursesPage({
     setIsFullscreen,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     appearanceControlsRef,
@@ -827,6 +832,15 @@ export function CoursesPage({
     appearanceSwipeConsumedRef,
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
+  });
+  useCustomThemeControls({
+    accountId: activeUser?.id ?? null,
+    storedPreferencesReady,
+    themePreference: theme,
+    setResolvedTheme,
+    displayedAcademyTheme,
+    setAppliedAcademyTheme,
+    appliedPaletteRef,
   });
   // The bell in the sidebar's bottom row (and the phone menu's).
   const dockUnreadNotificationCount = isAuthenticated
@@ -907,6 +921,8 @@ export function CoursesPage({
     setReadingModeMenu,
     setMobilePaletteMenu,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
     appearanceModeTriggerRef,

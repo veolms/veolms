@@ -54,3 +54,6 @@ export * from "./assistant.ts";
 export * from "./veo-agent.ts";
 export * from "./storage.ts";
 export * from "./fuzzy-text.ts";
+export * from "./theme.ts";
+export * from "./theme-json-schema.ts";
+export * from "./settings.ts";
