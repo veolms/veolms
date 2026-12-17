@@ -6,7 +6,7 @@ export interface PictureCropArea {
   height: number;
 }
 
-function loadImage(source: string): Promise<HTMLImageElement> {
+export function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.decoding = "async";
@@ -62,6 +62,10 @@ export async function cropPictureToFile(
 
   let blob = await canvasToBlob(canvas, "image/webp", 0.9);
   if (blob?.type !== "image/webp") {
+    // JPEG has no see-through pixels: paint them white, not black.
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
     blob = await canvasToBlob(canvas, "image/jpeg", 0.9);
   }
   if (!blob) throw new Error("This browser could not prepare the picture.");

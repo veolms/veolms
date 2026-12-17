@@ -83,7 +83,7 @@ export function PictureAdjustDialog({
         event.preventDefault();
         close();
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[min(calc(100vw-2rem),36rem)] max-w-none overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-5 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs max-[430px]:p-4"
+      className="fixed inset-0 top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) m-auto max-h-[calc(100dvh-1.5rem-var(--app-inset-top)-var(--app-inset-bottom))] w-[min(calc(100vw-2rem-var(--app-inset-left)-var(--app-inset-right)),36rem)] max-w-none overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-5 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs max-[430px]:p-4"
     >
       <button
         type="button"
@@ -106,10 +106,14 @@ export function PictureAdjustDialog({
       </p>
 
       {/* The frame is the picture's real shape and fills this box, so what is
-          inside it is what is kept. */}
+          inside it is what is kept. On a short screen it gets narrower, so the
+          buttons below it stay in view (a drag over the frame cannot scroll). */}
       <div
         className="relative mx-auto mt-4 w-full touch-none overflow-hidden rounded-xl bg-(--canvas) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] [&_.reactEasyCrop_Container]:rounded-[inherit] [&_.reactEasyCrop_CropArea]:border-0! [&_.reactEasyCrop_CropArea]:shadow-none!"
-        style={{ aspectRatio: aspect }}
+        style={{
+          aspectRatio: aspect,
+          width: `min(100%, max(12rem, calc((100dvh - 16rem) * ${aspect})))`,
+        }}
         role="group"
         aria-label="Picture frame. Use the arrow keys to move the picture."
       >

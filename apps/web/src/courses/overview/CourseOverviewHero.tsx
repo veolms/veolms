@@ -174,7 +174,9 @@ export const heroPlacementClasses: Record<
     // in the boxes below does (they run to the edges there).
     text: `${heroTextClasses} pb-10! @3xl/hero:min-h-[calc(clamp(15rem,28cqi,max(17rem,min(15cqi,21rem)))_+_1rem)]! px-[calc(var(--application-page-inline-gutter)_+_1rem)] max-[640px]:px-4 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]`,
     pill: "right-(--application-page-inline-gutter) @3xl/hero:bottom-10!",
-    bannerInset: "right-(--application-page-inline-gutter)",
+    // Below the status bar like its controls, where the hero reaches the top.
+    bannerInset:
+      "right-(--application-page-inline-gutter) [:root[data-content-layout=edge-to-edge]_&]:top-[calc(1.25rem+var(--app-inset-top))]",
   },
 };
 

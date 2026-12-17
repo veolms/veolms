@@ -1,12 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { MEDIA_MAX_SIZES } from "@veolms/contracts";
-import { cropPictureToFile } from "../../../lib/crop-picture";
+import { cropPictureToFile, loadImage } from "../../../lib/crop-picture";
 
 // Needed only once a picture is picked, so it is not part of the editor.
+const loadDialog = () => import("../../../components/PictureAdjustDialog");
 const PictureAdjustDialog = lazy(() =>
-  import("../../../components/PictureAdjustDialog").then((module) => ({
-    default: module.PictureAdjustDialog,
-  })),
+  loadDialog().then((module) => ({ default: module.PictureAdjustDialog })),
 );
 
 /** The shapes pictures are adjusted to on upload. */
@@ -20,6 +26,8 @@ export const PICTURE_SHAPES = {
 interface Pending {
   file: File;
   url: string;
+  /** What had focus when the picture was picked; gets it back afterwards. */
+  opener: Element | null;
   onReady: (adjusted: File) => void;
 }
 
@@ -27,8 +35,10 @@ interface Pending {
  * The adjust step before a picture is uploaded: `request(file, onReady)`
  * opens the dialog; "Use picture" cuts the framed part out of the file and
  * hands that new file to `onReady`. A file the upload would refuse anyway
- * (not a picture, empty, over the size limit) skips the dialog and goes
- * straight to `onReady`, so its own message shows. Render `dialog` once.
+ * (not a picture, empty, over the size limit) or that this browser cannot
+ * show (or whose dialog cannot be fetched) skips the dialog and goes
+ * straight to `onReady`, so the upload's own message shows. Render `dialog`
+ * once.
  */
 export function usePictureAdjust(options: {
   shape: keyof typeof PICTURE_SHAPES;
@@ -40,6 +50,14 @@ export function usePictureAdjust(options: {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingUrl = pending?.url;
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(
     () => () => {
@@ -58,8 +76,24 @@ export function usePictureAdjust(options: {
         onReady(file);
         return;
       }
-      setError(null);
-      setPending({ file, url: URL.createObjectURL(file), onReady });
+      const url = URL.createObjectURL(file);
+      const opener = document.activeElement;
+      // Everything that can fail happens before the dialog opens, so it is
+      // never left blank or crashing the editor.
+      Promise.all([loadImage(url), loadDialog()]).then(
+        () => {
+          if (!mounted.current) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          setError(null);
+          setPending({ file, url, opener, onReady });
+        },
+        () => {
+          URL.revokeObjectURL(url);
+          onReady(file);
+        },
+      );
     },
     [],
   );
@@ -85,6 +119,11 @@ export function usePictureAdjust(options: {
           )
             .then((adjusted) => {
               setPending(null);
+              const { opener } = pending;
+              if (opener instanceof HTMLElement && opener.isConnected) {
+                // The dialog is still on screen for this render.
+                setTimeout(() => opener.focus(), 0);
+              }
               pending.onReady(adjusted);
             })
             .catch((caught: unknown) =>
