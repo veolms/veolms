@@ -152,7 +152,7 @@ function layoutFor(lessonCount: number | null, titles?: string[]): Layout {
       ),
     goalFor: (share) => Math.max(0, squareOf(needed(share)) - locked),
     readout: (share) =>
-      `${needed(share)} of ${total} lessons${total > count ? ` · each square is about ${Math.round(total / count)} lessons` : ""}`,
+      `${needed(share)} of ${total} lessons${total > count ? ` · each square is about ${Math.round(total / count)} lesson${Math.round(total / count) === 1 ? "" : "s"}` : ""}`,
     lowBar: (share) =>
       `Low bar: the certificate comes after only ${needed(share)} of ${total} lessons.`,
   };
@@ -207,6 +207,8 @@ export function PassMarkMosaic({
   const [messageOpen, setMessageOpen] = useState(false);
   // The square under the pointer (0 = a locked one), and whether the mosaic has focus.
   const [hovered, setHovered] = useState<number | null>(null);
+  // Which locked square is under the pointer, when `hovered` is 0.
+  const [hoveredLocked, setHoveredLocked] = useState(0);
   const [focused, setFocused] = useState(false);
 
   const latest = useRef({ onCommit, onTurnStart, still, layout });
@@ -471,7 +473,7 @@ export function PassMarkMosaic({
     captionSquare === null || loading
       ? HINT
       : captionSquare === 0
-        ? layout.lockedTitle(layout.locked - 1)
+        ? layout.lockedTitle(hovered === 0 ? hoveredLocked : layout.locked - 1)
         : `${layout.squareTitle(captionSquare)} · sets ${layout.shareFor(captionSquare)}%`;
 
   const squareStyle = { width: size, height: size, borderRadius: size / 4 };
@@ -481,6 +483,7 @@ export function PassMarkMosaic({
         <div
           key={`locked-${index}`}
           data-square={0}
+          data-locked-index={index}
           role="img"
           aria-label={layout.lockedTitle(index)}
           className={`shrink-0 transition-colors duration-120 motion-reduce:transition-none ${lockedClass(index)}`}
@@ -563,6 +566,7 @@ export function PassMarkMosaic({
               "[data-square]",
             );
             setHovered(target ? Number(target.dataset.square) : null);
+            setHoveredLocked(Number(target?.dataset.lockedIndex ?? 0));
           }}
           onPointerLeave={() => setHovered(null)}
           onFocus={() => setFocused(true)}
