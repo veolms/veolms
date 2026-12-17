@@ -193,6 +193,8 @@ describe("PlayerController fullscreen transitions", () => {
       // The swipe was refused: the page's own full screen stands in.
       await controller.enterFullscreen({ pageFallback: true });
       assert.equal(attributes.has("data-player-page-fullscreen"), true);
+      // An upright phone gets the landscape picture as a quarter turn.
+      assert.equal(attributes.has("data-player-quarter-turn"), true);
 
       // A tap the browser still refuses puts the page's full screen back.
       doc.listeners.get("click")?.();
