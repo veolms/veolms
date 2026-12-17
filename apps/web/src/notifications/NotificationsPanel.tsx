@@ -255,7 +255,7 @@ function NotificationFilters({
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Search notifications"
           aria-label="Search notifications"
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-(--text) placeholder-(--muted) outline-none"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-(--text) placeholder-(--muted) outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {searchQuery && (
           <button
