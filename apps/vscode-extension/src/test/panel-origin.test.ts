@@ -64,6 +64,9 @@ function open() {
     readLabFiles: async () => ({ files: [], ignoredEdits: false }),
     reportLabResult: () => {},
     runLab: async () => {},
+    labResults: { get: () => undefined, onChange: () => () => {} },
+    openLab: async () => {},
+    openSite: () => {},
     showInfo: () => {},
   });
   return panel
@@ -113,6 +116,11 @@ describe("the panel for a site whose API is on another origin", () => {
       nonce: "N",
       site: SITE,
       address: embedAddress(SITE, "c1", PAGE, `${SITE}/v1`),
+      chrome: {
+        crumbs: ["Course", "Section", "Lesson"],
+        parts: [],
+        header: { kind: "notes", title: "Notes" },
+      },
     });
     assert.match(csp(html)!, /frame-src https:\/\/learn\.example\.com;/);
   });

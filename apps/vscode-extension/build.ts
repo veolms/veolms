@@ -34,6 +34,8 @@ build({
     mkdirSync(`${out}/media`, { recursive: true });
     // The activity-bar icon is required; only the marketplace PNG may be absent.
     cpSync(`media/${name}.svg`, `${out}/media/${name}.svg`);
+    // The panel tab's part tiles.
+    cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
     try {
       cpSync(`media/${name}.png`, `${out}/media/${name}.png`);
     } catch {

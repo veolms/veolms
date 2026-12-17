@@ -39,9 +39,37 @@ function page(site = SITE) {
       void (frameListeners[type] ??= []).push(fn),
   };
   let time = 0;
+  const element = (className = "") => ({
+    className,
+    innerHTML: "",
+    attrs: {} as Record<string, string>,
+    setAttribute(name: string, value: string) {
+      this.attrs[name] = value;
+    },
+  });
+  const stage = element("loading");
+  const chrome = element();
+  const body = { className: "vscode-dark" };
+  const documentElement = {};
+  const cssVars: Record<string, string> = {};
+  const observed: { target: unknown; callback: () => void }[] = [];
+  class MutationObserver {
+    callback: () => void;
+    constructor(callback: () => void) {
+      this.callback = callback;
+    }
+    observe(target: unknown) {
+      observed.push({ target, callback: this.callback });
+    }
+  }
+  const documentListeners: Record<string, ((event: any) => void)[]> = {};
   const window = {
     parent: host,
     location: { origin: WEBVIEW },
+    MutationObserver,
+    getComputedStyle: () => ({
+      getPropertyValue: (name: string) => cssVars[name] ?? "",
+    }),
     addEventListener: (type: string, fn: Listener) =>
       void (listeners[type] ??= []).push(fn),
     setInterval: (fn: () => void) => {
@@ -52,7 +80,14 @@ function page(site = SITE) {
   };
   const sandbox = createContext({
     window,
-    document: { getElementById: () => frame },
+    document: {
+      getElementById: (id: string) =>
+        ({ page: frame, stage, chrome })[id] as unknown,
+      documentElement,
+      body,
+      addEventListener: (type: string, fn: (event: any) => void) =>
+        void (documentListeners[type] ??= []).push(fn),
+    },
     acquireVsCodeApi: () => ({
       postMessage: (message: unknown) => void toHost.push(message),
     }),
@@ -65,6 +100,28 @@ function page(site = SITE) {
     toHost,
     contentWindow,
     host,
+    stage,
+    chrome,
+    body,
+    cssVars,
+    /** A change to the colours: what the page's MutationObserver would report. */
+    themeChanged: () => {
+      for (const callback of new Set(observed.map((o) => o.callback)))
+        callback();
+    },
+    observed: () => observed.map((o) => o.target),
+    documentElement,
+    click: (target: unknown) => {
+      const event = {
+        target,
+        prevented: false,
+        preventDefault() {
+          this.prevented = true;
+        },
+      };
+      for (const fn of documentListeners["click"] ?? []) fn(event);
+      return event;
+    },
     send: (event: { source: unknown; origin: string; data: unknown }) => {
       for (const fn of listeners["message"] ?? []) fn(event);
     },
@@ -263,6 +320,196 @@ describe("the panel's relay script", () => {
   it("writes the site origin into the script as data, not as code", () => {
     const script = relayScript('https://x.example"</script><script>alert(1)');
     assert.ok(!script.includes("</script>"));
+  });
+});
+
+const ready = (p: ReturnType<typeof page>) =>
+  p.send({
+    source: p.contentWindow,
+    origin: SITE,
+    data: { channel: CHANNEL, type: "ready" },
+  });
+const themes = (p: ReturnType<typeof page>) =>
+  p.toPage.filter((m) => m.message.type === "theme");
+
+describe("the panel's relay script: the frame around the page", () => {
+  it("sends the page the editor's colours once it is ready, to the site only", () => {
+    const p = page();
+    p.cssVars["--vscode-foreground"] = " #cccccc ";
+    p.cssVars["--vscode-editor-background"] = "#1f1f1f";
+    assert.equal(themes(p).length, 0);
+    ready(p);
+    assert.equal(themes(p).length, 1);
+    const sent = themes(p)[0]!;
+    assert.equal(sent.targetOrigin, SITE);
+    const data = JSON.parse(JSON.stringify(sent.message));
+    assert.equal(data.channel, CHANNEL);
+    assert.equal(data.data.kind, "dark");
+    assert.deepEqual(data.data.vars, {
+      "--vscode-foreground": "#cccccc",
+      "--vscode-editor-background": "#1f1f1f",
+    });
+  });
+
+  it("asks for the full set of colours the page needs", () => {
+    const p = page();
+    const names = [
+      "--vscode-font-family",
+      "--vscode-font-size",
+      "--vscode-editor-font-family",
+      "--vscode-foreground",
+      "--vscode-descriptionForeground",
+      "--vscode-editor-background",
+      "--vscode-sideBar-background",
+      "--vscode-panel-border",
+      "--vscode-widget-border",
+      "--vscode-focusBorder",
+      "--vscode-textLink-foreground",
+      "--vscode-textCodeBlock-background",
+      "--vscode-button-background",
+      "--vscode-button-foreground",
+      "--vscode-button-hoverBackground",
+      "--vscode-button-secondaryBackground",
+      "--vscode-button-secondaryForeground",
+      "--vscode-list-hoverBackground",
+      "--vscode-list-activeSelectionBackground",
+      "--vscode-testing-iconPassed",
+      "--vscode-testing-iconFailed",
+      "--vscode-diffEditor-insertedTextBackground",
+      "--vscode-diffEditor-removedTextBackground",
+      "--vscode-contrastBorder",
+    ];
+    for (const name of names) p.cssVars[name] = "x";
+    p.cssVars["--vscode-not-asked"] = "x";
+    ready(p);
+    const vars = JSON.parse(JSON.stringify(themes(p)[0]!.message)).data.vars;
+    assert.deepEqual(Object.keys(vars).sort(), [...names].sort());
+  });
+
+  it("names the kind of theme from the webview's body class", () => {
+    const kinds: [string, string][] = [
+      ["vscode-dark", "dark"],
+      ["vscode-light", "light"],
+      ["vscode-high-contrast", "hc"],
+      ["vscode-high-contrast vscode-high-contrast-light", "hc-light"],
+    ];
+    for (const [cls, kind] of kinds) {
+      const p = page();
+      p.body.className = cls;
+      ready(p);
+      assert.equal(
+        JSON.parse(JSON.stringify(themes(p)[0]!.message)).data.kind,
+        kind,
+      );
+    }
+  });
+
+  it("sends the colours again when the theme changes, and only after ready", () => {
+    const p = page();
+    p.themeChanged();
+    assert.equal(themes(p).length, 0);
+    ready(p);
+    p.body.className = "vscode-light";
+    p.themeChanged();
+    assert.equal(themes(p).length, 2);
+    assert.equal(
+      JSON.parse(JSON.stringify(themes(p)[1]!.message)).data.kind,
+      "light",
+    );
+    for (const sent of p.toPage) assert.equal(sent.targetOrigin, SITE);
+  });
+
+  it("watches the style of the document and the class of the body", () => {
+    const p = page();
+    assert.deepEqual(p.observed(), [p.documentElement, p.body]);
+  });
+
+  it("covers the page with a placeholder until it is ready", () => {
+    const p = page();
+    assert.equal(p.stage.className, "loading");
+    ready(p);
+    assert.equal(p.stage.className, "");
+    assert.equal(p.stage.attrs["aria-busy"], "false");
+    p.loadFrame();
+    assert.equal(p.stage.className, "loading");
+    assert.equal(p.stage.attrs["aria-busy"], "true");
+  });
+
+  it("stops covering a page that never answers, after 20 seconds", () => {
+    const p = page();
+    for (let i = 0; i < 40; i++) p.tick();
+    assert.equal(p.stage.className, "loading");
+    for (let i = 0; i < 20; i++) p.tick();
+    assert.equal(p.stage.className, "");
+  });
+
+  it("passes on a click on a part tab, with its number", () => {
+    const p = page();
+    const tab = {
+      closest: (s: string) => (s === "[data-part]" ? tab : null),
+      getAttribute: () => "2",
+    };
+    p.click(tab);
+    assert.deepEqual(JSON.parse(JSON.stringify(p.toHost)), [
+      { kind: "openPart", index: 2 },
+    ]);
+  });
+
+  it("passes on nothing for a part number that is not a whole number", () => {
+    const p = page();
+    for (const n of ["x", "-1", "1.5", ""]) {
+      const tab = {
+        closest: (s: string) => (s === "[data-part]" ? tab : null),
+        getAttribute: () => n,
+      };
+      p.click(tab);
+    }
+    assert.deepEqual(p.toHost, []);
+  });
+
+  it("passes on a click on the footer link and keeps the webview from following it", () => {
+    const p = page();
+    const link = {
+      closest: (s: string) => (s === "[data-site]" ? link : null),
+    };
+    const event = p.click(link);
+    assert.equal(event.prevented, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(p.toHost)), [
+      { kind: "openSite" },
+    ]);
+  });
+
+  it("ignores any other click", () => {
+    const p = page();
+    p.click({ closest: () => null });
+    p.click(null);
+    assert.deepEqual(p.toHost, []);
+  });
+
+  it("redraws the frame from the extension's message, and from nothing else", () => {
+    const p = page();
+    p.send({
+      source: null,
+      origin: WEBVIEW,
+      data: { kind: "chrome", html: "<p>new</p>" },
+    });
+    assert.equal(p.chrome.innerHTML, "<p>new</p>");
+    p.send({
+      source: null,
+      origin: "https://evil.example",
+      data: { kind: "chrome", html: "<p>bad</p>" },
+    });
+    p.send({
+      source: p.contentWindow,
+      origin: SITE,
+      data: { kind: "chrome", html: "<p>bad</p>" },
+    });
+    p.send({
+      source: null,
+      origin: WEBVIEW,
+      data: { kind: "chrome", html: 5 },
+    });
+    assert.equal(p.chrome.innerHTML, "<p>new</p>");
   });
 });
 

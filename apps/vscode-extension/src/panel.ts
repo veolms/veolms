@@ -2,6 +2,7 @@ import {
   editorEmbedCodeResponseSchema,
   editorOutlineSchema,
   type EditorOutline,
+  type EditorOutlineLab,
   type EditorReadLabFilesResult,
 } from "@veolms/contracts";
 import type { z } from "zod";
@@ -10,7 +11,9 @@ import { ApiError } from "./api.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
 import { LabFilesError } from "./lab-read.ts";
+import type { LabResults } from "./lab-results.ts";
 import type { LessonFolder } from "./open-file.ts";
+import { renderChrome, type ChromeData } from "./panel-chrome.ts";
 import { renderMessageHtml, renderPanelHtml } from "./panel-html.ts";
 import {
   isLocalLab,
@@ -19,10 +22,13 @@ import {
   type OpenArgs,
 } from "./tree-model.ts";
 
+/** Which tile the panel's tab shows: the part being shown. */
+export type PanelIcon = "notes" | "quiz" | "practice" | "web";
+
 /** The part of an editor webview panel the controller needs (the real one is in panel-view.ts). */
 export interface PanelView {
   /** Show this page in the one VeoLMS panel, revealed beside the active editor. */
-  show(html: string, title: string): void;
+  show(html: string, title: string, icon?: PanelIcon): void;
   /** Send to the webview script. */
   post(message: unknown): void;
   onMessage(listener: (message: unknown) => void): void;
@@ -58,6 +64,12 @@ export interface PanelDeps {
   reportLabResult(args: LabArgs, passed: number, total: number): void;
   /** Run the opened lab in a terminal. */
   runLab(args: LabArgs): Promise<void>;
+  /** The check results the lab pages reported; the frame shows them. */
+  labResults: Pick<LabResults, "get" | "onChange">;
+  /** A local lab from the lesson's tabs: its files, then its page. */
+  openLab(args: LabArgs): Promise<void>;
+  /** Open an address of the site in the learner's browser. */
+  openSite(url: string): void;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
   showInfo(message: string): void;
 }
@@ -72,10 +84,15 @@ export function lessonPagePath(
   lessonSlug: string,
   kind: "notes" | "quiz",
 ): string {
+  return `${lessonSitePath(courseSlug, lessonSlug)}?view=${kind}`;
+}
+
+/** The lesson's own page on the site (the video and the discussion). */
+export function lessonSitePath(courseSlug: string, lessonSlug: string): string {
   const lecture = /^\d+$/.test(lessonSlug)
     ? `lecture-${lessonSlug}`
     : lessonSlug;
-  return `/learn/${encodeURIComponent(courseSlug)}/${encodeURIComponent(lecture)}?view=${kind}`;
+  return `/learn/${encodeURIComponent(courseSlug)}/${encodeURIComponent(lecture)}`;
 }
 
 /**
@@ -94,14 +111,24 @@ export function embedAddress(
   return `${apiBase}/auth/editor/embed?code=${encodeURIComponent(code)}&next=${encodeURIComponent(frame)}`;
 }
 
+/** The part a page shows. */
+type Part = "notes" | "quiz" | { lab: EditorOutlineLab };
+
+type OutlineLesson = EditorOutline["sections"][number]["lessons"][number];
+
 type Resolved =
   | {
       ok: true;
       folder: LessonFolder;
+      /** The lesson's title: the panel tab's. */
       title: string;
       pagePath: string;
       /** Set for a Run tests page: the one lab it may read. */
       assignmentId?: string;
+      sectionTitle: string;
+      lesson: OutlineLesson;
+      /** The part being shown. */
+      part: Part;
     }
   | { ok: false; message: string };
 
@@ -121,13 +148,27 @@ function resolveLesson(
       ok: false,
       message: "This page is not one the extension can open.",
     };
-  const lesson = outline.sections
-    .flatMap((section) => section.lessons)
-    .find((candidate) => candidate.id === args.lessonId);
-  if (!lesson)
+  const section = outline.sections.find((s) =>
+    s.lessons.some((candidate) => candidate.id === args.lessonId),
+  );
+  const lesson = section?.lessons.find(
+    (candidate) => candidate.id === args.lessonId,
+  );
+  if (!section || !lesson)
     return { ok: false, message: "This lesson is no longer in the course." };
   if (lesson.locked)
     return { ok: false, message: lockMessage(lesson.lockReason) };
+  const common = {
+    ok: true as const,
+    folder: {
+      site,
+      courseSlug: outline.course.slug,
+      lessonSlug: lesson.slug,
+    },
+    title: lesson.title,
+    sectionTitle: section.title,
+    lesson,
+  };
   if (args.kind === "online-lab" || args.kind === "lab-run") {
     const lab = lesson.labs?.find((l) => l.assignmentId === args.assignmentId);
     if (!lab)
@@ -136,26 +177,16 @@ function resolveLesson(
       if (!isLocalLab(lab))
         return { ok: false, message: "This lab runs online only." };
       return {
-        ok: true,
-        folder: {
-          site,
-          courseSlug: outline.course.slug,
-          lessonSlug: lesson.slug,
-        },
-        title: `${lab.title} · Run tests`,
+        ...common,
         pagePath: `/editor/lab-run?assignment=${encodeURIComponent(lab.assignmentId)}`,
         assignmentId: lab.assignmentId,
+        part: { lab },
       };
     }
     return {
-      ok: true,
-      folder: {
-        site,
-        courseSlug: outline.course.slug,
-        lessonSlug: lesson.slug,
-      },
-      title: lab.title,
+      ...common,
       pagePath: `/practice/${encodeURIComponent(outline.course.slug)}/${encodeURIComponent(lab.assignmentId)}`,
+      part: { lab },
     };
   }
   if (args.kind === "notes" && !lesson.hasNotes)
@@ -163,16 +194,93 @@ function resolveLesson(
   if (args.kind === "quiz" && lesson.quizAssignmentId === null)
     return { ok: false, message: "This lesson has no quiz." };
   return {
-    ok: true,
-    folder: {
-      site,
-      courseSlug: outline.course.slug,
-      lessonSlug: lesson.slug,
-    },
-    title: `${lesson.title} · ${args.kind === "notes" ? "Notes" : "Quiz"}`,
+    ...common,
     pagePath: lessonPagePath(outline.course.slug, lesson.slug, args.kind),
+    part: args.kind,
   };
 }
+
+/** What a tab opens: the lesson's parts in order, notes, quiz, then the labs. */
+type PartTarget =
+  | { kind: "notes" | "quiz" }
+  | { kind: "online-lab"; assignmentId: string }
+  | { kind: "local-lab"; assignmentId: string };
+
+const checks = (n: number) => `${n} ${n === 1 ? "check" : "checks"} failing`;
+
+/** The frame's data for a lesson part, with the targets its tabs open. */
+function chromeFor(
+  outline: EditorOutline,
+  lesson: Extract<Resolved, { ok: true }>,
+  results: Pick<LabResults, "get">,
+  host: string,
+): { chrome: ChromeData; targets: PartTarget[] } {
+  type Tab = ChromeData["parts"][number];
+  const tabs: { tab: Tab; target: PartTarget }[] = [];
+  const current = lesson.part;
+  const labState = (lab: EditorOutlineLab) => {
+    const result = isLocalLab(lab) ? results.get(lab.assignmentId) : undefined;
+    const failing = result ? result.total - result.passed : 0;
+    if (failing > 0) return { icon: "fail", text: checks(failing) } as const;
+    if (result || lab.done) return { icon: "pass", text: "Passed" } as const;
+    return { icon: "none", text: "Not started" } as const;
+  };
+  if (lesson.lesson.hasNotes)
+    tabs.push({
+      tab: { kind: "notes", label: "Notes", current: current === "notes" },
+      target: { kind: "notes" },
+    });
+  if (lesson.lesson.quizAssignmentId !== null)
+    tabs.push({
+      tab: { kind: "quiz", label: "Quiz", current: current === "quiz" },
+      target: { kind: "quiz" },
+    });
+  for (const lab of lesson.lesson.labs ?? []) {
+    const local = isLocalLab(lab);
+    const state = labState(lab);
+    tabs.push({
+      tab: {
+        kind: local ? "lab" : "web",
+        label: lab.title,
+        current:
+          typeof current === "object" &&
+          current.lab.assignmentId === lab.assignmentId,
+        mark: state.icon === "none" ? undefined : state.icon,
+      },
+      target: {
+        kind: local ? "local-lab" : "online-lab",
+        assignmentId: lab.assignmentId,
+      },
+    });
+  }
+  const header: ChromeData["header"] =
+    typeof current === "object"
+      ? {
+          kind: isLocalLab(current.lab) ? "lab" : "web",
+          title: current.lab.title,
+          state: labState(current.lab),
+        }
+      : {
+          kind: current,
+          title: current === "notes" ? "Notes" : "Quiz",
+        };
+  const shown = tabs.length >= 2;
+  return {
+    chrome: {
+      crumbs: [outline.course.title, lesson.sectionTitle, lesson.title],
+      parts: shown ? tabs.map((t) => t.tab) : [],
+      header,
+      footer: {
+        text: `Watch the video and join the discussion on ${host}`,
+      },
+    },
+    // A tab the panel never drew opens nothing.
+    targets: shown ? tabs.map((t) => t.target) : [],
+  };
+}
+
+const iconOf = (part: Part): PanelIcon =>
+  typeof part === "string" ? part : isLocalLab(part.lab) ? "practice" : "web";
 
 /** The one reusable VeoLMS panel: opens a lesson's notes or quiz and answers its page. */
 export function createPanel(deps: PanelDeps) {
@@ -185,34 +293,72 @@ export function createPanel(deps: PanelDeps) {
   let labArgs: LabArgs | undefined;
   let lastArgs: OpenArgs | undefined;
   let latest = 0;
+  /** What the frame drew: the lesson, what its tabs open (as sent), the lesson's page on the site. */
+  let frame:
+    { lesson: OpenArgs; targets: PartTarget[]; siteUrl: string } | undefined;
+  /** Draws the frame again, e.g. after a lab result. */
+  let redraw: (() => void) | undefined;
 
   function ensureView(): PanelView {
     if (view) return view;
     const created = deps.createView();
-    created.onMessage((message) => void fromPage(message));
+    created.onMessage((message) => void fromView(message));
+    const stopResults = deps.labResults.onChange(() => redraw?.());
     created.onDidDispose(() => {
+      stopResults();
       view = undefined;
       bridge = undefined;
       folder = undefined;
       labId = undefined;
       labArgs = undefined;
+      forget();
     });
     view = created;
     return created;
   }
 
-  async function fromPage(message: unknown): Promise<void> {
-    if (
-      typeof message !== "object" ||
-      message === null ||
-      (message as { kind?: unknown }).kind !== "page" ||
-      typeof (message as { data?: unknown }).data !== "string"
-    )
-      return;
-    const host = bridge;
-    const reply = await host?.handle((message as { data: string }).data);
-    if (reply !== undefined && host === bridge)
-      view?.post({ kind: "toPage", data: reply });
+  /** The frame has nothing to draw or open. */
+  function forget(): void {
+    frame = undefined;
+    redraw = undefined;
+  }
+
+  /** What the webview says: the page's bridge messages, a tab, the footer link. Anything else is dropped. */
+  async function fromView(message: unknown): Promise<void> {
+    if (typeof message !== "object" || message === null) return;
+    const { kind, data, index } = message as {
+      kind?: unknown;
+      data?: unknown;
+      index?: unknown;
+    };
+    if (kind === "page" && typeof data === "string") {
+      const host = bridge;
+      const reply = await host?.handle(data);
+      if (reply !== undefined && host === bridge)
+        view?.post({ kind: "toPage", data: reply });
+    } else if (kind === "openPart") {
+      // Only a tab the frame drew.
+      if (typeof index !== "number" || !Number.isInteger(index)) return;
+      const target = frame?.targets[index];
+      if (frame && target) await openPart(target, frame.lesson);
+    } else if (kind === "openSite" && frame) {
+      deps.openSite(frame.siteUrl);
+    }
+  }
+
+  async function openPart(target: PartTarget, from: OpenArgs): Promise<void> {
+    const where = {
+      site: from.site,
+      courseId: from.courseId,
+      lessonId: from.lessonId,
+    };
+    if (target.kind === "local-lab")
+      return deps.openLab({ ...where, assignmentId: target.assignmentId });
+    return open(
+      target.kind === "online-lab"
+        ? { ...where, kind: "online-lab", assignmentId: target.assignmentId }
+        : { ...where, kind: target.kind },
+    );
   }
 
   /** The page may speak only for the lab it was opened for. */
@@ -230,6 +376,7 @@ export function createPanel(deps: PanelDeps) {
     folder = undefined;
     labId = undefined;
     labArgs = undefined;
+    forget();
     ensureView().show(
       renderMessageHtml({ nonce: deps.nonce(), message }),
       FLAVOUR.displayName,
@@ -299,13 +446,26 @@ export function createPanel(deps: PanelDeps) {
         },
         runLab: (assignmentId) => deps.runLab(openedLab(assignmentId)),
       });
-      ensureView().show(
+      const draw = () =>
+        chromeFor(outline, lesson, deps.labResults, new URL(request.site).host);
+      const first = draw();
+      frame = {
+        lesson: request,
+        targets: first.targets,
+        siteUrl: `${request.site}${lessonSitePath(outline.course.slug, lesson.folder.lessonSlug)}`,
+      };
+      const shown = ensureView();
+      redraw = () =>
+        shown.post({ kind: "chrome", html: renderChrome(draw().chrome) });
+      shown.show(
         renderPanelHtml({
           nonce: deps.nonce(),
           site: request.site,
           address: embedAddress(request.site, code, lesson.pagePath, apiBase),
+          chrome: first.chrome,
         }),
         lesson.title,
+        iconOf(lesson.part),
       );
     } catch (error) {
       if (mine !== latest) return;

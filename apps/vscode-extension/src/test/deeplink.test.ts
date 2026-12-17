@@ -266,6 +266,9 @@ describe("a link into the real panel", () => {
       readLabFiles: async () => ({ files: [], ignoredEdits: false }),
       reportLabResult: () => {},
       runLab: async () => {},
+      labResults: { get: () => undefined, onChange: () => () => {} },
+      openLab: async () => {},
+      openSite: () => {},
       showInfo: (m) => void infos.push(m),
     });
     return { panel, shown, infos };

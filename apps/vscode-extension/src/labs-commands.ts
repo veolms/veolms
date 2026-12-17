@@ -235,9 +235,20 @@ export function createLabs(deps: LabsDeps) {
 
   async function openLab(arg: LabArgs | LabRow): Promise<void> {
     try {
-      const lab = await prepareLab(toLabArgs(arg));
-      if (lab)
-        await vscode.window.showTextDocument(vscode.Uri.file(lab.entryFile));
+      const args = toLabArgs(arg);
+      const lab = await prepareLab(args);
+      if (!lab) return;
+      // The files on the left, the lab's page beside them.
+      await vscode.window.showTextDocument(vscode.Uri.file(lab.entryFile), {
+        viewColumn: vscode.ViewColumn.One,
+      });
+      await deps.openRunTests({
+        site: args.site,
+        courseId: args.courseId,
+        lessonId: args.lessonId,
+        kind: "lab-run",
+        assignmentId: args.assignmentId,
+      });
     } catch (error) {
       fail(error);
     }

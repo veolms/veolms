@@ -79,6 +79,9 @@ function setup(
     readLabFiles: async () => ({ files: [], ignoredEdits: false }),
     reportLabResult: () => {},
     runLab: async () => {},
+    labResults: { get: () => undefined, onChange: () => () => {} },
+    openLab: async () => {},
+    openSite: () => {},
     showInfo: (message) => void infos.push(message),
   });
   const args = (over: Record<string, unknown> = {}) => ({
@@ -211,7 +214,7 @@ describe("opening a lesson in the panel", () => {
   it("titles the panel with the lesson", async () => {
     const t = setup();
     await t.panel.open(t.args({ kind: "quiz" }));
-    assert.equal(t.shown[0]!.title, "Streams · Quiz");
+    assert.equal(t.shown[0]!.title, "Streams");
   });
 
   it("refuses a locked lesson with the lock reason and shows nothing", async () => {
@@ -406,7 +409,7 @@ describe("online labs", () => {
       new URL(next, SITE).searchParams.get("next"),
       `/practice/node-js/${lab.assignmentId}`,
     );
-    assert.equal(t.shown[0]!.title, "Page");
+    assert.equal(t.shown[0]!.title, "Streams");
   });
 
   it("says so when the lab is not on the lesson", async () => {

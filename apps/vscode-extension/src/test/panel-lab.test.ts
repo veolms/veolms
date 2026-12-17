@@ -73,6 +73,9 @@ function setup(target = lesson()) {
     reportLabResult: (a, passed, total) =>
       void results.push([a.assignmentId, a.lessonId, passed, total]),
     runLab: async (a) => void runs.push(a.assignmentId),
+    labResults: { get: () => undefined, onChange: () => () => {} },
+    openLab: async () => {},
+    openSite: () => {},
     showInfo: (message) => void infos.push(message),
   });
   let n = 0;
@@ -142,7 +145,7 @@ describe("the Run tests panel", () => {
         ),
       ),
     );
-    assert.equal(t.shown[0]!.title, "Double it · Run tests");
+    assert.equal(t.shown[0]!.title, "Streams");
   });
 
   it("says so for a lab that is gone, a locked lesson, and a web lab", async () => {

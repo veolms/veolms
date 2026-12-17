@@ -172,7 +172,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const panel = createPanel({
     api,
-    createView: createWebviewView,
+    createView: () => createWebviewView(context.extensionUri),
     nonce: () => randomBytes(16).toString("hex"),
     platform: () => platformOf(vscode.env.appName, vscode.version),
     openFile: async (folder, path, content) => {
@@ -191,6 +191,9 @@ export function activate(context: vscode.ExtensionContext): void {
     reportLabResult: (args, passed, total) =>
       labResults.set(args, passed, total),
     runLab: (args) => labs.runLab(args),
+    labResults,
+    openLab: (args) => labs.openLab(args),
+    openSite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     showInfo,
   });
   // A site a link names is added only once it has said where its API is.
