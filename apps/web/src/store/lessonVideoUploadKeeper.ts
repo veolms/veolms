@@ -289,7 +289,7 @@ async function attachUnwatched(key: string, runtime: Runtime) {
           break;
         }
         if (progress.status === "failed" || progress.status === "cancelled") {
-          if (unwatched()) {
+          if (unwatched() && same()) {
             patch(key, {
               status: "failed",
               error: "The new video could not be processed.",
@@ -302,7 +302,7 @@ async function attachUnwatched(key: string, runtime: Runtime) {
         // video may be gone, or we may no longer be allowed to see it).
         misses += 1;
         if (misses >= MAX_STATUS_MISSES) {
-          if (unwatched()) {
+          if (unwatched() && same()) {
             patch(key, {
               status: "failed",
               error: "The new video could not be checked.",
@@ -462,7 +462,8 @@ export function failKeptUpload(key: string, mediaId: string, error: string) {
   const entry = entries.get(key);
   if (entry?.mediaAssetId !== mediaId) return;
   if (entry.status !== "processing" && entry.status !== "attaching") return;
-  patch(key, { status: "failed", error });
+  // Not claimed any more: Retry Transcoding claims it again.
+  patch(key, { status: "failed", error, claimed: false });
 }
 
 /** The card's way to attach, current as long as it is on screen. */
