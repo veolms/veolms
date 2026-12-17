@@ -23,6 +23,7 @@ import { colorMixFallbackPlugin } from "./scripts/colorMixFallbackPlugin.ts";
 import { containerUnitFallbackPlugin } from "./scripts/containerUnitFallbackPlugin.ts";
 import { unusedIconWeightPlugin } from "./scripts/unusedIconWeightPlugin.ts";
 import { fasterPreloadHelperPlugin } from "./scripts/fasterPreloadHelperPlugin.ts";
+import { editorSiteInfoPlugin } from "./scripts/editorSiteInfoPlugin.ts";
 import { legacyStylesheetsDevPlugin } from "./scripts/legacyStylesheetsDevPlugin.ts";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -1099,6 +1100,10 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
         ],
         siteOrigin,
         extraSources: environment.CSP_EXTRA_SOURCES,
+      }),
+      editorSiteInfoPlugin({
+        apiBaseUrl: config.VITE_API_BASE_URL,
+        siteOrigin,
       }),
       extraStyleSourcesPlugin(),
       tailwindcss(),

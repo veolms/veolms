@@ -20,5 +20,27 @@ export function getCoreRoutes(): RouteConfigEntry[] {
       "routes/workshops/live.tsx",
       { id: "workshop-live", caseSensitive: true },
     ),
+    // The VS Code extension's sign-in (docs/superpowers/plans/
+    // 2026-12-15-vscode-extension-phase-1.md): single-card pages with no shell.
+    route("editor/connect", "routes/editor/connect.tsx", {
+      id: "editor-connect",
+      caseSensitive: true,
+    }),
+    route("editor/signed-out", "routes/editor/signed-out.tsx", {
+      id: "editor-signed-out",
+      caseSensitive: true,
+    }),
+    // The only address the extension's panel loads: never prerendered (see
+    // staticApplicationPages), so the Worker serves it with the framing headers.
+    route("editor/frame", "routes/editor/frame.tsx", {
+      id: "editor-frame",
+      caseSensitive: true,
+    }),
+    // A local lab's tests, run and submitted on the page the editor frames
+    // (`/editor/frame?next=/editor/lab-run?assignment=…`); never prerendered.
+    route("editor/lab-run", "routes/editor/lab-run.tsx", {
+      id: "editor-lab-run",
+      caseSensitive: true,
+    }),
   ];
 }

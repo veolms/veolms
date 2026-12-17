@@ -1,3 +1,4 @@
+import { useEmbedMode } from "../embedMode";
 import { getSidebarPresentation } from "../sidebarVisibility";
 import type { SidebarMode } from "../../settings/settingsPreferences";
 import {
@@ -57,7 +58,10 @@ export function useSidebarPresentation({
   const renderedSidebarWidth = sidebarWidth;
   const { collapsed: sidebarCollapsed, hidden: sidebarHidden } =
     getSidebarPresentation(renderedSidebarMode);
-  const sidebarPresentedAsOverlay = sidebarHidden || compactNavigation;
+  // In the editor's panel the sidebar is never shown, so the page takes its width.
+  const embedded = useEmbedMode();
+  const sidebarPresentedAsOverlay =
+    sidebarHidden || compactNavigation || embedded;
   const sidebarVisuallyCollapsed =
     sidebarCollapsed && !sidebarPresentedAsOverlay;
 

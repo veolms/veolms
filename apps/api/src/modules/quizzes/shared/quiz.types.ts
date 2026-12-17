@@ -7,6 +7,7 @@ import type { Database } from "@veolms/database";
 import type { AccessService } from "../../access/access.service.ts";
 import type { AuthService } from "../../auth/index.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
+import type { LearningSignalService } from "../../notifications/learning-signal.service.ts";
 
 export interface QuizServiceOptions {
   database: Kysely<Database>;
@@ -14,6 +15,8 @@ export interface QuizServiceOptions {
   authService: AuthService;
   courseService: CourseService;
   accessService: AccessService;
+  /** Tells the learner's open streams a quiz was submitted; made when left out. */
+  learningSignal?: LearningSignalService;
   /** Rebuilds a course's public page after its quizzes change. */
   staticPages?: { requestRefresh(input: { courseId: string }): unknown };
 }

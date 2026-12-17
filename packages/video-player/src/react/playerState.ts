@@ -89,8 +89,21 @@ export interface PlayerUiState {
   theater: boolean;
   hud: PlayerHudMessage | null;
   brightness: number;
+  /**
+   * The phone's media volume (0 to 1) while the page lets the player use it
+   * (`systemVolume` on the player), or null. Set, it is the volume shown and
+   * changed by the person's controls; the element's own volume then stays a
+   * gain the page may lower for a moment (a fade), resting at 1.
+   */
+  systemVolume: number | null;
   strainNotice: PlayerStrainNotice | null;
   zoom: PlayerZoomState;
+  /**
+   * Whether the brightness is the screen's (`systemBrightness` on the
+   * player, inside a native app). Then the screen itself dims and the
+   * player draws no scrim of its own.
+   */
+  systemBrightness: boolean;
 }
 
 export interface PlayerSnapshot {
@@ -117,8 +130,10 @@ export function createInitialPlayerUiState(): PlayerUiState {
     theater: false,
     hud: null,
     brightness: MAX_PLAYER_BRIGHTNESS,
+    systemVolume: null,
     strainNotice: null,
     zoom: createInitialPlayerZoomState(),
+    systemBrightness: false,
   };
 }
 

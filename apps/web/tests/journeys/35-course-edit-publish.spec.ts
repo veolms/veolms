@@ -155,6 +155,7 @@ test("a draft says what to fix before Publish, the checklist opens that part, an
     mimeType: "image/png",
     buffer: THUMBNAIL,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await thumbnailSaved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 

@@ -1,0 +1,191 @@
+import type { Attempt } from "./attempts.ts";
+import { escapeHtml as esc } from "./panel-chrome.ts";
+import type { RunState } from "./run-check.ts";
+
+export interface StripModel {
+  /** What kind of lab, for the learner: "Node.js". */
+  kind: string;
+  /** "Lab 3 of 5", when the course outline is known. */
+  position?: string;
+  title: string;
+  /** Already plain text (see plainTask). */
+  task: string;
+  state: RunState;
+  /** Newest first. */
+  attempts: Pick<Attempt, "n" | "at" | "passed" | "total" | "sent">[];
+  /** The attempt shown beside the code, if any. */
+  viewing?: number;
+  /** For "4 min ago"; defaults to now. */
+  now?: number;
+  /** Shown in "Sent to …". */
+  displayName?: string;
+}
+
+/** The task's first two lines as plain text: markdown symbols removed. */
+export function plainTask(statement: string): string {
+  return statement
+    .split(/\r?\n/)
+    .map((l) =>
+      l
+        .replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/(\*\*|__|`|\*|_)/g, "")
+        .trim(),
+    )
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("\n");
+}
+
+function ago(iso: string, now: number): string {
+  const min = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!(min >= 1)) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+const icon = (d: string) =>
+  `<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="${d}"/></svg>`;
+// Shapes of the codicons play, check and warning.
+const PLAY = icon("M4 2.5v11l9-5.5z");
+const CHECK = icon("M6.5 11.5 3 8l1-1 2.5 2.5L12 4l1 1z");
+const WARN = icon("M8 1.5 15 14H1zM7.4 6v4h1.2V6zm0 5v1.2h1.2V11z");
+
+const CSS = `
+body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-height:100vh;box-sizing:border-box;color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family)}
+.kind{color:var(--vscode-descriptionForeground);font-size:12px}
+.title{font-size:17px;font-weight:600;margin:-8px 0 0;color:var(--vscode-foreground)}
+.task{color:var(--vscode-descriptionForeground);margin:-6px 0 0;font-size:13px;white-space:pre-line}
+.link{background:none;border:0;padding:0;color:var(--vscode-textLink-foreground);cursor:pointer;font:inherit;text-align:left;width:fit-content}
+.link:hover{color:var(--vscode-textLink-activeForeground);text-decoration:underline}
+.big{height:44px;width:100%;border:1px solid var(--vscode-button-border,var(--vscode-contrastBorder,transparent));border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
+.big:hover:not(:disabled){background:var(--vscode-button-hoverBackground)}
+.big:disabled{opacity:.7;cursor:default}
+.big kbd{font:12px var(--vscode-font-family);opacity:.8;border:1px solid var(--vscode-button-foreground);border-radius:3px;padding:0 5px}
+.ghost{height:30px;width:100%;border:1px solid var(--vscode-button-secondaryBackground);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:4px;font:inherit;cursor:pointer}
+.score{display:flex;align-items:baseline;gap:8px}
+.score b{font-size:22px;font-weight:600}
+.score span{color:var(--vscode-descriptionForeground)}
+.bar{display:flex;gap:3px;margin-top:-6px}
+.seg{flex:1;height:5px;border-radius:2px;background:var(--vscode-editorWidget-border)}
+.seg.ok{background:var(--vscode-testing-iconPassed)}
+.seg.x{background:var(--vscode-testing-iconFailed)}
+.seg.d{background:var(--vscode-progressBar-background)}
+.seg.o{background:var(--vscode-editorWidget-border)}
+.sent{display:flex;align-items:center;gap:8px;color:var(--vscode-descriptionForeground);font-size:12.5px}
+.sent.good .ic{color:var(--vscode-testing-iconPassed)}
+.sent.wait .ic{color:var(--vscode-editorWarning-foreground)}
+select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
+:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
+`;
+
+const SCRIPT = `const vs=acquireVsCodeApi();
+document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
+document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});`;
+
+export function stripHtml(
+  model: StripModel,
+  nonce: string,
+  cspSource: string,
+): string {
+  const now = model.now ?? Date.now();
+  const name = model.displayName ?? "ProCodrr";
+  const { state, viewing } = model;
+  const newest = model.attempts[0];
+
+  const kind =
+    viewing !== undefined
+      ? `Looking at attempt ${viewing}`
+      : [model.position, model.kind].filter(Boolean).join(" · ");
+  const task =
+    viewing !== undefined
+      ? "Left: attempt " + viewing + ". Right: your code now."
+      : model.task;
+
+  let action: string;
+  if (viewing !== undefined)
+    action = `<button class="big" data-type="restore" data-n="${Number(viewing)}">Restore attempt ${viewing}</button>
+<button class="ghost" data-type="back">Back to my code</button>`;
+  else if (state.phase === "running")
+    action = `<button class="big" id="run" disabled>Checking… ${state.done} of ${state.total}</button>`;
+  else
+    action = `<button class="big" id="run" data-type="run">${PLAY}Run &amp; check <kbd>Ctrl Enter</kbd></button>`;
+
+  let score = "";
+  if (viewing === undefined) {
+    if (state.phase === "running") {
+      const segs = Array.from(
+        { length: state.total },
+        (_, i) => `<i class="seg ${i < state.done ? "d" : "o"}"></i>`,
+      ).join("");
+      score = `<div class="bar" aria-hidden="true">${segs}</div>`;
+    } else if (state.phase === "finished") {
+      const results = state.report.results;
+      const passed = results.filter((r) => r.passed).length;
+      const segs = results
+        .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
+        .join("");
+      const line =
+        state.sent === "sent"
+          ? `<div class="sent good">${CHECK}Sent to ${esc(name)}</div>`
+          : `<div class="sent wait">${WARN}You are offline. This attempt is sent when you are back online.</div>`;
+      score = `<div class="score"><b>${passed} of ${results.length}</b><span>checks passed</span></div>
+<div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
+${line}`;
+    } else if (newest) {
+      score = `<div class="score"><b>${newest.passed} of ${newest.total}</b><span>checks passed</span></div>`;
+    }
+  }
+
+  const picked = viewing ?? newest?.n;
+  const options = model.attempts
+    .map(
+      (a) =>
+        `<option value="${a.n}"${a.n === picked ? " selected" : ""}>${esc(
+          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)} · ${a.sent === "sent" ? "sent" : "not sent"}`,
+        )}</option>`,
+    )
+    .join("");
+  const select = model.attempts.length
+    ? `<select id="attempts" aria-label="Attempts on this lab">${options}</select>`
+    : "";
+
+  const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<style nonce="${nonce}">${CSS}</style></head>
+<body>
+<div class="kind">${esc(kind)}</div>
+<div class="title">${esc(model.title)}</div>
+<div class="task">${esc(task)}</div>
+${viewing === undefined ? '<button class="link" data-type="task">Read the whole task</button>' : ""}
+${action}
+${score}
+${select}
+<script nonce="${nonce}">${SCRIPT}</script>
+</body></html>`;
+}
+
+export type StripMessage =
+  { type: "run" | "task" | "back" } | { type: "view" | "restore"; n: number };
+
+/** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
+export function parseStripMessage(
+  m: unknown,
+  knownAttempts: number[],
+): StripMessage | undefined {
+  if (typeof m !== "object" || m === null) return undefined;
+  const { type, n } = m as { type?: unknown; n?: unknown };
+  if (type === "run" || type === "task" || type === "back") return { type };
+  if (
+    (type === "view" || type === "restore") &&
+    Number.isInteger(n) &&
+    knownAttempts.includes(n as number)
+  )
+    return { type, n: n as number };
+  return undefined;
+}

@@ -125,6 +125,8 @@ export interface SessionTable {
   location_city: string | null;
   location_region: string | null;
   location_country: string | null;
+  /** Set on the login of a page shown inside the VS Code editor (editor_tokens). */
+  editor_token_id: string | null;
   mfa_verified: Generated<boolean>;
   active_sessions_verified_at: Date | null;
   revoked_at: Date | null;

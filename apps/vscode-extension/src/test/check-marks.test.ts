@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+
+import { createCheckMarks, type MarksPort } from "../check-marks.ts";
+
+const folder = join("lab");
+const r = (o: object) => ({
+  id: "x",
+  name: "n",
+  hidden: false,
+  passed: true,
+  ms: 1,
+  ...o,
+});
+
+function setup() {
+  const calls = {
+    items: [] as Parameters<MarksPort["items"]>[0][],
+    finish: [] as Parameters<MarksPort["finish"]>[0][],
+  };
+  const port: MarksPort = {
+    items: (i) => void calls.items.push(i),
+    finish: (o) => void calls.finish.push(o),
+  };
+  const marks = createCheckMarks(port);
+  const finished = (results: object[], showHiddenInputs = false) =>
+    marks.finished({
+      folder,
+      entry: "server.js",
+      showHiddenInputs,
+      results: results.map(r) as never,
+    });
+  return { calls, marks, finished };
+}
+
+describe("createCheckMarks", () => {
+  it("one item per check", () => {
+    const { calls, finished } = setup();
+    finished([
+      { id: "a", name: "A" },
+      { id: "b", name: "B", passed: false, file: "src/f.js", line: 4 },
+    ]);
+    assert.deepEqual(calls.items[0], [
+      { id: "a", label: "A", file: join(folder, "server.js"), line: 0 },
+      { id: "b", label: "B", file: join(folder, "src/f.js"), line: 3 },
+    ]);
+  });
+  it("failed checks get a message", () => {
+    const { calls, finished } = setup();
+    finished([
+      { id: "a", passed: false, message: "no", expected: "1", actual: "2" },
+    ]);
+    const o = calls.finish[0]![0]!;
+    assert.equal(o.passed, false);
+    assert.equal(o.text, "no");
+  });
+  it("hidden failures stay plain unless hidden inputs are shown", () => {
+    const hidden = {
+      hidden: true,
+      passed: false,
+      name: "H",
+      message: "secret",
+      expected: "1",
+      actual: "2",
+    };
+    const a = setup();
+    a.finished([hidden]);
+    assert.equal(a.calls.finish[0]![0]!.text, "Hidden check failed.");
+    assert.equal(a.calls.items[0]![0]!.label, "H");
+    const b = setup();
+    b.finished([hidden], true);
+    assert.equal(b.calls.finish[0]![0]!.text, "secret");
+  });
+  it("a check with no file points at the entry's first line", () => {
+    const { calls, finished } = setup();
+    finished([{ passed: false, message: "m" }]);
+    assert.deepEqual(calls.items[0], [
+      { id: "x", label: "n", file: join(folder, "server.js"), line: 0 },
+    ]);
+  });
+});

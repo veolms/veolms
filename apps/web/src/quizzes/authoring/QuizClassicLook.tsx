@@ -679,9 +679,9 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                         />
                       )}
                       <p className="max-w-md text-[0.72rem] leading-relaxed text-(--muted)">
-                        Learners who have not handed the quiz in restart on the
-                        new questions. Attempts already handed in keep their
-                        marks.
+                        Learners halfway through the quiz finish it on the
+                        questions they started with. New attempts get the new
+                        questions. Attempts already handed in keep their marks.
                       </p>
                     </div>
                   ) : authoring.assignment &&
