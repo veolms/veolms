@@ -274,6 +274,20 @@ export async function updateQuiz(
     .executeTakeFirstOrThrow();
 }
 
+/**
+ * Takes the quiz's row for this transaction. Publish and hide take it first,
+ * so they work one at a time per quiz and each reads what the other left.
+ */
+export async function lockQuiz(database: DatabaseExecutor, quizId: string) {
+  return await database
+    .selectFrom("quizzes")
+    .select("id")
+    .where("id", "=", quizId)
+    .where("deleted_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
 export async function softDeleteQuiz(
   database: DatabaseExecutor,
   quizId: string,
