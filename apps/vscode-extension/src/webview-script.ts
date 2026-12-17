@@ -126,6 +126,8 @@ export function relayScript(siteOrigin: string): string {
     if (!target || !target.closest) return;
     var part = target.closest("[data-part]");
     if (part) {
+      // The tab already shown stays as it is: reopening it would drop a check's results.
+      if (part.getAttribute("aria-current") === "true") return;
       var index = Number(part.getAttribute("data-part"));
       if (index >= 0 && Math.floor(index) === index && part.getAttribute("data-part") !== "") {
         vscode.postMessage({ kind: "openPart", index: index });

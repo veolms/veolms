@@ -589,6 +589,7 @@ export default function Root() {
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />
+        <EditorTheme />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

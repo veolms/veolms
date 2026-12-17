@@ -100,14 +100,16 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       setReport(result);
       // The editor shows the count in its list and status bar; a failed
       // report only means it shows nothing new.
+      // A lab with no tests is done once checked, as the server records it.
+      const total = result.tests.length;
       const passed = result.tests.filter(
         (test) => test.status === "passed",
       ).length;
       void editor
-        .labResult(assignmentId, {
-          passed,
-          total: Math.max(result.tests.length, 1),
-        })
+        .labResult(
+          assignmentId,
+          total === 0 ? { passed: 1, total: 1 } : { passed, total },
+        )
         .catch(() => {});
       // The tested files, not whatever is on disk by now.
       submitter.submit(submissionBody(lesson, files, result));

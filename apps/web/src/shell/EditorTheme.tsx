@@ -44,10 +44,18 @@ const MAP: Record<string, string[]> = {
 
 function apply({ kind, vars }: EditorTheme) {
   const root = document.documentElement;
+  // High Contrast buttons are only an outline: the page keeps its own filled ones.
+  const contrast = kind === "hc" || kind === "hc-light";
   for (const [from, targets] of Object.entries(MAP)) {
     const value = vars[from];
-    if (value === undefined || !isSafe(value)) continue;
-    for (const target of targets) root.style.setProperty(target, value);
+    const use =
+      value !== undefined &&
+      isSafe(value) &&
+      !(contrast && from.startsWith("--vscode-button-"));
+    // A theme without this colour must not keep the last theme's.
+    for (const target of targets)
+      if (use) root.style.setProperty(target, value);
+      else root.style.removeProperty(target);
   }
   const light = kind === "light" || kind === "hc-light";
   root.dataset.theme = light ? "light" : "dark";

@@ -447,7 +447,7 @@ describe("the panel's relay script: the frame around the page", () => {
     const p = page();
     const tab = {
       closest: (s: string) => (s === "[data-part]" ? tab : null),
-      getAttribute: () => "2",
+      getAttribute: (name: string) => (name === "data-part" ? "2" : null),
     };
     p.click(tab);
     assert.deepEqual(JSON.parse(JSON.stringify(p.toHost)), [
@@ -455,12 +455,23 @@ describe("the panel's relay script: the frame around the page", () => {
     ]);
   });
 
+  it("passes on nothing for the tab already shown, so its page keeps its results", () => {
+    const p = page();
+    const tab = {
+      closest: (s: string) => (s === "[data-part]" ? tab : null),
+      getAttribute: (name: string) =>
+        name === "data-part" ? "2" : name === "aria-current" ? "true" : null,
+    };
+    p.click(tab);
+    assert.deepEqual(p.toHost, []);
+  });
+
   it("passes on nothing for a part number that is not a whole number", () => {
     const p = page();
     for (const n of ["x", "-1", "1.5", ""]) {
       const tab = {
         closest: (s: string) => (s === "[data-part]" ? tab : null),
-        getAttribute: () => n,
+        getAttribute: (name: string) => (name === "data-part" ? n : null),
       };
       p.click(tab);
     }
