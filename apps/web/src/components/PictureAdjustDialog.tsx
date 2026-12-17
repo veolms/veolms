@@ -54,9 +54,17 @@ export function PictureAdjustDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
+    // The page behind must not scroll while the dialog is open.
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = before;
+    };
   }, []);
 
-  const handleCropComplete = useCallback((_area: Area, pixels: Area) => {
+  // Also on a plain move (Reset at 100% zoom): the kept area is always the one shown.
+  const handleCropArea = useCallback((_area: Area, pixels: Area) => {
     setArea(pixels);
   }, []);
 
@@ -82,6 +90,23 @@ export function PictureAdjustDialog({
       onCancel={(event) => {
         event.preventDefault();
         close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        // Keep Tab inside the dialog: it goes round, not out to the page.
+        const items = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            "button:not(:disabled), input:not(:disabled), [tabindex='0']",
+          ),
+        ];
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!first || !last) return;
+        const edge = event.shiftKey ? first : last;
+        if (document.activeElement === edge) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
       }}
       className="fixed inset-0 top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) m-auto max-h-[calc(100dvh-1.5rem-var(--app-inset-top)-var(--app-inset-bottom))] w-[min(calc(100vw-2rem-var(--app-inset-left)-var(--app-inset-right)),36rem)] max-w-none overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-5 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs max-[430px]:p-4"
     >
@@ -112,7 +137,7 @@ export function PictureAdjustDialog({
         className="relative mx-auto mt-4 w-full touch-none overflow-hidden rounded-xl bg-(--canvas) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] [&_.reactEasyCrop_Container]:rounded-[inherit] [&_.reactEasyCrop_CropArea]:border-0! [&_.reactEasyCrop_CropArea]:shadow-none!"
         style={{
           aspectRatio: aspect,
-          width: `min(100%, max(12rem, calc((100dvh - 16rem) * ${aspect})))`,
+          width: `min(100%, max(12rem, calc((100dvh - 20rem - var(--app-inset-top) - var(--app-inset-bottom)) * ${aspect})))`,
         }}
         role="group"
         aria-label="Picture frame. Use the arrow keys to move the picture."
@@ -127,7 +152,8 @@ export function PictureAdjustDialog({
           maxZoom={MAX_ZOOM}
           objectFit="cover"
           onCropChange={setCrop}
-          onCropComplete={handleCropComplete}
+          onCropAreaChange={handleCropArea}
+          onCropComplete={handleCropArea}
           onZoomChange={setZoom}
         />
       </div>

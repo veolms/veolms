@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { MEDIA_MAX_SIZES } from "@veolms/contracts";
+import { LESSON_CONTENT_MIME_TYPES, MEDIA_MAX_SIZES } from "@veolms/contracts";
 import { cropPictureToFile, loadImage } from "../../../lib/crop-picture";
 
 // Needed only once a picture is picked, so it is not part of the editor.
@@ -35,7 +35,7 @@ interface Pending {
  * The adjust step before a picture is uploaded: `request(file, onReady)`
  * opens the dialog; "Use picture" cuts the framed part out of the file and
  * hands that new file to `onReady`. A file the upload would refuse anyway
- * (not a picture, empty, over the size limit) or that this browser cannot
+ * (not a PNG, JPG, WebP or GIF, empty, over the size limit) or that this browser cannot
  * show (or whose dialog cannot be fetched) skips the dialog and goes
  * straight to `onReady`, so the upload's own message shows. Render `dialog`
  * once.
@@ -51,6 +51,8 @@ export function usePictureAdjust(options: {
   const [error, setError] = useState<string | null>(null);
   const pendingUrl = pending?.url;
   const mounted = useRef(true);
+  // A later pick wins: an earlier file that finishes decoding afterwards is dropped.
+  const latest = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -69,7 +71,9 @@ export function usePictureAdjust(options: {
   const request = useCallback(
     (file: File, onReady: (adjusted: File) => void) => {
       const adjustable =
-        file.type.toLowerCase().startsWith("image/") &&
+        (LESSON_CONTENT_MIME_TYPES.image as readonly string[]).includes(
+          file.type.toLowerCase(),
+        ) &&
         file.size > 0 &&
         file.size <= MEDIA_MAX_SIZES.image;
       if (!adjustable) {
@@ -77,12 +81,13 @@ export function usePictureAdjust(options: {
         return;
       }
       const url = URL.createObjectURL(file);
+      const turn = ++latest.current;
       const opener = document.activeElement;
       // Everything that can fail happens before the dialog opens, so it is
       // never left blank or crashing the editor.
       Promise.all([loadImage(url), loadDialog()]).then(
         () => {
-          if (!mounted.current) {
+          if (!mounted.current || turn !== latest.current) {
             URL.revokeObjectURL(url);
             return;
           }
@@ -91,7 +96,7 @@ export function usePictureAdjust(options: {
         },
         () => {
           URL.revokeObjectURL(url);
-          onReady(file);
+          if (turn === latest.current) onReady(file);
         },
       );
     },
@@ -101,6 +106,7 @@ export function usePictureAdjust(options: {
   const dialog = pending ? (
     <Suspense fallback={null}>
       <PictureAdjustDialog
+        key={pending.url}
         imageUrl={pending.url}
         aspect={PICTURE_SHAPES[shape].aspect}
         title={title}
