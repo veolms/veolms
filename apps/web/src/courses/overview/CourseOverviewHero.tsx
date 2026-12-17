@@ -25,7 +25,7 @@ export interface CourseOverviewHeroProps {
   duration: string;
   thumbnail: string;
   thumbnailSrcSet?: Course["thumbnailSrcSet"];
-  /** Fills the hero behind the text once it is wide (desktop); see the artwork. */
+  /** A 3:1 picture in a frame beside the text once the hero is wide (desktop); see the artwork. */
   banner?: string;
   bannerSrcSet?: Course["bannerSrcSet"];
   onBack?: () => void;
@@ -142,13 +142,21 @@ export const overviewColumnClasses =
  */
 export const heroPlacementClasses: Record<
   HeroPlacement,
-  { surface: string; controls: string; text: string; pill: string }
+  {
+    surface: string;
+    controls: string;
+    text: string;
+    pill: string;
+    /** The banner frame's distance from the hero's right edge: the buttons' own. */
+    bannerInset: string;
+  }
 > = {
   card: {
     surface: `${heroSurfaceClasses} rounded-2xl border border-white/8 shadow-(--card-shadow)`,
     controls: "p-3 @3xl/hero:p-5",
     text: `${heroTextClasses} px-4 @3xl/hero:pl-5`,
     pill: "right-5",
+    bannerInset: "right-5",
   },
   edge: {
     // Edge to edge above 640px it reaches the screen's top: its content starts
@@ -166,6 +174,9 @@ export const heroPlacementClasses: Record<
     // in the boxes below does (they run to the edges there).
     text: `${heroTextClasses} pb-10! @3xl/hero:min-h-[calc(clamp(15rem,28cqi,max(17rem,min(15cqi,21rem)))_+_1rem)]! px-[calc(var(--application-page-inline-gutter)_+_1rem)] max-[640px]:px-4 @3xl/hero:pl-[max(var(--application-page-inline-gutter),(100cqi_-_68.75rem)/2)]`,
     pill: "right-(--application-page-inline-gutter) @3xl/hero:bottom-10!",
+    // Below the status bar like its controls, where the hero reaches the top.
+    bannerInset:
+      "right-(--application-page-inline-gutter) [:root[data-content-layout=edge-to-edge]_&]:top-[calc(1.25rem+var(--app-inset-top))]",
   },
 };
 
@@ -264,9 +275,11 @@ export function CourseOverviewHero({
   // Wide, the title starts on a line of its own under the back link.
   const wideTop = onBack ? "@3xl/hero:pt-16" : "@3xl/hero:pt-6";
   // Beside a picture the text keeps to its half; alone it may run wider.
-  const wideWidth = thumbnail
-    ? "@3xl/hero:max-w-[52%]"
-    : "@3xl/hero:max-w-[72%]";
+  const wideWidth =
+    thumbnail || banner ? "@3xl/hero:max-w-[52%]" : "@3xl/hero:max-w-[72%]";
+  // With a banner the title never reaches over the picture: it keeps to its
+  // column. With only a thumbnail it may run on over the picture's faded edge.
+  const titleMayOverrun = !banner;
   // A long title takes smaller type, so it does not push the hero to twice
   // its height. Sized against the hero's own width (cqi), not the window's;
   // a short title grows a little more on a hero as wide as a large monitor.
@@ -279,7 +292,9 @@ export function CourseOverviewHero({
           // the room: from 68rem of hero it may run past its column, up to
           // 62% of the hero, over the picture's faded edge. It still wraps
           // if it is longer than that.
-          "text-[clamp(1.6rem,1rem+2.6cqi,max(2.5rem,min(2.3cqi,3.25rem)))] @[68rem]/hero:w-max @[68rem]/hero:max-w-[62cqi]";
+          titleMayOverrun
+          ? "text-[clamp(1.6rem,1rem+2.6cqi,max(2.5rem,min(2.3cqi,3.25rem)))] @[68rem]/hero:w-max @[68rem]/hero:max-w-[62cqi]"
+          : "text-[clamp(1.6rem,1rem+2.6cqi,max(2.5rem,min(2.3cqi,3.25rem)))]";
 
   return (
     <section
@@ -296,6 +311,7 @@ export function CourseOverviewHero({
         thumbnailSrcSet={thumbnailSrcSet}
         banner={banner}
         bannerSrcSet={bannerSrcSet}
+        bannerInset={placed.bannerInset}
         onPreview={preview?.onOpen}
         previewDisabled={preview?.disabled}
         previewLabel={preview?.kind === "open" ? openLabel : undefined}
