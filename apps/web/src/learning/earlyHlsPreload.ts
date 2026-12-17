@@ -94,7 +94,7 @@ function startPreloadForBootstrap(
   } | null>,
   speculative = false,
   segmentPrefetchLimit?: number,
-  holdLicence = false,
+  warmLicence = false,
 ) {
   // Nothing to warm up where the video cannot stream (an iPhone before iOS
   // 17.1): the lesson says so instead of playing (mediaSourceSupport.ts).
@@ -118,7 +118,7 @@ function startPreloadForBootstrap(
       refreshSegmentToken,
       segmentPrefetchLimit,
     }),
-    { speculative, holdLicence },
+    { speculative, warmLicence },
   );
   inFlight = { key, promise };
   mark("shaka-preload-started");
@@ -272,11 +272,12 @@ function mayReplacePreloadSession(): boolean {
  * weak guess: see scheduleLessonHoverPreload). Every failure is silent;
  * opening the lesson then works as it always has.
  *
- * The video's licence waits until the lesson is opened (`unlock: false`,
- * the default): the key server counts each video a learner gets a licence
- * for, and stops one past 30 in an hour, so a pointer crossing a list must
- * not count every row it rests on (9 Dec 2026). `unlock: true` fetches it
- * now, for the next lesson in the open one's last minute.
+ * The video's licence is fetched as a warm-up (`unlock: false`, the
+ * default): the key server counts a warm-up at a fraction of the video's
+ * length and refuses them past a few an hour, so a pointer crossing a list
+ * is not mistaken for someone copying the course (9 Dec 2026). `unlock:
+ * true` asks for it as a real one, for the next lesson in the open one's
+ * last minute.
  */
 export async function preloadLessonPlayback(
   courseSlug: string,

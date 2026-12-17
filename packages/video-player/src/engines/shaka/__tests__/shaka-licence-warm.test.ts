@@ -1,9 +1,9 @@
 /// <reference types="node" />
 /**
- * A hovered lesson's preload fetches the start of its video but holds its
- * licence until the lesson is opened: the key server counts every video a
- * learner gets a licence for (30 an hour), and on 9 Dec 2026 two learners
- * were stopped having played none of the 30 videos their hovers counted.
+ * A hovered lesson's preload asks for its licence as a warm-up (`warm=1`):
+ * the key server counts the video time a learner takes keys for (4 hours an
+ * hour at most) but counts a warm-up at a fraction, so a pointer crossing a
+ * list of lessons is not mistaken for someone copying a course.
  *
  * Shaka is replaced by a stand-in whose networking engine keeps the request
  * filters a preload registers, so a test can run a request through them.
@@ -13,7 +13,6 @@ import { afterEach, beforeEach, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import {
-  abandonEarlyShakaPreloadSession,
   getEarlyShakaPreloadSession,
   releaseEarlyShakaLicence,
   setEarlyShakaPreloadSessionForTests,
@@ -22,6 +21,7 @@ import {
 
 const LICENSE = 2;
 const SEGMENT = 1;
+const LICENCE_URL = "https://api.test/v1/drm/clearkey/license";
 
 type Filter = (type: number, request: unknown) => unknown;
 
@@ -80,19 +80,12 @@ function preloadPlayer(): StandInPlayer {
   return player as unknown as StandInPlayer;
 }
 
-/** Runs a request through the player's filters; "sent" once they pass. */
-function send(player: StandInPlayer, type: number) {
-  const state = { outcome: "waiting" as "waiting" | "sent" | "failed" };
-  void (async () => {
-    for (const filter of player.filters) await filter(type, { uris: [] });
-  })().then(
-    () => (state.outcome = "sent"),
-    () => (state.outcome = "failed"),
-  );
-  return state;
+/** Runs a request through the player's filters; returns the uris it ends up with. */
+async function send(player: StandInPlayer, type: number, uri = LICENCE_URL) {
+  const request = { uris: [uri] };
+  for (const filter of player.filters) await filter(type, request);
+  return request.uris;
 }
-
-const settle = () => new Promise((done) => setTimeout(done, 5));
 
 beforeEach(() => {
   (globalThis as { document?: unknown }).document = {};
@@ -104,68 +97,47 @@ afterEach(() => {
   delete (globalThis as { document?: unknown }).document;
 });
 
-it("holds a hovered lesson's licence, not its segments, until it is opened", async () => {
+it("asks for a hovered lesson's licence as a warm-up, not its segments", async () => {
   await startEarlyShakaPreload(lesson(3), {
     runtimeLoader,
     speculative: true,
-    holdLicence: true,
+    warmLicence: true,
   });
   const player = preloadPlayer();
-  const segment = send(player, SEGMENT);
-  const licence = send(player, LICENSE);
-  await settle();
-  assert.equal(segment.outcome, "sent");
-  assert.equal(licence.outcome, "waiting");
+  assert.deepEqual(await send(player, SEGMENT, "https://cdn.test/s.m4s"), [
+    "https://cdn.test/s.m4s",
+  ]);
+  assert.deepEqual(await send(player, LICENSE), [`${LICENCE_URL}?warm=1`]);
+  assert.deepEqual(await send(player, LICENSE, `${LICENCE_URL}?scope=media`), [
+    `${LICENCE_URL}?scope=media&warm=1`,
+  ]);
 
-  // Another lesson being opened lets nothing through.
+  // Another lesson being opened changes nothing.
   releaseEarlyShakaLicence(lesson(4));
-  await settle();
-  assert.equal(licence.outcome, "waiting");
+  assert.deepEqual(await send(player, LICENSE), [`${LICENCE_URL}?warm=1`]);
 
   releaseEarlyShakaLicence(lesson(3));
-  await settle();
-  assert.equal(licence.outcome, "sent");
-  // Once opened, later licence requests are not held.
-  const later = send(player, LICENSE);
-  await settle();
-  assert.equal(later.outcome, "sent");
+  // Once opened, later licence requests are real ones.
+  assert.deepEqual(await send(player, LICENSE), [LICENCE_URL]);
 });
 
-it("lets the licence go when the page opening the lesson takes the preload over", async () => {
+it("makes the licence a real one when the page opening the lesson takes the preload over", async () => {
   await startEarlyShakaPreload(lesson(5), {
     runtimeLoader,
     speculative: true,
-    holdLicence: true,
-  });
-  const licence = send(preloadPlayer(), LICENSE);
-  await settle();
-  assert.equal(licence.outcome, "waiting");
-
-  await startEarlyShakaPreload(lesson(5), { runtimeLoader });
-  await settle();
-  assert.equal(licence.outcome, "sent");
-});
-
-it("never sends a held licence when the preload is dropped, and its player still goes", async () => {
-  await startEarlyShakaPreload(lesson(6), {
-    runtimeLoader,
-    speculative: true,
-    holdLicence: true,
+    warmLicence: true,
   });
   const player = preloadPlayer();
-  const licence = send(player, LICENSE);
-  await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
-  await settle();
-  assert.equal(licence.outcome, "failed");
-  assert.equal(player.destroyed, true);
+  assert.deepEqual(await send(player, LICENSE), [`${LICENCE_URL}?warm=1`]);
+
+  await startEarlyShakaPreload(lesson(5), { runtimeLoader });
+  assert.deepEqual(await send(player, LICENSE), [LICENCE_URL]);
 });
 
-it("does not hold the licence of a next lesson preloaded to play", async () => {
+it("does not mark the licence of a next lesson preloaded to play", async () => {
   await startEarlyShakaPreload(lesson(7), {
     runtimeLoader,
     speculative: true,
   });
-  const licence = send(preloadPlayer(), LICENSE);
-  await settle();
-  assert.equal(licence.outcome, "sent");
+  assert.deepEqual(await send(preloadPlayer(), LICENSE), [LICENCE_URL]);
 });

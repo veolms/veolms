@@ -21,6 +21,7 @@ import {
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
   accessValidityExtendedEventSchema,
+  drmWatchWarningEventSchema,
   moderationUserSuspendedEventSchema,
   moderationUserUnsuspendedEventSchema,
   paymentCompletedEventSchema,
@@ -392,6 +393,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         channels: commonChannels,
         mandatory: true,
         deepLink: "/discussions",
+      },
+    ];
+  },
+  "drm.watch_warning": async (payload) => {
+    const event = drmWatchWarningEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "drm.watch_warning",
+        category: "system",
+        templateKey: "drm.watch_warning",
+        templateData: {
+          level: event.level,
+          usedMinutes: event.usedMinutes,
+          budgetMinutes: event.budgetMinutes,
+          ...(event.blockedUntil ? { blockedUntil: event.blockedUntil } : {}),
+        },
+        // A security notice: it cannot be switched off.
+        channels: commonChannels,
+        mandatory: true,
+        deepLink: null,
       },
     ];
   },

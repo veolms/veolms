@@ -43,7 +43,8 @@ export type NotificationTemplateKey =
   | "workshop.recording_ready"
   | "workshop.updated"
   | "workshop.announced"
-  | "email.unsubscribed";
+  | "email.unsubscribed"
+  | "drm.watch_warning";
 
 export type NotificationTemplateData = Record<
   string,
