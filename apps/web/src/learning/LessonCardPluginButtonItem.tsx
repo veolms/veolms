@@ -90,6 +90,7 @@ export function LessonCardPluginButtonItem({
       onClick={pressButton}
       aria-label={label || undefined}
       hidden={empty}
+      disabled={empty}
     >
       <span ref={slotRef} aria-hidden="true" className="contents">
         <Action {...actionProps} />

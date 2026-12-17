@@ -195,7 +195,10 @@ export function LessonCardActionsMenu({
   const hasLearnerRows = Boolean(
     practice || hasResources || shownItems.length || buttonRows.length,
   );
-  if (!editLesson && !hasLearnerRows) {
+  const nothingToShow = !editLesson && !hasLearnerRows;
+  // Plugin buttons only know they are empty once drawn, so the menu stays in
+  // the page (its button put away) while there are some; they may fill in.
+  if (nothingToShow && !pluginButtons?.components.length) {
     return null;
   }
 
@@ -225,7 +228,7 @@ export function LessonCardActionsMenu({
         }}
       >
         <DropdownMenuTrigger
-          className={TRIGGER_CLASS}
+          className={nothingToShow ? "hidden" : TRIGGER_CLASS}
           aria-label={`More for ${lessonTitle}`}
           aria-pressed={anyActive ? true : undefined}
           title="More"
