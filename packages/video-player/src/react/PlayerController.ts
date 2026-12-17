@@ -1235,7 +1235,7 @@ export class PlayerController {
         else await container.webkitRequestFullscreen?.();
       } catch (error) {
         if (!options.pageFallback) throw error;
-        this.enterPageFullscreenShell(container);
+        this.enterPageFullscreenShell(container, true);
         this.upgradeOnNextTap(container);
       }
     }
@@ -1265,7 +1265,7 @@ export class PlayerController {
         : container.webkitRequestFullscreen?.();
       void Promise.resolve(request).catch(() => {
         // Still refused: the page's full screen goes back up.
-        this.enterPageFullscreenShell(container);
+        this.enterPageFullscreenShell(container, true);
         this.syncFullscreen();
       });
     };
@@ -1273,9 +1273,13 @@ export class PlayerController {
     this.#dropPageFullscreenUpgrade = drop;
   }
 
-  private enterPageFullscreenShell(container: HTMLElement): void {
+  private enterPageFullscreenShell(
+    container: HTMLElement,
+    turnWhenUpright = false,
+  ): void {
     this.#pageFullscreenShell = container;
     enterPageFullscreen(container, {
+      turnWhenUpright,
       contentLandscape: () => this.isContentLandscape(),
       onExitRequest: () => void this.exitFullscreen().catch(() => undefined),
     });
