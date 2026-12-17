@@ -1137,6 +1137,21 @@ const serverConfigSchema = z.object({
   FLEET_MANAGER_ACCESS_KEY_ID: z.string().optional(),
   FLEET_MANAGER_SECRET_ACCESS_KEY: z.string().optional(),
 
+  /**
+   * Who re-runs a learner's lab code before a pass is trusted: `trust` (the
+   * learner's computer), `in-process` (this API), `lambda`. Unset: `trust`
+   * in production, `in-process` elsewhere.
+   */
+  CODE_CHECK_RUNNER: z.enum(["trust", "in-process", "lambda"]).optional(),
+  /** Required when CODE_CHECK_RUNNER=lambda. */
+  CODE_CHECK_LAMBDA_NAME: z.string().optional(),
+  /** Falls back to FLEET_MANAGER_LAMBDA_REGION, then STORAGE_REGION. */
+  CODE_CHECK_LAMBDA_REGION: z.string().optional(),
+  /** JSON `{"<kid>":"<base64url pkcs8 private key>"}`: keys that open sealed attempts. */
+  CODE_ATTEMPT_SEALING_KEYS: z.string().optional(),
+  /** Which kid in CODE_ATTEMPT_SEALING_KEYS the extension seals to now. */
+  CODE_ATTEMPT_SEALING_KID: z.string().optional(),
+
   // Razorpay Gateway
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
@@ -1404,8 +1419,14 @@ function resolveCorsOrigins(parsed: ParsedServerConfig): string[] {
 
 export type ServerConfig = Omit<
   ParsedServerConfig,
-  "RP_ID" | "WEBAUTHN_ORIGINS" | "CORS_ORIGINS" | "ACADEMY_NAME" | "RP_NAME"
+  | "RP_ID"
+  | "WEBAUTHN_ORIGINS"
+  | "CORS_ORIGINS"
+  | "ACADEMY_NAME"
+  | "RP_NAME"
+  | "CODE_CHECK_RUNNER"
 > & {
+  CODE_CHECK_RUNNER: "trust" | "in-process" | "lambda";
   ACADEMY_NAME: string;
   EMAIL_TRANSPORT: "smtp" | "console";
   /** A live deployment: NODE_ENV=production, or DEPLOYMENT=production. */
@@ -1530,6 +1551,18 @@ export function loadServerConfig(
     );
   }
 
+  const codeCheckRunner =
+    parsed.CODE_CHECK_RUNNER ??
+    (parsed.NODE_ENV === "production" ? "trust" : "in-process");
+  if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
+    throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
+  }
+  if (parsed.NODE_ENV === "production" && codeCheckRunner === "trust") {
+    console.warn(
+      "Lab passes are trusted from the learner's computer until CODE_CHECK_RUNNER=lambda.",
+    );
+  }
+
   const resolvedRpId = resolveWebAuthnRpId(parsed);
   const origins = resolveWebAuthnOrigins(parsed);
   const rpIds = resolveWebAuthnRpIds(resolvedRpId, origins);
@@ -1538,6 +1571,7 @@ export function loadServerConfig(
   const { RP_NAME: legacyAcademyName, ...current } = parsed;
   return {
     ...current,
+    CODE_CHECK_RUNNER: codeCheckRunner,
     ACADEMY_NAME: parsed.ACADEMY_NAME || legacyAcademyName || "VeoLMS",
     EMAIL_TRANSPORT: resolveEmailTransport(parsed),
     PRODUCTION_DEPLOYMENT: liveDeployment,

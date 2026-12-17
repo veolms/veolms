@@ -43,6 +43,7 @@
     "@google/genai": "3.6.1",
     "@simplewebauthn/server": "^13.3.2",
     "@veolms/api-core": "workspace:*",
+    "@veolms/code-checker": "workspace:*",
     "@veolms/config": "workspace:*",
     "@veolms/contracts": "workspace:*",
     "@veolms/database": "workspace:*",

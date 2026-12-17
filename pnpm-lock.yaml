@@ -117,6 +117,9 @@ importers:
       '@veolms/api-core':
         specifier: workspace:*
         version: link:../../packages/api-core
+      '@veolms/code-checker':
+        specifier: workspace:*
+        version: link:../../packages/code-checker
       '@veolms/config':
         specifier: workspace:*
         version: link:../../packages/config

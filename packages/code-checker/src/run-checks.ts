@@ -194,7 +194,12 @@ function runCase(
       options.signal?.removeEventListener("abort", onAbort);
       // Wait for the process to go: Windows cannot delete its working folder while it runs.
       if (child.exitCode === null && child.signalCode === null) {
-        child.once("close", () => resolve(value));
+        // A stuck kill must not hang the caller: give up waiting after 2 s.
+        const giveUp = setTimeout(() => resolve(value), 2000);
+        child.once("close", () => {
+          clearTimeout(giveUp);
+          resolve(value);
+        });
         killTree(child);
       } else resolve(value);
     };
