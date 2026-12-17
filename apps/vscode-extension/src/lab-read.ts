@@ -101,10 +101,15 @@ async function hasStrayFile(
 /**
  * Reads a lab's local files for the Run tests page. The page's bridge call
  * gives up after 10 s, so nothing here waits for a question to be answered.
+ * `allowOffline` (Run & check): an unreachable site does not stop the read, the
+ * files on disk are what runs. The page keeps the stop: it submits online itself.
  */
 export function createLabReader(deps: LabReaderDeps) {
   return {
-    async read(assignmentId: string): Promise<EditorReadLabFilesResult> {
+    async read(
+      assignmentId: string,
+      opts: { allowOffline?: boolean } = {},
+    ): Promise<EditorReadLabFilesResult> {
       const folder = await deps.folderOf(assignmentId);
       if (!folder)
         throw new LabFilesError("Open this lab from the course list first.");
@@ -115,14 +120,16 @@ export function createLabReader(deps: LabReaderDeps) {
           "Your online and local code differ. Answer the question in VS Code, then press the button again.",
         );
       const checked = await deps.check(folder, { wait: false });
-      if (checked === "failed")
+      const offline = checked === "failed";
+      if (offline && !opts.allowOffline)
         throw new LabFilesError(
           "Could not reach the site to check your code. Try again.",
         );
       if (checked === "blocked") throw differ();
       // A failed upload does not stop the read: the submission carries its own files.
       // A flush can open a new question (the online draft moved meanwhile).
-      if ((await deps.flush(folder)) === "blocked") throw differ();
+      // Offline there is nothing to upload: the site was just tried, and the check is not asked twice.
+      if (!offline && (await deps.flush(folder)) === "blocked") throw differ();
 
       const state = await readLabState(folder);
       if (!state || state.assignmentId !== assignmentId)

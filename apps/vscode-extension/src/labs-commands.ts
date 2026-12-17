@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
 
-import type { Api } from "./api.ts";
+import { ApiError, type Api } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
@@ -409,8 +409,9 @@ export function createLabs(deps: LabsDeps) {
   const runCheckNow = createRunCheck({
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
+    // The site may be down: the files on disk run, and the attempt waits to be sent.
     readFiles: async (_folder, state) =>
-      (await reader.read(state.assignmentId)).files,
+      (await reader.read(state.assignmentId, { allowOffline: true })).files,
     nodePath: () => nodeAt(currentEntry),
   });
   let currentEntry = "";
@@ -420,7 +421,17 @@ export function createLabs(deps: LabsDeps) {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
-      const lab = await prepareLab(args);
+      const lab = await prepareLab(args).catch(async (error) => {
+        // The course outline is not in memory and the site is down: a lab already on disk still runs.
+        const down =
+          error instanceof ApiError &&
+          (error.status === 0 || error.status >= 500);
+        const folder = down
+          ? await folderOfLab(args.site, args.assignmentId)
+          : undefined;
+        if (!folder) throw error;
+        return { folder };
+      });
       if (!lab) return;
       const state = await readLabState(lab.folder);
       if (!state)
@@ -536,16 +547,20 @@ export function createLabs(deps: LabsDeps) {
     );
   }
 
+  /** The folder of the lab this site's lab has on this computer, if any. */
+  async function folderOfLab(site: string | undefined, assignmentId: string) {
+    await scanned;
+    for (const folder of known.list()) {
+      const state = await readLabState(folder);
+      if (state?.assignmentId === assignmentId && state.site === site)
+        return folder;
+    }
+    return undefined;
+  }
+
   const reader = createLabReader({
     async folderOf(assignmentId) {
-      await scanned;
-      const site = await deps.signedInSite();
-      for (const folder of known.list()) {
-        const state = await readLabState(folder);
-        if (state?.assignmentId === assignmentId && state.site === site)
-          return folder;
-      }
-      return undefined;
+      return folderOfLab(await deps.signedInSite(), assignmentId);
     },
     check: (folder, opts) => sync.check(folder, opts),
     saveDirty,
