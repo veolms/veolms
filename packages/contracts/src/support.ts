@@ -186,12 +186,12 @@ export type UpdateSupportTicketRequest = z.infer<
   typeof updateSupportTicketRequestSchema
 >;
 
-/** An internal note rewritten by its author or an admin. */
-export const updateSupportNoteRequestSchema = z.strictObject({
+/** A staff message rewritten: a note by its author or an admin, a reply by its author. */
+export const updateSupportMessageRequestSchema = z.strictObject({
   content: z.string().trim().min(1).max(SUPPORT_MESSAGE_MAX_LENGTH),
 });
-export type UpdateSupportNoteRequest = z.infer<
-  typeof updateSupportNoteRequestSchema
+export type UpdateSupportMessageRequest = z.infer<
+  typeof updateSupportMessageRequestSchema
 >;
 
 export const pinSupportNoteRequestSchema = z.strictObject({
@@ -200,10 +200,11 @@ export const pinSupportNoteRequestSchema = z.strictObject({
 export type PinSupportNoteRequest = z.infer<typeof pinSupportNoteRequestSchema>;
 
 export const supportTicketParamsSchema = z.object({ ticketId: z.uuid() });
-export const supportNoteParamsSchema = z.object({
+export const supportMessageParamsSchema = z.object({
   ticketId: z.uuid(),
   messageId: z.uuid(),
 });
+export const supportNoteParamsSchema = supportMessageParamsSchema;
 
 /** `as=staff`: open it as the team, even a ticket the viewer sent themself. */
 export const supportTicketViewQuerySchema = z.object({
@@ -243,8 +244,10 @@ export const supportMessageSchema = z.strictObject({
   internal: z.boolean(),
   content: z.string(),
   createdAt: z.string(),
-  /** When an internal note was last edited; null when it never was. */
+  /** When a staff message (note or reply) was last edited; null when never. */
   editedAt: z.string().nullable(),
+  /** A deleted staff reply stays as a placeholder: empty content, no files. */
+  deletedAt: z.string().nullable(),
   /** Internal notes only: pinned to the top of the Activity log. */
   pinned: z.boolean(),
   attachments: z.array(supportAttachmentSchema),

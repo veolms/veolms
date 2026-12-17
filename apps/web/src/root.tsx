@@ -39,10 +39,12 @@ import { QueryProvider } from "./providers/query-provider";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
 import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
+import { EditorTheme } from "./shell/EditorTheme";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
 import { getOutdatedBrowserScript } from "./shell/outdatedBrowser";
 import { getTrailingDotHostRedirectScript } from "./shell/trailingDotHost";
+import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
@@ -352,6 +354,7 @@ export function Layout({ children }: LayoutProps) {
         <script
           dangerouslySetInnerHTML={{ __html: getSurfaceDepthBootstrapScript() }}
         />
+        <script dangerouslySetInnerHTML={{ __html: getCutoutSideScript() }} />
         <script
           dangerouslySetInnerHTML={{ __html: getScrollbarBootstrapScript() }}
         />
@@ -588,6 +591,7 @@ export default function Root() {
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />
+        <EditorTheme />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

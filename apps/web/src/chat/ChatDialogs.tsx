@@ -63,13 +63,13 @@ export function ChatDialog({
 }
 
 /** Dialog buttons: outlined; a tint and the accent edge on hover. */
-const pill =
+export const pill =
   "h-10 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-5 text-[0.88rem] font-semibold text-(--accent-ink) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98] disabled:opacity-50";
 /** The one that can't be undone: solid red, darker on hover. */
 const dangerPill =
   "h-10 cursor-pointer rounded-full border border-solid border-red-500 bg-red-500 px-5 text-[0.88rem] font-semibold text-white transition-colors hover:border-red-600 hover:bg-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 active:scale-[0.98] disabled:opacity-50";
 /** Cancel: quiet, a soft background on hover. */
-const quietPill =
+export const quietPill =
   "h-10 cursor-pointer rounded-full border-0 bg-transparent px-5 text-[0.88rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--chat-hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 
 /** WhatsApp's "Clear this chat?" / "Delete this chat?" */

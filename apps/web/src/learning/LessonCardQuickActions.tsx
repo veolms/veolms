@@ -2,6 +2,7 @@ import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
 import type { LessonCardMenuAction } from "./LessonCardActionsMenu";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
+import { OpenInEditorButton } from "./OpenInEditorButton";
 
 // Each tint is opaque, as the card's other buttons: it reads the same on the
 // active card's accent wash.
@@ -12,7 +13,8 @@ const QUIZ_BUTTON_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,#a0
  * The open lesson's notes and quiz, as buttons of their own beside the More
  * button: the two a learner reaches for most. They are never in the More
  * menu, which holds everything else the lesson offers. `className` says
- * when they are put away (a locked lesson).
+ * when they are put away (a locked lesson). "Open in VS Code" sits with
+ * them and opens whichever of the two is showing, in the learner's editor.
  */
 export function LessonCardQuickActions({
   notes,
@@ -54,6 +56,10 @@ export function LessonCardQuickActions({
           <ListChecks size={18} weight="bold" aria-hidden="true" />
         </button>
       ) : null}
+      <OpenInEditorButton
+        kind={quiz?.active || !notes ? "quiz" : "notes"}
+        lessonTitle={lessonTitle}
+      />
     </span>
   );
 }

@@ -50,10 +50,10 @@ export interface EarlyShakaPreloadSession {
   /** Stops following late extensions (see `followLateExtensions`). */
   unfollowExtensions?: () => void;
   /**
-   * Set when the preload may fetch the video but not its licence yet (a
-   * lesson merely hovered): see `holdLicence` in `startEarlyShakaPreload`.
+   * Set while the preload's licence requests are warm-ups (a lesson merely
+   * hovered): see `warmLicence` in `startEarlyShakaPreload`.
    */
-  licenceHold?: LicenceHold;
+  licenceWarm?: LicenceWarm;
   /**
    * The engine that adopted this preload's player when it attached (see
    * `claimEarlyShakaPreloadSession`). From then on the player is that
@@ -119,61 +119,47 @@ export function earlyShakaPreloadMatches(
 }
 
 /**
- * Keeps a preload's licence request waiting until the lesson is opened.
- * The key server counts every video whose licence a learner gets, and
- * stops one past 30 in an hour (a course being copied). A hover readies its
- * lesson, licence included, so a pointer crossing a list of lessons used to
- * unlock each row it rested on: two learners were stopped on 9 Dec 2026
- * having played none of the 30 videos counted. The manifest and first
- * segments are still fetched; only the licence waits, and goes out the
- * moment the lesson is opened (about one round trip before its picture).
+ * Marks a preload's licence request as a warm-up until its lesson is opened.
+ * A hover readies its lesson, licence included, so the click plays at once.
+ * The key server counts the video a learner takes keys for against an hourly
+ * budget of video time (a course being copied takes far more than anyone
+ * watches), but it counts a warm-up (`warm=1`) at a fraction, and refuses
+ * warm-ups past a small number an hour: a refused warm-up costs the learner
+ * nothing, the open then asks for the keys as usual. A pointer crossing a
+ * list of lessons used to count every row it rested on (9 Dec 2026).
  */
-interface LicenceHold {
+interface LicenceWarm {
+  /** The lesson was opened: its licence requests are real from now on. */
   released: boolean;
   release(): void;
-  /** The player is going away: the waiting request fails, nothing is sent. */
-  cancel(): void;
-  wait: Promise<void>;
 }
 
-function createLicenceHold(): LicenceHold {
-  let resolve: () => void = () => undefined;
-  let reject: (reason: unknown) => void = () => undefined;
-  const wait = new Promise<void>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  // A cancelled hold is never awaited by anyone who would report it.
-  wait.catch(() => undefined);
-  const hold: LicenceHold = {
+function createLicenceWarm(): LicenceWarm {
+  const warm: LicenceWarm = {
     released: false,
-    wait,
     release() {
-      if (hold.released) return;
-      hold.released = true;
-      resolve();
-    },
-    cancel() {
-      if (hold.released) return;
-      hold.released = true;
-      reject(new Error("The preload was dropped before its lesson opened."));
+      warm.released = true;
     },
   };
-  return hold;
+  return warm;
 }
 
 /** Shaka's RequestType.LICENSE, when the build does not export the enum. */
 const SHAKA_LICENSE_REQUEST = 2;
 
-/**
- * Wraps a preload's networking filters so its licence requests wait for
- * `hold`, and its player's `destroy` cancels the hold first: Shaka waits
- * for a pending request filter before a player can be destroyed.
- */
-function holdLicenceRequests(
-  player: ShakaPlayerLike,
+/** `uri` with `warm=1` in its query. */
+function withWarmFlag(uri: string): string {
+  if (/[?&]warm=1(?:&|$|#)/.test(uri)) return uri;
+  const hash = uri.indexOf("#");
+  const base = hash < 0 ? uri : uri.slice(0, hash);
+  const tail = hash < 0 ? "" : uri.slice(hash);
+  return `${base}${base.includes("?") ? "&" : "?"}warm=1${tail}`;
+}
+
+/** Wraps a preload's networking filters so its licence requests carry `warm=1` until `warm` is released. */
+function tagWarmLicenceRequests(
   filters: ShakaNetworkingFilters,
-  hold: LicenceHold,
+  warm: LicenceWarm,
   runtime: ShakaRuntimeLike,
 ): void {
   const licenceType =
@@ -181,17 +167,11 @@ function holdLicenceRequests(
     SHAKA_LICENSE_REQUEST;
   const inner = filters.requestFilter;
   filters.requestFilter = async (type, request, context) => {
-    if (type === licenceType && !hold.released) {
-      markPreload("licence-held");
-      await hold.wait;
-      markPreload("licence-released");
+    if (type === licenceType && !warm.released) {
+      request.uris = request.uris.map(withWarmFlag);
+      markPreload("licence-warm");
     }
     await inner?.(type, request, context);
-  };
-  const destroy = player.destroy.bind(player);
-  player.destroy = () => {
-    hold.cancel();
-    return destroy();
   };
 }
 
@@ -204,9 +184,9 @@ export function releaseEarlyShakaLicence(
   source: Pick<VideoSource, "src" | "id">,
 ): void {
   const session = getEarlyShakaPreloadSession();
-  if (!session?.licenceHold || session.licenceHold.released) return;
+  if (!session?.licenceWarm || session.licenceWarm.released) return;
   if (!earlyShakaPreloadMatches(session, source)) return;
-  session.licenceHold.release();
+  session.licenceWarm.release();
 }
 
 type SpeculativePreloadListener = (session: EarlyShakaPreloadSession) => void;
@@ -378,7 +358,7 @@ export function noteEarlyShakaPreloadAdopted(
   session: EarlyShakaPreloadSession,
 ): void {
   lastAdoptedManifestUrl = session.manifestUrl;
-  session.licenceHold?.release();
+  session.licenceWarm?.release();
 }
 
 /**
@@ -482,10 +462,10 @@ export async function startEarlyShakaPreload(
     /** A hovered or next lesson, not the page being opened. */
     speculative?: boolean;
     /**
-     * Fetch the start of the video but not its licence until the lesson is
-     * opened (a hover: see `LicenceHold`). Only with `speculative`.
+     * Ask for the licence as a warm-up until the lesson is opened (a hover:
+     * see `LicenceWarm`). Only with `speculative`.
      */
-    holdLicence?: boolean;
+    warmLicence?: boolean;
   } = {},
 ): Promise<EarlyShakaPreloadSession | null> {
   if (typeof document === "undefined") {
@@ -512,7 +492,7 @@ export async function startEarlyShakaPreload(
     // The page now opening this lesson owns the preload from here on.
     if (!options.speculative) {
       candidate.speculative = false;
-      candidate.licenceHold?.release();
+      candidate.licenceWarm?.release();
     }
     settleEarlySession();
     return candidate;
@@ -608,16 +588,11 @@ export async function startEarlyShakaPreload(
       return session;
     }
 
-    if (options.speculative && options.holdLicence) {
-      session.licenceHold = createLicenceHold();
-      holdLicenceRequests(
-        player,
-        networkingFilters,
-        session.licenceHold,
-        runtime,
-      );
+    if (options.speculative && options.warmLicence) {
+      session.licenceWarm = createLicenceWarm();
+      tagWarmLicenceRequests(networkingFilters, session.licenceWarm, runtime);
     } else {
-      session.licenceHold = undefined;
+      session.licenceWarm = undefined;
     }
     registerShakaNetworkingFilters(player, networkingFilters);
     session.player = player;

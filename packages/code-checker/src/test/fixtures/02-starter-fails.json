@@ -1,0 +1,45 @@
+{
+  "note": "untouched starter returns undefined",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "function sum(a, b) {\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "sum"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "t1",
+          "name": "Adds",
+          "args": [2, 3],
+          "expected": 5,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "t2",
+          "name": "Negatives",
+          "args": [-4, 1],
+          "expected": -3,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "t3",
+          "name": "Zero",
+          "args": [0, 0],
+          "expected": 0,
+          "compare": "deepEqual",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

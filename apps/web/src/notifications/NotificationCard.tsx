@@ -9,7 +9,6 @@ import { ClipboardTextIcon as ClipboardText } from "@phosphor-icons/react/Clipbo
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
-import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
@@ -21,204 +20,203 @@ export interface NotificationCardProps {
   notification: NotificationItem;
   onMarkRead: (id: string) => void;
   onMarkUnread: (id: string) => void;
-  onArchive: (id: string) => void;
+  onDelete: (id: string) => void;
   onOpen?: (destination: string) => void;
-  setNotice?: (message: string) => void;
+}
+
+function NotificationIcon({ type }: { type: NotificationItem["iconType"] }) {
+  switch (type) {
+    case "graduation":
+      return <GraduationCap size={18} weight="duotone" />;
+    case "chat":
+      return <ChatTeardropText size={18} weight="duotone" />;
+    case "clipboard":
+      return <ClipboardText size={18} weight="duotone" />;
+    case "calendar":
+      return <CalendarBlank size={18} weight="duotone" />;
+    case "at":
+      return <At size={18} weight="duotone" />;
+    case "book":
+      return <BookOpen size={18} weight="duotone" />;
+    case "bell":
+      return <Bell size={18} weight="duotone" />;
+    case "trophy":
+      return <Trophy size={18} weight="duotone" />;
+    case "wallet":
+      return <Wallet size={18} weight="duotone" />;
+    case "shield":
+      return <ShieldCheck size={18} weight="duotone" />;
+  }
+}
+
+/** The course or workshop picture on the right, like a video thumbnail. */
+function NotificationThumbnail({
+  thumbnail,
+}: {
+  thumbnail: NonNullable<NotificationItem["thumbnail"]>;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={thumbnail.src}
+      srcSet={thumbnail.srcSet}
+      sizes="96px"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="aspect-video w-16 shrink-0 rounded-md bg-(--surface-strong) object-cover sm:w-24"
+    />
+  );
 }
 
 export function NotificationCard({
   notification,
   onMarkRead,
   onMarkUnread,
-  onArchive,
+  onDelete,
   onOpen,
-  setNotice,
 }: NotificationCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useBackDismiss({ open: menuOpen, onDismiss: () => setMenuOpen(false) });
 
-  const getIcon = (type: NotificationItem["iconType"]) => {
-    switch (type) {
-      case "graduation":
-        return <GraduationCap size={22} weight="duotone" />;
-      case "chat":
-        return <ChatTeardropText size={22} weight="duotone" />;
-      case "clipboard":
-        return <ClipboardText size={22} weight="duotone" />;
-      case "calendar":
-        return <CalendarBlank size={22} weight="duotone" />;
-      case "at":
-        return <At size={22} weight="duotone" />;
-      case "book":
-        return <BookOpen size={22} weight="duotone" />;
-      case "bell":
-        return <Bell size={22} weight="duotone" />;
-      case "trophy":
-        return <Trophy size={22} weight="duotone" />;
-      case "wallet":
-        return <Wallet size={22} weight="duotone" />;
-      case "shield":
-        return <ShieldCheck size={22} weight="duotone" />;
-    }
-  };
-
-  const handleCopyLink = () => {
+  const run = (action: () => void) => () => {
     setMenuOpen(false);
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(
-        `${window.location.origin}/notifications#${notification.id}`,
-      );
-      setNotice?.("Notification link copied to clipboard.");
-    }
+    action();
   };
+  const toggleRead = () =>
+    notification.isRead
+      ? onMarkUnread(notification.id)
+      : onMarkRead(notification.id);
 
-  const handleArchive = () => {
-    setMenuOpen(false);
-    onArchive(notification.id);
-  };
-
-  const handleMarkRead = () => {
-    setMenuOpen(false);
-    if (!notification.isRead) onMarkRead(notification.id);
-  };
-
-  const handleMarkUnread = () => {
-    setMenuOpen(false);
-    if (notification.isRead) onMarkUnread(notification.id);
-  };
+  const menuItem =
+    "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-(--text) hover:bg-(--hover) cursor-pointer";
 
   return (
-    // A read card's opacity makes it a stacking context, so its menu's
-    // z-index only counted inside the card and the next card painted over
-    // the menu. The card with an open menu is lifted above its neighbours
-    // and drops the fade, which the menu would otherwise show through.
+    // The title's button is stretched over the row, so a click anywhere opens
+    // it; the menu sits above that. The row with an open menu is lifted over
+    // the rows below it.
     <article
       id={notification.id}
-      className={`group relative rounded-2xl border border-(--border) p-4 transition-all duration-200 hover:bg-(--card-surface-hover,var(--hover)) bg-(--card-surface-raised,var(--surface)) ${
-        menuOpen ? "z-30" : notification.isRead ? "opacity-90" : ""
-      }`}
-      style={{ boxShadow: "var(--card-shadow)" }}
+      tabIndex={0}
+      data-read={notification.isRead}
+      aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
+      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none hover:bg-(--hover) focus-visible:bg-(--hover) sm:pl-5 ${menuOpen ? "z-30" : ""}`}
     >
-      <div className="flex items-start justify-between gap-3.5">
-        {/* Left: Icon Badge */}
-        <div
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] shadow-sm"
-          style={{
-            backgroundColor: notification.iconColor,
-            color: notification.iconTextColor,
-          }}
+      {!notification.isRead && (
+        <span
+          // Level with the middle of the icon (row padding 14px + half of 36px).
+          className="absolute left-1.5 top-8 size-2 -translate-y-1/2 rounded-full bg-(--accent) sm:left-2"
           aria-hidden="true"
+        />
+      )}
+
+      <div
+        className="flex size-9 shrink-0 items-center justify-center rounded-full"
+        style={{
+          backgroundColor: notification.iconColor,
+          color: notification.iconTextColor,
+        }}
+        aria-hidden="true"
+      >
+        <NotificationIcon type={notification.iconType} />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <h4
+          className={`m-0 text-sm leading-snug ${
+            notification.isRead
+              ? "font-medium text-(--text)"
+              : "font-semibold text-(--text)"
+          }`}
         >
-          {getIcon(notification.iconType)}
-        </div>
-
-        {/* Middle: Content */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-sm sm:text-base text-(--text) tracking-tight">
-              {notification.actionUrl ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleMarkRead();
-                    onOpen?.(notification.actionUrl!);
-                  }}
-                  className="cursor-pointer text-left hover:underline"
-                >
-                  {notification.title}
-                </button>
-              ) : (
-                notification.title
-              )}
-            </h3>
-          </div>
-          <p className="mt-1 text-xs sm:text-sm text-(--text-secondary) leading-relaxed">
-            {notification.body}
-          </p>
-        </div>
-
-        {/* Right: Timestamp + Unread Dot + Context Menu */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 pt-0.5">
-          <span className="text-xs text-(--muted) whitespace-nowrap">
-            {notification.timestamp}
-          </span>
-
-          {/* Unread Accent Dot */}
-          {!notification.isRead && (
-            <span
-              className="h-2 w-2 rounded-full bg-(--accent) shrink-0 shadow-[0_0_8px_var(--accent)]"
-              aria-label="Unread notification"
-            />
-          )}
-
-          {/* Action Menu */}
-          <div className="relative shrink-0">
+          {/* Opens its page and marks it read; with no page, only marks it. */}
+          {!notification.isRead || notification.actionUrl ? (
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label={`Options for notification: ${notification.title}`}
-              aria-expanded={menuOpen}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
+              onClick={() => {
+                if (!notification.isRead) onMarkRead(notification.id);
+                if (notification.actionUrl) onOpen?.(notification.actionUrl);
+              }}
+              className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
             >
-              <DotsThreeVertical size={18} weight="bold" />
+              {notification.title}
             </button>
+          ) : (
+            notification.title
+          )}
+        </h4>
+        <p className="m-0 mt-0.5 line-clamp-2 text-[13px] leading-snug text-(--text-secondary)">
+          {notification.body}
+        </p>{" "}
+      </div>
 
-            {menuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20"
-                  onClick={() => setMenuOpen(false)}
-                />
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full z-30 mt-1 min-w-42.5 rounded-xl border border-(--border) bg-(--card-surface) p-1.5 shadow-xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {!notification.isRead && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleMarkRead}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                    >
-                      <Check size={14} />
-                      <span>Mark as read</span>
-                    </button>
-                  )}
-                  {notification.isRead && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleMarkUnread}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                    >
-                      <EnvelopeSimple size={14} />
-                      <span>Mark as unread</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleCopyLink}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                  >
-                    <LinkSimple size={14} />
-                    <span>Copy link</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleArchive}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-400 hover:bg-(--hover) cursor-pointer"
-                  >
-                    <Trash size={14} />
-                    <span>Archive</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+      {notification.thumbnail && (
+        <NotificationThumbnail thumbnail={notification.thumbnail} />
+      )}
+
+      {/* Time at the top right, the menu under it, as LinkedIn does. */}
+      <div className="relative z-10 flex shrink-0 flex-col items-end gap-0.5">
+        <time
+          className={`whitespace-nowrap pr-2 pt-0.5 text-xs ${
+            notification.isRead
+              ? "text-(--text-secondary)"
+              : "font-semibold text-(--accent)"
+          }`}
+          title={notification.fullTimestamp}
+        >
+          {notification.timestamp}
+        </time>
+        <button
+          type="button"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          aria-label={`Options for: ${notification.title}`}
+          aria-expanded={menuOpen}
+          className={`flex size-8 cursor-pointer items-center justify-center rounded-full text-(--muted) transition hover:bg-(--surface-strong) hover:text-(--text) ${
+            menuOpen
+              ? "opacity-100"
+              : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+          }`}
+        >
+          <DotsThreeVertical size={18} weight="bold" />
+        </button>
+        {menuOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-20"
+              onClick={() => setMenuOpen(false)}
+            />
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-30 mt-1 min-w-48 rounded-xl border border-(--border) bg-(--card-surface) p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={run(toggleRead)}
+                className={menuItem}
+              >
+                {notification.isRead ? (
+                  <EnvelopeSimple size={16} />
+                ) : (
+                  <Check size={16} />
+                )}
+                {notification.isRead ? "Mark as unread" : "Mark as read"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={run(() => onDelete(notification.id))}
+                className={`${menuItem} text-(--danger)!`}
+              >
+                <Trash size={16} />
+                Delete
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </article>
   );

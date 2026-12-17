@@ -86,6 +86,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
+import { TaskDialog } from "./TaskDialog";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
@@ -126,6 +127,7 @@ type DialogState =
   | { kind: "report"; message: ChatMessage }
   | { kind: "restrict"; message: ChatMessage; mode: "mute" | "ban" }
   | { kind: "react"; message: ChatMessage }
+  | { kind: "task"; message: ChatMessage }
   | { kind: "clear-chat"; mode: "clear" | "delete" }
   | { kind: "mute" }
   | null;
@@ -590,20 +592,20 @@ export function Conversation({
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
       case "task":
+      case "task-edit":
+        setDialog({ kind: "task", message });
+        return;
       case "untask":
+        chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
+        return;
+      case "task-todo":
+      case "task-doing":
       case "task-done":
-      case "task-open":
         chatTask.mutate(
           {
             ...base,
-            change:
-              action === "task"
-                ? "make"
-                : action === "untask"
-                  ? "remove"
-                  : action === "task-done"
-                    ? "done"
-                    : "open",
+            change: "update",
+            task: { status: action.slice(5) as "todo" | "doing" | "done" },
           },
           { onError: fail },
         );
@@ -1123,7 +1125,7 @@ export function Conversation({
       </div>
 
       {isRequestForMe ? (
-        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4">
+        <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">
           <p className="m-0 text-center text-[0.9rem] text-(--text-secondary)">
             {room.title} is not in your chats. You both take the same course.
           </p>
@@ -1190,6 +1192,15 @@ export function Conversation({
         ref={setMediaSlot}
         className="pointer-events-none absolute inset-0 z-35"
       />
+
+      {dialog?.kind === "task" ? (
+        <TaskDialog
+          message={dialog.message}
+          viewerId={viewerId}
+          onClose={() => setDialog(null)}
+          onToast={onToast}
+        />
+      ) : null}
 
       {dialog?.kind === "mute" ? (
         <MuteChatDialog

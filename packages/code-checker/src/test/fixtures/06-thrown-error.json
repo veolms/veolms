@@ -1,0 +1,54 @@
+{
+  "note": "function throws; top-level ok",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "function pick(list, i) {\n  if (i >= list.length) throw new RangeError('index ' + i + ' is out of range');\n  return list[i];\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "pick"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Picks",
+          "args": [[1, 2, 3], 1],
+          "expected": 2,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Throws",
+          "args": [[1], 5],
+          "expected": 0,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "c",
+          "name": "Object result",
+          "args": [
+            [
+              {
+                "x": 1
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "x": 2
+          },
+          "compare": "deepEqual",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

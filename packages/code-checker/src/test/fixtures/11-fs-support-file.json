@@ -1,0 +1,46 @@
+{
+  "note": "fs reads a hidden support file, writes and reads back",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "const fs = require('fs');\nconst path = require('path');\nexports.count = () => fs.readFileSync(path.join(__dirname, 'data.txt'), 'utf8').split('\\n').filter(Boolean).length;\nexports.save = (t) => { fs.writeFileSync('out.txt', t); return fs.readFileSync('out.txt', 'utf8'); };\nexports.missing = () => fs.readFileSync('nope.txt', 'utf8');\n"
+      },
+      {
+        "path": "data.txt",
+        "content": "a\nb\nc\n",
+        "hidden": true
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "const lib = require(\"./index.js\");\ntest(\"Counts lines\", () => expect(lib.count()).toBe(3));\ntest(\"Saves a file\", () => expect(lib.save(\"hi\")).toBe(\"hi\"));\ntest(\"Missing file throws\", () => expect(() => lib.missing()).toThrow());\ntest(\"Missing file code\", () => { try { lib.missing(); } catch (e) { expect(e.code).toBe(\"ENOENT\"); } });\n",
+      "tests": [
+        {
+          "id": "counts-lines",
+          "name": "Counts lines",
+          "hidden": false
+        },
+        {
+          "id": "saves-a-file",
+          "name": "Saves a file",
+          "hidden": false
+        },
+        {
+          "id": "missing-file-throws",
+          "name": "Missing file throws",
+          "hidden": false
+        },
+        {
+          "id": "missing-file-code",
+          "name": "Missing file code",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

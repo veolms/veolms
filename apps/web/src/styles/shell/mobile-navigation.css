@@ -5,7 +5,7 @@
 
 @media (max-width: 640px) {
   .mobile-bottom-nav {
-    --mobile-nav-inset: env(safe-area-inset-bottom, 0px);
+    --mobile-nav-inset: var(--app-inset-bottom);
     --mobile-nav-max-inset: var(--app-viewport-safe-area-max-bottom);
     --mobile-nav-offset: calc(
       var(--mobile-nav-inset) - var(--mobile-nav-max-inset)
@@ -161,8 +161,7 @@
 
   .mobile-menu-sheet {
     --mobile-menu-sheet-vertical-chrome: calc(
-      var(--mobile-menu-sheet-top-space) +
-        max(14px, var(--app-safe-area-bottom))
+      var(--mobile-menu-sheet-top-space) + max(14px, var(--app-inset-bottom))
     );
     --mobile-menu-sheet-inline-inset: 0.75rem;
     /* Base UI registers its drawer variables with `inherits: false`, so the
@@ -201,10 +200,12 @@
        would start to overflow mid-drag and Base UI would hand the gesture to
        it, freezing the sheet under the thumb. So the height never drops below
        the resting snap point's, while an upward drag still grows it. */
+    /* Below the status bar at its tallest, like an iOS sheet: the sheet's
+       height is capped at the screen less the top inset (CoursesPage.tsx). */
     height: clamp(
       0px,
       calc(
-        100dvh -
+        100dvh - var(--app-inset-top) -
           max(
             0px,
             min(
@@ -486,7 +487,7 @@
     bottom: calc(
       71px + var(--app-viewport-safe-area-bottom, 0px) + var(--translate-y, 0px)
     );
-    max-height: calc(100dvh - 92px - env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 92px - var(--app-inset-top));
   }
 
   #mobile-navigation-sheet > .mobile-palette-menu {

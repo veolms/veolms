@@ -76,7 +76,7 @@ function PracticePicker({
         role="dialog"
         aria-modal="true"
         aria-label={`Practice for ${title}`}
-        className="grid max-h-[85dvh] w-full max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
+        className="grid max-h-[85dvh] w-full max-w-lg max-sm:pr-(--app-inset-right) max-sm:pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">

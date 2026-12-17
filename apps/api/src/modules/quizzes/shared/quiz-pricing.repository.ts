@@ -91,6 +91,7 @@ export async function findOfferingByAssignmentId(
       "p.sale_price",
     ])
     .where("qa.id", "=", assignmentId)
+    .where("qa.deleted_at", "is", null)
     .where("q.deleted_at", "is", null)
     .executeTakeFirst();
 }

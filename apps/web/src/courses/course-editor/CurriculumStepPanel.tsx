@@ -12,11 +12,11 @@ import type { LessonResourceItem } from "../lesson-resources/LessonResourceManag
 import { LessonDescriptionPart } from "../lesson-edit/parts/LessonDescriptionPart";
 import { LessonResourcesPart } from "../lesson-edit/parts/LessonResourcesPart";
 import { EditLessonLink } from "../lesson-edit/EditLessonLink";
+import { lessonContentKindOf } from "../lesson-edit/LessonEditContentPart";
 import {
   LessonContentTypeIcon,
   LessonStudioEditor,
   type LessonEditorDraft,
-  type StudioLessonContentType,
 } from "../curriculum";
 import { VirtualizedLessonList } from "../curriculum/VirtualizedLessonList";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
@@ -673,10 +673,7 @@ export function CurriculumStepPanel({
               lessonTitle={activeLesson.title}
               courseSlug={editorData?.course?.slug}
               courseTitle={courseTitle || undefined}
-              contentType={
-                (activeLesson.contentType as StudioLessonContentType) ||
-                "video"
-              }
+              contentType={lessonContentKindOf(activeLesson.contentType)}
               isPublished={activeLesson.isPublished !== false}
               isPreview={activeLesson.isPreview === true}
               mediaInfo={getLessonMediaInfo(activeLesson)}
@@ -1814,10 +1811,9 @@ export function CurriculumStepPanel({
                                                   courseTitle ||
                                                   undefined
                                                 }
-                                                contentType={
-                                                  (les.contentType as StudioLessonContentType) ||
-                                                  "video"
-                                                }
+                                                contentType={lessonContentKindOf(
+                                                  les.contentType,
+                                                )}
                                                 isPublished={
                                                   les.isPublished !==
                                                   false

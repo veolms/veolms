@@ -31,6 +31,7 @@ export type NotificationTemplateKey =
   | "chat.mentioned"
   | "chat.platform_restriction"
   | "chat.task_reminder"
+  | "chat.task_assigned"
   | "quiz.attempt_passed"
   | "quiz.attempt_failed_final"
   | "quiz.assigned"
@@ -42,7 +43,8 @@ export type NotificationTemplateKey =
   | "workshop.recording_ready"
   | "workshop.updated"
   | "workshop.announced"
-  | "email.unsubscribed";
+  | "email.unsubscribed"
+  | "drm.watch_warning";
 
 export type NotificationTemplateData = Record<
   string,

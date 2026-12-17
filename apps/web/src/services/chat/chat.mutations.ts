@@ -5,6 +5,8 @@ import {
 } from "@tanstack/react-query";
 import type {
   ChatForwardRequest,
+  ChatTaskCreateRequest,
+  ChatTaskUpdateRequest,
   ChatMessage,
   ChatProfile,
   ChatReason,
@@ -140,27 +142,30 @@ export function useStarMessage() {
   });
 }
 
-/** Make a message a task, remove it, finish it, or open it again. */
+/** Make a message a task, change it (status, person, day, title) or remove it. */
 export function useChatTask() {
   const client = useQueryClient();
   const apply = useMessageResult();
   return useMutation({
-    mutationFn: (v: {
-      roomId: string;
-      seq: number;
-      change: "make" | "remove" | "done" | "open";
-    }) =>
+    mutationFn: (
+      v: { roomId: string; seq: number } & (
+        | { change: "make"; task: ChatTaskCreateRequest }
+        | { change: "update"; task: ChatTaskUpdateRequest }
+        | { change: "remove" }
+      ),
+    ) =>
       v.change === "make"
-        ? chatService.makeTask(v.roomId, v.seq)
+        ? chatService.makeTask(v.roomId, v.seq, v.task)
         : v.change === "remove"
           ? chatService.removeTask(v.roomId, v.seq)
-          : chatService.setTaskDone(v.roomId, v.seq, v.change === "done"),
+          : chatService.updateTask(v.roomId, v.seq, v.task),
     onSuccess: ({ message }) => {
       apply(message);
-      // The task list and the open count (the chat's bar, the chat list).
+      // The task lists and the open count (the chat's bar, the chat list).
       void client.invalidateQueries({
         queryKey: chatKeys.tasks(message.roomId),
       });
+      void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
       void client.invalidateQueries({
         queryKey: chatKeys.room(message.roomId),
       });
@@ -325,6 +330,37 @@ export function useCreateTeamRoom() {
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/** Group admins: add people to a team group, or take one out. */
+export function useAddTeamMembers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userIds: string[] }) =>
+      chatService.addTeamMembers(v.roomId, v.userIds),
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", room.id],
+      });
+    },
+  });
+}
+
+export function useRemoveTeamMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userId: string }) =>
+      chatService.removeTeamMember(v.roomId, v.userId),
+    onSuccess: (_d, v) => {
+      void client.invalidateQueries({ queryKey: chatKeys.room(v.roomId) });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", v.roomId],
+      });
     },
   });
 }

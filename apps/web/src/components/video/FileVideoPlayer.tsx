@@ -15,7 +15,10 @@ import {
 } from "react";
 
 import { cn } from "../../lib/utils";
-import { useNativeMediaScreenHandlers } from "../../native-bridge";
+import {
+  useNativeMediaScreenHandlers,
+  useNativeMediaVolume,
+} from "../../native-bridge";
 import {
   LessonCentralControls,
   LessonPlayerControls,
@@ -126,6 +129,7 @@ export default function FileVideoPlayer({
   const boxRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrowPlayer(boxRef);
   const nativeScreenHandlers = useNativeMediaScreenHandlers();
+  const nativeVolume = useNativeMediaVolume();
 
   return (
     // Its sound is its own, not the lesson player's saved "muted" (see
@@ -145,6 +149,7 @@ export default function FileVideoPlayer({
         interactionMode={narrow ? "mobile" : "responsive"}
         keepControlsVisibleUntilFirstPlay={!autoPlay}
         {...nativeScreenHandlers}
+        systemVolume={nativeVolume}
         ariaLabel={`Video: ${title}`}
         // A menu never wider than the player (18rem in a narrow one ran
         // past its left edge), its rows narrowing with it.

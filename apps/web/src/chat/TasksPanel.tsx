@@ -1,26 +1,53 @@
-import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
-import type { ChatTaskStatus } from "@veolms/contracts";
-import { useState } from "react";
+import type { ChatMessage, ChatTaskStatus } from "@veolms/contracts";
+import { useMemo, useState } from "react";
 
 import { FilterChips } from "../components/FilterChips";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { getApiError } from "../lib/api-error";
 import { useChatTask, useChatTasks } from "../services/chat";
+import { ChatAvatar } from "./ChatAvatar";
 import { DrawerHeader } from "./ChatControls";
-import { listTime } from "./chatFormat";
-import { pinnedPreview } from "./Conversation";
+import { TASK_STATUSES, taskOverdue } from "./chatTasks";
+import { TaskRow } from "./TaskRow";
 
-const FILTERS = [
-  { id: "open", label: "Open" },
-  { id: "done", label: "Done" },
+const WHOSE = [
+  { id: "everyone", label: "Everyone" },
+  { id: "mine", label: "Mine" },
 ] as const;
 
 /**
- * A chat's tasks (messages marked as tasks), newest first, Open or Done;
- * picking one jumps to the message, the circle on its left finishes it or
- * opens it again. Beside the chat like search and starred messages.
+ * Rows by the person who has them (people with a late task first, then
+ * the newest), late tasks first inside each. `none` holds the unassigned.
+ */
+function groupByAssignee(messages: readonly ChatMessage[]) {
+  const sorted = [...messages].sort(
+    (a, b) =>
+      Number(taskOverdue(b.task!)) - Number(taskOverdue(a.task!)) ||
+      b.seq - a.seq,
+  );
+  const groups = new Map<
+    string,
+    { name: string; avatarUrl: string | null; messages: ChatMessage[] }
+  >();
+  for (const message of sorted) {
+    const person = message.task?.assignee ?? null;
+    const key = person?.id ?? "none";
+    const group = groups.get(key) ?? {
+      name: person?.name ?? "Unassigned",
+      avatarUrl: person?.avatarUrl ?? null,
+      messages: [],
+    };
+    group.messages.push(message);
+    groups.set(key, group);
+  }
+  return [...groups];
+}
+
+/**
+ * A chat's tasks (messages marked as tasks): To do, Doing or Done, all or
+ * just yours, grouped by who has them. A circle moves a task on, picking
+ * one jumps to its message. Beside the chat like search and starred messages.
  */
 export function TasksPanel({
   roomId,
@@ -33,10 +60,15 @@ export function TasksPanel({
   onJumpTo: (seq: number) => void;
   onToast: (message: string) => void;
 }) {
-  const [status, setStatus] = useState<ChatTaskStatus>("open");
-  const tasks = useChatTasks(roomId, status);
+  const [status, setStatus] = useState<ChatTaskStatus>("todo");
+  const [whose, setWhose] = useState<"everyone" | "mine">("everyone");
+  const tasks = useChatTasks(roomId, status, whose === "mine");
   const change = useChatTask();
-  const messages = (tasks.data?.pages ?? []).flatMap((page) => page.messages);
+  const messages = useMemo(
+    () => (tasks.data?.pages ?? []).flatMap((page) => page.messages),
+    [tasks.data],
+  );
+  const groups = useMemo(() => groupByAssignee(messages), [messages]);
 
   return (
     <aside
@@ -44,13 +76,20 @@ export function TasksPanel({
       className="flex h-full min-h-0 w-full flex-col bg-(--chat-panel)"
     >
       <DrawerHeader title="Tasks" onClose={onClose} />
-      <FilterChips
-        ariaLabel="Show tasks"
-        value={status}
-        onChange={setStatus}
-        items={FILTERS}
-        className="px-3 pt-3 pb-2"
-      />
+      <div className="flex flex-col gap-2 px-3 pt-3 pb-2">
+        <FilterChips
+          ariaLabel="Show tasks"
+          value={status}
+          onChange={setStatus}
+          items={TASK_STATUSES.map((s) => ({ id: s.id, label: s.label }))}
+        />
+        <FilterChips
+          ariaLabel="Whose tasks"
+          value={whose}
+          onChange={setWhose}
+          items={WHOSE}
+        />
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {tasks.isError ? (
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
@@ -68,62 +107,47 @@ export function TasksPanel({
               aria-hidden="true"
             />
             <p className="m-0 mt-3 text-[0.88rem] text-(--muted)">
-              {status === "open"
-                ? "No open tasks. Make a message a task from its menu."
-                : "No finished tasks yet."}
+              {status === "done"
+                ? "No finished tasks yet."
+                : whose === "mine"
+                  ? "Nothing for you here."
+                  : "No tasks here. Make a message a task from its menu."}
             </p>
           </div>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-            {messages.map((message) => {
-              const Icon = status === "done" ? CheckCircle : Circle;
-              return (
-                <li key={message.id} className="flex items-start gap-1">
-                  <button
-                    type="button"
-                    disabled={change.isPending}
-                    onClick={() =>
+          groups.map(([key, group]) => (
+            <section key={key} aria-label={group.name} className="mb-2">
+              <h3 className="m-0 flex items-center gap-2 px-3 pt-3 pb-1 text-[0.78rem] font-semibold text-(--text-secondary)">
+                <ChatAvatar name={group.name} url={group.avatarUrl} size="xs" />
+                <span className="min-w-0 flex-1 truncate">{group.name}</span>
+                <span className="font-normal text-(--muted)">
+                  {group.messages.length}
+                </span>
+              </h3>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {group.messages.map((message) => (
+                  <TaskRow
+                    key={message.id}
+                    message={message}
+                    showAssignee={false}
+                    busy={change.isPending}
+                    onJump={() => onJumpTo(message.seq)}
+                    onMove={(next) =>
                       change.mutate(
                         {
                           roomId,
                           seq: message.seq,
-                          change: status === "done" ? "open" : "done",
+                          change: "update",
+                          task: { status: next },
                         },
                         { onError: (e) => onToast(getApiError(e).message) },
                       )
                     }
-                    aria-label={
-                      status === "done"
-                        ? "Open this task again"
-                        : "Mark this task done"
-                    }
-                    className="mt-2 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--accent-ink) hover:bg-(--chat-hover)"
-                  >
-                    <Icon
-                      size={22}
-                      weight={status === "done" ? "fill" : "regular"}
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onJumpTo(message.seq)}
-                    className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 rounded-xl border-0 bg-transparent px-3 py-3 text-left text-(--text) hover:bg-(--chat-hover)"
-                  >
-                    <span className="flex items-center gap-2 text-[0.76rem] text-(--muted)">
-                      <span className="min-w-0 flex-1 truncate font-semibold text-(--accent-ink)">
-                        {message.sender?.name ?? "Someone"}
-                      </span>
-                      {listTime(message.createdAt)}
-                    </span>
-                    <span className="line-clamp-3 text-[0.88rem] text-(--text-secondary)">
-                      {pinnedPreview(message)}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
         )}
         <InfiniteListEnd
           hasNextPage={Boolean(tasks.hasNextPage)}

@@ -215,6 +215,30 @@ importers:
         specifier: ^13.1.3
         version: 13.1.3
 
+  apps/vscode-extension:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.0
+      '@types/vscode':
+        specifier: ~1.93.0
+        version: 1.93.0
+      '@veolms/code-checker':
+        specifier: workspace:*
+        version: link:../../packages/code-checker
+      '@veolms/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   apps/web:
     dependencies:
       '@atomic-editor/editor':
@@ -355,6 +379,9 @@ importers:
       '@veolms/analytics-ui':
         specifier: workspace:*
         version: link:../../packages/analytics-ui
+      '@veolms/code-checker':
+        specifier: workspace:*
+        version: link:../../packages/code-checker
       '@veolms/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -376,6 +403,9 @@ importers:
       '@veolms/web-core':
         specifier: workspace:*
         version: link:../../packages/web-core
+      '@veolms/webview-bridge':
+        specifier: workspace:*
+        version: link:../../packages/webview-bridge
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -604,6 +634,22 @@ importers:
       '@types/pg':
         specifier: 8.15.5
         version: 8.15.5
+
+  packages/code-checker:
+    dependencies:
+      '@veolms/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      sucrase:
+        specifier: 3.35.1
+        version: 3.35.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/config:
     dependencies:
@@ -848,7 +894,14 @@ importers:
         specifier: 19.2.18
         version: 19.2.18
 
-  packages/webview-bridge: {}
+  packages/webview-bridge:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
 packages:
 
@@ -2888,6 +2941,9 @@ packages:
 
   '@types/validate-npm-package-name@4.0.2':
     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
+
+  '@types/vscode@1.93.0':
+    resolution: {integrity: sha512-kUK6jAHSR5zY8ps42xuW89NLcBpw1kOabah7yv38J8MyiYuOHxLQBi0e7zeXbQgVefDy/mZZetqEFC+Fl5eIEQ==}
 
   '@typescript-eslint/eslint-plugin@8.71.0':
     resolution: {integrity: sha512-pqcS9c1HxZTHt7End4nXqd0s5lJrrFzrgCkKFJrsbUnaL6M3+6oBFZaslg6Gjsl3argl2DDRFROnXARaZ2e4Nw==}
@@ -9013,6 +9069,8 @@ snapshots:
   '@types/use-sync-external-store@0.0.6': {}
 
   '@types/validate-npm-package-name@4.0.2': {}
+
+  '@types/vscode@1.93.0': {}
 
   '@typescript-eslint/eslint-plugin@8.71.0(@typescript-eslint/parser@8.71.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)':
     dependencies:

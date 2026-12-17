@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+
+import procodrr from "../../flavours/procodrr.json" with { type: "json" };
+import veolms from "../../flavours/veolms.json" with { type: "json" };
+import { makeManifest } from "../manifest.ts";
+
+const read = (path: string) =>
+  readFileSync(new URL(path, import.meta.url), "utf8");
+const base = JSON.parse(read("../../package.json"));
+const pro = makeManifest(base, procodrr) as any;
+const veo = makeManifest(base, veolms) as any;
+
+const ids = (source: string, pattern: RegExp) =>
+  [...source.matchAll(pattern)].map((m) => m[1]!);
+const registered = ids(
+  read("../extension.ts"),
+  /registerCommand\(\s*id\("([^"]+)"\)/g,
+);
+const commandsOf = (m: any): string[] =>
+  m.contributes.commands.map((c: { command: string }) => c.command);
+
+describe("per-build manifests", () => {
+  it("keeps each build's IDs under its own prefix", () => {
+    for (const [m, own, other] of [
+      [pro, "procodrr", "veolms"],
+      [veo, "veolms", "procodrr"],
+    ] as const) {
+      const text = JSON.stringify(m.contributes);
+      assert.ok(!text.includes(other), `${own} build mentions ${other}`);
+      for (const c of commandsOf(m)) assert.ok(c.startsWith(`${own}.`), c);
+      for (const v of Object.values(m.contributes.views) as any[][])
+        for (const view of v) assert.ok(view.id.startsWith(`${own}.`), view.id);
+      assert.equal(m.contributes.viewsContainers.activitybar[0].id, own);
+    }
+  });
+
+  it("gives the ProCodrr build a fixed site and no site commands", () => {
+    const text = JSON.stringify(pro);
+    assert.ok(!text.includes("procodrr.addSite"));
+    assert.ok(!text.includes("procodrr.switchSite"));
+    assert.equal(pro.name, "procodrr");
+    assert.equal(pro.publisher, "procodrr");
+    assert.equal(pro.displayName, "ProCodrr");
+    assert.equal(pro.icon, "media/procodrr.png");
+    assert.equal(
+      pro.contributes.viewsContainers.activitybar[0].title,
+      "ProCodrr",
+    );
+    assert.ok(
+      pro.contributes.commands.every(
+        (c: { category: string }) => c.category === "ProCodrr",
+      ),
+    );
+  });
+
+  it("keeps every command in the VeoLMS build", () => {
+    assert.deepEqual(commandsOf(veo), commandsOf(base));
+    const title = veo.contributes.menus["view/title"].map(
+      (m: { command: string }) => m.command,
+    );
+    assert.ok(title.includes("veolms.addSite"));
+    assert.ok(title.includes("veolms.switchSite"));
+    assert.equal(veo.icon, undefined);
+  });
+
+  it("holds the fields both builds need", () => {
+    for (const m of [pro, veo]) {
+      assert.ok(m.activationEvents.includes("onUri"));
+      assert.equal(m.main, "./extension.js");
+      assert.equal(m.scripts, undefined);
+      assert.equal(m.devDependencies, undefined);
+      assert.equal(m.private, undefined);
+    }
+  });
+});
+
+describe("package.json against the code", () => {
+  it("declares every command the code registers", () => {
+    assert.ok(registered.length > 0);
+    const declared = commandsOf(veo);
+    for (const x of registered)
+      assert.ok(
+        declared.includes(`veolms.${x}`),
+        `${x} is registered but not in contributes.commands`,
+      );
+  });
+
+  it("registers every command the tree points a click at", () => {
+    const all = ids(read("../tree-model.ts"), /id\("([A-Za-z]+)"\)/g);
+    // Names ending in Icon are theme colours, not commands.
+    const used = all.filter((x) => !x.endsWith("Icon"));
+    assert.ok(used.length > 0);
+    const colours = (veo.contributes.colors ?? []).map(
+      (c: { id: string }) => c.id,
+    );
+    for (const x of all.filter((n) => n.endsWith("Icon")))
+      assert.ok(colours.includes(`veolms.${x}`), `${x} colour is not declared`);
+    for (const x of used)
+      assert.ok(
+        registered.includes(x),
+        `${x} is used by the tree but never registered`,
+      );
+  });
+
+  it("keeps commands that only the tree calls out of the Command Palette", () => {
+    for (const m of [pro, veo]) {
+      const hidden = m.contributes.menus.commandPalette
+        .filter((e: { when: string }) => e.when === "false")
+        .map((e: { command: string }) => e.command);
+      for (const x of ["open", "lockedInfo"])
+        assert.ok(hidden.includes(`${m.name}.${x}`), x);
+    }
+  });
+
+  it("leaves no bare veolms.* command string in the code", () => {
+    for (const f of ["../extension.ts", "../tree-model.ts", "../panel-view.ts"])
+      assert.ok(!/"veolms\./.test(read(f)), f);
+  });
+});
+
+describe("display name", () => {
+  it("leaves no quoted VeoLMS text in the code", () => {
+    const srcDir = new URL("../", import.meta.url);
+    for (const f of readdirSync(srcDir).filter(
+      (n) => n.endsWith(".ts") && n !== "flavour.ts",
+    )) {
+      const code = read(`../${f}`)
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/.*$/gm, "");
+      assert.ok(!/["'`][^"'`\n]*VeoLMS[^"'`\n]*["'`]/.test(code), f);
+    }
+  });
+});
+
+describe("icons", () => {
+  it("shows the ProCodrr mark in the ProCodrr build and keeps the VeoLMS icon", () => {
+    for (const c of ["activitybar", "panel"] as const) {
+      assert.equal(
+        pro.contributes.viewsContainers[c][0].icon,
+        "media/procodrr-mark.svg",
+      );
+      assert.equal(
+        veo.contributes.viewsContainers[c][0].icon,
+        "media/veolms.svg",
+      );
+    }
+    const svg = read("../../media/procodrr-mark.svg");
+    assert.ok(svg.includes('viewBox="0 0 24 24"'));
+    assert.ok(svg.includes("currentColor"));
+  });
+
+  it("ships every icon a manifest names", () => {
+    for (const m of [pro, veo]) {
+      const paths = [
+        m.contributes.viewsContainers.activitybar[0].icon,
+        m.contributes.viewsContainers.panel[0].icon,
+        ...(m.icon ? [m.icon] : []),
+      ];
+      for (const path of paths)
+        assert.ok(
+          existsSync(new URL(`../../${path}`, import.meta.url)),
+          `${m.name}: ${path} is missing`,
+        );
+    }
+  });
+});
