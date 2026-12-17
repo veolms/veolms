@@ -59,6 +59,34 @@ test("a later first reminder pushes the second one out of its way", () => {
   assert.equal(keepSecondReminderAfterFirst(fine), fine);
 });
 
+test("a first reminder too late for a second one turns the second off", () => {
+  for (const wait of [167, 168]) {
+    assert.deepEqual(
+      keepSecondReminderAfterFirst({
+        wait,
+        secondStep: { enabled: true, wait: 168 },
+      }),
+      { wait, secondStep: { enabled: false, wait: 168 } },
+    );
+  }
+  assert.deepEqual(
+    keepSecondReminderAfterFirst({
+      wait: 166,
+      secondStep: { enabled: true, wait: 24 },
+    }),
+    { wait: 166, secondStep: { enabled: true, wait: 168 } },
+  );
+});
+
+test("settings saved without a second reminder never put it before the first", () => {
+  assert.deepEqual(secondReminderOf({ wait: 48 }), { enabled: true, wait: 50 });
+  assert.deepEqual(secondReminderOf({ wait: 1 }), { enabled: true, wait: 24 });
+  assert.deepEqual(secondReminderOf({ wait: 167 }), {
+    enabled: false,
+    wait: 168,
+  });
+});
+
 test("the step 2 discount is off until set, and typed numbers wait for a whole in-range value", () => {
   assert.deepEqual(discountOf(null), {
     enabled: false,

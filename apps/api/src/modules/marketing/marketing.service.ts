@@ -26,7 +26,10 @@ import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import { assertUsageAllowed } from "../../lib/usage-limits.ts";
-import { checkoutReminderPlan } from "./checkout-reminder-schedule.ts";
+import {
+  checkoutReminderPlan,
+  withCheckoutReminderDefaults,
+} from "./checkout-reminder-schedule.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
 import {
   automationTemplate,
@@ -54,7 +57,10 @@ function notFound(): AppError {
 function defaultSettings(
   key: MarketingAutomationKey,
 ): MarketingAutomationSettings {
-  return { wait: MARKETING_AUTOMATIONS[key].default, courseId: null };
+  const settings = { wait: MARKETING_AUTOMATIONS[key].default, courseId: null };
+  return key === "checkout_reminder"
+    ? withCheckoutReminderDefaults(settings)
+    : settings;
 }
 
 function readSettings(
@@ -62,7 +68,12 @@ function readSettings(
   value: unknown,
 ): MarketingAutomationSettings {
   const parsed = marketingAutomationSettingsSchema.safeParse(value);
-  return parsed.success ? parsed.data : defaultSettings(key);
+  if (!parsed.success) return defaultSettings(key);
+  // Finish your checkout as the sender reads it: settings saved before it
+  // had a second step, quiet hours or a discount get those defaults.
+  return key === "checkout_reminder"
+    ? withCheckoutReminderDefaults(parsed.data)
+    : parsed.data;
 }
 
 function toSummary(
@@ -214,6 +225,15 @@ export function createMarketingService({
     const existing = await repository.findAutomationEmail(database, key, step);
     if (existing) return existing;
     const start = automationTemplate(key, siteUrl(), step);
+    // A second step made after the first was switched on (an academy that
+    // ran the automation before it had two steps) starts in the same state,
+    // counting from the same time: the switch is already on and the step 2
+    // editor has none of its own.
+    const first =
+      step === 2
+        ? await repository.findAutomationEmail(database, key, 1)
+        : null;
+    const live = first?.status === "active";
     return await repository.insertAutomationEmailOnce(database, {
       kind: "automation",
       automationKey: key,
@@ -222,7 +242,8 @@ export function createMarketingService({
       audience: null,
       // The follow-up is configured on the first email.
       settings: step === 1 ? defaultSettings(key) : null,
-      status: "paused",
+      status: live ? "active" : "paused",
+      enabledAt: live ? first.enabled_at : null,
       createdBy: userId,
     });
   }

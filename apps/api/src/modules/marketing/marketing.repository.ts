@@ -124,6 +124,8 @@ export interface NewMarketingEmail {
   audience: MarketingAudience | null;
   settings: Record<string, unknown> | null;
   status: MarketingEmailStatus;
+  /** When an automation email was switched on; none when not given. */
+  enabledAt?: Date | null;
   resendOf?: string | null;
   createdBy: string | null;
 }
@@ -146,6 +148,7 @@ export async function insertEmail(
       audience: input.audience ? JSON.stringify(input.audience) : null,
       settings: input.settings ? JSON.stringify(input.settings) : null,
       status: input.status,
+      enabled_at: input.enabledAt ?? null,
       resend_of: input.resendOf ?? null,
       created_by: input.createdBy,
     })
@@ -634,6 +637,26 @@ export async function claimDueRecipients(
 
 /** The claim a sender holds on a row: its id and the lease it was given. */
 export type RecipientLease = { id: string; lease: Date };
+
+/**
+ * Whether the caller still holds the row's lease: still pending, still
+ * locked until the time it claimed it with. Checked just before a checkout
+ * reminder goes to the provider, so a row taken over (or settled by a
+ * payment) meanwhile is not sent twice or after the order was paid.
+ */
+export async function holdsLease(
+  database: DatabaseExecutor,
+  key: RecipientLease,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("marketing_email_recipients")
+    .select("id")
+    .where("id", "=", key.id)
+    .where("locked_until", "=", key.lease)
+    .where("status", "=", "pending")
+    .executeTakeFirst();
+  return row !== undefined;
+}
 
 /**
  * Records what became of a claimed copy. It only touches the row while the

@@ -15,6 +15,7 @@ import {
 
 import {
   ensureReminderCoupon,
+  issueReminderCoupon,
   newReminderCouponCode,
 } from "./checkout-reminder-coupon.ts";
 
@@ -161,4 +162,81 @@ test("a code is REMIND- and eight Crockford characters", () => {
   for (const code of codes) {
     assert.match(code, /^REMIND-[0-9A-HJKMNP-TV-Z]{8}$/u);
   }
+});
+
+/** A logger that keeps what was logged. */
+function recordingLog() {
+  const lines: unknown[] = [];
+  const log = {
+    warn: (fields: unknown) => lines.push(fields),
+    error: (fields: unknown) => lines.push(fields),
+    info() {},
+    debug() {},
+  };
+  return { log: log as never, lines };
+}
+
+test("a row taken over while its coupon is made is lease_lost: the email must not go", async () => {
+  const { db } = scripted((query) => {
+    if (/^insert into "coupons"/u.test(query.sql)) {
+      return { rows: [{ id: query.parameters[0] }] };
+    }
+    if (/^update "marketing_email_recipients"/u.test(query.sql)) {
+      return { numAffectedRows: 0n };
+    }
+    return { rows: [] };
+  });
+  const { log, lines } = recordingLog();
+  assert.deepEqual(await issueReminderCoupon(db, ROW, SETTINGS, NOW, log), {
+    kind: "lease_lost",
+  });
+  assert.equal(lines.length, 0, "not reported as a coupon failure");
+});
+
+test("a coupon made is issued; no free code is none", async () => {
+  const { db } = scripted((query) => {
+    if (/^insert into "coupons"/u.test(query.sql)) {
+      return { rows: [{ id: query.parameters[0] }] };
+    }
+    if (/^update "marketing_email_recipients"/u.test(query.sql)) {
+      return { numAffectedRows: 1n };
+    }
+    return { rows: [] };
+  });
+  const { log } = recordingLog();
+  const issued = await issueReminderCoupon(db, ROW, SETTINGS, NOW, log);
+  assert.equal(issued.kind, "issued");
+
+  const { db: full } = scripted((query) =>
+    /^insert into "coupons"/u.test(query.sql) ? clash : { rows: [] },
+  );
+  assert.deepEqual(await issueReminderCoupon(full, ROW, SETTINGS, NOW, log), {
+    kind: "none",
+  });
+});
+
+test("a database error is logged by its code and rule only, never the coupon code", async () => {
+  const failure = Object.assign(
+    new Error("violates check constraint coupons_discount_valid"),
+    {
+      code: "23514",
+      constraint: "coupons_discount_valid",
+      detail: "Failing row contains (REMIND-SECRET12, ...).",
+    },
+  );
+  const { db } = scripted((query) =>
+    /^insert into "coupons"/u.test(query.sql) ? failure : { rows: [] },
+  );
+  const { log, lines } = recordingLog();
+  assert.deepEqual(await issueReminderCoupon(db, ROW, SETTINGS, NOW, log), {
+    kind: "none",
+  });
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0], {
+    event: "marketing.coupon_failed",
+    recipientId: ROW.id,
+    code: "23514",
+    constraint: "coupons_discount_valid",
+  });
+  assert.ok(!JSON.stringify(lines).includes("REMIND-"));
 });

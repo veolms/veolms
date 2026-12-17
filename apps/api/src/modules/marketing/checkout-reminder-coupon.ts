@@ -36,6 +36,24 @@ export interface ReminderCouponRow {
   lease: Date;
 }
 
+/** The row was taken over (or is no longer pending) while its coupon was made. */
+export class ReminderLeaseLostError extends Error {
+  constructor() {
+    super("The reminder was taken over before its coupon was saved");
+    this.name = "ReminderLeaseLostError";
+  }
+}
+
+/**
+ * What became of the coupon: made (or found), none to be had (the email
+ * goes without one), or the row is no longer this sender's, so the email
+ * must not go at all.
+ */
+export type ReminderCouponOutcome =
+  | { kind: "issued"; coupon: ReminderCoupon }
+  | { kind: "none" }
+  | { kind: "lease_lost" };
+
 export function newReminderCouponCode(): string {
   const bytes = randomBytes(CODE_LENGTH);
   let code = "";
@@ -106,9 +124,7 @@ export async function ensureReminderCoupon(
       .where("status", "=", "pending")
       .executeTakeFirst();
     if (Number(saved.numUpdatedRows) !== 1) {
-      throw new Error(
-        "The reminder was taken over before its coupon was saved",
-      );
+      throw new ReminderLeaseLostError();
     }
     return { code, percentOff: coupon.percentOff, expiresAt };
   }
@@ -116,9 +132,11 @@ export async function ensureReminderCoupon(
 }
 
 /**
- * Makes (or finds) the row's coupon in its own transaction. Any failure
- * leaves the email to go out without a coupon; the log line names the row,
- * never the code.
+ * Makes (or finds) the row's coupon in its own transaction. A row taken
+ * over meanwhile is `lease_lost`: the caller must not send. Any other
+ * failure leaves the email to go out without a coupon; the log line names
+ * the row and the database error's code and rule, never the coupon code
+ * (a Postgres error's detail can quote it).
  */
 export async function issueReminderCoupon(
   database: Kysely<Database>,
@@ -126,7 +144,7 @@ export async function issueReminderCoupon(
   coupon: { percentOff: number; expiresHours: number },
   now: Date,
   log: FastifyBaseLogger,
-): Promise<ReminderCoupon | null> {
+): Promise<ReminderCouponOutcome> {
   try {
     const issued = await database
       .transaction()
@@ -137,12 +155,33 @@ export async function issueReminderCoupon(
         "No free reminder coupon code; the email goes without one",
       );
     }
-    return issued;
+    return issued ? { kind: "issued", coupon: issued } : { kind: "none" };
   } catch (error) {
+    if (error instanceof ReminderLeaseLostError) return { kind: "lease_lost" };
     log.warn(
-      { err: error, event: "marketing.coupon_failed", recipientId: row.id },
+      {
+        event: "marketing.coupon_failed",
+        recipientId: row.id,
+        ...databaseErrorFields(error),
+      },
       "Reminder coupon could not be made; the email goes without one",
     );
-    return null;
+    return { kind: "none" };
   }
+}
+
+/** A database error's SQLSTATE and rule name, nothing that may quote values. */
+function databaseErrorFields(error: unknown): {
+  code?: string;
+  constraint?: string;
+} {
+  if (typeof error !== "object" || error === null) return {};
+  const { code, constraint } = error as {
+    code?: unknown;
+    constraint?: unknown;
+  };
+  return {
+    ...(typeof code === "string" ? { code } : {}),
+    ...(typeof constraint === "string" ? { constraint } : {}),
+  };
 }

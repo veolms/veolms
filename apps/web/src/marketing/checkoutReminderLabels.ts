@@ -39,11 +39,25 @@ export function recoveredOrdersText(orders: number): string {
   return `${orders} ${orders === 1 ? "order" : "orders"} recovered within 7 days`;
 }
 
-/** The second reminder as the schedule reads it: missing means on at 24 hours. */
+/** The latest the second reminder may go, in hours. */
+const SECOND_REMINDER_MAX_HOURS = 168;
+
+/**
+ * The second reminder as the schedule reads it: missing means on at 24
+ * hours, or two hours after the first when that is later, and off when that
+ * would be past 168 hours.
+ */
 export function secondReminderOf(
-  settings: { secondStep?: { enabled: boolean; wait: number } } | null,
+  settings: {
+    wait?: number;
+    secondStep?: { enabled: boolean; wait: number };
+  } | null,
 ): { enabled: boolean; wait: number } {
-  return settings?.secondStep ?? { enabled: true, wait: 24 };
+  if (settings?.secondStep) return settings.secondStep;
+  const wait = Math.max(24, (settings?.wait ?? 0) + 2);
+  return wait > SECOND_REMINDER_MAX_HOURS
+    ? { enabled: false, wait: SECOND_REMINDER_MAX_HOURS }
+    : { enabled: true, wait };
 }
 
 /** Quiet hours are on unless the creator turned them off. */
@@ -53,7 +67,11 @@ export function quietHoursOn(
   return settings?.quietHours ?? true;
 }
 
-/** The settings with the second reminder pushed out to at least two hours after the first. */
+/**
+ * The settings with the second reminder pushed out to at least two hours
+ * after the first; turned off when that would be past 168 hours (the server
+ * refuses a second reminder that soon after the first).
+ */
 export function keepSecondReminderAfterFirst<
   T extends {
     wait: number;
@@ -63,9 +81,15 @@ export function keepSecondReminderAfterFirst<
   const second = secondReminderOf(settings);
   const earliest = settings.wait + 2;
   if (second.wait >= earliest) return settings;
+  if (earliest > SECOND_REMINDER_MAX_HOURS) {
+    return {
+      ...settings,
+      secondStep: { enabled: false, wait: SECOND_REMINDER_MAX_HOURS },
+    };
+  }
   return {
     ...settings,
-    secondStep: { enabled: second.enabled, wait: Math.min(168, earliest) },
+    secondStep: { enabled: second.enabled, wait: earliest },
   };
 }
 

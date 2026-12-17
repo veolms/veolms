@@ -411,3 +411,50 @@ test("a reminder's button lands on the course page ready to check out", async ()
   );
   assert.equal(location.searchParams.get("checkout"), "1");
 });
+
+test("an automation switched on before it had a second step sends step 2 once the editor is opened", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  // As before the deploy: step 1 on, and no step 2 email at all.
+  await sql`
+    update marketing_emails set deleted_at = now()
+    where automation_key = 'checkout_reminder' and step = 2
+      and deleted_at is null
+  `.execute(flow.database);
+
+  // Opening the editor makes step 2, in step 1's state.
+  ok(await admin.post("/v1/marketing/automations/checkout_reminder/email"));
+  const steps = (
+    await sql<{ step: number; status: string; enabled_at: Date | null }>`
+      select step, status, enabled_at from marketing_emails
+      where automation_key = 'checkout_reminder' and deleted_at is null
+      order by step
+    `.execute(flow.database)
+  ).rows;
+  assert.deepEqual(
+    steps.map((row) => [row.step, row.status]),
+    [
+      [1, "active"],
+      [2, "active"],
+    ],
+  );
+  assert.equal(
+    steps[1]!.enabled_at?.toISOString(),
+    steps[0]!.enabled_at?.toISOString(),
+    "step 2 counts from when step 1 was switched on",
+  );
+
+  const learner = await signedUpLearner(flow, "crslegacy");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const orderId = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 3,
+    open: true,
+  });
+  await sendAll();
+  await makeDue(orderId, 2);
+  await sendAll();
+  assert.equal(emailsTo(learner.learner.email).length, 2, "both went out");
+  assert.deepEqual(
+    (await rowsFor(orderId)).map((row) => row.status),
+    ["sent", "sent"],
+  );
+});

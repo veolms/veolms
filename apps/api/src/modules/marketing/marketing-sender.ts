@@ -16,7 +16,10 @@ import {
   unsubscribeHeaders,
   unsubscribeUrlFor,
 } from "../notifications/email-unsubscribe.ts";
-import { issueReminderCoupon } from "./checkout-reminder-coupon.ts";
+import {
+  issueReminderCoupon,
+  type ReminderCoupon,
+} from "./checkout-reminder-coupon.ts";
 import { queueCheckoutReminders } from "./checkout-reminder-queue.ts";
 import {
   checkCheckoutReminder,
@@ -221,6 +224,14 @@ export function createMarketingSender({
     return result;
   }
 
+  /** A claimed row that is no longer this sender's: not sent, not marked. */
+  function leaseLost(recipientId: string): void {
+    log.warn(
+      { event: "marketing.lease_lost", recipientId },
+      "Marketing email not sent: its row was taken over",
+    );
+  }
+
   async function sendScope(
     { budget, isPaused, pause }: Parameters<MarketingSender["send"]>[0],
     result: MarketingSendResult,
@@ -359,21 +370,26 @@ export function createMarketingSender({
               copy.step === 2 && copy.course_id
                 ? checkoutAutomation?.coupon
                 : null;
-            const generatedCoupon =
-              couponSettings && copy.course_id
-                ? await issueReminderCoupon(
-                    database,
-                    {
-                      id: copy.id,
-                      coupon_id: copy.coupon_id,
-                      course_id: copy.course_id,
-                      lease: copy.locked_until,
-                    },
-                    couponSettings,
-                    now,
-                    log,
-                  )
-                : null;
+            let generatedCoupon: ReminderCoupon | null = null;
+            if (couponSettings && copy.course_id) {
+              const issued = await issueReminderCoupon(
+                database,
+                {
+                  id: copy.id,
+                  coupon_id: copy.coupon_id,
+                  course_id: copy.course_id,
+                  lease: copy.locked_until,
+                },
+                couponSettings,
+                now,
+                log,
+              );
+              if (issued.kind === "lease_lost") {
+                leaseLost(copy.id);
+                return;
+              }
+              if (issued.kind === "issued") generatedCoupon = issued.coupon;
+            }
             const content = await renderMarketingEmail(database, {
               subject: message.subject,
               preheader: message.preheader,
@@ -387,6 +403,16 @@ export function createMarketingSender({
                 unsubscribeUrl,
               },
             });
+            // A checkout reminder's row may have been settled by a payment or
+            // taken over by another sender since it was claimed: look again,
+            // one row, right before it goes.
+            if (
+              copy.order_id !== null &&
+              !(await repository.holdsLease(database, key))
+            ) {
+              leaseLost(copy.id);
+              return;
+            }
             const sendResult = await email.send(person.email, content, {
               headers: {
                 ...unsubscribeHeaders(unsubscribeUrl),

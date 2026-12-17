@@ -226,21 +226,26 @@ test("a second step closer than two hours after the first is refused", async () 
   );
 });
 
-test("the two-hour gap also holds when the second step is left at its default", async () => {
+test("a second step left at its default keeps two hours after the first", async () => {
   const email = ok<{ id: string }>(
     await admin.post("/v1/marketing/automations/checkout_reminder/email"),
   );
-  const refused = await admin.patch(`/v1/marketing/emails/${email.id}`, {
-    settings: { wait: 23, courseId: null },
-  });
-  assert.equal(refused.status, 400);
-  assert.equal(
-    (refused.body.error as { code: string }).code,
-    "MARKETING_SECOND_STEP_TOO_SOON",
-  );
+  // Settings saved before the second step existed: it never goes first.
+  for (const [wait, second] of [
+    [22, { enabled: true, wait: 24 }],
+    [48, { enabled: true, wait: 50 }],
+    [167, { enabled: false, wait: 168 }],
+  ] as const) {
+    const saved = ok<{ settings: { secondStep?: unknown } | null }>(
+      await admin.patch(`/v1/marketing/emails/${email.id}`, {
+        settings: { wait, courseId: null },
+      }),
+    );
+    assert.deepEqual(saved.settings?.secondStep, second, `wait ${wait}`);
+  }
   ok(
     await admin.patch(`/v1/marketing/emails/${email.id}`, {
-      settings: { wait: 22, courseId: null },
+      settings: { wait: 1, courseId: null },
     }),
   );
 });

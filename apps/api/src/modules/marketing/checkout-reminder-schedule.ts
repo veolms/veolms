@@ -108,10 +108,46 @@ export function checkoutReminderPlan(settings: MarketingAutomationSettings): {
   step2Hours: number | null;
   quietHours: boolean;
 } {
-  const second = settings.secondStep ?? { enabled: true, wait: 24 };
+  const second = settings.secondStep ?? defaultSecondStep(settings.wait);
   return {
     step1Hours: settings.wait,
     step2Hours: second.enabled ? second.wait : null,
     quietHours: settings.quietHours ?? true,
+  };
+}
+
+/** The latest a second reminder may go, in hours after the checkout. */
+const SECOND_STEP_MAX_HOURS = 168;
+/** The least gap between the first and second reminder, in hours. */
+const SECOND_STEP_GAP_HOURS = 2;
+
+/**
+ * The second reminder of settings saved without one (every academy that set
+ * the automation up before it had two steps): on at 24 hours, or at least
+ * two hours after the first, and off when that would be past 168 hours.
+ * Never before the first.
+ */
+export function defaultSecondStep(step1Hours: number): {
+  enabled: boolean;
+  wait: number;
+} {
+  const wait = Math.max(24, step1Hours + SECOND_STEP_GAP_HOURS);
+  return wait > SECOND_STEP_MAX_HOURS
+    ? { enabled: false, wait: SECOND_STEP_MAX_HOURS }
+    : { enabled: true, wait };
+}
+
+/**
+ * Finish your checkout settings with every default the sender follows
+ * written out, so the editor shows what will happen.
+ */
+export function withCheckoutReminderDefaults(
+  settings: MarketingAutomationSettings,
+): MarketingAutomationSettings {
+  return {
+    ...settings,
+    secondStep: settings.secondStep ?? defaultSecondStep(settings.wait),
+    quietHours: settings.quietHours ?? true,
+    coupon: settings.coupon ?? null,
   };
 }

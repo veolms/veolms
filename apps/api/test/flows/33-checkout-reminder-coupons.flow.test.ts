@@ -178,3 +178,53 @@ test("the report counts the coupons made and used", async () => {
   assert.ok(report.coupons.issued >= 2);
   assert.ok(report.coupons.redeemed >= 1);
 });
+
+test("a row taken over while its coupon is made is not sent", async () => {
+  await activateCheckoutReminders(SETTINGS);
+  const learner = await signedUpLearner(flow, "crclost");
+  const course = await createCourse(flow, { pricing: "paid" });
+  const orderId = await abandonCheckout(learner.client, course, {
+    createdHoursAgo: 2,
+    open: true,
+  });
+  await sendAll();
+  assert.equal(marketingMailTo(learner.learner.email).length, 1);
+
+  // Another sender takes the row over the moment the coupon is written.
+  await sql
+    .raw(
+      `create or replace function flow_take_over_reminder() returns trigger
+       language plpgsql as $$
+       begin
+         update marketing_email_recipients
+         set locked_until = locked_until + interval '1 second'
+         where order_id = '${orderId}'::uuid and step = 2;
+         return new;
+       end $$`,
+    )
+    .execute(flow.database);
+  await sql`
+    create trigger flow_take_over_reminder after insert on coupons
+    for each row execute function flow_take_over_reminder()
+  `.execute(flow.database);
+  try {
+    await makeDue(orderId, 2);
+    await sendAll();
+  } finally {
+    await sql`drop trigger flow_take_over_reminder on coupons`.execute(
+      flow.database,
+    );
+    await sql`drop function flow_take_over_reminder()`.execute(flow.database);
+  }
+
+  assert.equal(
+    marketingMailTo(learner.learner.email).length,
+    1,
+    "step 2 did not go out without its coupon",
+  );
+  const row = await sql<{ status: string; coupon_id: string | null }>`
+    select status, coupon_id from marketing_email_recipients
+    where order_id = ${orderId}::uuid and step = 2
+  `.execute(flow.database);
+  assert.deepEqual(row.rows, [{ status: "pending", coupon_id: null }]);
+});
