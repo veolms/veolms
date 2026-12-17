@@ -1092,6 +1092,20 @@ export function LessonVideoPlayer({
       if (event.type === "fullscreenchange") {
         setPlayerFullscreen(event.detail.active);
       }
+      if (event.type === "systemvolumechange") {
+        // The player gives the volume back to the element when the phone's
+        // cannot be read: the saved volume is the viewer's again.
+        nativeVolumeRef.current = event.detail.active;
+        if (!event.detail.active && playbackPrefsAppliedRef.current) {
+          applyingPlaybackPrefsRef.current = true;
+          try {
+            playerRef.current?.setVolume(playerPrefsRef.current.volume);
+          } finally {
+            applyingPlaybackPrefsRef.current = false;
+          }
+        }
+        return;
+      }
       // The quality picked in the menu is kept for every lesson. One the
       // connection could not carry goes to Auto for this lesson only (the
       // player's own fallback); the choice stays saved, so the next lesson

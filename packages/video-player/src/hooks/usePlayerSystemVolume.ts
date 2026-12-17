@@ -56,8 +56,13 @@ const VOLUME_HUD_VARIANTS = new Set(["swipe-volume", "volume"]);
  *    took replaces the one asked for (a volume pill showing is updated), unless
  *    a newer one was asked for meanwhile.
  * 4. Shows changes made outside the page, with the volume pill in fullscreen.
+ *    An answer to a read or a level asked for before such a change is older
+ *    than it and is not shown.
+ * 5. Reads the phone again when the latest level sent did not take, so the
+ *    player does not keep showing a level the phone does not have.
  *
- * A failed first read gives the volume back to the element.
+ * A failed first read gives the volume back to the element and stops
+ * following the phone.
  */
 export class SystemVolumeSync {
   readonly #player: SystemVolumeSyncPlayer;
@@ -69,6 +74,8 @@ export class SystemVolumeSync {
   #cancelFrame: (() => void) | null = null;
   /** Counts levels sent; an answer for an older one is not shown. */
   #sent = 0;
+  /** Counts changes made outside the page; older answers are not shown. */
+  #seen = 0;
   #unsubscribe: (() => void) | null = null;
 
   constructor(
@@ -111,6 +118,7 @@ export class SystemVolumeSync {
     // An answer that comes back after the person changed the volume is
     // older than their change.
     const sentBefore = this.#sent;
+    const seenBefore = this.#seen;
     this.#volume.get().then(
       (level) => {
         if (this.#disposed) return;
@@ -118,7 +126,13 @@ export class SystemVolumeSync {
           if (first) this.#giveBackToElement();
           return;
         }
-        if (this.#sent !== sentBefore || this.#queued !== null) return;
+        if (
+          this.#sent !== sentBefore ||
+          this.#seen !== seenBefore ||
+          this.#queued !== null
+        ) {
+          return;
+        }
         this.#player.setSystemVolumeLevel(level);
       },
       (error: unknown) => {
@@ -133,6 +147,8 @@ export class SystemVolumeSync {
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#queued = null;
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
     this.#player.setSystemVolumeHandler(null);
   }
 
@@ -148,10 +164,16 @@ export class SystemVolumeSync {
     this.#queued = null;
     if (level === null || this.#disposed) return;
     const id = ++this.#sent;
+    const seenBefore = this.#seen;
+    const isLatest = () =>
+      id === this.#sent && this.#seen === seenBefore && this.#queued === null;
     this.#volume.set(level).then(
       (taken) => {
-        if (this.#disposed || taken === null) return;
-        if (id !== this.#sent || this.#queued !== null) return;
+        if (this.#disposed || !isLatest()) return;
+        if (taken === null) {
+          this.#read(false);
+          return;
+        }
         this.#player.setSystemVolumeLevel(taken);
         const hud = this.#player.getSnapshot().ui.hud;
         if (hud?.variant && VOLUME_HUD_VARIANTS.has(hud.variant)) {
@@ -165,12 +187,14 @@ export class SystemVolumeSync {
       (error: unknown) => {
         if (this.#disposed) return;
         this.#warn("[VideoPlayer] Setting the system volume failed:", error);
+        if (isLatest()) this.#read(false);
       },
     );
   }
 
   #onOutsideChange(level: number): void {
     if (this.#disposed || !Number.isFinite(level)) return;
+    this.#seen += 1;
     const { ui } = this.#player.getSnapshot();
     if (ui.systemVolume === level) return;
     this.#player.setSystemVolumeLevel(level);

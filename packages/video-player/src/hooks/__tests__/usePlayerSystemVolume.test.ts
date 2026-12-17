@@ -173,6 +173,19 @@ describe("PlayerController system volume", () => {
     controller.deactivate();
   });
 
+  it("tells the page when the phone's volume is given or taken away", () => {
+    const { controller } = createController();
+    const events: boolean[] = [];
+    controller.onEvent((event) => {
+      if (event.type === "systemvolumechange") events.push(event.detail.active);
+    });
+    controller.setSystemVolumeHandler(() => undefined);
+    controller.setSystemVolumeHandler(() => undefined);
+    controller.setSystemVolumeHandler(null);
+    controller.setSystemVolumeHandler(null);
+    assert.deepEqual(events, [true, false]);
+  });
+
   it("forgets the phone's level when the handler is taken away", () => {
     const { controller } = createController();
     controller.setSystemVolumeHandler(() => undefined);
@@ -352,6 +365,120 @@ describe("SystemVolumeSync", () => {
     fake.gets[0]!.resolve(null);
     await flush();
     assert.equal(controller.usesSystemVolume(), false);
+    sync.dispose();
+  });
+
+  it("stops following the phone once the volume is given back", async () => {
+    const huds: string[] = [];
+    const ui = {
+      ...createController().controller.getSnapshot().ui,
+      fullscreen: true,
+    };
+    let handler: unknown = null;
+    const player = {
+      getSnapshot: () => ({
+        ...createController().controller.getSnapshot(),
+        ui,
+      }),
+      setSystemVolumeHandler: (next: unknown) => {
+        handler = next;
+      },
+      setSystemVolumeLevel: () => undefined,
+      showHud: (text: string) => huds.push(text),
+    };
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(player, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(null);
+    await flush();
+    assert.equal(handler, null);
+    assert.equal(fake.listeners.size, 0);
+    fake.emit(0.7);
+    assert.deepEqual(huds, []);
+    sync.dispose();
+  });
+
+  it("reads the phone again when a level it was sent did not take", async () => {
+    for (const answer of ["null", "reject"] as const) {
+      const { controller } = createController();
+      const fake = createFakeVolume();
+      const frames = createFrames();
+      const sync = new SystemVolumeSync(controller, fake.volume, {
+        scheduleFrame: frames.scheduleFrame,
+        warn: silent,
+      });
+      sync.start();
+      fake.gets[0]!.resolve(0.4);
+      await flush();
+      controller.setUserVolume(0.9);
+      frames.run();
+      assert.equal(controller.getSnapshot().ui.systemVolume, 0.9);
+      if (answer === "null") fake.sets[0]!.resolve(null);
+      else fake.sets[0]!.reject(new Error("refused"));
+      await flush();
+      assert.equal(fake.gets.length, 2, `read again after ${answer}`);
+      fake.gets[1]!.resolve(0.4);
+      await flush();
+      assert.equal(controller.getSnapshot().ui.systemVolume, 0.4);
+      sync.dispose();
+    }
+  });
+
+  it("does not read again for a failed level when a newer one was asked for", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.gets[0]!.resolve(0.4);
+    await flush();
+    controller.setUserVolume(0.9);
+    frames.run();
+    controller.setUserVolume(0.7);
+    frames.run();
+    fake.sets[0]!.resolve(null);
+    await flush();
+    assert.equal(fake.gets.length, 1);
+    fake.sets[1]!.resolve(0.67);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.67);
+    sync.dispose();
+  });
+
+  it("drops answers older than a change made outside the page", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    // A read answered after a hardware key press.
+    fake.emit(0.8);
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.8);
+
+    // A level answered after a hardware key press.
+    controller.setUserVolume(0.3);
+    frames.run();
+    fake.emit(0.6);
+    fake.sets[0]!.resolve(0.33);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.6);
+
+    // With nothing in between, the answer is shown.
+    sync.refresh();
+    fake.gets[1]!.resolve(0.53);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.53);
     sync.dispose();
   });
 

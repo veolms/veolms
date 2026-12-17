@@ -939,15 +939,22 @@ export class PlayerController {
    * would turn the sound down twice. Mute stays the element's.
    */
   setSystemVolumeHandler(handler: ((level: number) => void) | null): void {
+    const wasActive = this.#systemVolumeHandler !== null;
     this.#systemVolumeHandler = handler;
     if (handler) {
       // Not `setVolume`: that also brings a muted video's sound back.
       if (this.isMediaReady()) this.engine.setVolume(1);
       else this.#pendingMediaProperties.volume = 1;
-      return;
-    }
-    if (this.#snapshot.ui.systemVolume !== null) {
+    } else if (this.#snapshot.ui.systemVolume !== null) {
       this.updateUi({ systemVolume: null });
+    }
+    if (wasActive !== (handler !== null)) {
+      // The page may keep a volume of its own for the element (a saved
+      // one) to apply again once the phone's is taken away.
+      this.emit({
+        type: "systemvolumechange",
+        detail: { active: handler !== null },
+      });
     }
   }
 
