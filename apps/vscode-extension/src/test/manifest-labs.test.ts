@@ -93,6 +93,28 @@ describe("lab commands in the manifest", () => {
       assert.ok(key.when.split(" && ").includes(part), part);
   });
 
+  it("Esc Esc gives way to every Esc job of VS Code's own", () => {
+    // An extension chord takes the first Esc whenever its when holds (keybindingResolver.resolve),
+    // so each of these keys must switch the chord off.
+    const [key] = pro.contributes.keybindings.filter(
+      (k: any) => k.command === "procodrr.leaveFocus",
+    );
+    for (const part of [
+      "editorTextFocus",
+      "!editorHasSelection",
+      "!inlineSuggestionVisible",
+      "!referenceSearchVisible",
+      "!testing.isPeekVisible",
+      "!editorHoverVisible",
+      "!notificationToastsVisible",
+      "!markersNavigationVisible",
+      "!breakpointWidgetVisible",
+      "!exceptionWidgetVisible",
+      "!linkedEditingInputVisible",
+    ])
+      assert.ok(key.when.split(" && ").includes(part), part);
+  });
+
   it("keeps the commands that need arguments out of the Command Palette", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")

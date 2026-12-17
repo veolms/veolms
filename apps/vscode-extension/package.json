@@ -145,7 +145,7 @@
       {
         "command": "veolms.leaveFocus",
         "key": "escape escape",
-        "when": "veolms.focus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !terminalFocus && !inQuickOpen"
+        "when": "veolms.focus && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !editorHasSelection && !inlineSuggestionVisible && !referenceSearchVisible && !testing.isPeekVisible && !editorHoverVisible && !notificationToastsVisible && !markersNavigationVisible && !breakpointWidgetVisible && !exceptionWidgetVisible && !linkedEditingInputVisible && !terminalFocus && !inQuickOpen"
       }
     ],
     "menus": {
