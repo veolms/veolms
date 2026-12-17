@@ -492,6 +492,7 @@ export async function findVideoJobProgress(
       "video_jobs.id as job_id",
       "video_jobs.status as job_status",
       "video_jobs.progress_percent as progress_percent",
+      "video_jobs.started_at as started_at",
       "video_jobs.error_message as error_message",
     ])
     .where("media_assets.id", "=", videoId);

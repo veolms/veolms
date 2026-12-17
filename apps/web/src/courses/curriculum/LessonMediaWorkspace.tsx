@@ -31,6 +31,7 @@ import {
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
 import { LessonUploadDropzone } from "../LessonUploadDropzone";
 import { LessonVideoPlayer } from "../../learning/player";
+import { VideoProcessingStage } from "../../learning/player/VideoProcessingNotice";
 import {
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
@@ -168,6 +169,8 @@ export interface LessonMediaWorkspaceProps {
    * lesson's saved one, so there is no lesson playback for it).
    */
   videoPreviewUnavailableText?: string | null;
+  /** The lesson's video is being processed: the preview shows the gears. */
+  videoProcessing?: { secondsLeft: number | null } | null;
 }
 
 export function LessonMediaWorkspace({
@@ -196,6 +199,7 @@ export function LessonMediaWorkspace({
   hasReadingText = false,
   documentPreview,
   videoPreviewUnavailableText = null,
+  videoProcessing = null,
 }: LessonMediaWorkspaceProps) {
   const onLessonPage = useInLessonEditorDepth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -619,6 +623,9 @@ export function LessonMediaWorkspace({
             : "rounded-[14px] shadow-(--card-shadow)"
         }`}
       >
+        {videoProcessing && !previewFile ? (
+          <VideoProcessingStage secondsLeft={videoProcessing.secondsLeft} />
+        ) : null}
         {videoPreviewUnavailableText && !previewFile && hasMediaAttached ? (
           <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
             {thumbnailUrl ? (

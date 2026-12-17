@@ -250,6 +250,26 @@ await test("a video still being prepared answers 'not ready' to a learner who ha
   assert.equal((await play(stranger, course, 2)).status, 403);
 });
 
+await test("the 'not ready' answer says how far along the video is, with no time left while there is nothing to base one on", async () => {
+  const course = await createCourse(flow, {
+    pricing: "paid",
+    lessons: [{ preview: true }, { video: "processing" }, { video: "queued" }],
+  });
+  const { client: buyer, userId } = await signedUpLearner(flow);
+  await admin.post("/v1/access/grants", { userId, courseId: course.id });
+
+  for (const lesson of [2, 3]) {
+    const notReady = await play(buyer, course, lesson);
+    assert.equal(notReady.status, 409);
+    assert.equal(notReady.body.error?.code, "MEDIA_NOT_READY");
+    assert.deepEqual(
+      (notReady.body.error as { details?: unknown }).details,
+      { processing: { percent: 0, secondsLeft: null } },
+      "the page draws the gears and says 'a few minutes', not a made-up time",
+    );
+  }
+});
+
 await test("the video link handed to a learner is for that lesson's own video, with a segment token", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const { client } = await signedUpLearner(flow);

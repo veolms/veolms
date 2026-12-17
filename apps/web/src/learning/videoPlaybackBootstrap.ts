@@ -96,12 +96,20 @@ function refusalStillStands(refused: RefusedBootstrap): boolean {
 export class VideoPlaybackBootstrapError extends Error {
   readonly status: number;
   readonly code: string;
+  /** What the server added to the error (see `ErrorResponse.error.details`). */
+  readonly details?: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+  ) {
     super(message);
     this.name = "VideoPlaybackBootstrapError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -208,12 +216,17 @@ function createPlaybackResponseError(
 ): VideoPlaybackBootstrapError {
   const error =
     payload && typeof payload === "object" && "error" in payload
-      ? (payload as { error?: { code?: unknown; message?: unknown } }).error
+      ? (
+          payload as {
+            error?: { code?: unknown; message?: unknown; details?: unknown };
+          }
+        ).error
       : undefined;
   const failure = new VideoPlaybackBootstrapError(
     response.status,
     typeof error?.code === "string" ? error.code : fallbackCode,
     typeof error?.message === "string" ? error.message : fallbackMessage,
+    error?.details,
   );
   // These requests do not go through the API client, so nothing told the
   // rest of the app when one came back "not signed in": the lesson asked
