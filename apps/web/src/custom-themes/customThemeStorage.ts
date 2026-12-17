@@ -4,6 +4,7 @@ import {
   accountScopedStorageKey,
   readAccountScopedItem,
 } from "../store/accountScopedStorage";
+import { isThemeDocumentShaped } from "./themeSnapshot";
 
 const ACTIVE_ID_KEY = "custom-theme-active-id";
 const SNAPSHOT_KEY = "custom-theme-active-snapshot";
@@ -64,8 +65,7 @@ export function readActiveCustomThemeSnapshot(
       parsed.id.length === 0 ||
       typeof parsed.revision !== "number" ||
       typeof parsed.schemaVersion !== "number" ||
-      typeof parsed.document !== "object" ||
-      parsed.document === null
+      !isThemeDocumentShaped(parsed.document)
     ) {
       return null;
     }

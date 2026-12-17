@@ -35,6 +35,7 @@
   const META_DB_VERSION = 1;
   const EVICTION_MS = 7 * 24 * 60 * 60 * 1000;
   const MAX_PARALLEL_FETCHES = 4;
+  const MANIFEST_TIMEOUT_MS = 10_000;
   const MANIFEST_FILE = "editor-assets.json";
   const MANIFEST_META_KEY = "manifest";
 
@@ -131,6 +132,7 @@
    * - `fetchImpl(url, init)`
    * - `now()` (milliseconds)
    * - `scopeUrl`: the worker's scope (`self.registration.scope`)
+   * - `manifestTimeoutMs`: deadline for reading the live manifest body
    */
   function createEditorCache(options) {
     const caches = options.caches;
@@ -141,6 +143,12 @@
     const log = options.log || (() => {});
     const manifestUrl = options.manifestUrl || manifestUrlFrom(scopeUrl);
     const scopeOrigin = new URL(scopeUrl).origin;
+    const assetsPathPrefix = new URL("assets/", scopeUrl).pathname;
+    const manifestTimeoutMs =
+      typeof options.manifestTimeoutMs === "number" &&
+      options.manifestTimeoutMs > 0
+        ? options.manifestTimeoutMs
+        : MANIFEST_TIMEOUT_MS;
 
     const state = {
       assets: new Set(),
@@ -256,10 +264,29 @@
     async function fetchManifest() {
       if (manifestRequest) return manifestRequest;
       manifestRequest = (async () => {
-        try {
-          const response = await fetchImpl(manifestUrl, {
+        const controller =
+          typeof AbortController === "function" ? new AbortController() : null;
+        let response = null;
+        let timer = null;
+        const deadline = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            controller?.abort();
+            try {
+              const body = response && response.body;
+              if (body && typeof body.cancel === "function") {
+                void body.cancel().catch(() => undefined);
+              }
+            } catch {
+              // The stalled body has nothing more to release.
+            }
+            reject(new Error("manifest request timed out"));
+          }, manifestTimeoutMs);
+        });
+        const read = (async () => {
+          response = await fetchImpl(manifestUrl, {
             cache: "no-store",
             credentials: "same-origin",
+            ...(controller ? { signal: controller.signal } : {}),
           });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const body = await response.json();
@@ -270,10 +297,14 @@
               ? body.version
               : "unknown";
           return { version, paths };
+        })();
+        try {
+          return await Promise.race([read, deadline]);
         } catch (error) {
           log("editor cache: manifest unavailable", error);
           return null;
         } finally {
+          clearTimeout(timer);
           manifestRequest = null;
         }
       })();
@@ -794,7 +825,25 @@
         return false;
       }
       if (url.origin !== scopeOrigin) return false;
-      return !url.pathname.startsWith("/v1/");
+      return url.pathname.startsWith(assetsPathPrefix);
+    }
+
+    /**
+     * A request that is not an editor asset while startup is still restoring
+     * may belong to another worker at the same scope (cloud's offline worker,
+     * which imports this script). Do not bypass its cache: serve a matching
+     * cached response before falling back to the network.
+     */
+    async function respondUnmatched(request) {
+      if (typeof caches.match === "function") {
+        try {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+        } catch (error) {
+          log("editor cache: cache lookup failed", error);
+        }
+      }
+      return fetchImpl(request);
     }
 
     /**
@@ -804,9 +853,9 @@
      */
     async function respondWhenReady(event) {
       // Wait only for the saved route to be restored, not for the live
-      // manifest refresh, so unrelated shell chunks keep hitting the network.
+      // manifest refresh, so unrelated shell chunks keep their normal path.
       await restoreSavedManifest();
-      if (!matches(event.request)) return fetchImpl(event.request);
+      if (!matches(event.request)) return respondUnmatched(event.request);
       return respond(event);
     }
 

@@ -355,6 +355,7 @@ export default function SettingsJsonEditor({
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
     const requestScope = accountScope(requestAccount);
+    const requestGeneration = draftGenerationRef.current;
     setActionError(null);
     setNotice(null);
     loadedOnceRef.current = null;
@@ -362,6 +363,9 @@ export default function SettingsJsonEditor({
     if (!isCurrentAccount(requestAccount)) return;
     const saved = result.data?.settings;
     loadedOnceRef.current = requestScope;
+    // Typing or importing while the reload was waiting makes this draft newer
+    // than the server answer; keep it instead of replacing it.
+    if (draftGenerationRef.current !== requestGeneration) return;
     if (saved) {
       loadThemeDocument(
         saved.settings.methods.theme,

@@ -89,6 +89,13 @@ class FakeCacheStorage {
   async keys() {
     return [...this.caches.keys()];
   }
+  async match(input) {
+    for (const cache of this.caches.values()) {
+      const hit = await cache.match(input);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
   cacheFor(name) {
     return this.caches.get(name);
   }
@@ -476,6 +483,76 @@ describe("the editor cache", () => {
     await settle(event);
     assert.equal((await event.response).status, 200);
     assert.deepEqual(requested, [MANIFEST]);
+  });
+
+  it("keeps the restored build when the live manifest body stalls", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const stalled = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            new ReadableStream({
+              start() {},
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error("offline");
+      },
+      manifestTimeoutMs: 20,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const started = Date.now();
+    const restored = await stalled.init();
+    assert.equal(restored.version, "one");
+    assert.ok(Date.now() - started < 1_000, "init returned at the deadline");
+    assert.equal(
+      stalled.matches(new Request(`${SCOPE}assets/editor.js`)),
+      true,
+    );
+  });
+
+  it("keeps the importing worker's cached shell chunks on restart", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const shellCache = await caches.open("cloud-shell");
+    const shellUrl = `${SCOPE}assets/shell.js`;
+    await shellCache.put(shellUrl, responseFor(shellUrl, "shell chunk"));
+
+    const restarted = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const starting = restarted.init();
+    const shellEvent = fetchEvent("/assets/shell.js");
+    assert.equal(restarted.handleFetch(shellEvent), true);
+    await settle(shellEvent);
+    const shellResponse = await shellEvent.response;
+    assert.equal(shellResponse.status, 200);
+    assert.equal(await shellResponse.text(), "shell chunk");
+
+    const manifestEvent = fetchEvent("/manifest.webmanifest");
+    assert.equal(restarted.handleFetch(manifestEvent), false);
+    await starting;
   });
 
   it("serves a cached asset when a fetch arrives before startup init finishes", async () => {
