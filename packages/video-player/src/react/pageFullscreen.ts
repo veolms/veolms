@@ -163,8 +163,9 @@ function layout(state: PageFullscreen): boolean {
  * `turnWhenUpright`: the browser refused a real full screen (a swipe has no
  * tap behind it), and a page cannot lock the phone sideways, so an upright
  * phone gets the landscape picture as a quarter turn instead of a small
- * picture in a tall black frame. A real full screen replaces it on the next
- * tap.
+ * picture in a tall black frame. A press inside it does nothing more than a
+ * press in any full screen (a switch to the browser's full screen on a tap
+ * made the screen flash and turn while the learner paused).
  */
 export function enterPageFullscreen(
   element: HTMLElement,
