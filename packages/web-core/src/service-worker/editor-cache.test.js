@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 await import("./editor-cache.js");
 
 const {
-  EVICTION_MS,
   cacheNameFor,
   expiredEntries,
   isExpired,
@@ -37,7 +36,10 @@ class FakeCache {
     return typeof input === "string" ? input : input.url;
   }
   async match(input) {
-    return this.entries.get(this.key(input));
+    // Browser Cache Storage returns a separate readable response per match;
+    // mirror that so two hits can each read the body.
+    const stored = this.entries.get(this.key(input));
+    return stored ? stored.clone() : stored;
   }
   async put(input, response) {
     this.puts += 1;
@@ -209,11 +211,9 @@ async function settle(event) {
 describe("expiry decisions", () => {
   it("treats seven days as the line, and missing times as not expired", () => {
     const now = 10 * DAY;
-    assert.equal(isExpired({ lastAccessedAt: now - EVICTION_MS }, now), true);
-    assert.equal(
-      isExpired({ lastAccessedAt: now - EVICTION_MS + 1 }, now),
-      false,
-    );
+    const cutoff = 7 * DAY;
+    assert.equal(isExpired({ lastAccessedAt: now - cutoff }, now), true);
+    assert.equal(isExpired({ lastAccessedAt: now - cutoff + 1 }, now), false);
     assert.equal(isExpired({ lastAccessedAt: undefined }, now), false);
     assert.equal(isExpired(null, now), false);
   });
@@ -264,6 +264,15 @@ describe("the editor cache", () => {
     await settle(second);
     assert.equal(harness.fetches, 1, "the second load came from the cache");
     assert.equal((await second.response).status, 200);
+    // Both hits must deliver readable bodies, like real Cache Storage.
+    assert.equal(
+      await (await first.response).clone().text(),
+      `// ${SCOPE}assets/editor.js`,
+    );
+    assert.equal(
+      await (await second.response).clone().text(),
+      `// ${SCOPE}assets/editor.js`,
+    );
 
     const cache = harness.caches.cacheFor("veolms-editor-build-one");
     assert.ok(cache.entries.has(`${SCOPE}assets/editor.js`));
@@ -1326,6 +1335,10 @@ describe("the editor cache", () => {
     await first.runtime.init();
     await first.runtime.warm();
 
+    let markManifestStarted;
+    const manifestStarted = new Promise((resolve) => {
+      markManifestStarted = resolve;
+    });
     let releaseManifest;
     const manifestGate = new Promise((resolve) => {
       releaseManifest = resolve;
@@ -1336,6 +1349,7 @@ describe("the editor cache", () => {
       fetchImpl: async (input) => {
         const url = typeof input === "string" ? input : input.url;
         if (url === MANIFEST) {
+          markManifestStarted();
           await manifestGate;
           return new Response(
             JSON.stringify({
@@ -1360,11 +1374,30 @@ describe("the editor cache", () => {
       },
     });
     const starting = restarted.init();
+    // The saved route is restored and the live manifest read is in flight.
+    await markManifestStarted;
 
     const cachedEvent = fetchEvent("/assets/editor.js");
     assert.equal(restarted.handleFetch(cachedEvent), true);
-    await settle(cachedEvent);
-    assert.equal((await cachedEvent.response).status, 200);
+    // The cache hit must arrive while init() is still pending. The manifest
+    // can only finish when it is released, so a timeout means the hit waited.
+    let cachedResponse;
+    let timer;
+    try {
+      cachedResponse = await Promise.race([
+        cachedEvent.response,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("cache hit waited for init()")),
+            250,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+    assert.equal(cachedResponse.status, 200);
+    await cachedEvent.waits;
 
     const shellEvent = fetchEvent("/assets/shell.js");
     assert.equal(restarted.handleFetch(shellEvent), false);
