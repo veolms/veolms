@@ -113,7 +113,7 @@ export function PictureAdjustDialog({
           (event.shiftKey ? last : first).focus();
         }
       }}
-      className="fixed inset-0 top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) m-auto max-h-[calc(100dvh-1.5rem-var(--app-inset-top)-var(--app-inset-bottom))] w-[min(calc(100vw-2rem-var(--app-inset-left)-var(--app-inset-right)),36rem)] max-w-none overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-5 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs max-[430px]:p-4"
+      className="fixed inset-0 top-(--app-inset-top) right-(--app-inset-right) bottom-(--app-inset-bottom) left-(--app-inset-left) m-auto max-h-[calc(100dvh-1.5rem-var(--app-inset-top)-var(--app-inset-bottom))] w-[min(calc(100vw-2rem-var(--app-inset-left)-var(--app-inset-right)),36rem)] max-w-none flex-col overflow-hidden rounded-2xl open:flex border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-0 text-(--text) shadow-(--card-floating-shadow) backdrop:bg-[color-mix(in_srgb,var(--canvas)_72%,transparent)] backdrop:backdrop-blur-xs"
     >
       <button
         type="button"
@@ -125,93 +125,94 @@ export function PictureAdjustDialog({
         <X size={18} />
       </button>
 
-      <h2
-        id={titleId}
-        className="m-0 pr-8 text-[1.1rem] font-bold tracking-tight"
-      >
-        {title}
-      </h2>
-      <p className="m-0 mt-1 text-[0.84rem] leading-snug text-(--muted)">
-        {description}
-      </p>
+      {/* Everything but the buttons scrolls on a short screen; the buttons stay in view. */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-5 pb-2 max-[430px]:p-4 max-[430px]:pb-2">
+        <h2
+          id={titleId}
+          className="m-0 pr-8 text-[1.1rem] font-bold tracking-tight"
+        >
+          {title}
+        </h2>
+        <p className="m-0 mt-1 text-[0.84rem] leading-snug text-(--muted)">
+          {description}
+        </p>
 
-      {/* The frame is the picture's real shape and fills this box, so what is
+        {/* The frame is the picture's real shape and fills this box, so what is
           inside it is what is kept. On a short screen it gets narrower, so the
           buttons below it stay in view (a drag over the frame cannot scroll). */}
-      <div
-        className="relative mx-auto mt-4 w-full touch-none overflow-hidden rounded-xl bg-(--canvas) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] [&_.reactEasyCrop_Container]:rounded-[inherit] [&_.reactEasyCrop_CropArea]:border-0! [&_.reactEasyCrop_CropArea]:shadow-none!"
-        style={{
-          aspectRatio: aspect,
-          width: `min(100%, max(12rem, calc((100dvh - 20rem - var(--app-inset-top) - var(--app-inset-bottom)) * ${aspect})))`,
-        }}
-        role="group"
-        aria-label="Picture frame. Use the arrow keys to move the picture."
-      >
-        <Cropper
-          image={imageUrl}
-          crop={crop}
-          zoom={zoom}
-          aspect={aspect}
-          showGrid={false}
-          minZoom={MIN_ZOOM}
-          maxZoom={MAX_ZOOM}
-          objectFit="cover"
-          onCropChange={setCrop}
-          onCropAreaChange={handleCropArea}
-          onCropComplete={handleCropArea}
-          onZoomChange={setZoom}
-        />
-      </div>
-
-      <div className="mt-3">
-        <div className="flex items-center justify-between text-[0.72rem] font-bold text-(--text-secondary)">
-          <label htmlFor={`${titleId}-zoom`}>Zoom</label>
-          <span aria-live="polite" className="text-(--text) tabular-nums">
-            {Math.round(zoom * 100)}%
-          </span>
-        </div>
-        <div className="mt-1 flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Zoom out"
-            className={zoomButtonClasses}
-            disabled={isSaving || zoom <= MIN_ZOOM}
-            onClick={() => stepZoom(-0.1)}
-          >
-            <Minus size={16} weight="bold" />
-          </button>
-          <input
-            id={`${titleId}-zoom`}
-            type="range"
-            min={MIN_ZOOM}
-            max={MAX_ZOOM}
-            step={0.05}
-            value={zoom}
-            disabled={isSaving}
-            onChange={(event) => setZoom(Number(event.target.value))}
-            className="min-w-0 flex-1 accent-(--accent)"
+        <div
+          className="relative mx-auto mt-4 w-full touch-none overflow-hidden rounded-xl bg-(--canvas) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] [&_.reactEasyCrop_Container]:rounded-[inherit] [&_.reactEasyCrop_CropArea]:border-0! [&_.reactEasyCrop_CropArea]:shadow-none!"
+          style={{
+            aspectRatio: aspect,
+            width: `min(100%, max(12rem, calc((100dvh - 20rem - var(--app-inset-top) - var(--app-inset-bottom)) * ${aspect})))`,
+          }}
+          role="group"
+          aria-label="Picture frame. Use the arrow keys to move the picture."
+        >
+          <Cropper
+            image={imageUrl}
+            crop={crop}
+            zoom={zoom}
+            aspect={aspect}
+            showGrid={false}
+            minZoom={MIN_ZOOM}
+            maxZoom={MAX_ZOOM}
+            objectFit="cover"
+            onCropChange={setCrop}
+            onCropAreaChange={handleCropArea}
+            onCropComplete={handleCropArea}
+            onZoomChange={setZoom}
           />
-          <button
-            type="button"
-            aria-label="Zoom in"
-            className={zoomButtonClasses}
-            disabled={isSaving || zoom >= MAX_ZOOM}
-            onClick={() => stepZoom(0.1)}
-          >
-            <Plus size={16} weight="bold" />
-          </button>
         </div>
+
+        <div className="mt-3">
+          <div className="flex items-center justify-between text-[0.72rem] font-bold text-(--text-secondary)">
+            <label htmlFor={`${titleId}-zoom`}>Zoom</label>
+            <span aria-live="polite" className="text-(--text) tabular-nums">
+              {Math.round(zoom * 100)}%
+            </span>
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Zoom out"
+              className={zoomButtonClasses}
+              disabled={isSaving || zoom <= MIN_ZOOM}
+              onClick={() => stepZoom(-0.1)}
+            >
+              <Minus size={16} weight="bold" />
+            </button>
+            <input
+              id={`${titleId}-zoom`}
+              type="range"
+              min={MIN_ZOOM}
+              max={MAX_ZOOM}
+              step={0.05}
+              value={zoom}
+              disabled={isSaving}
+              onChange={(event) => setZoom(Number(event.target.value))}
+              className="min-w-0 flex-1 accent-(--accent)"
+            />
+            <button
+              type="button"
+              aria-label="Zoom in"
+              className={zoomButtonClasses}
+              disabled={isSaving || zoom >= MAX_ZOOM}
+              onClick={() => stepZoom(0.1)}
+            >
+              <Plus size={16} weight="bold" />
+            </button>
+          </div>
+        </div>
+
+        {error ? (
+          <p role="alert" className="m-0 mt-3 text-[0.8rem] text-(--danger)">
+            {error}
+          </p>
+        ) : null}
       </div>
 
-      {error ? (
-        <p role="alert" className="m-0 mt-3 text-[0.8rem] text-(--danger)">
-          {error}
-        </p>
-      ) : null}
-
-      {/* Sticks to the bottom, so on a short screen the buttons stay reachable
-          while the rest of the box scrolls. */}
-      <div className="sticky bottom-0 -mx-5 -mb-5 mt-2 flex flex-wrap justify-end gap-2 bg-(--surface) px-5 pt-2 pb-5 max-[430px]:-mx-4 max-[430px]:-mb-4 max-[430px]:px-4 max-[430px]:pb-4">
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-2 pb-5 max-[430px]:px-4 max-[430px]:pb-4">
         <Button
           variant="quiet"
           className="rounded-lg px-3 text-[0.84rem] font-semibold"
