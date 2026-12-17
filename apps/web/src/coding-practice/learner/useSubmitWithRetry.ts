@@ -5,12 +5,21 @@ import type {
   SubmitCodingResponse,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
-import { useSubmitCoding } from "../../services/coding-practice";
+import {
+  useCodingSubmissions,
+  useRefreshAfterCodingCheck,
+  useSubmitCoding,
+} from "../../services/coding-practice";
 import { readPendingSubmit, writePendingSubmit } from "./deviceStore";
+import { CHECK_GIVE_UP_MS, COULD_NOT_CHECK_TEXT } from "./serverCheck";
 
 export type SubmitOutcome =
   | { kind: "passed"; response: SubmitCodingResponse }
   | { kind: "failed"; response: SubmitCodingResponse }
+  /** A passing node or function run: the server is re-running it. Counts are from this device. */
+  | { kind: "checking"; passedCount: number; totalCount: number }
+  /** The server's result is not the one this device got; the response is the server's. */
+  | { kind: "different"; response: SubmitCodingResponse }
   | { kind: "saving"; passed: boolean }
   | { kind: "updated" }
   | { kind: "error"; message: string };
@@ -28,13 +37,93 @@ export function useSubmitWithRetry(
 ) {
   const assignmentId = lesson.assignment.id;
   const mutation = useSubmitCoding(lesson);
+  const refreshAfterCheck = useRefreshAfterCodingCheck(lesson);
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
+  // The submit whose server check is still running.
+  const [watching, setWatching] = useState<{
+    response: SubmitCodingResponse;
+    giveUpAt: number;
+  } | null>(null);
   const attempt = useRef(0);
   const timer = useRef<number | null>(null);
   const recorded = useRef(onRecorded);
   recorded.current = onRecorded;
   // The retry timer sends again through this, not through `send` itself.
   const resend = useRef<(payload: SubmitCodingRequest) => void>(() => {});
+
+  /** The server's word on a submit, or that it is still checking. */
+  const answered = useCallback(
+    (response: SubmitCodingResponse, local?: SubmitCodingRequest) => {
+      const { status, agreed } = response.check;
+      if (status === "checking") {
+        setWatching({
+          response,
+          giveUpAt: Date.now() + CHECK_GIVE_UP_MS,
+        });
+        setOutcome({
+          kind: "checking",
+          passedCount: local?.results.filter((item) => item.passed).length ?? 0,
+          totalCount: local?.results.length ?? 0,
+        });
+      } else {
+        setWatching(null);
+        setOutcome(
+          status === "error"
+            ? { kind: "error", message: COULD_NOT_CHECK_TEXT }
+            : {
+                kind: response.passed
+                  ? "passed"
+                  : agreed === false
+                    ? "different"
+                    : "failed",
+                response,
+              },
+        );
+      }
+      recorded.current(response);
+    },
+    [],
+  );
+
+  // No stream (or a stream that missed it): the submit list is read every
+  // 10 s, and a check that takes over 2 minutes is called not checked.
+  const submissions = useCodingSubmissions(watching ? assignmentId : null, {
+    pollUntil: watching?.giveUpAt,
+  });
+  const row = watching
+    ? submissions.data?.find(
+        (item) => item.id === watching.response.submissionId,
+      )
+    : undefined;
+  useEffect(() => {
+    if (!watching || !row || row.status === "checking") return;
+    refreshAfterCheck();
+    answered({
+      ...watching.response,
+      passed: row.passed,
+      passedCount: row.passedCount,
+      totalCount: row.totalCount,
+      check: {
+        ...watching.response.check,
+        status: row.status,
+        agreed: row.status === "checked" ? row.passed : null,
+        results: row.results,
+      },
+    });
+  }, [watching, row, answered, refreshAfterCheck]);
+  useEffect(() => {
+    if (!watching) return undefined;
+    const gaveUp = window.setTimeout(
+      () => {
+        answered({
+          ...watching.response,
+          check: { ...watching.response.check, status: "error" },
+        });
+      },
+      Math.max(0, watching.giveUpAt - Date.now()),
+    );
+    return () => window.clearTimeout(gaveUp);
+  }, [watching, answered]);
 
   const send = useCallback(
     (payload: SubmitCodingRequest) => {
@@ -43,8 +132,7 @@ export function useSubmitWithRetry(
         onSuccess: (response) => {
           writePendingSubmit(assignmentId, null);
           attempt.current = 0;
-          setOutcome({ kind: response.passed ? "passed" : "failed", response });
-          recorded.current(response);
+          answered(response, payload);
         },
         onError: (error) => {
           const apiError = getApiError(error);
@@ -84,7 +172,7 @@ export function useSubmitWithRetry(
         },
       });
     },
-    [assignmentId, mutation],
+    [assignmentId, mutation, answered],
   );
   resend.current = send;
 

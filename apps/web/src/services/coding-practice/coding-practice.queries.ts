@@ -98,15 +98,22 @@ export function prefetchCodingPractice(
   });
 }
 
+/** How often a submit still being checked is looked at, when no stream says so. */
+const CHECK_POLL_MS = 10_000;
+
 export function useCodingSubmissions(
   assignmentId: string | null | undefined,
-  options?: { enabled?: boolean },
+  /** `pollUntil`: read again every 10 s until this time (ms since 1970). */
+  options?: { enabled?: boolean; pollUntil?: number | null },
 ) {
+  const pollUntil = options?.pollUntil;
   return useQuery({
     queryKey: codingKeys.submissions(assignmentId ?? "none"),
     queryFn: () => codingPracticeService.listSubmissions(assignmentId!),
     enabled: Boolean(assignmentId) && (options?.enabled ?? true),
     staleTime: 15_000,
+    refetchInterval: () =>
+      pollUntil && Date.now() < pollUntil ? CHECK_POLL_MS : false,
   });
 }
 

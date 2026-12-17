@@ -30,6 +30,10 @@ import {
   useCodingDraft,
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
+import {
+  serverChecksLab,
+  withServerResults,
+} from "../../coding-practice/learner/serverCheck";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
 import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
 import {
@@ -163,7 +167,9 @@ export function NoteLabPanel({
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
     submitted.current = files;
+    // A node or function pass stops the timer once the server confirms it.
     if (
+      !serverChecksLab(exercise.kind) &&
       !result.problem &&
       result.tests.every((test) => test.status === "passed")
     )
@@ -174,7 +180,7 @@ export function NoteLabPanel({
         activeSeconds: activeTime.take(),
       }),
     );
-  }, [run, submitter, lesson, timer, activeTime]);
+  }, [run, submitter, lesson, exercise.kind, timer, activeTime]);
 
   const goToLine = useCallback((_file: string, line: number) => {
     editor.current?.goToLine(line);
@@ -184,7 +190,9 @@ export function NoteLabPanel({
   const passed =
     lesson.state.passed ||
     outcome?.kind === "passed" ||
-    (outcome?.kind === "saving" && outcome.passed);
+    (outcome?.kind === "saving" &&
+      outcome.passed &&
+      !serverChecksLab(exercise.kind));
   // The same rule as the lab page's Editorial tab: the server says the
   // solution may be opened, and the author wrote one.
   const solutionOpen =
@@ -211,7 +219,11 @@ export function NoteLabPanel({
           <SubmitVerdict outcome={outcome} />
         ) : null}
         <TestResultView
-          report={report}
+          report={
+            report && outcome?.kind === "different"
+              ? withServerResults(report, outcome.response.check.results)
+              : report
+          }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
           onGoToLine={goToLine}

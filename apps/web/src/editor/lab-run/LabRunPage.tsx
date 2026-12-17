@@ -6,6 +6,7 @@ import type { CodingLesson } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { runLab, submissionBody } from "../../coding-practice/learner/labRun";
+import { withServerResults } from "../../coding-practice/learner/serverCheck";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
 import { TestResultView } from "../../coding-practice/learner/TestResultView";
 import { overlayFiles } from "../../coding-practice/learner/useCodingDraft";
@@ -142,7 +143,11 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       <>
         {outcome ? <SubmitVerdict outcome={outcome} /> : null}
         <TestResultView
-          report={report}
+          report={
+            report && outcome?.kind === "different"
+              ? withServerResults(report, outcome.response.check.results)
+              : report
+          }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
           onGoToLine={() => {}}

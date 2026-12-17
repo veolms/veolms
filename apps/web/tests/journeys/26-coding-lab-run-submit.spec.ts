@@ -61,8 +61,47 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
   await expect(results).toContainText("Accepted", { timeout: 60_000 });
   await expect(results).toContainText("2 / 2 passed");
 
-  // Submit counts it: the lab is accepted and marked solved.
-  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  // Submit counts it: the lab is accepted and marked solved, but only once
+  // the server has answered. The page's own run never makes it Solved.
+  // (Honest code cannot be made to pass here and fail on the server, so this
+  // checks the wait: nothing counts before the submit request is answered.)
+  await test.step("submitting a wrong answer that the page thinks passes is not accepted", async () => {
+    const resultPanel = page.getByRole("tabpanel", {
+      name: "Result",
+      exact: true,
+    });
+    let answered = false;
+    const submitAnswered = page
+      .waitForResponse(
+        (reply) =>
+          reply.request().method() === "POST" &&
+          /\/coding-assignments\/[^/]+\/submissions$/u.test(reply.url()),
+        { timeout: 60_000 },
+      )
+      .then(() => {
+        answered = true;
+      });
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    // The flag is set when the reply's headers arrive, before the page can
+    // draw it, so a sample that ends with the flag still false is from
+    // before the answer.
+    do {
+      const solved = await page.getByText("Solved", { exact: true }).count();
+      const accepted = await resultPanel
+        .getByRole("heading", { name: "Accepted" })
+        .count();
+      if (!answered) {
+        expect(solved).toBe(0);
+        expect(accepted).toBe(0);
+      }
+    } while (!answered);
+    await submitAnswered;
+    await expect(
+      resultPanel.getByRole("heading", {
+        name: /^(Checking your code on ProCodrr…|Accepted)$/u,
+      }),
+    ).toBeVisible();
+  });
   await expect(page.getByText("2 / 2 tests passed")).toBeVisible({
     timeout: 60_000,
   });

@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
+import { CHECKING_TEXT, DIFFERENT_TEXT } from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
 export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
-  const heading = (text: string, good: boolean, detail: ReactNode) => (
+  const heading = (text: string, good: boolean | null, detail: ReactNode) => (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-3">
       <h3
-        className={`text-lg font-bold ${good ? "text-(--code-pass)" : "text-(--code-fail)"}`}
+        className={`text-lg font-bold ${good === null ? "text-(--text)" : good ? "text-(--code-pass)" : "text-(--code-fail)"}`}
       >
         {text}
       </h3>
@@ -23,6 +24,27 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
       outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
       outcome.kind === "passed",
       `${passedCount} / ${totalCount} passed`,
+    );
+  }
+  if (outcome.kind === "checking")
+    return heading(
+      CHECKING_TEXT,
+      null,
+      `${outcome.passedCount} / ${outcome.totalCount} passed`,
+    );
+  if (outcome.kind === "different") {
+    const { passedCount, totalCount } = outcome.response;
+    return (
+      <>
+        {heading(
+          "Wrong Answer",
+          false,
+          `${passedCount} / ${totalCount} passed`,
+        )}
+        <p className="px-4 pt-1 text-sm text-(--text-secondary)">
+          {DIFFERENT_TEXT}
+        </p>
+      </>
     );
   }
   if (outcome.kind === "saving") {
