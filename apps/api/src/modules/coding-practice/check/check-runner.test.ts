@@ -105,6 +105,31 @@ test("config defaults to trust in production and in-process elsewhere", () => {
     }).CODE_CHECK_RUNNER,
     "trust",
   );
+  // A deployed test site is not a local computer: learner code must not run in
+  // the API process.
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(
+      loadServerConfig({
+        NODE_ENV: "development",
+        DEPLOYMENT: "test",
+        ...secrets,
+      }).CODE_CHECK_RUNNER,
+      "trust",
+    );
+    assert.equal(
+      loadServerConfig({
+        NODE_ENV: "development",
+        DEPLOYMENT: "test",
+        CODE_CHECK_RUNNER: "in-process",
+        ...secrets,
+      }).CODE_CHECK_RUNNER,
+      "in-process",
+    );
+  } finally {
+    console.warn = quiet;
+  }
   assert.throws(
     () =>
       loadServerConfig({

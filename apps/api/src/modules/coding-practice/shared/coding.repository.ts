@@ -535,6 +535,8 @@ export async function insertCheckingSubmission(
     durationMs: number | null;
     solveSeconds: number | null;
     now: Date;
+    /** When the learner made it, if earlier than `now` (an attempt sent late). */
+    createdAt?: Date;
   },
 ): Promise<{ inserted: boolean; id: string } | null> {
   const row = await database
@@ -554,7 +556,7 @@ export async function insertCheckingSubmission(
       results: null,
       duration_ms: input.durationMs,
       solve_seconds: input.solveSeconds,
-      created_at: input.now,
+      created_at: input.createdAt ?? input.now,
       status: "checking",
       attempt_id: input.attemptId,
       source: input.source,

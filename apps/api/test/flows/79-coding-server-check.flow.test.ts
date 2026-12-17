@@ -252,7 +252,11 @@ async function attemptSetup(label: string) {
     sealed: (
       code: string,
       claimedPassed = true,
-      options: { attemptId?: string; versionId?: string } = {},
+      options: {
+        attemptId?: string;
+        versionId?: string;
+        madeAt?: string;
+      } = {},
     ) => {
       const attemptId = options.attemptId ?? crypto.randomUUID();
       const envelope = sealAttempt(
@@ -264,7 +268,7 @@ async function attemptSetup(label: string) {
           files: [{ path: "index.js", content: code }],
           results: ids.map((id) => ({ id, passed: claimedPassed })),
           durationMs: 12,
-          madeAt: new Date().toISOString(),
+          madeAt: options.madeAt ?? new Date().toISOString(),
           nodeVersion: process.version,
         },
         keyAnswer.body.data!,
@@ -508,7 +512,8 @@ await test("a changed byte, a stranger's key or another lab's envelope is refuse
       { kid: "someone-else", publicKey: stranger.publicKey },
     ),
   });
-  assert.equal(unknown.status, 400);
+  // 503, not 400: the extension's outbox keeps and retries it.
+  assert.equal(unknown.status, 503);
   assert.equal(unknown.body.error?.code, "CODING_SEALING_UNKNOWN_KEY");
 
   // Sealed for this lab, sent to another lab of the same course the learner
@@ -718,6 +723,66 @@ await test("two finishers of one checking row count it once", async () => {
   }
 });
 
+await test("two first passes of one learner settling at once credit one completion", async () => {
+  const setup = await attemptSetup("tworaces");
+  const stream = await openStream(flow, bearer(setup.token));
+  const learningChanged = eventCounter(stream, "learning.changed");
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const id of ids)
+    await insertCheckingSubmission(flow.database, {
+      id,
+      userId: setup.userId,
+      assignmentId: setup.lab.assignmentId,
+      versionId: setup.versionId,
+      suiteHash: setup.suiteHash,
+      attemptId: crypto.randomUUID(),
+      source: "editor",
+      files: [{ path: "index.js", content: PASSING_CODE }],
+      clientPassed: true,
+      clientResults: setup.ids.map((id) => ({ id, passed: true })),
+      durationMs: 5,
+      solveSeconds: null,
+      now: new Date(),
+    });
+  // Both checks finish together: neither sees the other's pass yet.
+  let started = 0;
+  let release!: () => void;
+  const both = new Promise<void>((resolve) => (release = resolve));
+  const runner = countingRunner(async () => {
+    started += 1;
+    if (started === 2) release();
+    await both;
+  });
+  const service = createLearnerService({
+    database: flow.database,
+    getAcademyId: async () => null,
+    authService: {} as never,
+    courseService: createCourseService({
+      database: flow.database,
+      services: flow.services,
+    }),
+    accessService: createAccessService(),
+    activityCredit: createLearningActivityCredit({
+      database: flow.database,
+      clock: flow.clock,
+    }),
+    runner: () => runner,
+    sealing: { current: null, privateKeys: {} },
+  });
+  try {
+    await Promise.all(ids.map((id) => service.finishPendingCheck(id)));
+    const state = await flow.database
+      .selectFrom("coding_learner_states")
+      .select("attempts_count")
+      .where("user_id", "=", setup.userId)
+      .executeTakeFirstOrThrow();
+    assert.equal(state.attempts_count, 2);
+    await settled(learningChanged, 1);
+  } finally {
+    stream.close();
+  }
+});
+
 await test("a sealed attempt for a lab the server cannot run is refused", async () => {
   const setup = await attemptSetup("sealedweb");
   await flow.database
@@ -766,6 +831,50 @@ await test("labs the server cannot run, and a server set to trust, keep today's 
       assert.equal(answer.body.data!.check.serverNodeVersion, null);
     },
   );
+});
+
+await test("an editor attempt is dated by its own computer's clock, never in the future", async () => {
+  const setup = await attemptSetup("madeat");
+  const past = new Date(Date.now() - 3_600_000).toISOString();
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const old = setup.sealed(WRONG_CODE, false, { madeAt: past });
+  const ahead = setup.sealed(WRONG_CODE, false, { madeAt: future });
+  assert.equal((await setup.send({ envelope: old.envelope })).status, 200);
+  const before = Date.now();
+  assert.equal((await setup.send({ envelope: ahead.envelope })).status, 200);
+  const rows = await setup.rows();
+  const created = (id: string) =>
+    rows.find((r) => r.attempt_id === id)!.created_at.getTime();
+  assert.equal(created(old.attemptId), new Date(past).getTime());
+  assert.ok(created(ahead.attemptId) <= Date.now());
+  assert.ok(created(ahead.attemptId) >= before - 1000);
+});
+
+await test("a server set to trust still tells the stream when an editor attempt is stored", async () => {
+  const setup = await attemptSetup("trustsignal");
+  const stream = await openStream(flow, bearer(setup.token));
+  const codingChecked = eventCounter(stream, "coding.checked");
+  try {
+    await withRunner(
+      {
+        kind: "trust",
+        check: async () => {
+          throw new Error("a trusting server never runs code");
+        },
+      },
+      async () => {
+        const { envelope } = setup.sealed(PASSING_CODE);
+        const answer = await setup.send({ envelope });
+        assert.equal(answer.status, 200, JSON.stringify(answer.body));
+        assert.equal(answer.body.data!.check.status, "checked");
+        // The same envelope again stores nothing and says nothing.
+        await setup.send({ envelope });
+      },
+    );
+    await settled(codingChecked, 1);
+  } finally {
+    stream.close();
+  }
 });
 
 await test("editor attempts are kept past five failures; website failed submits still keep five", async () => {

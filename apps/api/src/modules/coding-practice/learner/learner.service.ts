@@ -758,6 +758,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     durationMs: number | null;
     solveSeconds: number | null;
     activeSeconds: number;
+    /** When the learner's computer made it (editor attempts); never trusted past now. */
+    madeAt?: Date;
   }
 
   interface Verdict {
@@ -806,12 +808,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
       now,
     });
     if (!finished) return null;
-    const previous = await repo.findLearnerState(
-      trx,
-      row.userId,
-      row.assignmentId,
-    );
-    await repo.recordAttempt(trx, {
+    const state = await repo.recordAttempt(trx, {
       userId: row.userId,
       assignmentId: row.assignmentId,
       versionId: row.versionId,
@@ -819,7 +816,11 @@ export function createLearnerService(options: LearnerServiceOptions) {
       solveSeconds: row.solveSeconds,
       now,
     });
-    const firstPass = verdict.passed && !previous?.first_passed_at;
+    // The upsert row-locks the learner's state: only the attempt that set
+    // first_passed_at (this very `now`) is the first pass, even when two
+    // checks settle at once.
+    const firstPass =
+      verdict.passed && state.first_passed_at?.getTime() === now.getTime();
     await creditActivity(trx, row.userId, input.courseId, {
       assignmentId: row.assignmentId,
       activeSeconds: input.activeSeconds,
@@ -1032,6 +1033,10 @@ export function createLearnerService(options: LearnerServiceOptions) {
 
     const submissionId = crypto.randomUUID();
     const now = new Date();
+    const createdAt =
+      input.madeAt && input.madeAt.getTime() < now.getTime()
+        ? input.madeAt
+        : now;
     // Read before the transaction opens, so it never needs a second
     // connection while it holds one.
     const thresholdPolicy = await activityCredit.loadThresholdPolicy();
@@ -1049,6 +1054,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
       durationMs: input.durationMs,
       solveSeconds: input.solveSeconds,
       now,
+      createdAt,
     };
 
     if (serverChecks) {
@@ -1084,7 +1090,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     const work = async (trx: DatabaseExecutor) => {
       const inserted = await repo.insertCheckingSubmission(trx, row);
       if (!inserted) throw CodingErrors.attemptConflict();
-      if (!inserted.inserted) return { id: inserted.id, firstPass: false };
+      if (!inserted.inserted)
+        return { id: inserted.id, firstPass: false, inserted: false };
       const settled = await settle(trx, {
         row: {
           id: inserted.id,
@@ -1107,7 +1114,11 @@ export function createLearnerService(options: LearnerServiceOptions) {
         now,
         thresholdPolicy,
       });
-      return { id: inserted.id, firstPass: settled?.firstPass ?? false };
+      return {
+        id: inserted.id,
+        firstPass: settled?.firstPass ?? false,
+        inserted: true,
+      };
     };
     // A pass completes the lesson, so it waits for the standby like any
     // other record a learner relies on; a failed attempt does not.
@@ -1115,6 +1126,13 @@ export function createLearnerService(options: LearnerServiceOptions) {
       ? await database.transaction().execute(work)
       : await withLocalCommit(database, work);
     if (done.firstPass) learningSignal.changed(actor.id, assignment.course_id);
+    // The extension's other windows learn the verdict from this signal too.
+    if (done.inserted && input.source === "editor")
+      learningSignal.codingChecked(actor.id, {
+        assignmentId: assignment.id,
+        submissionId: done.id,
+        attemptId: input.attemptId,
+      });
     return await answerRow(assignment, done.id);
   }
 
@@ -1182,6 +1200,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
       files: plain.files,
       clientResults: plain.results,
       durationMs: plain.durationMs,
+      madeAt: new Date(plain.madeAt),
       // Not 0: the extension has no timer and no activity ledger.
       solveSeconds: null,
       activeSeconds: 0,

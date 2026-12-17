@@ -104,10 +104,12 @@ export const CodingErrors = {
       "This attempt could not be opened. Run it again from the lesson.",
     ),
   unknownKey: () =>
+    // 503, not 400: the sender keeps the attempt and tries again. A key may
+    // be missing only for now (a restart, another server instance).
     new AppError(
-      400,
+      503,
       "CODING_SEALING_UNKNOWN_KEY",
-      "This attempt was sealed with a key the server no longer has. Fetch the new key and send it again.",
+      "This server has no key for this attempt right now. It will be sent again later.",
     ),
   attemptConflict: () =>
     new AppError(

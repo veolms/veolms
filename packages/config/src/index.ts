@@ -1554,12 +1554,15 @@ export function loadServerConfig(
     );
   }
 
+  // Any deployed site (test sites too) trusts the learner's computer by default:
+  // in-process learner code can read this API's environment on Linux.
+  const deployed = liveDeployment || testSite;
   const codeCheckRunner =
-    parsed.CODE_CHECK_RUNNER ?? (liveDeployment ? "trust" : "in-process");
+    parsed.CODE_CHECK_RUNNER ?? (deployed ? "trust" : "in-process");
   if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
     throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
   }
-  if (liveDeployment && codeCheckRunner === "trust" && !trustWarned) {
+  if (deployed && codeCheckRunner === "trust" && !trustWarned) {
     trustWarned = true;
     console.warn(
       "Lab passes are trusted from the learner's computer until CODE_CHECK_RUNNER=lambda.",
