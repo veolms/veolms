@@ -613,6 +613,58 @@ describe("SystemVolumeSync", () => {
     sync.dispose();
   });
 
+  it("gives the volume back when the phone never answered anything", async () => {
+    for (const answer of ["null", "reject"] as const) {
+      const { controller } = createController();
+      const fake = createFakeVolume();
+      const frames = createFrames();
+      const sync = new SystemVolumeSync(controller, fake.volume, {
+        scheduleFrame: frames.scheduleFrame,
+        warn: silent,
+      });
+      sync.start();
+      // A move before the first read answers: that read's failure does not
+      // count, then the level and the read after it fail too.
+      controller.setUserVolume(0.4);
+      frames.run();
+      fake.gets[0]!.resolve(null);
+      await flush();
+      if (answer === "null") fake.sets[0]!.resolve(null);
+      else fake.sets[0]!.reject(new Error("refused"));
+      await flush();
+      fake.gets[1]!.resolve(null);
+      await flush();
+      assert.equal(controller.usesSystemVolume(), false, `after ${answer}`);
+      controller.setUserVolume(0.7);
+      frames.run();
+      assert.equal(fake.sets.length, 1);
+      sync.dispose();
+    }
+  });
+
+  it("keeps the phone's volume when it was heard from before such failures", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const frames = createFrames();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    fake.emit(0.5);
+    controller.setUserVolume(0.4);
+    frames.run();
+    fake.gets[0]!.resolve(null);
+    await flush();
+    fake.sets[0]!.resolve(null);
+    await flush();
+    fake.gets[1]!.resolve(null);
+    await flush();
+    assert.equal(controller.usesSystemVolume(), true);
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.5);
+    sync.dispose();
+  });
+
   it("reads again on refresh (entering fullscreen)", async () => {
     const { controller } = createController();
     const fake = createFakeVolume();

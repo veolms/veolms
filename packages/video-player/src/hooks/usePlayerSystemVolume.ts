@@ -147,11 +147,12 @@ export class SystemVolumeSync {
         }
         return;
       }
+      if (!isLatest()) return;
       // The player may show a level the phone refused: go back to the one
-      // the phone last said it had.
-      if (isLatest() && this.#confirmed !== null) {
-        this.#show(this.#confirmed);
-      }
+      // the phone last said it had. When it never said one (no answer, no
+      // change heard), the phone's volume is not there: give it back.
+      if (this.#confirmed !== null) this.#show(this.#confirmed);
+      else this.#giveBackToElement();
     };
     this.#volume.get().then(
       (level) => {
