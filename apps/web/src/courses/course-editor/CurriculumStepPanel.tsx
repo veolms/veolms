@@ -701,6 +701,7 @@ export function CurriculumStepPanel({
         return (
           <div className="course-wizard-curriculum-panel flex flex-col gap-4 w-full flex-1 min-h-0">
             <LessonStudioEditor
+              lessonId={activeLesson.id}
               sectionNumber={secIdx + 1}
               sectionTitle={activeSection.title}
               lessonNumber={lesIdx + 1}
@@ -1996,6 +1997,7 @@ export function CurriculumStepPanel({
                                                   les.id,
                                                   les.isPendingCreation,
                                                 ) : null}
+                                                lessonId={les.id}
                                                 onVideoUploadActiveChange={(active) =>
                                                   setLessonVideoUploadActive(les.id, active)
                                                 }
@@ -2359,6 +2361,8 @@ export function CurriculumStepPanel({
                                                         {les.contentType ===
                                                         "video" ? (
                                                           <LessonVideoUpload
+                                                            uploadKey={les.id}
+                                                            uploadTitle={les.title}
                                                             attachWhileProcessing
                                                             mediaAssetId={
                                                               les.contentMediaId

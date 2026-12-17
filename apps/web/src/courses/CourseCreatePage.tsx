@@ -99,6 +99,8 @@ import { NextPartButton } from "./course-edit/NextPartButton";
 import { useStagedCourseChanges } from "./course-edit/useStagedCourseChanges";
 import { StagedChangeBar } from "./course-edit/StagedChangeBar";
 import { StagedChangesLeaveGuard } from "./course-edit/StagedChangesLeaveGuard";
+import { UploadTray } from "./lesson-video-upload/UploadTray";
+import { useUploadsSending } from "../store/lessonVideoUploadKeeper";
 import {
   accessChangeMessage,
   pricingChangeMessage,
@@ -896,6 +898,7 @@ function CourseEditorPage({
 
   // On a published course the price and the access length wait for their
   // own Save; nothing else sends them.
+  const uploadsSending = useUploadsSending();
   const stagedChanges = useStagedCourseChanges({
     isPublished,
     pricing: { dirty: isPricingDirty, saved: serverPricingRef.current },
@@ -2551,7 +2554,11 @@ function CourseEditorPage({
             ) : null}
           </AnimatePresence>
         </div>
-        <StagedChangesLeaveGuard waiting={stagedChanges.count} />
+        <UploadTray leaveQuestion={false} />
+        <StagedChangesLeaveGuard
+          waiting={stagedChanges.count}
+          uploading={uploadsSending}
+        />
       </div>
 
       {/* Floating Action Feedback Toast */}

@@ -547,16 +547,15 @@ export function LessonEditWorkspace({
     <>
       <LessonEditTopBar
         back={back}
-        // The notes may be in a part not on screen, where their own "leave
-        // without saving?" question would not be seen: asked here instead.
+        // Unsaved notes are asked about by the page's one leave question
+        // (UploadTray.tsx), wherever the notes part is.
         confirmLeave={() =>
-          confirmLeavingLessonNotes([lesson.id]) &&
-          (!lessonFields.dirty ||
-            window.confirm(
-              drafts?.unavailable
-                ? "The lesson's changes are not saved, and this browser cannot keep them. Leave?"
-                : "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
-            ))
+          !lessonFields.dirty ||
+          window.confirm(
+            drafts?.unavailable
+              ? "The lesson's changes are not saved, and this browser cannot keep them. Leave?"
+              : "The lesson's changes are not saved. They stay in this browser and come back when you open the lesson here again. Leave?",
+          )
         }
         title={fields.title}
         savedTitle={saved.title}
