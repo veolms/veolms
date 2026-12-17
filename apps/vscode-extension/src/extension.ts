@@ -6,7 +6,8 @@ import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAttempts } from "./attempts.ts";
-import { createCheckTerminal, type CheckTerminal } from "./check-terminal.ts";
+import { createCheckTerminal } from "./check-terminal.ts";
+import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
@@ -79,17 +80,15 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   // Our own terminal, made the first time a lab is checked.
-  let checkTerminal: CheckTerminal | undefined;
-  const term = () =>
-    (checkTerminal ??= createCheckTerminal(FLAVOUR.displayName));
-  const terminal: CheckTerminal = {
-    show: () => term().show(),
-    runProgram: (a) => term().runProgram(a),
-    write: (l) => term().write(l),
-    clear: () => term().clear(),
-    linkProvider: (f, files) => term().linkProvider(f, files),
-    dispose: () => checkTerminal?.dispose(),
-  };
+  const terminal = createLazyTerminal(() =>
+    createCheckTerminal(FLAVOUR.displayName),
+  );
+  // Run & check has its own status bar item: page results never touch it.
+  const checkItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -2,
+  );
+  let fromRun = false;
   const storageRoot = context.globalStorageUri.fsPath;
   const labs = createLabs({
     api,
@@ -113,18 +112,18 @@ export function activate(context: vscode.ExtensionContext): void {
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
-      // The result item: reportResult runs first, so the run's own text is what stays.
       statusBar: {
         get text() {
-          return resultItem.text;
+          return checkItem.text;
         },
         set text(text: string) {
-          resultItem.text = text;
+          checkItem.text = text;
         },
-        show: () => resultItem.show(),
+        show: () => checkItem.show(),
       },
       reportResult: (lab, passed, total) => {
         if (lab.lessonId === null) return;
+        fromRun = true;
         labResults.set(
           {
             site: lab.site,
@@ -135,6 +134,7 @@ export function activate(context: vscode.ExtensionContext): void {
           passed,
           total,
         );
+        fromRun = false;
       },
     },
   });
@@ -177,7 +177,8 @@ export function activate(context: vscode.ExtensionContext): void {
     resultItem.show();
   };
   const stopResults = labResults.onChange(() => {
-    showResult();
+    // A run's result shows in its own item, not in this one.
+    if (!fromRun) showResult();
     decorationsChanged.fire(undefined);
   });
   const live = createLive({

@@ -76,3 +76,16 @@ export async function checkNode(
     };
   return { ok: true };
 }
+
+/**
+ * Opening a lab shows its entry file. Only a lab that is not node or function
+ * (web, react) also gets the website's page beside it.
+ */
+export async function showLab(
+  deps: { showFile(file: string): Promise<void>; openPage(): Promise<void> },
+  kind: string,
+  entryFile: string,
+): Promise<void> {
+  await deps.showFile(entryFile);
+  if (kind !== "node" && kind !== "function") await deps.openPage();
+}

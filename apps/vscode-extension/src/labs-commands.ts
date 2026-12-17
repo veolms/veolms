@@ -16,6 +16,7 @@ import {
   folderOf,
   isRunnable,
   runCommand,
+  showLab,
   UNSAFE_NAME,
 } from "./lab-run.ts";
 import { OpenFileError } from "./local-fs.ts";
@@ -241,17 +242,26 @@ export function createLabs(deps: LabsDeps) {
       const args = toLabArgs(arg);
       const lab = await prepareLab(args);
       if (!lab) return;
-      // The files on the left, the lab's page beside them.
-      await vscode.window.showTextDocument(vscode.Uri.file(lab.entryFile), {
-        viewColumn: vscode.ViewColumn.One,
-      });
-      await deps.openRunTests({
-        site: args.site,
-        courseId: args.courseId,
-        lessonId: args.lessonId,
-        kind: "lab-run",
-        assignmentId: args.assignmentId,
-      });
+      const state = await readLabState(lab.folder);
+      await showLab(
+        {
+          showFile: async (file) => {
+            await vscode.window.showTextDocument(vscode.Uri.file(file), {
+              viewColumn: vscode.ViewColumn.One,
+            });
+          },
+          openPage: () =>
+            deps.openRunTests({
+              site: args.site,
+              courseId: args.courseId,
+              lessonId: args.lessonId,
+              kind: "lab-run",
+              assignmentId: args.assignmentId,
+            }),
+        },
+        state?.kind ?? "function",
+        lab.entryFile,
+      );
     } catch (error) {
       fail(error);
     }

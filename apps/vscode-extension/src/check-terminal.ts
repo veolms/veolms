@@ -9,6 +9,8 @@ export interface CheckTerminal {
   write(lines: string[]): void;
   clear(): void;
   dispose(): void;
+  /** Called when the learner closes the terminal tab. */
+  onClose?(listener: () => void): void;
   /** For Task 6 to register with vscode.window.registerTerminalLinkProvider. */
   linkProvider(
     folder: string,
@@ -131,6 +133,15 @@ export function createCheckTerminal(name: string): CheckTerminal {
     runProgram: core.runProgram,
     write: core.write,
     clear: core.clear,
+    onClose: (listener) => {
+      const sub = vs.window.onDidCloseTerminal((t) => {
+        if (t !== terminal) return;
+        sub.dispose();
+        core.killProgram();
+        emitter.dispose();
+        listener();
+      });
+    },
     dispose: () => {
       core.killProgram();
       terminal.dispose();

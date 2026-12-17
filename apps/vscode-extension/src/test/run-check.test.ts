@@ -7,6 +7,8 @@ import { ApiError } from "../api.ts";
 import type { Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
+import { showLab } from "../lab-run.ts";
+import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, type RunState } from "../run-check.ts";
 
 const SITE = "https://x.test";
@@ -121,6 +123,9 @@ function setup(
     saveFiles: async () => void calls.push("save"),
     readFiles: async () => [{ path: "main.js", content: "x" }],
     statusBar: bar,
+    reportResult: () => {
+      bar.text = "page";
+    },
     freePort: async () => 4567,
     runChecks: async (_input: unknown, o: any) => {
       calls.push("checks");
@@ -229,5 +234,45 @@ describe("run & check", () => {
     assert.equal(t.bar.text, "✗ 2 checks failing");
     await rc.run(lab("function"), "/f");
     assert.equal(t.bar.text, "✓ 8 of 8");
+  });
+
+  it("the run's text is not overwritten by the result it reports", async () => {
+    const t = setup();
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.equal(t.bar.text, "✓ 1 of 1");
+  });
+});
+
+describe("opening and the terminal", () => {
+  it("opening a node lab opens its file and not the lab page", async () => {
+    const seen: string[] = [];
+    const deps = {
+      showFile: async (f: string) => void seen.push(`file ${f}`),
+      openPage: async () => void seen.push("page"),
+    };
+    await showLab(deps, "node", "/f/main.js");
+    await showLab(deps, "function", "/f/main.js");
+    assert.deepEqual(seen, ["file /f/main.js", "file /f/main.js"]);
+    await showLab(deps, "react", "/f/App.jsx");
+    assert.equal(seen.at(-1), "page");
+  });
+
+  it("a run after the terminal was closed uses a new terminal", () => {
+    let made = 0;
+    const closers: Array<() => void> = [];
+    const lazy = createLazyTerminal(() => {
+      made++;
+      return {
+        show() {},
+        write() {},
+        onClose: (l: () => void) => void closers.push(l),
+      } as never;
+    });
+    lazy.show();
+    lazy.show();
+    assert.equal(made, 1);
+    closers[0]!();
+    lazy.show();
+    assert.equal(made, 2);
   });
 });
