@@ -1,0 +1,31 @@
+{
+  "note": "TypeScript Node lab: index.ts and tests may use types",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.ts",
+        "content": "export interface Item { name: string; qty: number }\nexport function total(items: Item[]): number {\n  return items.reduce((n: number, i: Item) => n + i.qty, 0);\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "index.ts"
+    },
+    "tests": {
+      "format": "script",
+      "source": "import { total } from \"./index.ts\";\ntest(\"Totals\", () => { const items: { name: string; qty: number }[] = [{ name: \"a\", qty: 2 }, { name: \"b\", qty: 3 }]; expect(total(items)).toBe(5); });\ntest(\"Empty\", () => expect(total([])).toBe(1));\n",
+      "tests": [
+        {
+          "id": "totals",
+          "name": "Totals",
+          "hidden": false
+        },
+        {
+          "id": "empty",
+          "name": "Empty",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "note": "test throws, async timeout, infinite loop in a test, process.exit, timers",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "exports.boom = () => { throw new TypeError('bad thing'); };\nexports.later = (ms) => new Promise((r) => setTimeout(() => r('done'), ms));\nexports.quit = () => process.exit(2);\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "const lib = require(\"./index.js\");\ntest(\"Throws\", () => lib.boom());\ntest(\"Waits ok\", async () => expect(await lib.later(20)).toBe(\"done\"));\ntest(\"Waits too long\", async () => { await lib.later(5000); }, 0);\ntest(\"Spins\", () => { while (true) {} });\ntest(\"After spin\", () => expect(1).toBe(1));\ntest(\"Exit\", () => lib.quit());\ntest(\"Env reset\", () => { const p = require(\"process\"); expect(p.env.FOO).toBeUndefined(); p.env.FOO = \"x\"; });\ntest(\"Env reset again\", () => expect(require(\"process\").env.FOO).toBeUndefined());\n",
+      "tests": [
+        {
+          "id": "throws",
+          "name": "Throws",
+          "hidden": false
+        },
+        {
+          "id": "waits-ok",
+          "name": "Waits ok",
+          "hidden": false
+        },
+        {
+          "id": "waits-too-long",
+          "name": "Waits too long",
+          "hidden": false
+        },
+        {
+          "id": "spins",
+          "name": "Spins",
+          "hidden": false
+        },
+        {
+          "id": "after-spin",
+          "name": "After spin",
+          "hidden": false
+        },
+        {
+          "id": "exit",
+          "name": "Exit",
+          "hidden": false
+        },
+        {
+          "id": "env-reset",
+          "name": "Env reset",
+          "hidden": false
+        },
+        {
+          "id": "env-reset-again",
+          "name": "Env reset again",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}
