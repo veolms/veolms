@@ -508,7 +508,10 @@ export async function insertSubmission(
     .execute();
 }
 
-/** Stores an editor attempt as "checking"; a repeated attempt id returns the first row. */
+/**
+ * Stores an editor attempt as "checking"; a repeated attempt id returns the first row.
+ * Null means this attempt id is already used by another learner or assignment.
+ */
 export async function insertCheckingSubmission(
   database: DatabaseExecutor,
   input: {
@@ -526,7 +529,7 @@ export async function insertCheckingSubmission(
     solveSeconds: number | null;
     now: Date;
   },
-): Promise<{ inserted: boolean; id: string }> {
+): Promise<{ inserted: boolean; id: string } | null> {
   const row = await database
     .insertInto("coding_submissions")
     .values({
@@ -565,7 +568,10 @@ export async function insertCheckingSubmission(
     .selectFrom("coding_submissions")
     .select("id")
     .where("attempt_id", "=", input.attemptId)
-    .executeTakeFirstOrThrow();
+    .where("user_id", "=", input.userId)
+    .where("assignment_id", "=", input.assignmentId)
+    .executeTakeFirst();
+  if (!existing) return null;
   return { inserted: false, id: existing.id };
 }
 

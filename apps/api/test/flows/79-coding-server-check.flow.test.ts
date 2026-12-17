@@ -98,14 +98,14 @@ await test("inserting the same attempt id twice keeps one row", async () => {
     flow.database,
     input(crypto.randomUUID()),
   );
-  assert.equal(first.inserted, true);
-  assert.equal(second.inserted, false);
-  assert.equal(second.id, first.id);
+  assert.equal(first?.inserted, true);
+  assert.equal(second?.inserted, false);
+  assert.equal(second?.id, first?.id);
   const found = await findSubmissionByAttempt(flow.database, {
     userId,
     attemptId,
   });
-  assert.equal(found?.id, first.id);
+  assert.equal(found?.id, first?.id);
   assert.equal(found?.status, "checking");
   const rows = await flow.database
     .selectFrom("coding_submissions")
@@ -113,6 +113,40 @@ await test("inserting the same attempt id twice keeps one row", async () => {
     .where("attempt_id", "=", attemptId)
     .execute();
   assert.equal(rows.length, 1);
+});
+
+await test("an attempt id already used by another learner is not handed back", async () => {
+  const { assignmentId, userId, version } = await labAndLearner();
+  const other = await signedUpLearner(flow);
+  const attemptId = crypto.randomUUID();
+  const input = (who: string) => ({
+    id: crypto.randomUUID(),
+    userId: who,
+    assignmentId,
+    versionId: version.id,
+    suiteHash: version.suite_hash,
+    attemptId,
+    source: "editor" as const,
+    files: [],
+    clientPassed: true,
+    clientResults: [],
+    durationMs: null,
+    solveSeconds: null,
+    now: new Date(),
+  });
+  const mine = await insertCheckingSubmission(flow.database, input(userId));
+  assert.equal(mine?.inserted, true);
+  const theirs = await insertCheckingSubmission(
+    flow.database,
+    input(other.userId),
+  );
+  assert.equal(theirs, null);
+  const rows = await flow.database
+    .selectFrom("coding_submissions")
+    .select(["id", "user_id"])
+    .where("attempt_id", "=", attemptId)
+    .execute();
+  assert.deepEqual(rows, [{ id: mine!.id, user_id: userId }]);
 });
 
 await flow.close();
