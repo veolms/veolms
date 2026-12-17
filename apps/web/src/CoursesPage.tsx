@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
@@ -36,6 +36,7 @@ import { academyThemes } from "./themes";
 import type { NavigateTo } from "./routing/navigation";
 import {
   LogoutConfirmModal,
+  NotificationsDrawer,
   Drawer,
   DrawerContent,
   DrawerTitle,
@@ -826,11 +827,14 @@ export function CoursesPage({
   const dockUnreadNotificationCount = isAuthenticated
     ? unreadNotificationCount
     : 0;
+  // The bell opens the notifications as a drawer over the page.
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);
     setEdgeSidebarOpen(false);
-    dismissMobileMenuThen(() => onNavigatePage("/notifications"));
+    dismissMobileMenuThen(() => setNotificationsOpen(true));
   };
   const {
     previewAcademyTheme,
@@ -1647,6 +1651,17 @@ export function CoursesPage({
               </div>
             </DrawerContent>
           </Drawer>
+        </Suspense>
+      ) : null}
+
+      {notificationsOpen ? (
+        <Suspense fallback={null}>
+          <NotificationsDrawer
+            open
+            onClose={closeNotifications}
+            onNavigate={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       ) : null}
 

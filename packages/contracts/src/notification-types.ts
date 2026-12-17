@@ -119,3 +119,19 @@ export const OPTIONAL_NOTIFICATION_GROUP_LABELS: Readonly<
   chat: "Chat",
   workshops: "Workshop invitations and reminders",
 };
+
+/**
+ * Types shown under the notifications page's "Updates" tab: new things in a
+ * course, never someone wanting the learner. Everything else is "For you".
+ */
+export const UPDATE_NOTIFICATION_TYPES: readonly string[] = [
+  "course.published",
+  "quiz.assigned",
+  "learning.reminder",
+  "workshop.announced",
+  "workshop.updated",
+  "workshop.recording_ready",
+  "system.announcement",
+  "system.maintenance",
+  "system.important_message",
+];
