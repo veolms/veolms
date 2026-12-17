@@ -440,6 +440,8 @@ export function createAssignmentService(options: QuizServiceOptions) {
         [assignmentId],
         new Date(),
       );
+      // Result notices not sent yet go with the quiz.
+      await repo.cancelQueuedQuizNotices(trx, [assignmentId]);
       if (assignment.lesson_id) {
         // As when the quiz itself is deleted (`deleteQuiz`).
         await repo.takeQuizOutOfLessons(trx, [assignment.lesson_id]);
