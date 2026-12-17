@@ -51,6 +51,7 @@ import {
   type PlayerTheme,
 } from "../themes/playerThemes";
 import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
+import type { PlayerSystemBrightness } from "../hooks/usePlayerSystemBrightness";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
 import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
@@ -144,7 +145,8 @@ export interface VideoPlayerProps extends Omit<
   /** See `PlayerRootProps.wakeLockEnabled`. */
   wakeLockEnabled?: boolean;
   onWakeLockChange?: (active: boolean) => void;
-  onBrightnessChange?: (brightness: number) => void;
+  /** See `PlayerRootProps.systemBrightness`. */
+  systemBrightness?: PlayerSystemBrightness;
   /** Chooses whether zoom remains clipped to the player or may fill its shell. */
   zoomOverflowBoundary?: PlayerZoomOverflowBoundary;
   /** Overrides the width-based responsive interaction model when needed. */
@@ -229,7 +231,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       swipeAdjustments = "fullscreen",
       wakeLockEnabled = true,
       onWakeLockChange,
-      onBrightnessChange,
+      systemBrightness,
       zoomOverflowBoundary = "player",
       ...outerProps
     },
@@ -395,7 +397,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           swipeAdjustments={swipeAdjustments}
           wakeLockEnabled={wakeLockEnabled}
           onWakeLockChange={onWakeLockChange}
-          onBrightnessChange={onBrightnessChange}
+          systemBrightness={systemBrightness}
           data-player-zoom-overflow-boundary={zoomOverflowBoundary}
           style={playerThemeStyle}
           role="region"

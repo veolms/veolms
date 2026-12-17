@@ -1,0 +1,217 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { PlayerController } from "../react/PlayerController";
+
+/**
+ * The screen's brightness, given to the player by a page that runs inside a
+ * native app (for example through a WebView bridge). Levels are 0 to 1; the
+ * app may limit them (the Android app keeps 0.1 to 1, and changes the screen
+ * only while a video is fullscreen). Both calls resolve with the brightness
+ * the screen shows now; `null` means the app gave no answer.
+ */
+export interface PlayerSystemBrightness {
+  /** Reads the brightness the screen shows now. */
+  get(): Promise<number | null>;
+  /** Sets the screen's brightness; resolves with the brightness shown now. */
+  set(brightness: number): Promise<number | null>;
+}
+
+/** What `SystemBrightnessSync` needs of the player (a `PlayerController`). */
+export type SystemBrightnessSyncPlayer = Pick<
+  PlayerController,
+  "getSnapshot" | "setSystemBrightnessHandler" | "setSystemBrightnessLevel"
+>;
+
+export interface SystemBrightnessSyncOptions {
+  /** Runs `callback` before the next frame; returns a cancel. */
+  scheduleFrame?: (callback: () => void) => () => void;
+  warn?: (message: string, error: unknown) => void;
+}
+
+function defaultScheduleFrame(callback: () => void): () => void {
+  if (typeof requestAnimationFrame === "function") {
+    const id = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(id);
+  }
+  const id = setTimeout(callback, 16);
+  return () => clearTimeout(id);
+}
+
+function defaultWarn(message: string, error: unknown): void {
+  console.warn(message, error);
+}
+
+/**
+ * Makes the player's brightness the screen's:
+ *
+ * 1. Gives the player a handler, so `setBrightness` (the swipe) dims the
+ *    screen and the player draws no scrim of its own.
+ * 2. Sends levels at most once a frame, the latest one.
+ * 3. On entering fullscreen (`enterFullscreen`), reads the brightness the
+ *    screen shows: the app gives the screen back to the system brightness
+ *    whenever a video leaves fullscreen, so the last level is stale.
+ * 4. When the page is shown again in fullscreen (`pageShown`), sets the
+ *    level chosen in this fullscreen again (the app gave the screen back
+ *    while away), or reads the screen's if none was chosen.
+ *
+ * A failed or empty read gives brightness back to the scrim.
+ */
+export class SystemBrightnessSync {
+  readonly #player: SystemBrightnessSyncPlayer;
+  readonly #brightness: PlayerSystemBrightness;
+  readonly #scheduleFrame: (callback: () => void) => () => void;
+  readonly #warn: (message: string, error: unknown) => void;
+  #disposed = false;
+  #queued: number | null = null;
+  #cancelFrame: (() => void) | null = null;
+  /** Counts levels sent; a read older than one is not shown. */
+  #sent = 0;
+  /** Whether the person chose a level in this fullscreen. */
+  #chosenInFullscreen = false;
+
+  constructor(
+    player: SystemBrightnessSyncPlayer,
+    brightness: PlayerSystemBrightness,
+    options: SystemBrightnessSyncOptions = {},
+  ) {
+    this.#player = player;
+    this.#brightness = brightness;
+    this.#scheduleFrame = options.scheduleFrame ?? defaultScheduleFrame;
+    this.#warn = options.warn ?? defaultWarn;
+  }
+
+  start(): void {
+    this.#player.setSystemBrightnessHandler((level) => this.#request(level));
+    if (this.#player.getSnapshot().ui.fullscreen) this.enterFullscreen();
+  }
+
+  enterFullscreen(): void {
+    this.#chosenInFullscreen = false;
+    this.#read();
+  }
+
+  pageShown(): void {
+    if (this.#disposed || !this.#player.getSnapshot().ui.fullscreen) return;
+    if (this.#chosenInFullscreen) {
+      this.#request(this.#player.getSnapshot().ui.brightness);
+    } else {
+      this.#read();
+    }
+  }
+
+  dispose(): void {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#cancelFrame?.();
+    this.#cancelFrame = null;
+    this.#player.setSystemBrightnessHandler(null);
+  }
+
+  #read(): void {
+    const sentBefore = this.#sent;
+    this.#brightness.get().then(
+      (level) => {
+        if (this.#disposed) return;
+        if (level === null) {
+          this.#giveBackToScrim();
+          return;
+        }
+        // The person swiped meanwhile: their level is newer.
+        if (this.#sent !== sentBefore || this.#queued !== null) return;
+        this.#player.setSystemBrightnessLevel(level);
+      },
+      (error: unknown) => {
+        if (this.#disposed) return;
+        this.#warn(
+          "[VideoPlayer] Reading the screen brightness failed:",
+          error,
+        );
+        this.#giveBackToScrim();
+      },
+    );
+  }
+
+  #giveBackToScrim(): void {
+    this.#cancelFrame?.();
+    this.#cancelFrame = null;
+    this.#queued = null;
+    this.#player.setSystemBrightnessHandler(null);
+  }
+
+  #request(level: number): void {
+    if (this.#disposed) return;
+    if (this.#player.getSnapshot().ui.fullscreen) {
+      this.#chosenInFullscreen = true;
+    }
+    this.#queued = level;
+    this.#cancelFrame ??= this.#scheduleFrame(() => this.#flush());
+  }
+
+  #flush(): void {
+    this.#cancelFrame = null;
+    const level = this.#queued;
+    this.#queued = null;
+    if (level === null || this.#disposed) return;
+    this.#sent += 1;
+    this.#brightness.set(level).catch((error: unknown) => {
+      if (this.#disposed) return;
+      this.#warn("[VideoPlayer] Setting the screen brightness failed:", error);
+    });
+  }
+}
+
+function readVisible(): boolean {
+  return (
+    typeof document === "undefined" || document.visibilityState !== "hidden"
+  );
+}
+
+function subscribeToVisibility(onChange: () => void): () => void {
+  if (typeof document === "undefined") return () => undefined;
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/**
+ * Makes the player's brightness the screen's while `systemBrightness` is
+ * given (see `SystemBrightnessSync`); without it, the player dims the video
+ * with its own scrim, as in any browser.
+ */
+export function usePlayerSystemBrightness(
+  controller: PlayerController,
+  systemBrightness: PlayerSystemBrightness | undefined,
+): void {
+  const syncRef = useRef<SystemBrightnessSync | null>(null);
+  const fullscreen = useSyncExternalStore(
+    controller.subscribe,
+    () => controller.getSnapshot().ui.fullscreen,
+    () => false,
+  );
+  const visible = useSyncExternalStore(
+    subscribeToVisibility,
+    readVisible,
+    () => true,
+  );
+
+  useEffect(() => {
+    if (!systemBrightness) return undefined;
+    const sync = new SystemBrightnessSync(controller, systemBrightness);
+    syncRef.current = sync;
+    sync.start();
+    return () => {
+      sync.dispose();
+      if (syncRef.current === sync) syncRef.current = null;
+    };
+  }, [controller, systemBrightness]);
+
+  useEffect(() => {
+    if (fullscreen) syncRef.current?.enterFullscreen();
+  }, [fullscreen]);
+
+  // Not on the first render: only a page shown again after being hidden.
+  const wasVisibleRef = useRef(visible);
+  useEffect(() => {
+    const wasVisible = wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (visible && !wasVisible) syncRef.current?.pageShown();
+  }, [visible]);
+}

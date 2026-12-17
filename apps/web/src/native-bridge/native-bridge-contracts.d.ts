@@ -125,6 +125,12 @@ export interface INotificationsContract {
   requestPermission(): Promise<NotificationPermissionState>;
 }
 
+export interface IScreenContract {
+  setBrightness(value?: number | null): Promise<number>;
+  getBrightness(): Promise<number>;
+  setKeepScreenOn(on?: boolean | null): Promise<void>;
+}
+
 export interface RootBridgeContract {
   platform(): Promise<PlatformInfo>;
 }
@@ -134,4 +140,5 @@ export interface NativeBridgeContract extends RootBridgeContract {
   readonly systemBars: ISystemBarsContract;
   readonly firebase: IFirebaseContract;
   readonly notifications: INotificationsContract;
+  readonly screen: IScreenContract;
 }

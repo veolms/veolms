@@ -289,6 +289,13 @@ export {
   type UsePlayerSwipeAdjustmentsOptions,
 } from "./hooks/usePlayerSwipeAdjustments";
 export {
+  SystemBrightnessSync,
+  usePlayerSystemBrightness,
+  type PlayerSystemBrightness,
+  type SystemBrightnessSyncOptions,
+  type SystemBrightnessSyncPlayer,
+} from "./hooks/usePlayerSystemBrightness";
+export {
   MIN_PLAYER_BRIGHTNESS,
   MAX_PLAYER_BRIGHTNESS,
 } from "./react/playerState";
