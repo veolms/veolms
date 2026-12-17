@@ -71,7 +71,7 @@ test("a learner can reply to a discussion on a phone", async ({
   const course = await academy.createCourse({
     title: "Mobile discussion course",
   });
-  const learner = await academy.signedInLearner("mobile-reply");
+  const learner = await academy.signedInLearner("mobile_reply");
   await academy.giveCourse(learner, course);
 
   await openLesson(page, course, 1);
@@ -88,7 +88,10 @@ test("a learner can reply to a discussion on a phone", async ({
   await page.goto("/discussions/all");
   await page.getByText("A question from my phone").first().click();
   const reply = page.getByRole("textbox", { name: /Reply to/u });
-  await reply.fill("A reply from my phone");
+  // The reply box opens its editor when tapped; type once it has.
+  await reply.click();
+  await expect(reply).toHaveAttribute("contenteditable", "true");
+  await page.keyboard.type("A reply from my phone");
   await page.getByRole("button", { name: "Post reply" }).click();
   await expect(page.getByText("A reply from my phone")).toBeVisible();
 });
