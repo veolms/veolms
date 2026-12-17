@@ -24,10 +24,8 @@ function publishOffReason(
   if (!validation) {
     return isValidating ? "Checking the course…" : "Check the course first.";
   }
-  // One checklist row per failing part: that is what "below" shows.
-  const count = Object.values(validation.sections).filter(
-    (section) => !section.valid,
-  ).length;
+  // Every problem counts once, as in each part's own count.
+  const count = validation.errors.length;
   if (count === 0) return "Fix the things below first.";
   return `Fix the ${count} ${count === 1 ? "thing" : "things"} below first.`;
 }

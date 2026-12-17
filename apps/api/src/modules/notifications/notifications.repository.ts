@@ -14,7 +14,10 @@ import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
-import { NOTIFICATION_SIGNAL_CHANNEL } from "./notification-signal.ts";
+import {
+  LEARNING_SIGNAL_CHANNEL,
+  NOTIFICATION_SIGNAL_CHANNEL,
+} from "./notification-signal.ts";
 
 export interface NotificationCursor {
   createdAt: Date;
@@ -27,6 +30,8 @@ export interface FindNotificationsInput {
   category?: NotificationCategory;
   unread?: boolean;
   search?: string;
+  /** A course slug: only notifications linking to that course. */
+  course?: string;
   cursor?: NotificationCursor;
   limit: number;
 }
@@ -43,6 +48,17 @@ export async function findNotifications(
         .on("in_app.channel", "=", "in_app")
         .on("in_app.status", "=", "sent"),
     )
+    // The course or workshop the link points at, for its picture.
+    .leftJoin("courses as linked_course", (join) =>
+      join.on(
+        sql<boolean>`linked_course.slug = substring(notifications.deep_link from '^/(?:learn|courses)/([^/?#]+)')`,
+      ),
+    )
+    .leftJoin("workshops as linked_workshop", (join) =>
+      join.on(
+        sql<boolean>`linked_workshop.slug = substring(notifications.deep_link from '^/workshops/([^/?#]+)')`,
+      ),
+    )
     .select([
       "notifications.id",
       "notifications.type",
@@ -52,6 +68,12 @@ export async function findNotifications(
       "notifications.deep_link",
       "notifications.read_at",
       "notifications.created_at",
+      sql<
+        string | null
+      >`coalesce(linked_course.thumbnail_url, linked_workshop.cover_url)`.as(
+        "thumbnail_url",
+      ),
+      "linked_course.thumbnail_media_id as thumbnail_media_id",
     ])
     .where("notifications.recipient_user_id", "=", input.userId)
     .where("notifications.archived_at", "is", null);
@@ -66,6 +88,14 @@ export async function findNotifications(
     query = query.where("notifications.read_at", "is", null);
   } else if (input.unread === false) {
     query = query.where("notifications.read_at", "is not", null);
+  }
+  if (input.course) {
+    // The same link-to-course match the thumbnail join uses.
+    query = query.where(
+      sql<string>`substring(notifications.deep_link from '^/(?:learn|courses)/([^/?#]+)')`,
+      "=",
+      input.course,
+    );
   }
   if (input.search) {
     // "%", "_" and "\" in the search are matched as typed.
@@ -579,6 +609,16 @@ export async function publishSignal(
   payload: string,
 ): Promise<void> {
   await sql`select pg_notify(${NOTIFICATION_SIGNAL_CHANNEL}, ${payload})`.execute(
+    database,
+  );
+}
+
+/** Sends one learning signal (see notification-signal.ts), as above. */
+export async function publishLearningSignal(
+  database: Kysely<Database>,
+  payload: string,
+): Promise<void> {
+  await sql`select pg_notify(${LEARNING_SIGNAL_CHANNEL}, ${payload})`.execute(
     database,
   );
 }

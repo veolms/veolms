@@ -688,6 +688,7 @@ export async function getQuizSummary(
   let query = database
     .selectFrom("quiz_attempts as qa")
     .innerJoin("quiz_assignments as qs", "qs.id", "qa.assignment_id")
+    .where("qs.deleted_at", "is", null)
     .select([
       sql<number>`count(*)::int`.as("attempts"),
       sql<number>`count(*) filter (where ${finished})::int`.as("submitted"),

@@ -50,6 +50,11 @@ export const loadProfileMenuModule = () =>
   Promise.all([profileMenuBody.preload(), profileMenuIdentityBody.preload()]);
 export const ProfileMenu = profileMenuBody.Body;
 export const ProfileMenuIdentity = profileMenuIdentityBody.Body;
+export const NotificationsDrawer = lazy(() =>
+  import("../notifications/NotificationsDrawer").then((module) => ({
+    default: module.NotificationsDrawer,
+  })),
+);
 export const LogoutConfirmModal = lazy(() =>
   import("./LogoutConfirmModal").then((module) => ({
     default: module.LogoutConfirmModal,

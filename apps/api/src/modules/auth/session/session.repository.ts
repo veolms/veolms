@@ -1,6 +1,10 @@
 import type { SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import {
+  revokeAllEditorTokensForUser,
+  revokeEditorTokenRow,
+} from "../editor-tokens/editor-token.repository.ts";
+import {
   evictCachedSession,
   evictCachedUserSessions,
 } from "../shared/session-auth-cache.ts";
@@ -24,6 +28,8 @@ export async function insertSession(
     location?: SessionLocation | null;
     mfaVerified: boolean;
     expiresAt: Date;
+    /** The editor token whose embedded page this login is for. */
+    editorTokenId?: string | null;
   },
 ): Promise<void> {
   await database
@@ -40,6 +46,7 @@ export async function insertSession(
       mfa_verified: input.mfaVerified,
       active_sessions_verified_at: null,
       expires_at: input.expiresAt,
+      editor_token_id: input.editorTokenId ?? null,
     })
     .execute();
 }
@@ -90,10 +97,15 @@ export async function listRevokedSessionIds(
   return found;
 }
 
+/**
+ * Signed out everywhere includes the VS Code editor: its tokens go first, so
+ * none can start an embedded page's login after the sessions are gone.
+ */
 export async function deleteAllUserSessions(
   database: Executor,
   userId: string,
 ): Promise<void> {
+  await revokeAllEditorTokensForUser(database, userId, new Date());
   await database.deleteFrom("sessions").where("user_id", "=", userId).execute();
   evictCachedUserSessions(userId);
 }
@@ -116,13 +128,17 @@ export async function revokeUserSession(
   return Number(result.numUpdatedRows) > 0;
 }
 
-/** Every session of the user but `keepSessionId`; all of them without one. */
+/**
+ * Every session of the user but `keepSessionId`; all of them without one.
+ * The user's editor tokens end too: a token is a device that cannot be kept.
+ */
 export async function revokeOtherUserSessions(
   database: Executor,
   userId: string,
   keepSessionId: string | null,
   now: Date = new Date(),
 ): Promise<void> {
+  await revokeAllEditorTokensForUser(database, userId, now);
   await database
     .updateTable("sessions")
     .set({ revoked_at: now })
@@ -198,6 +214,7 @@ export function findActiveSession(
       "revoked_at",
       "expires_at",
       "last_used_at",
+      "editor_token_id",
     ])
     .where("token_hash", "=", tokenHash)
     .where("expires_at", ">", now)
@@ -324,9 +341,11 @@ export async function touchSessions(
 }
 
 /**
- * Signs the user out of the sessions in use now (not signed out, not
- * expired) that were used longest ago, until `keep` are left; returns how
- * many it signed out.
+ * Signs the user out of the devices in use now that were used longest ago,
+ * until `keep` are left; returns how many it signed out. A device is a
+ * browser session (not signed out, not expired) or a VS Code editor token
+ * (not signed out, not expired; its embedded pages are not extra devices).
+ * Signing out a token also signs out its embedded pages.
  */
 export async function revokeLeastRecentlyUsedSessions(
   database: Executor,
@@ -334,24 +353,55 @@ export async function revokeLeastRecentlyUsedSessions(
   keep: number,
   now: Date = new Date(),
 ): Promise<number> {
-  const revoked = await database
-    .updateTable("sessions")
-    .set({ revoked_at: now })
-    .where("id", "in", (eb) =>
-      eb
-        .selectFrom("sessions")
-        .select("id")
-        .where("user_id", "=", userId)
-        .where("revoked_at", "is", null)
-        .where("expires_at", ">", now)
-        .orderBy("last_used_at", "desc")
-        .orderBy("created_at", "desc")
-        .offset(keep),
-    )
-    .returning("id")
-    .execute();
-  for (const { id } of revoked) evictCachedSession(id);
-  return revoked.length;
+  const [sessions, tokens] = await Promise.all([
+    database
+      .selectFrom("sessions")
+      .select(["id", "last_used_at", "created_at"])
+      .where("user_id", "=", userId)
+      // An editor's embedded pages are not devices.
+      .where("editor_token_id", "is", null)
+      .where("revoked_at", "is", null)
+      .where("expires_at", ">", now)
+      .execute(),
+    database
+      .selectFrom("editor_tokens")
+      .select(["id", "last_used_at", "created_at"])
+      .where("user_id", "=", userId)
+      .where("revoked_at", "is", null)
+      .where("expires_at", ">", now)
+      .execute(),
+  ]);
+  const devices = [
+    ...sessions.map((row) => ({
+      kind: "session" as const,
+      id: row.id,
+      used: row.last_used_at,
+      created: row.created_at,
+    })),
+    ...tokens.map((row) => ({
+      kind: "token" as const,
+      id: row.id,
+      used: row.last_used_at ?? row.created_at,
+      created: row.created_at,
+    })),
+  ].sort(
+    (a, b) =>
+      b.used.getTime() - a.used.getTime() ||
+      b.created.getTime() - a.created.getTime(),
+  );
+
+  const leaving = devices.slice(keep);
+  for (const device of leaving) {
+    if (device.kind === "session") {
+      await revokeSession(database, device.id, now);
+    } else {
+      await revokeEditorTokenRow(database, userId, device.id, now);
+    }
+  }
+  if (leaving.some((device) => device.kind === "token")) {
+    evictCachedUserSessions(userId);
+  }
+  return leaving.length;
 }
 
 /**

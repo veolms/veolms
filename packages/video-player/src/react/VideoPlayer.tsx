@@ -51,9 +51,11 @@ import {
   type PlayerTheme,
 } from "../themes/playerThemes";
 import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
+import type { PlayerSystemVolume } from "../hooks/usePlayerSystemVolume";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
 import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
+import type { PlayerSystemBrightness } from "../hooks/usePlayerSystemBrightness";
 import type { PlayerInteractionMode } from "./PlayerInteractionMode";
 
 export interface VideoPlayerProgress {
@@ -141,10 +143,14 @@ export interface VideoPlayerProps extends Omit<
   fullscreenSwipe?: boolean;
   /** See `PlayerRootProps.swipeAdjustments`. */
   swipeAdjustments?: SwipeAdjustmentMode;
+  /** See `PlayerRootProps.systemBrightness`. */
+  systemBrightness?: PlayerSystemBrightness;
   /** See `PlayerRootProps.wakeLockEnabled`. */
   wakeLockEnabled?: boolean;
   onWakeLockChange?: (active: boolean) => void;
   onBrightnessChange?: (brightness: number) => void;
+  /** See `PlayerRootProps.systemVolume`. */
+  systemVolume?: PlayerSystemVolume;
   /** Chooses whether zoom remains clipped to the player or may fill its shell. */
   zoomOverflowBoundary?: PlayerZoomOverflowBoundary;
   /** Overrides the width-based responsive interaction model when needed. */
@@ -227,9 +233,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       zoomEnabled = true,
       fullscreenSwipe = true,
       swipeAdjustments = "fullscreen",
+      systemBrightness,
       wakeLockEnabled = true,
       onWakeLockChange,
       onBrightnessChange,
+      systemVolume,
       zoomOverflowBoundary = "player",
       ...outerProps
     },
@@ -393,9 +401,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           zoomEnabled={zoomEnabled}
           fullscreenSwipe={fullscreenSwipe}
           swipeAdjustments={swipeAdjustments}
+          systemBrightness={systemBrightness}
           wakeLockEnabled={wakeLockEnabled}
           onWakeLockChange={onWakeLockChange}
           onBrightnessChange={onBrightnessChange}
+          systemVolume={systemVolume}
           data-player-zoom-overflow-boundary={zoomOverflowBoundary}
           style={playerThemeStyle}
           role="region"

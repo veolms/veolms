@@ -152,6 +152,19 @@ export const moderationUserSuspendedEventSchema = z.strictObject({
   expiresAt: z.string().optional().nullable(),
 });
 
+/**
+ * The key server's warning to a learner who took more video than anyone can
+ * watch in an hour (cloud plugin-drm). Level 1 is the warning; level 2 and
+ * above also pause the learner's video until `blockedUntil`.
+ */
+export const drmWatchWarningEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  level: z.number().int().min(1).max(99),
+  usedMinutes: z.number().int().min(0).max(100000),
+  budgetMinutes: z.number().int().min(1).max(100000),
+  blockedUntil: z.string().optional().nullable(),
+});
+
 export const moderationUserUnsuspendedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   reason: z.string().max(1000).optional().nullable(),

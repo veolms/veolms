@@ -75,6 +75,7 @@ import type { AcademyOutletContext } from "./academy-layout";
 import type { LearningMiniPlayerRequest } from "../learning/player/learningMiniPlayerTypes";
 import { getVideoPlaybackApiOrigin } from "../learning/videoPlaybackBootstrap";
 import { useMyQuizAssignments } from "../services/quizzes";
+import { LessonEditorTargetContext } from "../learning/lessonEditorTarget";
 
 export function meta({ location, matches, params }: Route.MetaArgs) {
   const descriptors = Object.entries(
@@ -307,6 +308,16 @@ export default function LearningRoute() {
           assignment.lessonId === apiLesson?.id,
       )
     : undefined;
+  // The open lesson's ids, for its card's "Open in VS Code" button.
+  const editorCourseId = courseOverview?.course?.id;
+  const editorLessonId = apiLesson?.id;
+  const editorTarget = useMemo(
+    () =>
+      editorCourseId && editorLessonId
+        ? { courseId: editorCourseId, lessonId: editorLessonId }
+        : null,
+    [editorCourseId, editorLessonId],
+  );
 
   useLayoutEffect(() => {
     if (!courseSlug) return;
@@ -494,37 +505,39 @@ export default function LearningRoute() {
         <link key={href} rel="modulepreload" href={href} />
       ))}
       <ChunkStylesheets hrefs={LEARNING_PLAYER_HOST_CSS_URLS} />
-      <LearningWorkspace
-        key={courseSlug}
-        courseSlug={courseSlug}
-        userId={learnerId}
-        lessonId={lessonId}
-        initialLessonView={requestedLessonView ?? "video"}
-        mobileBottomNavigation={mobileBottomNavigation}
-        onSelectLesson={selectLesson}
-        onOpenCourseOverview={openCourseOverview}
-        onOpenEditor={navigateTo}
-        onUnlockCourse={unlockCourse}
-        onOpenLogin={openLogin}
-        onMinimizeGestureChange={onLearningPlayerMinimizeGestureChange}
-        onMiniPlayerRestoreReady={onMiniPlayerRestoreReady}
-        persistentPlayerCourseRouteKey={courseSlug}
-        persistentPlayerLessonPath={`${location.pathname}${location.search}`}
-        persistentPlayerReturnPath={playerReturnPath}
-        courseNavigationActionLabel={
-          hasDiscussionReturnPath ? "Back to Discussions" : undefined
-        }
-        persistentPlayerMounted={persistentPlayerMounted}
-        registerPersistentPlayer={registerPersistentPlayer}
-        onMinimizePlayer={minimizePlayer}
-        deepLinkLessonUuid={deepLinkLessonUuid}
-        isDiscussionDeepLink={hasDiscussionDeepLink}
-        deepLinkRouteSettled={isDeepLinkRouteSettled}
-        noteDeepLinkId={noteDeepLinkId}
-        quizAssignment={quizAssignment ?? null}
-        quizAssignments={myQuizAssignments?.assignments ?? null}
-        quizAssignmentLoading={myQuizAssignmentsLoading}
-      />
+      <LessonEditorTargetContext.Provider value={editorTarget}>
+        <LearningWorkspace
+          key={courseSlug}
+          courseSlug={courseSlug}
+          userId={learnerId}
+          lessonId={lessonId}
+          initialLessonView={requestedLessonView ?? "video"}
+          mobileBottomNavigation={mobileBottomNavigation}
+          onSelectLesson={selectLesson}
+          onOpenCourseOverview={openCourseOverview}
+          onOpenEditor={navigateTo}
+          onUnlockCourse={unlockCourse}
+          onOpenLogin={openLogin}
+          onMinimizeGestureChange={onLearningPlayerMinimizeGestureChange}
+          onMiniPlayerRestoreReady={onMiniPlayerRestoreReady}
+          persistentPlayerCourseRouteKey={courseSlug}
+          persistentPlayerLessonPath={`${location.pathname}${location.search}`}
+          persistentPlayerReturnPath={playerReturnPath}
+          courseNavigationActionLabel={
+            hasDiscussionReturnPath ? "Back to Discussions" : undefined
+          }
+          persistentPlayerMounted={persistentPlayerMounted}
+          registerPersistentPlayer={registerPersistentPlayer}
+          onMinimizePlayer={minimizePlayer}
+          deepLinkLessonUuid={deepLinkLessonUuid}
+          isDiscussionDeepLink={hasDiscussionDeepLink}
+          deepLinkRouteSettled={isDeepLinkRouteSettled}
+          noteDeepLinkId={noteDeepLinkId}
+          quizAssignment={quizAssignment ?? null}
+          quizAssignments={myQuizAssignments?.assignments ?? null}
+          quizAssignmentLoading={myQuizAssignmentsLoading}
+        />
+      </LessonEditorTargetContext.Provider>
     </>
   );
 }

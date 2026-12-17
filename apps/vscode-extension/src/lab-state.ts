@@ -1,0 +1,49 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import { META_DIR } from "./lab-layout.ts";
+import { placeFile, readIfExists } from "./local-fs.ts";
+
+const hashes = z.record(z.string(), z.string());
+
+/** What the extension remembers about one lab folder: `files` and `readOnly` are path -> sha256 of the text as last synced or written. */
+const labStateSchema = z.strictObject({
+  site: z.string(),
+  courseId: z.uuid(),
+  // The contract allows a lab with no lesson.
+  lessonId: z.string().nullable(),
+  assignmentId: z.uuid(),
+  versionId: z.string(),
+  kind: z.enum(["function", "node"]),
+  entry: z.string(),
+  syncedAt: z.string().nullable(),
+  files: hashes,
+  readOnly: hashes,
+});
+export type LabState = z.infer<typeof labStateSchema>;
+
+export const LAB_STATE_FILE = "lab.json";
+
+/** undefined when the file is missing, not JSON, or not exactly a lab state. */
+export async function readLabState(
+  folder: string,
+): Promise<LabState | undefined> {
+  const text = await readIfExists(join(folder, META_DIR, LAB_STATE_FILE));
+  if (text === undefined) return undefined;
+  try {
+    const parsed = labStateSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function writeLabState(
+  folder: string,
+  state: LabState,
+): Promise<void> {
+  const file = await placeFile(folder, [META_DIR, LAB_STATE_FILE]);
+  await writeFile(file, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+}

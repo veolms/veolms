@@ -13,6 +13,13 @@ import {
 } from "../modules/auth/shared/mfa-policy.ts";
 import type { SessionService } from "../modules/auth/index.ts";
 
+/** The VS Code extension's token in `Authorization: Bearer veo_ed_…`, if any. */
+export function editorBearerToken(request: FastifyRequest): string | undefined {
+  return /^Bearer (veo_ed_\S+)$/u.exec(
+    request.headers.authorization ?? "",
+  )?.[1];
+}
+
 export interface AuthMiddleware {
   authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   requireAuthenticated: (
@@ -20,6 +27,38 @@ export interface AuthMiddleware {
     reply: FastifyReply,
   ) => Promise<void>;
   requireMfaVerified: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /**
+   * Accepts a browser session OR a VS Code extension token. Only for the
+   * routes the extension itself calls; every other guard here needs a
+   * session. Sets `request.user` for a token.
+   */
+  requireUserOrEditor: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /**
+   * For routes anonymous visitors may also read: a token becomes the user
+   * when there is no cookie user. Never answers 401.
+   */
+  adoptEditorBearer: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /** The request must carry a VS Code extension token (not a cookie). */
+  requireEditorToken: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) => Promise<void>;
+  /**
+   * Refuses a request with no browser sign-in: no cookie session, or only
+   * the login of a page shown inside the VS Code editor. For account
+   * settings (two-factor, contact changes, sessions) and anything that
+   * makes new sign-ins.
+   */
+  requireSession: (
     request: FastifyRequest,
     reply: FastifyReply,
   ) => Promise<void>;
@@ -124,9 +163,17 @@ export function createAuthMiddleware(
   ): Promise<void> {
     request.user = null;
     request.session = null;
+    request.editorBearer = null;
 
     const sessionCookie = request.cookies["veolms-session"];
     if (!sessionCookie) {
+      // The VS Code extension has no cookie. Its token is kept aside: it
+      // signs nobody in until a route opts in (requireUserOrEditor).
+      const bearer = editorBearerToken(request);
+      if (bearer) {
+        request.editorBearer =
+          await sessionService.authenticateEditorBearer(bearer);
+      }
       return;
     }
 
@@ -146,6 +193,66 @@ export function createAuthMiddleware(
         .code(401)
         .send(
           httpError(401, "UNAUTHORIZED", "Authentication required").toJSON(),
+        );
+    }
+  }
+
+  async function adoptEditorBearer(
+    request: FastifyRequest,
+    _reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.user && request.editorBearer) {
+      request.user = request.editorBearer.user;
+    }
+  }
+
+  async function requireUserOrEditor(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    await adoptEditorBearer(request, reply);
+    if (!request.user) {
+      return reply
+        .code(401)
+        .send(
+          httpError(401, "UNAUTHORIZED", "Authentication required").toJSON(),
+        );
+    }
+    if (sessionHasPendingMfa(request)) {
+      return sendMfaRequired(reply);
+    }
+  }
+
+  async function requireEditorToken(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.editorBearer) {
+      return reply
+        .code(401)
+        .send(
+          httpError(
+            401,
+            "UNAUTHORIZED",
+            "An editor token is required",
+          ).toJSON(),
+        );
+    }
+  }
+
+  async function requireSession(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<void> {
+    if (!request.session || request.session.editor_token_id) {
+      return reply
+        .code(401)
+        .send(
+          httpError(
+            401,
+            "SESSION_REQUIRED",
+            "Sign in on the website to do this.",
+          ).toJSON(),
         );
     }
   }
@@ -237,6 +344,10 @@ export function createAuthMiddleware(
     authenticate: sessionGuard(authenticate),
     requireAuthenticated: sessionGuard(requireAuthenticated),
     requireMfaVerified: sessionGuard(requireMfaVerified),
+    requireSession: sessionGuard(requireSession),
+    requireUserOrEditor: sessionGuard(requireUserOrEditor),
+    adoptEditorBearer: sessionGuard(adoptEditorBearer),
+    requireEditorToken: sessionGuard(requireEditorToken),
     sessionHasPendingMfa,
     requireMfaVerifiedIfAuthenticated: sessionGuard(
       requireMfaVerifiedIfAuthenticated,

@@ -40,6 +40,10 @@ import {
 } from "../platform/index.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import {
+  createLearningSignalService,
+  type LearningSignalService,
+} from "../notifications/learning-signal.service.ts";
+import {
   createQuizCompletionService,
   type QuizCompletionService,
 } from "../quizzes/index.ts";
@@ -430,6 +434,7 @@ export function createLearningProgressService({
   accessService = createAccessService(),
   courseService = createCourseService({ database, services }),
   quizCompletionService = createQuizCompletionService({ database }),
+  learningSignal = createLearningSignalService({ database }),
 }: {
   database: Kysely<Database>;
   services: AppServices;
@@ -442,6 +447,7 @@ export function createLearningProgressService({
     "findCourseById" | "findCourseBySlug" | "getCourseContent"
   >;
   quizCompletionService?: QuizCompletionService;
+  learningSignal?: LearningSignalService;
 }): LearningProgressService {
   const outbox = createOutboxService();
   // Learners known to have a settings row, so the heartbeat does not look
@@ -822,6 +828,10 @@ export function createLearningProgressService({
       } catch {
         // See above.
       }
+      // The VS Code extension's tree shows what is done: it reads the
+      // course again. Only a finished lesson changes that, so the many
+      // heartbeats of a lesson being watched send nothing.
+      learningSignal.changed(user.id, course.id);
     }
 
     // Announced after the write, for listeners such as a plugin's
