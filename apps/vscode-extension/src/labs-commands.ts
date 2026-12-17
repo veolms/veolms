@@ -23,6 +23,7 @@ import { OpenFileError } from "./local-fs.ts";
 import { prefetchSuite } from "./lab-suite.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
+import { refreshServerHistory } from "./server-history.ts";
 import {
   hasLabs,
   labArgsOf,
@@ -276,6 +277,14 @@ export function createLabs(deps: LabsDeps) {
         ).then(
           (ok) => ok && deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
         );
+        void refreshServerHistory({
+          api: deps.check.api,
+          attempts: deps.check.attempts,
+          site: args.site,
+          assignmentId: args.assignmentId,
+          log: deps.log,
+          changed: () => deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
+        });
         await deps.enterFocus({
           folder: lab.folder,
           files: Object.keys(state.files).map((f) => join(lab.folder, f)),

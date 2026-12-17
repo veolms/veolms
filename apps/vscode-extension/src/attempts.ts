@@ -2,7 +2,11 @@ import { mkdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
-import type { CodingFile, SubmitCodingResponse } from "@veolms/contracts";
+import type {
+  CodingFile,
+  CodingSubmissionSummary,
+  SubmitCodingResponse,
+} from "@veolms/contracts";
 
 import { writeAtomic } from "./lab-suite.ts";
 import { readIfExists, sha256 } from "./local-fs.ts";
@@ -95,6 +99,11 @@ export interface Attempts {
     status: AttemptStatus,
     server?: ServerResult,
   ): Promise<void>;
+  /** The learner's attempts as the server has them; true when the log changed. */
+  mergeServer(
+    labKey: string,
+    rows: CodingSubmissionSummary[],
+  ): Promise<boolean>;
 }
 
 export function createAttempts(root: string): Attempts {
@@ -186,6 +195,72 @@ export function createAttempts(root: string): Attempts {
         attempt.status = status;
         if (server) attempt.server = server;
         await save(labKey, log);
+      }),
+    mergeServer: (labKey, rows) =>
+      serial(labKey, async () => {
+        const log = await load(labKey);
+        let changed = false;
+        const ordered = rows
+          .filter((r) => r.source === "editor" && r.attemptId)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        for (const row of ordered) {
+          // Another computer's attempt: the server's result is the only one we have.
+          const status: AttemptStatus =
+            row.status === "checking"
+              ? "checking"
+              : row.status === "error"
+                ? "not-checked"
+                : "confirmed";
+          const server: ServerResult = {
+            passed: row.passedCount,
+            total: row.totalCount,
+            results: row.results as CheckResult[],
+            nodeVersion: null,
+          };
+          const known = log.find((a) => a.attemptId === row.attemptId);
+          if (known) {
+            // Only a waiting or checking attempt takes the server's word.
+            if (
+              (known.status === "waiting" || known.status === "checking") &&
+              status !== known.status
+            ) {
+              known.status = status;
+              if (status === "confirmed") known.server = server;
+              changed = true;
+            }
+            continue;
+          }
+          if (!row.files) continue;
+          await mkdir(join(root, "blobs"), { recursive: true });
+          const hashes: Record<string, string> = {};
+          for (const f of row.files) {
+            hashes[f.path] = sha256(f.content);
+            await writeAtomic(join(root, "blobs", hashes[f.path]!), f.content);
+          }
+          log.push({
+            n: (log.at(-1)?.n ?? 0) + 1,
+            at: row.createdAt,
+            versionId: "",
+            files: hashes,
+            passed: row.passedCount,
+            total: row.totalCount,
+            results: row.results as CheckResult[],
+            status,
+            attemptId: row.attemptId,
+            suiteHash: "",
+            server,
+          });
+          changed = true;
+        }
+        if (!changed) return false;
+        // Same cap rule as add: oldest failed attempts go first.
+        for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
+          if (log[i]!.passed < log[i]!.total || log[i]!.total === 0)
+            log.splice(i, 1);
+          else i++;
+        }
+        await save(labKey, log);
+        return true;
       }),
   };
 }

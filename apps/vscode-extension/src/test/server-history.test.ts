@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import type { CodingSubmissionSummary } from "@veolms/contracts";
+
+import { createAttempts } from "../attempts.ts";
+import { refreshServerHistory } from "../server-history.ts";
+
+const row = (
+  over: Partial<CodingSubmissionSummary> = {},
+): CodingSubmissionSummary => ({
+  id: crypto.randomUUID(),
+  passed: true,
+  passedCount: 1,
+  totalCount: 1,
+  failedTestIds: [],
+  versionNumber: 1,
+  createdAt: "2026-12-17T10:00:00.000Z",
+  files: [{ path: "index.js", content: "x" }],
+  results: [],
+  durationMs: null,
+  solveSeconds: null,
+  status: "checked",
+  attemptId: crypto.randomUUID(),
+  source: "editor",
+  ...over,
+});
+
+describe("server history", () => {
+  let dir: string;
+  before(
+    async () => void (dir = await mkdtemp(join(tmpdir(), "procodrr-sh-"))),
+  );
+  after(async () => rm(dir, { recursive: true, force: true }));
+  const fresh = () => ({
+    at: createAttempts(dir),
+    key: `s|${crypto.randomUUID()}`,
+  });
+  const report = { durationMs: 1, results: [] };
+
+  it("attempts from another computer are added after the local ones", async () => {
+    const { at, key } = fresh();
+    await at.add(key, [{ path: "a.js", content: "a" }], report, "v1");
+    const late = row({ createdAt: "2026-12-17T12:00:00.000Z" });
+    const early = row();
+    const web = row({ source: "website" });
+    assert.equal(await at.mergeServer(key, [late, early, web]), true);
+    const list = await at.list(key);
+    assert.deepEqual(
+      list.map((a) => [a.n, a.attemptId, a.status]),
+      [
+        [3, late.attemptId, "confirmed"],
+        [2, early.attemptId, "confirmed"],
+        [1, null, "local"],
+      ],
+    );
+    assert.equal(await at.mergeServer(key, [late, early]), false);
+    assert.equal((await at.files(key, 2))[0]!.content, "x");
+  });
+
+  it("a known attempt only updates its status", async () => {
+    const { at, key } = fresh();
+    const mine = await at.add(
+      key,
+      [{ path: "a.js", content: "a" }],
+      report,
+      "v1",
+      {
+        attemptId: crypto.randomUUID(),
+        suiteHash: "h",
+        status: "checking",
+      },
+    );
+    const final = await at.add(
+      key,
+      [{ path: "a.js", content: "b" }],
+      report,
+      "v1",
+      {
+        attemptId: crypto.randomUUID(),
+        suiteHash: "h",
+        status: "different",
+      },
+    );
+    await at.mergeServer(key, [
+      row({ attemptId: mine.attemptId, status: "error" }),
+      row({ attemptId: final.attemptId, status: "checked" }),
+    ]);
+    const list = await at.list(key);
+    assert.equal(list.length, 2);
+    assert.deepEqual(
+      list.map((a) => a.status),
+      ["different", "not-checked"],
+    );
+  });
+
+  it("a row without files is skipped", async () => {
+    const { at, key } = fresh();
+    assert.equal(await at.mergeServer(key, [row({ files: null })]), false);
+    assert.equal((await at.list(key)).length, 0);
+  });
+
+  it("offline opening does not wait for history", async () => {
+    const { at, key } = fresh();
+    const logs: string[] = [];
+    let changed = 0;
+    const pending = refreshServerHistory({
+      api: { get: () => Promise.reject(new Error("offline")) } as never,
+      attempts: at,
+      site: "s",
+      assignmentId: key,
+      log: (l) => logs.push(l),
+      changed: () => changed++,
+    });
+    assert.ok(pending instanceof Promise);
+    await pending;
+    assert.equal(changed, 0);
+    assert.equal(logs.length, 1);
+  });
+});
