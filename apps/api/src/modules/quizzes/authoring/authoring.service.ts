@@ -789,23 +789,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
   }
 
   /**
-<<<<<<< HEAD
    * Brings a deleted quiz back: shown to learners when a version of it was
-   * ever published, otherwise a draft. `deleteQuiz` removed its lesson
-   * assignments are marked removed at the same moment as the quiz, and
-   * those come back as they were. For any that cannot (the lesson has
-   * another quiz now, or the link was never there), the page that deleted it
-   * sends them again; each is attached as Assign attaches one, with Assign's
-   * checks. A lesson the delete turned into a video lesson, and hid, is a
-   * quiz lesson again, shown again. A quiz that is not deleted is left as it is.
-=======
-   * Brings a deleted quiz back, shown to learners or hidden as it was.
-   * `deleteQuiz` removed its lesson assignments and nothing here remembers
-   * them, so the page that deleted it sends them back; each is attached
-   * again as Assign attaches one, with Assign's checks but no new notice to
-   * learners, and a lesson the delete turned into a video lesson is a quiz
-   * lesson again. A quiz that is not deleted is left as it is.
->>>>>>> f8bd8cf5 (fix(quizzes): a restored quiz comes back as it was, once, without a new notice)
+   * ever published, otherwise a draft. `deleteQuiz` marked the quiz and its
+   * lesson links removed at one moment, and those links come back as they
+   * were, with the learners' attempts on them. For any that cannot (the
+   * lesson has another quiz now, or the link was never there), the page that
+   * deleted it sends them again; each is attached as Assign attaches one,
+   * with Assign's checks but no new notice to learners. A lesson the delete
+   * turned into a video lesson, and hid, is a quiz lesson again, shown again.
+   * A quiz that is not deleted is left as it is.
    */
   async function restoreQuiz(
     actor: QuizActor,
@@ -814,7 +806,6 @@ export function createAuthoringService(options: QuizServiceOptions) {
   ) {
     const quiz = await requireQuizWithDeleted(quizId, actor, "quiz.delete");
     if (!quiz.deleted_at) return { success: true as const };
-    const deletedAt = quiz.deleted_at;
     const lessonIds = payload.assignments.map((item) => item.lessonId);
     const courseOfLesson = new Map(
       (await repo.listLessonsByIds(database, lessonIds)).map(
@@ -851,7 +842,9 @@ export function createAuthoringService(options: QuizServiceOptions) {
       // Locked, and looked at again: a restore sent twice waits here, then
       // finds the quiz restored and does nothing.
       const deleted = await repo.lockDeletedQuiz(trx, quizId);
-      if (!deleted) return false;
+      if (!deleted?.deleted_at) return null;
+      // The stamp of the delete being undone, read under the lock.
+      const deletedAt = deleted.deleted_at;
       // The delete keeps the status. A quiz deleted before it did is
       // "archived": it comes back shown when a version was ever published.
       const status =
@@ -861,12 +854,22 @@ export function createAuthoringService(options: QuizServiceOptions) {
             ? "published"
             : "draft";
       await repo.restoreQuiz(trx, quizId, status);
-      await repo.restoreRevertedQuizLessons(trx, lessonIds, deletedAt);
       // The links the delete took away come back as they were, with the
       // learners' attempts on them. A lesson that has another quiz since is
       // left to Assign below, which refuses it.
-      const revived = new Set(
-        await repo.reviveRemovedAssignments(trx, quizId, deletedAt),
+      const revivedLinks = await repo.reviveRemovedAssignments(
+        trx,
+        quizId,
+        deletedAt,
+      );
+      const revived = new Set(revivedLinks.map((link) => link.lesson_id));
+      // The lessons come from the links the delete stamped, not only from
+      // what the page sent, so a stale page cannot leave one behind.
+      await repo.restoreRevertedQuizLessons(
+        trx,
+        [...new Set([...lessonIds, ...revived])],
+        deletedAt,
+        revived,
       );
       for (const { courseId, lessonId, assignment } of attachments) {
         if (revived.has(lessonId)) continue;
@@ -876,15 +879,16 @@ export function createAuthoringService(options: QuizServiceOptions) {
           notify: false,
         });
       }
-      return true;
+      return new Set([
+        ...revivedLinks.map((link) => link.course_id),
+        ...attachments.map((item) => item.courseId),
+      ]);
     });
     if (!restored) return { success: true as const };
-    // As the delete: the courses whose lessons changed are cleared.
-    invalidateCache(
-      [...new Set(attachments.map((item) => item.courseId))].map((id) =>
-        cacheTags.course(id),
-      ),
-    );
+    // As the delete: the courses whose lessons changed are cleared, and the
+    // public course pages show the quiz again.
+    invalidateCache([...restored].map((id) => cacheTags.course(id)));
+    for (const courseId of restored) staticPages?.requestRefresh({ courseId });
     return { success: true as const };
   }
 

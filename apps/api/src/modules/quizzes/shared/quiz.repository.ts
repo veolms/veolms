@@ -973,15 +973,15 @@ export async function reviveRemovedAssignments(
   database: DatabaseExecutor,
   quizId: string,
   removedAt: Date,
-): Promise<string[]> {
-  const rows = await sql<{ lesson_id: string }>`
+): Promise<{ lesson_id: string; course_id: string }[]> {
+  const rows = await sql<{ lesson_id: string; course_id: string }>`
     update quiz_assignments a set deleted_at = null, updated_at = now()
     where a.quiz_id = ${quizId} and a.deleted_at = ${removedAt}
       and a.lesson_id is not null
       and not exists (select 1 from quiz_assignments o
         where o.lesson_id = a.lesson_id and o.deleted_at is null)
-    returning a.lesson_id`.execute(database);
-  return rows.rows.map((row) => row.lesson_id);
+    returning a.lesson_id, a.course_id`.execute(database);
+  return rows.rows;
 }
 
 /**
@@ -1073,8 +1073,11 @@ export async function takeQuizOutOfLessons(
       and not exists (select 1 from lesson_resources r
         where r.lesson_id = l.id and r.deleted_at is null)
       and not exists (select 1 from course_lesson_notes n
-        where n.lesson_id = l.id and n.published_doc is not null)
+        where n.lesson_id = l.id and n.published_doc is not null
+          and n.deleted_at is null)
       and not exists (select 1 from coding_assignments a
+        join coding_exercises e on e.id = a.exercise_id
+          and e.deleted_at is null
         where a.lesson_id = l.id)`.execute(database);
 }
 
@@ -1082,12 +1085,16 @@ export async function takeQuizOutOfLessons(
  * Undoes `takeQuizOutOfLessons`: of these lessons, those it turned into video
  * lessons at `revertedAt` and that were not changed since become quiz lessons
  * again, and those it also hid (stamped one millisecond later) are shown to
- * learners again.
+ * learners again. A lesson whose link came back (`linkedLessonIds`) and that
+ * is still a video lesson with no video becomes a quiz lesson even when it
+ * was changed since (renamed, say); it stays hidden, since nothing says
+ * whether the person hid it.
  */
 export async function restoreRevertedQuizLessons(
   database: DatabaseExecutor,
   lessonIds: readonly string[],
   revertedAt: Date,
+  linkedLessonIds: ReadonlySet<string> = new Set(),
 ) {
   if (lessonIds.length === 0) return;
   // Relies on `deleteQuiz` writing one stamp to both quizzes.deleted_at and
@@ -1099,7 +1106,13 @@ export async function restoreRevertedQuizLessons(
       updated_at = now(), details_version = details_version + 1
     where id in (${sql.join([...lessonIds])})
       and content_type = 'video'
-      and updated_at in (${revertedAt}, ${hiddenAt})`.execute(database);
+      and (updated_at in (${revertedAt}, ${hiddenAt})
+        ${
+          linkedLessonIds.size > 0
+            ? sql`or (content_media_id is null
+                and id in (${sql.join([...linkedLessonIds])}))`
+            : sql``
+        })`.execute(database);
 }
 
 /** The learner's most recent attempts, newest first, for their history. */

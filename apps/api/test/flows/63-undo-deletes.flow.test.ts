@@ -1072,6 +1072,82 @@ await test("a restore brings back the same link to the lesson", async () => {
   );
 });
 
+/** Makes the second lesson hold only a quiz, as the editor leaves it. */
+async function emptyQuizLesson(lessonId: string) {
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_type: "quiz", content_media_id: null })
+    .where("id", "=", lessonId)
+    .execute();
+}
+
+function lessonRow(lessonId: string) {
+  return flow.database
+    .selectFrom("course_lessons")
+    .select(["content_type", "is_published"])
+    .where("id", "=", lessonId)
+    .executeTakeFirstOrThrow();
+}
+
+await test("a lesson changed after the delete is a quiz lesson again after the restore", async () => {
+  const { course, quiz, shown } = await attachedQuiz("Renamed meanwhile");
+  const lessonId = course.lessons[1]!.id;
+  await emptyQuizLesson(lessonId);
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  // Another Save in between touches the lesson.
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ updated_at: new Date(Date.now() + 5000) })
+    .where("id", "=", lessonId)
+    .execute();
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+  assert.equal((await lessonRow(lessonId)).content_type, "quiz");
+  assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
+});
+
+await test("a restore sent without the links still brings them and the lesson back", async () => {
+  const { course, quiz } = await attachedQuiz("Stale page");
+  const lessonId = course.lessons[1]!.id;
+  await emptyQuizLesson(lessonId);
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  assert.equal((await lessonRow(lessonId)).is_published, false);
+  ok(await admin.post(`/v1/quizzes/${quiz.id}/restore`, { assignments: [] }));
+  assert.deepEqual(await lessonRow(lessonId), {
+    content_type: "quiz",
+    is_published: true,
+  });
+  assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
+});
+
+await test("deleted notes or a deleted lab do not keep a lesson from being hidden", async () => {
+  const withNotes = await attachedQuiz("Notes gone");
+  const notesLesson = withNotes.course.lessons[1]!.id;
+  await emptyQuizLesson(notesLesson);
+  ok(
+    await admin.request("PUT", `${notesPath(withNotes.course, 1)}/draft`, {
+      doc: doc(para("Short-lived")),
+    }),
+  );
+  ok(await admin.post(`${notesPath(withNotes.course, 1)}/publish`, {}));
+  ok(await admin.request("DELETE", `${notesPath(withNotes.course, 1)}/draft`));
+  ok(await admin.request("DELETE", `/v1/quizzes/${withNotes.quiz.id}`));
+  assert.equal((await lessonRow(notesLesson)).is_published, false);
+
+  const withLab = await attachedQuiz("Lab gone");
+  const labLesson = withLab.course.lessons[1]!.id;
+  await emptyQuizLesson(labLesson);
+  const exerciseId = await newLab(withLab.course, "Gone lab");
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(await admin.request("DELETE", `/v1/quizzes/${withLab.quiz.id}`));
+  assert.equal((await lessonRow(labLesson)).is_published, false);
+});
+
 await test("a double restore is a no-op", async () => {
   const { quiz, shown } = await attachedQuiz("Sent twice");
   ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
