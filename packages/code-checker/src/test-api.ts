@@ -346,7 +346,7 @@ export function createTestApi(ctx: ApiContext) {
   ) => {
     const child = spawn(ctx.node, [...pre, entryAbs, ...args], {
       cwd: ctx.dir,
-      env: { ...process.env, ...env },
+      env: { ...jobEnv, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
@@ -479,6 +479,9 @@ export function createTestApi(ctx: ApiContext) {
 
   return { registered, test, describe, expect, fn, run, server, stopAll };
 }
+
+// The env this harness was started with (already without the API's secrets).
+const jobEnv = { ...process.env };
 
 const tail = (text: string) =>
   text.trim() ? " " + text.trim().slice(-300) : "";

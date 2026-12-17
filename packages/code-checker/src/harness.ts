@@ -4,13 +4,18 @@
  * run-checks as `node [--import tsx] harness <job.json>`; talks by stdout
  * lines that start with PREFIX (learner console output is ignored).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import { compileModule, needsCompile } from "./compile.ts";
 import { createTestApi, type Veo } from "./test-api.ts";
 import { PREFIX, type CaseJob, type ScriptJob } from "./types.ts";
+
+// Learner code may replace these; the harness keeps its own.
+const write = process.stdout.write.bind(process.stdout);
+let nonce = "";
+let sent = false;
 
 // A test may replace process.exit; the harness keeps the real one.
 const realExit = process.exit.bind(process);
@@ -27,7 +32,11 @@ const SOURCE_EXTENSIONS = [
 ];
 
 function send(message: Record<string, unknown>, done = false) {
-  process.stdout.write(PREFIX + JSON.stringify(message) + "\n", () => {
+  if (message.type === "result") {
+    if (sent) return;
+    sent = true;
+  }
+  write(PREFIX + nonce + " " + JSON.stringify(message) + "\n", () => {
     if (done) realExit(0);
   });
 }
@@ -77,6 +86,8 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
     readFileSync(new URL("./sandbox/shared.js", import.meta.url), "utf8"),
   );
   const veo = (globalThis as unknown as { __veo: Veo }).__veo;
+  // Learner code can overwrite globalThis.__veo.equal; the harness keeps its own copy.
+  const safe = { ...veo } as Veo;
 
   // Sucrase loads asynchronously and require hooks are synchronous: compile first.
   const compiled = new Map<string, string>();
@@ -104,7 +115,7 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
       )._compile(filename === entryAbs ? code + "\n" + suffix : code, filename);
     };
   }
-  return { veo, require, entryAbs, name };
+  return { veo: safe, require, entryAbs, name };
 }
 
 async function runScript(job: ScriptJob) {
@@ -266,8 +277,11 @@ async function runScript(job: ScriptJob) {
 }
 
 async function main() {
-  const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as
-    CaseJob | ScriptJob;
+  const jobFile = process.argv[2]!;
+  const job = JSON.parse(readFileSync(jobFile, "utf8")) as CaseJob | ScriptJob;
+  // Gone before any learner code can read it (it holds the nonce).
+  rmSync(jobFile, { force: true });
+  nonce = job.nonce;
   if ("testSource" in job) return runScript(job);
   const { dir, test } = job;
   const { veo, require, entryAbs, name } = await prepare(job, true);
