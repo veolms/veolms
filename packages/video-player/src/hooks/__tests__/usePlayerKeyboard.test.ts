@@ -49,4 +49,14 @@ describe("nextKeyboardVolume", () => {
     // starts from the level shown.
     assert.equal(nextKeyboardVolume(0.53, -1, first.request, 5_000).next, 0.5);
   });
+
+  it("forgets the last press when the volume was changed another way since", () => {
+    // Down from 90% asks for 85% (the person's change number 1)...
+    const first = nextKeyboardVolume(0.9, -1, null, 1_000, 0);
+    const pressed = { ...first.request, changes: 1 };
+    // ...and the slider takes it back to 90% (change number 2) at once.
+    assert.equal(nextKeyboardVolume(0.9, -1, pressed, 1_200, 2).next, 0.85);
+    // With no other change, the phone's rounding is still stepped past.
+    assert.ok(nextKeyboardVolume(0.9, -1, pressed, 1_200, 1).next < 0.85);
+  });
 });

@@ -186,6 +186,16 @@ describe("PlayerController system volume", () => {
     assert.deepEqual(events, [true, false]);
   });
 
+  it("counts the person's volume changes, not the phone's answers", () => {
+    const { controller } = createController();
+    assert.equal(controller.getUserVolumeChanges(), 0);
+    controller.setUserVolume(0.5);
+    controller.setSystemVolumeHandler(() => undefined);
+    controller.setUserVolume(0.3);
+    controller.setSystemVolumeLevel(0.33);
+    assert.equal(controller.getUserVolumeChanges(), 2);
+  });
+
   it("forgets the phone's level when the handler is taken away", () => {
     const { controller } = createController();
     controller.setSystemVolumeHandler(() => undefined);

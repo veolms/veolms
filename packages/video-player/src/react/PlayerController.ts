@@ -235,6 +235,7 @@ export class PlayerController {
   readonly #activeMediaListeners = new Set<ActiveMediaListener>();
   readonly #controlsRevealListeners = new Set<() => void>();
   #systemVolumeHandler: ((level: number) => void) | null = null;
+  #userVolumeChanges = 0;
 
   constructor(engine: VideoEngine) {
     this.engine = engine;
@@ -970,6 +971,14 @@ export class PlayerController {
     this.updateUi({ systemVolume: clamped });
   }
 
+  /**
+   * How many times the person changed the volume (`setUserVolume`); the
+   * phone's answers and changes outside the page do not count.
+   */
+  getUserVolumeChanges(): number {
+    return this.#userVolumeChanges;
+  }
+
   /** Whether the person's volume is the phone's (see `setSystemVolumeHandler`). */
   usesSystemVolume(): boolean {
     return this.#systemVolumeHandler !== null;
@@ -990,6 +999,7 @@ export class PlayerController {
    * `setVolume` does.
    */
   setUserVolume(volume: number): void {
+    this.#userVolumeChanges += 1;
     const handler = this.#systemVolumeHandler;
     if (!handler) {
       this.setVolume(volume);
