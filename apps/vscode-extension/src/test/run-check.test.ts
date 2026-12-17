@@ -90,8 +90,10 @@ function setup(
   const interrupts: Array<() => void> = [];
   const gets: string[] = [];
   const timers: Array<() => void> = [];
+  const timerMs: number[] = [];
   const reports: Array<[number, number]> = [];
   let cleared = 0;
+  const refreshed: string[] = [];
   const bar = {
     text: "",
     show: () => calls.push("show"),
@@ -189,7 +191,13 @@ function setup(
     readFiles: async () => [{ path: "main.js", content: "x" }],
     statusBar: bar,
     name: "ProCodrr",
-    timers: { setTimeout: (fn: () => void) => void timers.push(fn) },
+    timers: {
+      setTimeout: (fn: () => void, ms: number) => {
+        timers.push(fn);
+        timerMs.push(ms);
+      },
+    },
+    refreshStrip: (k: string) => void refreshed.push(k),
     streamLive: () => opts.streamLive ?? false,
     reportResult: (_lab: unknown, passed: number, total: number) => {
       reports.push([passed, total]);
@@ -222,6 +230,8 @@ function setup(
     interrupts,
     gets,
     timers,
+    timerMs,
+    refreshed,
     reports,
     cleared: () => cleared,
   };
@@ -717,6 +727,54 @@ describe("the server's verdict", () => {
     assert.equal(t.gets.length, 1);
   });
 
+  it("a verdict with no run in memory (after a reload) is stored and redraws the strip", async () => {
+    const t = setup();
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.refreshed.length = 0;
+    // A new window: the same files on disk, nothing in memory.
+    const later = createRunCheck({
+      ...(t.deps as object),
+      api: {
+        get: async () =>
+          answerOf(id, { agreed: true, results: [result("a", true)] }),
+      },
+    } as never);
+    await later.checked(SITE, ID, id);
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+    assert.deepEqual(t.refreshed, [keyOf(ID)]);
+  });
+
+  it("a late still-checking answer does not take back a verdict", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: false, results: [result("a", false)] }),
+    );
+    await rc.answer(keyOf(ID), id, answerOf(id, { status: "checking" }));
+    assert.equal(t.attemptsAdded[0]!.status, "different");
+    assert.equal(t.timers.length, 1); // only the poll the run started
+  });
+
+  it("an agreed fail is shown as a fail, never as confirmed", async () => {
+    const t = setup({ results: [[result("a", false)]] });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: true, results: [result("a", false)] }),
+    );
+    assert.ok(!t.written.some((l) => l.includes("Confirmed by")));
+    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.deepEqual(t.reports.at(-1), [0, 1]);
+  });
+
   it("without the stream it polls every 10 s for 2 min, then leaves it checking", async () => {
     const t = setup({ get: async () => answerOf("x", { status: "checking" }) });
     const rc = createRunCheck(t.deps);
@@ -730,6 +788,7 @@ describe("the server's verdict", () => {
     }
     assert.equal(t.gets.length, 12);
     assert.equal(t.timers.length, 0);
+    assert.deepEqual(t.timerMs, Array(12).fill(10_000));
     assert.equal(t.attemptsAdded[0]!.status, "checking");
   });
 

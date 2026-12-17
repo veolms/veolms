@@ -152,10 +152,14 @@ export function stripHtml(
         attempt: state.attempt.n,
         files: [],
         showHiddenInputs: false,
+        server: state.server,
       });
       const line = !text
         ? ""
-        : state.status === "confirmed" && passed === results.length
+        : state.status === "confirmed" &&
+            state.server &&
+            state.server.total > 0 &&
+            state.server.passed === state.server.total
           ? `<div class="sent good">${CHECK}${esc(text)}</div>`
           : state.status === "checking" || state.status === "confirmed"
             ? `<div class="sent">${esc(text)}</div>`

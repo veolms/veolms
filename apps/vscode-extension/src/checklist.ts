@@ -70,8 +70,13 @@ export function verdictLines(input: {
           ? `Passed on your computer. ${name} is checking…`
           : `${name} is checking…`,
       ];
-    case "confirmed":
-      return [`Confirmed by ${name}`];
+    case "confirmed": {
+      // Only a pass the server agrees with is "confirmed"; an agreed fail is just a fail.
+      const passed = server
+        ? server.total > 0 && server.passed === server.total
+        : input.localPassed;
+      return passed ? [`Confirmed by ${name}`] : [];
+    }
     case "different": {
       const lines = [`${name} got a different result`];
       if (server)

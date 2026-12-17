@@ -78,7 +78,16 @@ describe("strip html", () => {
   });
 
   it("says plainly how far ProCodrr's check got", () => {
-    assert.match(html(model()), /Confirmed by ProCodrr/);
+    const server = {
+      passed: 8,
+      total: 8,
+      nodeVersion: null,
+      results: report(8, 8).results,
+    };
+    assert.match(
+      html(model({ state: finished("confirmed", { server }) })),
+      /Confirmed by ProCodrr/,
+    );
     const off = html(model({ state: finished("waiting") }));
     assert.match(
       off,
@@ -106,11 +115,35 @@ describe("strip html", () => {
   });
 
   it("only a confirmed pass gets the green line", () => {
+    const pass = {
+      passed: 8,
+      total: 8,
+      nodeVersion: null,
+      results: report(8, 8).results,
+    };
     const green = html(
-      model({ state: finished("confirmed", { report: report(8, 8) }) }),
+      model({
+        state: finished("confirmed", { report: report(8, 8), server: pass }),
+      }),
     );
     assert.match(green, /sent good/);
-    assert.doesNotMatch(html(model()), /sent good/);
+    // The tick follows the server's verdict, not the learner's own run.
+    const noServer = html(
+      model({ state: finished("confirmed", { report: report(8, 8) }) }),
+    );
+    assert.doesNotMatch(noServer, /sent good/);
+    // An agreed fail is a fail: no confirmed line at all.
+    const fail = {
+      passed: 6,
+      total: 8,
+      nodeVersion: null,
+      results: report(6, 8).results,
+    };
+    const failed = html(
+      model({ state: finished("confirmed", { server: fail }) }),
+    );
+    assert.doesNotMatch(failed, /Confirmed by/);
+    assert.doesNotMatch(failed, /sent good/);
   });
 
   it("after a disagreement the bar shows the server's checks", () => {

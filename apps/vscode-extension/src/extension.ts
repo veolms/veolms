@@ -132,7 +132,6 @@ export async function activate(
     log: (line) => output.appendLine(line),
     onAnswer: async (labKey, attemptId, response) => {
       await labsRef.labs?.answer(labKey, attemptId, response);
-      stripRef.refresh?.(labKey);
     },
     onRefused: async (labKey, attemptId) => {
       await attempts.setStatus(labKey, attemptId, "not-checked");
@@ -172,6 +171,7 @@ export async function activate(
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
       streamLive: () => streamState === "live",
+      refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: {
         get text() {
           return checkItem.text;

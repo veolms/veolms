@@ -113,6 +113,20 @@ describe("verdictLines", () => {
     ]);
     assert.deepEqual(verdictLines({ ...base, status: "local" }), []);
   });
+  it("an agreed fail says nothing: only a server-agreed pass is confirmed", () => {
+    assert.deepEqual(
+      verdictLines({ ...base, status: "confirmed", server }),
+      [],
+    );
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...server, passed: 2 },
+      }),
+      ["Confirmed by ProCodrr"],
+    );
+  });
   it("a disagreement lists the server's checklist, and the Node line only when the majors differ", () => {
     const lines = verdictLines({ ...base, status: "different", server });
     assert.equal(lines[0], "ProCodrr got a different result");

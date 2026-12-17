@@ -55,6 +55,8 @@ export interface RunCheckDeps {
   api: Pick<Api, "get">;
   /** The name learners see; defaults to the flavour's. */
   name?: string;
+  /** An attempt's stored status changed with nothing in memory to show it: redraw the strip. */
+  refreshStrip?(labKey: string): void;
   /** True while the live stream is open: it tells of a verdict, so nobody polls. */
   streamLive?(): boolean;
   /** Polling uses these; the defaults do not keep the process alive. */
@@ -206,7 +208,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         results.length,
       );
     // A run in progress owns the status bar and the terminal.
-    if (!mine && owners.has(labKey)) return emit(labKey, state);
+    if (!mine && owners.has(labKey)) return;
     if (labKey === barLab) {
       // The server's count once it has answered, else the learner's own.
       const bad =
@@ -250,12 +252,24 @@ export function createRunCheck(deps: RunCheckDeps) {
     response: SubmitCodingResponse,
   ): Promise<void> {
     const { status, server } = answerToStatus(response);
+    // A verdict already in is never taken back by a late "still checking".
+    if (status === "checking") {
+      const stored = (await deps.attempts.list(labKey)).find(
+        (a) => a.attemptId === attemptId,
+      )?.status;
+      if (
+        stored === "confirmed" ||
+        stored === "different" ||
+        stored === "not-checked"
+      )
+        return;
+    }
     await deps.attempts.setStatus(labKey, attemptId, status, server);
     const entry = shown.get(labKey);
     if (entry?.state.attempt.attemptId === attemptId) {
       entry.state = { ...entry.state, status, server };
       present(labKey);
-    }
+    } else deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
     if (status === "checking") poll(labKey, attemptId);
   }
 

@@ -122,6 +122,20 @@ describe("attempt docs", () => {
     assert.ok(
       s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
     );
+    // A fail the server agreed with is a fail, not "confirmed".
+    assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
+  });
+
+  it("compare says confirmed for a confirmed pass", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "1" }],
+      report(8, 8),
+      "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
+    );
+    await s.docs.compare(lab, 1);
     assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
   });
 
