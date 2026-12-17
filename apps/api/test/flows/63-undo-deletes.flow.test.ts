@@ -1005,13 +1005,71 @@ await test("a restore sends learners no new notice", async () => {
   assert.equal(await notices(), 1);
 
   ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  // The delete drops a notice still waiting to be sent (flow 77).
+  assert.equal(await notices(), 0);
   ok(
     await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
       assignments: [shown],
     }),
   );
   assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
-  assert.equal(await notices(), 1);
+  // The restore sends none of its own.
+  assert.equal(await notices(), 0);
+});
+
+await test("a restore shows again the lesson the delete hid", async () => {
+  const { course, quiz, shown } = await attachedQuiz("Hid its lesson");
+  const lessonId = course.lessons[1]!.id;
+  const lesson = () =>
+    flow.database
+      .selectFrom("course_lessons")
+      .select(["content_type", "is_published"])
+      .where("id", "=", lessonId)
+      .executeTakeFirstOrThrow();
+  // As the editor leaves a lesson that holds only a quiz.
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_type: "quiz", content_media_id: null })
+    .where("id", "=", lessonId)
+    .execute();
+  assert.deepEqual(await lesson(), {
+    content_type: "quiz",
+    is_published: true,
+  });
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  // Left with nothing in it, the lesson is hidden from learners.
+  assert.deepEqual(await lesson(), {
+    content_type: "video",
+    is_published: false,
+  });
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+  assert.deepEqual(await lesson(), {
+    content_type: "quiz",
+    is_published: true,
+  });
+});
+
+await test("a restore brings back the same link to the lesson", async () => {
+  const { quiz, shown } = await attachedQuiz("Same link");
+  const before = (await readQuiz(quiz.id)).assignments.map((a) => a.id);
+  assert.equal(before.length, 1);
+
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+  // The learners' attempts stay on it.
+  assert.deepEqual(
+    (await readQuiz(quiz.id)).assignments.map((a) => a.id),
+    before,
+  );
 });
 
 await test("a double restore is a no-op", async () => {
