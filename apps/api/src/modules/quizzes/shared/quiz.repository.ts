@@ -1417,6 +1417,25 @@ export async function listVersionPointTotals(
     .execute();
 }
 
+/** How many questions each of these versions has, in one query. */
+export async function countQuestionsByVersion(
+  database: DatabaseExecutor,
+  versionIds: readonly string[],
+) {
+  if (versionIds.length === 0) return new Map<string, number>();
+  const rows = await database
+    .selectFrom("quiz_questions")
+    .select(({ fn }) => [
+      "quiz_version_id as versionId",
+      fn.countAll<string>().as("total"),
+    ])
+    .where("quiz_version_id", "in", [...versionIds])
+    .where("deleted_at", "is", null)
+    .groupBy("quiz_version_id")
+    .execute();
+  return new Map(rows.map((row) => [row.versionId, Number(row.total)]));
+}
+
 /**
  * Passed attempts, each with the lesson its quiz is assigned to. The one
  * place "passed a lesson's quiz" is defined: a graded attempt marked passed.

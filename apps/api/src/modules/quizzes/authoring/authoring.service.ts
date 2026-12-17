@@ -245,6 +245,18 @@ export function createAuthoringService(options: QuizServiceOptions) {
       database,
       questions.map((question) => question.id),
     );
+    // What learners get from each published version (the lesson may sit on
+    // an older one): one count query, and the loaded draft is not read twice.
+    const publishedIds = versions
+      .filter((version) => version.published_at)
+      .map((version) => version.id);
+    const counts = await repo.countQuestionsByVersion(
+      database,
+      publishedIds.filter((id) => id !== editable?.id),
+    );
+    if (editable && publishedIds.includes(editable.id)) {
+      counts.set(editable.id, questions.length);
+    }
     const learnerAttemptCount = await repo.countLearnerAttemptingUsers(
       database,
       {
@@ -261,6 +273,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         id: version.id,
         versionNumber: version.version_number,
         publishedAt: iso(version.published_at),
+        questionCount: counts.get(version.id) ?? null,
       })),
       editableVersion: editable
         ? {
