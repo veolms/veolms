@@ -35,6 +35,22 @@ describe("createLabResults", () => {
     assert.ok(r.get(a.assignmentId.toUpperCase()));
   });
 
+  it("clear forgets a lab's local pass mark, and the latest when it is that lab's", () => {
+    const r = createLabResults();
+    const a = args();
+    const b = args();
+    r.set(a, 3, 3);
+    r.set(b, 1, 3);
+    let calls = 0;
+    r.onChange(() => void calls++);
+    r.clear(b.assignmentId);
+    assert.equal(r.get(b.assignmentId), undefined);
+    assert.equal(r.latest(), undefined);
+    assert.equal(r.get(a.assignmentId)?.passed, 3);
+    r.clear(b.assignmentId);
+    assert.equal(calls, 1);
+  });
+
   it("tells listeners on every result, and stops after they leave", () => {
     const r = createLabResults();
     let calls = 0;

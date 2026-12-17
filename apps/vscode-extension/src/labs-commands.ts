@@ -556,6 +556,10 @@ export function createLabs(deps: LabsDeps) {
     flushAttempts: () => runCheckNow.flush().catch(() => {}),
     pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
+    /** The server's answer to an attempt, from the outbox or a fetch. */
+    answer: runCheckNow.answer,
+    /** A `coding.checked` event arrived. */
+    checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */
     labForFile,
     saveDirty,

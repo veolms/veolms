@@ -30,11 +30,13 @@ const row = (n: number, status: Attempt["status"]) => ({
 });
 const finished = (
   status: Attempt["status"] = "confirmed",
+  over: { report?: CheckReport; server?: Attempt["server"] } = {},
 ): StripModel["state"] => ({
   phase: "finished",
   attempt: row(7, status) as Attempt,
-  report: report(6, 8),
+  report: over.report ?? report(6, 8),
   status,
+  server: over.server,
   folder: "/lab",
   entry: "server.js",
   showHiddenInputs: false,
@@ -75,20 +77,89 @@ describe("strip html", () => {
     assert.doesNotMatch(out, /Run &amp; check/);
   });
 
-  it("says plainly whether the attempt was sent", () => {
-    assert.match(html(model()), /Sent to ProCodrr/);
+  it("says plainly how far ProCodrr's check got", () => {
+    assert.match(html(model()), /Confirmed by ProCodrr/);
     const off = html(model({ state: finished("waiting") }));
     assert.match(
       off,
-      /You are offline\. This attempt is sent when you are back online\./,
+      /Waiting to send\. It is sent when you are back online\./,
+    );
+    assert.match(
+      html(model({ state: finished("not-checked") })),
+      /ProCodrr could not check this attempt\. Run &amp; check again\./,
+    );
+    assert.match(
+      html(model({ state: finished("different") })),
+      /ProCodrr got a different result/,
     );
   });
 
-  it("lists attempts newest first with score, time and sent state", () => {
-    const out = html(model());
-    assert.match(out, /Attempt 7 · 5\/8 · just now · sent/);
-    assert.match(out, /Attempt 6 · 5\/8 · just now · not sent/);
-    assert.ok(out.indexOf("Attempt 7 ·") < out.indexOf("Attempt 6 ·"));
+  it("a local pass shows passed on your computer and checking, not a green mark", () => {
+    const pass = finished("checking", { report: report(8, 8) });
+    const out = html(model({ state: pass }));
+    assert.match(out, /Passed on your computer\. ProCodrr is checking…/);
+    assert.doesNotMatch(out, /sent good/);
+    assert.match(
+      html(model({ state: finished("checking") })),
+      /ProCodrr is checking…/,
+    );
+  });
+
+  it("only a confirmed pass gets the green line", () => {
+    const green = html(
+      model({ state: finished("confirmed", { report: report(8, 8) }) }),
+    );
+    assert.match(green, /sent good/);
+    assert.doesNotMatch(html(model()), /sent good/);
+  });
+
+  it("after a disagreement the bar shows the server's checks", () => {
+    const server = {
+      passed: 3,
+      total: 4,
+      nodeVersion: null,
+      results: report(3, 4).results,
+    };
+    const out = html(
+      model({
+        state: finished("different", { report: report(4, 4), server }),
+      }),
+    );
+    assert.match(out, /<b>3 of 4<\/b>/);
+    assert.equal(out.match(/class="seg x"/g)?.length, 1);
+  });
+
+  it("the attempts list shows waiting, checking, confirmed, different, not checked", () => {
+    const out = html(
+      model({
+        attempts: [
+          row(5, "waiting"),
+          row(4, "checking"),
+          row(3, "confirmed"),
+          row(2, "different"),
+          row(1, "not-checked"),
+        ],
+      }),
+    );
+    for (const [n, suffix] of [
+      [5, "waiting"],
+      [4, "checking"],
+      [3, "confirmed"],
+      [2, "different"],
+      [1, "not checked"],
+    ] as const)
+      assert.match(
+        out,
+        new RegExp(`Attempt ${n} · 5/8 · just now · ${suffix}<`),
+      );
+    assert.ok(out.indexOf("Attempt 5 ·") < out.indexOf("Attempt 1 ·"));
+  });
+
+  it("a restored copy has no status suffix", () => {
+    assert.match(
+      html(model({ attempts: [row(2, "local")] })),
+      /Attempt 2 · 5\/8 · just now<\/option>/,
+    );
   });
 
   it("the HTML has no remote URLs and a nonce on its only script", () => {

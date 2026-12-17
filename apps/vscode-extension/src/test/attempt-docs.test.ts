@@ -122,7 +122,7 @@ describe("attempt docs", () => {
     assert.ok(
       s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
     );
-    assert.ok(s.lines.some((l) => l.includes("confirmed by ProCodrr")));
+    assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
   });
 
   it("a restored attempt is never sent", async () => {

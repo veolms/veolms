@@ -1,4 +1,5 @@
 import type { Attempt, AttemptStatus } from "./attempts.ts";
+import { verdictLines } from "./checklist.ts";
 import { escapeHtml as esc } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
 
@@ -17,7 +18,7 @@ export interface StripModel {
   viewing?: number;
   /** For "4 min ago"; defaults to now. */
   now?: number;
-  /** Shown in "Sent to …". */
+  /** What the server's verdict is called: the flavour's display name. */
   displayName?: string;
 }
 
@@ -37,9 +38,15 @@ export function plainTask(statement: string): string {
     .join("\n");
 }
 
-// shortcut: the strip only tells sent from not sent for now; the server's verdict is shown later.
-const wasSent = (status: AttemptStatus) =>
-  status === "checking" || status === "confirmed" || status === "different";
+/** The attempts list says how far the server's check got; a restored copy says nothing. */
+const SUFFIX: Record<AttemptStatus, string> = {
+  waiting: "waiting",
+  checking: "checking",
+  confirmed: "confirmed",
+  different: "different",
+  "not-checked": "not checked",
+  local: "",
+};
 
 function ago(iso: string, now: number): string {
   const min = Math.floor((now - Date.parse(iso)) / 60_000);
@@ -127,14 +134,32 @@ export function stripHtml(
       ).join("");
       score = `<div class="bar" aria-hidden="true">${segs}</div>`;
     } else if (state.phase === "finished") {
-      const results = state.report.results;
+      // Once the server disagrees, the bar shows the server's checks, not the learner's.
+      const results =
+        state.status === "different" && state.server
+          ? state.server.results
+          : state.report.results;
       const passed = results.filter((r) => r.passed).length;
       const segs = results
         .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
         .join("");
-      const line = wasSent(state.status)
-        ? `<div class="sent good">${CHECK}Sent to ${esc(name)}</div>`
-        : `<div class="sent wait">${WARN}You are offline. This attempt is sent when you are back online.</div>`;
+      const [text] = verdictLines({
+        status: state.status,
+        name,
+        localPassed:
+          state.report.results.length > 0 &&
+          state.report.results.every((r) => r.passed),
+        attempt: state.attempt.n,
+        files: [],
+        showHiddenInputs: false,
+      });
+      const line = !text
+        ? ""
+        : state.status === "confirmed" && passed === results.length
+          ? `<div class="sent good">${CHECK}${esc(text)}</div>`
+          : state.status === "checking" || state.status === "confirmed"
+            ? `<div class="sent">${esc(text)}</div>`
+            : `<div class="sent wait">${WARN}${esc(text)}</div>`;
       score = `<div class="score"><b>${passed} of ${results.length}</b><span>checks passed</span></div>
 <div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
 ${line}`;
@@ -148,7 +173,7 @@ ${line}`;
     .map(
       (a) =>
         `<option value="${a.n}"${a.n === picked ? " selected" : ""}>${esc(
-          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)} · ${wasSent(a.status) ? "sent" : "not sent"}`,
+          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)}${SUFFIX[a.status] && ` · ${SUFFIX[a.status]}`}`,
         )}</option>`,
     )
     .join("");

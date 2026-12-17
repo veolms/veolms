@@ -72,6 +72,9 @@ function setup(
     key?: boolean;
     /** The outbox still holds the attempt after a send (offline). */
     stillQueued?: boolean;
+    /** What GET .../attempts/:id answers; throws offline by default. */
+    get?: (path: string) => Promise<unknown>;
+    streamLive?: boolean;
   } = {},
 ) {
   const kind = opts.kind ?? "function";
@@ -85,6 +88,10 @@ function setup(
   const programs: any[] = [];
   const runs: Array<{ signal?: AbortSignal }> = [];
   const interrupts: Array<() => void> = [];
+  const gets: string[] = [];
+  const timers: Array<() => void> = [];
+  const reports: Array<[number, number]> = [];
+  let cleared = 0;
   const bar = {
     text: "",
     show: () => calls.push("show"),
@@ -93,7 +100,12 @@ function setup(
   let runIndex = 0;
   const deps = {
     api: {
-      get: async () => {
+      get: async (_s: string, path: string) => {
+        // The lab's checks are fetched here too; only attempt asks are counted.
+        if (opts.get && path.includes("/attempts/")) {
+          gets.push(path);
+          return opts.get(path);
+        }
         throw new ApiError(0, "offline");
       },
       post: async (
@@ -131,10 +143,16 @@ function setup(
         attemptsAdded.push(a);
         return a;
       },
-      setStatus: async (_k: string, id: string, status: string) => {
+      setStatus: async (
+        _k: string,
+        id: string,
+        status: string,
+        server?: Attempt["server"],
+      ) => {
         statuses.push([id, status]);
         const a = attemptsAdded.find((x) => x.attemptId === id);
         if (a) a.status = status as never;
+        if (a && server) a.server = server;
       },
       list: async () => [...attemptsAdded].reverse(),
     } as never,
@@ -170,9 +188,14 @@ function setup(
     saveFiles: async () => void calls.push("save"),
     readFiles: async () => [{ path: "main.js", content: "x" }],
     statusBar: bar,
-    reportResult: () => {
+    name: "ProCodrr",
+    timers: { setTimeout: (fn: () => void) => void timers.push(fn) },
+    streamLive: () => opts.streamLive ?? false,
+    reportResult: (_lab: unknown, passed: number, total: number) => {
+      reports.push([passed, total]);
       bar.text = "page";
     },
+    clearResult: () => void cleared++,
     freePort: async () => 4567,
     runChecks: async (_input: unknown, o: any) => {
       calls.push("checks");
@@ -197,6 +220,10 @@ function setup(
     runs,
     bar,
     interrupts,
+    gets,
+    timers,
+    reports,
+    cleared: () => cleared,
   };
 }
 
@@ -329,21 +356,21 @@ describe("run & check", () => {
     assert.equal(t.attemptsAdded.length, 0);
   });
 
-  it('the status bar reads "✗ 2 checks failing" then "✓ 8 of 8"', async () => {
+  it("the status bar says ProCodrr is checking, for a fail and for a pass", async () => {
     const bad = [result("a", false), result("b", false), result("c", true)];
     const good = Array.from({ length: 8 }, (_, i) => result(`t${i}`, true));
     const t = setup({ results: [bad, good] });
     const rc = createRunCheck(t.deps);
     await rc.run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✗ 2 checks failing");
+    assert.equal(t.bar.text, "$(sync~spin) Checking on ProCodrr");
     await rc.run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✓ 8 of 8");
+    assert.equal(t.bar.text, "$(sync~spin) Checking on ProCodrr");
   });
 
   it("the run's text is not overwritten by the result it reports", async () => {
     const t = setup();
     await createRunCheck(t.deps).run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✓ 1 of 1");
+    assert.equal(t.bar.text, "$(sync~spin) Checking on ProCodrr");
   });
 });
 
@@ -509,5 +536,222 @@ describe("opening and the terminal", () => {
     closers[0]!();
     lazy.show();
     assert.equal(made, 2);
+  });
+});
+
+const answerOf = (
+  attemptId: string,
+  o: {
+    status?: "checking" | "checked" | "error";
+    agreed?: boolean | null;
+    results?: CheckResult[];
+    node?: string | null;
+  } = {},
+) => {
+  const results = o.results ?? [];
+  return {
+    submissionId: ID,
+    attemptId,
+    passed: results.length > 0 && results.every((r) => r.passed),
+    passedCount: results.filter((r) => r.passed).length,
+    totalCount: results.length,
+    firstPass: false,
+    check: {
+      status: o.status ?? "checked",
+      clientPassed: true,
+      agreed: o.agreed ?? null,
+      serverNodeVersion: o.node === undefined ? "v22.1.0" : o.node,
+      results,
+    },
+    state: {},
+  } as never;
+};
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+};
+const states = (rc: ReturnType<typeof createRunCheck>) => {
+  const seen: RunState[] = [];
+  rc.onState((e) => seen.push(e.state));
+  return seen;
+};
+
+describe("the server's verdict", () => {
+  it("a local pass shows passed on your computer and checking, not a green mark", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.ok(
+      t.written.includes("Passed on your computer. ProCodrr is checking…"),
+    );
+    assert.deepEqual(t.reports, []);
+    assert.ok(t.cleared() >= 1);
+    assert.equal(t.bar.text, "$(sync~spin) Checking on ProCodrr");
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "checking");
+  });
+
+  it("a local fail that ProCodrr is checking says only that it is checking", async () => {
+    const t = setup({ results: [[result("a", false)]] });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.ok(t.written.includes("ProCodrr is checking…"));
+    assert.deepEqual(t.reports, [[0, 1]]);
+  });
+
+  it("offline, a fail keeps its failing count and the waiting text", async () => {
+    const t = setup({ stillQueued: true, results: [[result("a", false)]] });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.ok(
+      t.written.includes(
+        "Waiting to send. It is sent when you are back online.",
+      ),
+    );
+    assert.ok(!t.written.some((l) => l.includes("kept on this computer")));
+  });
+
+  it("a confirmed pass turns green", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: true, results: [result("a", true)] }),
+    );
+    assert.ok(t.written.includes("Confirmed by ProCodrr"));
+    assert.deepEqual(t.reports.at(-1), [1, 1]);
+    assert.equal(t.bar.text, "✓ 1 of 1");
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "confirmed");
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+  });
+
+  it("a different result turns the lab back to not done and prints the server's failing checks", async () => {
+    const t = setup({ results: [[result("a", true), result("b", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    const before = t.cleared();
+    t.written.length = 0;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, {
+        agreed: false,
+        results: [
+          result("a", true),
+          { ...result("b", false), message: "server says no" },
+        ],
+      }),
+    );
+    assert.equal(t.written[0], "ProCodrr got a different result");
+    const text = t.written.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+    assert.match(text, /1 of 2 checks passed/);
+    assert.match(text, /✗ b/);
+    assert.match(text, /server says no/);
+    assert.ok(t.cleared() > before);
+    assert.deepEqual(t.reports.at(-1), [1, 2]);
+    assert.equal(t.bar.text, "✗ 1 check failing");
+    const last = seen.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "different");
+  });
+
+  it("a Node major mismatch adds the Node line, a matching major does not", async () => {
+    for (const [server, expected] of [
+      ["v20.9.0", true],
+      ["v22.9.0", false],
+    ] as const) {
+      const t = setup({ results: [[result("a", true)]] });
+      (t.deps as any).nodeVersion = async () => "v22.1.0\n";
+      const rc = createRunCheck(t.deps);
+      await rc.run(lab("function"), "/f");
+      const id = t.attemptsAdded[0]!.attemptId!;
+      await rc.answer(
+        keyOf(ID),
+        id,
+        answerOf(id, {
+          agreed: false,
+          node: server,
+          results: [result("a", false)],
+        }),
+      );
+      assert.equal(
+        t.written.includes(
+          `Your Node version (v22.1.0) gave a different result from ProCodrr's (${server}).`,
+        ),
+        expected,
+      );
+    }
+  });
+
+  it("a server error shows that ProCodrr could not check", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(keyOf(ID), id, answerOf(id, { status: "error" }));
+    assert.ok(
+      t.written.includes(
+        "ProCodrr could not check this attempt. Run & check again.",
+      ),
+    );
+  });
+
+  it("a coding.checked event for this lab fetches its attempt", async () => {
+    let answer: unknown;
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    answer = answerOf(id, { agreed: true, results: [result("a", true)] });
+    await rc.checked(SITE, ID, id);
+    assert.deepEqual(t.gets, [`/coding-assignments/${ID}/attempts/${id}`]);
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+    // An attempt this computer never made is not asked about.
+    await rc.checked(SITE, ID, crypto.randomUUID());
+    await rc.checked(SITE, ID, null);
+    assert.equal(t.gets.length, 1);
+  });
+
+  it("without the stream it polls every 10 s for 2 min, then leaves it checking", async () => {
+    const t = setup({ get: async () => answerOf("x", { status: "checking" }) });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    assert.equal(t.timers.length, 1);
+    for (let i = 0; i < 12; i++) {
+      const [tick] = t.timers.splice(0);
+      assert.ok(tick, `tick ${i + 1} is scheduled`);
+      tick();
+      await settle();
+    }
+    assert.equal(t.gets.length, 12);
+    assert.equal(t.timers.length, 0);
+    assert.equal(t.attemptsAdded[0]!.status, "checking");
+  });
+
+  it("a poll stops as soon as the verdict is in", async () => {
+    let answer: unknown;
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    answer = answerOf(id, { agreed: true, results: [result("a", true)] });
+    t.timers.shift()!();
+    await settle();
+    assert.equal(t.gets.length, 1);
+    assert.equal(t.timers.length, 0);
+  });
+
+  it("with the stream live it does not ask", async () => {
+    const t = setup({ streamLive: true });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.timers.shift()!();
+    await settle();
+    assert.deepEqual(t.gets, []);
   });
 });

@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAttemptDocs } from "./attempt-docs.ts";
-import { answerToStatus, createAttempts } from "./attempts.ts";
+import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal } from "./check-terminal.ts";
@@ -121,14 +121,17 @@ export async function activate(
   });
   const checkMarks = createCheckMarks(markPort);
   const stripRef: { refresh?(labKey: string): void } = {};
+  // The outbox is made before the labs that own the run-check.
+  const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
+  // The live stream's state: polling for a verdict is only for when it is not live.
+  let streamState: LiveStatus["state"] = "off";
   const outbox = createOutbox({
     root: storageRoot,
     api,
     now: Date.now,
     log: (line) => output.appendLine(line),
     onAnswer: async (labKey, attemptId, response) => {
-      const { status, server } = answerToStatus(response);
-      await attempts.setStatus(labKey, attemptId, status, server);
+      await labsRef.labs?.answer(labKey, attemptId, response);
       stripRef.refresh?.(labKey);
     },
     onRefused: async (labKey, attemptId) => {
@@ -168,6 +171,7 @@ export async function activate(
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
+      streamLive: () => streamState === "live",
       statusBar: {
         get text() {
           return checkItem.text;
@@ -193,8 +197,10 @@ export async function activate(
         );
         fromRun = false;
       },
+      clearResult: (lab) => labResults.clear(lab.assignmentId),
     },
   });
+  labsRef.labs = labs;
 
   // The status bar: the live stream's state, and where to look when it is not live.
   const statusItem = vscode.window.createStatusBarItem(
@@ -203,6 +209,7 @@ export async function activate(
   );
   statusItem.command = id("showView");
   const showStatus = (status: LiveStatus) => {
+    streamState = status.state;
     if (status.reason)
       output.appendLine(
         `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
@@ -246,6 +253,8 @@ export async function activate(
       const site = sites.active();
       if (site) void labs.topUp(site, courseId);
     },
+    onCodingChecked: (event, site) =>
+      void labs.checked(site, event.assignmentId, event.attemptId),
     onReady: () => {
       model.refresh();
       void labs.flushAttempts();

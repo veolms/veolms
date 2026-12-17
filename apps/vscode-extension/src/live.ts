@@ -1,6 +1,9 @@
 import {
+  CODING_CHECKED_EVENT,
   EDITOR_LEARNING_CHANGED_EVENT,
+  codingCheckedEventSchema,
   editorLearningChangedEventSchema,
+  type CodingCheckedEvent,
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
@@ -30,6 +33,8 @@ export interface LiveDeps {
   };
   /** This learner's progress moved in that course: read its outline again. */
   onLearningChanged(courseId: string): void;
+  /** The server finished checking an attempt on that site. */
+  onCodingChecked(event: CodingCheckedEvent, site: string): void;
   /** The stream opened: read everything again, signals may have been lost. */
   onReady(): void;
   onStatus(status: LiveStatus): void;
@@ -164,6 +169,18 @@ export function createLive(deps: LiveDeps) {
           lastSync = deps.now();
           emit("live", site);
           deps.onLearningChanged(parsed.data.courseId);
+        } else if (event.event === CODING_CHECKED_EVENT) {
+          let payload: unknown;
+          try {
+            payload = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+          const parsed = codingCheckedEventSchema.safeParse(payload);
+          if (!parsed.success) return;
+          lastSync = deps.now();
+          emit("live", site);
+          deps.onCodingChecked(parsed.data, site);
         }
       }, onRetry);
       const reader = body.getReader();

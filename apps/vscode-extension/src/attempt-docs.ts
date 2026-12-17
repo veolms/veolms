@@ -4,7 +4,7 @@ import type { CodingFile } from "@veolms/contracts";
 
 import type { Attempts } from "./attempts.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
-import { formatChecklist } from "./checklist.ts";
+import { formatChecklist, verdictLines } from "./checklist.ts";
 import { sha256 } from "./local-fs.ts";
 
 /** The lab an attempt belongs to. */
@@ -76,9 +76,15 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
           files: paths,
           showHiddenInputs: lab.showHiddenInputs,
         }),
-        attempt.status === "confirmed"
-          ? `confirmed by ${deps.displayName}`
-          : "not confirmed",
+        ...verdictLines({
+          status: attempt.status,
+          name: deps.displayName,
+          localPassed: attempt.total > 0 && attempt.passed === attempt.total,
+          attempt: n,
+          files: paths,
+          showHiddenInputs: lab.showHiddenInputs,
+          server: attempt.server,
+        }),
       ]);
       const others = paths.filter((p) => p !== lab.entry);
       if (others.length > 0) {
