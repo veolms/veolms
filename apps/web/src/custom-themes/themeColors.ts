@@ -132,6 +132,13 @@ function parseFunctionalColor(
         ? channels[0]!.slice(0, -3)
         : channels[0]!,
     );
+    if (legacy) {
+      // Legacy comma hsl()/hsla() requires percentage saturation and
+      // lightness; hsl(0, 100, 50) is not valid CSS.
+      if (!channels[1]!.endsWith("%") || !channels[2]!.endsWith("%")) {
+        return null;
+      }
+    }
     const saturation = channelValue(channels[1]!, 100);
     const lightness = channelValue(channels[2]!, 100);
     const opacity = parseAlpha(alpha);

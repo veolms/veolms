@@ -174,6 +174,7 @@ await test("only readable color formats are accepted", () => {
     "hsl(120, 50%, 50%)",
     "hsl(120deg 50% 50%)",
     "hsla(120 50% 50% / 25%)",
+    "hsl(0 0 100 / 0.1)",
     "rgb(1\t2\n3 / 0.5)",
     "rgb(\r\n 1\f2 3 )",
   ];

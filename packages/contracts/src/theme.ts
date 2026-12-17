@@ -200,12 +200,20 @@ export function isParseableThemeColor(value: string): boolean {
   }
 
   const [hue, saturation, lightness] = args.channels;
+  if (args.legacy) {
+    // Legacy comma hsl()/hsla() requires percentage saturation and
+    // lightness; hsl(0, 100, 50) is not valid CSS. Modern space-separated
+    // syntax allows plain numbers for both channels.
+    return (
+      isHue(hue!) &&
+      isPercentage(saturation!) &&
+      isChannel(saturation!, 100) &&
+      isPercentage(lightness!) &&
+      isChannel(lightness!, 100)
+    );
+  }
   return (
-    isHue(hue!) &&
-    isPercentage(saturation!) &&
-    isChannel(saturation!, 100) &&
-    isPercentage(lightness!) &&
-    isChannel(lightness!, 100)
+    isHue(hue!) && isChannel(saturation!, 100) && isChannel(lightness!, 100)
   );
 }
 

@@ -314,12 +314,17 @@ export default function SettingsJsonEditor({
 
     const requestAccount = accountIdRef.current;
     const requestId = ++baseRequestRef.current;
+    // A saved document may arrive while extraction is pending. Loading it
+    // bumps the draft generation; that must reject this older palette result
+    // just like typing or importing does, or it would replace newer text.
+    const requestGeneration = draftGenerationRef.current;
     setBaseLoading(true);
     setBaseError(null);
     void extractPaletteTokens(academyTheme)
       .then((tokens) => {
         if (baseRequestRef.current !== requestId) return;
         if (!isCurrentAccount(requestAccount)) return;
+        if (draftGenerationRef.current !== requestGeneration) return;
         loadThemeDocument(
           createThemeFromPalette(SETTINGS_THEME_NAME, academyTheme, tokens),
           `built-in:${academyTheme}`,

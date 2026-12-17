@@ -28,7 +28,7 @@ overrides:
 
 patchedDependencies:
   '@atomic-editor/editor@0.6.2': d2dfedd9f59e7ef4be64d2b4b09eba1ae35320dacdded1cf8976dabc8bacbd99
-  monaco-editor@0.58.0: 4836d324aa6862e1960e1cc80685909e91c4a4772eaa77f99abf225da76d220f
+  monaco-editor@0.58.0: 0ae87208d7218ab471b605f6f34b8a87f961aab2e662e5065b480e917d6b4303
 
 importers:
 
@@ -439,7 +439,7 @@ importers:
         version: 7.4.2
       monaco-editor:
         specifier: ^0.58.0
-        version: 0.58.0(patch_hash=4836d324aa6862e1960e1cc80685909e91c4a4772eaa77f99abf225da76d220f)
+        version: 0.58.0(patch_hash=0ae87208d7218ab471b605f6f34b8a87f961aab2e662e5065b480e917d6b4303)
       motion:
         specifier: 12.43.0
         version: 12.43.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -11337,7 +11337,7 @@ snapshots:
 
   minipass@7.1.3: {}
 
-  monaco-editor@0.58.0(patch_hash=4836d324aa6862e1960e1cc80685909e91c4a4772eaa77f99abf225da76d220f):
+  monaco-editor@0.58.0(patch_hash=0ae87208d7218ab471b605f6f34b8a87f961aab2e662e5065b480e917d6b4303):
     dependencies:
       '@vscode/diff': 0.0.2-145
       dompurify: 3.4.17

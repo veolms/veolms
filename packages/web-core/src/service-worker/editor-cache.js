@@ -114,14 +114,28 @@
     return new URL(MANIFEST_FILE, scopeUrl).href;
   }
 
+  /**
+   * A path must be absolute, keep out of the API, and survive `new URL`.
+   * One malformed entry makes the whole manifest unusable: a warm that
+   * skipped it would advertise an asset the build does not contain.
+   */
   function manifestPaths(value) {
-    if (!Array.isArray(value)) return [];
-    return value.filter(
+    if (!Array.isArray(value)) return null;
+    const paths = value.filter(
       (asset) =>
         typeof asset === "string" &&
         asset.startsWith("/") &&
         !asset.includes("/v1/"),
     );
+    if (paths.length !== value.length) return null;
+    for (const path of paths) {
+      try {
+        new URL(path, "https://veolms.test/");
+      } catch {
+        return null;
+      }
+    }
+    return paths;
   }
 
   function isHtmlResponse(response) {
@@ -196,12 +210,12 @@
         ? options.assetTimeoutMs
         : ASSET_TIMEOUT_MS;
     const assetsPathPrefix = new URL("assets/", scopeUrl).pathname;
-    const bootstrapAssets = manifestPaths(
-      options.bootstrapManifest && options.bootstrapManifest.assets,
-    );
-    const bootstrapShellAssets = manifestPaths(
-      options.bootstrapManifest && options.bootstrapManifest.shell,
-    );
+    // The injected build manifest is trusted; malformed entries there simply
+    // fall out of the bootstrap lists instead of rejecting the whole worker.
+    const bootstrapAssets =
+      manifestPaths(options.bootstrapManifest?.assets) || [];
+    const bootstrapShellAssets =
+      manifestPaths(options.bootstrapManifest?.shell) || [];
     const hashedPrefixes = (assets) => {
       const prefixes = new Set();
       for (const asset of assets) {
@@ -241,6 +255,8 @@
     const writeLocks = new Map();
     /** Metadata work for one URL run in order, outside cache locks. */
     const metaLocks = new Map();
+    /** Claiming and pruning a whole cache by name run in order. */
+    const cacheLocks = new Map();
     /**
      * Access markers whose metadata write has not finished. While present,
      * eviction treats the asset as accessed at this time.
@@ -305,7 +321,7 @@
           return null;
         }
         const paths = manifestPaths(saved.paths);
-        if (paths.length === 0) return null;
+        if (paths === null || paths.length === 0) return null;
         return { version: saved.version, paths };
       } catch {
         return null;
@@ -373,7 +389,9 @@
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const body = await response.json();
           const paths = manifestPaths(body && body.assets);
-          if (paths.length === 0) throw new Error("no editor assets listed");
+          if (paths === null || paths.length === 0) {
+            throw new Error("no editor assets listed");
+          }
           const version =
             typeof body.version === "string" && body.version
               ? body.version
@@ -482,6 +500,11 @@
     /** Serializes metadata work without blocking cache-hit lookups. */
     function withMetaLock(key, action) {
       return withKeyLock(metaLocks, key, action);
+    }
+
+    /** Serializes claiming and pruning a whole cache by name. */
+    function withCacheLock(name, action) {
+      return withKeyLock(cacheLocks, name, action);
     }
 
     /**
@@ -1024,7 +1047,18 @@
       const cacheName = cacheNameFor(manifest.version);
       let cache;
       try {
-        cache = await caches.open(cacheName);
+        // Claim the cache name before opening it: cleanup can delete a cache
+        // while `open` is still waiting, and a warm that wrote through an old
+        // handle would save a manifest whose name no longer holds its assets.
+        await withCacheLock(cacheName, async () => {
+          warmingCaches.add(cacheName);
+          try {
+            cache = await caches.open(cacheName);
+          } catch (error) {
+            warmingCaches.delete(cacheName);
+            throw error;
+          }
+        });
       } catch (error) {
         log("editor cache: could not open cache", cacheName, error);
         return {
@@ -1036,7 +1070,6 @@
       // The new build's resources are all cached before its manifest becomes
       // active and before any previous build is dropped, so a failed warm
       // (offline, quota) leaves the previous build routed and usable.
-      warmingCaches.add(cacheName);
       const urls = manifest.paths.map((path) => new URL(path, scopeUrl).href);
       const queue = [...urls];
       // Protect every candidate asset from concurrent quota eviction, even
@@ -1174,24 +1207,28 @@
       let removed = 0;
       for (const name of names) {
         if (!name.startsWith(CACHE_PREFIX)) continue;
-        // A warm or another tab may have made this cache active while an
-        // earlier delete was in flight; re-check right before deleting.
-        if (
-          name === cacheName ||
-          name === state.cacheName ||
-          name === state.savedCacheName ||
-          warmingCaches.has(name)
-        ) {
-          continue;
-        }
-        let deleted;
-        try {
-          deleted = await caches.delete(name);
-        } catch {
-          // Keep metadata when the cache could not be removed.
-          continue;
-        }
-        if (deleted) removed += 1;
+        // Claim the name for the check-and-delete: a warm may be about to
+        // open it, and the warm's claim holds the same lock.
+        let deleted = await withCacheLock(name, async () => {
+          // A warm or another tab may have made this cache active while an
+          // earlier delete was in flight; re-check right before deleting.
+          if (
+            name === cacheName ||
+            name === state.cacheName ||
+            name === state.savedCacheName ||
+            warmingCaches.has(name)
+          ) {
+            return false;
+          }
+          try {
+            return await caches.delete(name);
+          } catch {
+            // Keep metadata when the cache could not be removed.
+            return false;
+          }
+        });
+        if (!deleted) continue;
+        removed += 1;
         if (metaStore) {
           try {
             await metaStore.deleteCache(name);

@@ -14,6 +14,12 @@ import {
   THEME_SCHEMA_ID,
   THEME_SCHEMA_VERSION,
   THEME_TOKEN_KEYS,
+  type SettingsDocument,
+  type SettingsRecord,
+  type SettingsResponse,
+  type ThemeDocument,
+  type ThemeTokenSet,
+  type ThemeTokens,
 } from "@veolms/contracts";
 
 import {
@@ -30,50 +36,22 @@ const dana = await signedUpLearner(flow, "themesd");
 const eric = await signedUpLearner(flow, "themese");
 const visitor = flow.visitor();
 
-interface ThemeTokens {
-  light?: Record<string, string>;
-  dark?: Record<string, string>;
-}
-
-interface ThemeDocumentShape {
-  $schema?: string;
-  schemaVersion: number;
-  name: string;
-  basedOn?: string;
-  tokens: ThemeTokens;
-}
-
-interface SettingsDocumentShape {
-  $schema?: string;
-  settingsVersion: number;
-  methods: { theme: ThemeDocumentShape };
-}
-
-interface SettingsRecord {
-  revision: number;
-  settings: SettingsDocumentShape;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface SettingsResponse {
-  settings: SettingsRecord | null;
-}
-
 interface ApiError {
   code?: string;
   message?: string;
   issues?: Array<{ path: string; message: string }>;
 }
 
-function palette(color = "#123456"): Record<string, string> {
-  return Object.fromEntries(THEME_TOKEN_KEYS.map((key) => [key, color]));
+function palette(color = "#123456"): ThemeTokenSet {
+  return Object.fromEntries(
+    THEME_TOKEN_KEYS.map((key) => [key, color]),
+  ) as ThemeTokenSet;
 }
 
 function themeDocument(
   name: string,
   tokens: ThemeTokens = { light: palette(), dark: palette() },
-): ThemeDocumentShape {
+): ThemeDocument {
   return {
     $schema: THEME_SCHEMA_ID,
     schemaVersion: THEME_SCHEMA_VERSION,
@@ -83,11 +61,15 @@ function themeDocument(
   };
 }
 
+/**
+ * Valid fixtures use the shared ThemeTokens type. Deliberately invalid ones
+ * pass loose token maps and are intentionally rejected by the server.
+ */
 function settingsDocument(
   name: string,
   tokens?: ThemeTokens,
   overrides: Record<string, unknown> = {},
-): SettingsDocumentShape {
+): SettingsDocument {
   return {
     $schema: SETTINGS_SCHEMA_ID,
     settingsVersion: SETTINGS_SCHEMA_VERSION,
@@ -276,39 +258,55 @@ await test("a file that was never saved cannot be replaced", async () => {
 });
 
 await test("invalid documents answer with stable codes and the offending path", async () => {
+  // The deliberately invalid fixtures diverge from the strict shared token
+  // set; build them as loose records in the request body itself.
+  const invalidTokens = (): Record<string, string> => ({ ...palette() });
+  const looseDocument = (tokens: Record<string, unknown>) => ({
+    $schema: SETTINGS_SCHEMA_ID,
+    settingsVersion: SETTINGS_SCHEMA_VERSION,
+    methods: {
+      theme: {
+        $schema: THEME_SCHEMA_ID,
+        schemaVersion: THEME_SCHEMA_VERSION,
+        name: "Invalid",
+        basedOn: "graphite",
+        tokens,
+      },
+    },
+  });
   refused(
     await ana.client.post("/v1/settings", {
-      settings: settingsDocument("No Variants", {}),
+      settings: looseDocument({}),
     }),
     400,
     "SETTINGS_DOCUMENT_INVALID",
   );
 
-  const missingToken = palette();
+  const missingToken = invalidTokens();
   delete missingToken["--track"];
   refused(
     await ana.client.post("/v1/settings", {
-      settings: settingsDocument("Missing Token", { light: missingToken }),
+      settings: looseDocument({ light: missingToken }),
     }),
     400,
     "SETTINGS_DOCUMENT_INVALID",
   );
 
-  const unknownToken = palette();
+  const unknownToken = invalidTokens();
   unknownToken["--not-a-token"] = "#123456";
   refused(
     await ana.client.post("/v1/settings", {
-      settings: settingsDocument("Unknown Token", { light: unknownToken }),
+      settings: looseDocument({ light: unknownToken }),
     }),
     400,
     "SETTINGS_DOCUMENT_INVALID",
   );
 
-  const badColor = palette();
+  const badColor = invalidTokens();
   badColor["--accent"] = "var(--accent)";
   const colorError = refused(
     await ana.client.post("/v1/settings", {
-      settings: settingsDocument("Bad Color", { light: badColor }),
+      settings: looseDocument({ light: badColor }),
     }),
     400,
     "SETTINGS_DOCUMENT_INVALID",

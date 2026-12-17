@@ -2782,6 +2782,49 @@ describe("the editor cache", () => {
     );
   });
 
+  it("rejects a malformed manifest path without changing the saved build", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "build-one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+    const savedVersion = first.runtime.state.version;
+    assert.equal(savedVersion, "build-one");
+
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "broken",
+              // A path with a bad character passes the plain string checks but
+              // cannot be made into a URL; the warm must refuse it.
+              assets: ["/assets/editor.js", "//["],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url);
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const result = await runtime.warm();
+    assert.equal(result.rejected, 0);
+    assert.equal(result.cached, 0);
+    assert.equal(runtime.state.version, "build-one");
+    assert.equal(
+      runtime.state.cacheName,
+      "veolms-editor-build-one",
+      "the saved build stayed routed",
+    );
+  });
+
   it("continues quota recovery when the chosen victim becomes protected", async () => {
     const caches = new FakeCacheStorage();
     const metaStore = memoryMetaStore();

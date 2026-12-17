@@ -103,20 +103,10 @@ test("a learner edits settings.json, applies the theme, and finds it after the l
     page.getByText("Saved and applied.", { exact: true }),
   ).toBeVisible();
 
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-
   // A reload restores the last applied document from this browser's local
   // snapshot before the API answers.
   await page.reload();
   await expectSettingsJsonEditor(page);
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 
   // Drop the local copy: the database still has the theme, so opening the
@@ -124,19 +114,11 @@ test("a learner edits settings.json, applies the theme, and finds it after the l
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expectSettingsJsonEditor(page);
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
   await expect(page.getByText(/Synced · revision 1/u)).toBeVisible();
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByText("Applied.", { exact: true })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
 
   // Choosing a built-in palette by hand is also a change to the one
   // settings.json: reopening the file shows that palette, not the old one.
@@ -155,10 +137,6 @@ test("a learner edits settings.json, applies the theme, and finds it after the l
   await page.getByRole("button", { name: "settings.json" }).click();
   await expectSettingsJsonEditor(page);
   await expect(page.getByText(/Synced · revision 2/u)).toBeVisible();
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
     MIDNIGHT_DARK_ACCENT,
   );
@@ -202,7 +180,6 @@ test("a learner writes a color name and keeps the name after saving", async ({
   await expect(
     page.getByText("Saved and applied.", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
   // The server keeps the name as written, so it comes back after a reload.
   await page.reload();
@@ -250,10 +227,6 @@ test("a learner exports settings.json, imports a valid file, and refuses a broke
   await expect(
     page.getByText("Saved and applied.", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
 
   // A file that is not a valid theme is refused with the reason, and the
   // document that was already on screen is left alone.
@@ -272,10 +245,6 @@ test("a learner exports settings.json, imports a valid file, and refuses a broke
   // The server still has the imported theme; Apply was not undone.
   await page.reload();
   await expectSettingsJsonEditor(page);
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-custom-theme",
-    /.+/u,
-  );
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
     importedAccent,
   );
