@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { sql } from "kysely";
+import { sql, type Transaction } from "kysely";
 
 import { MAX_COURSE_INCLUDES } from "@veolms/contracts";
 import type {
@@ -18,7 +18,7 @@ import type {
   QuizAssignment,
   ThingUses,
 } from "@veolms/contracts";
-import { grantPlatformRole } from "@veolms/database";
+import { grantPlatformRole, type Database } from "@veolms/database";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 
@@ -1726,6 +1726,326 @@ await test("undoing a lab delete keeps the links notes use, so a note still show
   );
   assert.equal(opened.exercise.id, exerciseId);
   assert.equal(opened.exercise.title, "Lab in a note");
+});
+
+// --- Review fixes: what a restore must not undo, and what it must wait for ---
+
+/**
+ * Sends a request while another transaction holds what the request needs:
+ * `hold` runs in a transaction that stays open until the request has had a
+ * moment. Says whether the request waited for it, and what it answered once
+ * the transaction committed.
+ */
+async function sentWhileHeld<T>(
+  hold: (trx: Transaction<Database>) => Promise<void>,
+  send: () => Promise<T>,
+) {
+  let release = () => {};
+  const open = new Promise<void>((resolve) => (release = resolve));
+  let locked = () => {};
+  const held = new Promise<void>((resolve) => (locked = resolve));
+  const transaction = flow.database.transaction().execute(async (trx) => {
+    await hold(trx);
+    locked();
+    await open;
+  });
+  await held;
+  const request = send();
+  const waited = await Promise.race([
+    request.then(() => false),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 800)),
+  ]);
+  release();
+  await transaction;
+  return { waited, response: await request };
+}
+
+await test("a lab restore refuses a version that was never published", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Draft version");
+  const links = linksOf((await readLab(exerciseId)).assignments);
+  // A later edit makes a draft version: learners must never be given it.
+  ok(
+    await admin.patch(`/v1/coding-exercises/${exerciseId}`, {
+      ...SUM_LAB,
+      statement: "Write `sum(a, b)` again, a different way.",
+    }),
+  );
+  const draft = await flow.database
+    .selectFrom("coding_exercise_versions")
+    .select("id")
+    .where("exercise_id", "=", exerciseId)
+    .where("published_at", "is", null)
+    .executeTakeFirstOrThrow();
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  failsWith(
+    await restoreLab(exerciseId, [
+      { ...links[0]!, exerciseVersionId: draft.id },
+    ]),
+    400,
+    "CODING_VERSION_NOT_PUBLISHED",
+  );
+  const lab = await flow.database
+    .selectFrom("coding_exercises")
+    .select("deleted_at")
+    .where("id", "=", exerciseId)
+    .executeTakeFirstOrThrow();
+  assert.ok(lab.deleted_at, "the lab is still deleted");
+});
+
+await test("a lab restore never erases learner work that arrived after the delete", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Work arrived");
+  const before = (await readLab(exerciseId)).assignments;
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  // A learner's save that was already on its way when the lab was deleted.
+  const { userId } = await signedUpLearner(flow);
+  await flow.database
+    .insertInto("coding_drafts")
+    .values({
+      user_id: userId,
+      assignment_id: before[0]!.id,
+      exercise_version_id: before[0]!.exerciseVersionId!,
+      files: JSON.stringify([{ path: "index.js", content: "late" }]),
+    })
+    .execute();
+
+  // The page that deleted the lab saw no placement, so it sends none.
+  failsWith(await restoreLab(exerciseId, []), 409, "CODING_HAS_LEARNER_WORK");
+  const kept = await flow.database
+    .selectFrom("coding_drafts")
+    .select("assignment_id")
+    .where("assignment_id", "=", before[0]!.id)
+    .execute();
+  assert.equal(kept.length, 1, "the learner's draft is still there");
+});
+
+await test("a lab restore sent without links keeps the placements it has", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "No links sent");
+  const before = (await readLab(exerciseId)).assignments;
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(await admin.post(`/v1/coding-exercises/${exerciseId}/restore`, {}));
+  assert.deepEqual((await readLab(exerciseId)).assignments, before);
+});
+
+await test("deleting a section, lesson, file or quiz again keeps the first deletion time", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{}, {}],
+  });
+  const sectionId = (await editorSections(course))[0]!.id;
+  const lessonId = course.lessons[0]!.id;
+  const resourceId = await addResource(lessonId, 1);
+  const first = new Date("2026-01-01T10:00:00.000Z");
+  const quiz = await newQuiz("Deleted by two tabs");
+
+  // Each delete of a thing another delete is already finishing: the other one
+  // has stamped it, and has not committed yet when this request reads it.
+  const twice = async (
+    stamp: (trx: Transaction<Database>) => Promise<void>,
+    send: () => Promise<{ status: number }>,
+  ) => {
+    const { response } = await sentWhileHeld(stamp, send);
+    assert.equal(response.status, 200);
+  };
+  await twice(
+    async (trx) => {
+      await trx
+        .updateTable("lesson_resources")
+        .set({ deleted_at: first })
+        .where("id", "=", resourceId)
+        .execute();
+    },
+    () =>
+      admin.request(
+        "DELETE",
+        `${curriculumPath(course)}/resources/${resourceId}`,
+      ),
+  );
+  await twice(
+    async (trx) => {
+      await trx
+        .updateTable("course_lessons")
+        .set({ deleted_at: first })
+        .where("id", "=", lessonId)
+        .execute();
+    },
+    () =>
+      admin.request("DELETE", `${curriculumPath(course)}/lessons/${lessonId}`),
+  );
+  await twice(
+    async (trx) => {
+      await trx
+        .updateTable("course_sections")
+        .set({ deleted_at: first })
+        .where("id", "=", sectionId)
+        .execute();
+    },
+    () =>
+      admin.request(
+        "DELETE",
+        `${curriculumPath(course)}/sections/${sectionId}`,
+      ),
+  );
+  await twice(
+    async (trx) => {
+      await trx
+        .updateTable("quizzes")
+        .set({ deleted_at: first })
+        .where("id", "=", quiz.id)
+        .execute();
+    },
+    () => admin.request("DELETE", `/v1/quizzes/${quiz.id}`),
+  );
+
+  const stamp = async (
+    table:
+      "lesson_resources" | "course_lessons" | "course_sections" | "quizzes",
+    id: string,
+  ) =>
+    (
+      await flow.database
+        .selectFrom(table)
+        .select("deleted_at")
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).deleted_at?.toISOString();
+  assert.equal(
+    await stamp("lesson_resources", resourceId),
+    first.toISOString(),
+  );
+  assert.equal(await stamp("course_lessons", lessonId), first.toISOString());
+  assert.equal(await stamp("course_sections", sectionId), first.toISOString());
+  assert.equal(await stamp("quizzes", quiz.id), first.toISOString());
+});
+
+await test("restoring a lesson waits for its section's delete and is then refused", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const lessonId = course.lessons[0]!.id;
+  const sectionId = (await editorSections(course))[0]!.id;
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${lessonId}`,
+    ),
+  );
+  const { waited, response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("course_sections")
+        .set({ deleted_at: new Date() })
+        .where("id", "=", sectionId)
+        .execute();
+    },
+    () =>
+      admin.post(`${curriculumPath(course)}/lessons/${lessonId}/restore`, {}),
+  );
+  assert.equal(waited, true, "the restore waited for the section's delete");
+  failsWith(response, 409, "PARENT_DELETED");
+});
+
+await test("restoring a file waits for its lesson's delete and is then refused", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const lessonId = course.lessons[0]!.id;
+  const resourceId = await addResource(lessonId, 1);
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/resources/${resourceId}`,
+    ),
+  );
+  const { waited, response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("course_lessons")
+        .set({ deleted_at: new Date() })
+        .where("id", "=", lessonId)
+        .execute();
+    },
+    () =>
+      admin.post(
+        `${curriculumPath(course)}/resources/${resourceId}/restore`,
+        {},
+      ),
+  );
+  assert.equal(waited, true, "the restore waited for the lesson's delete");
+  failsWith(response, 409, "PARENT_DELETED");
+});
+
+await test("restoring a lesson waits for its course's delete and is then refused", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const lessonId = course.lessons[0]!.id;
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${lessonId}`,
+    ),
+  );
+  const { waited, response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("courses")
+        .set({ deleted_at: new Date() })
+        .where("id", "=", course.id)
+        .execute();
+    },
+    () =>
+      admin.post(`${curriculumPath(course)}/lessons/${lessonId}/restore`, {}),
+  );
+  assert.equal(waited, true, "the restore waited for the course's delete");
+  failsWith(response, 409, "PARENT_DELETED");
+});
+
+await test("restoring a question waits for a Publish that has the quiz", async () => {
+  const quiz = await newQuiz("Publish and restore");
+  const question = quiz.editableVersion!.questions[0]!;
+  ok(await deleteQuestion(quiz.id, question.id));
+  // Publish takes the quiz's row first; a restore must queue behind it, so
+  // it never changes the questions a Publish is freezing.
+  const { waited, response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .selectFrom("quizzes")
+        .select("id")
+        .where("id", "=", quiz.id)
+        .forUpdate()
+        .execute();
+    },
+    () => restoreQuestion(quiz.id, question.id),
+  );
+  assert.equal(waited, true, "the restore waited for the quiz's lock");
+  assert.equal(response.status, 200);
+});
+
+await test("a restore does not turn a lesson that stayed a video lesson into a quiz lesson", async () => {
+  const { course, quiz, shown } = await attachedQuiz("Quiz beside a video");
+  const lessonId = course.lessons[1]!.id;
+  // A video lesson with no video yet, and the quiz as a part of it: deleting
+  // the quiz leaves it as it is.
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_type: "video", content_media_id: null })
+    .where("id", "=", lessonId)
+    .execute();
+  ok(await admin.request("DELETE", `/v1/quizzes/${quiz.id}`));
+  assert.equal((await lessonRow(lessonId)).content_type, "video");
+  ok(
+    await admin.post(`/v1/quizzes/${quiz.id}/restore`, {
+      assignments: [shown],
+    }),
+  );
+  assert.equal((await lessonRow(lessonId)).content_type, "video");
+  assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
 });
 
 await flow.close();

@@ -313,6 +313,9 @@ export async function softDeleteQuiz(
     .updateTable("quizzes")
     .set({ deleted_at: deletedAt, updated_at: deletedAt })
     .where("id", "=", quizId)
+    // A quiz a delete has just finished with keeps that delete's time, which
+    // its links and lessons carry, so a restore finds them.
+    .where("deleted_at", "is", null)
     .execute();
 }
 
@@ -1109,7 +1112,11 @@ export async function restoreRevertedQuizLessons(
       and (updated_at in (${revertedAt}, ${hiddenAt})
         ${
           linkedLessonIds.size > 0
-            ? sql`or (content_media_id is null
+            ? // Changed since the delete (renamed, say): its stamp is gone, so
+              // a link that came back stands in for it. A lesson not touched
+              // since the delete has no stamp because the delete left it as
+              // it was (a video lesson with a quiz beside it), and stays so.
+              sql`or (updated_at > ${hiddenAt} and content_media_id is null
                 and id in (${sql.join([...linkedLessonIds])}))`
             : sql``
         })`.execute(database);

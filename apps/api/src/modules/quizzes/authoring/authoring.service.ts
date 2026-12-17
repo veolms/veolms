@@ -746,6 +746,9 @@ export function createAuthoringService(options: QuizServiceOptions) {
     // so a restore can turn exactly those back into quiz lessons.
     const deletedAt = new Date();
     await database.transaction().execute(async (trx) => {
+      // The quiz's row first: a second delete waits here, then finds the quiz
+      // already deleted and leaves the first one's time and work as they are.
+      if (!(await repo.lockQuiz(trx, quizId))) return;
       // The links are marked removed first: their row locks make a start
       // that is in flight either finish before the close below or be refused.
       // The rows this returns are exactly the links cleaned up below.
@@ -980,6 +983,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
         "This quiz was deleted, so its questions cannot be restored.",
       );
     await database.transaction().execute(async (trx) => {
+      // The quiz's row first, as Publish takes it: a restore never changes
+      // the questions a Publish is freezing, and a Publish that comes after
+      // reads the restored question (or finds it still deleted).
+      if (!(await repo.lockQuiz(trx, quizId)))
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This quiz was deleted, so its questions cannot be restored.",
+        );
       const itself = await repo.findQuestionWithDeleted(
         trx,
         quizId,

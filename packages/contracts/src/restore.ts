@@ -55,7 +55,9 @@ export const restoreCodingExerciseRequestSchema = z.strictObject({
         solutionAfterFailedSubmits: z.number().int().min(1).max(50),
       }),
     )
-    .default([]),
+    // Left out: the placements the server kept stay as they are. Sent empty:
+    // the lab comes back placed nowhere.
+    .optional(),
 });
 export type RestoreCodingExerciseRequest = z.infer<
   typeof restoreCodingExerciseRequestSchema

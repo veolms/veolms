@@ -583,7 +583,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
     );
     if (!exercise.deleted_at) return { success: true as const };
     const places = new Set<string | null>();
-    for (const link of payload.links) {
+    for (const link of payload.links ?? []) {
       if (places.has(link.lessonId))
         throw new AppError(
           400,
@@ -615,6 +615,13 @@ export function createAuthoringService(options: CodingServiceOptions) {
             400,
             "CODING_VERSION_MISMATCH",
             "That version does not belong to this exercise.",
+          );
+        // Learners are served a placement's version: never a draft.
+        if (!version.published_at)
+          throw new AppError(
+            400,
+            "CODING_VERSION_NOT_PUBLISHED",
+            "Only a published version can be placed on a lecture.",
           );
       }
     }
@@ -649,7 +656,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
           row,
         ]),
       );
-      for (const link of payload.links) {
+      for (const link of payload.links ?? []) {
         const row = kept.get(link.lessonId);
         if (row) {
           kept.delete(link.lessonId);
@@ -681,8 +688,25 @@ export function createAuthoringService(options: CodingServiceOptions) {
           updated_at: now,
         });
       }
-      // Placed nowhere else, as the page showed it.
-      for (const row of kept.values()) await repo.deleteAssignment(trx, row.id);
+      // Placed nowhere else, as the page showed it. A restore sent without
+      // links leaves the placements as they are.
+      if (!payload.links) return;
+      for (const row of kept.values()) {
+        // Deleting a placement erases what learners saved on it. Its row is
+        // locked first, so a save that is still on its way either lands
+        // before this check or waits for the delete and is refused.
+        await repo.lockAssignment(trx, row.id);
+        if (
+          (await repo.countSubmissions(trx, row.id)) > 0 ||
+          (await repo.hasLearnerWork(trx, row.id))
+        )
+          throw new AppError(
+            409,
+            "CODING_HAS_LEARNER_WORK",
+            "Learners have opened or saved work on a placement this restore would remove, so it was not restored. Reload the page and try again.",
+          );
+        await repo.deleteAssignment(trx, row.id);
+      }
     });
   }
 

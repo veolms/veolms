@@ -61,18 +61,25 @@ export async function updateSection(
     .execute();
 }
 
+/**
+ * Deletes a live section. Returns false when it was already deleted (by a
+ * delete that finished a moment ago): that delete's time and what it took
+ * with it stay as they are, so a restore finds them.
+ */
 export async function softDeleteSection(
   database: Kysely<Database>,
   sectionId: string,
   courseId: string,
   now: Date,
-) {
-  await database
+): Promise<boolean> {
+  const result = await database
     .updateTable("course_sections")
     .set({ deleted_at: now, updated_at: now })
     .where("id", "=", sectionId)
     .where("course_id", "=", courseId)
-    .execute();
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 /** A section, deleted or not: Restore must find what a delete hid. */
@@ -87,6 +94,61 @@ export async function findSectionIncludingDeleted(
     .where("id", "=", sectionId)
     .where("course_id", "=", courseId)
     .executeTakeFirst();
+}
+
+/**
+ * What a restore checks about its parents, taken so that a delete of the
+ * parent started meanwhile waits for the restore (or, if it got there first,
+ * is seen by it). Always taken from the top down (course, section, lesson):
+ * a delete takes the same rows in that order. Each returns whether the parent
+ * is still there and not deleted; the lock is held until the transaction ends.
+ */
+export async function lockLiveCourse(
+  database: Kysely<Database>,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("courses")
+    .select("id")
+    .where("id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/** See `lockLiveCourse`. */
+export async function lockLiveSection(
+  database: Kysely<Database>,
+  sectionId: string,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("course_sections")
+    .select("id")
+    .where("id", "=", sectionId)
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/** See `lockLiveCourse`. */
+export async function lockLiveLesson(
+  database: Kysely<Database>,
+  lessonId: string,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("course_lessons")
+    .select("id")
+    .where("id", "=", lessonId)
+    .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
 }
 
 export async function restoreSection(
@@ -255,18 +317,21 @@ export async function swapLessonMediaIfUnchanged(
   return Number(result.numUpdatedRows) > 0;
 }
 
+/** As `softDeleteSection`, for a lesson. */
 export async function softDeleteLesson(
   database: Kysely<Database>,
   lessonId: string,
   courseId: string,
   now: Date,
-) {
-  await database
+): Promise<boolean> {
+  const result = await database
     .updateTable("course_lessons")
     .set({ deleted_at: now, updated_at: now })
     .where("id", "=", lessonId)
     .where("course_id", "=", courseId)
-    .execute();
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 export async function findLessonsBySectionId(
@@ -547,18 +612,21 @@ export async function findResourceById(
     .executeTakeFirst();
 }
 
+/** As `softDeleteSection`, for a file of a lesson. */
 export async function softDeleteResource(
   database: Kysely<Database>,
   resourceId: string,
   lessonId: string,
   now: Date,
-) {
-  await database
+): Promise<boolean> {
+  const result = await database
     .updateTable("lesson_resources")
     .set({ deleted_at: now })
     .where("id", "=", resourceId)
     .where("lesson_id", "=", lessonId)
-    .execute();
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 export async function softDeleteResourcesByLessonId(

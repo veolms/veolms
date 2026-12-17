@@ -392,6 +392,20 @@ export async function assignmentIdTaken(
   return Boolean(row);
 }
 
+/**
+ * Takes the placement's row for this transaction. A learner's first save on
+ * it needs the row too, so a check for learner work made after this one is
+ * not undone by a save that was still on its way.
+ */
+export async function lockAssignment(database: DatabaseExecutor, id: string) {
+  await database
+    .selectFrom("coding_assignments")
+    .select("id")
+    .where("id", "=", id)
+    .forUpdate()
+    .execute();
+}
+
 export async function deleteAssignment(database: DatabaseExecutor, id: string) {
   await database
     .deleteFrom("coding_assignments")

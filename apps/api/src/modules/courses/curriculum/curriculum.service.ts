@@ -7,7 +7,7 @@ import {
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely, Transaction } from "kysely";
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 import {
   isLessonContentMimeType,
   LESSON_CONTENT_MEDIA_TYPE,
@@ -123,6 +123,19 @@ export function createCurriculumService({
     } catch (err) {
       logger?.warn({ err, lessonId }, "Failed to sync lesson chapters");
     }
+  }
+
+  /**
+   * A restore's last look at its course, under a lock held to the end of the
+   * transaction: a course delete in flight is waited for, and then seen.
+   */
+  async function requireLiveCourse(trx: Kysely<Database>, courseId: string) {
+    if (!(await curriculumRepo.lockLiveCourse(trx, courseId)))
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This course was deleted, so nothing in it can be restored.",
+      );
   }
 
   function getCourseAndVerifyOwner(
@@ -357,7 +370,12 @@ export function createCurriculumService({
 
     await database.transaction().execute(async (trx) => {
       const now = new Date();
-      await curriculumRepo.softDeleteSection(trx, sectionId, courseId, now);
+      // Already deleted by a delete that has just finished: nothing more to do,
+      // and its time stays, so a restore finds what that delete took.
+      if (
+        !(await curriculumRepo.softDeleteSection(trx, sectionId, courseId, now))
+      )
+        return;
 
       const lessons = await curriculumRepo.findLessonsBySectionId(
         trx,
@@ -408,6 +426,7 @@ export function createCurriculumService({
       }
       const deletedAt = section.deleted_at;
       if (!deletedAt) return;
+      await requireLiveCourse(trx, courseId);
 
       const now = new Date();
       const lessonIds = await curriculumRepo.findLessonIdsDeletedAt(
@@ -1007,7 +1026,11 @@ export function createCurriculumService({
 
     await database.transaction().execute(async (trx) => {
       const now = new Date();
-      await curriculumRepo.softDeleteLesson(trx, lessonId, courseId, now);
+      // As with a section: a lesson already deleted keeps its time.
+      if (
+        !(await curriculumRepo.softDeleteLesson(trx, lessonId, courseId, now))
+      )
+        return;
       await curriculumRepo.softDeleteResourcesByLessonId(trx, lessonId, now);
     });
     // An unfinished YouTube import into the lesson has nowhere to go now.
@@ -1051,12 +1074,16 @@ export function createCurriculumService({
       const deletedAt = lesson.deleted_at;
       if (!deletedAt) return;
 
-      const section = await curriculumRepo.findSectionIncludingDeleted(
-        trx,
-        lesson.section_id,
-        courseId,
-      );
-      if (!section || section.deleted_at) {
+      // Course, then section: held until this commits, so a delete of either
+      // that is in flight is waited for and then seen.
+      await requireLiveCourse(trx, courseId);
+      if (
+        !(await curriculumRepo.lockLiveSection(
+          trx,
+          lesson.section_id,
+          courseId,
+        ))
+      ) {
         throw new AppError(
           409,
           RESTORE_REFUSALS.parentDeleted,
@@ -1310,24 +1337,33 @@ export function createCurriculumService({
       "course.curriculum.update",
     );
 
-    const resource = await curriculumRepo.findResourceIncludingDeleted(
-      database,
-      resourceId,
-      courseId,
-    );
-    if (!resource) {
-      throw new AppError(404, "RESOURCE_NOT_FOUND", "Resource not found.");
-    }
-    if (!resource.deleted_at) return { success: true };
-    if (resource.lesson_deleted_at) {
-      throw new AppError(
-        409,
-        RESTORE_REFUSALS.parentDeleted,
-        "This resource's lesson was deleted, so the resource cannot be restored.",
+    await database.transaction().execute(async (trx) => {
+      const resource = await curriculumRepo.findResourceIncludingDeleted(
+        trx,
+        resourceId,
+        courseId,
       );
-    }
-
-    await curriculumRepo.restoreResource(database, resourceId);
+      if (!resource) {
+        throw new AppError(404, "RESOURCE_NOT_FOUND", "Resource not found.");
+      }
+      if (!resource.deleted_at) return;
+      // Course, then lesson: held until this commits (see the lesson restore).
+      await requireLiveCourse(trx, courseId);
+      if (
+        !(await curriculumRepo.lockLiveLesson(
+          trx,
+          resource.lesson_id,
+          courseId,
+        ))
+      ) {
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This resource's lesson was deleted, so the resource cannot be restored.",
+        );
+      }
+      await curriculumRepo.restoreResource(trx, resourceId);
+    });
     return { success: true };
   }
 
@@ -1356,8 +1392,12 @@ export function createCurriculumService({
     );
   }
 
-  async function findLessonById(lessonId: string, courseId: string) {
-    return await curriculumRepo.findLessonById(database, lessonId, courseId);
+  async function findLessonById(
+    lessonId: string,
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return await curriculumRepo.findLessonById(executor, lessonId, courseId);
   }
 
   /**

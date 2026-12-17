@@ -39,8 +39,11 @@ export function createAssignmentService(options: QuizServiceOptions) {
   const { database, courseService, getAcademyId, staticPages } = options;
   const outbox = createOutboxService();
 
-  async function requireCourse(courseId: string) {
-    const course = await courseService.findCourseById(courseId);
+  async function requireCourse(
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    const course = await courseService.findCourseById(courseId, executor);
     if (!course)
       throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
     return course;
@@ -94,14 +97,20 @@ export function createAssignmentService(options: QuizServiceOptions) {
       notify = true,
     }: { executor?: DatabaseExecutor; notify?: boolean } = {},
   ) {
-    const course = await requireCourse(courseId);
+    // Inside a caller's transaction every lookup runs there: one that went to
+    // the pool could wait for a connection the callers hold.
+    const course = await requireCourse(courseId, executor);
     await assertCanManageCourse(
-      database,
+      executor,
       actor,
       course,
       "quiz.settings.update",
     );
-    const lesson = await courseService.findLessonById(courseId, lessonId);
+    const lesson = await courseService.findLessonById(
+      courseId,
+      lessonId,
+      executor,
+    );
     if (!lesson)
       throw new AppError(404, "LESSON_NOT_FOUND", "Course lesson not found.");
     const version = await repo.findVersion(executor, payload.quizVersionId);
@@ -121,7 +130,7 @@ export function createAssignmentService(options: QuizServiceOptions) {
     if (
       !quiz ||
       (quiz.creator_id !== actor.id &&
-        !(await reachesEveryQuiz(database, actor, "quiz.settings.update")))
+        !(await reachesEveryQuiz(executor, actor, "quiz.settings.update")))
     )
       throw new AppError(403, "FORBIDDEN", "You do not own this Quiz.");
     const currentAcademyId = await getAcademyId();
