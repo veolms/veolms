@@ -164,8 +164,16 @@ const QUALITY_DOWN_SWITCH_KEEP_SECONDS = 20;
  * turn into a click. The full buffer applies once it is switched to.
  */
 const STANDBY_BUFFERING_GOAL_SECONDS = 6;
-/** How long a load waits for a standby still decoding its first frame. */
-const STANDBY_READY_WAIT_MS = 1_500;
+/**
+ * How long a load waits for a standby still on its way to a first frame.
+ * A standby already under way is ahead of any fresh load: it has the
+ * manifest, the licence and the first segments, and a fresh load repeats all
+ * of it. With a video playing beside it a standby took 2.5 to 4 s to be
+ * ready, so a click after a 2 to 3 s hover gave up after 1.5 s and started
+ * over: 6 to 8 s to a picture, and only a hover of 7 s or more was fast
+ * (production, 18 Dec 2026).
+ */
+const STANDBY_READY_WAIT_MS = 6_000;
 /** A standby without a decoded first frame by then is given up. */
 const STANDBY_FIRST_FRAME_TIMEOUT_MS = 8_000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame is decoded and showable. */
