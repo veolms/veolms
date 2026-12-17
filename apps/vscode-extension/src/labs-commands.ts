@@ -552,6 +552,9 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
+    /** Seals and sends the attempts that are waiting. Never throws. */
+    flushAttempts: () => runCheckNow.flush().catch(() => {}),
+    pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
     /** The lab (state and folder) a file belongs to, for the strip. */
     labForFile,

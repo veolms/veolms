@@ -1,4 +1,4 @@
-import type { Attempt } from "./attempts.ts";
+import type { Attempt, AttemptStatus } from "./attempts.ts";
 import { escapeHtml as esc } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
 
@@ -12,7 +12,7 @@ export interface StripModel {
   task: string;
   state: RunState;
   /** Newest first. */
-  attempts: Pick<Attempt, "n" | "at" | "passed" | "total" | "sent">[];
+  attempts: Pick<Attempt, "n" | "at" | "passed" | "total" | "status">[];
   /** The attempt shown beside the code, if any. */
   viewing?: number;
   /** For "4 min ago"; defaults to now. */
@@ -36,6 +36,10 @@ export function plainTask(statement: string): string {
     .slice(0, 2)
     .join("\n");
 }
+
+// shortcut: the strip only tells sent from not sent for now; the server's verdict is shown later.
+const wasSent = (status: AttemptStatus) =>
+  status === "checking" || status === "confirmed" || status === "different";
 
 function ago(iso: string, now: number): string {
   const min = Math.floor((now - Date.parse(iso)) / 60_000);
@@ -128,10 +132,9 @@ export function stripHtml(
       const segs = results
         .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
         .join("");
-      const line =
-        state.sent === "sent"
-          ? `<div class="sent good">${CHECK}Sent to ${esc(name)}</div>`
-          : `<div class="sent wait">${WARN}You are offline. This attempt is sent when you are back online.</div>`;
+      const line = wasSent(state.status)
+        ? `<div class="sent good">${CHECK}Sent to ${esc(name)}</div>`
+        : `<div class="sent wait">${WARN}You are offline. This attempt is sent when you are back online.</div>`;
       score = `<div class="score"><b>${passed} of ${results.length}</b><span>checks passed</span></div>
 <div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
 ${line}`;
@@ -145,7 +148,7 @@ ${line}`;
     .map(
       (a) =>
         `<option value="${a.n}"${a.n === picked ? " selected" : ""}>${esc(
-          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)} · ${a.sent === "sent" ? "sent" : "not sent"}`,
+          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)} · ${wasSent(a.status) ? "sent" : "not sent"}`,
         )}</option>`,
     )
     .join("");

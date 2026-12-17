@@ -5,18 +5,20 @@ import {
   type CheckReport,
   type CheckResult,
 } from "@veolms/code-checker";
-import {
-  submitCodingResponseSchema,
-  type CodingFile,
-  type SubmitCodingRequest,
+import { sealAttempt } from "@veolms/code-checker/seal";
+import type {
+  AttemptPlain,
+  CodingFile,
+  SealingKeyResponse,
 } from "@veolms/contracts";
 
-import { ApiError, type Api } from "./api.ts";
-import type { Attempt, Attempts } from "./attempts.ts";
+import type { Api } from "./api.ts";
+import type { Attempt, AttemptStatus, Attempts } from "./attempts.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { formatChecklist } from "./checklist.ts";
 import type { LabState } from "./lab-state.ts";
 import { loadSuite, type SuiteStore } from "./lab-suite.ts";
+import type { Outbox } from "./outbox.ts";
 
 export type RunState =
   | { phase: "idle" }
@@ -25,7 +27,7 @@ export type RunState =
       phase: "finished";
       attempt: Attempt;
       report: CheckReport;
-      sent: "sent" | "not-sent";
+      status: AttemptStatus;
       /** Where the lab lives and what shows of hidden checks, for results shown beside the code. */
       folder: string;
       entry: string;
@@ -38,8 +40,13 @@ export type StateEvent = (
 ) => { dispose(): void };
 
 export interface RunCheckDeps {
-  api: Pick<Api, "get" | "post">;
+  api: Pick<Api, "get">;
   attempts: Attempts;
+  outbox: Pick<Outbox, "add" | "flush" | "has" | "pending">;
+  /** The key attempts are sealed to; undefined when the site has none. */
+  sealingKey(site: string): Promise<SealingKeyResponse | undefined>;
+  /** The learner's `node -v`. Defaults to this process's version. */
+  nodeVersion?(node: string): Promise<string>;
   suites: SuiteStore;
   terminal: CheckTerminal;
   harness: string;
@@ -67,6 +74,12 @@ function freePort(): Promise<number> {
   });
 }
 
+/** A UUIDv7: 48 bits of milliseconds, then the random bits of a v4. */
+export function uuidv7(now = Date.now()): string {
+  const ms = now.toString(16).padStart(12, "0");
+  return `${ms.slice(0, 8)}-${ms.slice(8)}-7${crypto.randomUUID().slice(15)}`;
+}
+
 const failing = (n: number) => `✗ ${n} ${n === 1 ? "check" : "checks"} failing`;
 
 export function createRunCheck(deps: RunCheckDeps) {
@@ -81,6 +94,42 @@ export function createRunCheck(deps: RunCheckDeps) {
   let barLab: string | undefined;
   // Ctrl+C in our terminal stops the run in progress.
   deps.terminal.onInterrupt?.(() => current?.abort());
+  // Made but not yet sealed (no key yet): kept in memory only, never written unsealed.
+  const unsealed = new Map<
+    string,
+    { labKey: string; site: string; plain: AttemptPlain }
+  >();
+  let nodeVersion: Promise<string> | undefined;
+  const learnersNode = (node: string) =>
+    (nodeVersion ??= (
+      deps.nodeVersion?.(node) ?? Promise.resolve(process.version)
+    )
+      .then((v) => v.trim())
+      .catch(() => ""));
+
+  /** Seals what has a key now and queues it, then sends what is due. */
+  async function flush(): Promise<void> {
+    const queued: Array<[string, string]> = [];
+    for (const [id, u] of [...unsealed]) {
+      const key = await deps.sealingKey(u.site);
+      if (!key) continue;
+      await deps.outbox.add(
+        u.labKey,
+        u.site,
+        u.plain.assignmentId,
+        id,
+        sealAttempt(u.plain, key),
+      );
+      unsealed.delete(id);
+      await deps.attempts.setStatus(u.labKey, id, "checking");
+      queued.push([u.labKey, id]);
+    }
+    await deps.outbox.flush();
+    // Still queued after the send: nothing was delivered, so it waits.
+    for (const [labKey, id] of queued)
+      if (await deps.outbox.has(id))
+        await deps.attempts.setStatus(labKey, id, "waiting");
+  }
 
   async function run(lab: LabState, folder: string): Promise<void> {
     current?.abort();
@@ -164,11 +213,13 @@ export function createRunCheck(deps: RunCheckDeps) {
         keepBar = true;
         return say(report.error);
       }
+      const attemptId = uuidv7();
       const attempt = await deps.attempts.add(
         labKey,
         files,
         report,
         suite.versionId,
+        { attemptId, suiteHash: suite.suiteHash, status: "waiting" },
       );
       const passed = report.results.filter((r) => r.passed).length;
       deps.reportResult?.(lab, passed, report.results.length);
@@ -185,38 +236,35 @@ export function createRunCheck(deps: RunCheckDeps) {
           showHiddenInputs: suite.settings.showHiddenInputs,
         }),
       );
-      const body: SubmitCodingRequest = {
-        versionId: suite.versionId,
-        suiteHash: suite.suiteHash,
-        files,
-        results: report.results.map(toSubmitted),
-        durationMs: Math.min(600_000, Math.round(report.durationMs)),
-        // shortcut: the extension keeps no lab timer yet; 0 until it does.
-        solveSeconds: 0,
-        activeSeconds: 0,
-      };
-      let sent: "sent" | "not-sent" = "not-sent";
+      unsealed.set(attemptId, {
+        labKey,
+        site: lab.site,
+        plain: {
+          attemptId,
+          assignmentId: lab.assignmentId,
+          versionId: suite.versionId,
+          suiteHash: suite.suiteHash,
+          files,
+          results: report.results.map(toSubmitted),
+          durationMs: Math.min(600_000, Math.round(report.durationMs)),
+          madeAt: attempt.at,
+          nodeVersion: await learnersNode(node),
+        },
+      });
       try {
-        const response = await deps.api.post(
-          lab.site,
-          `/coding-assignments/${encodeURIComponent(lab.assignmentId)}/submissions`,
-          submitCodingResponseSchema,
-          body,
-        );
-        await deps.attempts.markSent(labKey, attempt.n, response.passed);
-        sent = "sent";
-      } catch (error) {
-        // Offline is quiet: the attempt waits on this computer.
-        if (!(error instanceof ApiError && error.status === 0))
-          say(
-            "Your result was not sent to the website. It is kept here; run again to retry.",
-          );
+        await flush();
+      } catch {
+        say("Your result is kept on this computer; it will be sent later.");
       }
+      const status =
+        (await deps.attempts.list(labKey)).find(
+          (a) => a.attemptId === attemptId,
+        )?.status ?? "waiting";
       emit(labKey, {
         phase: "finished",
         attempt,
         report,
-        sent,
+        status,
         folder,
         entry: lab.entry,
         showHiddenInputs: suite.settings.showHiddenInputs,
@@ -240,6 +288,11 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   return {
     run,
+    flush,
+    /** Attempts still to be sent: sealed and queued, or waiting for a key. */
+    async pending() {
+      return unsealed.size + (await deps.outbox.pending());
+    },
     /** The learner moved to this lab: the status bar keeps only its own result. */
     showStatusFor(labKey: string) {
       if (labKey === barLab) deps.statusBar.show();

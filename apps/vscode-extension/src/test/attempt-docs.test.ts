@@ -111,8 +111,8 @@ describe("attempt docs", () => {
       ],
       report(5, 8),
       "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
     );
-    await s.attempts.markSent(lab.labKey, 1, false);
     await s.docs.compare(lab, 1);
     assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
     assert.match(s.diffs[0]![0], /\/1\/server\.js$/);
@@ -123,6 +123,23 @@ describe("attempt docs", () => {
       s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
     );
     assert.ok(s.lines.some((l) => l.includes("confirmed by ProCodrr")));
+  });
+
+  it("a restored attempt is never sent", async () => {
+    const s = setup([{ path: "server.js", content: "now" }]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(5, 8),
+      "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
+    );
+    await s.docs.restore(lab, 1);
+    const [kept, original] = await s.attempts.list(lab.labKey);
+    assert.equal(kept!.status, "local");
+    assert.equal(kept!.attemptId, null);
+    assert.equal(kept!.suiteHash, "h");
+    assert.equal(original!.status, "confirmed");
   });
 
   it("restore does nothing when the current files cannot be read", async () => {

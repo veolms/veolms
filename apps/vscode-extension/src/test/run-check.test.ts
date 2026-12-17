@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
+import { generateSealingKeyPair, openAttempt } from "@veolms/code-checker/seal";
+import { attemptPlainSchema, type AttemptEnvelope } from "@veolms/contracts";
 
 import { ApiError } from "../api.ts";
 import type { Attempt } from "../attempts.ts";
@@ -9,7 +11,7 @@ import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
 import { showLab } from "../lab-run.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
-import { createRunCheck, type RunState } from "../run-check.ts";
+import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
 
 const SITE = "https://x.test";
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -44,6 +46,11 @@ const suiteOf = (kind: "function" | "node"): LabSuite => ({
   settings: { showHiddenInputs: false } as never,
 });
 
+const KEYS = generateSealingKeyPair();
+const KEY = { kid: "k1", publicKey: KEYS.publicKey };
+const open = (envelope: AttemptEnvelope) =>
+  openAttempt(envelope, { k1: KEYS.privateKey });
+
 const result = (id: string, passed: boolean): CheckResult => ({
   id,
   name: id,
@@ -61,13 +68,19 @@ function setup(
     post?: () => Promise<unknown>;
     nodePath?: () => Promise<string>;
     addThrows?: boolean;
+    /** The sealing key; none by default means the site has no key. */
+    key?: boolean;
+    /** The outbox still holds the attempt after a send (offline). */
+    stillQueued?: boolean;
   } = {},
 ) {
   const kind = opts.kind ?? "function";
   const calls: string[] = [];
   const written: string[] = [];
   const attemptsAdded: Attempt[] = [];
-  const marked: Array<[number, boolean]> = [];
+  const statuses: Array<[string, string]> = [];
+  const queued: Array<{ attemptId: string; envelope: AttemptEnvelope }> = [];
+  let flushes = 0;
   const posts: Array<{ path: string; body: any }> = [];
   const programs: any[] = [];
   const runs: Array<{ signal?: AbortSignal }> = [];
@@ -95,25 +108,49 @@ function setup(
       },
     } as never,
     attempts: {
-      add: async (_k: string, _f: unknown, report: CheckReport) => {
+      add: async (
+        _k: string,
+        _f: unknown,
+        report: CheckReport,
+        _v: string,
+        meta: any,
+      ) => {
         if (opts.addThrows) throw new Error("disk full");
         const a: Attempt = {
           n: attemptsAdded.length + 1,
-          at: "",
+          at: new Date().toISOString(),
           versionId: VERSION,
           files: {},
           passed: report.results.filter((r) => r.passed).length,
           total: report.results.length,
           results: report.results,
-          sent: "not-sent",
+          status: meta.status,
+          attemptId: meta.attemptId,
+          suiteHash: meta.suiteHash,
         };
         attemptsAdded.push(a);
         return a;
       },
-      markSent: async (_k: string, n: number, p: boolean) => {
-        marked.push([n, p]);
+      setStatus: async (_k: string, id: string, status: string) => {
+        statuses.push([id, status]);
+        const a = attemptsAdded.find((x) => x.attemptId === id);
+        if (a) a.status = status as never;
       },
+      list: async () => [...attemptsAdded].reverse(),
     } as never,
+    outbox: {
+      add: async (
+        _k: string,
+        _s: string,
+        _a: string,
+        attemptId: string,
+        envelope: AttemptEnvelope,
+      ) => void queued.push({ attemptId, envelope }),
+      flush: async () => void flushes++,
+      has: async () => opts.stillQueued ?? false,
+      pending: async () => 0,
+    },
+    sealingKey: async () => (opts.key === false ? undefined : KEY),
     suites: {
       read: async () => (opts.suite === false ? undefined : suiteOf(kind)),
       write: async () => {},
@@ -152,7 +189,9 @@ function setup(
     calls,
     written,
     attemptsAdded,
-    marked,
+    statuses,
+    queued,
+    flushes: () => flushes,
     posts,
     programs,
     runs,
@@ -195,38 +234,69 @@ describe("run & check", () => {
     assert.equal(f.programs.length, 0);
   });
 
-  it("the finished report is sent with today's submit and the attempt is marked sent", async () => {
+  it("run-check no longer posts to /submissions", async () => {
+    const t = setup();
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.deepEqual(t.posts, []);
+  });
+
+  it("an attempt is sealed and queued, then sent", async () => {
     const t = setup();
     const rc = createRunCheck(t.deps);
     const states: RunState[] = [];
     rc.onState((e) => states.push(e.state));
     await rc.run(lab("function"), "/f");
-    assert.equal(t.posts[0]!.path, `/coding-assignments/${ID}/submissions`);
-    assert.equal(t.posts[0]!.body.versionId, VERSION);
-    assert.equal(t.posts[0]!.body.suiteHash, "sh");
-    assert.deepEqual(t.posts[0]!.body.results, [
-      { id: "a", passed: true, ms: 3 },
-    ]);
-    assert.equal(t.posts[0]!.body.durationMs, 9);
-    assert.deepEqual(t.marked, [[1, true]]);
+    assert.equal(t.queued.length, 1);
+    const plain = open(t.queued[0]!.envelope);
+    assert.deepEqual(attemptPlainSchema.safeParse(plain).error, undefined);
+    assert.equal(plain.attemptId, t.queued[0]!.attemptId);
+    assert.equal(plain.assignmentId, ID);
+    assert.equal(plain.versionId, VERSION);
+    assert.equal(plain.suiteHash, "sh");
+    assert.deepEqual(plain.results, [{ id: "a", passed: true, ms: 3 }]);
+    assert.equal(plain.durationMs, 9);
+    assert.equal(plain.nodeVersion, process.version);
+    assert.equal(t.flushes(), 1);
+    assert.equal(t.attemptsAdded[0]!.attemptId, plain.attemptId);
+    // Sent: the status is "checking", not waiting.
     const last = states.at(-1)!;
-    assert.ok(last.phase === "finished" && last.sent === "sent");
+    assert.ok(last.phase === "finished" && last.status === "checking");
   });
 
-  it("offline, the attempt is kept as not-sent and the run still shows its results", async () => {
-    const t = setup({
-      post: async () => {
-        throw new ApiError(0, "offline");
-      },
-    });
+  it("offline, the attempt stays queued and waits; the run still shows its results", async () => {
+    const t = setup({ stillQueued: true });
     const rc = createRunCheck(t.deps);
     const states: RunState[] = [];
     rc.onState((e) => states.push(e.state));
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(t.marked, []);
     const last = states.at(-1)!;
-    assert.ok(last.phase === "finished" && last.sent === "not-sent");
+    assert.ok(last.phase === "finished" && last.status === "waiting");
     assert.ok(t.written.some((l) => l.includes("1 of 1")));
+  });
+
+  it("with no sealing key the attempt waits unsealed in memory, and is sealed on the next flush", async () => {
+    const t = setup({ key: false });
+    const rc = createRunCheck(t.deps);
+    const states: RunState[] = [];
+    rc.onState((e) => states.push(e.state));
+    await rc.run(lab("function"), "/f");
+    assert.equal(t.queued.length, 0);
+    assert.equal(await rc.pending(), 1);
+    const last = states.at(-1)!;
+    assert.ok(last.phase === "finished" && last.status === "waiting");
+    // Same run-check, key now available.
+    (t.deps as any).sealingKey = async () => KEY;
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+    assert.equal(await rc.pending(), 0);
+  });
+
+  it("uuidv7 makes a version 7 uuid that the contract accepts and that sorts by time", () => {
+    const a = uuidv7(1_700_000_000_000);
+    const b = uuidv7(1_700_000_001_000);
+    assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-/);
+    assert.ok(a < b);
+    assert.equal(attemptPlainSchema.shape.attemptId.safeParse(a).success, true);
   });
 
   it("a lab without a downloaded suite writes NOT_DOWNLOADED to the terminal", async () => {

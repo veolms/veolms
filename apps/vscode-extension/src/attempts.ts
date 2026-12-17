@@ -2,12 +2,23 @@ import { mkdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
-import type { CodingFile } from "@veolms/contracts";
+import type { CodingFile, SubmitCodingResponse } from "@veolms/contracts";
 
 import { writeAtomic } from "./lab-suite.ts";
 import { readIfExists, sha256 } from "./local-fs.ts";
 
 export const MAX_ATTEMPTS = 500;
+
+/** `local`: never to be sent (a restored copy). */
+export type AttemptStatus =
+  "waiting" | "checking" | "confirmed" | "different" | "not-checked" | "local";
+
+export interface ServerResult {
+  passed: number;
+  total: number;
+  results: CheckResult[];
+  nodeVersion: string | null;
+}
 
 export interface Attempt {
   n: number;
@@ -18,8 +29,48 @@ export interface Attempt {
   passed: number;
   total: number;
   results: CheckResult[];
-  sent: "sent" | "not-sent";
-  passedOnServer?: boolean;
+  status: AttemptStatus;
+  /** Null for restored attempts and old records. */
+  attemptId: string | null;
+  suiteHash: string;
+  /** What the server found, once it has checked. */
+  server?: ServerResult;
+}
+
+/** What the server's answer means for the attempt. */
+export function answerToStatus(response: SubmitCodingResponse): {
+  status: AttemptStatus;
+  server?: ServerResult;
+} {
+  const { check } = response;
+  if (check.status === "checking") return { status: "checking" };
+  if (check.status === "error") return { status: "not-checked" };
+  return {
+    status: check.agreed ? "confirmed" : "different",
+    server: {
+      passed: response.passedCount,
+      total: response.totalCount,
+      results: check.results as CheckResult[],
+      nodeVersion: check.serverNodeVersion,
+    },
+  };
+}
+
+/** Records from before the outbox: `sent` and `passedOnServer` become a status. */
+function migrate(raw: Attempt & { sent?: string; passedOnServer?: boolean }) {
+  const { sent, passedOnServer, ...attempt } = raw;
+  if (!attempt.status) {
+    const localPass = attempt.total > 0 && attempt.passed === attempt.total;
+    attempt.status =
+      sent !== "sent"
+        ? "not-checked"
+        : passedOnServer === false && localPass
+          ? "different"
+          : "confirmed";
+  }
+  attempt.attemptId ??= null;
+  attempt.suiteHash ??= "";
+  return attempt as Attempt;
 }
 
 export interface Attempts {
@@ -30,9 +81,20 @@ export interface Attempts {
     files: CodingFile[],
     report: CheckReport,
     versionId: string,
+    /** Without it the attempt is `local`: never sent. */
+    meta?: {
+      attemptId: string | null;
+      suiteHash: string;
+      status: AttemptStatus;
+    },
   ): Promise<Attempt>;
   files(labKey: string, n: number): Promise<CodingFile[]>;
-  markSent(labKey: string, n: number, passedOnServer: boolean): Promise<void>;
+  setStatus(
+    labKey: string,
+    attemptId: string,
+    status: AttemptStatus,
+    server?: ServerResult,
+  ): Promise<void>;
 }
 
 export function createAttempts(root: string): Attempts {
@@ -45,7 +107,7 @@ export function createAttempts(root: string): Attempts {
     if (text === undefined) return [];
     try {
       const log = JSON.parse(text);
-      if (Array.isArray(log)) return log as Attempt[];
+      if (Array.isArray(log)) return log.map(migrate);
     } catch {
       // fall through to set it aside
     }
@@ -62,7 +124,7 @@ export function createAttempts(root: string): Attempts {
     async list(labKey) {
       return (await load(labKey)).reverse();
     },
-    async add(labKey, files, report, versionId) {
+    async add(labKey, files, report, versionId, meta) {
       await mkdir(join(root, "blobs"), { recursive: true });
       const hashes: Record<string, string> = {};
       for (const f of files) {
@@ -79,7 +141,9 @@ export function createAttempts(root: string): Attempts {
         passed: report.results.filter((r) => r.passed).length,
         total: report.results.length,
         results: report.results,
-        sent: "not-sent",
+        status: meta?.status ?? "local",
+        attemptId: meta?.attemptId ?? null,
+        suiteHash: meta?.suiteHash ?? "",
       };
       log.push(attempt);
       // Past the cap, the oldest failed attempts go first; passed ones stay.
@@ -102,12 +166,12 @@ export function createAttempts(root: string): Attempts {
         })),
       );
     },
-    async markSent(labKey, n, passedOnServer) {
+    async setStatus(labKey, attemptId, status, server) {
       const log = await load(labKey);
-      const attempt = log.find((a) => a.n === n);
+      const attempt = log.find((a) => a.attemptId === attemptId);
       if (!attempt) return;
-      attempt.sent = "sent";
-      attempt.passedOnServer = passedOnServer;
+      attempt.status = status;
+      if (server) attempt.server = server;
       await save(labKey, log);
     },
   };

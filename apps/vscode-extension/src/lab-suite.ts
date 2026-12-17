@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import {
   codingLessonSchema,
+  sealingKeyResponseSchema,
+  type SealingKeyResponse,
   type CodingEntry,
   type CodingFile,
   type CodingHint,
@@ -37,6 +39,9 @@ export interface LabSuite {
 export interface SuiteStore {
   read(labKey: string): Promise<LabSuite | undefined>;
   write(labKey: string, suite: LabSuite): Promise<void>;
+  /** The site's sealing key, kept beside the suites for offline runs. */
+  readKey(site: string): Promise<SealingKeyResponse | undefined>;
+  writeKey(site: string, key: SealingKeyResponse): Promise<void>;
 }
 
 /** Write to a temp file, then rename: a crash never leaves half a file. */
@@ -46,10 +51,31 @@ export async function writeAtomic(file: string, text: string): Promise<void> {
   await rename(temp, file);
 }
 
+const safeJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 export function createSuiteStore(root: string): SuiteStore {
   const fileFor = (labKey: string) =>
     join(root, "suites", `${sha256(labKey)}.json`);
+  const keyFile = (site: string) =>
+    join(root, "suites", `key-${sha256(site)}.json`);
   return {
+    async readKey(site) {
+      const text = await readIfExists(keyFile(site));
+      const parsed = sealingKeyResponseSchema.safeParse(
+        text === undefined ? undefined : safeJson(text),
+      );
+      return parsed.success ? parsed.data : undefined;
+    },
+    async writeKey(site, key) {
+      await mkdir(join(root, "suites"), { recursive: true });
+      await writeAtomic(keyFile(site), JSON.stringify(key));
+    },
     async read(labKey) {
       const text = await readIfExists(fileFor(labKey));
       if (text === undefined) return undefined;
@@ -69,6 +95,27 @@ export function createSuiteStore(root: string): SuiteStore {
 /** Offline (ApiError status 0, or any non-ApiError) or a 5xx: the cache may stand in. 401/403/404 must show. */
 const mayUseCache = (error: unknown) =>
   !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+
+/**
+ * The key attempts are sealed to. Asks the site and keeps the answer; with no
+ * answer (offline, or the site has no key) the kept copy stands in. Never throws.
+ */
+export async function loadSealingKey(
+  deps: { api: Pick<Api, "get">; store: SuiteStore },
+  site: string,
+): Promise<SealingKeyResponse | undefined> {
+  try {
+    const key = await deps.api.get(
+      site,
+      "/coding-attempts/sealing-key",
+      sealingKeyResponseSchema,
+    );
+    await deps.store.writeKey(site, key);
+    return key;
+  } catch {
+    return deps.store.readKey(site).catch(() => undefined);
+  }
+}
 
 export async function loadSuite(
   deps: { api: Pick<Api, "get">; store: SuiteStore },
@@ -112,6 +159,8 @@ export async function loadSuite(
     cached.suiteHash !== suite.suiteHash
   )
     await deps.store.write(labKey, suite);
+  // So an offline run later can still seal its attempt.
+  await loadSealingKey(deps, site);
   return suite;
 }
 

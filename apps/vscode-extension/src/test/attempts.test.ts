@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import type { CheckReport } from "@veolms/code-checker";
 
-import { MAX_ATTEMPTS, createAttempts } from "../attempts.ts";
+import { MAX_ATTEMPTS, answerToStatus, createAttempts } from "../attempts.ts";
 import { sha256 } from "../local-fs.ts";
 
 const report = (passed: boolean, count = 1): CheckReport => ({
@@ -41,7 +48,8 @@ describe("attempts", () => {
       [3, 2, 1],
     );
     const first = (await at.list(key)).at(-1)!;
-    assert.equal(first.sent, "not-sent");
+    assert.equal(first.status, "local"); // no meta: never sent
+    assert.equal(first.attemptId, null);
   });
 
   it("two attempts with the same file share one blob", async () => {
@@ -60,13 +68,77 @@ describe("attempts", () => {
     assert.deepEqual(await at.files(key, 2), file("two"));
   });
 
-  it("markSent records the server's verdict", async () => {
+  it("setStatus records the server's verdict", async () => {
     const { at, key } = fresh();
-    await at.add(key, file("a"), report(true), "v1");
-    await at.markSent(key, 1, true);
+    await at.add(key, file("a"), report(true), "v1", {
+      attemptId: "a1",
+      suiteHash: "h",
+      status: "checking",
+    });
+    const server = { passed: 1, total: 1, results: [], nodeVersion: "v22.1.0" };
+    await at.setStatus(key, "a1", "confirmed", server);
     const [a] = await at.list(key);
-    assert.equal(a!.sent, "sent");
-    assert.equal(a!.passedOnServer, true);
+    assert.equal(a!.status, "confirmed");
+    assert.deepEqual(a!.server, server);
+    assert.equal(a!.suiteHash, "h");
+  });
+
+  it("old records read as the new statuses", async () => {
+    const { at, key } = fresh();
+    const old = (n: number, passed: number, extra: object) => ({
+      n,
+      at: "2026-12-01T10:00:00.000Z",
+      versionId: "v1",
+      files: {},
+      passed,
+      total: 2,
+      results: [],
+      ...extra,
+    });
+    const dirOf = join(dir, "attempts", sha256(key));
+    await mkdir(dirOf, { recursive: true });
+    await writeFile(
+      join(dirOf, "log.json"),
+      JSON.stringify([
+        old(1, 2, { sent: "sent", passedOnServer: true }),
+        old(2, 2, { sent: "sent", passedOnServer: false }), // we passed, the server did not
+        old(3, 1, { sent: "sent", passedOnServer: false }), // both failed
+        old(4, 2, { sent: "not-sent" }),
+      ]),
+    );
+    const list = (await at.list(key)).reverse();
+    assert.deepEqual(
+      list.map((a) => a.status),
+      ["confirmed", "different", "confirmed", "not-checked"],
+    );
+    assert.ok(list.every((a) => a.attemptId === null && !("sent" in a)));
+  });
+
+  it("an answer maps to a status and the server's result", () => {
+    const answer = (check: object) =>
+      ({
+        passedCount: 2,
+        totalCount: 3,
+        check: { results: [], serverNodeVersion: "v22.1.0", ...check },
+      }) as never;
+    assert.deepEqual(answerToStatus(answer({ status: "checking" })), {
+      status: "checking",
+    });
+    assert.deepEqual(answerToStatus(answer({ status: "error" })), {
+      status: "not-checked",
+    });
+    const agreed = answerToStatus(answer({ status: "checked", agreed: true }));
+    assert.equal(agreed.status, "confirmed");
+    assert.deepEqual(agreed.server, {
+      passed: 2,
+      total: 3,
+      results: [],
+      nodeVersion: "v22.1.0",
+    });
+    assert.equal(
+      answerToStatus(answer({ status: "checked", agreed: false })).status,
+      "different",
+    );
   });
 
   it("past 500 the oldest failed attempt is dropped, passed ones are kept", async () => {

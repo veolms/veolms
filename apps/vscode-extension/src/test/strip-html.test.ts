@@ -21,18 +21,20 @@ const report = (passed: number, total: number): CheckReport => ({
     ms: 1,
   })),
 });
-const row = (n: number, sent: Attempt["sent"]) => ({
+const row = (n: number, status: Attempt["status"]) => ({
   n,
   at: "2026-12-17T10:00:00.000Z",
   passed: 5,
   total: 8,
-  sent,
+  status,
 });
-const finished = (sent: "sent" | "not-sent" = "sent"): StripModel["state"] => ({
+const finished = (
+  status: Attempt["status"] = "confirmed",
+): StripModel["state"] => ({
   phase: "finished",
-  attempt: row(7, sent) as Attempt,
+  attempt: row(7, status) as Attempt,
   report: report(6, 8),
-  sent,
+  status,
   folder: "/lab",
   entry: "server.js",
   showHiddenInputs: false,
@@ -42,7 +44,7 @@ const model = (over: Partial<StripModel> = {}): StripModel => ({
   title: "Answer /health with JSON",
   task: "Reply to GET /health.",
   state: finished(),
-  attempts: [row(7, "sent"), row(6, "not-sent")],
+  attempts: [row(7, "confirmed"), row(6, "waiting")],
   now: Date.parse("2026-12-17T10:00:30.000Z"),
   ...over,
 });
@@ -75,7 +77,7 @@ describe("strip html", () => {
 
   it("says plainly whether the attempt was sent", () => {
     assert.match(html(model()), /Sent to ProCodrr/);
-    const off = html(model({ state: finished("not-sent") }));
+    const off = html(model({ state: finished("waiting") }));
     assert.match(
       off,
       /You are offline\. This attempt is sent when you are back online\./,

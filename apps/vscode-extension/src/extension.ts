@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAttemptDocs } from "./attempt-docs.ts";
-import { createAttempts } from "./attempts.ts";
+import { answerToStatus, createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal } from "./check-terminal.ts";
@@ -19,7 +20,8 @@ import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
-import { createSuiteStore } from "./lab-suite.ts";
+import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
+import { createOutbox } from "./outbox.ts";
 import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
@@ -119,6 +121,20 @@ export async function activate(
   });
   const checkMarks = createCheckMarks(markPort);
   const stripRef: { refresh?(labKey: string): void } = {};
+  const outbox = createOutbox({
+    root: storageRoot,
+    api,
+    now: Date.now,
+    onAnswer: async (labKey, attemptId, response) => {
+      const { status, server } = answerToStatus(response);
+      await attempts.setStatus(labKey, attemptId, status, server);
+      stripRef.refresh?.(labKey);
+    },
+    onRefused: async (labKey, attemptId) => {
+      await attempts.setStatus(labKey, attemptId, "not-checked");
+      stripRef.refresh?.(labKey);
+    },
+  });
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -139,6 +155,14 @@ export async function activate(
     check: {
       api,
       attempts,
+      outbox,
+      sealingKey: (site) => loadSealingKey({ api, store: suites }, site),
+      nodeVersion: (node) =>
+        new Promise<string>((resolve, reject) =>
+          execFile(node, ["-v"], { timeout: 5000 }, (error, stdout) =>
+            error ? reject(error) : resolve(stdout),
+          ),
+        ),
       suites,
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
@@ -221,7 +245,10 @@ export async function activate(
       const site = sites.active();
       if (site) void labs.topUp(site, courseId);
     },
-    onReady: () => model.refresh(),
+    onReady: () => {
+      model.refresh();
+      void labs.flushAttempts();
+    },
     onStatus: showStatus,
     timers: {
       setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -497,7 +524,15 @@ export async function activate(
   labs.updateRunnable();
   void labs.resume();
   void labs.syncAll();
+  void labs.flushAttempts();
+  // Sealed attempts that could not be sent yet are tried again every minute.
+  const attemptsTimer = setInterval(() => {
+    void (async () => {
+      if ((await labs.pendingAttempts()) > 0) await labs.flushAttempts();
+    })().catch(() => {});
+  }, 60_000);
   context.subscriptions.push(
+    { dispose: () => clearInterval(attemptsTimer) },
     provider,
     labs,
     statusItem,
@@ -540,6 +575,7 @@ export async function activate(
         model.refresh();
         syncLive();
         void labs.syncAll();
+        void labs.flushAttempts();
         if (parts.path !== "/open") await deepLink.resume();
       },
     }),

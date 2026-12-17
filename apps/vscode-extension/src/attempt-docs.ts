@@ -76,9 +76,9 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
           files: paths,
           showHiddenInputs: lab.showHiddenInputs,
         }),
-        attempt.sent === "sent"
+        attempt.status === "confirmed"
           ? `confirmed by ${deps.displayName}`
-          : "not sent",
+          : "not confirmed",
       ]);
       const others = paths.filter((p) => p !== lab.entry);
       if (others.length > 0) {
@@ -106,6 +106,8 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
         current,
         { durationMs: 0, results: latest.results },
         lab.versionId,
+        // A copy for the learner's own history: never sent.
+        { attemptId: null, suiteHash: latest.suiteHash, status: "local" },
       );
       for (const f of old) await deps.writeFile(lab.folder, f.path, f.content);
     },
