@@ -232,6 +232,27 @@ await test("a learner among the members, or a stranger, gets nothing", async () 
   assert.equal((await admin.get(tasksUrl(room))).status, 200);
 });
 
+await test("a team member with any team role (a TA) keeps tasks on", async () => {
+  // Not chat staff (no chat.moderate, creates no course), but on the team.
+  const ta = await signedUpLearner(flow, "tasksta");
+  await flow.database
+    .insertInto("user_roles")
+    .values((eb) => ({
+      user_id: ta.userId,
+      role_id: eb
+        .selectFrom("roles")
+        .select("id")
+        .where("name", "=", "teaching_assistant"),
+    }))
+    .execute();
+  const withTa = await team("Tasks: with a TA", [staff.userId, ta.userId]);
+  const message = await say(admin, withTa, "A task for the TA");
+  ok(await admin.put(taskUrl(withTa, message.seq)));
+  assert.equal((await ta.client.get(tasksUrl(withTa))).status, 200);
+  // Leave no open task behind: the reminder test counts them all.
+  ok(await admin.delete(taskUrl(withTa, message.seq)));
+});
+
 await test("a deleted message drops out of the list and the count", async () => {
   const before = await openCount(admin, room);
   const doomed = await say(admin, room, "Delete me after tasking");
