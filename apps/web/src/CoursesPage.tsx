@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
@@ -845,6 +846,8 @@ export function CoursesPage({
       onNavigatePage("/", { replace: true });
     } else if (notificationsAfterRedirect) {
       setNotificationsAfterRedirect(false);
+      setNotificationsOpen(true);
+    } else if (takeReopenNotificationsOnBack()) {
       setNotificationsOpen(true);
     }
   }, [

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { SlideOverFrame } from "../components/SlideOverPanel";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { NotificationsPanel } from "./NotificationsPanel";
+import { markReopenNotificationsOnBack } from "./reopenOnBack";
 
 export interface NotificationsDrawerProps {
   open: boolean;
@@ -21,7 +22,14 @@ export function NotificationsDrawer({
   setNotice,
 }: NotificationsDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  useBackDismiss({ open, onDismiss: onClose });
+  const dismissThen = useBackDismiss({ open, onDismiss: onClose });
+  // Close first (its Back step is taken), then mark this page and go:
+  // Back from there returns here with the drawer open.
+  const openLink = (destination: string) =>
+    dismissThen(() => {
+      markReopenNotificationsOnBack();
+      onNavigate(destination);
+    });
 
   useEffect(() => {
     if (!open) return undefined;
@@ -44,7 +52,7 @@ export function NotificationsDrawer({
       backdropClassName="bg-black/55"
     >
       <NotificationsPanel
-        onNavigate={onNavigate}
+        onNavigate={openLink}
         onClose={onClose}
         closeRef={closeRef}
         {...(setNotice ? { setNotice } : {})}

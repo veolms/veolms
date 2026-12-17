@@ -27,25 +27,25 @@ export interface NotificationCardProps {
 function NotificationIcon({ type }: { type: NotificationItem["iconType"] }) {
   switch (type) {
     case "graduation":
-      return <GraduationCap size={20} weight="duotone" />;
+      return <GraduationCap size={18} weight="duotone" />;
     case "chat":
-      return <ChatTeardropText size={20} weight="duotone" />;
+      return <ChatTeardropText size={18} weight="duotone" />;
     case "clipboard":
-      return <ClipboardText size={20} weight="duotone" />;
+      return <ClipboardText size={18} weight="duotone" />;
     case "calendar":
-      return <CalendarBlank size={20} weight="duotone" />;
+      return <CalendarBlank size={18} weight="duotone" />;
     case "at":
-      return <At size={20} weight="duotone" />;
+      return <At size={18} weight="duotone" />;
     case "book":
-      return <BookOpen size={20} weight="duotone" />;
+      return <BookOpen size={18} weight="duotone" />;
     case "bell":
-      return <Bell size={20} weight="duotone" />;
+      return <Bell size={18} weight="duotone" />;
     case "trophy":
-      return <Trophy size={20} weight="duotone" />;
+      return <Trophy size={18} weight="duotone" />;
     case "wallet":
-      return <Wallet size={20} weight="duotone" />;
+      return <Wallet size={18} weight="duotone" />;
     case "shield":
-      return <ShieldCheck size={20} weight="duotone" />;
+      return <ShieldCheck size={18} weight="duotone" />;
   }
 }
 
@@ -61,12 +61,12 @@ function NotificationThumbnail({
     <img
       src={thumbnail.src}
       srcSet={thumbnail.srcSet}
-      sizes="112px"
+      sizes="96px"
       alt=""
       loading="lazy"
       decoding="async"
       onError={() => setFailed(true)}
-      className="aspect-video w-20 shrink-0 rounded-lg bg-(--surface-strong) object-cover sm:w-28"
+      className="aspect-video w-16 shrink-0 rounded-md bg-(--surface-strong) object-cover sm:w-24"
     />
   );
 }
@@ -103,21 +103,18 @@ export function NotificationCard({
       tabIndex={0}
       data-read={notification.isRead}
       aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
-      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none sm:pl-5 ${
-        notification.isRead
-          ? "hover:bg-(--hover) focus-visible:bg-(--hover)"
-          : "bg-[color-mix(in_srgb,var(--accent)_13%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
-      } ${menuOpen ? "z-30" : ""}`}
+      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none hover:bg-(--hover) focus-visible:bg-(--hover) sm:pl-5 ${menuOpen ? "z-30" : ""}`}
     >
       {!notification.isRead && (
         <span
-          className="absolute left-1.5 top-1/2 size-2 -translate-y-1/2 rounded-full bg-(--accent) sm:left-2"
+          // Level with the middle of the icon (row padding 14px + half of 36px).
+          className="absolute left-1.5 top-8 size-2 -translate-y-1/2 rounded-full bg-(--accent) sm:left-2"
           aria-hidden="true"
         />
       )}
 
       <div
-        className="flex size-10 shrink-0 items-center justify-center rounded-full"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full"
         style={{
           backgroundColor: notification.iconColor,
           color: notification.iconTextColor,
@@ -135,14 +132,13 @@ export function NotificationCard({
               : "font-semibold text-(--text)"
           }`}
         >
-          {/* An unread one is marked read where it is, the drawer staying
-              open; a read one opens its page. */}
+          {/* Opens its page and marks it read; with no page, only marks it. */}
           {!notification.isRead || notification.actionUrl ? (
             <button
               type="button"
               onClick={() => {
                 if (!notification.isRead) onMarkRead(notification.id);
-                else onOpen?.(notification.actionUrl!);
+                if (notification.actionUrl) onOpen?.(notification.actionUrl);
               }}
               className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
             >
