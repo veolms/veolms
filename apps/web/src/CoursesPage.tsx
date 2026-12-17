@@ -830,6 +830,14 @@ export function CoursesPage({
   // The bell opens the notifications as a drawer over the page.
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
+  // /notifications (links from pushes and emails) is not a page: it opens
+  // the drawer over Home. The address is swapped first, so the drawer's own
+  // Back step sits on top of Home.
+  useEffect(() => {
+    if (!/^\/notifications\/?$/u.test(locationPathname)) return;
+    onNavigatePage("/", { replace: true });
+    setNotificationsOpen(true);
+  }, [locationPathname, onNavigatePage]);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);
