@@ -83,6 +83,31 @@ describe("attempts", () => {
     assert.equal(a!.suiteHash, "h");
   });
 
+  it("add and setStatus at the same time keep both changes", async () => {
+    const { at, key } = fresh();
+    const meta = (id: string) => ({
+      attemptId: id,
+      suiteHash: "h",
+      status: "checking" as const,
+    });
+    await at.add(key, file("a"), report(true), "v1", meta("a1"));
+    await Promise.all([
+      at.add(key, file("b"), report(true), "v1", meta("a2")),
+      at.setStatus(key, "a1", "confirmed"),
+      at.add(key, file("c"), report(true), "v1", meta("a3")),
+      at.setStatus(key, "a2", "different"),
+    ]);
+    const list = (await at.list(key)).reverse();
+    assert.deepEqual(
+      list.map((a) => [a.n, a.attemptId, a.status]),
+      [
+        [1, "a1", "confirmed"],
+        [2, "a2", "different"],
+        [3, "a3", "checking"],
+      ],
+    );
+  });
+
   it("old records read as the new statuses", async () => {
     const { at, key } = fresh();
     const old = (n: number, passed: number, extra: object) => ({

@@ -291,6 +291,29 @@ describe("run & check", () => {
     assert.equal(await rc.pending(), 0);
   });
 
+  it("a failed node -v is not kept: the next run asks again, a good answer is asked once", async () => {
+    const t = setup({
+      results: [[result("a", true)], [result("a", true)], [result("a", true)]],
+    });
+    const asked: string[] = [];
+    let fail = true;
+    (t.deps as any).nodeVersion = async (node: string) => {
+      asked.push(node);
+      if (fail) throw new Error("no node");
+      return "v22.1.0\n";
+    };
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    fail = false;
+    await rc.run(lab("function"), "/f");
+    await rc.run(lab("function"), "/f");
+    assert.equal(asked.length, 2);
+    assert.deepEqual(
+      t.queued.map((q) => open(q.envelope).nodeVersion),
+      ["", "v22.1.0", "v22.1.0"],
+    );
+  });
+
   it("uuidv7 makes a version 7 uuid that the contract accepts and that sorts by time", () => {
     const a = uuidv7(1_700_000_000_000);
     const b = uuidv7(1_700_000_001_000);

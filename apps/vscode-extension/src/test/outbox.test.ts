@@ -104,15 +104,65 @@ describe("outbox", () => {
   it("a lock left by a crashed window is taken over after 60 seconds", async () => {
     const t = setup();
     await t.add("a1");
-    await writeFile(join(t.root, "outbox", ".lock"), String(t.clock.t - 1000));
+    await writeFile(join(t.root, "outbox", ".lock"), `old:${t.clock.t - 1000}`);
     await t.outbox.flush();
     assert.equal(t.posts.length, 0); // a fresh lock: someone else is sending
     await writeFile(
       join(t.root, "outbox", ".lock"),
-      String(t.clock.t - 61_000),
+      `old:${t.clock.t - 61_000}`,
     );
     await t.outbox.flush();
     assert.equal(t.posts.length, 1);
+  });
+
+  it("a lock whose stamp is still being written is not taken over", async () => {
+    const t = setup();
+    await t.add("a1");
+    await writeFile(join(t.root, "outbox", ".lock"), ""); // holder opened it, not yet stamped
+    await t.outbox.flush();
+    assert.equal(t.posts.length, 0);
+    assert.equal(await readFile(join(t.root, "outbox", ".lock"), "utf8"), "");
+  });
+
+  it("a window never removes a lock that is no longer its own", async () => {
+    let t!: ReturnType<typeof setup>;
+    t = setup(async () => {
+      // Another window takes the lock over while this one is sending.
+      await writeFile(join(t.root, "outbox", ".lock"), `other:${t.clock.t}`);
+      return ANSWER;
+    });
+    await t.add("a1");
+    await t.add("a2");
+    await t.outbox.flush();
+    assert.equal(t.posts.length, 1); // stopped at the next item
+    assert.equal(
+      await readFile(join(t.root, "outbox", ".lock"), "utf8"),
+      `other:${t.clock.t}`,
+    );
+  });
+
+  it("a callback that throws does not stop the pass", async () => {
+    const root = join(dir, "throwing");
+    const posts: string[] = [];
+    const outbox = createOutbox({
+      root,
+      now: () => 1_000_000,
+      api: {
+        post: async (_s: string, _p: string, _c: unknown, body: any) => {
+          posts.push(body.envelope.ct);
+          return ANSWER;
+        },
+      } as never,
+      onAnswer: () => {
+        throw new Error("disk full");
+      },
+      onRefused: () => {},
+    });
+    for (const id of ["a1", "a2"])
+      await outbox.add("k", SITE, ASSIGNMENT, id, { ...ENVELOPE, ct: id });
+    await outbox.flush();
+    assert.equal(posts.length, 2);
+    assert.equal(await outbox.pending(), 0);
   });
 
   for (const status of [409, 400]) {

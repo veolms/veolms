@@ -99,13 +99,19 @@ export function createRunCheck(deps: RunCheckDeps) {
     string,
     { labKey: string; site: string; plain: AttemptPlain }
   >();
-  let nodeVersion: Promise<string> | undefined;
-  const learnersNode = (node: string) =>
-    (nodeVersion ??= (
-      deps.nodeVersion?.(node) ?? Promise.resolve(process.version)
-    )
-      .then((v) => v.trim())
-      .catch(() => ""));
+  let nodeVersion: string | undefined;
+  /** Asked once per session; a failed `node -v` is not kept, so the next run asks again. */
+  const learnersNode = async (node: string) => {
+    if (nodeVersion !== undefined) return nodeVersion;
+    try {
+      const v = (
+        await (deps.nodeVersion?.(node) ?? Promise.resolve(process.version))
+      ).trim();
+      return (nodeVersion = v);
+    } catch {
+      return "";
+    }
+  };
 
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {

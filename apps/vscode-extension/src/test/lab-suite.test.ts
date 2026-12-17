@@ -8,6 +8,7 @@ import { ApiError } from "../api.ts";
 import {
   NOT_DOWNLOADED,
   createSuiteStore,
+  loadSealingKey,
   loadSuite,
   prefetchSuite,
   type SuiteStore,
@@ -174,5 +175,61 @@ describe("prefetchSuite (a lab opened online)", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("loadSealingKey", () => {
+  const KEY = { kid: "k1", publicKey: "pk" };
+  const keyApi = (get: () => Promise<unknown>) => ({ get: get as never });
+
+  it("keeps the key it was given and uses the kept copy when the site cannot be reached", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-key-"));
+    try {
+      const store = createSuiteStore(dir);
+      assert.equal(
+        await loadSealingKey(
+          {
+            api: keyApi(async () => {
+              throw new ApiError(503, "no key");
+            }),
+            store,
+          },
+          SITE,
+        ),
+        undefined,
+      );
+      assert.deepEqual(
+        await loadSealingKey({ api: keyApi(async () => KEY), store }, SITE),
+        KEY,
+      );
+      // Offline now: the kept copy stands in.
+      assert.deepEqual(
+        await loadSealingKey(
+          {
+            api: keyApi(async () => {
+              throw new ApiError(0, "offline");
+            }),
+            store,
+          },
+          SITE,
+        ),
+        KEY,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns the fresh key even when it cannot be kept", async () => {
+    const store = {
+      writeKey: async () => {
+        throw new Error("disk full");
+      },
+      readKey: async () => undefined,
+    } as unknown as SuiteStore;
+    assert.deepEqual(
+      await loadSealingKey({ api: keyApi(async () => KEY), store }, SITE),
+      KEY,
+    );
   });
 });

@@ -110,7 +110,8 @@ export async function loadSealingKey(
       "/coding-attempts/sealing-key",
       sealingKeyResponseSchema,
     );
-    await deps.store.writeKey(site, key);
+    // A key that could not be kept is still good for this send.
+    await deps.store.writeKey(site, key).catch(() => {});
     return key;
   } catch {
     return deps.store.readKey(site).catch(() => undefined);

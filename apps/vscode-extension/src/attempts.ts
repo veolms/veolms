@@ -120,42 +120,54 @@ export function createAttempts(root: string): Attempts {
     await writeAtomic(logFor(labKey), JSON.stringify(log));
   };
 
+  // One change to a lab's log at a time: add and setStatus read, change and write the whole file.
+  // shortcut: serialised inside this window only; two windows writing one lab's log at once can still lose a change.
+  const tails = new Map<string, Promise<unknown>>();
+  const serial = <T>(labKey: string, work: () => Promise<T>): Promise<T> => {
+    const run = (tails.get(labKey) ?? Promise.resolve()).then(work);
+    const tail = run.catch(() => {});
+    tails.set(labKey, tail);
+    void tail.then(() => tails.get(labKey) === tail && tails.delete(labKey));
+    return run;
+  };
+
   return {
     async list(labKey) {
       return (await load(labKey)).reverse();
     },
-    async add(labKey, files, report, versionId, meta) {
-      await mkdir(join(root, "blobs"), { recursive: true });
-      const hashes: Record<string, string> = {};
-      for (const f of files) {
-        const hash = sha256(f.content);
-        hashes[f.path] = hash;
-        await writeAtomic(join(root, "blobs", hash), f.content); // same text, same file
-      }
-      const log = await load(labKey);
-      const attempt: Attempt = {
-        n: (log.at(-1)?.n ?? 0) + 1,
-        at: new Date().toISOString(),
-        versionId,
-        files: hashes,
-        passed: report.results.filter((r) => r.passed).length,
-        total: report.results.length,
-        results: report.results,
-        status: meta?.status ?? "local",
-        attemptId: meta?.attemptId ?? null,
-        suiteHash: meta?.suiteHash ?? "",
-      };
-      log.push(attempt);
-      // Past the cap, the oldest failed attempts go first; passed ones stay.
-      // shortcut: blobs of dropped attempts stay on disk, sweep them if storage grows.
-      for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
-        if (log[i]!.passed < log[i]!.total || log[i]!.total === 0)
-          log.splice(i, 1);
-        else i++;
-      }
-      await save(labKey, log);
-      return attempt;
-    },
+    add: (labKey, files, report, versionId, meta) =>
+      serial(labKey, async () => {
+        await mkdir(join(root, "blobs"), { recursive: true });
+        const hashes: Record<string, string> = {};
+        for (const f of files) {
+          const hash = sha256(f.content);
+          hashes[f.path] = hash;
+          await writeAtomic(join(root, "blobs", hash), f.content); // same text, same file
+        }
+        const log = await load(labKey);
+        const attempt: Attempt = {
+          n: (log.at(-1)?.n ?? 0) + 1,
+          at: new Date().toISOString(),
+          versionId,
+          files: hashes,
+          passed: report.results.filter((r) => r.passed).length,
+          total: report.results.length,
+          results: report.results,
+          status: meta?.status ?? "local",
+          attemptId: meta?.attemptId ?? null,
+          suiteHash: meta?.suiteHash ?? "",
+        };
+        log.push(attempt);
+        // Past the cap, the oldest failed attempts go first; passed ones stay.
+        // shortcut: blobs of dropped attempts stay on disk, sweep them if storage grows.
+        for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
+          if (log[i]!.passed < log[i]!.total || log[i]!.total === 0)
+            log.splice(i, 1);
+          else i++;
+        }
+        await save(labKey, log);
+        return attempt;
+      }),
     async files(labKey, n) {
       const attempt = (await load(labKey)).find((a) => a.n === n);
       if (!attempt) return [];
@@ -166,13 +178,14 @@ export function createAttempts(root: string): Attempts {
         })),
       );
     },
-    async setStatus(labKey, attemptId, status, server) {
-      const log = await load(labKey);
-      const attempt = log.find((a) => a.attemptId === attemptId);
-      if (!attempt) return;
-      attempt.status = status;
-      if (server) attempt.server = server;
-      await save(labKey, log);
-    },
+    setStatus: (labKey, attemptId, status, server) =>
+      serial(labKey, async () => {
+        const log = await load(labKey);
+        const attempt = log.find((a) => a.attemptId === attemptId);
+        if (!attempt) return;
+        attempt.status = status;
+        if (server) attempt.server = server;
+        await save(labKey, log);
+      }),
   };
 }

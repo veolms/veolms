@@ -125,6 +125,7 @@ export async function activate(
     root: storageRoot,
     api,
     now: Date.now,
+    log: (line) => output.appendLine(line),
     onAnswer: async (labKey, attemptId, response) => {
       const { status, server } = answerToStatus(response);
       await attempts.setStatus(labKey, attemptId, status, server);
