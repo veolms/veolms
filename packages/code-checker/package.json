@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./harness": "./src/harness.ts",
     "./compile": "./src/compile.ts",
+    "./seal": "./src/seal.ts",
     "./sandbox/shared.js": "./src/sandbox/shared.js"
   },
   "scripts": {
