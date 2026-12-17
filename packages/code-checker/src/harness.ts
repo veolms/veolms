@@ -9,14 +9,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import { compileModule, needsCompile } from "./compile.ts";
-import { PREFIX, type CaseJob } from "./types.ts";
+import { createTestApi, type Veo } from "./test-api.ts";
+import { PREFIX, type CaseJob, type ScriptJob } from "./types.ts";
 
-interface Veo {
-  equal(a: unknown, b: unknown, approx?: boolean): boolean;
-  describe(value: unknown): string;
-  errorText(error: unknown): string;
-  slug(name: string): string;
-}
+// A test may replace process.exit; the harness keeps the real one.
+const realExit = process.exit.bind(process);
 
 const SOURCE_EXTENSIONS = [
   ".js",
@@ -31,7 +28,7 @@ const SOURCE_EXTENSIONS = [
 
 function send(message: Record<string, unknown>, done = false) {
   process.stdout.write(PREFIX + JSON.stringify(message) + "\n", () => {
-    if (done) process.exit(0);
+    if (done) realExit(0);
   });
 }
 
@@ -54,13 +51,14 @@ function clone(value: unknown) {
   }
 }
 
-function race(promise: Promise<unknown>, ms: number) {
+function race(promise: Promise<unknown>, ms: number, text?: string) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () =>
         reject(
           new Error(
-            `The returned promise did not settle within ${ms / 1000} s.`,
+            text ??
+              `The returned promise did not settle within ${ms / 1000} s.`,
           ),
         ),
       ms,
@@ -72,9 +70,9 @@ function race(promise: Promise<unknown>, ms: number) {
   });
 }
 
-async function main() {
-  const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as CaseJob;
-  const { dir, entry, test } = job;
+/** Loads shared.js and makes `require` compile the lab's JSX, TypeScript and import/export. */
+async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
+  const { dir, entry } = job;
   vm.runInThisContext(
     readFileSync(new URL("./sandbox/shared.js", import.meta.url), "utf8"),
   );
@@ -92,9 +90,10 @@ async function main() {
     );
   }
   const name = entry.name;
-  const suffix = name
-    ? `;try{module.exports.__veoEntry=typeof ${name}!=='undefined'?${name}:undefined}catch(__e){}`
-    : "";
+  const suffix =
+    withEntrySuffix && name
+      ? `;try{module.exports.__veoEntry=typeof ${name}!=='undefined'?${name}:undefined}catch(__e){}`
+      : "";
   const entryAbs = path.join(dir, entry.file);
   const require = createRequire(path.join(dir, "__veo_harness.cjs"));
   for (const ext of SOURCE_EXTENSIONS) {
@@ -105,6 +104,124 @@ async function main() {
       )._compile(filename === entryAbs ? code + "\n" + suffix : code, filename);
     };
   }
+  return { veo, require, entryAbs, name };
+}
+
+async function runScript(job: ScriptJob) {
+  const { dir, entry } = job;
+  const { veo, require } = await prepare(job, false);
+  const started = performance.now();
+  const finish = (result: Record<string, unknown>) =>
+    send(
+      {
+        type: "result",
+        ms: Math.round(performance.now() - started),
+        ...result,
+      },
+      true,
+    );
+  const errors: unknown[] = [];
+  process.on("uncaughtException", (error) => errors.push(error));
+  process.on("unhandledRejection", (error) => errors.push(error));
+  const api = createTestApi({
+    veo,
+    dir,
+    entryFile: entry.file,
+    node: job.node,
+    hookFile: job.hookFile,
+  });
+  send({ type: "loading" });
+  try {
+    const testsName = /\.tsx?$/.test(entry.file) ? "tests.ts" : "tests.js";
+    const source = needsCompile(testsName, job.testSource)
+      ? await compileModule(testsName, job.testSource)
+      : job.testSource;
+    const load = new Function(
+      "require",
+      "test",
+      "it",
+      "expect",
+      "run",
+      "fn",
+      "describe",
+      "server",
+      "exports",
+      "module",
+      source + "\n//# sourceURL=tests.js",
+    );
+    const holder = { exports: {} };
+    load(
+      require,
+      api.test,
+      api.test,
+      api.expect,
+      api.run,
+      api.fn,
+      api.describe,
+      api.server,
+      holder.exports,
+      holder,
+    );
+  } catch (error) {
+    finish({
+      passed: false,
+      message: "The tests could not load: " + veo.errorText(error),
+    });
+    return;
+  }
+  // The website's ids: slug of the name, a repeat gets -2, -3.
+  const seen: Record<string, number> = {};
+  const mine = api.registered.find((t) => {
+    let id = veo.slug(t.name);
+    const count = (seen[id] = (seen[id] ?? 0) + 1);
+    if (count > 1) id = id + "-" + count;
+    return id === job.testId;
+  });
+  if (!mine) {
+    finish({
+      passed: false,
+      message: "This check is no longer in the test file.",
+    });
+    return;
+  }
+  process.exit = ((code?: number) => {
+    const error = new Error("process.exit(" + (code ?? 0) + ")");
+    (error as { __veoExit?: boolean }).__veoExit = true;
+    throw error;
+  }) as typeof process.exit;
+  send({ type: "start" });
+  const begun = performance.now();
+  try {
+    await race(
+      Promise.resolve().then(() => mine.fn()),
+      job.timeoutMs,
+      "The test did not finish within " + job.timeoutMs / 1000 + " s.",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (errors.length) throw errors[0];
+    api.stopAll();
+    finish({ passed: true, ms: Math.round(performance.now() - begun) });
+  } catch (error) {
+    api.stopAll();
+    const where = locate(error, job.files, dir);
+    finish({
+      passed: false,
+      ms: Math.round(performance.now() - begun),
+      message: (error as { __veoExit?: boolean })?.__veoExit
+        ? "The program called " + (error as Error).message + " during the test."
+        : veo.errorText(error),
+      file: where?.file,
+      line: where?.line,
+    });
+  }
+}
+
+async function main() {
+  const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as
+    CaseJob | ScriptJob;
+  if ("testSource" in job) return runScript(job);
+  const { dir, test } = job;
+  const { veo, require, entryAbs, name } = await prepare(job, true);
 
   const uncaught: unknown[] = [];
   process.on("uncaughtException", (error) => uncaught.push(error));

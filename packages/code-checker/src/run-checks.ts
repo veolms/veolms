@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { CODING_LIMITS } from "@veolms/contracts";
 import {
   PREFIX,
@@ -10,6 +11,7 @@ import {
   type CheckOptions,
   type CheckReport,
   type CheckResult,
+  type ScriptJob,
 } from "./types.ts";
 
 const KILL_GRACE_MS = 300;
@@ -22,20 +24,23 @@ export async function runChecks(
 ): Promise<CheckReport> {
   const began = Date.now();
   const { tests } = input;
-  if (tests.format !== "cases") {
-    return {
-      results: [],
-      durationMs: 0,
-      error: "This check format is not supported yet.",
-    };
-  }
   const dir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
   const results: CheckResult[] = [];
   let error: string | undefined;
   try {
     for (const file of input.files) {
       const target = path.resolve(dir, file.path);
-      if (path.relative(dir, target).startsWith("..")) continue; // never write outside the folder
+      const rel = path.relative(dir, target);
+      if (
+        path.isAbsolute(rel) ||
+        rel === ".." ||
+        rel.startsWith(".." + path.sep)
+      )
+        return {
+          results: [],
+          durationMs: Date.now() - began,
+          error: `The file "${file.path}" is outside the lab folder.`,
+        };
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, file.content);
     }
@@ -43,21 +48,68 @@ export async function runChecks(
       ? ["--import", import.meta.resolve("tsx/esm"), options.harness]
       : [options.harness];
     const files = input.files.map((file) => file.path);
-    for (const [index, test] of tests.cases.entries()) {
+    const hookFile = fileURLToPath(
+      new URL("./server-hook.cjs", import.meta.url),
+    );
+    const jobs: {
+      base: CheckResult;
+      job: CaseJob | ScriptJob;
+      timeoutMs: number;
+    }[] =
+      tests.format === "cases"
+        ? tests.cases.map((test) => {
+            const timeoutMs =
+              test.timeoutMs ?? CODING_LIMITS.defaultTestTimeoutMs;
+            return {
+              timeoutMs,
+              base: {
+                id: test.id,
+                name: test.name,
+                hidden: test.hidden,
+                passed: false,
+                ms: 0,
+                call: `${input.entry.name ?? "fn"}(${test.args.map((a) => JSON.stringify(a)).join(", ")})`,
+              },
+              job: {
+                dir,
+                entry: input.entry,
+                files,
+                test: {
+                  id: test.id,
+                  args: test.args,
+                  expected: test.expected,
+                  compare: test.compare,
+                  timeoutMs,
+                },
+              },
+            };
+          })
+        : tests.tests.map((test) => {
+            const timeoutMs =
+              tests.timeoutMs ?? CODING_LIMITS.defaultTestTimeoutMs;
+            return {
+              timeoutMs,
+              base: {
+                id: test.id,
+                name: test.name,
+                hidden: test.hidden,
+                passed: false,
+                ms: 0,
+              },
+              job: {
+                dir,
+                entry: input.entry,
+                files,
+                node: options.node,
+                hookFile,
+                testSource: tests.source,
+                testId: test.id,
+                timeoutMs,
+              },
+            };
+          });
+    for (const [index, { base, job, timeoutMs }] of jobs.entries()) {
       if (options.signal?.aborted) break;
-      const timeoutMs = test.timeoutMs ?? CODING_LIMITS.defaultTestTimeoutMs;
-      const job: CaseJob = {
-        dir,
-        entry: input.entry,
-        files,
-        test: {
-          id: test.id,
-          args: test.args,
-          expected: test.expected,
-          compare: test.compare,
-          timeoutMs,
-        },
-      };
       const jobFile = path.join(dir, `.veo-job-${index}.json`);
       await writeFile(jobFile, JSON.stringify(job));
       const outcome = await runCase(
@@ -67,15 +119,7 @@ export async function runChecks(
         timeoutMs,
       );
       if (outcome === "aborted") break;
-      const result: CheckResult = {
-        id: test.id,
-        name: test.name,
-        hidden: test.hidden,
-        passed: false,
-        ms: 0,
-        call: `${input.entry.name ?? "fn"}(${test.args.map((a) => JSON.stringify(a)).join(", ")})`,
-        ...outcome,
-      };
+      const result: CheckResult = { ...base, ...outcome };
       results.push(result);
       options.onResult?.(result);
     }
@@ -105,6 +149,7 @@ function runCase(
       shell: false,
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
@@ -119,7 +164,7 @@ function runCase(
       // Wait for the process to go: Windows cannot delete its working folder while it runs.
       if (child.exitCode === null && child.signalCode === null) {
         child.once("close", () => resolve(value));
-        child.kill();
+        killTree(child);
       } else resolve(value);
     };
     const onAbort = () => done("aborted");
@@ -141,9 +186,12 @@ function runCase(
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
         if (!line.startsWith(PREFIX)) continue;
-        const message = JSON.parse(line.slice(PREFIX.length)) as {
-          type: string;
-        } & Outcome;
+        let message: { type: string } & Outcome;
+        try {
+          message = JSON.parse(line.slice(PREFIX.length));
+        } catch {
+          continue; // a learner line that only looks like ours
+        }
         if (message.type === "loading") {
           arm(
             LOAD_LIMIT_MS,
@@ -179,4 +227,20 @@ function runCase(
       ),
     );
   });
+}
+
+/** Stops the harness and any server or program it started. */
+function killTree(child: ChildProcess) {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32")
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
+  else {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  }
 }

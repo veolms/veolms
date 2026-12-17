@@ -54,3 +54,16 @@ export interface CaseJob {
     timeoutMs: number;
   };
 }
+
+/** What run-checks hands the harness for one script test (written as job.json). */
+export interface ScriptJob {
+  dir: string;
+  entry: CodingEntry;
+  files: string[];
+  node: string;
+  hookFile: string;
+  testSource: string;
+  /** The stored id of the test to run. */
+  testId: string;
+  timeoutMs: number;
+}

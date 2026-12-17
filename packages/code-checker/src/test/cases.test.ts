@@ -186,7 +186,7 @@ test("runs from a folder whose name has spaces and Devanagari letters", async ()
 test("stops at once when the signal aborts, with no result after the abort", async () => {
   const controller = new AbortController();
   const seen: unknown[] = [];
-  const started = Date.now();
+  let abortedAt = 0;
   const report = await run(
     lab(
       [
@@ -204,10 +204,14 @@ test("stops at once when the signal aborts, with no result after the abort", asy
     controller.signal,
     (r) => {
       seen.push(r);
-      setTimeout(() => controller.abort(), 700);
+      setTimeout(() => {
+        abortedAt = Date.now();
+        controller.abort();
+      }, 700);
     },
   );
-  assert.ok(Date.now() - started < 1900, "did not wait for the 2 s timeout");
+  // Measured from the abort, so a slow machine cannot fail it: it must not wait out the 2 s timeout.
+  assert.ok(Date.now() - abortedAt < 1900, "did not wait for the 2 s timeout");
   assert.equal(report.results.length, 1);
   assert.equal(seen.length, 1);
 });
