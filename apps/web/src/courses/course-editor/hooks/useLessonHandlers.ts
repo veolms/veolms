@@ -1097,7 +1097,7 @@ export function useLessonHandlers({
   };
 
   const handleLessonMediaAttached = async (
-    sectionId: string,
+    givenSectionId: string,
     lessonId: string,
     mediaAssetId: string,
   ): Promise<boolean> => {
@@ -1106,9 +1106,19 @@ export function useLessonHandlers({
     // same time"). Attach after it.
     await inFlightLessonSavesRef.current.get(lessonId)?.catch(() => false);
     const currentSections = sectionsRef.current || sections;
-    const lesson = currentSections
-      .find((section) => section.id === sectionId)
-      ?.lessons.find((item) => item.id === lessonId);
+    // The lesson may have been moved to another section while it uploaded.
+    const owner =
+      currentSections.find(
+        (section) =>
+          section.id === givenSectionId &&
+          section.lessons.some((item) => item.id === lessonId),
+      ) ??
+      currentSections.find((section) =>
+        section.lessons.some((item) => item.id === lessonId),
+      );
+    if (!owner) return false;
+    const sectionId = owner.id;
+    const lesson = owner.lessons.find((item) => item.id === lessonId);
     if (!lesson) return false;
 
     const courseId = currentCourseIdRef.current || currentCourseId;

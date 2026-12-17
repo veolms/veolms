@@ -32,6 +32,8 @@ export interface ResumableVideoUploadOptions {
   signal?: AbortSignal;
   /** Whether an abort means "discard" rather than "pause and keep for later". */
   discardOnAbort?: () => boolean;
+  /** Keeps this upload's checkpoint apart from the same file sent elsewhere. */
+  scope?: string;
 }
 
 export interface ResumableVideoUploadResult {
@@ -43,8 +45,10 @@ export interface ResumableVideoUploadResult {
 function checkpointKey(
   file: File,
   visibility: PresignMediaRequest["visibility"],
+  scope?: string,
 ): string {
-  return `${CHECKPOINT_PREFIX}:${visibility}:${file.name}:${file.size}:${file.lastModified}`;
+  // The scope (a lesson) keeps the same file sent to two lessons apart.
+  return `${CHECKPOINT_PREFIX}:${scope ? `${scope}:` : ""}${visibility}:${file.name}:${file.size}:${file.lastModified}`;
 }
 
 function getStorage(): Storage | null {
@@ -59,11 +63,12 @@ function getStorage(): Storage | null {
 export function readVideoUploadCheckpoint(
   file: File,
   visibility: PresignMediaRequest["visibility"] = "protected",
+  scope?: string,
 ): VideoUploadCheckpoint | null {
   const storage = getStorage();
   if (!storage) return null;
   try {
-    const raw = storage.getItem(checkpointKey(file, visibility));
+    const raw = storage.getItem(checkpointKey(file, visibility, scope));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<VideoUploadCheckpoint>;
     if (
@@ -90,12 +95,13 @@ export function readVideoUploadCheckpoint(
 function writeVideoUploadCheckpoint(
   file: File,
   checkpoint: VideoUploadCheckpoint,
+  scope?: string,
 ): void {
   const storage = getStorage();
   if (!storage) return;
   try {
     storage.setItem(
-      checkpointKey(file, checkpoint.visibility),
+      checkpointKey(file, checkpoint.visibility, scope),
       JSON.stringify(checkpoint),
     );
   } catch {
@@ -106,11 +112,12 @@ function writeVideoUploadCheckpoint(
 function clearVideoUploadCheckpoint(
   file: File,
   visibility: PresignMediaRequest["visibility"],
+  scope?: string,
 ): void {
   const storage = getStorage();
   if (!storage) return;
   try {
-    storage.removeItem(checkpointKey(file, visibility));
+    storage.removeItem(checkpointKey(file, visibility, scope));
   } catch {
     // Ignore storage failures on cleanup.
   }
@@ -362,7 +369,7 @@ export async function uploadVideoResumable(
   let completed = new Map<number, { partNumber: number; size: number }>();
   let resumed = false;
 
-  const existing = readVideoUploadCheckpoint(file, visibility);
+  const existing = readVideoUploadCheckpoint(file, visibility, options.scope);
   if (existing) {
     try {
       const status = await mediaService.getMultipartUploadStatus(
@@ -382,7 +389,7 @@ export async function uploadVideoResumable(
       if (apiError.code === "UPLOAD_ALREADY_COMPLETED") {
         // The parts were joined but the checkpoint was not cleared (for
         // example the tab closed right after completion). Reuse that asset.
-        clearVideoUploadCheckpoint(file, visibility);
+        clearVideoUploadCheckpoint(file, visibility, options.scope);
         options.onProgress?.({
           loadedBytes: totalBytes,
           totalBytes,
@@ -400,7 +407,7 @@ export async function uploadVideoResumable(
         // than starting a second upload and orphaning the joined object.
         try {
           await mediaService.confirmUpload(existing.mediaAssetId);
-          clearVideoUploadCheckpoint(file, visibility);
+          clearVideoUploadCheckpoint(file, visibility, options.scope);
           options.onProgress?.({
             loadedBytes: totalBytes,
             totalBytes,
@@ -427,7 +434,7 @@ export async function uploadVideoResumable(
         throw error;
       }
       // The server-side session expired or no longer exists; start a new one.
-      clearVideoUploadCheckpoint(file, visibility);
+      clearVideoUploadCheckpoint(file, visibility, options.scope);
       mediaAssetId = null;
     }
   }
@@ -443,14 +450,18 @@ export async function uploadVideoResumable(
     partSize = started.partSize;
     totalParts = started.totalParts;
     completed = new Map();
-    writeVideoUploadCheckpoint(file, {
-      mediaAssetId,
-      fileSize: file.size,
-      partSize,
-      totalParts,
-      visibility,
-      updatedAt: Date.now(),
-    });
+    writeVideoUploadCheckpoint(
+      file,
+      {
+        mediaAssetId,
+        fileSize: file.size,
+        partSize,
+        totalParts,
+        visibility,
+        updatedAt: Date.now(),
+      },
+      options.scope,
+    );
   }
 
   const loadedByPart = new Map<number, number>();
@@ -553,7 +564,7 @@ export async function uploadVideoResumable(
     }
 
     await mediaService.completeMultipartUpload(mediaAssetId);
-    clearVideoUploadCheckpoint(file, visibility);
+    clearVideoUploadCheckpoint(file, visibility, options.scope);
 
     options.onProgress?.({
       loadedBytes: totalBytes,
@@ -565,7 +576,7 @@ export async function uploadVideoResumable(
   } catch (error) {
     controller.abort();
     if (isAbortError(error) && options.discardOnAbort?.() && mediaAssetId) {
-      clearVideoUploadCheckpoint(file, visibility);
+      clearVideoUploadCheckpoint(file, visibility, options.scope);
       await mediaService
         .abortMultipartUpload(mediaAssetId)
         .catch(() => undefined);
@@ -573,5 +584,23 @@ export async function uploadVideoResumable(
     throw error;
   } finally {
     signal.removeEventListener("abort", onExternalAbort);
+  }
+}
+
+/**
+ * Forgets an upload that is not running any more: its checkpoint, and the
+ * parts storage still holds for it.
+ */
+export async function discardVideoUpload(
+  file: File,
+  visibility: PresignMediaRequest["visibility"],
+  scope?: string,
+): Promise<void> {
+  const checkpoint = readVideoUploadCheckpoint(file, visibility, scope);
+  clearVideoUploadCheckpoint(file, visibility, scope);
+  if (checkpoint) {
+    await mediaService
+      .abortMultipartUpload(checkpoint.mediaAssetId)
+      .catch(() => undefined);
   }
 }

@@ -983,7 +983,11 @@ export const LessonVideoUpload = forwardRef<
       setCandidateMediaId(null);
       setActiveMediaId(mediaAssetId ?? null);
       setResumeAvailable(
-        readVideoUploadCheckpoint(file, visibility ?? "protected") !== null,
+        readVideoUploadCheckpoint(
+          file,
+          visibility ?? "protected",
+          keeperKey,
+        ) !== null,
       );
       onPreviewFile?.(file);
       setSelectedFile(file);

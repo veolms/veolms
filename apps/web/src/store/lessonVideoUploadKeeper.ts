@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from "react";
 import type { PresignMediaRequest } from "@veolms/contracts";
 import { getApiError } from "../lib/api-error";
-import { mediaService, uploadVideoResumable } from "../services/media";
+import {
+  discardVideoUpload,
+  mediaService,
+  uploadVideoResumable,
+} from "../services/media";
 import {
   isNewBuildWaiting,
   setKeptVideoUploadActive,
@@ -68,6 +72,8 @@ interface Runtime {
 }
 
 const AUTO_RESUME_DELAYS_MS = [2_000, 5_000, 10_000];
+/** Failed status checks in a row (about a minute) before giving up. */
+const MAX_STATUS_MISSES = 15;
 const POLL_MS = 4_000;
 const ATTACH_FAILED = "The video could not be attached to this lesson.";
 
@@ -81,11 +87,16 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
+/** Whether an upload in this state is still going (a failed one is not). */
+function isWorking(status: KeptUpload["status"]) {
+  return status !== "failed" && status !== "attach-failed";
+}
+
 function patch(key: string, changes: Partial<KeptUpload>) {
   const current = entries.get(key);
   if (!current) return;
   entries = new Map(entries).set(key, { ...current, ...changes });
-  setKeptVideoUploadActive(key, entries.get(key)!.status !== "failed");
+  setKeptVideoUploadActive(key, isWorking(entries.get(key)!.status));
   emit();
 }
 
@@ -165,6 +176,7 @@ async function runTransfer(key: string, controller: AbortController) {
       const result = await uploadVideoResumable({
         file: entry.file,
         visibility: entry.visibility,
+        scope: key,
         signal: controller.signal,
         discardOnAbort: () => runtime.discard,
         onResuming: ({ loadedBytes, percent }) =>
@@ -203,6 +215,10 @@ async function runTransfer(key: string, controller: AbortController) {
       try {
         await wait(delay, controller.signal);
       } catch {
+        // Cancelled between two tries: storage still holds the parts.
+        if (runtime.discard) {
+          void discardVideoUpload(entry.file, entry.visibility, key);
+        }
         return;
       }
     }
@@ -233,12 +249,19 @@ async function attachUnwatched(key: string, runtime: Runtime) {
   if (!entry?.mediaAssetId || !unwatched()) return;
 
   if (!entry.attachNow) {
+    let misses = 0;
     for (;;) {
       try {
         const progress = await mediaService.getVideoJobProgress(
           entry.mediaAssetId,
         );
-        if (progress.status === "ready" || progress.status === "completed") {
+        misses = 0;
+        // A video that plays is ready, even if a higher quality failed.
+        if (
+          progress.playbackReady ||
+          progress.status === "ready" ||
+          progress.status === "completed"
+        ) {
           break;
         }
         if (progress.status === "failed" || progress.status === "cancelled") {
@@ -251,7 +274,18 @@ async function attachUnwatched(key: string, runtime: Runtime) {
           return;
         }
       } catch {
-        // A hiccup in the status call: ask again.
+        // A hiccup in the status call: ask again, but not for ever (the
+        // video may be gone, or we may no longer be allowed to see it).
+        misses += 1;
+        if (misses >= MAX_STATUS_MISSES) {
+          if (unwatched()) {
+            patch(key, {
+              status: "failed",
+              error: "The new video could not be checked.",
+            });
+          }
+          return;
+        }
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       if (!unwatched()) return;
@@ -333,6 +367,11 @@ export function retryKeptUpload(key: string) {
 
 /** Stops for good: the file is dropped and storage forgets the parts. */
 export function cancelKeptUpload(key: string) {
+  const entry = entries.get(key);
+  if (entry?.status === "failed" && !entry.mediaAssetId) {
+    // Nothing is sending: storage still holds the parts of the failed try.
+    void discardVideoUpload(entry.file, entry.visibility, key);
+  }
   const runtime = runtimes.get(key);
   if (runtime) {
     runtime.discard = true;
@@ -345,6 +384,13 @@ export function cancelKeptUpload(key: string) {
 /** The author leaves the editor: stop sending, keep the checkpoint. */
 export function pauseKeptUploads() {
   for (const [key, entry] of entries) {
+    // A failed try belongs to the editor that is closing (its checkpoint is
+    // kept, so choosing the file again resumes): another editor must not show
+    // it. A sent video that could not be attached stays, for its Retry.
+    if (entry.status === "failed") {
+      remove(key);
+      continue;
+    }
     if (entry.status !== "uploading" && entry.status !== "confirming") continue;
     const runtime = runtimes.get(key);
     if (runtime) {
@@ -422,7 +468,7 @@ export function useKeptUpload(key: string | null): KeptUpload | null {
 
 /** Whether a video is still being sent, or waits to be added to its lesson. */
 export function useUploadsRunning(): boolean {
-  return useKeptUploads().some((upload) => upload.status !== "failed");
+  return useKeptUploads().some((upload) => isWorking(upload.status));
 }
 
 export function useKeptUploads(): readonly KeptUpload[] {
