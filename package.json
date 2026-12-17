@@ -44,9 +44,10 @@
     "test:browser": "pnpm --filter @veolms/web test:browser",
     "test:notes": "pnpm --filter @veolms/lesson-notes test",
     "test:image-editor": "pnpm --filter @veolms/image-editor test",
-    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:flows && pnpm test:browser",
+    "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:web-core && pnpm test:flows && pnpm test:browser",
     "migration:create": "pnpm --filter @veolms/database migration:create",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:web-core": "pnpm --filter @veolms/web-core test"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",

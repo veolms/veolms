@@ -1,7 +1,13 @@
 /*
- * The site's service worker. It does one job: chat notifications that
- * arrive while no tab is open (Web Push). It caches nothing and handles no
- * requests, so pages load exactly as they do without it.
+ * The site's service worker. It does two jobs:
+ * - chat notifications that arrive while no tab is open (Web Push);
+ * - the theme editor's assets, kept on the device so the editor opens from
+ *   the cache (packages/web-core/src/service-worker/editor-cache.js).
+ *
+ * Pages otherwise load exactly as they do without it: the editor cache only
+ * answers the URLs in the build's editor-assets.json, and never an API or
+ * auth response. Warming guarantees editor static asset reuse only, not
+ * offline settings or other authenticated data.
  *
  * A push carries one message, already encrypted for this browser (see
  * apps/api/src/modules/notifications/push/push-message.ts, WebPushMessage).
@@ -17,8 +23,8 @@
  * own there must load this file inside it (`importScripts("/sw.js")`, as
  * cloud's offline-sw.js does), or pushes reach a worker that cannot show
  * them. The page keeps whatever worker the site already runs
- * (services/webPush/webPush.ts, registration()). Top-level names here
- * must not clash with that worker's.
+ * (services/serviceWorker.ts, ensureSiteServiceWorker). Top-level names here
+ * and in the imported cache script must not clash with that worker's.
  */
 
 const PREFS_DB = "veolms-push";
@@ -26,6 +32,64 @@ const PREFS_STORE = "prefs";
 const PREFS_KEY = "device";
 const ICON = "/static/app-icon-192.png";
 const MAX_LINES = 5;
+
+/*
+ * The theme editor's asset cache (packages/web-core/src/service-worker/
+ * editor-cache.js, served as /sw-editor-cache.js). It is a separate script
+ * because it is long and tested on its own; it is not a second worker. All
+ * of its names stay inside this function, so neither this worker nor the
+ * cloud worker that importScripts("/sw.js") sees a new top-level binding.
+ * A missing script only loses the cache; push notifications still work.
+ */
+(function () {
+  let runtime = null;
+  try {
+    importScripts("/sw-editor-cache.js");
+    const cacheApi = self.VeoEditorCache;
+    if (cacheApi && self.caches && self.indexedDB) {
+      runtime = cacheApi.createEditorCache({
+        caches: self.caches,
+        metaStore: cacheApi.createIndexedDbMetaStore(self.indexedDB),
+        fetchImpl: (input, init) => fetch(input, init),
+        now: () => Date.now(),
+        scopeUrl: self.registration.scope,
+        bootstrapManifest: cacheApi.bootstrapManifest,
+        log: (...args) => console.warn("[editor-cache]", ...args),
+      });
+      void runtime.init();
+    }
+  } catch {
+    runtime = null;
+  }
+
+  if (!runtime) return;
+
+  // Opportunistic maintenance when the worker takes over: expired resources
+  // are dropped, and an older build's cache is pruned only once the current
+  // build has been warmed fully.
+  self.addEventListener("activate", (event) => {
+    event.waitUntil(
+      runtime
+        .init()
+        .then(() => runtime.cleanup())
+        .catch(() => {}),
+    );
+  });
+
+  self.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.type !== "veolms:editor-cache-warm") return;
+    event.waitUntil(runtime.warm().catch(() => {}));
+  });
+
+  self.addEventListener("fetch", (event) => {
+    try {
+      runtime.handleFetch(event);
+    } catch (error) {
+      console.warn("[editor-cache] fetch hook failed", error);
+    }
+  });
+})();
 
 self.addEventListener("install", () => {
   self.skipWaiting();

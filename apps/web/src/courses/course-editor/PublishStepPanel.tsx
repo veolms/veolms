@@ -25,6 +25,8 @@ export interface PublishStepPanelProps {
   onCheckAgain: () => void;
   /** Opens a part from its checklist row. */
   onOpenPart: (part: CourseEditorStepId) => void;
+  /** Takes the author to the section or lesson a Curriculum problem names. */
+  onGoToIssue?: (target: { sectionId?: string; lessonId?: string }) => void;
   /** Why the last publish was refused, if it was. */
   publishValidationError: string | null;
 }
@@ -45,6 +47,7 @@ export function PublishStepPanel({
   onUnpublish,
   onCheckAgain,
   onOpenPart,
+  onGoToIssue,
   publishValidationError,
 }: PublishStepPanelProps) {
   return (
@@ -69,6 +72,7 @@ export function PublishStepPanel({
             factData={factData}
             onCheckAgain={onCheckAgain}
             onOpenPart={onOpenPart}
+            onGoToIssue={onGoToIssue}
           />
         </div>
         <CourseEditSection

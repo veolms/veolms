@@ -1153,6 +1153,13 @@ const serverConfigSchema = z.object({
   CODE_ATTEMPT_SEALING_KID: z.string().optional(),
 
   // Razorpay Gateway
+  /**
+   * Whether production refuses to start without the Razorpay keys. Our own
+   * servers keep the default (true) so a lost key fails loudly. A
+   * self-hosted academy that does not sell yet sets it to false: the API
+   * starts, and a paid checkout answers "not configured" until keys are added.
+   */
+  PAYMENTS_REQUIRED: booleanEnvironmentValueSchema.default(true),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
@@ -1279,6 +1286,7 @@ const REQUIRED_IN_PRODUCTION: Array<keyof ParsedServerConfig> = [
 ];
 
 function findMissingRequiredInProduction(parsed: ParsedServerConfig): string[] {
+  if (!parsed.PAYMENTS_REQUIRED) return [];
   return REQUIRED_IN_PRODUCTION.filter((key) => !parsed[key]);
 }
 

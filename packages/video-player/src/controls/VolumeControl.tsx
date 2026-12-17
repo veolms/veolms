@@ -29,9 +29,10 @@ export function VolumeControl({
   const showPercent = Boolean(usePlayerTheme().chrome?.volumePercent);
   const groupRef = useRef<HTMLDivElement>(null);
   // Whatever changes the volume here, the player says it at the top
-  // (controller.showVolume), as it does for the Up and Down keys.
+  // (controller.showVolume), as it does for the Up and Down keys. It is the
+  // person's volume: the phone's media volume when the player has it.
   const changeVolume = (next: number) => {
-    controller.setVolume(next);
+    controller.setUserVolume(next);
     controller.showVolume(next);
   };
   const setVolumeFromPointer = (event: PointerEvent<HTMLInputElement>) => {
@@ -61,7 +62,7 @@ export function VolumeControl({
           ) * 100,
         ) / 100;
       if (nextVolume === displayedVolume) return;
-      controller.setVolume(nextVolume);
+      controller.setUserVolume(nextVolume);
       controller.showVolume(nextVolume, direction);
     };
 

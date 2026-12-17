@@ -1,4 +1,5 @@
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
 import { PrefetchPageLinks, useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
@@ -36,6 +37,7 @@ import { academyThemes } from "./themes";
 import type { NavigateTo } from "./routing/navigation";
 import {
   LogoutConfirmModal,
+  NotificationsDrawer,
   Drawer,
   DrawerContent,
   DrawerTitle,
@@ -82,6 +84,7 @@ import { useSidebarPresentation } from "./shell/hooks/useSidebarPresentation";
 import { useEmbedMode } from "./shell/embedMode";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
+import { useCustomThemeControls } from "./custom-themes/useCustomThemeControls";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
 import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
@@ -436,6 +439,8 @@ export function CoursesPage({
     appliedThemeRef,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
@@ -629,7 +634,7 @@ export function CoursesPage({
     setSidebarOverlaySwipeOffset,
     compactNavigation,
     setEdgeSidebarOpen,
-    setPalettePreviewTheme,
+    revertPalettePreviewRef,
     mobileSidebarNavigationActive,
     showSidebarAppearanceControl,
     showSidebarThemeIcon,
@@ -812,6 +817,8 @@ export function CoursesPage({
     setIsFullscreen,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     appearanceControlsRef,
@@ -823,15 +830,51 @@ export function CoursesPage({
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
   });
+  useCustomThemeControls({
+    accountId: activeUser?.id ?? null,
+    storedPreferencesReady,
+    themePreference: theme,
+    setResolvedTheme,
+    displayedAcademyTheme,
+    setAppliedAcademyTheme,
+    appliedPaletteRef,
+  });
   // The bell in the sidebar's bottom row (and the phone menu's).
   const dockUnreadNotificationCount = isAuthenticated
     ? unreadNotificationCount
     : 0;
+  // The bell opens the notifications as a drawer over the page.
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
+  // /notifications (links from pushes and emails) is not a page: it opens
+  // the drawer over Home. The drawer opens only once the address is Home:
+  // opened earlier, the address change would replace the drawer's own Back
+  // step and close it again (seen on a full page load).
+  const [notificationsAfterRedirect, setNotificationsAfterRedirect] =
+    useState(false);
+  useEffect(() => {
+    // Signed out, the sign-in window comes first; it returns here after.
+    if (!isAuthenticated) return;
+    if (/^\/notifications\/?$/u.test(locationPathname)) {
+      setNotificationsAfterRedirect(true);
+      onNavigatePage("/", { replace: true });
+    } else if (notificationsAfterRedirect) {
+      setNotificationsAfterRedirect(false);
+      setNotificationsOpen(true);
+    } else if (takeReopenNotificationsOnBack()) {
+      setNotificationsOpen(true);
+    }
+  }, [
+    isAuthenticated,
+    locationPathname,
+    notificationsAfterRedirect,
+    onNavigatePage,
+  ]);
   const openNotifications = () => {
     setSettingsQuickMenu(null);
     setReadingModeMenu(null);
     setEdgeSidebarOpen(false);
-    dismissMobileMenuThen(() => onNavigatePage("/notifications"));
+    dismissMobileMenuThen(() => setNotificationsOpen(true));
   };
   const {
     previewAcademyTheme,
@@ -852,6 +895,8 @@ export function CoursesPage({
     setReadingModeMenu,
     setMobilePaletteMenu,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,
     appearanceModeTriggerRef,
@@ -1651,6 +1696,17 @@ export function CoursesPage({
               </div>
             </DrawerContent>
           </Drawer>
+        </Suspense>
+      ) : null}
+
+      {notificationsOpen ? (
+        <Suspense fallback={null}>
+          <NotificationsDrawer
+            open
+            onClose={closeNotifications}
+            onNavigate={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       ) : null}
 

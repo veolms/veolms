@@ -28,3 +28,6 @@ tasks/
 # Browser tests (apps/web/tests/journeys): what the last run left
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Written by deploy/install.sh (release stamp for the website build)
+/.release

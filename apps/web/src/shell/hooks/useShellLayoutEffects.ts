@@ -21,6 +21,10 @@ import type { ThemeRevealOrigin } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import { getInitialAcademyTheme, persistAcademyTheme } from "../../themes";
 import {
+  getForcedCustomThemeMode,
+  repaintCustomTheme,
+} from "../../custom-themes/customThemeRuntime";
+import {
   persistDisplayMode,
   readInitialDisplayMode,
 } from "../../store/appearanceDefaults";
@@ -234,11 +238,20 @@ export function useShellLayoutEffects({
       // applications find it null and reveal from the CSS corner fallback.
       const pointerOrigin = themeRevealOriginRef.current;
       themeRevealOriginRef.current = null;
+      // A one-variant custom theme owns the mode: paint the mode it supplies
+      // while the account's own appearance preference stays saved (and comes
+      // back when the custom theme is cleared).
       const nextTheme =
-        theme === "device" ? (media.matches ? "dark" : "light") : theme;
+        getForcedCustomThemeMode() ??
+        (theme === "device" ? (media.matches ? "dark" : "light") : theme);
       const commit = () => {
         document.documentElement.dataset.theme = nextTheme;
         document.documentElement.dataset.appearance = theme;
+        // A two-variant custom theme keeps its inline tokens for the mode it
+        // was painted in. Repaint them in the same commit, including when
+        // the device's own light/dark answer changes, so the tokens and the
+        // root's mode never disagree.
+        repaintCustomTheme();
       };
       // Reveal light/dark flips with the circular view transition, but skip it
       // for the initial application so startup stays instant.

@@ -1,0 +1,22 @@
+# Keep the build context small and free of local secrets.
+.git
+.claude
+.github
+.husky
+.vscode
+.turbo
+.pnpm-store
+node_modules
+**/node_modules
+**/.react-router
+**/build
+**/coverage
+**/*.log
+safari-audit-screenshots
+.prettiercache
+.env
+.env.*
+**/.env
+**/.env.*
+deploy/.env
+deploy/backups

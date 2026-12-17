@@ -32,7 +32,15 @@ import { PlayerController } from "./PlayerController";
 import type { VideoPlayerEventListener } from "./playerEvents";
 import type { PlayerSnapshot } from "./playerState";
 import { usePlayerZoomGestures } from "../hooks/usePlayerZoomGestures";
+import {
+  usePlayerSystemBrightness,
+  type PlayerSystemBrightness,
+} from "../hooks/usePlayerSystemBrightness";
 import { usePlayerFullscreenSwipe } from "../hooks/usePlayerFullscreenSwipe";
+import {
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+} from "../hooks/usePlayerSystemVolume";
 import { usePlaybackWakeLock } from "../hooks/usePlaybackWakeLock";
 import {
   usePlayerSwipeAdjustments,
@@ -109,10 +117,23 @@ export interface PlayerRootProps extends Omit<
   interactionMode?: PlayerInteractionMode;
   /** Enables left-edge brightness & right-edge volume vertical swipes. Defaults to "fullscreen". */
   swipeAdjustments?: SwipeAdjustmentMode;
+  /**
+   * The screen's brightness, from a page inside a native app. Given, the
+   * brightness swipe dims the screen itself and the player draws no scrim.
+   * Keep it the same object between renders.
+   */
+  systemBrightness?: PlayerSystemBrightness;
   /** Holds Screen Wake Lock while media plays. Defaults to true. */
   wakeLockEnabled?: boolean;
   onWakeLockChange?: (active: boolean) => void;
   onBrightnessChange?: (brightness: number) => void;
+  /**
+   * The phone's media volume, from a page inside a native app. Given, the
+   * person's volume (slider, swipe, keys) is the phone's and the element's
+   * volume rests at 1; mute stays the element's. Keep it the same object
+   * between renders.
+   */
+  systemVolume?: PlayerSystemVolume;
 }
 
 function assignRef<Value>(
@@ -175,9 +196,11 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       zoomEnabled = true,
       fullscreenSwipe: fullscreenSwipeEnabled = true,
       swipeAdjustments: swipeAdjustmentsMode = "fullscreen",
+      systemBrightness,
       wakeLockEnabled = true,
       onWakeLockChange,
       onBrightnessChange,
+      systemVolume,
       className,
       style,
       ...containerProps
@@ -214,6 +237,13 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     const swipeAdjustmentsActive =
       swipeAdjustmentsMode !== "off" && (mobileInteraction || touchScreen);
     usePlaybackWakeLock(controller, wakeLockEnabled, onWakeLockChange);
+    // Listening before the system volume starts: it tells the page at once
+    // that the volume is the phone's (`systemvolumechange`).
+    useEffect(() => {
+      if (!onEvent) return undefined;
+      return controller.onEvent(onEvent);
+    }, [controller, onEvent]);
+    usePlayerSystemVolume(controller, systemVolume);
     const swipeAdjust = usePlayerSwipeAdjustments(controller, {
       enabled: swipeAdjustmentsActive,
       mode: swipeAdjustmentsMode,
@@ -225,6 +255,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
     const zoomGestures = usePlayerZoomGestures(controller);
+    usePlayerSystemBrightness(controller, systemBrightness);
     const controlsHiddenAtPointerDownRef = useRef(false);
     const lifecycleVersionRef = useRef(0);
     const autoPlayRef = useRef(autoPlay);
@@ -337,11 +368,6 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     useEffect(() => {
       controller.setTheaterMode(theaterMode);
     }, [controller, theaterMode]);
-
-    useEffect(() => {
-      if (!onEvent) return undefined;
-      return controller.onEvent(onEvent);
-    }, [controller, onEvent]);
 
     useEffect(() => {
       void controller

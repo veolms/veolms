@@ -172,6 +172,8 @@ function presentNotification(row: {
   deep_link: string | null;
   read_at: Date | null;
   created_at: Date;
+  thumbnail_url?: string | null;
+  thumbnail_media_id?: string | null;
 }): Notification {
   return {
     id: row.id,
@@ -181,6 +183,13 @@ function presentNotification(row: {
     title: clampText(row.title, NOTIFICATION_TITLE_MAX),
     body: clampText(row.body, NOTIFICATION_BODY_MAX),
     deepLink: row.deep_link,
+    thumbnail:
+      row.thumbnail_url || row.thumbnail_media_id
+        ? {
+            url: row.thumbnail_url ?? null,
+            mediaId: row.thumbnail_media_id ?? null,
+          }
+        : null,
     readAt: row.read_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
   };
@@ -230,6 +239,7 @@ export function createNotificationService({
       ...(query.category ? { category: query.category } : {}),
       ...(query.unread !== undefined ? { unread: query.unread } : {}),
       ...(query.search ? { search: query.search } : {}),
+      ...(query.course ? { course: query.course } : {}),
       ...(cursor ? { cursor } : {}),
       limit: query.limit,
     });

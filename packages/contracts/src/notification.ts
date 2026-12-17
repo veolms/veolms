@@ -15,6 +15,17 @@ export const notificationSchema = z.strictObject({
   title: z.string().min(1).max(255),
   body: z.string().min(1).max(2000),
   deepLink: z.string().min(1).max(1000).nullable(),
+  /**
+   * The picture of the course or workshop the notification links to, shown
+   * beside it like a video thumbnail. Null when it links elsewhere.
+   */
+  thumbnail: z
+    .strictObject({
+      url: z.string().max(2048).nullable(),
+      /** A course thumbnail's media id: the web picks a small CDN variant. */
+      mediaId: z.string().max(200).nullable(),
+    })
+    .nullable(),
   readAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
 });
@@ -34,6 +45,8 @@ export const notificationListQuerySchema = z.strictObject({
   category: notificationCategorySchema.optional(),
   unread: queryBooleanSchema.optional(),
   search: z.string().trim().min(1).max(200).optional(),
+  /** Only notifications whose link is to this course (its slug). */
+  course: z.string().trim().min(1).max(200).optional(),
   cursor: z.string().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });

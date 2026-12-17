@@ -1,71 +1,85 @@
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { useState } from "react";
 
-import { ElevatedCard } from "../components/ElevatedCard";
 import { useCurrentUser } from "../services/auth";
 import { useChatNotifications } from "../services/webPush";
 
+const SNOOZE_KEY = "notifications.push-offer.snoozed-until";
+const SNOOZE_MS = 30 * 86_400_000;
+
+function snoozed(): boolean {
+  try {
+    return Number(localStorage.getItem(SNOOZE_KEY) ?? 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The notifications page's offer to turn on chat notifications for this
- * device, so they need not be found in Chats › Settings. Gone once they are
- * on, and in the Android app (it has its own).
+ * A one-line offer above the list to get notifications on this device.
+ * Shown only once there is something worth being told about, gone once they
+ * are on, in the Android app (it has its own), and for 30 days after
+ * "Not now".
  */
 export function ChatNotificationsCard({
+  show,
   onNotice,
 }: {
+  /** False while nothing is unread: no reason to ask yet. */
+  show: boolean;
   onNotice?: (message: string) => void;
 }) {
   const me = useCurrentUser();
   const chat = useChatNotifications(me.data?.id);
-  const [message, setMessage] = useState<string | null>(null);
-  if (chat.on || chat.support === "in-app") return null;
+  const [hidden, setHidden] = useState(snoozed);
+  if (!show || hidden || chat.on || chat.blocked || chat.support === "in-app")
+    return null;
 
   async function allow() {
     const result = await chat.setOn(true);
-    if (result) {
-      setMessage(result);
-      onNotice?.(result);
+    if (result) onNotice?.(result);
+  }
+
+  function notNow() {
+    try {
+      localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS));
+    } catch {
+      // Private mode: it just asks again next visit.
     }
+    setHidden(true);
   }
 
   return (
-    <ElevatedCard
-      aria-labelledby="chat-notifications-heading"
-      className="p-5 md:p-6"
+    <div
+      role="region"
+      aria-label="Notifications on this device"
+      className="mx-4 mt-3 flex items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] py-2.5 pl-3 pr-2 sm:mx-5"
     >
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--accent) text-(--on-accent,#ffffff)">
-          <ChatsCircle size={19} weight="fill" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3
-            id="chat-notifications-heading"
-            className="m-0 text-base font-bold tracking-tight text-(--text)"
-          >
-            Chat notifications
-          </h3>
-          <p className="mt-1 text-xs leading-snug text-(--text-secondary)">
-            {chat.blocked
-              ? chat.status
-              : "Get new messages and @mentions on this device, even when ProCodrr isn’t open."}
-          </p>
-          {message && !chat.blocked ? (
-            <p className="mt-2 text-xs text-(--muted)" role="status">
-              {message}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      {chat.blocked ? null : (
-        <button
-          type="button"
-          onClick={() => void allow()}
-          disabled={chat.busy}
-          className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-4 py-2 text-xs font-semibold text-(--on-accent,#ffffff) shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-default disabled:opacity-60 sm:text-sm"
-        >
-          Allow notifications
-        </button>
-      )}
-    </ElevatedCard>
+      <ChatsCircle
+        size={20}
+        weight="fill"
+        className="shrink-0 text-(--accent)"
+        aria-hidden="true"
+      />
+      <p className="m-0 min-w-0 flex-1 text-[13px] leading-snug text-(--text-secondary)">
+        Get replies and live classes on this device, even when ProCodrr is
+        closed.
+      </p>
+      <button
+        type="button"
+        onClick={notNow}
+        className="shrink-0 cursor-pointer rounded-full px-2.5 py-1.5 text-xs font-semibold text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+      >
+        Not now
+      </button>
+      <button
+        type="button"
+        onClick={() => void allow()}
+        disabled={chat.busy}
+        className="shrink-0 cursor-pointer rounded-full bg-(--accent) px-3 py-1.5 text-xs font-semibold text-(--on-accent,#ffffff) hover:opacity-90 disabled:cursor-default disabled:opacity-60"
+      >
+        Turn on
+      </button>
+    </div>
   );
 }
