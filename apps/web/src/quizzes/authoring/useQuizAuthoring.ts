@@ -471,14 +471,16 @@ export function useQuizAuthoring({
     if (open) {
       deleteQuizMutation.reset();
       // The count is fetched fresh, and again if the first try failed.
-      void quiz.refetch();
+      if (quizId)
+        void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
     }
     setShowDeleteConfirmState(open);
   };
   const setShowDetachConfirm = (open: boolean) => {
     if (open) {
       deleteAssignmentMutation.reset();
-      void quiz.refetch();
+      if (quizId)
+        void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
     }
     setShowDetachConfirmState(open);
   };
