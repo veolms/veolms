@@ -195,3 +195,18 @@ describe("api.signOut", () => {
     assert.equal(await tokens.get(A), undefined);
   });
 });
+
+describe("a request that never answers", () => {
+  // VS Code's own fetch can hang and ignore its signal (seen 2026-12-17 in an
+  // editor whose network layer was stuck): the extension must still give up.
+  it("fails when its signal aborts, even if fetch ignores the signal", async () => {
+    const { api } = await setup(() => new Promise<Response>(() => {}));
+    const connection = new AbortController();
+    const opening = api.stream(A, "/notifications/stream", connection.signal);
+    connection.abort();
+    await assert.rejects(
+      opening,
+      (error: unknown) => error instanceof ApiError && error.status === 0,
+    );
+  });
+});

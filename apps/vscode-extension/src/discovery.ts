@@ -1,5 +1,6 @@
 import { editorSiteInfoSchema } from "@veolms/contracts";
 
+import { untilAborted } from "./api.ts";
 import type { SiteList } from "./sites.ts";
 
 export interface DiscoveryDeps {
@@ -21,10 +22,11 @@ export function createDiscovery({ fetch, sites }: DiscoveryDeps) {
     let response: Response;
     try {
       // No cookie, no bearer, and a redirect is an error: a site cannot hand this to another.
-      response = await fetch(`${site}/editor/site.json`, {
-        redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const signal = AbortSignal.timeout(TIMEOUT_MS);
+      response = await untilAborted(
+        fetch(`${site}/editor/site.json`, { redirect: "error", signal }),
+        signal,
+      );
     } catch {
       throw new Error(`Could not reach ${site}.`);
     }

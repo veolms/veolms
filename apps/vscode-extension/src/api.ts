@@ -32,6 +32,25 @@ export type SignedOutListener = (event: { site: string }) => void;
 
 const TIMEOUT_MS = 15_000;
 
+/**
+ * `work`, or a rejection once `signal` aborts. VS Code's own fetch can hang
+ * and ignore its signal when the editor's network layer is stuck; without
+ * this a request would wait forever and the learner would see no reason.
+ */
+export function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /** The one way the extension talks to a site: its API, with that site's bearer. */
 export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
   const listeners = new Set<SignedOutListener>();
@@ -47,11 +66,10 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     });
     try {
       // A redirect is never followed: the bearer and one-time codes go to this site's API only.
-      return await fetch(`${base}${path}`, {
-        ...init,
-        redirect: "error",
+      return await untilAborted(
+        fetch(`${base}${path}`, { ...init, redirect: "error", signal }),
         signal,
-      });
+      );
     } catch {
       throw new ApiError(0, `Could not reach ${site}.`);
     }
