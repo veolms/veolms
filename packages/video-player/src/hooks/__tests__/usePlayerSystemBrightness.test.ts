@@ -84,6 +84,25 @@ function createFakeScreen() {
   return { screen, gets, sets };
 }
 
+/** A screen whose reads and sets are both answered by hand. */
+function createManualScreen() {
+  const gets: Array<Deferred<number | null>> = [];
+  const sets: Array<{ level: number } & Deferred<number | null>> = [];
+  const screen: PlayerSystemBrightness = {
+    get() {
+      const next = deferred<number | null>();
+      gets.push(next);
+      return next.promise;
+    },
+    set(level) {
+      const next = deferred<number | null>();
+      sets.push({ level, ...next });
+      return next.promise;
+    },
+  };
+  return { screen, gets, sets };
+}
+
 function createFrames() {
   const queue: Array<() => void> = [];
   return {
@@ -282,6 +301,127 @@ describe("SystemBrightnessSync", () => {
       else fake.gets[0]!.resolve(null);
       await flush();
       assert.equal(controller.getSnapshot().ui.systemBrightness, false);
+      sync.dispose();
+    }
+  });
+
+  it("keeps the screen's dimming when a read fails after the person swiped", async () => {
+    for (const answer of ["reject", "null"] as const) {
+      const { controller, player, setFullscreen } = createPlayer();
+      const fake = createManualScreen();
+      const frames = createFrames();
+      const sync = new SystemBrightnessSync(player, fake.screen, {
+        scheduleFrame: frames.scheduleFrame,
+        warn: silent,
+      });
+      setFullscreen(true);
+      sync.start();
+      controller.setBrightness(0.3);
+      frames.run();
+      if (answer === "reject") fake.gets[0]!.reject(new Error("late"));
+      else fake.gets[0]!.resolve(null);
+      await flush();
+      assert.equal(
+        controller.getSnapshot().ui.systemBrightness,
+        true,
+        `scrim stays off after a late ${answer}`,
+      );
+      sync.dispose();
+    }
+  });
+
+  it("shows the newest read when two come back out of order", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    sync.enterFullscreen();
+    fake.gets[1]!.resolve(0.7);
+    await flush();
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.7);
+    sync.dispose();
+  });
+
+  it("sends nothing to the screen once the scrim is back", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    // A level chosen in this fullscreen does not take, and the screen
+    // cannot be read again: the scrim is back.
+    controller.setBrightness(0.4);
+    frames.run();
+    fake.sets[0]!.reject(new Error("refused"));
+    await flush();
+    fake.gets[1]!.resolve(null);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemBrightness, false);
+    // Back from the background, the scrim alone dims the video.
+    sync.pageShown();
+    frames.run();
+    assert.equal(fake.sets.length, 1);
+    sync.dispose();
+  });
+
+  it("shows the level the screen took", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    controller.setBrightness(0.3);
+    frames.run();
+    fake.sets[0]!.resolve(0.35);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.35);
+    sync.dispose();
+  });
+
+  it("reads the screen again when a level it was sent did not take", async () => {
+    for (const answer of ["reject", "null"] as const) {
+      const { controller, player, setFullscreen } = createPlayer();
+      const fake = createManualScreen();
+      const frames = createFrames();
+      const sync = new SystemBrightnessSync(player, fake.screen, {
+        scheduleFrame: frames.scheduleFrame,
+        warn: silent,
+      });
+      setFullscreen(true);
+      sync.start();
+      fake.gets[0]!.resolve(0.6);
+      await flush();
+      controller.setBrightness(0.3);
+      frames.run();
+      if (answer === "reject") fake.sets[0]!.reject(new Error("refused"));
+      else fake.sets[0]!.resolve(null);
+      await flush();
+      assert.equal(fake.gets.length, 2, `read again after ${answer}`);
+      fake.gets[1]!.resolve(0.6);
+      await flush();
+      assert.equal(controller.getSnapshot().ui.brightness, 0.6);
+      // The same swipe level is sent again.
+      controller.setBrightness(0.3);
+      frames.run();
+      assert.equal(fake.sets.length, 2);
       sync.dispose();
     }
   });

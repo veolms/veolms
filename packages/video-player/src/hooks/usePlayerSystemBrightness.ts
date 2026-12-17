@@ -45,7 +45,9 @@ function defaultWarn(message: string, error: unknown): void {
  *
  * 1. Gives the player a handler, so `setBrightness` (the swipe) dims the
  *    screen and the player draws no scrim of its own.
- * 2. Sends levels at most once a frame, the latest one.
+ * 2. Sends levels at most once a frame, the latest one, and shows the
+ *    level the screen took; when the latest one does not take, reads the
+ *    screen again.
  * 3. On entering fullscreen (`enterFullscreen`), reads the brightness the
  *    screen shows: the app gives the screen back to the system brightness
  *    whenever a video leaves fullscreen, so the last level is stale.
@@ -53,7 +55,9 @@ function defaultWarn(message: string, error: unknown): void {
  *    level chosen in this fullscreen again (the app gave the screen back
  *    while away), or reads the screen's if none was chosen.
  *
- * A failed or empty read gives brightness back to the scrim.
+ * An answer older than a newer read or level sent is not shown. A failed
+ * or empty read that is still the newest gives brightness back to the
+ * scrim, and nothing more is sent to the screen.
  */
 export class SystemBrightnessSync {
   readonly #player: SystemBrightnessSyncPlayer;
@@ -65,6 +69,10 @@ export class SystemBrightnessSync {
   #cancelFrame: (() => void) | null = null;
   /** Counts levels sent; a read older than one is not shown. */
   #sent = 0;
+  /** Counts reads; only the newest one's answer is shown. */
+  #reads = 0;
+  /** Brightness went back to the scrim: the screen is left alone. */
+  #givenBack = false;
   /** Whether the person chose a level in this fullscreen. */
   #chosenInFullscreen = false;
 
@@ -90,7 +98,13 @@ export class SystemBrightnessSync {
   }
 
   pageShown(): void {
-    if (this.#disposed || !this.#player.getSnapshot().ui.fullscreen) return;
+    if (
+      this.#disposed ||
+      this.#givenBack ||
+      !this.#player.getSnapshot().ui.fullscreen
+    ) {
+      return;
+    }
     if (this.#chosenInFullscreen) {
       this.#request(this.#player.getSnapshot().ui.brightness);
     } else {
@@ -107,20 +121,24 @@ export class SystemBrightnessSync {
   }
 
   #read(): void {
+    if (this.#disposed || this.#givenBack) return;
+    const id = ++this.#reads;
     const sentBefore = this.#sent;
+    // A newer read is coming, or the person swiped meanwhile: their level
+    // is newer, and the screen shows it.
+    const isStale = () =>
+      this.#disposed ||
+      id !== this.#reads ||
+      this.#sent !== sentBefore ||
+      this.#queued !== null;
     this.#brightness.get().then(
       (level) => {
-        if (this.#disposed) return;
-        if (level === null) {
-          this.#giveBackToScrim();
-          return;
-        }
-        // The person swiped meanwhile: their level is newer.
-        if (this.#sent !== sentBefore || this.#queued !== null) return;
-        this.#player.setSystemBrightnessLevel(level);
+        if (isStale()) return;
+        if (level === null) this.#giveBackToScrim();
+        else this.#player.setSystemBrightnessLevel(level);
       },
       (error: unknown) => {
-        if (this.#disposed) return;
+        if (isStale()) return;
         this.#warn(
           "[VideoPlayer] Reading the screen brightness failed:",
           error,
@@ -134,11 +152,12 @@ export class SystemBrightnessSync {
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#queued = null;
+    this.#givenBack = true;
     this.#player.setSystemBrightnessHandler(null);
   }
 
   #request(level: number): void {
-    if (this.#disposed) return;
+    if (this.#disposed || this.#givenBack) return;
     if (this.#player.getSnapshot().ui.fullscreen) {
       this.#chosenInFullscreen = true;
     }
@@ -150,12 +169,29 @@ export class SystemBrightnessSync {
     this.#cancelFrame = null;
     const level = this.#queued;
     this.#queued = null;
-    if (level === null || this.#disposed) return;
-    this.#sent += 1;
-    this.#brightness.set(level).catch((error: unknown) => {
-      if (this.#disposed) return;
-      this.#warn("[VideoPlayer] Setting the screen brightness failed:", error);
-    });
+    if (level === null || this.#disposed || this.#givenBack) return;
+    const id = ++this.#sent;
+    const isLatest = () =>
+      !this.#disposed &&
+      !this.#givenBack &&
+      id === this.#sent &&
+      this.#queued === null;
+    this.#brightness.set(level).then(
+      (shown) => {
+        if (!isLatest()) return;
+        // Not taken: the screen shows what it showed before.
+        if (shown === null) this.#read();
+        else this.#player.setSystemBrightnessLevel(shown);
+      },
+      (error: unknown) => {
+        if (this.#disposed) return;
+        this.#warn(
+          "[VideoPlayer] Setting the screen brightness failed:",
+          error,
+        );
+        if (isLatest()) this.#read();
+      },
+    );
   }
 }
 
