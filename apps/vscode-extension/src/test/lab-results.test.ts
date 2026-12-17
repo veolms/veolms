@@ -88,6 +88,20 @@ describe("decorationFor", () => {
     assert.equal(decorationFor(uri(a, 1), r)?.badge, "2");
   });
 
+  it("reads a lab passed on the server from the address as VS Code hands it back", () => {
+    const r = createLabResults();
+    const a = args();
+    // VS Code's Uri.toString() encodes the "=" of the query.
+    assert.equal(
+      decorationFor(`${LAB_SCHEME}:/${a.assignmentId}?done%3D1`, r)?.badge,
+      "✓",
+    );
+    assert.equal(
+      decorationFor(`${LAB_SCHEME}:/${a.assignmentId}?done%3D0`, r),
+      undefined,
+    );
+  });
+
   it("shows nothing for an unknown lab, or another kind of address", () => {
     const r = createLabResults();
     const a = args();

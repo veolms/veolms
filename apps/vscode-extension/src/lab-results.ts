@@ -51,7 +51,9 @@ export function decorationFor(
       color: "list.errorForeground",
       tooltip: checks(failing),
     };
-  if (result || url.searchParams.get("done") === "1")
+  // VS Code hands the address back with the query's "=" encoded.
+  const done = new URLSearchParams(decodeURIComponent(url.search)).get("done");
+  if (result || done === "1")
     return {
       badge: "✓",
       color: "gitDecoration.addedResourceForeground",
