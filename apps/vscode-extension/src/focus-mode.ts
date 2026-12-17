@@ -1,3 +1,5 @@
+import { normalize } from "node:path";
+
 import type * as vscode from "vscode";
 
 import { id } from "./flavour.ts";
@@ -27,77 +29,116 @@ interface Saved {
   openTabs: string[];
   activeTab?: string;
   sideBarVisible: boolean;
-  activityBarVisible: boolean;
   /** The setting as the learner had it; undefined means they never set it. */
   activityBarSetting?: unknown;
-  panelVisible: boolean;
   folders: string[];
+}
+
+/** One spelling of a path, for comparing: case-insensitive where the disk is. */
+export function normPath(p: string, platform = process.platform): string {
+  const n = normalize(p);
+  return platform === "win32" || platform === "darwin" ? n.toLowerCase() : n;
 }
 
 export function createFocusMode(deps: FocusDeps) {
   const run = (command: string, ...args: unknown[]) =>
     Promise.resolve(deps.commands.executeCommand(command, ...args));
-  const setFocusKey = (on: boolean) => run("setContext", id("focus"), on);
+  const sameWindow = (saved: Saved) => {
+    const mine = deps.folders().map((f) => normPath(f));
+    return (
+      saved.folders.length === mine.length &&
+      saved.folders.every((f) => mine.includes(normPath(f)))
+    );
+  };
 
-  async function put(saved: Saved): Promise<void> {
-    await deps.tabs.show(saved.openTabs, saved.activeTab);
-    // VS Code cannot report the side bar, so enter closed it only if it was open (always, from our view).
-    if (saved.sideBarVisible) await run("workbench.action.focusSideBar");
-    await run("workbench.action.focusActiveEditorGroup");
-    await deps.activityBar.set(saved.activityBarSetting);
-    await setFocusKey(false);
-    deps.status.hide();
-    await deps.state.update(KEY, undefined);
+  /** Undo focus. Whatever fails, the setting is first, and the record and key always go. */
+  async function put(saved: Saved, reopenTabs: boolean): Promise<void> {
+    let failure: unknown;
+    try {
+      // User-wide setting: put back first, in any window.
+      try {
+        await deps.activityBar.set(saved.activityBarSetting);
+      } catch (error) {
+        failure = error;
+      }
+      if (reopenTabs) {
+        // One tab that cannot be reopened skips only itself.
+        const reopen = async (path: string, active?: string) => {
+          try {
+            await deps.tabs.show([path], active);
+          } catch {
+            /* skipped */
+          }
+        };
+        for (const path of saved.openTabs)
+          if (path !== saved.activeTab) await reopen(path);
+        if (saved.activeTab) await reopen(saved.activeTab, saved.activeTab);
+        // VS Code cannot report the side bar, so enter closed it only if it was open (always, from our view).
+        if (saved.sideBarVisible) await run("workbench.action.focusSideBar");
+        await run("workbench.action.focusActiveEditorGroup");
+      }
+    } catch (error) {
+      failure ??= error;
+    } finally {
+      await deps.state.update(KEY, undefined);
+      await run("setContext", id("focus"), false).catch(() => {});
+      deps.status.hide();
+    }
+    if (failure) throw failure;
   }
 
   return {
     async enter(lab: { folder: string; files: string[] }): Promise<void> {
-      if (deps.state.get<Saved>(KEY)) {
+      const old = deps.state.get<Saved>(KEY);
+      if (old && sameWindow(old)) {
         // Already in focus: keep the first layout, only switch files.
         await deps.tabs.show(lab.files, lab.files[0]);
         return;
       }
       const open = deps.tabs.open();
-      const setting = deps.activityBar.saved();
-      await deps.state.update(KEY, {
+      const now = deps.activityBar.saved();
+      const saved: Saved = {
         openTabs: open.map((t) => t.path),
         activeTab: open.find((t) => t.active)?.path,
         sideBarVisible: true,
-        activityBarVisible: setting !== "hidden",
-        activityBarSetting: setting,
-        panelVisible: true,
+        // Another window's record: its hidden bar is not the learner's own setting.
+        activityBarSetting:
+          old && now === "hidden" ? old.activityBarSetting : now,
         folders: deps.folders(),
-      } satisfies Saved);
-      // Never closeAllEditors: it prompts on unsaved files. Unsaved and lab tabs stay.
-      await deps.tabs.close(
-        open
-          .filter((t) => !t.dirty && !lab.files.includes(t.path))
-          .map((t) => t.path),
-      );
-      await run("workbench.action.closeSidebar");
-      await deps.activityBar.set("hidden");
-      await run("workbench.action.closeAuxiliaryBar");
-      await setFocusKey(true);
-      await deps.reveal();
-      deps.status.show();
+      };
+      await deps.state.update(KEY, saved);
+      try {
+        // Never closeAllEditors: it prompts on unsaved files. Unsaved and lab tabs stay.
+        const keep = new Set(lab.files.map((f) => normPath(f)));
+        await deps.tabs.close(
+          open
+            .filter((t) => !t.dirty && !keep.has(normPath(t.path)))
+            .map((t) => t.path),
+        );
+        await run("workbench.action.closeSidebar");
+        await deps.activityBar.set("hidden");
+        // The auxiliary bar is closed and not reopened on leave.
+        await run("workbench.action.closeAuxiliaryBar");
+        await run("setContext", id("focus"), true);
+        await deps.reveal();
+        deps.status.show();
+      } catch (error) {
+        await put(saved, true).catch(() => {});
+        throw error;
+      }
     },
 
     async leave(): Promise<void> {
       const saved = deps.state.get<Saved>(KEY);
-      if (saved) await put(saved);
+      // Another window's record is not ours to undo.
+      // The panel is shown on enter and stays shown on leave.
+      if (saved && sameWindow(saved)) await put(saved, true);
     },
 
-    /** VS Code closed in focus mode: put the layout back, but only in the window that saved it. */
+    /** VS Code closed in focus mode. The setting is user-wide, so it always goes back; tabs only in the window that saved them. */
     async restoreIfLeftOpen(): Promise<void> {
       const saved = deps.state.get<Saved>(KEY);
-      if (!saved) return;
-      const mine = deps.folders();
-      if (
-        saved.folders.length !== mine.length ||
-        !saved.folders.every((f) => mine.includes(f))
-      )
-        return;
-      await put(saved);
+      if (saved) await put(saved, sameWindow(saved));
     },
   };
 }

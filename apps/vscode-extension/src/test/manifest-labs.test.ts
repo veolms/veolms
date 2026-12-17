@@ -74,6 +74,25 @@ describe("lab commands in the manifest", () => {
     assert.equal(cmd.icon, "$(play)");
   });
 
+  it("Esc Esc leaves focus only when Esc has no other job", () => {
+    const [key] = pro.contributes.keybindings.filter(
+      (k: any) => k.command === "procodrr.leaveFocus",
+    );
+    assert.equal(key.key, "escape escape");
+    for (const part of [
+      "procodrr.focus",
+      "!findWidgetVisible",
+      "!suggestWidgetVisible",
+      "!parameterHintsVisible",
+      "!renameInputVisible",
+      "!inSnippetMode",
+      "!editorHasMultipleSelections",
+      "!terminalFocus",
+      "!inQuickOpen",
+    ])
+      assert.ok(key.when.split(" && ").includes(part), part);
+  });
+
   it("keeps the commands that need arguments out of the Command Palette", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")

@@ -187,7 +187,7 @@
       {
         "command": "veolms.leaveFocus",
         "key": "escape escape",
-        "when": "veolms.focus"
+        "when": "veolms.focus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !terminalFocus && !inQuickOpen"
       }
     ],
     "menus": {

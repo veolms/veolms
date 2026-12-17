@@ -10,7 +10,7 @@ import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal } from "./check-terminal.ts";
-import { createFocusMode } from "./focus-mode.ts";
+import { createFocusMode, normPath } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
@@ -32,7 +32,9 @@ import { createTokenStore } from "./tokens.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
 
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(
+  context: vscode.ExtensionContext,
+): Promise<void> {
   const fixedSite = siteFor(FLAVOUR, {
     development: context.extensionMode === vscode.ExtensionMode.Development,
     devSite: process.env.VEOLMS_DEV_SITE,
@@ -392,7 +394,9 @@ export function activate(context: vscode.ExtensionContext): void {
       open: () =>
         vscode.window.tabGroups.all.flatMap((g) =>
           g.tabs.flatMap((t) =>
-            t.input instanceof vscode.TabInputText
+            // Only real files: untitled, git: and settings tabs are neither saved nor closed.
+            t.input instanceof vscode.TabInputText &&
+            t.input.uri.scheme === "file"
               ? [
                   {
                     path: t.input.uri.fsPath,
@@ -404,12 +408,14 @@ export function activate(context: vscode.ExtensionContext): void {
           ),
         ),
       close: async (paths) => {
+        const wanted = new Set(paths.map((p) => normPath(p)));
         const tabs = vscode.window.tabGroups.all
           .flatMap((g) => g.tabs)
           .filter(
             (t) =>
               t.input instanceof vscode.TabInputText &&
-              paths.includes(t.input.uri.fsPath),
+              t.input.uri.scheme === "file" &&
+              wanted.has(normPath(t.input.uri.fsPath)),
           );
         await vscode.window.tabGroups.close(tabs);
       },
@@ -457,7 +463,14 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   });
   context.subscriptions.push(focusItem);
-  void focus.restoreIfLeftOpen();
+  try {
+    // Before labs.resume(), so a resumed openLab cannot race the restore.
+    await focus.restoreIfLeftOpen();
+  } catch (error) {
+    output.appendLine(
+      `Could not restore the layout after focus mode: ${String(error)}`,
+    );
+  }
   syncLive();
   labs.updateRunnable();
   void labs.resume();

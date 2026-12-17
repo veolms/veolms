@@ -12,6 +12,8 @@ function setup(
     setting?: unknown;
     folders?: string[];
     store?: Map<string, unknown>;
+    failOn?: string;
+    failShow?: string;
   } = {},
 ) {
   const calls: string[] = [];
@@ -26,12 +28,15 @@ function setup(
       open = open.filter((t) => !paths.includes(t.path));
     },
     show: async (paths, active) => {
+      if (opts.failShow && paths.includes(opts.failShow))
+        throw new Error("gone");
       shown.push({ paths, active });
     },
   };
   const mode = createFocusMode({
     commands: {
       executeCommand: (async (c: string, ...a: unknown[]) => {
+        if (c === opts.failOn) throw new Error("boom");
         calls.push(a.length ? `${c}:${a.join(",")}` : c);
       }) as never,
     },
@@ -56,14 +61,7 @@ function setup(
     },
     reveal: async () => void calls.push("reveal"),
   });
-  return {
-    mode,
-    calls,
-    store,
-    shown,
-    setting: () => setting,
-    open: () => open,
-  };
+  return { mode, calls, store, shown, setting: () => setting };
 }
 
 const lab = { folder: "/w/lab", files: ["/w/lab/a.js"] };
@@ -81,9 +79,7 @@ describe("focus mode", () => {
       openTabs: ["/w/lab/a.js", "/w/other.md", "/w/draft.txt"],
       activeTab: "/w/other.md",
       sideBarVisible: true,
-      activityBarVisible: true,
       activityBarSetting: undefined,
-      panelVisible: true,
       folders: ["/w"],
     });
     assert.ok(t.calls.includes("close:/w/other.md"));
@@ -110,10 +106,9 @@ describe("focus mode", () => {
     t.calls.length = 0;
     await t.mode.leave();
     assert.deepEqual(t.shown, [
-      {
-        paths: ["/w/lab/a.js", "/w/other.md", "/w/draft.txt"],
-        active: "/w/other.md",
-      },
+      { paths: ["/w/lab/a.js"], active: undefined },
+      { paths: ["/w/draft.txt"], active: undefined },
+      { paths: ["/w/other.md"], active: "/w/other.md" },
     ]);
     assert.ok(t.calls.includes("workbench.action.focusSideBar"));
     assert.ok(
@@ -146,10 +141,9 @@ describe("focus mode", () => {
     const first = structuredClone(t.store.get("focus:saved"));
     await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
     assert.deepEqual(t.store.get("focus:saved"), first);
-    assert.deepEqual(t.shown.at(-1), {
-      paths: ["/w/lab2/b.js"],
-      active: "/w/lab2/b.js",
-    });
+    assert.deepEqual(t.shown, [
+      { paths: ["/w/lab2/b.js"], active: "/w/lab2/b.js" },
+    ]);
     assert.equal(t.calls.filter((c) => c === "activityBar:hidden").length, 1);
     await t.mode.leave();
     assert.equal(t.setting(), "top");
@@ -161,16 +155,74 @@ describe("focus mode", () => {
     const second = setup([], { store: first.store, setting: "hidden" });
     await second.mode.restoreIfLeftOpen();
     assert.equal(second.setting(), "side");
-    assert.equal(second.shown.length, 1);
+    assert.equal(second.shown.length, 3);
     assert.equal(first.store.has("focus:saved"), false);
   });
 
-  it("restoreIfLeftOpen leaves another window's record alone", async () => {
+  it("restoreIfLeftOpen in another window fixes the setting, reopens no tabs, clears the record", async () => {
+    const first = setup(tabs, { folders: ["/w"], setting: "side" });
+    await first.mode.enter(lab);
+    const second = setup([], {
+      store: first.store,
+      folders: ["/elsewhere"],
+      setting: "hidden",
+    });
+    await second.mode.restoreIfLeftOpen();
+    assert.equal(second.setting(), "side");
+    assert.deepEqual(second.shown, []);
+    assert.equal(first.store.has("focus:saved"), false);
+  });
+
+  it("leave ignores another window's record; enter saves fresh", async () => {
     const first = setup(tabs, { folders: ["/w"] });
     await first.mode.enter(lab);
-    const second = setup([], { store: first.store, folders: ["/elsewhere"] });
-    await second.mode.restoreIfLeftOpen();
-    assert.deepEqual(second.calls, []);
+    const second = setup(tabs, { store: first.store, folders: ["/elsewhere"] });
+    await second.mode.leave();
+    assert.equal(second.calls.length, 0);
     assert.equal(first.store.has("focus:saved"), true);
+    await second.mode.enter(lab);
+    assert.deepEqual(
+      (first.store.get("focus:saved") as { folders: string[] }).folders,
+      ["/elsewhere"],
+    );
+    assert.ok(second.calls.includes("workbench.action.closeSidebar"));
+  });
+
+  it("a tab that cannot be reopened does not stop leave or keep the setting hidden", async () => {
+    const t = setup(tabs, { setting: "side", failShow: "/w/draft.txt" });
+    await t.mode.enter(lab);
+    await t.mode.leave();
+    assert.equal(t.setting(), "side");
+    assert.ok(t.shown.some((s) => s.active === "/w/other.md"));
+    assert.equal(t.store.has("focus:saved"), false);
+    assert.ok(t.calls.includes(`setContext:${id("focus")},false`));
+  });
+
+  it("enter that fails part-way puts everything back", async () => {
+    const t = setup(tabs, {
+      setting: "side",
+      failOn: "workbench.action.closeAuxiliaryBar",
+    });
+    await assert.rejects(t.mode.enter(lab), /boom/);
+    assert.equal(t.setting(), "side");
+    assert.equal(t.store.has("focus:saved"), false);
+    assert.ok(t.calls.includes("status:hide"));
+  });
+
+  it("a lab file reported with a lowercase drive letter is not closed", async (ctx) => {
+    if (process.platform !== "win32" && process.platform !== "darwin")
+      return ctx.skip();
+    const t = setup([
+      { path: "C:\\w\\lab\\a.js", dirty: false, active: true },
+      { path: "C:\\w\\x.md", dirty: false, active: false },
+    ]);
+    await t.mode.enter({
+      folder: "c:\\w\\lab",
+      files: ["c:\\w\\lab\\a.js"],
+    });
+    assert.deepEqual(
+      t.calls.filter((c) => c.startsWith("close:")),
+      ["close:C:\\w\\x.md"],
+    );
   });
 });
