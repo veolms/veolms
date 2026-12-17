@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useNativeBridge } from "@veolms/react-webview-bridge";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
-import type { CodingLesson } from "@veolms/contracts";
+import type { CodingLesson, SubmitCodingResponse } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { runLab, submissionBody } from "../../coding-practice/learner/labRun";
@@ -20,7 +20,10 @@ import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import { editor } from "../../native-bridge/editor";
 import { productName } from "../../routing/routeDescriptors";
-import { useCodingPractice } from "../../services/coding-practice";
+import {
+  serverChecksLab,
+  useCodingPractice,
+} from "../../services/coding-practice";
 import { EditorCard } from "../EditorCard";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -74,7 +77,28 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     () => createDiscussionDraft(exercise.statement),
     [exercise.statement],
   );
-  const submitter = useSubmitWithRetry(lesson, () => {});
+  // A node or function lab turns green in the editor only when the server
+  // has answered; what this device ran is never enough.
+  const answered = useCallback(
+    (response: SubmitCodingResponse) => {
+      if (
+        !serverChecksLab(exercise.kind) ||
+        response.check.status !== "checked"
+      )
+        return;
+      const total = response.totalCount;
+      void editor
+        .labResult(
+          assignmentId,
+          total === 0
+            ? { passed: 1, total: 1 }
+            : { passed: response.passedCount, total },
+        )
+        .catch(() => {});
+    },
+    [assignmentId, exercise.kind],
+  );
+  const submitter = useSubmitWithRetry(lesson, answered);
   // The bridge gave up connecting: this is a plain browser, not the editor.
   const outsideEditor = useNativeBridge().state === "unavailable";
 
@@ -106,12 +130,15 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       const passed = result.tests.filter(
         (test) => test.status === "passed",
       ).length;
-      void editor
-        .labResult(
-          assignmentId,
-          total === 0 ? { passed: 1, total: 1 } : { passed, total },
-        )
-        .catch(() => {});
+      // A pass on a node or function lab waits for the server (see `answered`).
+      if (!serverChecksLab(exercise.kind) || passed < total) {
+        void editor
+          .labResult(
+            assignmentId,
+            total === 0 ? { passed: 1, total: 1 } : { passed, total },
+          )
+          .catch(() => {});
+      }
       // The tested files, not whatever is on disk by now.
       submitter.submit(submissionBody(lesson, files, result));
     } catch (error) {
@@ -120,7 +147,14 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       runningRef.current = false;
       setChecking(false);
     }
-  }, [assignmentId, exercise.starterFiles, lesson, runner, submitter]);
+  }, [
+    assignmentId,
+    exercise.kind,
+    exercise.starterFiles,
+    lesson,
+    runner,
+    submitter,
+  ]);
 
   const outcome = submitter.outcome;
   const busy = checking;

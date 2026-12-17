@@ -21,6 +21,7 @@ import type {
 import { getApiError } from "../../lib/api-error";
 import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
+import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
@@ -148,16 +149,23 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
   return useMutation({
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
-    // The list shows "started" at once. "Done" comes only with the server's
-    // answer, never from the run on this device.
-    onMutate: () => {
+    // The list shows the new status at once. For a node or function lab
+    // "done" comes only with the server's answer, never from the run on this
+    // device; other labs are shown from the run, as before.
+    onMutate: (payload) => {
       if (!lesson) return;
+      const passed =
+        !serverChecksLab(lesson.exercise.kind) &&
+        payload.results.every((result) => result.passed);
       qc.setQueryData<LecturePracticeResponse["items"]>(
         codingKeys.coursePractice(lesson.assignment.courseId),
         (items) =>
           items?.map((item) =>
             item.assignmentId === lesson.assignment.id
-              ? { ...item, status: item.status === "done" ? "done" : "started" }
+              ? {
+                  ...item,
+                  status: item.status === "done" || passed ? "done" : "started",
+                }
               : item,
           ),
       );

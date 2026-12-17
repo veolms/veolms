@@ -515,11 +515,12 @@ export interface SubmitResult {
   /** Still being sent (offline): shown from the run on this device. */
   pending: boolean;
   /**
-   * Node and function labs: the server has not confirmed a pass yet
-   * ("checking", counts from this device), got another result ("different",
-   * counts and failure from the server), or could not check ("error").
+   * Node and function labs, a run that passed on this device: "sending"
+   * (no reply yet, counts from this device), "checking" (the server is
+   * re-running it), "different" (the server's counts and failure) or
+   * "error" (it could not check).
    */
-  serverState?: "checking" | "different" | "error";
+  serverState?: "sending" | "checking" | "different" | "error";
 }
 
 function ResultPanel({ result }: { result: SubmitResult | null }) {
@@ -544,7 +545,7 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
           <p className="text-sm font-semibold text-(--text)">
             {COULD_NOT_CHECK_TEXT}
           </p>
-        ) : (
+        ) : state === "sending" ? null : (
           <h3
             className={`text-xl font-bold ${state === "checking" ? "text-(--text)" : result.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
           >

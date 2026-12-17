@@ -62,12 +62,12 @@ import {
   TimerControl,
   type QuestionNavigation,
 } from "./WorkspaceHeaderParts";
+import { serverChecksLab } from "../../services/coding-practice";
 import { runLab, submissionBody, submissionResults } from "./labRun";
 import {
   CHECKING_TEXT,
   COULD_NOT_CHECK_TEXT,
   DIFFERENT_TEXT,
-  serverChecksLab,
   withServerResults,
 } from "./serverCheck";
 import { useKeyboardOpen } from "./useKeyboardOpen";
@@ -460,7 +460,8 @@ export function CodingWorkspace({
       totalCount: results.length,
       firstFailure:
         firstFailureOf(result, exercise.settings.showHiddenInputs) ?? null,
-      serverState: serverChecked ? "checking" : undefined,
+      // Until the server replies there is nothing to say but the counts.
+      serverState: serverChecked ? "sending" : undefined,
       runtimeMs: result.tests.reduce((sum, test) => sum + (test.ms ?? 0), 0),
       solveSeconds: timer.seconds,
       attempts: lesson.state.attempts + 1,

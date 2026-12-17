@@ -30,10 +30,8 @@ import {
   useCodingDraft,
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
-import {
-  serverChecksLab,
-  withServerResults,
-} from "../../coding-practice/learner/serverCheck";
+import { withServerResults } from "../../coding-practice/learner/serverCheck";
+import { serverChecksLab } from "../../services/coding-practice";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
 import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
 import {

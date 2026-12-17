@@ -112,6 +112,8 @@ export function useCodingSubmissions(
     queryFn: () => codingPracticeService.listSubmissions(assignmentId!),
     enabled: Boolean(assignmentId) && (options?.enabled ?? true),
     staleTime: 15_000,
+    // A tab in the background still gives up on time, so it must look too.
+    refetchIntervalInBackground: true,
     refetchInterval: () =>
       pollUntil && Date.now() < pollUntil ? CHECK_POLL_MS : false,
   });

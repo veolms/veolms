@@ -1,4 +1,4 @@
-import type { CodingExerciseKind, CodingTestResult } from "@veolms/contracts";
+import type { CodingTestResult } from "@veolms/contracts";
 import type { RunReport } from "../runner/runner";
 
 // The web's page titles spell the academy's name out the same way (root.tsx).
@@ -10,10 +10,6 @@ export const COULD_NOT_CHECK_TEXT = `${ACADEMY} could not check this submit. Sub
 
 /** How long the page waits for a check (looking every 10 s) before it gives up. */
 export const CHECK_GIVE_UP_MS = 2 * 60_000;
-
-/** Node and function labs: the server re-runs a claimed pass before it counts. */
-export const serverChecksLab = (kind: CodingExerciseKind) =>
-  kind === "function" || kind === "node";
 
 /** A run that passed here, with the tests the server failed shown as failed. */
 export function withServerResults(
