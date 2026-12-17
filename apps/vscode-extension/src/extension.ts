@@ -118,6 +118,7 @@ export async function activate(
       );
   });
   const checkMarks = createCheckMarks(markPort);
+  const stripRef: { refresh?(labKey: string): void } = {};
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -134,6 +135,7 @@ export async function activate(
     log: (line) => output.appendLine(line),
     openRunTests: (args) => panel.open(args),
     enterFocus: (lab) => focus.enter(lab),
+    suiteReady: (labKey) => stripRef.refresh?.(labKey),
     check: {
       api,
       attempts,
@@ -149,6 +151,7 @@ export async function activate(
           checkItem.text = text;
         },
         show: () => checkItem.show(),
+        hide: () => checkItem.hide(),
       },
       reportResult: (lab, passed, total) => {
         if (lab.lessonId === null) return;
@@ -389,7 +392,17 @@ export async function activate(
     docs: attemptDocs,
     onCheckState: labs.onCheckState,
   });
-  context.subscriptions.push(strip.register());
+  stripRef.refresh = strip.refresh;
+  context.subscriptions.push(strip.register(), checkItem);
+  // The status bar shows the result of the lab on screen, not of another one.
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(async (e) => {
+      if (e?.document.uri.scheme !== "file") return;
+      const found = await labs.labForFile(e.document.uri.fsPath);
+      if (found)
+        labs.showStatusFor(`${found.state.site}|${found.state.assignmentId}`);
+    }),
+  );
   const focusItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     -3,

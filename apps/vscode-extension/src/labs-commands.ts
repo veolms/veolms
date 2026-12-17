@@ -20,6 +20,7 @@ import {
   UNSAFE_NAME,
 } from "./lab-run.ts";
 import { OpenFileError } from "./local-fs.ts";
+import { prefetchSuite } from "./lab-suite.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import {
@@ -51,6 +52,8 @@ export interface LabsDeps {
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
   /** Focus mode: hide the clutter once the lab's file is open. */
   enterFocus(lab: { folder: string; files: string[] }): Promise<void>;
+  /** A lab's checks were downloaded on open: the strip can show its task now. */
+  suiteReady?(labKey: string): void;
 }
 
 /** Where Compare shows the online text. */
@@ -264,11 +267,20 @@ export function createLabs(deps: LabsDeps) {
         state?.kind ?? "function",
         lab.entryFile,
       );
-      if (state && (state.kind === "node" || state.kind === "function"))
+      if (state && (state.kind === "node" || state.kind === "function")) {
+        // Not waited for: the lab is open already; the strip fills in when the checks arrive.
+        void prefetchSuite(
+          { api: deps.check.api, store: deps.check.suites },
+          args.site,
+          args.assignmentId,
+        ).then(
+          (ok) => ok && deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
+        );
         await deps.enterFocus({
           folder: lab.folder,
           files: Object.keys(state.files).map((f) => join(lab.folder, f)),
         });
+      }
     } catch (error) {
       fail(error);
     }
@@ -540,6 +552,7 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
+    showStatusFor: runCheckNow.showStatusFor,
     /** The lab (state and folder) a file belongs to, for the strip. */
     labForFile,
     saveDirty,

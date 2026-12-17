@@ -15,11 +15,12 @@ const SITE = "https://x.test";
 const ID = "11111111-1111-4111-8111-111111111111";
 const VERSION = "22222222-2222-4222-8222-222222222222";
 
-const lab = (kind: "function" | "node"): LabState => ({
+const OTHER = "44444444-4444-4444-8444-444444444444";
+const lab = (kind: "function" | "node", assignmentId = ID): LabState => ({
   site: SITE,
   courseId: "33333333-3333-4333-8333-333333333333",
   lessonId: "l1",
-  assignmentId: ID,
+  assignmentId,
   versionId: VERSION,
   kind,
   entry: "main.js",
@@ -58,6 +59,8 @@ function setup(
     suite?: boolean;
     results?: CheckResult[][];
     post?: () => Promise<unknown>;
+    nodePath?: () => Promise<string>;
+    addThrows?: boolean;
   } = {},
 ) {
   const kind = opts.kind ?? "function";
@@ -68,7 +71,12 @@ function setup(
   const posts: Array<{ path: string; body: any }> = [];
   const programs: any[] = [];
   const runs: Array<{ signal?: AbortSignal }> = [];
-  const bar = { text: "", show: () => calls.push("show") };
+  const interrupts: Array<() => void> = [];
+  const bar = {
+    text: "",
+    show: () => calls.push("show"),
+    hide: () => calls.push("hide"),
+  };
   let runIndex = 0;
   const deps = {
     api: {
@@ -88,6 +96,7 @@ function setup(
     } as never,
     attempts: {
       add: async (_k: string, _f: unknown, report: CheckReport) => {
+        if (opts.addThrows) throw new Error("disk full");
         const a: Attempt = {
           n: attemptsAdded.length + 1,
           at: "",
@@ -112,6 +121,7 @@ function setup(
     terminal: {
       show: () => calls.push("terminal.show"),
       clear: () => calls.push("clear"),
+      onInterrupt: (l: () => void) => void interrupts.push(l),
       write: (lines: string[]) => written.push(...lines),
       runProgram: async (a: unknown) => {
         calls.push("program");
@@ -119,7 +129,7 @@ function setup(
       },
     } as never,
     harness: "/h/check-harness.js",
-    nodePath: async () => "node",
+    nodePath: opts.nodePath ?? (async () => "node"),
     saveFiles: async () => void calls.push("save"),
     readFiles: async () => [{ path: "main.js", content: "x" }],
     statusBar: bar,
@@ -147,6 +157,7 @@ function setup(
     programs,
     runs,
     bar,
+    interrupts,
   };
 }
 
@@ -240,6 +251,137 @@ describe("run & check", () => {
     const t = setup();
     await createRunCheck(t.deps).run(lab("function"), "/f");
     assert.equal(t.bar.text, "✓ 1 of 1");
+  });
+});
+
+const phases = (rc: ReturnType<typeof createRunCheck>) => {
+  const seen: Array<[string, string]> = [];
+  rc.onState((e) => seen.push([e.labKey, e.state.phase]));
+  return seen;
+};
+const keyOf = (id: string) => `${SITE}|${id}`;
+
+describe("every way a run ends leaves the strip and status bar usable", () => {
+  it("a run replaced by a run of another lab ends idle, and the other lab is not touched", async () => {
+    const t = setup({ results: [[], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    const first = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    await rc.run(lab("function", OTHER), "/g");
+    await first;
+    const ofFirst = seen.filter(([k]) => k === keyOf(ID)).map(([, p]) => p);
+    assert.equal(ofFirst.at(-1), "idle");
+    assert.equal(
+      seen.filter(([k]) => k === keyOf(OTHER)).at(-1)![1],
+      "finished",
+    );
+  });
+
+  it("a run replaced by a newer run of the same lab does not end the newer run's state", async () => {
+    const t = setup({ results: [[], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    const first = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    await rc.run(lab("function"), "/f");
+    await first;
+    assert.equal(seen.at(-1)![1], "finished");
+  });
+
+  it("a run replaced while Node is being found leaves no terminal text and no state", async () => {
+    const releases: Array<() => void> = [];
+    const t = setup({
+      nodePath: () =>
+        new Promise((r) => {
+          releases.push(() => r("node"));
+        }),
+    });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    const first = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    const second = rc.run(lab("function", OTHER), "/g");
+    await new Promise((r) => setTimeout(r, 20));
+    releases.forEach((r) => r());
+    await Promise.all([first, second]);
+    assert.deepEqual(
+      seen.filter(([k]) => k === keyOf(ID)),
+      [],
+    );
+    assert.equal(t.calls.filter((c) => c === "clear").length, 1);
+  });
+
+  it("Ctrl+C stops the run: the lab ends idle and the status bar is hidden", async () => {
+    const t = setup({ results: [[]] });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    const run = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    t.interrupts.forEach((l) => l());
+    await run;
+    assert.equal(seen.at(-1)![1], "idle");
+    assert.equal(t.calls.at(-1), "hide");
+    assert.equal(t.attemptsAdded.length, 0);
+  });
+
+  it("no downloaded suite: the status bar of the last lab is hidden, nothing is stuck", async () => {
+    const t = setup({ suite: false });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen, []);
+    assert.equal(t.calls.at(-1), "hide");
+  });
+
+  it("no Node: the status bar is hidden and no run is shown", async () => {
+    const t = setup({
+      nodePath: async () => {
+        throw new Error("Node.js is missing.");
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen, []);
+    assert.ok(t.written.includes("Node.js is missing."));
+    assert.equal(t.calls.at(-1), "hide");
+  });
+
+  it("an error thrown after the run began leaves the lab idle and still throws", async () => {
+    const t = setup({ addThrows: true });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    await assert.rejects(rc.run(lab("function"), "/f"), {
+      message: "disk full",
+    });
+    assert.equal(seen.at(-1)![1], "idle");
+    assert.equal(t.calls.at(-1), "hide");
+  });
+
+  it("a checker that could not run keeps its own words on the bar", async () => {
+    const t = setup();
+    (t.deps as any).runChecks = async () => ({
+      results: [],
+      durationMs: 1,
+      error: "boom",
+    });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    await rc.run(lab("function"), "/f");
+    assert.equal(t.bar.text, "✗ Could not run the checks");
+    assert.ok(!t.calls.includes("hide"));
+    assert.equal(seen.at(-1)![1], "idle");
+  });
+
+  it("the status bar shows only the lab whose result it holds", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.calls.length = 0;
+    rc.showStatusFor(keyOf(OTHER));
+    rc.showStatusFor(keyOf(ID));
+    assert.deepEqual(t.calls, ["hide", "show"]);
   });
 });
 

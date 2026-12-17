@@ -8,6 +8,8 @@ export interface CheckTerminal {
   runProgram(args: RunArgs): Promise<void>;
   write(lines: string[]): void;
   clear(): void;
+  /** Ctrl+C in the terminal: the run in progress should stop. */
+  onInterrupt?(listener: () => void): void;
   dispose(): void;
   /** Called when the learner closes the terminal tab. */
   onClose?(listener: () => void): void;
@@ -49,16 +51,40 @@ function killTree(child: ChildProcess) {
 /** The terminal's logic with no vscode in it: text out via onData, typing in via handleInput. */
 export function createPtyCore() {
   const listeners: Array<(s: string) => void> = [];
+  const interrupts: Array<() => void> = [];
   let child: ChildProcess | undefined;
+  let line = ""; // typed since the last Enter, sent to the program on Enter
   const emit = (s: string) => listeners.forEach((l) => l(s));
+  const killProgram = () => child && killTree(child);
   return {
     onData: (l: (s: string) => void) => void listeners.push(l),
+    onInterrupt: (l: () => void) => void interrupts.push(l),
     write: (lines: string[]) => emit(lines.map((l) => `${l}\r\n`).join("")),
     clear: () => emit("\u001b[2J\u001b[3J\u001b[H"),
     handleInput(data: string) {
-      // The pty is raw: echo typing, and send Enter as a newline to the program.
-      emit(data.replace(/\r/g, "\r\n"));
-      child?.stdin?.write(data.replace(/\r/g, "\n"));
+      // The pty is raw: we echo, edit the line and send it to the program on Enter.
+      for (const ch of data) {
+        if (ch === "\x03") {
+          if (child) emit("^C\r\n");
+          line = "";
+          killProgram();
+          interrupts.forEach((l) => l());
+        } else if (!child)
+          continue; // nothing is listening: echo nothing
+        else if (ch === "\r" || ch === "\n") {
+          emit("\r\n");
+          child.stdin?.write(line + "\n");
+          line = "";
+        } else if (ch === "\x7f") {
+          if (line) {
+            line = line.slice(0, -1);
+            emit("\b \b");
+          }
+        } else {
+          line += ch;
+          emit(ch);
+        }
+      }
     },
     runProgram(a: RunArgs): Promise<void> {
       emit(`› node ${a.entry}   (started by ProCodrr, port ${a.port})\r\n`);
@@ -81,14 +107,17 @@ export function createPtyCore() {
         const done = () => {
           clearTimeout(timer);
           a.signal.removeEventListener("abort", stop);
-          if (child === c) child = undefined;
+          if (child === c) {
+            child = undefined;
+            line = "";
+          }
           resolve();
         };
         c.on("close", done);
         c.on("error", done);
       });
     },
-    killProgram: () => child && killTree(child),
+    killProgram,
   };
 }
 
@@ -133,6 +162,7 @@ export function createCheckTerminal(name: string): CheckTerminal {
     runProgram: core.runProgram,
     write: core.write,
     clear: core.clear,
+    onInterrupt: core.onInterrupt,
     onClose: (listener) => {
       const sub = vs.window.onDidCloseTerminal((t) => {
         if (t !== terminal) return;

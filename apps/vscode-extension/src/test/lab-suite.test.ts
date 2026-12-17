@@ -9,6 +9,7 @@ import {
   NOT_DOWNLOADED,
   createSuiteStore,
   loadSuite,
+  prefetchSuite,
   type SuiteStore,
 } from "../lab-suite.ts";
 
@@ -124,5 +125,54 @@ describe("loadSuite", () => {
       loadSuite({ api: apiReturning(lesson("v3", "web")), store }, SITE, ID),
       { message: "This lab runs on the website." },
     );
+  });
+});
+
+describe("prefetchSuite (a lab opened online)", () => {
+  it("downloads and caches the checks, so a later offline run has them", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-prefetch-"));
+    try {
+      const store = createSuiteStore(dir);
+      const id = crypto.randomUUID();
+      assert.equal(
+        await prefetchSuite(
+          { api: apiReturning(lesson("v9")), store },
+          SITE,
+          id,
+        ),
+        true,
+      );
+      const offline = apiFailing(new ApiError(0, "offline"));
+      assert.equal(
+        (await loadSuite({ api: offline, store }, SITE, id)).title,
+        "Sum",
+      );
+      assert.equal(
+        await prefetchSuite({ api: offline, store }, SITE, id),
+        true,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a failed download is quiet: false, no throw, nothing cached", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-prefetch-"));
+    try {
+      const store = createSuiteStore(dir);
+      const id = crypto.randomUUID();
+      for (const error of [
+        new ApiError(0, "offline"),
+        new ApiError(403, "no"),
+        new TypeError("x"),
+      ])
+        assert.equal(
+          await prefetchSuite({ api: apiFailing(error), store }, SITE, id),
+          false,
+        );
+      assert.equal(await store.read(`${SITE}|${id}`), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

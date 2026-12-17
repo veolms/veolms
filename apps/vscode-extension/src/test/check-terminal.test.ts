@@ -63,6 +63,65 @@ describe("check terminal", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+  it("typing is echoed only while a program runs; backspace erases one character", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-ct-"));
+    try {
+      await writeFile(
+        join(dir, "e.js"),
+        'process.stdin.on("data", d => console.log("got:" + JSON.stringify(d.toString())));\nsetInterval(() => {}, 1000);',
+      );
+      const core = createPtyCore();
+      let out = "";
+      core.onData((s) => (out += s));
+      core.handleInput("zz\x7f\x03");
+      assert.equal(out, "", "nothing echoed with no program");
+      const p = core.runProgram({
+        node: process.execPath,
+        folder: dir,
+        entry: "e.js",
+        port: 1,
+        waitMs: 1500,
+        signal: new AbortController().signal,
+      });
+      out = "";
+      setTimeout(() => core.handleInput("ab\x7fc\r"), 600);
+      await p;
+      assert.ok(out.includes("ab\b \bc\r\n"), JSON.stringify(out));
+      assert.ok(out.includes('got:"ac\\n"'), JSON.stringify(out));
+      assert.ok(!out.includes("\x7f"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("Ctrl+C kills the program and tells the listener", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-ct-"));
+    try {
+      await writeFile(join(dir, "a.js"), "setInterval(() => {}, 1000);");
+      const core = createPtyCore();
+      let out = "";
+      let interrupted = 0;
+      core.onData((s) => (out += s));
+      core.onInterrupt(() => interrupted++);
+      const t0 = Date.now();
+      const p = core.runProgram({
+        node: process.execPath,
+        folder: dir,
+        entry: "a.js",
+        port: 1,
+        waitMs: 10000,
+        signal: new AbortController().signal,
+      });
+      setTimeout(() => core.handleInput("\x03"), 400);
+      await p;
+      assert.ok(Date.now() - t0 < 5000, "the program kept running");
+      assert.equal(interrupted, 1);
+      assert.ok(out.includes("^C"), JSON.stringify(out));
+      core.handleInput("\x03"); // no program: still tells the listener, echoes nothing more
+      assert.equal(interrupted, 2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it("findLinks matches only listed files", () => {
     const links = findLinks("x server.js:10 and other.js:3", ["server.js"]);
     assert.deepEqual(links, [

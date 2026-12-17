@@ -114,3 +114,17 @@ export async function loadSuite(
     await deps.store.write(labKey, suite);
   return suite;
 }
+
+/** Downloads a lab's checks when it opens, so the strip and offline runs have them. Never throws. */
+export async function prefetchSuite(
+  deps: Parameters<typeof loadSuite>[0],
+  site: string,
+  assignmentId: string,
+): Promise<boolean> {
+  try {
+    await loadSuite(deps, site, assignmentId);
+    return true;
+  } catch {
+    return false; // the strip stays as it is; Run & check says why
+  }
+}

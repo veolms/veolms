@@ -46,7 +46,7 @@ export interface RunCheckDeps {
   nodePath(): Promise<string>;
   saveFiles(folder: string): Promise<void>;
   readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
-  statusBar: { text: string; show(): void };
+  statusBar: { text: string; show(): void; hide?(): void };
   /** Tells the course list how the lab did. */
   reportResult?(lab: LabState, passed: number, total: number): void;
   /** Replaceable in tests. */
@@ -75,16 +75,27 @@ export function createRunCheck(deps: RunCheckDeps) {
     listeners.forEach((l) => l({ labKey, state }));
   const check = deps.runChecks ?? realRunChecks;
   let current: AbortController | undefined;
+  // The newest run of each lab, so an older run never ends a newer run's state.
+  const owners = new Map<string, AbortController>();
+  // The lab whose result the status bar shows.
+  let barLab: string | undefined;
+  // Ctrl+C in our terminal stops the run in progress.
+  deps.terminal.onInterrupt?.(() => current?.abort());
 
   async function run(lab: LabState, folder: string): Promise<void> {
     current?.abort();
     const mine = (current = new AbortController());
     const { signal } = mine;
     const labKey = `${lab.site}|${lab.assignmentId}`;
+    owners.set(labKey, mine);
+    let started = false; // "running" was shown for this lab
+    let finished = false;
+    let keepBar = false; // the bar already says how this run ended
     const say = (...lines: string[]) => deps.terminal.write(lines);
     try {
       deps.terminal.show();
       await deps.saveFiles(folder);
+      if (signal.aborted) return;
       let suite;
       try {
         suite = await loadSuite(
@@ -103,9 +114,11 @@ export function createRunCheck(deps: RunCheckDeps) {
       try {
         node = await deps.nodePath();
       } catch (error) {
+        if (signal.aborted) return;
         deps.terminal.clear();
         return say((error as Error).message);
       }
+      if (signal.aborted) return;
       const total =
         suite.tests.format === "cases"
           ? suite.tests.cases.length
@@ -113,6 +126,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       deps.terminal.clear();
       deps.statusBar.text = "Checking…";
       deps.statusBar.show();
+      barLab = labKey;
+      started = true;
       emit(labKey, { phase: "running", done: 0, total });
       if (suite.kind === "node")
         await deps.terminal.runProgram({
@@ -146,6 +161,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
         deps.statusBar.text = "✗ Could not run the checks";
+        keepBar = true;
         return say(report.error);
       }
       const attempt = await deps.attempts.add(
@@ -205,13 +221,30 @@ export function createRunCheck(deps: RunCheckDeps) {
         entry: lab.entry,
         showHiddenInputs: suite.settings.showHiddenInputs,
       });
+      finished = true;
     } finally {
-      if (current === mine) current = undefined;
+      const newest = current === mine;
+      if (newest) current = undefined;
+      if (owners.get(labKey) === mine) {
+        owners.delete(labKey);
+        // No way out leaves the lab stuck on "Checking…".
+        if (started && !finished) emit(labKey, { phase: "idle" });
+      }
+      // A run that ended with no result must not leave another lab's result on show.
+      if (newest && !finished && !keepBar) {
+        deps.statusBar.hide?.();
+        barLab = undefined;
+      }
     }
   }
 
   return {
     run,
+    /** The learner moved to this lab: the status bar keeps only its own result. */
+    showStatusFor(labKey: string) {
+      if (labKey === barLab) deps.statusBar.show();
+      else deps.statusBar.hide?.();
+    },
     onState: ((listener) => {
       listeners.add(listener);
       return { dispose: () => void listeners.delete(listener) };

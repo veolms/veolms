@@ -141,6 +141,10 @@ export function createStripView(deps: StripDeps) {
 
   return {
     retarget,
+    /** The lab's checks arrived: show them if that lab is the one on screen. */
+    refresh(labKey: string): void {
+      if (current?.labKey === labKey) void render();
+    },
     /** Register everything with VS Code. */
     register(): vscode.Disposable {
       const changed = deps.onCheckState(({ labKey, state }) => {

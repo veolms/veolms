@@ -5,9 +5,11 @@ export function createLazyTerminal(
   make: () => CheckTerminal,
 ): CheckTerminal & { current(): CheckTerminal | undefined } {
   let real: CheckTerminal | undefined;
+  const interrupts: Array<() => void> = [];
   const get = () => {
     if (!real) {
       const made = (real = make());
+      made.onInterrupt?.(() => interrupts.forEach((l) => l()));
       made.onClose?.(() => {
         if (real === made) real = undefined;
       });
@@ -19,6 +21,7 @@ export function createLazyTerminal(
     runProgram: (a) => get().runProgram(a),
     write: (l) => get().write(l),
     clear: () => get().clear(),
+    onInterrupt: (l) => void interrupts.push(l),
     linkProvider: (f, files) => get().linkProvider(f, files),
     onClose: (l) => get().onClose?.(l),
     dispose: () => real?.dispose(),
