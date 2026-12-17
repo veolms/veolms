@@ -15,6 +15,11 @@ import { usePageSave, usePageSaveReloading } from "./PageSaveProvider";
 export interface PageLeaveGuardProps {
   /** True when moving between two views of the same editor page. */
   samePage: (from: string, to: string) => boolean;
+  /**
+   * A video is being sent: leaving stops it, so the question says so (a
+   * router keeps only one leave question, so it is this one).
+   */
+  uploading?: boolean;
 }
 
 /** The move the question stopped, to make again as the same kind. */
@@ -71,7 +76,10 @@ function afterOverlayEntryGone(then: () => void): void {
  * route navigation (unless moving within the same editor page, or Undo
  * moving to the page of its step).
  */
-export function PageLeaveGuard({ samePage }: PageLeaveGuardProps) {
+export function PageLeaveGuard({
+  samePage,
+  uploading = false,
+}: PageLeaveGuardProps) {
   const { count } = usePageSave();
   const cannotKeep = useEditorDrafts()?.unavailable ?? false;
   const reloading = usePageSaveReloading();
@@ -100,7 +108,8 @@ export function PageLeaveGuard({ samePage }: PageLeaveGuardProps) {
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation, historyAction }) => {
-      if (leavingRef.current || count === 0 || reloading) return false;
+      if (leavingRef.current || (count === 0 && !uploading) || reloading)
+        return false;
       if (samePage(currentLocation.pathname, nextLocation.pathname))
         return false;
       // Undo moving to its step's page: the person asked for that move.
@@ -148,13 +157,13 @@ export function PageLeaveGuard({ samePage }: PageLeaveGuardProps) {
   // A Save or Undo that finishes while the dialog is open lets the move go
   // on: the dialog closes, its Back entry goes, then the move is made.
   useEffect(() => {
-    if (!blocked || count > 0) return;
+    if (!blocked || count > 0 || uploading) return;
     leavingRef.current = true;
     blocker.reset?.();
     afterOverlayEntryGone(leave);
     // `leave` reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocked, blocker, count]);
+  }, [blocked, blocker, count, uploading]);
 
   return (
     <ConfirmActionModal
@@ -178,14 +187,19 @@ export function PageLeaveGuard({ samePage }: PageLeaveGuardProps) {
         setLeavingFrom(pathname);
       }}
       icon={WarningCircle}
-      title="Leave without saving?"
+      alert={uploading}
+      title={
+        uploading ? "Leave while a video uploads?" : "Leave without saving?"
+      }
       description={
-        cannotKeep
-          ? "You have unsaved changes, and this browser cannot keep them. Leave anyway?"
-          : "You have unsaved changes. They stay on this computer, so you can come back to them. Leave anyway?"
+        uploading
+          ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped. Other changes on this page stay on this computer."
+          : cannotKeep
+            ? "You have unsaved changes, and this browser cannot keep them. Leave anyway?"
+            : "You have unsaved changes. They stay on this computer, so you can come back to them. Leave anyway?"
       }
       cancelLabel="Stay"
-      confirmLabel="Leave"
+      confirmLabel={uploading ? "Leave and stop the upload" : "Leave"}
       pendingLabel="Leave"
       tone="danger"
       emphasis="cancel"

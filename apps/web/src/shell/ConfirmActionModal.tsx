@@ -40,6 +40,8 @@ export interface ConfirmActionModalProps {
   confirmLabel: string;
   pendingLabel: string;
   tone?: "accent" | "danger";
+  /** A question that must be answered before going on: `alertdialog`. */
+  alert?: boolean;
   /**
    * Which button is the highlighted one: last in the default look, first
    * (on top) in the login card's. Defaults to the confirming button;
@@ -112,6 +114,7 @@ export function ConfirmActionModal({
   confirmLabel,
   pendingLabel,
   tone = "accent",
+  alert = false,
   emphasis = "confirm",
   closeOnConfirm = false,
   onConfirmStart,
@@ -301,7 +304,7 @@ export function ConfirmActionModal({
       <ModalOverlay
         tone="page"
         onClick={dismissModal}
-        role="dialog"
+        role={alert ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
@@ -362,7 +365,7 @@ export function ConfirmActionModal({
     <ModalOverlay
       tone="page"
       onClick={dismissModal}
-      role="dialog"
+      role={alert ? "alertdialog" : "dialog"}
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}

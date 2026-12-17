@@ -61,6 +61,7 @@ import {
   hasUnsavedLessonNotes,
   subscribeToUnsavedLessonNotes,
 } from "../../store/unsavedLessonNotes";
+import { useUploadsSending } from "../../store/lessonVideoUploadKeeper";
 import {
   ToastNotification,
   type ToastNotice,
@@ -148,6 +149,7 @@ export function LessonEditWorkspace({
   curriculumHref,
   onRefetch,
 }: LessonEditWorkspaceProps) {
+  const uploadsSending = useUploadsSending();
   // The same keys the curriculum checks for each part of a lesson.
   const capabilities = useCapabilities();
   const may = (permission: Permission) =>
@@ -733,7 +735,7 @@ export function LessonEditWorkspace({
         problem={lessonFields.problem}
         onDismissProblem={lessonFields.dismissProblem}
       />
-      <PageLeaveGuard samePage={(a, b) => a === b} />
+      <PageLeaveGuard samePage={(a, b) => a === b} uploading={uploadsSending} />
       <div className="lesson-editor-rail-grid min-h-0 flex-1" data-rail={rail}>
         <LessonEditSideList {...sideList} mode={rail} onModeChange={setRail} />
         <div className="min-h-0 min-w-0">
