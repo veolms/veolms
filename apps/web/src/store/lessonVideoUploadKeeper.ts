@@ -61,10 +61,16 @@ type Attach = (
   mediaAssetId: string,
 ) => void | boolean | Promise<void | boolean>;
 
+/**
+ * Transfers stopped for good (their storage parts are dropped). Kept per
+ * transfer, not per lesson, so a new file chosen right after a cancel does
+ * not undo the cancel.
+ */
+const discarded = new WeakSet<AbortController>();
+
 interface Runtime {
   attach: Attach;
   controller: AbortController | null;
-  discard: boolean;
   /** Cards on screen for this lesson. */
   mounts: number;
   /** The keeper is attaching (or waiting to attach) this lesson's video. */
@@ -114,7 +120,6 @@ function runtimeFor(key: string, attach?: Attach): Runtime {
     runtime = {
       attach: attach ?? (() => false),
       controller: null,
-      discard: false,
       mounts: 0,
       attaching: false,
     };
@@ -178,7 +183,7 @@ async function runTransfer(key: string, controller: AbortController) {
         visibility: entry.visibility,
         scope: key,
         signal: controller.signal,
-        discardOnAbort: () => runtime.discard,
+        discardOnAbort: () => discarded.has(controller),
         onResuming: ({ loadedBytes, percent }) =>
           patch(key, { percent, loadedBytes }),
         onProgress: ({ loadedBytes, percent }) =>
@@ -221,7 +226,7 @@ async function runTransfer(key: string, controller: AbortController) {
         await wait(delay, controller.signal);
       } catch {
         // Cancelled between two tries: storage still holds the parts.
-        if (runtime.discard) {
+        if (discarded.has(controller)) {
           void discardVideoUpload(entry.file, entry.visibility, key);
         }
         return;
@@ -238,10 +243,21 @@ async function attachWithoutCard(key: string) {
   const runtime = runtimeFor(key);
   if (runtime.attaching) return;
   runtime.attaching = true;
+  const startedWith = entries.get(key)?.mediaAssetId;
   try {
     await attachUnwatched(key, runtime);
   } finally {
     runtime.attaching = false;
+  }
+  // Another video was sent for this lesson while this one was waited for:
+  // its own attach was skipped because this one was running.
+  const now = entries.get(key);
+  if (
+    now?.status === "processing" &&
+    now.mediaAssetId !== startedWith &&
+    runtime.mounts === 0
+  ) {
+    void attachWithoutCard(key);
   }
 }
 
@@ -252,6 +268,9 @@ async function attachUnwatched(key: string, runtime: Runtime) {
   };
   let entry = entries.get(key);
   if (!entry?.mediaAssetId || !unwatched()) return;
+  const polledId = entry.mediaAssetId;
+  // Still the upload this run started with (another may have replaced it).
+  const same = () => entries.get(key)?.mediaAssetId === polledId;
 
   if (!entry.attachNow) {
     let misses = 0;
@@ -293,12 +312,12 @@ async function attachUnwatched(key: string, runtime: Runtime) {
         }
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      if (!unwatched()) return;
+      if (!unwatched() || !same()) return;
     }
   }
 
   entry = entries.get(key);
-  if (!entry?.mediaAssetId || !unwatched()) return;
+  if (!entry?.mediaAssetId || !unwatched() || !same()) return;
   patch(key, { status: "attaching", error: null });
   try {
     const sentId = entry.mediaAssetId;
@@ -330,7 +349,6 @@ export function startKeptUpload(options: {
   }
   const runtime = runtimeFor(options.key, options.attach);
   runtime.controller?.abort();
-  runtime.discard = false;
   const controller = new AbortController();
   runtime.controller = controller;
   entries = new Map(entries).set(options.key, {
@@ -360,7 +378,6 @@ export function retryKeptUpload(key: string) {
   const runtime = runtimeFor(key);
   if (entry.status === "failed" && !entry.mediaAssetId) {
     runtime.controller?.abort();
-    runtime.discard = false;
     const controller = new AbortController();
     runtime.controller = controller;
     patch(key, { status: "uploading", error: null, note: null });
@@ -376,13 +393,15 @@ export function retryKeptUpload(key: string) {
 /** Stops for good: the file is dropped and storage forgets the parts. */
 export function cancelKeptUpload(key: string) {
   const entry = entries.get(key);
+  // The last step (joining the parts) cannot be taken back: it finishes.
+  if (entry?.status === "confirming") return;
   if (entry?.status === "failed" && !entry.mediaAssetId) {
     // Nothing is sending: storage still holds the parts of the failed try.
     void discardVideoUpload(entry.file, entry.visibility, key);
   }
   const runtime = runtimes.get(key);
   if (runtime) {
-    runtime.discard = true;
+    if (runtime.controller) discarded.add(runtime.controller);
     runtime.controller?.abort();
     runtime.controller = null;
   }
@@ -403,7 +422,6 @@ export function pauseKeptUploads() {
     if (entry.status !== "uploading") continue;
     const runtime = runtimes.get(key);
     if (runtime) {
-      runtime.discard = false;
       runtime.controller?.abort();
       runtime.controller = null;
     }
@@ -421,7 +439,9 @@ export function claimKeptUpload(key: string): boolean {
   if (
     !entry?.mediaAssetId ||
     entry.claimed ||
-    (entry.status !== "processing" && entry.status !== "attach-failed")
+    (entry.status !== "processing" &&
+      entry.status !== "attach-failed" &&
+      entry.status !== "failed")
   ) {
     return false;
   }

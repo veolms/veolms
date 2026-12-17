@@ -5,24 +5,13 @@ import type {
 } from "@veolms/contracts";
 import { TIPTAP_NODE as N, walkNoteBlocks } from "@veolms/lesson-notes";
 import { NodeSelection } from "@tiptap/pm/state";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
 import { uploadNotePicture, PICTURE_FILE_ACCEPT } from "./notePictureUpload";
 import { useImportNotionImage } from "../../services/lesson-notes";
-import {
-  hasUnsavedLessonNotes,
-  setLessonNotesUnsaved,
-  subscribeToUnsavedLessonNotes,
-} from "../../store/unsavedLessonNotes";
+import { setLessonNotesUnsaved } from "../../store/unsavedLessonNotes";
 import { NoteBlocksProvider, type NoteBlocksEnvironment } from "../blocks";
 import { NoteRenderer } from "../reader/NoteRenderer";
 import { NoteLinkBlockCard } from "./NoteLinkCards";
@@ -250,17 +239,9 @@ export function NotesEditorSession({
   // Leaving the page with unsaved notes is asked by the Edit lesson page
   // itself (UploadTray.tsx), together with a running video upload: a router
   // keeps only one blocker, so a second one here would hide that question.
-  // The store can be cleared by a "leave anyway?" that was then stopped by
-  // another question (a running upload): the notes are still unsaved, so
-  // say so again whenever the store drops them.
-  const listed = useSyncExternalStore(
-    subscribeToUnsavedLessonNotes,
-    () => hasUnsavedLessonNotes([lessonId]),
-    () => false,
-  );
   useEffect(() => {
     setLessonNotesUnsaved(lessonId, saving.dirty);
-  }, [lessonId, saving.dirty, listed]);
+  }, [lessonId, saving.dirty]);
   useEffect(() => () => setLessonNotesUnsaved(lessonId, false), [lessonId]);
   const busy =
     saving.saving || saving.publishing || saving.deleting || Boolean(importing);

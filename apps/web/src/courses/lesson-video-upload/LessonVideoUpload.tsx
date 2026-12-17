@@ -765,6 +765,8 @@ export const LessonVideoUpload = forwardRef<
 
   const retryTranscoding = useCallback(async () => {
     if (!activeMediaId) return;
+    // A kept video that had failed is this card's again while it retries.
+    if (kept?.mediaAssetId === activeMediaId) claimKeptUpload(keeperKey);
     resetReconnectBackoff();
     setErrorMessage(null);
     setProgressStreamError(null);
@@ -792,7 +794,13 @@ export const LessonVideoUpload = forwardRef<
         error instanceof Error ? error.message : "Retry could not be started.",
       );
     }
-  }, [activeMediaId, resetReconnectBackoff, youtubeImportMediaId]);
+  }, [
+    activeMediaId,
+    keeperKey,
+    kept,
+    resetReconnectBackoff,
+    youtubeImportMediaId,
+  ]);
 
   const cancelTranscoding = useCallback(async () => {
     if (!activeMediaId) return;
@@ -809,6 +817,11 @@ export const LessonVideoUpload = forwardRef<
       setTranscodeStatus("cancelled");
       setPhase("failed");
       setErrorMessage("Video processing was cancelled.");
+      failKeptUpload(
+        keeperKey,
+        activeMediaId,
+        "Video processing was cancelled.",
+      );
     } catch (error) {
       setTrackProgress(true);
       setErrorMessage(
@@ -817,7 +830,7 @@ export const LessonVideoUpload = forwardRef<
           : "Unable to cancel video processing.",
       );
     }
-  }, [activeMediaId, resetReconnectBackoff, youtubeImportMediaId]);
+  }, [activeMediaId, keeperKey, resetReconnectBackoff, youtubeImportMediaId]);
 
   /**
    * A YouTube import was queued (or an earlier import of the same video is
@@ -1445,7 +1458,7 @@ export const LessonVideoUpload = forwardRef<
       phase={phase}
       progress={uploadProgress}
       embedded={inline}
-      onCancel={inline ? cancelUpload : undefined}
+      onCancel={inline && phase !== "confirming" ? cancelUpload : undefined}
     />
   ) : (
     <TranscodingProgressStage
@@ -1845,6 +1858,7 @@ export const LessonVideoUpload = forwardRef<
                     <button
                       type="button"
                       onClick={cancelUpload}
+                      disabled={phase === "confirming"}
                       className={`${SECONDARY_ACTION_CLASS} min-w-[120px] px-5`}
                     >
                       Cancel Upload
