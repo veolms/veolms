@@ -528,6 +528,7 @@ export function createLabs(deps: LabsDeps) {
     openLab,
     runFile,
     runCheck,
+    onCheckState: runCheckNow.onState,
     runLab: runCheck,
     /** A quiz was opened: its code examples go to a folder. */
     quizOpened: (args: OpenArgs): Promise<void> =>

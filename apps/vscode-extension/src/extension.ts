@@ -6,6 +6,8 @@ import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAttempts } from "./attempts.ts";
+import { createCheckMarks } from "./check-marks.ts";
+import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal } from "./check-terminal.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
@@ -90,6 +92,16 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   let fromRun = false;
   const storageRoot = context.globalStorageUri.fsPath;
+  // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
+  const markPort = createMarksPort(() => {
+    const entry = checkMarks.entryFile();
+    if (entry)
+      void vscode.commands.executeCommand(
+        id("runCheck"),
+        vscode.Uri.file(entry),
+      );
+  });
+  const checkMarks = createCheckMarks(markPort);
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -409,6 +421,19 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
     { dispose: () => terminal.dispose() },
+    markPort,
+    labs.onCheckState((e) => {
+      if (e.state.phase === "finished")
+        checkMarks.finished({
+          folder: e.state.folder,
+          entry: e.state.entry,
+          showHiddenInputs: e.state.showHiddenInputs,
+          results: e.state.report.results,
+        });
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.contentChanges.length > 0) checkMarks.edited(e.document.uri.fsPath);
+    }),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
     vscode.commands.registerCommand(id("showView"), () =>

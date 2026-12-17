@@ -26,6 +26,10 @@ export type RunState =
       attempt: Attempt;
       report: CheckReport;
       sent: "sent" | "not-sent";
+      /** Where the lab lives and what shows of hidden checks, for results shown beside the code. */
+      folder: string;
+      entry: string;
+      showHiddenInputs: boolean;
     };
 
 /** The shape of vscode.Event, without importing vscode. */
@@ -192,7 +196,15 @@ export function createRunCheck(deps: RunCheckDeps) {
             "Your result was not sent to the website. It is kept here; run again to retry.",
           );
       }
-      emit(labKey, { phase: "finished", attempt, report, sent });
+      emit(labKey, {
+        phase: "finished",
+        attempt,
+        report,
+        sent,
+        folder,
+        entry: lab.entry,
+        showHiddenInputs: suite.settings.showHiddenInputs,
+      });
     } finally {
       if (current === mine) current = undefined;
     }
