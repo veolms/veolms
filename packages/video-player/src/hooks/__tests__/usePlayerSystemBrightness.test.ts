@@ -501,6 +501,52 @@ describe("SystemBrightnessSync", () => {
     sync.dispose();
   });
 
+  it("draws no scrim at a level it only read when giving brightness back", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.brightness, 0.6);
+    // In fullscreen again, the screen cannot be read.
+    sync.enterFullscreen();
+    fake.gets[1]!.reject(new Error("gone"));
+    await flush();
+    const { ui } = controller.getSnapshot();
+    assert.equal(ui.systemBrightness, false);
+    assert.equal(ui.brightness, MAX_PLAYER_BRIGHTNESS);
+    sync.dispose();
+  });
+
+  it("drops a level still waiting for its frame on leaving fullscreen", async () => {
+    const { controller, player, setFullscreen } = createPlayer();
+    const fake = createManualScreen();
+    const frames = createFrames();
+    const sync = new SystemBrightnessSync(player, fake.screen, {
+      scheduleFrame: frames.scheduleFrame,
+      warn: silent,
+    });
+    setFullscreen(true);
+    sync.start();
+    fake.gets[0]!.resolve(0.6);
+    await flush();
+    controller.setBrightness(0.3);
+    setFullscreen(false);
+    sync.exitFullscreen();
+    frames.run();
+    assert.equal(fake.sets.length, 0);
+    // The next fullscreen starts from the screen's level, as always.
+    setFullscreen(true);
+    sync.enterFullscreen();
+    assert.equal(fake.gets.length, 2);
+    sync.dispose();
+  });
+
   it("gives the scrim back on dispose", () => {
     const { controller, player } = createPlayer();
     const sync = new SystemBrightnessSync(player, createFakeScreen().screen, {

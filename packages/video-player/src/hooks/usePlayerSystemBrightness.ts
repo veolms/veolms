@@ -74,8 +74,6 @@ export class SystemBrightnessSync {
   #reads = 0;
   /** Brightness went back to the scrim: the screen is left alone. */
   #givenBack = false;
-  /** The screen took a level from the player (it may still show it). */
-  #dimmed = false;
   /** Whether the person chose a level in this fullscreen. */
   #chosenInFullscreen = false;
 
@@ -102,6 +100,14 @@ export class SystemBrightnessSync {
     this.#cancelFrame = null;
     this.#queued = null;
     this.#read();
+  }
+
+  /** Leaving fullscreen: the app gives the screen back to the system. */
+  exitFullscreen(): void {
+    this.#chosenInFullscreen = false;
+    this.#cancelFrame?.();
+    this.#cancelFrame = null;
+    this.#queued = null;
   }
 
   pageShown(): void {
@@ -160,12 +166,12 @@ export class SystemBrightnessSync {
     this.#cancelFrame = null;
     this.#queued = null;
     this.#givenBack = true;
-    // The screen may still show a level the player set; a scrim at that
-    // level on top would dim the video twice. The scrim starts undimmed,
-    // and the screen goes back to the system brightness on leaving
-    // fullscreen. (Before the handler goes: the level is ignored without.)
-    if (this.#dimmed)
-      this.#player.setSystemBrightnessLevel(MAX_PLAYER_BRIGHTNESS);
+    // The level is the screen's (read or set), not one for a scrim: a scrim
+    // at it would dim the video when nobody asked, or twice over a level
+    // the screen still shows. The scrim starts undimmed, and the screen
+    // goes back to the system brightness on leaving fullscreen. (Before
+    // the handler goes: the level is ignored without.)
+    this.#player.setSystemBrightnessLevel(MAX_PLAYER_BRIGHTNESS);
     this.#player.setSystemBrightnessHandler(null);
   }
 
@@ -194,7 +200,6 @@ export class SystemBrightnessSync {
       this.#queued === null;
     this.#brightness.set(level).then(
       (shown) => {
-        if (shown !== null) this.#dimmed = true;
         if (!isLatest()) return;
         // Not taken: the screen shows what it showed before.
         if (shown === null) this.#read();
@@ -258,6 +263,7 @@ export function usePlayerSystemBrightness(
 
   useEffect(() => {
     if (fullscreen) syncRef.current?.enterFullscreen();
+    else syncRef.current?.exitFullscreen();
   }, [fullscreen]);
 
   // Not on the first render: only a page shown again after being hidden.

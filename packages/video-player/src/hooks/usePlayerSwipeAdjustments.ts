@@ -243,6 +243,11 @@ export function usePlayerSwipeAdjustments(
         }
         gesture.active = true;
         controller.setSettingsView("closed");
+        // The screen's level may have come in since the finger went down
+        // (read on entering fullscreen); the swipe starts from it.
+        if (gesture.kind === "brightness") {
+          gesture.startValue = controller.getSnapshot().ui.brightness;
+        }
       }
 
       if (gesture.kind === "brightness") {
