@@ -72,8 +72,9 @@ export function httpError(
   code: string,
   message: string,
   issues?: ValidationIssue[],
+  details?: Record<string, unknown>,
 ): AppError {
-  return new AppError(statusCode, code, message, issues);
+  return new AppError(statusCode, code, message, issues, details);
 }
 
 /**
@@ -230,6 +231,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
             appError.code,
             appError.message,
             appError.issues,
+            appError.details,
           ).toJSON(),
         );
     }
