@@ -23,12 +23,16 @@ const DEFAULT_TEST_TIMEOUT_MS = 2000;
 const BOOT = `
 const { parentPort, workerData } = require("node:worker_threads");
 const vm = require("node:vm");
+const proc = process;
 globalThis.self = globalThis;
 globalThis.postMessage = (m) => parentPort.postMessage(m);
 globalThis.addEventListener = (type, fn) => {
   if (type === "unhandledrejection")
-    process.on("unhandledRejection", (reason) => fn({ reason, preventDefault() {} }));
+    proc.on("unhandledRejection", (reason) => fn({ reason, preventDefault() {} }));
 };
+// A browser Worker has none of Node's own globals: learner code must not see them.
+for (const name of ["process", "Buffer", "setImmediate", "clearImmediate", "global", "require", "module", "exports", "__filename", "__dirname"])
+  delete globalThis[name];
 vm.runInThisContext(workerData.source);
 globalThis.onmessage({ data: workerData.job });
 `;

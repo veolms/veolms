@@ -22,10 +22,11 @@ for (const name of readdirSync(dir)
     readFileSync(path.join(dir, name), "utf8"),
   ) as Fixture;
   test(`${name}: the checker and the website give the same passed/failed for every test`, async () => {
-    const [report, website] = await Promise.all([
-      runChecks(fixture.input, { node: process.execPath, harness }),
-      runOnWebsiteSandboxDetailed(fixture.input),
-    ]);
+    const report = await runChecks(fixture.input, {
+      node: process.execPath,
+      harness,
+    });
+    const website = await runOnWebsiteSandboxDetailed(fixture.input);
     const checker = new Map(report.results.map((r) => [r.id, r]));
     assert.deepEqual([...checker.keys()].sort(), [...website.keys()].sort());
     const verdicts = (get: (id: string) => boolean) =>
