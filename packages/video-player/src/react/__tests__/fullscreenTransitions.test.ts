@@ -131,7 +131,7 @@ describe("PlayerController fullscreen transitions", () => {
     }
   });
 
-  it("swaps the page's full screen for the browser's on the next tap, so the landscape lock can follow", async () => {
+  it("keeps the page's full screen (turned for an upright phone) through presses, with no second full-screen request", async () => {
     const previousDocument = globalThis.document;
     const previousWindow = globalThis.window;
     const attributes = new Set<string>();
@@ -143,7 +143,6 @@ describe("PlayerController fullscreen transitions", () => {
         void styleValues.set(name, value),
       removeProperty: (name: string) => void styleValues.delete(name),
     };
-    let granted = false;
     let requestCalls = 0;
     const doc = {
       fullscreenEnabled: true,
@@ -162,8 +161,7 @@ describe("PlayerController fullscreen transitions", () => {
       style,
       requestFullscreen: async () => {
         requestCalls += 1;
-        if (!granted) throw new TypeError("not a user gesture");
-        doc.fullscreenElement = container;
+        throw new TypeError("not a user gesture");
       },
       setAttribute: (name: string) => void attributes.add(name),
       removeAttribute: (name: string) => void attributes.delete(name),
@@ -196,22 +194,12 @@ describe("PlayerController fullscreen transitions", () => {
       // An upright phone gets the landscape picture as a quarter turn.
       assert.equal(attributes.has("data-player-quarter-turn"), true);
 
-      // A tap the browser still refuses puts the page's full screen back.
-      doc.listeners.get("click")?.();
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(requestCalls, 2);
+      // A press (pause, a tap on the picture) must not touch the full screen:
+      // nothing listens for it, and no second request is made.
+      assert.equal(doc.listeners.has("click"), false);
+      assert.equal(requestCalls, 1);
       assert.equal(attributes.has("data-player-page-fullscreen"), true);
       assert.equal(controller.getSnapshot().ui.fullscreen, true);
-      assert.equal(doc.listeners.has("click"), false);
-
-      // The next swipe is refused again; this tap is granted.
-      await controller.exitFullscreen();
-      await controller.enterFullscreen({ pageFallback: true });
-      granted = true;
-      doc.listeners.get("click")?.();
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(attributes.has("data-player-page-fullscreen"), false);
-      assert.equal(doc.fullscreenElement, container);
     } finally {
       await controller.destroy();
       Object.defineProperty(globalThis, "document", {
