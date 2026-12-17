@@ -474,7 +474,7 @@ export function PassMarkMosaic({
       ? HINT
       : captionSquare === 0
         ? layout.lockedTitle(hovered === 0 ? hoveredLocked : layout.locked - 1)
-        : `${layout.squareTitle(captionSquare)} · sets ${layout.shareFor(captionSquare)}%`;
+        : `${layout.squareTitle(captionSquare) ? `${layout.squareTitle(captionSquare)} · ` : ""}sets ${layout.shareFor(captionSquare)}%`;
 
   const squareStyle = { width: size, height: size, borderRadius: size / 4 };
   const grid = (
