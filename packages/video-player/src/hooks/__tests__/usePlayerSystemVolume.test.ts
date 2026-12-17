@@ -554,6 +554,65 @@ describe("SystemVolumeSync", () => {
     sync.dispose();
   });
 
+  it("corrects a showing volume pill when going back to the phone's last level", async () => {
+    for (const pillShowing of [true, false]) {
+      const huds: Array<{ text: string; level?: number }> = [];
+      const ui = {
+        ...createController().controller.getSnapshot().ui,
+        hud: pillShowing
+          ? { id: 1, text: "90%", variant: "swipe-volume" as const, level: 0.9 }
+          : null,
+      };
+      const player = {
+        getSnapshot: () => ({
+          ...createController().controller.getSnapshot(),
+          ui,
+        }),
+        setSystemVolumeHandler: () => undefined,
+        setSystemVolumeLevel: () => undefined,
+        showHud: (text: string, options?: { level?: number }) =>
+          huds.push({ text, level: options?.level }),
+      };
+      const fake = createFakeVolume();
+      const frames = createFrames();
+      const sync = new SystemVolumeSync(player, fake.volume, {
+        scheduleFrame: frames.scheduleFrame,
+        warn: silent,
+      });
+      sync.start();
+      fake.gets[0]!.resolve(0.4);
+      await flush();
+      huds.length = 0;
+      // A later read with no answer goes back to the phone's last level.
+      sync.refresh();
+      fake.gets[1]!.resolve(null);
+      await flush();
+      assert.deepEqual(
+        huds,
+        pillShowing ? [{ text: "40%", level: 0.4 }] : [],
+        pillShowing ? "pill corrected" : "no pill shown",
+      );
+      sync.dispose();
+    }
+  });
+
+  it("does not let an older read's late answer replace a newer one", async () => {
+    const { controller } = createController();
+    const fake = createFakeVolume();
+    const sync = new SystemVolumeSync(controller, fake.volume, {
+      scheduleFrame: createFrames().scheduleFrame,
+      warn: silent,
+    });
+    sync.start();
+    sync.refresh();
+    fake.gets[1]!.resolve(0.6);
+    await flush();
+    fake.gets[0]!.resolve(0.2);
+    await flush();
+    assert.equal(controller.getSnapshot().ui.systemVolume, 0.6);
+    sync.dispose();
+  });
+
   it("reads again on refresh (entering fullscreen)", async () => {
     const { controller } = createController();
     const fake = createFakeVolume();

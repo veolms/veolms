@@ -81,6 +81,9 @@ export class SystemVolumeSync {
   #seen = 0;
   /** Counts levels taken from the phone's answers. */
   #accepted = 0;
+  /** Counts reads; an answer older than one already taken is not shown. */
+  #reads = 0;
+  #lastReadTaken = 0;
   /** The phone's level as it last said it was. */
   #confirmed: number | null = null;
   /** The volume went back to the element: the phone is left alone. */
@@ -130,6 +133,7 @@ export class SystemVolumeSync {
     const sentBefore = this.#sent;
     const seenBefore = this.#seen;
     const acceptedBefore = this.#accepted;
+    const readId = ++this.#reads;
     const isLatest = () =>
       this.#sent === sentBefore &&
       this.#seen === seenBefore &&
@@ -146,14 +150,17 @@ export class SystemVolumeSync {
       // The player may show a level the phone refused: go back to the one
       // the phone last said it had.
       if (isLatest() && this.#confirmed !== null) {
-        this.#player.setSystemVolumeLevel(this.#confirmed);
+        this.#show(this.#confirmed);
       }
     };
     this.#volume.get().then(
       (level) => {
         if (this.#disposed || this.#givenBack) return;
         if (level === null) noAnswer();
-        else if (isLatest()) this.#accept(level);
+        else if (isLatest() && readId > this.#lastReadTaken) {
+          this.#lastReadTaken = readId;
+          this.#accept(level);
+        }
       },
       (error: unknown) => {
         if (this.#disposed || this.#givenBack) return;
@@ -209,6 +216,11 @@ export class SystemVolumeSync {
   #accept(level: number): void {
     this.#accepted += 1;
     this.#confirmed = level;
+    this.#show(level);
+  }
+
+  /** Shows `level` as the player's, and in a volume pill showing (never a new one). */
+  #show(level: number): void {
     this.#player.setSystemVolumeLevel(level);
     const hud = this.#player.getSnapshot().ui.hud;
     if (hud?.variant && VOLUME_HUD_VARIANTS.has(hud.variant)) {
