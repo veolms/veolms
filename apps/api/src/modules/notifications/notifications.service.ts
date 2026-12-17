@@ -239,6 +239,7 @@ export function createNotificationService({
       ...(query.category ? { category: query.category } : {}),
       ...(query.unread !== undefined ? { unread: query.unread } : {}),
       ...(query.search ? { search: query.search } : {}),
+      ...(query.course ? { course: query.course } : {}),
       ...(cursor ? { cursor } : {}),
       limit: query.limit,
     });

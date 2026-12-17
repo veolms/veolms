@@ -2,11 +2,14 @@ import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
+import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { ToggleSwitch } from "../components/ToggleSwitch";
+import { useEnrolledCourses } from "../services/enrollments";
+import { ThemedSelect } from "../ThemedSelect";
 import { ChatNotificationsCard } from "./ChatNotificationsCard";
 import { NotificationCard } from "./NotificationCard";
 import type { NotificationDateGroup } from "./notificationsData";
@@ -45,6 +48,11 @@ export function NotificationsPanel({
     totalFilteredCount,
     unreadOnly,
     setUnreadOnly,
+    course,
+    setCourse,
+    searchQuery,
+    setSearchQuery,
+    resetFilters,
     unreadCount,
     markAllAsRead,
     markAsRead,
@@ -136,6 +144,13 @@ export function NotificationsPanel({
         )}
       </header>
 
+      <NotificationFilters
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        course={course}
+        onCourseChange={setCourse}
+      />
+
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4"
         onKeyDown={handleKeys}
@@ -158,16 +173,19 @@ export function NotificationsPanel({
           <EmptyState
             icon={<Bell size={26} weight="duotone" />}
             title={
-              unreadOnly ? "No unread notifications" : "You're all caught up"
+              course || searchQuery.trim()
+                ? "No matching notifications"
+                : unreadOnly
+                  ? "No unread notifications"
+                  : "You're all caught up"
             }
-            text="Replies, live classes and course updates will show up here."
-            {...(unreadOnly
-              ? {
-                  action: {
-                    label: "Show all",
-                    onClick: () => setUnreadOnly(false),
-                  },
-                }
+            text={
+              course || searchQuery.trim()
+                ? "Try another course or search."
+                : "Replies, live classes and course updates will show up here."
+            }
+            {...(unreadOnly || course || searchQuery.trim()
+              ? { action: { label: "Show all", onClick: resetFilters } }
               : {})}
           />
         ) : (
@@ -199,6 +217,69 @@ export function NotificationsPanel({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Search, and which course's notifications to show. */
+function NotificationFilters({
+  searchQuery,
+  onSearchChange,
+  course,
+  onCourseChange,
+}: {
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  course: string;
+  onCourseChange: (course: string) => void;
+}) {
+  const enrolled = useEnrolledCourses();
+  const courseOptions: [string, string][] = [
+    ["", "All courses"],
+    ...(enrolled.data?.courses ?? []).map((item): [string, string] => [
+      item.courseSlug,
+      item.courseTitle,
+    ]),
+  ];
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-(--border) px-4 py-2.5 sm:px-5">
+      <label className="flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-full bg-(--surface-strong) px-3 focus-within:ring-2 focus-within:ring-(--accent)">
+        <MagnifyingGlass
+          size={16}
+          className="shrink-0 text-(--muted)"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Search notifications"
+          aria-label="Search notifications"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-(--text) placeholder-(--muted) outline-none"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => onSearchChange("")}
+            aria-label="Clear search"
+            className="cursor-pointer text-(--muted) hover:text-(--text)"
+          >
+            <X size={14} />
+          </button>
+        )}
+      </label>
+      {courseOptions.length > 1 && (
+        <ThemedSelect
+          id="notifications-course-filter"
+          value={course}
+          onValueChange={onCourseChange}
+          options={courseOptions}
+          ariaLabel="Filter by course"
+          searchable={courseOptions.length > 8}
+          searchPlaceholder="Search courses"
+          triggerClassName="h-9! min-h-9! w-40! shrink-0 sm:w-48! rounded-full! border-0! bg-(--surface-strong)! px-3! text-[13px]! font-medium text-(--text)!"
+        />
+      )}
     </div>
   );
 }

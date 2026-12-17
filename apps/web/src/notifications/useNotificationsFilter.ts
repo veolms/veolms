@@ -27,6 +27,9 @@ export interface UseNotificationsFilterReturn {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   unreadOnly: boolean;
+  /** A course slug, or "" for every course. */
+  course: string;
+  setCourse: (course: string) => void;
   setUnreadOnly: (unreadOnly: boolean) => void;
   unreadCount: number;
   markAllAsRead: () => void;
@@ -46,6 +49,7 @@ export function useNotificationsFilter(
 ): UseNotificationsFilterReturn {
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [course, setCourse] = useState("");
   const [debouncedSearch, setDebouncedSearchImmediately] = useDebounceValue(
     searchQuery.trim(),
     DEFAULT_DEBOUNCE_DELAY_MS,
@@ -53,6 +57,7 @@ export function useNotificationsFilter(
 
   const feed = useNotifications({
     ...(unreadOnly ? { unread: true } : {}),
+    ...(course ? { course } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
   });
   const summary = useNotificationSummary();
@@ -82,6 +87,7 @@ export function useNotificationsFilter(
     setSearchQuery("");
     setDebouncedSearchImmediately("");
     setUnreadOnly(false);
+    setCourse("");
   };
 
   return {
@@ -91,6 +97,8 @@ export function useNotificationsFilter(
     setSearchQuery,
     unreadOnly,
     setUnreadOnly,
+    course,
+    setCourse,
     unreadCount: summary.data?.unreadCount ?? 0,
     // A failed action used to show nothing at all: the notification simply
     // stayed as it was, with no hint that the request had been refused.

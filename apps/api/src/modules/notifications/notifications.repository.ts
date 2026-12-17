@@ -30,6 +30,8 @@ export interface FindNotificationsInput {
   category?: NotificationCategory;
   unread?: boolean;
   search?: string;
+  /** A course slug: only notifications linking to that course. */
+  course?: string;
   cursor?: NotificationCursor;
   limit: number;
 }
@@ -86,6 +88,14 @@ export async function findNotifications(
     query = query.where("notifications.read_at", "is", null);
   } else if (input.unread === false) {
     query = query.where("notifications.read_at", "is not", null);
+  }
+  if (input.course) {
+    // The same link-to-course match the thumbnail join uses.
+    query = query.where(
+      sql<string>`substring(notifications.deep_link from '^/(?:learn|courses)/([^/?#]+)')`,
+      "=",
+      input.course,
+    );
   }
   if (input.search) {
     // "%", "_" and "\" in the search are matched as typed.

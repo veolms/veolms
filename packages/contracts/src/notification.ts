@@ -45,6 +45,8 @@ export const notificationListQuerySchema = z.strictObject({
   category: notificationCategorySchema.optional(),
   unread: queryBooleanSchema.optional(),
   search: z.string().trim().min(1).max(200).optional(),
+  /** Only notifications whose link is to this course (its slug). */
+  course: z.string().trim().min(1).max(200).optional(),
   cursor: z.string().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
