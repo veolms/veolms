@@ -171,6 +171,19 @@ function abortError() {
   });
 }
 
+/**
+ * What the bar shows: never less than it already showed. A part that starts
+ * over after a refusal, or a resume that counts only the parts storage holds,
+ * must not pull the number back down; it waits until the sending catches up.
+ */
+function forward(key: string, percent: number, loadedBytes: number) {
+  const shown = entries.get(key);
+  return {
+    percent: Math.max(shown?.percent ?? 0, percent),
+    loadedBytes: Math.max(shown?.loadedBytes ?? 0, loadedBytes),
+  };
+}
+
 /** Sends the file; resumes from the checkpoint by itself after a drop. */
 async function runTransfer(key: string, controller: AbortController) {
   const runtime = runtimeFor(key);
@@ -185,9 +198,9 @@ async function runTransfer(key: string, controller: AbortController) {
         signal: controller.signal,
         discardOnAbort: () => discarded.has(controller),
         onResuming: ({ loadedBytes, percent }) =>
-          patch(key, { percent, loadedBytes }),
+          patch(key, forward(key, percent, loadedBytes)),
         onProgress: ({ loadedBytes, percent }) =>
-          patch(key, { percent, loadedBytes, note: null }),
+          patch(key, { ...forward(key, percent, loadedBytes), note: null }),
         onCompleting: () => patch(key, { status: "confirming" }),
       });
       // Cancelled (or replaced by another file) while the last step ran:
