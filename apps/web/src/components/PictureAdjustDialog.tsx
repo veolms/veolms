@@ -51,6 +51,7 @@ export function PictureAdjustDialog({
 }: PictureAdjustDialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const closedByUs = useRef(false);
   const [crop, setCrop] = useState<Point>(DEFAULT_CROP);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [area, setArea] = useState<PictureCropArea | null>(null);
@@ -74,6 +75,7 @@ export function PictureAdjustDialog({
 
   const close = () => {
     if (isSaving) return;
+    closedByUs.current = true;
     dialogRef.current?.close();
     onClose();
   };
@@ -92,9 +94,12 @@ export function PictureAdjustDialog({
       aria-modal="true"
       aria-labelledby={titleId}
       onClose={() => {
-        // A second Escape while saving can still close a native dialog: keep it open.
+        // A repeat Escape can close a native dialog without a cancel event:
+        // keep it open while saving, otherwise tell the page it is gone.
         const dialog = dialogRef.current;
-        if (isSaving && dialog && !dialog.open) dialog.showModal();
+        if (!dialog || dialog.open || closedByUs.current) return;
+        if (isSaving) dialog.showModal();
+        else onClose();
       }}
       onCancel={(event) => {
         event.preventDefault();
