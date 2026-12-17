@@ -704,6 +704,11 @@ export function createAuthoringService(options: QuizServiceOptions) {
         assignments.map((assignment) => assignment.id),
         new Date(),
       );
+      // Result notices not sent yet go with the quiz.
+      await repo.cancelQueuedQuizNotices(
+        trx,
+        assignments.map((assignment) => assignment.id),
+      );
       const lessonIds = assignments
         .map((a) => a.lesson_id)
         .filter((id): id is string => Boolean(id));

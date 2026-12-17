@@ -845,6 +845,36 @@ export async function expireOpenAttemptsOnAssignments(
 }
 
 /**
+ * Drops the notices about these assignments that are still waiting in the
+ * queue: "new quiz" for the assignment, and the pass or fail result of each
+ * attempt on it. Once a notice has been turned into an in-app notice, email
+ * or push, it is out of the queue and cannot be taken back.
+ */
+export async function cancelQueuedQuizNotices(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<void> {
+  if (assignmentIds.length === 0) return;
+  await sql`
+    delete from outbox_events e
+    using quiz_attempts a
+    where a.assignment_id in (${sql.join([...assignmentIds])})
+      and e.status = 'pending'
+      and e.dedupe_key in ('quiz:passed:' || a.id, 'quiz:failed_final:' || a.id)`.execute(
+    database,
+  );
+  await database
+    .deleteFrom("outbox_events")
+    .where("status", "=", "pending")
+    .where(
+      "dedupe_key",
+      "in",
+      assignmentIds.map((id) => `quiz:assigned:${id}`),
+    )
+    .execute();
+}
+
+/**
  * Takes a taken-off quiz out of its lessons: a quiz lesson becomes a video
  * lesson (other lessons are left alone), and one left with nothing in it is
  * hidden from learners. Staff still see it in the editor, unpublished.
