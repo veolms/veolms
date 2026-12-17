@@ -104,15 +104,15 @@ export function NotificationCard({
       tabIndex={0}
       data-read={notification.isRead}
       aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
-      className={`group relative flex items-start gap-3 py-3 pl-4 pr-2 outline-none transition-colors hover:bg-(--hover) focus-visible:bg-(--hover) sm:pl-5 ${
+      className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none transition-colors sm:pl-5 ${
         notification.isRead
-          ? ""
-          : "bg-[color-mix(in_srgb,var(--accent)_7%,transparent)]"
+          ? "hover:bg-(--hover) focus-visible:bg-(--hover)"
+          : "bg-[color-mix(in_srgb,var(--accent)_13%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
       } ${menuOpen ? "z-30" : ""}`}
     >
       {!notification.isRead && (
         <span
-          className="absolute left-1.5 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-(--accent) sm:left-2"
+          className="absolute left-1.5 top-1/2 size-2 -translate-y-1/2 rounded-full bg-(--accent) sm:left-2"
           aria-hidden="true"
         />
       )}

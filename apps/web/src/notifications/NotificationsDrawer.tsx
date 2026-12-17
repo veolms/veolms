@@ -39,7 +39,7 @@ export function NotificationsDrawer({
       label="Notifications"
       onClose={onClose}
       className="sm:max-w-115 lg:max-w-[max(40vw,460px)]"
-      backdropClassName="bg-black/40"
+      backdropClassName="bg-black/45 backdrop-blur-sm"
     >
       <NotificationsPanel
         onNavigate={onNavigate}

@@ -110,7 +110,7 @@ export function NotificationsPanel({
         <div className="flex items-center gap-1">
           <h2
             id="notifications-panel-title"
-            className="m-0 flex-1 text-lg font-bold tracking-tight text-(--text)"
+            className="m-0 flex-1 text-[17px] font-bold tracking-tight text-(--text)"
           >
             Notifications
           </h2>
@@ -146,11 +146,11 @@ export function NotificationsPanel({
           )}
         </div>
 
-        <div className="mt-3 flex items-center gap-3">
+        <div className="mt-3 flex items-center gap-3 pb-3">
           <nav
             role="tablist"
             aria-label="Notification types"
-            className="flex min-w-0 flex-1 gap-3.5 overflow-x-auto sm:gap-4"
+            className="flex min-w-0 flex-1 gap-2 overflow-x-auto"
           >
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id;
@@ -162,36 +162,30 @@ export function NotificationsPanel({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 pb-2.5 pt-1 text-sm font-semibold transition-colors ${
+                  className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors ${
                     isActive
-                      ? "text-(--text)"
-                      : "text-(--muted) hover:text-(--text)"
+                      ? "border-transparent bg-(--accent) text-(--on-accent,#ffffff)"
+                      : "border-(--border) text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
                   }`}
                 >
                   {tab.label}
                   {count > 0 && (
                     <span
-                      className={`min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-bold ${
+                      className={`min-w-4.5 rounded-full px-1 text-center text-[10px] leading-4.5 font-bold ${
                         isActive
-                          ? "bg-(--accent) text-(--on-accent,#ffffff)"
-                          : "bg-(--surface-strong) text-(--muted)"
+                          ? "bg-[color-mix(in_srgb,var(--on-accent,#ffffff)_25%,transparent)]"
+                          : "bg-(--accent) text-(--on-accent,#ffffff)"
                       }`}
                     >
                       {count > 99 ? "99+" : count}
                     </span>
-                  )}
-                  {isActive && (
-                    <span
-                      className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-(--accent)"
-                      aria-hidden="true"
-                    />
                   )}
                 </button>
               );
             })}
           </nav>
           {activeTab !== "done" && (
-            <label className="flex shrink-0 cursor-pointer items-center gap-2 pb-2.5 text-xs font-medium text-(--muted)">
+            <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-(--muted)">
               <span aria-hidden="true" className="hidden sm:inline">
                 Unread
               </span>
@@ -251,7 +245,7 @@ export function NotificationsPanel({
             {DATE_GROUPS.map(([group, label]) =>
               groupedNotifications[group].length > 0 ? (
                 <section key={group} aria-label={label}>
-                  <h3 className="m-0 px-4 pb-1 pt-4 text-xs font-semibold text-(--muted) sm:px-5">
+                  <h3 className="m-0 px-4 pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-(--muted) sm:px-5">
                     {label}
                   </h3>
                   {groupedNotifications[group].map((item) => (
