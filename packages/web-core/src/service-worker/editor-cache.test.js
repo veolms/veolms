@@ -1116,35 +1116,43 @@ describe("the editor cache", () => {
       version: "one",
     });
 
-    const originalPut = metaStore.put.bind(metaStore);
-    let markRememberStarted;
-    const rememberStarted = new Promise((resolve) => {
-      markRememberStarted = resolve;
+    const originalCachePut = cache.put.bind(cache);
+    let markVisibleStarted;
+    const visibleStarted = new Promise((resolve) => {
+      markVisibleStarted = resolve;
     });
-    let releaseRemember;
-    const rememberGate = new Promise((resolve) => {
-      releaseRemember = resolve;
+    let releaseVisible;
+    const visibleGate = new Promise((resolve) => {
+      releaseVisible = resolve;
     });
-    let markRememberDone;
-    const rememberDone = new Promise((resolve) => {
-      markRememberDone = resolve;
+    let held = false;
+    cache.put = async (input, response) => {
+      await originalCachePut(input, response);
+      if (!held && cache.key(input) === assetUrl) {
+        held = true;
+        markVisibleStarted();
+        await visibleGate;
+      }
+    };
+
+    const originalMetaPut = metaStore.put.bind(metaStore);
+    let markMetaSaved;
+    const metaSaved = new Promise((resolve) => {
+      markMetaSaved = resolve;
     });
     metaStore.put = async (entry) => {
-      if (entry.url === assetUrl) {
-        markRememberStarted();
-        await rememberGate;
-      }
-      const result = await originalPut(entry);
-      if (entry.url === assetUrl) markRememberDone();
+      const result = await originalMetaPut(entry);
+      if (entry.url === assetUrl) markMetaSaved();
       return result;
     };
 
     const event = fetchEvent("/assets/editor.js");
     assert.equal(runtime.handleFetch(event), true);
     const response = await event.response;
+    assert.equal(response.status, 200);
     assert.equal(await response.text(), "// editor body");
-    // The cache write finished, but its metadata update is still pending.
-    await rememberStarted;
+    // The cache entry is visible, but its write and metadata are still pending.
+    await visibleStarted;
     t.mock.timers.tick(20);
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -1152,8 +1160,9 @@ describe("the editor cache", () => {
     assert.equal(cache.entries.has(assetUrl), true);
     assert.equal(cleaned.expired, 0);
 
-    releaseRemember();
-    await rememberDone;
+    releaseVisible();
+    await metaSaved;
+    await Promise.all(event.waits);
     const row = await metaStore.get(`${cacheName}|${assetUrl}`);
     assert.equal(row.lastAccessedAt, now);
   });
@@ -3154,7 +3163,7 @@ describe("the editor cache", () => {
     await Promise.all([...first.waits, ...second.waits]);
   });
 
-  it("keeps matching-timestamp access markers distinct while writes fail", async () => {
+  it("keeps matching-timestamp markers until their own write completes", async () => {
     const now = 1_000_000_000;
     const harness = createHarness({
       assets: ["/assets/a.js"],
@@ -3194,7 +3203,8 @@ describe("the editor cache", () => {
         if (putCount === 1) {
           markFirstStarted();
           await firstGate;
-          throw new Error("metadata write failed");
+          // The write completes successfully without changing the stale row.
+          return;
         }
         if (putCount === 2) {
           markSecondStarted();
@@ -3214,12 +3224,13 @@ describe("the editor cache", () => {
     assert.equal((await second.response).status, 200);
     releaseFirst();
     await secondStarted;
+    await new Promise((resolve) => setImmediate(resolve));
 
     const cleaned = await harness.runtime.cleanup();
     assert.equal(cleaned.expired, 0);
     assert.ok(
       cache.entries.has(assetUrl),
-      "the pending second access kept the chunk cached",
+      "the second access marker survived the first write",
     );
 
     releaseSecond();
@@ -3227,5 +3238,162 @@ describe("the editor cache", () => {
     const row = await metaStore.get(aKey);
     assert.equal(row.lastAccessedAt, now);
     assert.ok(cache.entries.has(assetUrl));
+  });
+
+  it("starts the network fetch without waiting for HTML repair", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const now = 1_000_000_000;
+    const assetUrl = `${SCOPE}assets/editor.js`;
+    const cache = await caches.open("veolms-editor-one");
+    let fetches = 0;
+    let markPutStarted;
+    const putStarted = new Promise((resolve) => {
+      markPutStarted = resolve;
+    });
+    let releasePut;
+    const putGate = new Promise((resolve) => {
+      releasePut = resolve;
+    });
+    const originalPut = cache.put.bind(cache);
+    let held = false;
+    cache.put = async (input, response) => {
+      if (!held && cache.key(input) === assetUrl) {
+        held = true;
+        markPutStarted();
+        await putGate;
+      }
+      return originalPut(input, response);
+    };
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      assetTimeoutMs: 1000,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        fetches += 1;
+        return responseFor(url, `// fetch ${fetches}`);
+      },
+      now: () => now,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+
+    const first = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(first), true);
+    const firstResponse = await first.response;
+    assert.equal(await firstResponse.text(), "// fetch 1");
+    await putStarted;
+    // The stalled store holds the write lock. A page then finds an HTML
+    // fallback for the same URL, whose repair must wait for that lock.
+    cache.entries.set(
+      assetUrl,
+      new Response("<!doctype html><title>fallback</title>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    const second = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(second), true);
+    let secondResponse;
+    let timer;
+    try {
+      secondResponse = await Promise.race([
+        second.response,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("HTML repair delayed the network fetch")),
+            250,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      releasePut();
+    }
+    assert.equal(secondResponse.status, 200);
+    // The first request's shared download is still in flight, so this is the
+    // same body, but the response must arrive without waiting for repair.
+    assert.equal(await secondResponse.text(), "// fetch 1");
+    assert.equal(fetches, 1);
+    await Promise.all([...first.waits, ...second.waits]);
+  });
+
+  it("bounds a warm hit's metadata bookkeeping wait", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const now = 1_000_000_000;
+    const cacheName = "veolms-editor-one";
+    const assetUrl = `${SCOPE}assets/editor.js`;
+    const cache = await caches.open(cacheName);
+    cache.entries.set(assetUrl, responseFor(assetUrl));
+    await metaStore.put({
+      key: `${cacheName}|${assetUrl}`,
+      url: assetUrl,
+      cache: cacheName,
+      cachedAt: now,
+      lastAccessedAt: now,
+      version: "one",
+    });
+
+    const originalPut = metaStore.put.bind(metaStore);
+    let markPutStarted;
+    const putStarted = new Promise((resolve) => {
+      markPutStarted = resolve;
+    });
+    let releasePut;
+    const putGate = new Promise((resolve) => {
+      releasePut = resolve;
+    });
+    let stalled = false;
+    metaStore.put = async (entry) => {
+      if (!stalled && entry.key === `${cacheName}|${assetUrl}`) {
+        stalled = true;
+        markPutStarted();
+        await putGate;
+      }
+      return originalPut(entry);
+    };
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      assetTimeoutMs: 20,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url);
+      },
+      now: () => now,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const warming = runtime.warm();
+    await putStarted;
+    const result = await warming;
+    assert.equal(result.cached, 1);
+    assert.equal(result.rejected, 0);
+
+    releasePut();
+    await new Promise((resolve) => setImmediate(resolve));
   });
 });
