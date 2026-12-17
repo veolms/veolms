@@ -38,6 +38,8 @@ export interface CheckOptions {
   /** Absolute path of the harness file (`.ts` runs through tsx). */
   harness: string;
   signal?: AbortSignal;
+  /** The whole suite's limit; 10 000 ms like the website. A seam for tests. */
+  suiteTimeoutMs?: number;
   onResult?(result: CheckResult): void;
 }
 

@@ -215,3 +215,34 @@ test("stops at once when the signal aborts, with no result after the abort", asy
   assert.equal(report.results.length, 1);
   assert.equal(seen.length, 1);
 });
+
+test("the whole suite stops at its limit, like the website: the running check is stopped, the rest are not run", async () => {
+  const began = Date.now();
+  const report = await runChecks(
+    lab(
+      [
+        file(
+          "solution.js",
+          "exports.add = (a, b) => { if (a === 0) for (;;) {} return a + b; };",
+        ),
+      ],
+      [
+        { args: [1, 1], expected: 2 },
+        { args: [0, 1], expected: 1, timeoutMs: 8000 },
+        { args: [2, 2], expected: 4 },
+        { args: [3, 3], expected: 6 },
+      ],
+    ),
+    { node: process.execPath, harness, suiteTimeoutMs: 2500 },
+  );
+  assert.ok(Date.now() - began < 6000, "waited past the suite limit");
+  assert.deepEqual(
+    report.results.map((r) => [r.passed, r.message]),
+    [
+      [true, undefined],
+      [false, "Stopped: the tests ran out of time."],
+      [false, "Not run: the tests ran out of time."],
+      [false, "Not run: the tests ran out of time."],
+    ],
+  );
+});

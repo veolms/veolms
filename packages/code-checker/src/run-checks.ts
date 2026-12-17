@@ -17,12 +17,17 @@ import {
 const KILL_GRACE_MS = 300;
 // The website gives the code 3 s to load; node (and tsx) start-up is not counted.
 const LOAD_LIMIT_MS = 3000;
+/** The website stops the whole suite after 10 s (runner.ts SUITE_TIMEOUT_MS). */
+export const SUITE_TIMEOUT_MS = 10_000;
+const STOPPED = "Stopped: the tests ran out of time.";
+const NOT_RUN = "Not run: the tests ran out of time.";
 
 export async function runChecks(
   input: CheckInput,
   options: CheckOptions,
 ): Promise<CheckReport> {
   const began = Date.now();
+  const deadline = began + (options.suiteTimeoutMs ?? SUITE_TIMEOUT_MS);
   const { tests } = input;
   const dir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
   const results: CheckResult[] = [];
@@ -108,8 +113,15 @@ export async function runChecks(
               },
             };
           });
+    let outOfTime = false;
     for (const [index, { base, job, timeoutMs }] of jobs.entries()) {
       if (options.signal?.aborted) break;
+      if (outOfTime || Date.now() >= deadline) {
+        const result: CheckResult = { ...base, message: NOT_RUN };
+        results.push(result);
+        options.onResult?.(result);
+        continue;
+      }
       const jobFile = path.join(dir, `.veo-job-${index}.json`);
       await writeFile(jobFile, JSON.stringify(job));
       const outcome = await runCase(
@@ -117,8 +129,10 @@ export async function runChecks(
         [...nodeArgs, jobFile],
         dir,
         timeoutMs,
+        deadline,
       );
       if (outcome === "aborted") break;
+      if (outcome.message === STOPPED) outOfTime = true;
       const result: CheckResult = { ...base, ...outcome };
       results.push(result);
       options.onResult?.(result);
@@ -143,6 +157,7 @@ function runCase(
   args: string[],
   cwd: string,
   timeoutMs: number,
+  deadline: number,
 ): Promise<Outcome | "aborted"> {
   return new Promise((resolve) => {
     const child = spawn(options.node, args, {
@@ -171,6 +186,9 @@ function runCase(
     options.signal?.addEventListener("abort", onAbort, { once: true });
     const arm = (ms: number, message: string) => {
       clearTimeout(timer);
+      // Never past the whole suite's end; then the reason is the website's.
+      const left = deadline - Date.now();
+      if (ms >= left) [ms, message] = [Math.max(50, left), STOPPED];
       timer = setTimeout(
         () => done({ passed: false, message, ms: timeoutMs }),
         ms,
