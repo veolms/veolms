@@ -47,8 +47,7 @@ function setup(lessons: unknown[]) {
 }
 
 async function dig(model: ReturnType<typeof setup>["model"]) {
-  const [siteNode] = await model.children(undefined);
-  const [courseNode] = await model.children(siteNode!);
+  const [courseNode] = await model.children(undefined);
   const [sectionNode] = await model.children(courseNode!);
   const [lessonNode] = await model.children(sectionNode!);
   return { courseNode: courseNode!, lessonNode: lessonNode! };
@@ -68,10 +67,26 @@ describe("lab rows", () => {
       kids.map((k) => k.kind),
       ["child", "lab", "lab", "lab"],
     );
+    const views = kids.slice(1).map((k) => model.describe(k));
     assert.deepEqual(
-      kids.slice(1).map((k) => model.describe(k).label),
-      ["🧪 Double it", "✓ 🧪 Streams", "🌐 Page · Online only"],
+      views.map((v) => v.label),
+      ["Double it", "Streams", "Page"],
     );
+    assert.deepEqual(views[0]!.icon, {
+      id: "code",
+      color: "veolms.practiceIcon",
+    });
+    assert.equal(
+      views[0]!.resourceUri,
+      `veolms-lab:/${double.assignmentId}?done=0`,
+    );
+    assert.equal(
+      views[1]!.resourceUri,
+      `veolms-lab:/${streams.assignmentId}?done=1`,
+    );
+    assert.deepEqual(views[2]!.icon, { id: "globe" });
+    assert.equal(views[2]!.description, "Online");
+    assert.equal(views[2]!.resourceUri, undefined);
     assert.equal(model.describe(lessonNode).collapsible, "collapsed");
   });
 
@@ -156,15 +171,13 @@ describe("row menus", () => {
 
   it("show no Set up button on a course before it is opened", async () => {
     const { model } = setup([lesson({ labs: [local] })]);
-    const [siteNode] = await model.children(undefined);
-    const [courseNode] = await model.children(siteNode!);
+    const [courseNode] = await model.children(undefined);
     assert.equal(model.describe(courseNode!).contextValue, "course");
   });
 
   it("add the button to that one course row once its outline has labs", async () => {
     const { model } = setup([lesson({ labs: [] })]);
-    const [siteNode] = await model.children(undefined);
-    const [courseNode] = await model.children(siteNode!);
+    const [courseNode] = await model.children(undefined);
     const changed: unknown[] = [];
     model.onDidChange((node) => void changed.push(node));
     await model.children(courseNode!);

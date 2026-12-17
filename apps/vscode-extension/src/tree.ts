@@ -35,6 +35,12 @@ export class CoursesTreeProvider
     item.tooltip = view.tooltip;
     item.contextValue = view.contextValue;
     item.command = view.command;
+    if (view.icon)
+      item.iconPath = new vscode.ThemeIcon(
+        view.icon.id,
+        view.icon.color ? new vscode.ThemeColor(view.icon.color) : undefined,
+      );
+    if (view.resourceUri) item.resourceUri = vscode.Uri.parse(view.resourceUri);
     return item;
   }
 

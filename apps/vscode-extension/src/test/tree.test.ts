@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { z } from "zod";
 
 import { ApiError } from "../api.ts";
+import { FLAVOUR } from "../flavour.ts";
 import { createTreeModel, lockMessage, type TreeNode } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -60,12 +61,10 @@ function setup(
 }
 
 async function dig(model: ReturnType<typeof setup>["model"]) {
-  const [siteNode] = await model.children(undefined);
-  const [courseNode] = await model.children(siteNode!);
+  const [courseNode] = await model.children(undefined);
   const [sectionNode] = await model.children(courseNode!);
   const lessonNodes = await model.children(sectionNode!);
   return {
-    siteNode: siteNode!,
     courseNode: courseNode!,
     sectionNode: sectionNode!,
     lessonNodes,
@@ -78,27 +77,62 @@ const commandsOf = (
 ) => nodes.map((n) => model.describe(n));
 
 describe("tree model", () => {
-  it("shows the active site with the signed-in name, then courses, sections, lessons", async () => {
+  it("roots are the course rows, then sections and lessons; the user name is the view's description", async () => {
     const { model } = setup();
-    const { siteNode, courseNode, sectionNode, lessonNodes } = await dig(model);
-    assert.equal(model.describe(siteNode).label, SITE);
-    assert.match(model.describe(siteNode).description ?? "", /Asha/);
+    const { courseNode, sectionNode, lessonNodes } = await dig(model);
+    assert.equal(courseNode.kind, "course");
     assert.equal(model.describe(courseNode).label, "Node");
     assert.equal(model.describe(sectionNode).label, "Basics");
     assert.equal(model.describe(lessonNodes[0]!).label, "Intro");
   });
 
-  it("marks done lessons with a tick and locked ones with a lock", async () => {
+  it("the view description names the user and, for a build that opens any site, the site", async () => {
+    const { model } = setup();
+    // Tests run with the VeoLMS flavour, which has no fixed site.
+    assert.equal(FLAVOUR.fixedSite, null);
+    assert.equal(await model.viewDescription(), "Asha on learn.example.com");
+  });
+
+  it("course and section rows show lessons done out of all lessons", async () => {
+    const { model } = setup({
+      lessons: [
+        lesson({ done: true }),
+        lesson({ locked: true, lockReason: "not_in_access" }),
+        lesson(),
+      ],
+    });
+    const [courseNode] = await model.children(undefined);
+    assert.equal(model.describe(courseNode!).description, undefined);
+    const changed: unknown[] = [];
+    model.onDidChange((node) => void changed.push(node));
+    const [sectionNode] = await model.children(courseNode!);
+    assert.deepEqual(changed, [courseNode]);
+    assert.equal(model.describe(courseNode!).description, "1/3");
+    assert.equal(model.describe(sectionNode!).description, "1/3");
+    assert.deepEqual(model.describe(courseNode!).icon, {
+      id: "mortar-board",
+      color: "veolms.courseIcon",
+    });
+  });
+
+  it("marks lessons with a shape: done, locked or not started, with no emoji", async () => {
     const { model } = setup({
       lessons: [
         lesson({ title: "A", done: true }),
         lesson({ title: "B", locked: true, lockReason: "not_in_access" }),
+        lesson({ title: "C" }),
       ],
     });
     const { lessonNodes } = await dig(model);
-    const [a, b] = commandsOf(lessonNodes, model);
-    assert.match(a!.label, /✓/);
-    assert.match(b!.label, /🔒/);
+    const [a, b, c] = commandsOf(lessonNodes, model);
+    assert.deepEqual(a!.icon, {
+      id: "pass-filled",
+      color: "testing.iconPassed",
+    });
+    assert.deepEqual(b!.icon, { id: "lock", color: "disabledForeground" });
+    assert.equal(b!.description, "Locked");
+    assert.deepEqual(c!.icon, { id: "circle-large-outline" });
+    assert.deepEqual([a!.label, b!.label, c!.label], ["A", "B", "C"]);
   });
 
   it("a locked lesson shows its reason on click and never opens", async () => {
@@ -144,12 +178,12 @@ describe("tree model", () => {
         (await model.children(n)).map((k) => model.describe(k).label),
       ),
     );
-    assert.deepEqual(labels, [
-      [],
-      ["📄 Notes"],
-      ["❓ Quiz"],
-      ["📄 Notes", "❓ Quiz"],
-    ]);
+    assert.deepEqual(labels, [[], ["Notes"], ["Quiz"], ["Notes", "Quiz"]]);
+    const [notes, qz] = (await model.children(lessonNodes[3]!)).map((k) =>
+      model.describe(k),
+    );
+    assert.deepEqual(notes!.icon, { id: "note", color: "veolms.notesIcon" });
+    assert.deepEqual(qz!.icon, { id: "checklist", color: "veolms.quizIcon" });
     assert.equal(model.describe(lessonNodes[0]!).collapsible, "none");
     assert.equal(model.describe(lessonNodes[3]!).collapsible, "collapsed");
   });
@@ -180,20 +214,21 @@ describe("tree model", () => {
 
   it("says so plainly when there are no courses", async () => {
     const { model } = setup({ courses: { courses: [] } });
-    const [siteNode] = await model.children(undefined);
-    const kids = await model.children(siteNode!);
+    const kids = await model.children(undefined);
     assert.equal(kids.length, 1);
     assert.equal(model.describe(kids[0]!).label, "No courses yet");
   });
 
   it("offers sign-in when the site has no token, and adding a site when there is none", async () => {
     const signedOut = setup({ signedIn: false });
-    const [node] = await signedOut.model.children(undefined);
-    const kids = await signedOut.model.children(node!);
+    const kids = await signedOut.model.children(undefined);
+    assert.equal(kids.length, 1);
+    assert.equal(signedOut.model.describe(kids[0]!).label, "Sign in");
     assert.equal(
       signedOut.model.describe(kids[0]!).command?.command,
       "veolms.signIn",
     );
+    assert.equal(await signedOut.model.viewDescription(), undefined);
     assert.equal(signedOut.calls.length, 0);
 
     const none = createTreeModel({
@@ -202,13 +237,35 @@ describe("tree model", () => {
       api: { get: async () => ({}) },
     } as never);
     const [add] = await none.children(undefined);
+    assert.equal(none.describe(add!).label, "Add a site");
     assert.equal(none.describe(add!).command?.command, "veolms.addSite");
+  });
+
+  it("keeps the failure messages at the root", async () => {
+    for (const [status, text] of [
+      [401, /Signed out\. Press Sign in\./],
+      [403, /do not have access/],
+      [500, /Could not load/],
+    ] as const) {
+      const model = createTreeModel({
+        sites: { active: () => SITE },
+        tokens: {
+          get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+        },
+        api: {
+          get: async () => {
+            throw new ApiError(status, "x");
+          },
+        },
+      } as never);
+      const kids = await model.children(undefined);
+      assert.match(model.describe(kids[0]!).label, text);
+    }
   });
 
   it("shows a plain line when the learner is not in the course", async () => {
     const { model } = setup({ outlineError: new ApiError(403, "no") });
-    const [siteNode] = await model.children(undefined);
-    const [courseNode] = await model.children(siteNode!);
+    const [courseNode] = await model.children(undefined);
     const kids = await model.children(courseNode!);
     assert.match(model.describe(kids[0]!).label, /not (in|enrolled)/i);
   });
@@ -220,6 +277,7 @@ describe("tree model", () => {
     await dig(model);
     await dig(model);
     assert.equal(calls.filter((c) => c.endsWith("/outline")).length, 1);
+    changes = 0;
     model.refresh(course.id);
     assert.equal(changes, 1);
     await dig(model);

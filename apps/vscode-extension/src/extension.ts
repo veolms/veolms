@@ -41,6 +41,16 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const model = createTreeModel({ sites, tokens, api });
   const provider = new CoursesTreeProvider(model);
+  const treeView = vscode.window.createTreeView(id("courses"), {
+    treeDataProvider: provider,
+  });
+  const syncDescription = () =>
+    void model.viewDescription().then((text) => {
+      treeView.description = text;
+    });
+  // Every refresh (start, sign in or out, site switch) can change who is shown.
+  const stopDescription = model.onDidChange(syncDescription);
+  syncDescription();
   const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   const confirm = async (message: string) =>
     (await vscode.window.showWarningMessage(
@@ -247,7 +257,8 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     { dispose: () => live.stop() },
     vscode.workspace.onDidSaveTextDocument((doc) => labs.saved(doc.uri.fsPath)),
-    vscode.window.registerTreeDataProvider(id("courses"), provider),
+    treeView,
+    { dispose: stopDescription },
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const parts = { path: uri.path, query: uri.query };

@@ -8,7 +8,7 @@ import {
 import type { z } from "zod";
 
 import { ApiError } from "./api.ts";
-import { id } from "./flavour.ts";
+import { FLAVOUR, id } from "./flavour.ts";
 import type { StoredToken } from "./tokens.ts";
 
 type Lesson = EditorOutline["sections"][number]["lessons"][number];
@@ -16,7 +16,6 @@ type Section = EditorOutline["sections"][number];
 
 export type TreeNode =
   | { kind: "message"; id: string; label: string; command?: string }
-  | { kind: "site"; id: string; site: string; userName: string | undefined }
   | { kind: "course"; id: string; site: string; course: EditorCourse }
   | {
       kind: "section";
@@ -49,11 +48,23 @@ export type TreeNode =
       lab: EditorOutlineLab;
     };
 
+/** URI scheme of lab rows; the editor's file decorations match on it. */
+export const LAB_SCHEME = `${FLAVOUR.name}-lab`;
+
+/** Lessons done and all lessons, as the "3/12" shown beside a course or section. */
+function progressOf(lessons: Lesson[]): string {
+  return `${lessons.filter((l) => l.done).length}/${lessons.length}`;
+}
+
 export interface NodeView {
   id: string;
   label: string;
   description?: string;
   tooltip?: string;
+  /** A codicon id; `color` is a theme colour id. */
+  icon?: { id: string; color?: string };
+  /** Labs only: lets the editor decorate the row with pass or fail. */
+  resourceUri?: string;
   collapsible: "none" | "collapsed" | "expanded";
   /** What the view's menus match on (`viewItem == ...`). */
   contextValue?: "course" | "course-labs" | "lab";
@@ -140,6 +151,8 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
   const outlines = new Map<string, EditorOutline>();
   // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
   const hasLabsByCourse = new Map<string, boolean>();
+  // "done/total" per course, kept across refresh so the row does not blink empty.
+  const progressByCourse = new Map<string, string>();
   const courseRows = new Map<string, TreeNode>();
   const listeners = new Set<(node?: TreeNode) => void>();
 
@@ -157,9 +170,14 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
     );
     outlines.set(key, fresh);
     const labs = hasLabs(fresh);
-    if ((hasLabsByCourse.get(key) ?? false) !== labs) {
+    const progress = progressOf(fresh.sections.flatMap((s) => s.lessons));
+    if (
+      (hasLabsByCourse.get(key) ?? false) !== labs ||
+      progressByCourse.get(key) !== progress
+    ) {
       hasLabsByCourse.set(key, labs);
-      // The button shows or goes: draw that one row again.
+      progressByCourse.set(key, progress);
+      // The button or the count changes: draw that one row again.
       const row = courseRows.get(key);
       if (row) for (const listener of listeners) listener(row);
     }
@@ -170,49 +188,39 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
     if (!node) {
       const site = sites.active();
       if (!site) return [message("add-site", "Add a site", id("addSite"))];
-      return [
-        {
-          kind: "site",
-          id: `site:${site}`,
-          site,
-          userName: (await tokens.get(site))?.userName,
-        },
-      ];
+      if (!(await tokens.get(site))?.userName)
+        return [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
+      const rootId = `site:${site}`;
+      try {
+        let list = courses.get(site);
+        if (!list) {
+          list = (await api.get(site, "/editor/courses", editorCoursesSchema))
+            .courses;
+          courses.set(site, list);
+        }
+        if (list.length === 0)
+          return [message(`${rootId}:none`, "No courses yet")];
+        return list.map((course) => {
+          const row: TreeNode = {
+            kind: "course",
+            id: `${rootId}/c:${course.id}`,
+            site,
+            course,
+          };
+          courseRows.set(`${site}|${course.id}`, row);
+          return row;
+        });
+      } catch (error) {
+        return [
+          failure(
+            `${rootId}:error`,
+            error,
+            "You do not have access to these courses.",
+          ),
+        ];
+      }
     }
     switch (node.kind) {
-      case "site": {
-        if (!node.userName)
-          return [message(`${node.id}:sign-in`, "Sign in", id("signIn"))];
-        try {
-          let list = courses.get(node.site);
-          if (!list) {
-            list = (
-              await api.get(node.site, "/editor/courses", editorCoursesSchema)
-            ).courses;
-            courses.set(node.site, list);
-          }
-          if (list.length === 0)
-            return [message(`${node.id}:none`, "No courses yet")];
-          return list.map((course) => {
-            const row: TreeNode = {
-              kind: "course",
-              id: `${node.id}/c:${course.id}`,
-              site: node.site,
-              course,
-            };
-            courseRows.set(`${node.site}|${course.id}`, row);
-            return row;
-          });
-        } catch (error) {
-          return [
-            failure(
-              `${node.id}:error`,
-              error,
-              "You do not have access to these courses.",
-            ),
-          ];
-        }
-      }
       case "course": {
         try {
           const read = await outline(node.site, node.course.id);
@@ -288,19 +296,12 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
             ? { command: node.command, title: node.label }
             : undefined,
         };
-      case "site":
-        return {
-          id: node.id,
-          label: node.site,
-          description: node.userName
-            ? `signed in as ${node.userName}`
-            : "signed out",
-          collapsible: "expanded",
-        };
       case "course":
         return {
           id: node.id,
           label: node.course.title,
+          description: progressByCourse.get(`${node.site}|${node.course.id}`),
+          icon: { id: "mortar-board", color: id("courseIcon") },
           collapsible: "collapsed",
           // Only a course known to have labs gets the Set up button.
           contextValue: hasLabsByCourse.get(`${node.site}|${node.course.id}`)
@@ -311,6 +312,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
         return {
           id: node.id,
           label: node.section.title,
+          description: progressOf(node.section.lessons),
           collapsible: "collapsed",
         };
       case "lesson": {
@@ -321,14 +323,16 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
           (!lesson.locked && (lesson.labs?.length ?? 0) > 0);
         const view: NodeView = {
           id: node.id,
-          label: lesson.locked
-            ? `🔒 ${lesson.title}`
+          label: lesson.title,
+          icon: lesson.locked
+            ? { id: "lock", color: "disabledForeground" }
             : lesson.done
-              ? `✓ ${lesson.title}`
-              : lesson.title,
+              ? { id: "pass-filled", color: "testing.iconPassed" }
+              : { id: "circle-large-outline" },
           collapsible: hasKids ? "collapsed" : "none",
         };
         if (lesson.locked) {
+          view.description = "Locked";
           const text = lockMessage(lesson.lockReason);
           view.tooltip = text;
           view.command = {
@@ -341,11 +345,16 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       }
       case "child": {
         const { lesson } = node;
-        const label = node.child === "notes" ? "📄 Notes" : "❓ Quiz";
+        const label = node.child === "notes" ? "Notes" : "Quiz";
+        const icon =
+          node.child === "notes"
+            ? { id: "note", color: id("notesIcon") }
+            : { id: "checklist", color: id("quizIcon") };
         if (lesson.locked) {
           return {
             id: node.id,
             label,
+            icon,
             collapsible: "none",
             command: {
               command: id("lockedInfo"),
@@ -365,6 +374,7 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
         return {
           id: node.id,
           label,
+          icon,
           collapsible: "none",
           command: { command: id("open"), title: "Open", arguments: [args] },
         };
@@ -372,7 +382,6 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
       case "lab": {
         const { lab } = node;
         const local = isLocalLab(lab);
-        const label = `${lab.done ? "✓ " : ""}${local ? "🧪" : "🌐"} ${lab.title}${local ? "" : " · Online only"}`;
         const command = local
           ? {
               command: id("openLab"),
@@ -394,7 +403,14 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
             };
         return {
           id: node.id,
-          label,
+          label: lab.title,
+          description: local ? undefined : "Online",
+          icon: local
+            ? { id: "code", color: id("practiceIcon") }
+            : { id: "globe" },
+          resourceUri: local
+            ? `${LAB_SCHEME}:/${lab.assignmentId}?done=${lab.done ? 1 : 0}`
+            : undefined,
           collapsible: "none",
           contextValue: local ? "lab" : undefined,
           command,
@@ -407,6 +423,15 @@ export function createTreeModel({ sites, tokens, api }: TreeDeps) {
     outline,
     children,
     describe,
+    /** Shown beside the view's title: who is signed in, and on which site when the build opens any site. */
+    async viewDescription(): Promise<string | undefined> {
+      const site = sites.active();
+      const name = site && (await tokens.get(site))?.userName;
+      if (!site || !name) return undefined;
+      return FLAVOUR.fixedSite === null
+        ? `${name} on ${new URL(site).host}`
+        : name;
+    },
     /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
     refresh(courseId?: string): void {
       if (courseId) {

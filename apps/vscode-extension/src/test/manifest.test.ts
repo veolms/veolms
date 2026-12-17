@@ -88,8 +88,15 @@ describe("package.json against the code", () => {
   });
 
   it("registers every command the tree points a click at", () => {
-    const used = ids(read("../tree-model.ts"), /id\("([A-Za-z]+)"\)/g);
+    const all = ids(read("../tree-model.ts"), /id\("([A-Za-z]+)"\)/g);
+    // Names ending in Icon are theme colours, not commands.
+    const used = all.filter((x) => !x.endsWith("Icon"));
     assert.ok(used.length > 0);
+    const colours = (veo.contributes.colors ?? []).map(
+      (c: { id: string }) => c.id,
+    );
+    for (const x of all.filter((n) => n.endsWith("Icon")))
+      assert.ok(colours.includes(`veolms.${x}`), `${x} colour is not declared`);
     for (const x of used)
       assert.ok(
         registered.includes(x),
