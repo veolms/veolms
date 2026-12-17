@@ -53,6 +53,7 @@ const MAX_LINES = 5;
         fetchImpl: (input, init) => fetch(input, init),
         now: () => Date.now(),
         scopeUrl: self.registration.scope,
+        bootstrapManifest: cacheApi.bootstrapManifest,
         log: (...args) => console.warn("[editor-cache]", ...args),
       });
       void runtime.init();

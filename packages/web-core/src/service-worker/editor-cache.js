@@ -36,6 +36,7 @@
   const EVICTION_MS = 7 * 24 * 60 * 60 * 1000;
   const MAX_PARALLEL_FETCHES = 4;
   const MANIFEST_TIMEOUT_MS = 10_000;
+  const ASSET_TIMEOUT_MS = 30_000;
   const MANIFEST_FILE = "editor-assets.json";
   const MANIFEST_META_KEY = "manifest";
 
@@ -123,6 +124,44 @@
     );
   }
 
+  function isHtmlResponse(response) {
+    if (!response || !response.headers) return false;
+    let type;
+    try {
+      type = response.headers.get("content-type");
+    } catch {
+      return false;
+    }
+    return (
+      typeof type === "string" &&
+      /^\s*(?:text\/html|application\/xhtml\+xml)\b/iu.test(type)
+    );
+  }
+
+  function isCacheableAsset(response) {
+    return Boolean(
+      response &&
+      response.ok &&
+      response.type !== "opaque" &&
+      !isHtmlResponse(response),
+    );
+  }
+
+  function withDeadline(promise, timeoutMs, onTimeout) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        try {
+          if (onTimeout) onTimeout();
+        } catch {
+          // A failed abort must still reject the deadline.
+        }
+        reject(new Error("asset request timed out"));
+      }, timeoutMs);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
   /**
    * The runtime. Every browser dependency is a parameter so the tests can
    * replace it:
@@ -133,6 +172,10 @@
    * - `now()` (milliseconds)
    * - `scopeUrl`: the worker's scope (`self.registration.scope`)
    * - `manifestTimeoutMs`: deadline for reading the live manifest body
+   * - `assetTimeoutMs`: deadline for downloading and storing an asset
+   * - `bootstrapManifest`: this build's editor manifest and shell assets
+   *   injected into the worker script, so startup can route its editor assets
+   *   synchronously and leave the shell to the importing worker
    */
   function createEditorCache(options) {
     const caches = options.caches;
@@ -143,12 +186,34 @@
     const log = options.log || (() => {});
     const manifestUrl = options.manifestUrl || manifestUrlFrom(scopeUrl);
     const scopeOrigin = new URL(scopeUrl).origin;
-    const assetsPathPrefix = new URL("assets/", scopeUrl).pathname;
     const manifestTimeoutMs =
       typeof options.manifestTimeoutMs === "number" &&
       options.manifestTimeoutMs > 0
         ? options.manifestTimeoutMs
         : MANIFEST_TIMEOUT_MS;
+    const assetTimeoutMs =
+      typeof options.assetTimeoutMs === "number" && options.assetTimeoutMs > 0
+        ? options.assetTimeoutMs
+        : ASSET_TIMEOUT_MS;
+    const assetsPathPrefix = new URL("assets/", scopeUrl).pathname;
+    const bootstrapAssets = manifestPaths(
+      options.bootstrapManifest && options.bootstrapManifest.assets,
+    );
+    const bootstrapShellAssets = manifestPaths(
+      options.bootstrapManifest && options.bootstrapManifest.shell,
+    );
+    const hashedPrefixes = (assets) => {
+      const prefixes = new Set();
+      for (const asset of assets) {
+        const match = /^(.*?)-[A-Za-z0-9_-]{8}\.[^./]+$/u.exec(asset);
+        if (match) prefixes.add(`${match[1]}-`);
+      }
+      return prefixes;
+    };
+    const bootstrapPaths = new Set(bootstrapAssets);
+    const bootstrapPrefixes = hashedPrefixes(bootstrapAssets);
+    const bootstrapShellPaths = new Set(bootstrapShellAssets);
+    const bootstrapShellPrefixes = hashedPrefixes(bootstrapShellAssets);
 
     const state = {
       assets: new Set(),
@@ -317,6 +382,8 @@
       await restoreSavedManifest();
       const manifest = await fetchManifest();
       if (!manifest) {
+        // A failed live read means the saved build is the only fallback left.
+        state.liveVersion = null;
         return state.version
           ? { version: state.version, paths: [...state.paths] }
           : null;
@@ -509,49 +576,118 @@
     }
 
     function fetchAsset(url) {
-      let pending = inFlight.get(url);
-      if (!pending) {
-        pending = (async () => {
+      let entry = inFlight.get(url);
+      if (!entry) {
+        const controller =
+          typeof AbortController === "function" ? new AbortController() : null;
+        const pending = {
+          controller,
+          request: null,
+          consumers: 0,
+          protected: false,
+        };
+        inFlight.set(url, pending);
+        pending.request = (async () => {
           activeUrls.add(url);
           try {
-            return await fetchImpl(url, { credentials: "same-origin" });
+            return await fetchImpl(url, {
+              credentials: "same-origin",
+              ...(controller ? { signal: controller.signal } : {}),
+            });
+          } catch (error) {
+            // A failed request has no body for later callers to share.
+            if (inFlight.get(url) === pending) inFlight.delete(url);
+            throw error;
           } finally {
             activeUrls.delete(url);
-            inFlight.delete(url);
           }
         })();
-        inFlight.set(url, pending);
+        entry = pending;
       }
+      entry.consumers += 1;
+      let released = false;
       // A Response body can be read once; each caller gets its own branch so
       // a warm-up and a page request can share one network answer.
-      return pending.then((response) => response.clone());
+      const response = entry.request.then((answer) => {
+        const branch = answer.clone();
+        // A caller that timed out before the headers arrived must not leave
+        // its unread branch behind.
+        if (released) releaseResponse(branch);
+        return branch;
+      });
+      return {
+        response,
+        protect() {
+          // Once a page can read the response, an abort from any caller's
+          // deadline would error its body. Storage may give up; the page may
+          // not.
+          entry.protected = true;
+        },
+        release(abort) {
+          if (released) return;
+          released = true;
+          entry.consumers -= 1;
+          // One caller's deadline must not fail another caller still waiting
+          // on the shared download; only the last one can abort it.
+          if (entry.consumers > 0) return;
+          if (inFlight.get(url) === entry) inFlight.delete(url);
+          if (abort && !entry.protected && entry.controller) {
+            entry.controller.abort();
+          }
+          // Every caller has its own clone now; release the unread original
+          // so a large asset does not stay buffered with no reader.
+          void entry.request
+            .then((response) => releaseResponse(response))
+            .catch(() => undefined);
+        },
+      };
     }
 
     async function warmOne(cache, cacheName, version, url, protectedUrls) {
       const hit = await cache.match(url);
       if (hit) {
-        await touch(url, cacheName, version);
-        protectedUrls.add(url);
-        return true;
+        if (!isHtmlResponse(hit)) {
+          await touch(url, cacheName, version);
+          protectedUrls.add(url);
+          return true;
+        }
+        releaseResponse(hit);
+        try {
+          await cache.delete(url);
+        } catch {
+          // The invalid entry is ignored; the network copy can replace it.
+        }
       }
-      const response = await fetchAsset(url);
-      if (!response.ok || response.type === "opaque") {
+      const download = fetchAsset(url);
+      let response;
+      try {
+        response = await withDeadline(download.response, assetTimeoutMs, () =>
+          download.release(true),
+        );
+      } catch (error) {
+        download.release(true);
+        throw error;
+      }
+      if (!isCacheableAsset(response)) {
+        download.release(false);
         releaseResponse(response);
         return false;
       }
       activeUrls.add(url);
       try {
-        const stored = await store(
-          cache,
-          cacheName,
-          url,
-          response,
-          version,
-          protectedUrls,
+        const stored = await withDeadline(
+          store(cache, cacheName, url, response, version, protectedUrls),
+          assetTimeoutMs,
+          () => download.release(true),
         );
         if (stored) protectedUrls.add(url);
         return stored;
+      } catch (error) {
+        download.release(true);
+        releaseResponse(response);
+        throw error;
       } finally {
+        download.release(false);
         activeUrls.delete(url);
       }
     }
@@ -567,6 +703,7 @@
       // build that is already cached.
       const manifest = await fetchManifest();
       if (!manifest) {
+        state.liveVersion = null;
         return { cached: 0, rejected: 0, version: null };
       }
       state.liveVersion = manifest.version;
@@ -637,7 +774,9 @@
           for (const url of urls) {
             let present;
             try {
-              present = Boolean(await cache.match(url));
+              const cached = await cache.match(url);
+              present = Boolean(cached) && !isHtmlResponse(cached);
+              if (cached && !present) releaseResponse(cached);
             } catch {
               present = false;
             }
@@ -800,16 +939,52 @@
       } catch {
         hit = null;
       }
+      if (hit && isHtmlResponse(hit)) {
+        releaseResponse(hit);
+        try {
+          await cache.delete(request.url);
+        } catch {
+          // Ignore a failed delete and fetch the real asset again.
+        }
+        hit = null;
+      }
       if (hit) {
         event.waitUntil(touch(request.url, cacheName, version));
         return hit;
       }
-      const response = await fetchAsset(request.url);
-      if (response && response.ok && response.type !== "opaque") {
+      const download = fetchAsset(request.url);
+      let response;
+      try {
+        response = await withDeadline(download.response, assetTimeoutMs, () =>
+          download.release(true),
+        );
+      } catch (error) {
+        download.release(true);
+        throw error;
+      }
+      download.protect();
+      if (isCacheableAsset(response)) {
         const cloned = response.clone();
         event.waitUntil(
-          store(cache, cacheName, request.url, cloned, version, null),
+          withDeadline(
+            store(cache, cacheName, request.url, cloned, version, null),
+            assetTimeoutMs,
+            // The page already has this response. Aborting the shared fetch
+            // here would also abort the body it is still reading.
+            () => download.release(false),
+          )
+            .catch((error) => {
+              download.release(false);
+              log(
+                "editor cache: storing response timed out",
+                request.url,
+                error,
+              );
+            })
+            .finally(() => download.release(false)),
         );
+      } else {
+        download.release(false);
       }
       return response;
     }
@@ -825,7 +1000,23 @@
         return false;
       }
       if (url.origin !== scopeOrigin) return false;
-      return url.pathname.startsWith(assetsPathPrefix);
+      const path = `${url.pathname}${url.search}`;
+      // The current build's shell chunks stay with the importing worker. An
+      // older build's names are not known until the saved manifest restores,
+      // so an unknown asset still waits: its request may be the saved editor.
+      if (bootstrapShellPaths.has(path)) return false;
+      for (const prefix of bootstrapShellPrefixes) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length);
+        if (/^[A-Za-z0-9_-]{8}\.[^./]+$/u.test(rest)) return false;
+      }
+      if (bootstrapPaths.has(path)) return true;
+      for (const prefix of bootstrapPrefixes) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length);
+        if (/^[A-Za-z0-9_-]{8}\.[^./]+$/u.test(rest)) return true;
+      }
+      return path.startsWith(assetsPathPrefix);
     }
 
     /**

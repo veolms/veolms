@@ -136,9 +136,11 @@ function createHarness({
   const network = new Map();
   let fetches = 0;
   const manifest = { version, assets };
+  let manifestFails = false;
   const fetchImpl = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     if (url === MANIFEST) {
+      if (manifestFails) throw new Error("offline");
       if (init?.cache === "no-store") {
         return new Response(JSON.stringify(manifest), { status: 200 });
       }
@@ -166,6 +168,12 @@ function createHarness({
     network,
     get fetches() {
       return fetches;
+    },
+    get manifestFails() {
+      return manifestFails;
+    },
+    set manifestFails(value) {
+      manifestFails = value;
     },
     set offline(value) {
       for (const url of assets) {
@@ -452,6 +460,135 @@ describe("the editor cache", () => {
     assert.ok(caches.cacheFor("veolms-editor-one"));
   });
 
+  it("refuses an HTML fallback from being cached or promoted", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("<!doctype html><title>App</title>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const result = await runtime.warm();
+    assert.equal(result.rejected, 1);
+    assert.equal(await metaStore.get("manifest"), undefined);
+    assert.equal(caches.cacheFor("veolms-editor-one")?.entries.size ?? 0, 0);
+
+    await runtime.init();
+    const event = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(event), true);
+    await settle(event);
+    assert.equal(
+      await (await event.response).text(),
+      "<!doctype html><title>App</title>",
+    );
+    assert.equal(caches.cacheFor("veolms-editor-one")?.entries.size ?? 0, 0);
+  });
+
+  it("times out a stalled asset body so a later warm can retry", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    let stall = true;
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        if (stall) {
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => {
+                    try {
+                      controller.error(new Error("aborted"));
+                    } catch {
+                      // Already closed.
+                    }
+                  },
+                  { once: true },
+                );
+              },
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "text/javascript" },
+            },
+          );
+        }
+        return responseFor(url, "// editor");
+      },
+      assetTimeoutMs: 20,
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const first = await runtime.warm();
+    assert.equal(first.rejected, 1);
+    assert.equal(
+      runtime.matches(new Request(`${SCOPE}assets/editor.js`)),
+      false,
+    );
+
+    stall = false;
+    const second = await runtime.warm();
+    assert.equal(second.rejected, 0);
+    assert.equal(second.cached, 1);
+    assert.equal(
+      runtime.matches(new Request(`${SCOPE}assets/editor.js`)),
+      true,
+    );
+  });
+
+  it("keeps the saved build's assets when a later live manifest read fails", async () => {
+    const harness = createHarness();
+    await harness.runtime.init();
+    await harness.runtime.warm();
+    const cache = harness.caches.cacheFor("veolms-editor-build-one");
+    const rows = await harness.metaStore.all();
+    for (const row of rows) {
+      await harness.metaStore.put({
+        ...row,
+        lastAccessedAt: 1_000_000_000 - 8 * DAY,
+      });
+    }
+
+    harness.manifestFails = true;
+    await harness.runtime.init();
+    const cleaned = await harness.runtime.cleanup();
+    assert.equal(cleaned.expired, 0);
+    for (const url of harness.manifest.assets) {
+      assert.ok(cache.entries.has(new URL(url, SCOPE).href));
+    }
+  });
+
   it("restores the last warmed manifest on a restarted offline worker", async () => {
     const caches = new FakeCacheStorage();
     const metaStore = memoryMetaStore();
@@ -521,7 +658,7 @@ describe("the editor cache", () => {
     );
   });
 
-  it("keeps the importing worker's cached shell chunks on restart", async () => {
+  it("leaves shell chunks to the importing worker on restart", async () => {
     const caches = new FakeCacheStorage();
     const metaStore = memoryMetaStore();
     const first = createHarness({ caches, metaStore, version: "one" });
@@ -541,18 +678,243 @@ describe("the editor cache", () => {
       now: () => 1_000_000_000,
       scopeUrl: SCOPE,
       manifestUrl: MANIFEST,
+      bootstrapManifest: {
+        version: "one",
+        assets: ["/assets/editor.js"],
+        shell: ["/assets/shell.js"],
+      },
     });
     const starting = restarted.init();
     const shellEvent = fetchEvent("/assets/shell.js");
-    assert.equal(restarted.handleFetch(shellEvent), true);
-    await settle(shellEvent);
-    const shellResponse = await shellEvent.response;
-    assert.equal(shellResponse.status, 200);
-    assert.equal(await shellResponse.text(), "shell chunk");
-
-    const manifestEvent = fetchEvent("/manifest.webmanifest");
-    assert.equal(restarted.handleFetch(manifestEvent), false);
+    assert.equal(restarted.handleFetch(shellEvent), false);
+    assert.equal(shellEvent.response, undefined);
+    assert.ok(shellCache.entries.has(shellUrl));
     await starting;
+  });
+
+  it("waits for a saved asset before init without a bootstrap manifest", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const restarted = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    const starting = restarted.init();
+    const event = fetchEvent("/assets/editor.js");
+    assert.equal(restarted.handleFetch(event), true);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    await starting;
+  });
+
+  it("keeps a page response readable when a later warm deadline expires", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    let aborts = 0;
+    let streamController;
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      assetTimeoutMs: 50,
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        const stream = new ReadableStream({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(new TextEncoder().encode("// editor "));
+          },
+        });
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            aborts += 1;
+            streamController.error(new Error("aborted"));
+          },
+          { once: true },
+        );
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/javascript" },
+        });
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+
+    const page = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(page), true);
+    const pageResponse = await page.response;
+    // Let the page's storage deadline expire, then start a warm that shares
+    // the same download and outlives the page's storage consumer.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const warming = runtime.warm();
+    await new Promise((resolve) => setTimeout(resolve, 70));
+
+    assert.equal(aborts, 0, "the page still owns its response body");
+    streamController.enqueue(new TextEncoder().encode("body"));
+    streamController.close();
+    assert.equal(await pageResponse.text(), "// editor body");
+    await warming;
+    await Promise.all(page.waits);
+  });
+
+  it("keeps a page response readable when the cache write times out", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      assetTimeoutMs: 20,
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        return responseFor(url, "// editor body");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    const cache = await caches.open("veolms-editor-one");
+    // A cache write that never settles must not hold or abort the page body.
+    cache.put = () => new Promise(() => {});
+
+    const event = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(event), true);
+    const response = await event.response;
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "// editor body");
+    await Promise.all(event.waits);
+  });
+
+  it("serves a previous build's warmed asset before init after an update", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({
+      caches,
+      metaStore,
+      version: "one",
+      assets: ["/assets/editor-AAAAAAAA.js"],
+    });
+    await first.runtime.init();
+    await first.runtime.warm();
+
+    const restarted = createEditorCache({
+      caches,
+      metaStore,
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+      bootstrapManifest: {
+        version: "two",
+        assets: ["/assets/editor-BBBBBBBB.js"],
+      },
+    });
+    const starting = restarted.init();
+    const event = fetchEvent("/assets/editor-AAAAAAAA.js");
+    assert.equal(restarted.handleFetch(event), true);
+    await settle(event);
+    assert.equal((await event.response).status, 200);
+    await starting;
+  });
+
+  it("does not let one caller abort another caller's shared download", async () => {
+    const caches = new FakeCacheStorage();
+    const metaStore = memoryMetaStore();
+    const first = createHarness({ caches, metaStore, version: "one" });
+    await first.runtime.init();
+    await first.runtime.warm();
+    const editorUrl = `${SCOPE}assets/editor.js`;
+    // Clear the cached copy so page and warm both need the network fetch.
+    const cache = caches.cacheFor("veolms-editor-one");
+    await cache.delete(editorUrl);
+
+    let releaseBody;
+    const bodyGate = new Promise((resolve) => {
+      releaseBody = resolve;
+    });
+    let aborts = 0;
+    let fetches = 0;
+    const runtime = createEditorCache({
+      caches,
+      metaStore,
+      assetTimeoutMs: 40,
+      fetchImpl: async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === MANIFEST) {
+          return new Response(
+            JSON.stringify({
+              version: "one",
+              assets: ["/assets/editor.js"],
+            }),
+            { status: 200 },
+          );
+        }
+        fetches += 1;
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            aborts += 1;
+          },
+          { once: true },
+        );
+        await bodyGate;
+        return responseFor(url, "// editor");
+      },
+      now: () => 1_000_000_000,
+      scopeUrl: SCOPE,
+      manifestUrl: MANIFEST,
+    });
+    await runtime.init();
+    assert.equal(runtime.matches(new Request(editorUrl)), true);
+
+    // The warm starts first and times out; the page joins later and must keep
+    // waiting for its own deadline rather than inheriting the warm's abort.
+    const warming = runtime.warm();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const page = fetchEvent("/assets/editor.js");
+    assert.equal(runtime.handleFetch(page), true);
+    const warmResult = await warming;
+    assert.equal(warmResult.rejected, 1);
+    assert.equal(aborts, 0, "the page still owns the shared download");
+
+    releaseBody();
+    const pageResponse = await page.response;
+    assert.equal(pageResponse.status, 200);
+    assert.equal(await pageResponse.text(), "// editor");
+    assert.equal(fetches, 1, "the warm and page shared one download");
   });
 
   it("serves a cached asset when a fetch arrives before startup init finishes", async () => {
@@ -571,6 +933,7 @@ describe("the editor cache", () => {
       now: () => 1_000_000_000,
       scopeUrl: SCOPE,
       manifestUrl: MANIFEST,
+      bootstrapManifest: { version: "one", assets: ["/assets/editor.js"] },
     });
     const starting = restarted.init();
     const event = fetchEvent("/assets/editor.js");
@@ -614,6 +977,11 @@ describe("the editor cache", () => {
       now: () => 1_000_000_000,
       scopeUrl: SCOPE,
       manifestUrl: MANIFEST,
+      bootstrapManifest: {
+        version: "one",
+        assets: ["/assets/editor.js"],
+        shell: ["/assets/shell.js"],
+      },
     });
     const starting = restarted.init();
 
@@ -623,11 +991,8 @@ describe("the editor cache", () => {
     assert.equal((await cachedEvent.response).status, 200);
 
     const shellEvent = fetchEvent("/assets/shell.js");
-    assert.equal(restarted.handleFetch(shellEvent), true);
-    await settle(shellEvent);
-    const shellResponse = await shellEvent.response;
-    assert.equal(shellResponse.status, 200);
-    assert.equal(await shellResponse.text(), "shell chunk");
+    assert.equal(restarted.handleFetch(shellEvent), false);
+    assert.equal(shellEvent.response, undefined);
 
     releaseManifest();
     await starting;

@@ -854,7 +854,18 @@ function editorAssetCachePlugin(): Plugin {
         .update(assets.join("\n"))
         .digest("hex")
         .slice(0, 16);
-      fs.writeFileSync(path.join(outDir, scriptName), source);
+      const shellAssets = [...shell]
+        .map((file) =>
+          file.startsWith("/") ? file : joinPublicPath(base, file),
+        )
+        .sort();
+      // The worker imports this script before its first fetch event can
+      // arrive. The exact asset lists let startup route editor requests
+      // synchronously and leave the app shell to the host worker.
+      const bootstrap = `\nself.VeoEditorCache.bootstrapManifest = ${JSON.stringify(
+        { version, assets, shell: shellAssets },
+      )};\n`;
+      fs.writeFileSync(path.join(outDir, scriptName), `${source}${bootstrap}`);
       fs.writeFileSync(
         path.join(outDir, manifestName),
         `${JSON.stringify({ version, assets }, null, 2)}\n`,
