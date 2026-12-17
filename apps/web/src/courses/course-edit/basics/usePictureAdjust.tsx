@@ -70,6 +70,8 @@ export function usePictureAdjust(options: {
 
   const request = useCallback(
     (file: File, onReady: (adjusted: File) => void) => {
+      // Every pick counts, also one that skips the dialog: it cancels an earlier one still reading.
+      const turn = ++latest.current;
       const adjustable =
         (LESSON_CONTENT_MIME_TYPES.image as readonly string[]).includes(
           file.type.toLowerCase(),
@@ -81,7 +83,6 @@ export function usePictureAdjust(options: {
         return;
       }
       const url = URL.createObjectURL(file);
-      const turn = ++latest.current;
       const opener = document.activeElement;
       // Everything that can fail happens before the dialog opens, so it is
       // never left blank or crashing the editor.

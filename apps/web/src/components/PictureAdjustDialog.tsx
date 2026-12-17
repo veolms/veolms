@@ -87,6 +87,11 @@ export function PictureAdjustDialog({
       ref={dialogRef}
       aria-modal="true"
       aria-labelledby={titleId}
+      onClose={() => {
+        // A second Escape while saving can still close a native dialog: keep it open.
+        const dialog = dialogRef.current;
+        if (isSaving && dialog && !dialog.open) dialog.showModal();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -204,10 +209,12 @@ export function PictureAdjustDialog({
         </p>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      {/* Sticks to the bottom, so on a short screen the buttons stay reachable
+          while the rest of the box scrolls. */}
+      <div className="sticky bottom-0 -mx-5 -mb-5 mt-2 flex flex-wrap justify-end gap-2 bg-(--surface) px-5 pt-2 pb-5 max-[430px]:-mx-4 max-[430px]:-mb-4 max-[430px]:px-4 max-[430px]:pb-4">
         <Button
           variant="quiet"
-          className="h-9 rounded-lg px-3 text-[0.84rem] font-semibold"
+          className="rounded-lg px-3 text-[0.84rem] font-semibold"
           disabled={isSaving}
           onClick={() => {
             setCrop(DEFAULT_CROP);
@@ -218,7 +225,7 @@ export function PictureAdjustDialog({
         </Button>
         <Button
           variant="quiet"
-          className="h-9 rounded-lg px-3 text-[0.84rem] font-semibold"
+          className="rounded-lg px-3 text-[0.84rem] font-semibold"
           disabled={isSaving}
           onClick={close}
         >
@@ -226,7 +233,7 @@ export function PictureAdjustDialog({
         </Button>
         <Button
           variant="primary"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[0.84rem] font-semibold"
+          className="inline-flex items-center gap-1.5 rounded-lg px-4 text-[0.84rem] font-semibold"
           disabled={isSaving || !area}
           onClick={() => area && onConfirm(area)}
         >
