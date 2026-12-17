@@ -110,6 +110,9 @@ export function LessonVolumePill({
   const controller = usePlayerController();
   const { muted, volume } = useVolume();
   const controlsVisible = usePlayerState(({ ui }) => ui.controlsVisible);
+  // The phone's media volume (inside the app) can be set where the
+  // element's cannot.
+  const systemVolume = usePlayerState(({ ui }) => ui.systemVolume !== null);
   const [open, setOpen] = useState(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shown = muted ? 0 : volume;
@@ -165,7 +168,7 @@ export function LessonVolumePill({
       window.removeEventListener("pointerdown", closeOnOutsidePress, true);
   }, [close, open]);
 
-  if (!canAdjustVolume()) {
+  if (!systemVolume && !canAdjustVolume()) {
     return <MuteButton className={buttonClassName} iconSize={22} />;
   }
 
@@ -216,7 +219,7 @@ export function LessonVolumePill({
         style={{ "--video-player-volume": `${shown * 100}%` } as CSSProperties}
         onPointerDown={keepOpen}
         onChange={(event) => {
-          controller.setVolume(event.currentTarget.valueAsNumber);
+          controller.setUserVolume(event.currentTarget.valueAsNumber);
           controller.showVolume(event.currentTarget.valueAsNumber);
           keepOpen();
         }}

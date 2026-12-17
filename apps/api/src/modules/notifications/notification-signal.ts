@@ -60,3 +60,39 @@ export function decodeNotificationSignal(
   }
   return null;
 }
+
+/**
+ * "This learner's progress in this course moved", for the VS Code
+ * extension's tree: sent when a lesson is finished or a quiz is submitted.
+ * A second channel, because the signal above only means "refetch your
+ * notifications". One learner and one course travel (nothing private).
+ */
+export const LEARNING_SIGNAL_CHANNEL = "veolms_learning";
+
+export function encodeLearningSignal(userId: string, courseId: string): string {
+  return JSON.stringify({ v: 1, u: userId, c: courseId });
+}
+
+/** The learner and course in a payload, or null when it is not one of ours. */
+export function decodeLearningSignal(
+  payload: string | undefined,
+): { userId: string; courseId: string } | null {
+  if (!payload) return null;
+  try {
+    const message = JSON.parse(payload) as {
+      v?: unknown;
+      u?: unknown;
+      c?: unknown;
+    };
+    if (
+      message.v === 1 &&
+      typeof message.u === "string" &&
+      typeof message.c === "string"
+    ) {
+      return { userId: message.u, courseId: message.c };
+    }
+  } catch {
+    // Not ours, or corrupted: ignored.
+  }
+  return null;
+}

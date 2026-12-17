@@ -13,6 +13,7 @@ import { noteHeadings } from "@veolms/lesson-notes";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { useLearnerLessonNote } from "../../services/lesson-notes";
+import { useEmbedMode } from "../../shell/embedMode";
 import {
   CopyNoteLinkButton,
   NoteLinkAnnouncerContext,
@@ -55,23 +56,29 @@ function NotesStageBar({
   onBackToVideo: () => void;
   showCopyLink: boolean;
 }) {
+  // The panel has its own way back to the lesson.
+  const embedded = useEmbedMode();
   return (
     <header className={`flex min-h-13 items-center gap-2 sm:gap-3 ${GUTTER}`}>
-      <button
-        type="button"
-        onClick={onBackToVideo}
-        // Pulled left by its own padding so the arrow, not the hover area,
-        // lines up with the notes below (as the quiz stage's bar does).
-        className="-ml-2 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98]"
-      >
-        <ArrowLeft size={15} weight="bold" aria-hidden="true" />
-        <span>Back to video</span>
-      </button>
+      {embedded ? null : (
+        <button
+          type="button"
+          onClick={onBackToVideo}
+          // Pulled left by its own padding so the arrow, not the hover area,
+          // lines up with the notes below (as the quiz stage's bar does).
+          className="-ml-2 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) active:scale-[0.98]"
+        >
+          <ArrowLeft size={15} weight="bold" aria-hidden="true" />
+          <span>Back to video</span>
+        </button>
+      )}
       <p className="hidden min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium text-(--muted) min-[480px]:flex">
-        <span
-          aria-hidden="true"
-          className={`mr-1.5 h-4 border-l ${HAIRLINE}`}
-        />
+        {embedded ? null : (
+          <span
+            aria-hidden="true"
+            className={`mr-1.5 h-4 border-l ${HAIRLINE}`}
+          />
+        )}
         <Notebook
           size={15}
           weight="bold"
@@ -148,6 +155,7 @@ export default function NotesStage({
   onAccessRefused,
 }: NotesStageProps) {
   const note = useLearnerLessonNote(courseId, lessonId);
+  const embedded = useEmbedMode();
   const status = note.error?.status;
   const refused = status === 401 || status === 403;
   useEffect(() => {
@@ -267,9 +275,11 @@ export default function NotesStage({
         }
         title="No notes for this lesson yet"
         actions={
-          <Button type="button" onClick={onBackToVideo}>
-            Back to video
-          </Button>
+          embedded ? undefined : (
+            <Button type="button" onClick={onBackToVideo}>
+              Back to video
+            </Button>
+          )
         }
       >
         When the course author adds notes, you will read them here.

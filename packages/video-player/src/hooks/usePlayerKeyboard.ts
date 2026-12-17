@@ -19,6 +19,59 @@ import {
 /** One press of Up or Down: 5% of the volume, as on YouTube. */
 const KEYBOARD_VOLUME_STEP = 0.05;
 
+/** The level a volume key asked for, from the level shown at the press. */
+export interface KeyboardVolumeRequest {
+  direction: -1 | 1;
+  from: number;
+  target: number;
+  /** When it was asked for (`performance.now()`). */
+  at: number;
+  /**
+   * The player's count of the person's volume changes once it was asked
+   * for (`getUserVolumeChanges`): another change since (a slider, a swipe)
+   * makes it the past.
+   */
+  changes: number;
+}
+
+/**
+ * The level an Up or Down press asks for: the next 5% step from the level
+ * shown. A phone may round a level to its own steps (8 of 15 is 53%), and
+ * Down from 53% asks for 50% and gets 53% back; a press that finds the
+ * level still between the last one's start and target goes on from that
+ * target instead, so the level keeps moving. Only within a run of presses
+ * with no other change in between: later, or after a slider or a swipe,
+ * the level shown is not the phone's answer to the last press.
+ */
+export function nextKeyboardVolume(
+  volume: number,
+  direction: -1 | 1,
+  last: KeyboardVolumeRequest | null,
+  now = 0,
+  changes = 0,
+): { next: number; request: KeyboardVolumeRequest } {
+  const roundedBack =
+    last !== null &&
+    last.direction === direction &&
+    last.changes === changes &&
+    now - last.at < PLAYER_FEEDBACK_DURATION_MS &&
+    (direction < 0
+      ? volume > last.target && volume <= last.from
+      : volume < last.target && volume >= last.from);
+  const from = roundedBack ? last.target : volume;
+  const next = Math.min(
+    1,
+    Math.max(
+      0,
+      Math.round((from + direction * KEYBOARD_VOLUME_STEP) * 20) / 20,
+    ),
+  );
+  return {
+    next,
+    request: { direction, from: volume, target: next, at: now, changes },
+  };
+}
+
 interface KeyboardSeekRun {
   direction: -1 | 1;
   totalSeconds: number;
@@ -85,6 +138,7 @@ export function usePlayerKeyboard({
   // Presses in the same direction while the last one is still on screen
   // add up, as double taps do: "+10", "+20", "+30".
   const seekRunRef = useRef<KeyboardSeekRun | null>(null);
+  const volumeRequestRef = useRef<KeyboardVolumeRequest | null>(null);
 
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return undefined;
@@ -120,7 +174,8 @@ export function usePlayerKeyboard({
           controller.revealControls();
         },
         adjustVolume: (direction) => {
-          const { muted, volume } = controller.getSnapshot().media;
+          const { muted } = controller.getSnapshot().media;
+          const volume = controller.getUserVolume();
           if (muted && direction < 0) {
             // Down leaves a muted video muted (setVolume would unmute it).
             controller.showHud("Muted", {
@@ -133,15 +188,19 @@ export function usePlayerKeyboard({
           }
           // Kept on the 5% steps, whatever the slider left it at; any step
           // brings a muted video's sound back (setVolume does).
-          const next = Math.min(
-            1,
-            Math.max(
-              0,
-              Math.round((volume + direction * KEYBOARD_VOLUME_STEP) * 20) / 20,
-            ),
+          const { next, request } = nextKeyboardVolume(
+            volume,
+            direction,
+            volumeRequestRef.current,
+            performance.now(),
+            controller.getUserVolumeChanges(),
           );
-          if (next !== volume) controller.setVolume(next);
+          if (next !== volume) controller.setUserVolume(next);
           else if (muted && next > 0) controller.setMuted(false);
+          volumeRequestRef.current = {
+            ...request,
+            changes: controller.getUserVolumeChanges(),
+          };
           controller.showVolume(next, direction);
           controller.revealControls();
         },

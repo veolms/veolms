@@ -80,6 +80,7 @@ import { useThemeTransitionGestures } from "./shell/hooks/useThemeTransitionGest
 import { useCatalogueView } from "./shell/hooks/useCatalogueView";
 import { useMobileMenuActions } from "./shell/hooks/useMobileMenuActions";
 import { useSidebarPresentation } from "./shell/hooks/useSidebarPresentation";
+import { useEmbedMode } from "./shell/embedMode";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
@@ -1153,6 +1154,9 @@ export function CoursesPage({
     if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
+  // In the VS Code panel the page shows without the sidebar and bottom bar.
+  const embedded = useEmbedMode();
+
   const shell = (
     <div
       ref={coursesAppRef}
@@ -1176,7 +1180,7 @@ export function CoursesPage({
         } as CSSProperties
       }
     >
-      {sidebarAvailable && (
+      {sidebarAvailable && !embedded && (
         <>
           {sidebarPresentedAsOverlay && !onLessonEditPage && (
             <div
@@ -1470,7 +1474,7 @@ export function CoursesPage({
         wideOnly
       />
 
-      {compactNavigation && !mobileSidebarNavigationActive && (
+      {compactNavigation && !mobileSidebarNavigationActive && !embedded && (
         <MobileBottomNavigation
           unreadChatCount={unreadChatCount}
           mobileBottomNavRef={mobileBottomNavRef}

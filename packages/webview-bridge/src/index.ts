@@ -4,6 +4,9 @@ export {
 } from "./bridge/build-native-bridge.ts";
 export type { BuildBridgeOptions } from "./bridge/build-native-bridge.ts";
 
+export { isEditorEmbed, onEditorTheme } from "./endpoint/editor.ts";
+export type { EditorTheme } from "./endpoint/editor.ts";
+
 // Structured Errors
 export {
   BridgeError,

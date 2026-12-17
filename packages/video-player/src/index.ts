@@ -278,6 +278,13 @@ export {
   type PlaybackWakeLockSentinel,
 } from "./hooks/usePlaybackWakeLock";
 export {
+  SystemBrightnessSync,
+  usePlayerSystemBrightness,
+  type PlayerSystemBrightness,
+  type SystemBrightnessSyncOptions,
+  type SystemBrightnessSyncPlayer,
+} from "./hooks/usePlayerSystemBrightness";
+export {
   usePlayerSwipeAdjustments,
   resolveSwipeAdjustmentZone,
   computeSwipeAdjustmentValue,
@@ -288,6 +295,13 @@ export {
   type SwipeAdjustmentHandlers,
   type UsePlayerSwipeAdjustmentsOptions,
 } from "./hooks/usePlayerSwipeAdjustments";
+export {
+  SystemVolumeSync,
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+  type SystemVolumeSyncOptions,
+  type SystemVolumeSyncPlayer,
+} from "./hooks/usePlayerSystemVolume";
 export {
   MIN_PLAYER_BRIGHTNESS,
   MAX_PLAYER_BRIGHTNESS,

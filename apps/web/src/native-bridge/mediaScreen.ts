@@ -1,48 +1,51 @@
 import { useNativeBridge } from "@veolms/react-webview-bridge";
-import {
-  MAX_PLAYER_BRIGHTNESS,
-  MIN_PLAYER_BRIGHTNESS,
-} from "@veolms/video-player";
+import type { PlayerSystemBrightness } from "@veolms/video-player";
 import { useMemo } from "react";
 
-interface OptionalScreenBridge {
-  $has(path?: string): boolean;
-  screen?: {
-    setKeepScreenOn?: (keepOn: boolean) => Promise<void>;
-    setBrightness?: (brightness: number) => Promise<void>;
-  };
+const KEEP_SCREEN_ON_CAPABILITY = "screen:setKeepScreenOn";
+const SET_BRIGHTNESS_CAPABILITY = "screen:setBrightness";
+const GET_BRIGHTNESS_CAPABILITY = "screen:getBrightness";
+
+function levelOf(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-const KEEP_SCREEN_ON_CAPABILITY = "screen:setKeepScreenOn";
-const SCREEN_BRIGHTNESS_CAPABILITY = "screen:setBrightness";
-
 /**
- * Returns optional player callbacks forwarding wake-lock and brightness state
- * to the native WebView host when those capabilities exist at runtime.
+ * Optional player props that hand the screen to the native WebView host
+ * when it has the `screen` bridge (Android, contract
+ * `docs/SCREEN_BRIGHTNESS.md` in the app):
+ *
+ * - `onWakeLockChange`: keeps the screen on while a video plays.
+ * - `systemBrightness`: the brightness swipe dims the app's window instead
+ *   of drawing the player's scrim. The app changes it only while a video is
+ *   fullscreen and gives the screen back to the system brightness on leaving
+ *   fullscreen, on every page load and when the app leaves the screen.
+ *
+ * Both are left out in a browser, in an app without them and while the
+ * bridge connects: the player then uses the browser's wake lock and its
+ * scrim, as before.
  */
 export function useNativeMediaScreenHandlers(): {
   onWakeLockChange?: (active: boolean) => void;
-  onBrightnessChange?: (brightness: number) => void;
+  systemBrightness?: PlayerSystemBrightness;
 } {
   const { bridge } = useNativeBridge();
-  const screenBridge = bridge as unknown as OptionalScreenBridge | null;
-  const hasKeepScreenOn = Boolean(
-    screenBridge?.$has(KEEP_SCREEN_ON_CAPABILITY),
-  );
+  const hasKeepScreenOn = Boolean(bridge?.$has(KEEP_SCREEN_ON_CAPABILITY));
   const hasBrightness = Boolean(
-    screenBridge?.$has(SCREEN_BRIGHTNESS_CAPABILITY),
+    bridge?.$has(SET_BRIGHTNESS_CAPABILITY) &&
+    bridge.$has(GET_BRIGHTNESS_CAPABILITY),
   );
 
   return useMemo(() => {
     const handlers: {
       onWakeLockChange?: (active: boolean) => void;
-      onBrightnessChange?: (brightness: number) => void;
+      systemBrightness?: PlayerSystemBrightness;
     } = {};
+    if (!bridge) return handlers;
 
-    const setKeepScreenOn = screenBridge?.screen?.setKeepScreenOn;
-    if (hasKeepScreenOn && setKeepScreenOn) {
+    if (hasKeepScreenOn) {
       handlers.onWakeLockChange = (active: boolean) => {
-        void setKeepScreenOn(active).catch((error: unknown) => {
+        void bridge.screen.setKeepScreenOn(active).catch((error: unknown) => {
           console.warn(
             "[NativeBridge] screen.setKeepScreenOn() failed:",
             error,
@@ -51,19 +54,14 @@ export function useNativeMediaScreenHandlers(): {
       };
     }
 
-    const setBrightness = screenBridge?.screen?.setBrightness;
-    if (hasBrightness && setBrightness) {
-      handlers.onBrightnessChange = (brightness: number) => {
-        const clamped = Math.min(
-          MAX_PLAYER_BRIGHTNESS,
-          Math.max(MIN_PLAYER_BRIGHTNESS, brightness),
-        );
-        void setBrightness(clamped).catch((error: unknown) => {
-          console.warn("[NativeBridge] screen.setBrightness() failed:", error);
-        });
+    if (hasBrightness) {
+      handlers.systemBrightness = {
+        get: () => bridge.screen.getBrightness().then(levelOf),
+        set: (brightness: number) =>
+          bridge.screen.setBrightness(brightness).then(levelOf),
       };
     }
 
     return handlers;
-  }, [screenBridge, hasKeepScreenOn, hasBrightness]);
+  }, [bridge, hasKeepScreenOn, hasBrightness]);
 }

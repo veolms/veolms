@@ -26,10 +26,15 @@ type DiscussionVirtualItem = {
   end: number;
 };
 
-type DiscussionVirtualizer = {
-  getTotalSize: () => number;
-  getVirtualItems: () => DiscussionVirtualItem[];
-  scrollOffset: number | null;
+/**
+ * What the rows need from the virtualizer, as plain values. Never the
+ * virtualizer itself: it holds the window, and React's development logging
+ * walks changed props, which throws on the parent window when the page is
+ * framed by another origin (the VS Code panel) and freezes the page.
+ */
+type DiscussionVirtualRows = {
+  virtualItems: DiscussionVirtualItem[];
+  totalSize: number;
   measureElement: (element: HTMLDivElement | null) => void;
 };
 
@@ -137,22 +142,22 @@ function DiscussionVirtualFeedRows({
   feedRef,
   entries,
   renderEntry,
-  virtualizer,
+  virtualItems,
+  totalSize,
+  measureElement,
   scrollMargin = 0,
   stale = false,
-}: DiscussionVirtualFeedProps & {
-  feedRef?: React.Ref<HTMLDivElement>;
-  virtualizer: DiscussionVirtualizer;
-  scrollMargin?: number;
-}) {
-  const virtualItems = virtualizer.getVirtualItems();
-
+}: DiscussionVirtualFeedProps &
+  DiscussionVirtualRows & {
+    feedRef?: React.Ref<HTMLDivElement>;
+    scrollMargin?: number;
+  }) {
   return (
     <div
       data-discussion-virtual-feed
       data-entry-count={entries.length}
       ref={feedRef}
-      style={{ height: `${virtualizer.getTotalSize()}px` }}
+      style={{ height: `${totalSize}px` }}
       aria-busy={stale || undefined}
       className={`relative w-full shrink-0 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-50" : ""}`}
     >
@@ -164,7 +169,7 @@ function DiscussionVirtualFeedRows({
             key={getClientEntityId(entry)}
             data-index={virtualItem.index}
             data-client-id={getClientEntityId(entry)}
-            ref={virtualizer.measureElement}
+            ref={measureElement}
             className={virtualItem.index < entries.length - 1 ? "pb-1" : ""}
             style={{
               position: "absolute",
@@ -222,7 +227,9 @@ function DiscussionViewportVirtualFeed({
       <DiscussionVirtualFeedRows
         {...props}
         feedRef={feedRef}
-        virtualizer={{ ...virtualizer, measureElement }}
+        virtualItems={virtualizer.getVirtualItems()}
+        totalSize={virtualizer.getTotalSize()}
+        measureElement={measureElement}
         scrollMargin={phoneScrollMargin}
       />
     </>
@@ -430,7 +437,9 @@ function DiscussionWindowVirtualFeed(props: DiscussionVirtualFeedProps) {
       {...props}
       feedRef={feedRef}
       scrollMargin={scrollMargin}
-      virtualizer={{ ...virtualizer, measureElement }}
+      virtualItems={virtualizer.getVirtualItems()}
+      totalSize={virtualizer.getTotalSize()}
+      measureElement={measureElement}
     />
   );
 }
@@ -472,7 +481,9 @@ function DiscussionScrollportVirtualFeed(props: DiscussionVirtualFeedProps) {
       {...props}
       feedRef={feedRef}
       scrollMargin={scrollMargin}
-      virtualizer={{ ...virtualizer, measureElement }}
+      virtualItems={virtualizer.getVirtualItems()}
+      totalSize={virtualizer.getTotalSize()}
+      measureElement={measureElement}
     />
   );
 }
