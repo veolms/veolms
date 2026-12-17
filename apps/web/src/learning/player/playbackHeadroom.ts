@@ -1,9 +1,5 @@
-import { getShakaMeasuredBandwidth } from "@veolms/video-player/shaka-preload";
-
 import { readDeviceTier } from "./deviceTier";
 
-/** Below this (megabits per second) the lesson on screen needs the whole link. */
-const MIN_SPARE_LINK_MBPS = 2;
 /**
  * At or below this many cores a second video pipeline costs the one on
  * screen: an older i3 or Ryzen laptop (4 threads) or a budget phone decoding
@@ -47,20 +43,18 @@ export function canAffordSecondPlayer(): boolean {
  * within minutes on one and the same connection (a 16-core, 16 GB desktop read
  * "3g, 1.3 Mbps" and then "4g, 7.4 Mbps", 18 Dec 2026), and while it read
  * low the hover did nothing, so the click found nothing ready and the lesson
- * began behind a loader. Only what the player itself measured counts, and
- * only a link too slow to spare one segment (under 2 Mbps).
+ * began behind a loader. The player's own bandwidth estimate is not used
+ * either: it sat on its 300 kbps floor on that same fast connection (the
+ * lesson on screen at 360p), the hover did nothing again, and the click found
+ * a lesson that had to start from nothing (18 Dec 2026). What is preloaded is
+ * one segment, so a slow link is no reason to skip it.
  *
- * No: Data Saver on, the player's own last measurement under 2 Mbps, a
- * low-memory device, or 4 cores or fewer.
+ * No: Data Saver on, a low-memory device, or 4 cores or fewer.
  */
 export function canAffordSpeculativePlayback(): boolean {
   if (typeof navigator === "undefined") return false;
   const connection = (navigator as Navigator & { connection?: ConnectionInfo })
     .connection;
   if (connection?.saveData === true) return false;
-  const measured = getShakaMeasuredBandwidth();
-  if (measured !== null && measured < MIN_SPARE_LINK_MBPS * 1_000_000) {
-    return false;
-  }
   return canAffordSecondPlayer();
 }
