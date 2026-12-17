@@ -50,6 +50,8 @@ interface CommentFormattingToolbarProps {
   documentTools?: boolean;
   /** What the toolbar is named to assistive technology. */
   ariaLabel?: string;
+  /** 44px buttons, for a finger (the phone's quiz editor). */
+  touch?: boolean;
 }
 
 export function hasCommentToolbarOverflow(
@@ -68,6 +70,7 @@ export function CommentFormattingToolbar({
   toolsAlwaysOpen = false,
   documentTools = false,
   ariaLabel = "Comment formatting",
+  touch = false,
 }: CommentFormattingToolbarProps) {
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
@@ -272,6 +275,7 @@ export function CommentFormattingToolbar({
             className="learning-comment-formatting-scrollport swiper-no-swiping flex h-full min-w-0 flex-1 touch-pan-x items-center gap-0.5 overflow-x-auto overscroll-x-contain"
           >
             <ToolbarButton
+              touch={touch}
               label="Undo"
               mobileOnly
               disabled={!formattingState.canUndo}
@@ -280,6 +284,7 @@ export function CommentFormattingToolbar({
               <ArrowCounterClockwise size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Redo"
               mobileOnly
               disabled={!formattingState.canRedo}
@@ -288,6 +293,7 @@ export function CommentFormattingToolbar({
               <ArrowClockwise size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Highlight"
               active={formattingState.highlight}
               onClick={withEditor((ready) => ready.toggleHighlight())}
@@ -295,6 +301,7 @@ export function CommentFormattingToolbar({
               <Highlighter size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Add or edit link"
               active={formattingState.link}
               onClick={withEditor(openLinkEditor)}
@@ -303,6 +310,7 @@ export function CommentFormattingToolbar({
             </ToolbarButton>
             {attachmentsEnabled && DISCUSSION_ATTACHMENTS_ENABLED && (
               <ToolbarButton
+                touch={touch}
                 label="Attach file"
                 onClick={withEditor(() => attachmentInputRef.current?.click())}
               >
@@ -310,6 +318,7 @@ export function CommentFormattingToolbar({
               </ToolbarButton>
             )}
             <ToolbarButton
+              touch={touch}
               label="Bold"
               active={formattingState.bold}
               onClick={withEditor((ready) => ready.toggleBold())}
@@ -317,6 +326,7 @@ export function CommentFormattingToolbar({
               <TextB size={17} weight="bold" />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Italic"
               active={formattingState.italic}
               onClick={withEditor((ready) => ready.toggleItalic())}
@@ -326,36 +336,42 @@ export function CommentFormattingToolbar({
             {documentTools ? (
               <>
                 <ToolbarButton
+                  touch={touch}
                   label="Strikethrough"
                   onClick={withEditor((ready) => ready.toggleStrikethrough())}
                 >
                   <TextStrikethrough size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Heading"
                   onClick={withEditor((ready) => ready.toggleHeading(2))}
                 >
                   <TextHTwo size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Subheading"
                   onClick={withEditor((ready) => ready.toggleHeading(3))}
                 >
                   <TextHThree size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Bulleted list"
                   onClick={withEditor((ready) => ready.toggleBulletList())}
                 >
                   <ListBullets size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Numbered list"
                   onClick={withEditor((ready) => ready.toggleOrderedList())}
                 >
                   <ListNumbers size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Quote"
                   onClick={withEditor((ready) => ready.toggleBlockquote())}
                 >
@@ -366,9 +382,11 @@ export function CommentFormattingToolbar({
               <CommentEmojiPicker
                 editor={editor}
                 onEditorNeeded={onEditorNeeded}
+                touch={touch}
               />
             )}
             <ToolbarButton
+              touch={touch}
               label="Inline code"
               active={formattingState.code}
               onClick={withEditor((ready) => ready.toggleInlineCode())}
@@ -376,6 +394,7 @@ export function CommentFormattingToolbar({
               <Code size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Code block"
               active={formattingState.codeBlock}
               onClick={withEditor((ready) => ready.toggleCodeBlock())}
@@ -413,6 +432,7 @@ interface ToolbarButtonProps {
   active?: boolean;
   disabled?: boolean;
   mobileOnly?: boolean;
+  touch?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
@@ -422,6 +442,7 @@ function ToolbarButton({
   active = false,
   disabled = false,
   mobileOnly = false,
+  touch = false,
   onClick,
   children,
 }: ToolbarButtonProps) {
@@ -432,7 +453,7 @@ function ToolbarButton({
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}
-      className={`size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${mobileOnly ? "grid sm:hidden" : "grid"} ${active ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))" : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"}`}
+      className={`${touch ? "size-11" : "size-8"} shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${mobileOnly ? "grid sm:hidden" : "grid"} ${active ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))" : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"}`}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >

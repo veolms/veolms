@@ -20,7 +20,7 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
           <button
             type="button"
             onClick={() => authoring.setUnfinishedQuestion(null)}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            className="flex size-8 max-sm:size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             aria-label="Dismiss notice"
             title="Dismiss notice"
           >

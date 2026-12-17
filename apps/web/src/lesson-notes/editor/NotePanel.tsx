@@ -143,6 +143,7 @@ export function NotePanel({
       closeLabel="Close panel"
       onClose={onClose}
       open={open}
+      sheetOnPhone
       tile={{ colour: "amber", icon: Notepad }}
     >
       <div className="grid gap-2.75 px-4 pb-3.5">

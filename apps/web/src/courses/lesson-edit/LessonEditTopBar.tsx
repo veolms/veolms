@@ -3,6 +3,7 @@ import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/Arro
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
+import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { buttonClassName } from "../../components/Button";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import {
@@ -33,9 +34,19 @@ export interface LessonEditTopBarProps {
   onSave: () => void;
   /** The parts menu, in the row under the bar below 1024 px. */
   partMenu: ReactNode;
+  /**
+   * On a phone the part's settings button sits in that row (the part's own
+   * header is hidden there); none for a part without settings.
+   */
+  partSettings?: {
+    label: string;
+    open: boolean;
+    panelId?: string;
+    onToggle: () => void;
+  } | null;
 }
 
-function PublishedWord({ isPublished }: { isPublished: boolean }) {
+export function PublishedWord({ isPublished }: { isPublished: boolean }) {
   return isPublished ? (
     <StatusWord tone="live">Published</StatusWord>
   ) : (
@@ -63,6 +74,7 @@ export function LessonEditTopBar({
   isSaving,
   onSave,
   partMenu,
+  partSettings,
 }: LessonEditTopBarProps) {
   const [editingTitle, setEditingTitle] = useState(false);
 
@@ -162,15 +174,26 @@ export function LessonEditTopBar({
           </>
         }
       />
-      {/* Below 1024 px: the parts menu (and on a phone the status), as on
-          Edit course. */}
+      {/* Below 1024 px: the parts menu, as on Edit course. On a phone the
+          lesson's status sits inside the menu button and the part's
+          settings button beside it. */}
       <div
-        className={`lesson-editor-chrome flex shrink-0 items-center gap-3 border-b bg-(--header) px-3 py-2 lg:hidden ${LESSON_EDITOR_HAIRLINE}`}
+        className={`lesson-editor-chrome flex shrink-0 items-center gap-3 border-b bg-(--header) px-3 py-2 max-sm:gap-2 max-sm:py-1.5 lg:hidden ${LESSON_EDITOR_HAIRLINE}`}
       >
         {partMenu}
-        <span className="ml-auto flex shrink-0 sm:hidden">
-          <PublishedWord isPublished={isPublished} />
-        </span>
+        {partSettings ? (
+          <button
+            type="button"
+            aria-label={partSettings.label}
+            title={partSettings.label}
+            aria-expanded={partSettings.open}
+            aria-controls={partSettings.panelId}
+            onClick={partSettings.onToggle}
+            className="hidden size-12 shrink-0 cursor-pointer place-items-center rounded-xl bg-(--surface-strong) text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) motion-reduce:transition-none max-sm:grid"
+          >
+            <Sliders size={20} weight="bold" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
     </>
   );

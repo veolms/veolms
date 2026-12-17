@@ -19,6 +19,9 @@ export type { QuizAuthoringProps } from "./authoring/useQuizAuthoring";
  */
 export function QuizAuthoringPanel(props: QuizAuthoringProps) {
   const authoring = useQuizAuthoring(props);
-  if (authoring.look === "part") return <QuizPartLook authoring={authoring} />;
+  if (authoring.look === "part")
+    return (
+      <QuizPartLook authoring={authoring} phoneLayout={props.phoneLayout} />
+    );
   return <QuizClassicLook authoring={authoring} />;
 }

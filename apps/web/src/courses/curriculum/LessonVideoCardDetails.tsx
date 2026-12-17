@@ -95,7 +95,7 @@ export function LessonVideoCardDetails({
             motion="static"
             disabled={disabled}
             onClick={onReplace}
-            className="whitespace-nowrap"
+            className="whitespace-nowrap max-sm:h-12! max-sm:flex-1 max-sm:rounded-xl!"
           >
             <UploadSimple size={15} weight="bold" aria-hidden="true" />
             <span>Replace video</span>
@@ -105,7 +105,7 @@ export function LessonVideoCardDetails({
               <DropdownMenuTrigger
                 disabled={disabled}
                 aria-label="More video actions"
-                className="flex size-8.5 cursor-pointer items-center justify-center rounded-[9px] text-(--le-text-3) transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex size-8.5 max-sm:size-12 max-sm:rounded-xl max-sm:bg-(--button-helper) cursor-pointer items-center justify-center rounded-[9px] text-(--le-text-3) transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <DotsThreeVertical size={20} weight="bold" aria-hidden="true" />
               </DropdownMenuTrigger>

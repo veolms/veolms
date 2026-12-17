@@ -127,7 +127,7 @@ export function VideoPlayerNotice({
           {/* 5.5rem: a 2.25rem corner control and its 0.5rem inset, each side. */}
           <div className="flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4">
             {smallIcon ? (
-              <span className="hidden [@container_(min-height:7.5rem)_and_(max-height:14.99rem)]:block">
+              <span className="hidden [@container_(min-height:12.5rem)_and_(max-height:14.99rem)]:block">
                 {smallIcon}
               </span>
             ) : null}
@@ -140,9 +140,10 @@ export function VideoPlayerNotice({
               {title}
             </h2>
             {message ? (
-              // Only where there is room for it under the title: a mini
-              // player keeps the title and the actions.
-              <p className="hidden max-w-[22rem] text-xs leading-snug text-balance text-white/80 [@container_(min-height:12rem)]:block [@container_(min-height:20rem)]:text-sm">
+              // Only where there is room for it under the drawing, title and
+              // actions (24rem): a smaller player keeps those three, and the
+              // actions are never cut off.
+              <p className="hidden max-w-[22rem] text-xs leading-snug text-balance text-white/80 [@container_(min-height:24rem)]:block [@container_(min-height:24rem)]:text-sm">
                 {message}
               </p>
             ) : null}

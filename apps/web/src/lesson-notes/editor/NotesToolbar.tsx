@@ -286,6 +286,7 @@ export function NotesToolbar({
   onChooseSvg,
   lessonTools,
   orientation = "horizontal",
+  nowrap = false,
 }: {
   editor: Editor;
   onChooseSvg: () => void;
@@ -295,6 +296,8 @@ export function NotesToolbar({
    * them above the note) and adds an equation and a bookmark.
    */
   orientation?: NotesToolsOrientation;
+  /** One row that scrolls sideways instead of wrapping (a phone). */
+  nowrap?: boolean;
   /**
    * Given only for a lesson's own notes: adds the "One idea" group (ideas,
    * pictures, quizzes and labs). A learner's personal note has none of it.
@@ -339,7 +342,7 @@ export function NotesToolbar({
         className={
           vertical
             ? "flex flex-col items-center gap-0.5"
-            : "flex flex-wrap items-center gap-0.5"
+            : `flex items-center gap-0.5 ${nowrap ? "w-max" : "flex-wrap"}`
         }
       >
         {vertical ? null : (
