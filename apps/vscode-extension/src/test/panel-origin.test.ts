@@ -62,6 +62,8 @@ function open() {
     platform: () => ({ name: "VSCODE", version: "1" }),
     openFile: async () => {},
     readLabFiles: async () => ({ files: [], ignoredEdits: false }),
+    reportLabResult: () => {},
+    runLab: async () => {},
     showInfo: () => {},
   });
   return panel

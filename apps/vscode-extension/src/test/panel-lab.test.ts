@@ -43,6 +43,8 @@ function setup(target = lesson()) {
   const infos: string[] = [];
   const toPage: { data: string }[] = [];
   const reads: string[] = [];
+  const results: unknown[] = [];
+  const runs: unknown[] = [];
   let onMessage: (message: unknown) => void = () => {};
   let onDispose: () => void = () => {};
   const view: PanelView = {
@@ -68,6 +70,9 @@ function setup(target = lesson()) {
       reads.push(assignmentId);
       return FILES;
     },
+    reportLabResult: (a, passed, total) =>
+      void results.push([a.assignmentId, a.lessonId, passed, total]),
+    runLab: async (a) => void runs.push(a.assignmentId),
     showInfo: (message) => void infos.push(message),
   });
   let n = 0;
@@ -94,6 +99,10 @@ function setup(target = lesson()) {
       args: [assignmentId],
     });
   };
+  const invoke = async (path: string, args: unknown[]) => {
+    await send("init", {}, { protocolVersion: 1 });
+    return send("invoke", { path, args });
+  };
   const args = (assignmentId: string, over: Record<string, unknown> = {}) => ({
     site: SITE,
     courseId: COURSE.id,
@@ -107,6 +116,9 @@ function setup(target = lesson()) {
     shown,
     infos,
     reads,
+    results,
+    runs,
+    invoke,
     read,
     args,
     target,
@@ -182,5 +194,49 @@ describe("the Run tests panel", () => {
     t.dispose();
     assert.equal(await t.read(opened), undefined);
     assert.deepEqual(t.reads, []);
+  });
+
+  it("takes a result and a run for the opened lab only", async () => {
+    const t = setup();
+    const opened = t.target.labs[0]!.assignmentId;
+    await t.panel.open(t.args(opened));
+    assert.equal(
+      (await t.invoke("editor:labResult", [opened, { passed: 1, total: 2 }]))
+        .status,
+      "ack",
+    );
+    assert.equal((await t.invoke("editor:runLab", [opened])).status, "ack");
+    assert.deepEqual(t.results, [[opened, t.target.id, 1, 2]]);
+    assert.deepEqual(t.runs, [opened]);
+
+    const other = id();
+    const result = await t.invoke("editor:labResult", [
+      other,
+      { passed: 2, total: 2 },
+    ]);
+    assert.equal(
+      result.error.message,
+      "This page was not opened for that lab.",
+    );
+    const run = await t.invoke("editor:runLab", [other]);
+    assert.equal(run.error.message, "This page was not opened for that lab.");
+    assert.equal(t.results.length, 1);
+    assert.equal(t.runs.length, 1);
+  });
+
+  it("refuses a result and a run once the panel shows notes instead", async () => {
+    const t = setup();
+    const opened = t.target.labs[0]!.assignmentId;
+    await t.panel.open(t.args(opened));
+    await t.panel.open(
+      t.args(opened, { kind: "notes", assignmentId: undefined }),
+    );
+    assert.ok(
+      (await t.invoke("editor:labResult", [opened, { passed: 1, total: 2 }]))
+        .error,
+    );
+    assert.ok((await t.invoke("editor:runLab", [opened])).error);
+    assert.deepEqual(t.results, []);
+    assert.deepEqual(t.runs, []);
   });
 });

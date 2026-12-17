@@ -10,6 +10,7 @@ import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
 import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
+import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
 import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
@@ -108,6 +109,30 @@ export function activate(context: vscode.ExtensionContext): void {
     statusItem.tooltip = view.tooltip;
     statusItem.show();
   };
+  // What the lab pages reported: a badge on the lab's row, and a status bar item.
+  const labResults = createLabResults();
+  const decorationsChanged = new vscode.EventEmitter<undefined>();
+  const resultItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -1, // just after the live item
+  );
+  const showResult = () => {
+    const latest = labResults.latest();
+    const view = statusFor(latest, FLAVOUR.displayName);
+    if (!latest || !view) return resultItem.hide();
+    resultItem.text = view.text;
+    resultItem.tooltip = view.tooltip;
+    resultItem.command = {
+      command: id("openLab"),
+      title: "Open lab",
+      arguments: [latest.args],
+    };
+    resultItem.show();
+  };
+  const stopResults = labResults.onChange(() => {
+    showResult();
+    decorationsChanged.fire(undefined);
+  });
   const live = createLive({
     api,
     // The stream follows the active site.
@@ -163,6 +188,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     },
     readLabFiles: (assignmentId) => labs.readLabFiles(assignmentId),
+    reportLabResult: (args, passed, total) =>
+      labResults.set(args, passed, total),
+    runLab: (args) => labs.runLab(args),
     showInfo,
   });
   // A site a link names is added only once it has said where its API is.
@@ -254,6 +282,23 @@ export function activate(context: vscode.ExtensionContext): void {
     provider,
     labs,
     statusItem,
+    resultItem,
+    decorationsChanged,
+    { dispose: stopResults },
+    vscode.window.registerFileDecorationProvider({
+      onDidChangeFileDecorations: decorationsChanged.event,
+      provideFileDecoration: (uri) => {
+        const found = decorationFor(uri.toString(), labResults);
+        return (
+          found &&
+          new vscode.FileDecoration(
+            found.badge,
+            found.tooltip,
+            new vscode.ThemeColor(found.color),
+          )
+        );
+      },
+    }),
     output,
     { dispose: () => live.stop() },
     vscode.workspace.onDidSaveTextDocument((doc) => labs.saved(doc.uri.fsPath)),

@@ -283,7 +283,15 @@ export function createLabs(deps: LabsDeps) {
     terminal.sendText(command);
   }
 
-  /** The Run with Node button shows for a runnable file inside a known folder. */
+  /** The lab a file belongs to: its folder is a known lab folder with a readable state. */
+  async function labOfFile(file: string) {
+    await scanned;
+    const folder = folderOf(file, known.list());
+    return folder ? readLabState(folder) : undefined;
+  }
+
+  let inLabCheck = 0;
+  /** The Run with Node button shows for a runnable file inside a known folder; Check my answer for any file of a lab. */
   function updateRunnable(): void {
     const file = vscode.window.activeTextEditor?.document.uri;
     const on =
@@ -291,6 +299,18 @@ export function createLabs(deps: LabsDeps) {
       isRunnable(file.fsPath) &&
       folderOf(file.fsPath, known.runnable()) !== undefined;
     void vscode.commands.executeCommand("setContext", id("runnable"), on);
+    const mine = ++inLabCheck;
+    void (
+      file?.scheme === "file" ? labOfFile(file.fsPath) : Promise.resolve()
+    ).then((state) => {
+      // A newer editor change has already asked again.
+      if (mine === inLabCheck)
+        void vscode.commands.executeCommand(
+          "setContext",
+          id("inLab"),
+          state !== undefined,
+        );
+    });
   }
   const editorListener =
     vscode.window.onDidChangeActiveTextEditor(updateRunnable);
@@ -324,9 +344,27 @@ export function createLabs(deps: LabsDeps) {
     }
   }
 
-  async function runTests(arg: LabArgs | LabRow): Promise<void> {
+  /** A tree row or its arguments; from the editor's title button (a file address or nothing), the active file's lab. */
+  async function labArgsFor(arg?: LabArgs | LabRow | vscode.Uri) {
+    if (arg && ("lab" in arg || "assignmentId" in arg)) return toLabArgs(arg);
+    const file = (arg ?? vscode.window.activeTextEditor?.document.uri)?.fsPath;
+    const state = file ? await labOfFile(file) : undefined;
+    if (!state || state.lessonId === null)
+      return void showError(
+        `This file is not in a ${FLAVOUR.displayName} lab that belongs to a lesson.`,
+      );
+    return {
+      site: state.site,
+      courseId: state.courseId,
+      lessonId: state.lessonId,
+      assignmentId: state.assignmentId,
+    };
+  }
+
+  async function runTests(arg?: LabArgs | LabRow | vscode.Uri): Promise<void> {
     try {
-      const args = toLabArgs(arg);
+      const args = await labArgsFor(arg);
+      if (!args) return;
       // Prepares the lab and settles any question about newer online code before the page opens.
       if (!(await prepareLab(args))) return;
       await deps.openRunTests({

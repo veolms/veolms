@@ -23,7 +23,18 @@ export interface BridgeHostDeps {
   platform(): PlatformInfo;
   openFile(path: unknown, content: unknown): Promise<void>;
   readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
+  /** The page's own count of checks passed; a `LabFilesError` message is passed on to the page. */
+  labResult(assignmentId: string, passed: number, total: number): Promise<void>;
+  /** Run the lab's entry file in a terminal. */
+  runLab(assignmentId: string): Promise<void>;
 }
+
+const resultSchema = z.tuple([
+  z.uuid(),
+  z
+    .strictObject({ passed: z.int().min(0), total: z.int().min(1) })
+    .refine((r) => r.passed <= r.total),
+]);
 
 const PROTOCOL_VERSION = 1;
 const BRIDGE_VERSION = "1";
@@ -33,9 +44,11 @@ const MAX_MESSAGE_CHARS = 2_000_000;
 /** The only things the extension offers a page. Nothing else is ever answered. */
 const CAPABILITIES = [
   { path: "editor", kind: "namespace" },
+  { path: "editor:labResult", kind: "function" },
   { path: "editor:openFile", kind: "function" },
   { path: "editor:platform", kind: "function" },
   { path: "editor:readLabFiles", kind: "function" },
+  { path: "editor:runLab", kind: "function" },
 ] as const;
 
 type Operation = "init" | "invoke" | "get" | "set";
@@ -67,6 +80,8 @@ export function createBridgeHost({
   platform,
   openFile,
   readLabFiles,
+  labResult,
+  runLab,
 }: BridgeHostDeps) {
   let initialised = false;
 
@@ -190,6 +205,51 @@ export function createBridgeHost({
             : "The lab's files could not be read.",
         );
       }
+    }
+    if (path === "editor:labResult") {
+      const parsed = resultSchema.safeParse(args);
+      if (!parsed.success)
+        return fail(
+          operation,
+          id,
+          "INVALID_ARGUMENTS",
+          "Send a lab id and its checks passed and total.",
+        );
+      try {
+        await labResult(
+          parsed.data[0],
+          parsed.data[1].passed,
+          parsed.data[1].total,
+        );
+      } catch (error) {
+        return fail(
+          operation,
+          id,
+          "LAB_RESULT_FAILED",
+          error instanceof LabFilesError
+            ? error.message
+            : "The result could not be saved.",
+        );
+      }
+      return JSON.stringify({ type: "reply", operation, id, status: "ack" });
+    }
+    if (path === "editor:runLab") {
+      const parsed = z.tuple([z.uuid()]).safeParse(args);
+      if (!parsed.success)
+        return fail(operation, id, "INVALID_ARGUMENTS", "Send a lab id.");
+      try {
+        await runLab(parsed.data[0]);
+      } catch (error) {
+        return fail(
+          operation,
+          id,
+          "RUN_LAB_FAILED",
+          error instanceof LabFilesError
+            ? error.message
+            : "The lab could not be run.",
+        );
+      }
+      return JSON.stringify({ type: "reply", operation, id, status: "ack" });
     }
     return fail(operation, id, "UNKNOWN_PATH", "Not available.");
   }

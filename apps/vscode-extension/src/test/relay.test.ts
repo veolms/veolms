@@ -275,6 +275,8 @@ function host(
     platform: () => PLATFORM,
     openFile,
     readLabFiles: async () => ({ files: [], ignoredEdits: false }),
+    labResult: async () => {},
+    runLab: async () => {},
   });
   const ask = async (message: unknown) => {
     const reply = await bridge.handle(
@@ -305,7 +307,7 @@ const invoke = (path: string, args: unknown[] = []) => ({
 });
 
 describe("the bridge host", () => {
-  it("answers init with only the four capabilities it offers", async () => {
+  it("answers init with only the six capabilities it offers", async () => {
     const { init } = host();
     const reply = await init();
     assert.equal(reply.status, "success");
@@ -313,7 +315,14 @@ describe("the bridge host", () => {
     assert.equal(reply.result.protocolVersion, 1);
     assert.deepEqual(
       reply.result.capabilities.map((c: { path: string }) => c.path).sort(),
-      ["editor", "editor:openFile", "editor:platform", "editor:readLabFiles"],
+      [
+        "editor",
+        "editor:labResult",
+        "editor:openFile",
+        "editor:platform",
+        "editor:readLabFiles",
+        "editor:runLab",
+      ],
     );
     assert.equal(reply.result.sessionId, "s1");
   });

@@ -12,7 +12,12 @@ import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
 import { LabFilesError } from "./lab-read.ts";
 import type { LessonFolder } from "./open-file.ts";
 import { renderMessageHtml, renderPanelHtml } from "./panel-html.ts";
-import { isLocalLab, lockMessage, type OpenArgs } from "./tree-model.ts";
+import {
+  isLocalLab,
+  lockMessage,
+  type LabArgs,
+  type OpenArgs,
+} from "./tree-model.ts";
 
 /** The part of an editor webview panel the controller needs (the real one is in panel-view.ts). */
 export interface PanelView {
@@ -49,6 +54,10 @@ export interface PanelDeps {
   ): Promise<void>;
   /** The local files of a lab the Run tests page was opened for. */
   readLabFiles(assignmentId: string): Promise<EditorReadLabFilesResult>;
+  /** A check result the opened lab's page reported (its checks passed and total). */
+  reportLabResult(args: LabArgs, passed: number, total: number): void;
+  /** Run the opened lab in a terminal. */
+  runLab(args: LabArgs): Promise<void>;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
   showInfo(message: string): void;
 }
@@ -172,6 +181,8 @@ export function createPanel(deps: PanelDeps) {
   let folder: LessonFolder | undefined;
   /** The lab a Run tests page was opened for: the only one it may read. */
   let labId: string | undefined;
+  /** The lab a Run tests page was opened for, with where it lives. */
+  let labArgs: LabArgs | undefined;
   let lastArgs: OpenArgs | undefined;
   let latest = 0;
 
@@ -184,6 +195,7 @@ export function createPanel(deps: PanelDeps) {
       bridge = undefined;
       folder = undefined;
       labId = undefined;
+      labArgs = undefined;
     });
     view = created;
     return created;
@@ -203,10 +215,21 @@ export function createPanel(deps: PanelDeps) {
       view?.post({ kind: "toPage", data: reply });
   }
 
+  /** The page may speak only for the lab it was opened for. */
+  function openedLab(assignmentId: string): LabArgs {
+    if (
+      labArgs === undefined ||
+      assignmentId.toLowerCase() !== labArgs.assignmentId.toLowerCase()
+    )
+      throw new LabFilesError("This page was not opened for that lab.");
+    return labArgs;
+  }
+
   function showMessage(message: string): void {
     bridge = undefined;
     folder = undefined;
     labId = undefined;
+    labArgs = undefined;
     ensureView().show(
       renderMessageHtml({ nonce: deps.nonce(), message }),
       FLAVOUR.displayName,
@@ -245,6 +268,15 @@ export function createPanel(deps: PanelDeps) {
       if (mine !== latest) return;
       folder = lesson.folder;
       labId = lesson.assignmentId;
+      labArgs =
+        labId === undefined
+          ? undefined
+          : {
+              site: request.site,
+              courseId: request.courseId,
+              lessonId: request.lessonId,
+              assignmentId: labId,
+            };
       bridge = createBridgeHost({
         platform: deps.platform,
         openFile: async (path, content) => {
@@ -262,6 +294,10 @@ export function createPanel(deps: PanelDeps) {
             throw new LabFilesError("This page was not opened for that lab.");
           return deps.readLabFiles(labId);
         },
+        labResult: async (assignmentId, passed, total) => {
+          deps.reportLabResult(openedLab(assignmentId), passed, total);
+        },
+        runLab: (assignmentId) => deps.runLab(openedLab(assignmentId)),
       });
       ensureView().show(
         renderPanelHtml({

@@ -61,6 +61,12 @@ describe("lab commands in the manifest", () => {
     }
   });
 
+  it("shows Check my answer in the editor title only inside a lab", () => {
+    const [entry] = inMenu(pro, "editor/title", "procodrr.runTests");
+    assert.equal(entry.when, "procodrr.inLab");
+    assert.equal(entry.group, "navigation");
+  });
+
   it("keeps the commands that need arguments out of the Command Palette", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")

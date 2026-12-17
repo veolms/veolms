@@ -215,6 +215,11 @@
           "command": "veolms.runFile",
           "when": "veolms.runnable",
           "group": "navigation"
+        },
+        {
+          "command": "veolms.runTests",
+          "when": "veolms.inLab",
+          "group": "navigation"
         }
       ],
       "view/item/context": [

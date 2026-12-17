@@ -264,6 +264,8 @@ describe("a link into the real panel", () => {
       platform: () => ({ name: "VSCODE", version: "1" }),
       openFile: async () => {},
       readLabFiles: async () => ({ files: [], ignoredEdits: false }),
+      reportLabResult: () => {},
+      runLab: async () => {},
       showInfo: (m) => void infos.push(m),
     });
     return { panel, shown, infos };
