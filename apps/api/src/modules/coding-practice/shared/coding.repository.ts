@@ -508,6 +508,187 @@ export async function insertSubmission(
     .execute();
 }
 
+/** Stores an editor attempt as "checking"; a repeated attempt id returns the first row. */
+export async function insertCheckingSubmission(
+  database: DatabaseExecutor,
+  input: {
+    id: string;
+    userId: string;
+    assignmentId: string;
+    versionId: string;
+    suiteHash: string;
+    attemptId: string | null;
+    source: "website" | "editor";
+    files: unknown;
+    clientPassed: boolean;
+    clientResults: unknown;
+    durationMs: number | null;
+    solveSeconds: number | null;
+    now: Date;
+  },
+): Promise<{ inserted: boolean; id: string }> {
+  const row = await database
+    .insertInto("coding_submissions")
+    .values({
+      id: input.id,
+      user_id: input.userId,
+      assignment_id: input.assignmentId,
+      exercise_version_id: input.versionId,
+      suite_hash: input.suiteHash,
+      // Not a pass until the server's own check says so.
+      passed: false,
+      passed_count: 0,
+      total_count: 0,
+      failed_test_ids: [],
+      files: toJson(input.files),
+      results: null,
+      duration_ms: input.durationMs,
+      solve_seconds: input.solveSeconds,
+      created_at: input.now,
+      status: "checking",
+      attempt_id: input.attemptId,
+      source: input.source,
+      client_passed: input.clientPassed,
+      client_results: toJson(input.clientResults),
+      check_next_at: input.now,
+    })
+    .onConflict((conflict) =>
+      conflict
+        .column("attempt_id")
+        .where("attempt_id", "is not", null)
+        .doNothing(),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  if (row) return { inserted: true, id: row.id };
+  const existing = await database
+    .selectFrom("coding_submissions")
+    .select("id")
+    .where("attempt_id", "=", input.attemptId)
+    .executeTakeFirstOrThrow();
+  return { inserted: false, id: existing.id };
+}
+
+export function findSubmissionByAttempt(
+  database: DatabaseExecutor,
+  input: { userId: string; attemptId: string },
+) {
+  return database
+    .selectFrom("coding_submissions")
+    .selectAll()
+    .where("user_id", "=", input.userId)
+    .where("attempt_id", "=", input.attemptId)
+    .executeTakeFirst();
+}
+
+/** The server's verdict; false when the row is no longer "checking". */
+export async function finishCheck(
+  database: DatabaseExecutor,
+  input: {
+    id: string;
+    passed: boolean;
+    passedCount: number;
+    totalCount: number;
+    failedTestIds: string[];
+    results: unknown;
+    serverNodeVersion: string;
+    now: Date;
+  },
+): Promise<boolean> {
+  const done = await database
+    .updateTable("coding_submissions")
+    .set({
+      status: "checked",
+      passed: input.passed,
+      passed_count: input.passedCount,
+      total_count: input.totalCount,
+      failed_test_ids: input.failedTestIds,
+      results: toJson(input.results),
+      server_node_version: input.serverNodeVersion,
+      checked_at: input.now,
+      check_next_at: null,
+      check_lease_until: null,
+      check_error: null,
+    })
+    .where("id", "=", input.id)
+    .where("status", "=", "checking")
+    .returning("id")
+    .executeTakeFirst();
+  return done !== undefined;
+}
+
+/** A check that could not run: retried at `nextAt`, or given up as "error". */
+export async function failCheck(
+  database: DatabaseExecutor,
+  input: { id: string; error: string; giveUp: boolean; nextAt: Date },
+) {
+  await database
+    .updateTable("coding_submissions")
+    .set({
+      check_error: input.error.slice(0, 500),
+      check_lease_until: null,
+      ...(input.giveUp
+        ? { status: "error", check_next_at: null }
+        : { check_next_at: input.nextAt }),
+    })
+    .where("id", "=", input.id)
+    .where("status", "=", "checking")
+    .execute();
+}
+
+/** Takes the oldest due "checking" row for `leaseMs`; undefined when none. */
+export async function claimCheckingSubmission(
+  database: DatabaseExecutor,
+  input: { leaseMs: number; now: Date },
+) {
+  const result = await sql<{ id: string; check_tries: number }>`
+    update coding_submissions
+    set check_lease_until = ${new Date(input.now.getTime() + input.leaseMs)},
+        check_tries = check_tries + 1
+    where id = (
+      select id from coding_submissions
+      where status = 'checking'
+        and check_next_at <= ${input.now}
+        and (check_lease_until is null or check_lease_until < ${input.now})
+      order by check_next_at asc
+      limit 1
+      for update skip locked
+    )
+    returning id, check_tries
+  `.execute(database);
+  return result.rows[0];
+}
+
+/**
+ * Editor attempts keep their code and results only for the newest `keep`
+ * failed ones; older ones keep their counts and failed test ids.
+ */
+export async function pruneEditorAttempts(
+  database: DatabaseExecutor,
+  input: { userId: string; assignmentId: string; keep: number },
+) {
+  await sql`
+    update coding_submissions
+    set files = null, results = null, client_results = null
+    where user_id = ${input.userId}::uuid
+      and assignment_id = ${input.assignmentId}::uuid
+      and source = 'editor'
+      and passed = false
+      and status <> 'checking'
+      and files is not null
+      and id not in (
+        select id from coding_submissions
+        where user_id = ${input.userId}::uuid
+          and assignment_id = ${input.assignmentId}::uuid
+          and source = 'editor'
+          and passed = false
+          and status <> 'checking'
+        order by created_at desc
+        limit ${input.keep}
+      )
+  `.execute(database);
+}
+
 /** Counts the attempt; the first pass is kept, never moved. */
 export function recordAttempt(
   database: DatabaseExecutor,
@@ -568,12 +749,14 @@ export async function pruneFailedSubmissions(
     where user_id = ${input.userId}::uuid
       and assignment_id = ${input.assignmentId}::uuid
       and passed = false
+      and source = 'website'
       and files is not null
       and id not in (
         select id from coding_submissions
         where user_id = ${input.userId}::uuid
           and assignment_id = ${input.assignmentId}::uuid
           and passed = false
+          and source = 'website'
         order by created_at desc
         limit ${input.keep}
       )
@@ -623,6 +806,9 @@ export function listSubmissions(
       "s.created_at",
       "s.duration_ms",
       "s.solve_seconds",
+      "s.status",
+      "s.attempt_id",
+      "s.source",
       "v.version_number",
     ])
     .where("s.user_id", "=", input.userId)

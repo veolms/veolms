@@ -89,6 +89,20 @@ export interface CodingSubmissionTable {
   /** The time the learner's timer showed at this submit. */
   solve_seconds: number | null;
   created_at: Generated<Date>;
+  /** "checking" until the server has re-run the checker on an editor attempt. */
+  status: Generated<"checking" | "checked" | "error">;
+  /** The editor's id for one attempt; sending it twice stores it once. */
+  attempt_id: string | null;
+  source: Generated<"website" | "editor">;
+  /** What the editor said; only the server's own check counts. */
+  client_passed: boolean | null;
+  client_results: Json | null;
+  server_node_version: string | null;
+  checked_at: Date | null;
+  check_tries: Generated<number>;
+  check_next_at: Date | null;
+  check_lease_until: Date | null;
+  check_error: string | null;
 }
 
 /** Where one learner stands on one lesson's exercise. */

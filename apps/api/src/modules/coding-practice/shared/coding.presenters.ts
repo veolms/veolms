@@ -177,6 +177,9 @@ export function presentSubmission(row: {
   results: unknown;
   duration_ms: number | null;
   solve_seconds: number | null;
+  status: "checking" | "checked" | "error";
+  attempt_id: string | null;
+  source: "website" | "editor";
 }): CodingSubmissionSummary {
   return {
     id: row.id,
@@ -190,9 +193,8 @@ export function presentSubmission(row: {
     results: readResults(row.results),
     durationMs: row.duration_ms,
     solveSeconds: row.solve_seconds,
-    // Until sealed attempts are stored, every row is a website check.
-    status: "checked",
-    attemptId: null,
-    source: "website",
+    status: row.status,
+    attemptId: row.attempt_id,
+    source: row.source,
   };
 }
