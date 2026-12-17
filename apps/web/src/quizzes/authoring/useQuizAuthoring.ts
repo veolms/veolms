@@ -275,6 +275,8 @@ export function useQuizAuthoring({
     "failed-save" | "status-changed" | "question-gone" | null
   >(null);
   const publishingNowRef = useRef(false);
+  // The same, for the buttons: busy while the quiz's status is being asked for.
+  const [asksStatus, setAsksStatus] = useState(false);
   /** What the quiz showed when the author pressed Save/Publish changes: the choice they made. */
   const statusAtClickRef = useRef<{
     quizId: string;
@@ -1695,6 +1697,7 @@ export function useQuizAuthoring({
   const publishChangesNow = async () => {
     if (!quizId) return;
     publishingNowRef.current = true;
+    setAsksStatus(true);
     try {
       // A draft stays hidden from learners while its edits are saved.
       // (A note's quiz must be published to sit in the note, so its Publish
@@ -1755,6 +1758,7 @@ export function useQuizAuthoring({
       );
     } finally {
       publishingNowRef.current = false;
+      setAsksStatus(false);
     }
   };
 
@@ -2086,7 +2090,10 @@ export function useQuizAuthoring({
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
   const publishingChanges =
-    publishStep !== null || publish.isPending || updateAssignment.isPending;
+    publishStep !== null ||
+    asksStatus ||
+    publish.isPending ||
+    updateAssignment.isPending;
   // The buttons below, offered only with every permission their steps take:
   // creating the quiz, publishing it, pointing the lesson at it.
   const assignsToLesson = Boolean(effectiveCourseId && effectiveLessonId);
