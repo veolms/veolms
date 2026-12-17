@@ -45,6 +45,9 @@ describe("outbox", () => {
     const posts: Array<{ path: string; body: any }> = [];
     const answers: string[] = [];
     const refused: string[] = [];
+    // Whose record each callback was told to write to.
+    const answeredBy: Array<string | undefined> = [];
+    const refusedBy: Array<string | undefined> = [];
     const outbox = createOutbox({
       root,
       now: () => clock.t,
@@ -64,8 +67,14 @@ describe("outbox", () => {
         },
         account: async () => who.current,
       } as never,
-      onAnswer: (_k, id) => void answers.push(id),
-      onRefused: (_k, id) => void refused.push(id),
+      onAnswer: (_k, id, _r, author) => {
+        answers.push(id);
+        answeredBy.push(author);
+      },
+      onRefused: (_k, id, author) => {
+        refused.push(id);
+        refusedBy.push(author);
+      },
     });
     const add = (id: string, author?: string) =>
       outbox.add(
@@ -77,7 +86,19 @@ describe("outbox", () => {
         author,
       );
     const file = (id: string) => join(root, "outbox", `${id}.json`);
-    return { outbox, posts, answers, refused, add, root, clock, file, who };
+    return {
+      outbox,
+      posts,
+      answers,
+      refused,
+      answeredBy,
+      refusedBy,
+      add,
+      root,
+      clock,
+      file,
+      who,
+    };
   }
 
   it("an attempt is sealed and queued, then sent once when online", async () => {
@@ -193,6 +214,56 @@ describe("outbox", () => {
     assert.equal(t.posts.length, 0); // told, never sent again
   });
 
+  it("an answer that arrives after another account signed in is recorded for the account that sent it", async () => {
+    let t!: ReturnType<typeof setup>;
+    t = setup(async () => {
+      t.who.current = "u2"; // B signs in while A's upload is on its way
+      return ANSWER;
+    });
+    await t.add("a1"); // made by u1
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, ["a1"]);
+    assert.deepEqual(t.answeredBy, ["u1"]); // not looked up under whoever is signed in now
+    assert.equal(await t.outbox.pending(), 0);
+    await t.outbox.flush();
+    assert.equal(t.posts.length, 1); // recorded once, never sent again
+  });
+
+  it("a refusal that arrives after another account signed in is recorded for the account that sent it", async () => {
+    let t!: ReturnType<typeof setup>;
+    t = setup(async () => {
+      t.who.current = "u2";
+      throw new ApiError(409, "taken");
+    });
+    await t.add("a1");
+    await t.outbox.flush();
+    assert.deepEqual(t.refused, ["a1"]);
+    assert.deepEqual(t.refusedBy, ["u1"]);
+    assert.equal(await t.outbox.pending(), 0);
+    assert.equal(t.posts.length, 1);
+  });
+
+  it("an envelope with no author is never sent and is left untouched", async () => {
+    const t = setup();
+    await t.add("a1");
+    const item = JSON.parse(await readFile(t.file("a1"), "utf8"));
+    delete item.author; // written before the author field existed
+    const text = JSON.stringify(item);
+    await writeFile(t.file("a1"), text);
+    await t.outbox.flush();
+    assert.equal(t.posts.length, 0);
+    assert.equal(await readFile(t.file("a1"), "utf8"), text);
+    assert.equal(await t.outbox.pending(), 1);
+    assert.deepEqual(t.refused, []);
+    // Not even a stored outcome is told for it.
+    await writeFile(
+      t.file("a1"),
+      JSON.stringify({ ...item, outcome: { answer: ANSWER } }),
+    );
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, []);
+  });
+
   it("a callback that throws does not stop the pass", async () => {
     const root = join(dir, "throwing");
     const posts: string[] = [];
@@ -229,6 +300,7 @@ describe("outbox", () => {
 
   it("a refusal whose local record failed is told again, not sent again", async () => {
     let broken = true;
+    let posts = 0;
     const told: string[] = [];
     const root = join(dir, "refused-retry");
     const outbox = createOutbox({
@@ -236,6 +308,7 @@ describe("outbox", () => {
       now: () => 1_000_000,
       api: {
         post: async () => {
+          posts++;
           throw new ApiError(409, "taken");
         },
         account: async () => "u1",
@@ -249,10 +322,12 @@ describe("outbox", () => {
     await outbox.add("k", SITE, ASSIGNMENT, "a1", ENVELOPE);
     await outbox.flush();
     assert.equal(await outbox.pending(), 1);
+    assert.equal(posts, 1);
     broken = false;
     await outbox.flush();
     assert.deepEqual(told, ["a1"]);
     assert.equal(await outbox.pending(), 0);
+    assert.equal(posts, 1); // told again, not sent again
   });
 
   it("an attempt is sent only under the account that made it", async () => {
@@ -296,7 +371,8 @@ describe("outbox", () => {
   for (const status of [409, 400, 404]) {
     it(`a ${status} removes the envelope and marks the attempt not checked`, async () => {
       const t = setup(async () => {
-        throw new ApiError(status, "no");
+        // A 404 means the lab is gone only when the API says so.
+        throw new ApiError(status, "no", "CODING_ASSIGNMENT_NOT_FOUND");
       });
       await t.add("a1");
       await t.outbox.flush();
@@ -305,6 +381,22 @@ describe("outbox", () => {
       assert.equal(await t.outbox.pending(), 0);
     });
   }
+
+  it("a 404 that is not the API's lab-not-found keeps the envelope (a server without the route)", async () => {
+    for (const code of ["ROUTE_NOT_FOUND", undefined]) {
+      const t = setup(async () => {
+        throw new ApiError(404, "no", code);
+      });
+      await t.add("a1");
+      await t.outbox.flush();
+      assert.deepEqual(t.refused, []);
+      assert.equal(await t.outbox.pending(), 1);
+      assert.equal(JSON.parse(await readFile(t.file("a1"), "utf8")).tries, 1);
+      t.clock.t += 30_000;
+      await t.outbox.flush();
+      assert.equal(t.posts.length, 2); // tried again after the wait
+    }
+  });
 
   // 403: access may come back. 503: the server has no key for it yet.
   for (const status of [403, 503]) {

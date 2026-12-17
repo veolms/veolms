@@ -34,6 +34,8 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
 export function useSubmitWithRetry(
   lesson: CodingLesson,
   onRecorded: (response: SubmitCodingResponse) => void,
+  /** An older submit passed after a newer run began: only the solve counts. */
+  onSolvedLate?: () => void,
 ) {
   const assignmentId = lesson.assignment.id;
   const mutation = useSubmitCoding(lesson);
@@ -51,6 +53,8 @@ export function useSubmitWithRetry(
   const timer = useRef<number | null>(null);
   const recorded = useRef(onRecorded);
   recorded.current = onRecorded;
+  const solved = useRef(onSolvedLate);
+  solved.current = onSolvedLate;
   // The retry timer sends again through this, not through `send` itself.
   const resend = useRef<(payload: SubmitCodingRequest) => void>(() => {});
 
@@ -108,8 +112,10 @@ export function useSubmitWithRetry(
   useEffect(() => {
     if (!watching || !row || row.status === "checking") return;
     refreshAfterCheck();
-    // A newer run has started since: its screen is not this verdict's.
+    // A newer run has started since: its screen is not this verdict's, but a
+    // pass is still a solve (the practice timer must stop).
     if (watching.run !== run.current) {
+      if (row.status === "checked" && row.passed) solved.current?.();
       setWatching(null);
       return;
     }
@@ -146,14 +152,22 @@ export function useSubmitWithRetry(
         onSuccess: (response) => {
           writePendingSubmit(assignmentId, null);
           attempt.current = 0;
+          // A newer run has started: keep its screen, still count a solve.
+          if (sentIn !== run.current) {
+            refreshAfterCheck();
+            if (response.check.status === "checked" && response.passed)
+              solved.current?.();
+            return;
+          }
           answered(response, sentIn, payload);
         },
         onError: (error) => {
+          const current = sentIn === run.current;
           const apiError = getApiError(error);
           const status = apiError.status;
           if (status === 409) {
             writePendingSubmit(assignmentId, null);
-            setOutcome({ kind: "updated" });
+            if (current) setOutcome({ kind: "updated" });
             return;
           }
           if (
@@ -163,17 +177,19 @@ export function useSubmitWithRetry(
             status !== 408
           ) {
             writePendingSubmit(assignmentId, null);
-            setOutcome({ kind: "error", message: apiError.message });
+            if (current)
+              setOutcome({ kind: "error", message: apiError.message });
             return;
           }
           // Offline, a timeout or a busy server: keep it and try again.
           writePendingSubmit(assignmentId, payload);
-          setOutcome({
-            kind: "saving",
-            passed:
-              payload.results.length > 0 &&
-              payload.results.every((result) => result.passed),
-          });
+          if (current)
+            setOutcome({
+              kind: "saving",
+              passed:
+                payload.results.length > 0 &&
+                payload.results.every((result) => result.passed),
+            });
           const delay =
             RETRY_DELAYS_MS[
               Math.min(attempt.current, RETRY_DELAYS_MS.length - 1)
@@ -186,7 +202,7 @@ export function useSubmitWithRetry(
         },
       });
     },
-    [assignmentId, mutation, answered],
+    [assignmentId, mutation, answered, refreshAfterCheck],
   );
   resend.current = send;
 

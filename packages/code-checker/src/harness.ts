@@ -10,6 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { compileModule, needsCompile } from "./compile.ts";
 import { pristine } from "./pristine.ts";
+import { snapshot } from "./snapshot.ts";
 import { createTestApi, type Veo } from "./test-api.ts";
 import { PREFIX, type CaseJob, type ScriptJob } from "./types.ts";
 
@@ -28,6 +29,8 @@ const nativeAssign = Object.assign;
 const NativePromise = Promise;
 const nativeThen = Promise.prototype.then;
 const nativeApply = Reflect.apply;
+// JSON.stringify can be replaced AND locked by the learner; the report is serialised with this.
+const nativeStringify = JSON.stringify;
 
 const SOURCE_EXTENSIONS = [
   ".js",
@@ -52,7 +55,7 @@ function send(message: Record<string, unknown>, done = false) {
     const plain = nativeAssign(nativeCreate(null), message);
     // The leading newline keeps a learner's unfinished line from swallowing ours.
     const bytes = NativeBuffer.from(
-      "\n" + PREFIX + nonce + " " + JSON.stringify(plain) + "\n",
+      "\n" + PREFIX + nonce + " " + nativeStringify(plain) + "\n",
     );
     for (let offset = 0; offset < bytes.length;) {
       try {
@@ -61,7 +64,7 @@ function send(message: Record<string, unknown>, done = false) {
         if ((error as { code?: string }).code !== "EAGAIN") throw error;
       }
     }
-  });
+  }, true);
   if (done) realExit(0);
 }
 
@@ -376,10 +379,13 @@ async function main() {
       value = await race(value, timeoutMs);
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (crash) throw crash.error;
+    // Copied first (its own call, so a getter that patches built-ins is undone), then
+    // describe and equal both read the copy.
+    const answer = pristine(() => snapshot(value));
     const verdict = pristine(() => {
-      const actual = veo.describe(value);
+      const actual = veo.describe(answer);
       const expected = veo.describe(test.expected);
-      return veo.equal(value, test.expected, test.compare === "approx")
+      return veo.equal(answer, test.expected, test.compare === "approx")
         ? { passed: true, actual, expected }
         : {
             passed: false,

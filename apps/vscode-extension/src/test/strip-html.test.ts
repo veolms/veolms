@@ -82,12 +82,21 @@ describe("strip html", () => {
       passed: 8,
       total: 8,
       nodeVersion: null,
+      rerun: true,
       results: report(8, 8).results,
     };
     assert.match(
       html(model({ state: finished("confirmed", { server }) })),
       /Confirmed by ProCodrr/,
     );
+    // A pass the server only took on trust is saved, not confirmed.
+    const saved = html(
+      model({
+        state: finished("confirmed", { server: { ...server, rerun: false } }),
+      }),
+    );
+    assert.match(saved, /Saved on ProCodrr/);
+    assert.doesNotMatch(saved, /Confirmed by/);
     const off = html(model({ state: finished("waiting") }));
     assert.match(
       off,
@@ -162,13 +171,51 @@ describe("strip html", () => {
     assert.equal(out.match(/class="seg x"/g)?.length, 1);
   });
 
+  it("whenever the server has a result, the bar, the score and the attempt's line use its counts", () => {
+    // Both failed, so the server "agreed", yet it counted differently from the laptop.
+    const server = {
+      passed: 4,
+      total: 5,
+      nodeVersion: null,
+      results: report(4, 5).results,
+      rerun: true,
+    };
+    const out = html(
+      model({
+        state: finished("confirmed", { report: report(6, 8), server }),
+        attempts: [{ ...row(7, "confirmed"), server }],
+      }),
+    );
+    assert.match(out, /<b>4 of 5<\/b>/);
+    assert.equal(out.match(/class="seg ok"/g)?.length, 4);
+    assert.match(out, /Attempt 7 · 4\/5 · just now · confirmed</);
+    // No server result yet: the local count stays.
+    const local = html(
+      model({
+        state: finished("checking", { report: report(6, 8) }),
+        attempts: [row(7, "checking")],
+      }),
+    );
+    assert.match(local, /<b>6 of 8<\/b>/);
+    assert.match(local, /Attempt 7 · 5\/8 /);
+  });
+
   it("the attempts list shows waiting, checking, confirmed, different, not checked", () => {
     const out = html(
       model({
         attempts: [
           row(5, "waiting"),
           row(4, "checking"),
-          row(3, "confirmed"),
+          {
+            ...row(3, "confirmed"),
+            server: {
+              passed: 5,
+              total: 8,
+              nodeVersion: null,
+              results: report(5, 8).results,
+              rerun: true,
+            },
+          },
           row(2, "different"),
           row(1, "not-checked"),
         ],
@@ -186,6 +233,9 @@ describe("strip html", () => {
         new RegExp(`Attempt ${n} · 5/8 · just now · ${suffix}<`),
       );
     assert.ok(out.indexOf("Attempt 5 ·") < out.indexOf("Attempt 1 ·"));
+    // A result the server took on trust without running it is "saved", not "confirmed".
+    const trusted = html(model({ attempts: [row(3, "confirmed")] }));
+    assert.match(trusted, /Attempt 3 · 5\/8 · just now · saved</);
   });
 
   it("after a window reload the score is the server's when it has answered, else the local one", () => {

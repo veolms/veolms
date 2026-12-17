@@ -26,6 +26,7 @@ import { createCourseService } from "../../src/modules/courses/course/course.ser
 import { createLearnerService } from "../../src/modules/coding-practice/learner/learner.service.ts";
 import { createLearningActivityCredit } from "../../src/modules/learning-progress/index.ts";
 import { inProcessRunner } from "../../src/modules/coding-practice/check/in-process-runner.ts";
+import { trustRunner } from "../../src/modules/coding-practice/check/trust-runner.ts";
 import { settledChecksSince } from "../../src/modules/coding-practice/check/settled-checks.ts";
 import { createNotificationStreamHub } from "../../src/modules/notifications/notification-stream.ts";
 import {
@@ -1112,6 +1113,251 @@ await test("the sweep takes a due checking row, and gives up on one a day old", 
   const [gone] = await setup.rows();
   assert.equal(gone!.status, "error");
   assert.equal(gone!.check_error, "gave up");
+});
+
+/** A sealed attempt whose failing results carry `message` (the setup helper sends none). */
+function sealedWithMessage(
+  setup: Awaited<ReturnType<typeof attemptSetup>>,
+  message: string,
+) {
+  return sealAttempt(
+    {
+      attemptId: crypto.randomUUID(),
+      assignmentId: setup.lab.assignmentId,
+      versionId: setup.versionId,
+      suiteHash: setup.suiteHash,
+      files: [{ path: "index.js", content: WRONG_CODE }],
+      results: setup.ids.map((id) => ({ id, passed: false, message })),
+      durationMs: 12,
+      madeAt: new Date().toISOString(),
+      nodeVersion: process.version,
+    },
+    setup.key,
+  );
+}
+
+await test("a NUL character in a result message is never a 500: it is dropped from the stored message", async () => {
+  const setup = await attemptSetup("nulmessage");
+  const sealed = await setup.send({
+    envelope: sealedWithMessage(setup, "expected 1\u0000 got 2"),
+  });
+  assert.equal(sealed.status, 200, JSON.stringify(sealed.body));
+  const [row] = await setup.rows();
+  assert.equal(
+    (row!.client_results as { message?: string }[])[0]!.message,
+    "expected 1 got 2",
+  );
+});
+
+/** A learner service on `runner`, for the worker passes the app runs by itself. */
+function serviceOn(runner: CodeCheckRunner) {
+  return createLearnerService({
+    database: flow.database,
+    getAcademyId: async () => null,
+    authService: {} as never,
+    courseService: createCourseService({
+      database: flow.database,
+      services: flow.services,
+    }),
+    accessService: createAccessService(),
+    activityCredit: createLearningActivityCredit({
+      database: flow.database,
+      clock: flow.clock,
+    }),
+    runner: () => runner,
+    sealing: { current: null, privateKeys: {} },
+  });
+}
+
+await test("a worker whose runner trusts the learner never settles a pending check from the stored results", async () => {
+  const setup = await attemptSetup("trustworker");
+  await withRunner(
+    {
+      kind: "lambda",
+      check: async () => {
+        throw new Error("the checker is down");
+      },
+    },
+    async () => {
+      const answer = await setup.send({
+        envelope: setup.sealed(WRONG_CODE, true).envelope,
+      });
+      assert.equal(answer.body.data!.check.status, "checking");
+    },
+  );
+  const [row] = await setup.rows();
+  await serviceOn(trustRunner).finishPendingCheck(row!.id);
+  const [after] = await setup.rows();
+  assert.equal(after!.status, "checking");
+  assert.equal(after!.passed, false);
+  assert.equal(after!.server_rerun, false);
+  assert.equal(await setup.labDone(), false);
+  const state = await flow.database
+    .selectFrom("coding_learner_states")
+    .select("attempts_count")
+    .where("user_id", "=", setup.userId)
+    .executeTakeFirst();
+  assert.equal(state?.attempts_count ?? 0, 0);
+});
+
+await test("rerun is true only when the server ran the checker: on the answer, the verdict read and the history", async () => {
+  const setup = await attemptSetup("rerun");
+  const history = async () =>
+    (
+      await setup.editor.request<{
+        submissions: { id: string; rerun: boolean }[];
+      }>(
+        "GET",
+        `/v1/coding-assignments/${setup.lab.assignmentId}/submissions`,
+        undefined,
+        bearer(setup.token),
+      )
+    ).body.data!.submissions;
+  const ran = setup.sealed(PASSING_CODE);
+  const answer = await setup.send({ envelope: ran.envelope });
+  assert.equal(answer.body.data!.check.status, "checked");
+  assert.equal((answer.body.data as unknown as { rerun: boolean }).rerun, true);
+  const read = await setup.read(ran.attemptId);
+  assert.equal((read.body.data as unknown as { rerun: boolean }).rerun, true);
+  assert.deepEqual(
+    (await history()).map((item) => item.rerun),
+    [true],
+  );
+
+  // Accepted without a run: a failed attempt, and a server set to trust.
+  const failed = await setup.send({
+    envelope: setup.sealed(WRONG_CODE, false).envelope,
+  });
+  assert.equal(
+    (failed.body.data as unknown as { rerun: boolean }).rerun,
+    false,
+  );
+  await withRunner(
+    {
+      kind: "trust",
+      check: async () => {
+        throw new Error("a trusting server never runs code");
+      },
+    },
+    async () => {
+      const trusted = await setup.send({
+        envelope: setup.sealed(PASSING_CODE).envelope,
+      });
+      assert.equal(trusted.body.data!.passed, true);
+      assert.equal(
+        (trusted.body.data as unknown as { rerun: boolean }).rerun,
+        false,
+      );
+    },
+  );
+  // A row from before the column existed reads false.
+  const [oldest] = await setup.rows();
+  await flow.database
+    .updateTable("coding_submissions")
+    .set({ server_rerun: false })
+    .where("id", "=", oldest!.id)
+    .execute();
+  const rows = await history();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((item) => item.rerun).sort(), [
+    false,
+    false,
+    false,
+  ]);
+});
+
+await test("a check given up as an error is resent like a verdict, and every page of them is", async () => {
+  const setup = await attemptSetup("replay");
+  await withRunner(
+    {
+      kind: "lambda",
+      check: async () => {
+        throw new Error("the checker is down");
+      },
+    },
+    async () => {
+      await setup.send({ envelope: setup.sealed(PASSING_CODE).envelope });
+    },
+  );
+  const [stuck] = await setup.rows();
+  const since = new Date(Date.now() - 1000);
+  const store = checkStore(flow.database);
+  await flow.database
+    .updateTable("coding_submissions")
+    .set({
+      check_next_at: new Date(),
+      check_lease_until: null,
+      created_at: new Date(Date.now() - 25 * 3600_000),
+    })
+    .where("id", "=", stuck!.id)
+    .execute();
+  assert.equal(
+    (await sweepStuckChecks({ store, finish: async () => undefined })).gaveUp,
+    1,
+  );
+  const resent = await settledChecksSince(flow.database, [setup.userId], since);
+  assert.deepEqual(
+    resent.map((item) => item.event.submissionId),
+    [stuck!.id],
+  );
+
+  // More rows than one page: none is left out.
+  const { assignmentId, userId, version } = await labAndLearner();
+  const ids: string[] = [];
+  for (let n = 0; n < 5; n += 1) {
+    const id = crypto.randomUUID();
+    ids.push(id);
+    await flow.database
+      .insertInto("coding_submissions")
+      .values({
+        id,
+        user_id: userId,
+        assignment_id: assignmentId,
+        exercise_version_id: version.id,
+        suite_hash: version.suite_hash,
+        passed: true,
+        passed_count: 2,
+        total_count: 2,
+        failed_test_ids: [],
+        status: n % 2 ? "error" : "checked",
+        checked_at: new Date(),
+      })
+      .execute();
+  }
+  const pages = await settledChecksSince(flow.database, [userId], since, 2);
+  assert.deepEqual(
+    pages.map((item) => item.event.submissionId).sort(),
+    [...ids].sort(),
+  );
+});
+
+await test("a verdict resend that fails while LISTEN stays up is tried again, then stops with the hub", async () => {
+  const { userId } = await labAndLearner();
+  const quiet = { info() {}, warn() {} };
+  let calls = 0;
+  const hub = createNotificationStreamHub({
+    connectionString: FLOW_DATABASE_URL,
+    logger: quiet,
+    settledCodingChecks: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("the database blinked");
+      return [];
+    },
+  });
+  try {
+    hub.subscribe(userId, {
+      changed() {},
+      learningChanged() {},
+      codingChecked() {},
+      close() {},
+    });
+    for (let i = 0; i < 100 && calls < 2; i += 1) await sleep(100);
+    assert.equal(calls, 2);
+  } finally {
+    await hub.stop();
+  }
+  await sleep(300);
+  assert.equal(calls, 2);
 });
 
 await flow.close();

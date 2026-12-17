@@ -18,8 +18,8 @@ test("an unknown kid is not in privateKeys and the current kid's public key matc
 
 test("with no keys set, development makes one pair and production has none", () => {
   const dev = sealingKeys(loadServerConfig({ NODE_ENV: "development" }));
-  assert.equal(dev.current?.kid, "dev");
-  assert.ok(dev.privateKeys["dev"]);
+  assert.match(dev.current?.kid ?? "", /^dev-[0-9a-f]{8}$/);
+  assert.ok(dev.privateKeys[dev.current!.kid]);
   const again = sealingKeys(loadServerConfig({ NODE_ENV: "development" }));
   assert.equal(again.current?.publicKey, dev.current?.publicKey);
 });

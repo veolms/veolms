@@ -231,6 +231,60 @@ describe("attempts", () => {
     assert.equal(back[0]!.status, "waiting");
   });
 
+  it("a call that names its account writes there, even when another signs in meanwhile", async () => {
+    let who: string | undefined = "u1";
+    const at = createAttempts(dir, async () => who);
+    const key = `s|${crypto.randomUUID()}`;
+    const named = await at.who(key); // taken once, before any awaited work
+    assert.equal(named, "u1");
+    who = "u2"; // another learner signs in while the work is under way
+    await at.add(
+      key,
+      file("mine"),
+      report(false),
+      "v1",
+      { attemptId: "id1", suiteHash: "h", status: "waiting" },
+      named,
+    );
+    await at.setStatus(key, "id1", "checking", undefined, named);
+    const rows = [
+      {
+        id: crypto.randomUUID(),
+        passed: true,
+        passedCount: 1,
+        totalCount: 1,
+        failedTestIds: [],
+        versionNumber: 1,
+        createdAt: "2026-12-17T10:00:00.000Z",
+        files: [{ path: "index.js", content: "from the server" }],
+        results: [],
+        durationMs: null,
+        solveSeconds: null,
+        status: "checked",
+        attemptId: crypto.randomUUID(),
+        source: "editor",
+      },
+    ] as never;
+    assert.equal(await at.mergeServer(key, rows, undefined, named), true);
+    assert.deepEqual(await at.list(key), []); // u2 sees nothing of u1's
+    const mine = await at.list(key, named);
+    assert.deepEqual(
+      mine.map((a) => [a.n, a.status]),
+      [
+        [2, "confirmed"],
+        [1, "checking"],
+      ],
+    );
+    assert.deepEqual(await at.files(key, 1, named), [
+      { path: "index.js", content: "mine" },
+    ]);
+    assert.deepEqual(await at.files(key, 1), []);
+    // null names the shared log of a signed-out computer.
+    await at.add(key, file("anon"), report(true), "v1", undefined, null);
+    assert.equal((await at.list(key, null)).length, 1);
+    assert.deepEqual(await at.list(key), []);
+  });
+
   it("two adds of the same file at once do not collide on its blob", async () => {
     const { at, key } = fresh();
     await Promise.all(
@@ -282,6 +336,72 @@ describe("attempts", () => {
       serverResults([{ id: "s", passed: true }], script)[0]!.name,
       "script test",
     );
+  });
+
+  it("a test the suite does not know keeps no message, whatever the lab shows", () => {
+    const tests = {
+      format: "cases",
+      cases: [{ id: "a", name: "adds", hidden: false }],
+    } as never;
+    const out = serverResults(
+      [
+        { id: "a", passed: false, message: "nope" },
+        { id: "zz", passed: false, message: "secret detail" },
+      ],
+      tests,
+    );
+    assert.equal(out[0]!.message, "nope");
+    assert.equal("message" in out[1]!, false);
+    assert.equal(
+      "message" in
+        serverResults([{ id: "a", passed: false, message: "m" }])[0]!,
+      false,
+    );
+  });
+
+  it("an answer or a history row keeps whether the server ran the checks (missing: it did not run)", async () => {
+    const body = (extra: object) =>
+      ({
+        passedCount: 1,
+        totalCount: 1,
+        check: {
+          status: "checked",
+          agreed: true,
+          serverNodeVersion: null,
+          results: [{ id: "a", passed: true }],
+        },
+        ...extra,
+      }) as never;
+    assert.equal(answerToStatus(body({ rerun: true })).server!.rerun, true);
+    assert.equal(
+      answerToStatus(body({ rerun: false })).server!.rerun,
+      undefined,
+    );
+    assert.equal(answerToStatus(body({})).server!.rerun, undefined);
+    const { at, key } = fresh();
+    const mk = (extra: object) =>
+      ({
+        id: crypto.randomUUID(),
+        passed: true,
+        passedCount: 1,
+        totalCount: 1,
+        failedTestIds: [],
+        versionNumber: 1,
+        createdAt: "2026-12-17T10:00:00.000Z",
+        files: [{ path: "index.js", content: "x" }],
+        results: [],
+        durationMs: null,
+        solveSeconds: null,
+        status: "checked",
+        attemptId: crypto.randomUUID(),
+        source: "editor",
+        ...extra,
+      }) as never;
+    await at.mergeServer(key, [mk({ rerun: true })]);
+    assert.equal((await at.list(key))[0]!.server!.rerun, true);
+    const other = fresh();
+    await other.at.mergeServer(other.key, [mk({})]);
+    assert.equal((await other.at.list(other.key))[0]!.server!.rerun, undefined);
   });
 
   it("an answer's results carry the suite's names", () => {

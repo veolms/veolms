@@ -11,12 +11,15 @@ export function pullServerHistory(
   api: Pick<Api, "get">,
   site: string,
   assignmentId: string,
+  /** Only with this account's token: another account's history is never read. */
+  account?: string,
 ): Promise<CodingSubmissionSummary[]> {
   return api
     .get(
       site,
       `/coding-assignments/${encodeURIComponent(assignmentId)}/submissions?source=editor`,
       codingSubmissionsResponseSchema,
+      account,
     )
     .then((data) => data.submissions);
 }
@@ -36,14 +39,18 @@ export async function refreshServerHistory(deps: {
   tests?(labKey: string): Promise<CodingTests | undefined>;
 }): Promise<void> {
   try {
+    const labKey = `${deps.site}|${deps.assignmentId}`;
+    // Who asked is fixed now: the rows go to this account's log, whoever is signed in when they arrive.
+    const who = await deps.attempts.who(labKey);
     const rows = await pullServerHistory(
       deps.api,
       deps.site,
       deps.assignmentId,
+      who ?? undefined,
     );
-    const labKey = `${deps.site}|${deps.assignmentId}`;
     const tests = await deps.tests?.(labKey).catch(() => undefined);
-    if (await deps.attempts.mergeServer(labKey, rows, tests)) deps.changed();
+    if (await deps.attempts.mergeServer(labKey, rows, tests, who))
+      deps.changed();
   } catch (error) {
     deps.log(`Server attempts not pulled: ${String(error)}`);
   }

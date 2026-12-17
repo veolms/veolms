@@ -9,10 +9,13 @@ import { accountOf, type TokenStore } from "./tokens.ts";
 /** A call that did not give data. `status` is 0 when no answer came. */
 export class ApiError extends Error {
   readonly status: number;
+  /** The API's own error code (`error.code` of its answer), when the answer had one. */
+  readonly code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -140,11 +143,16 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     response: Response,
     schema: S,
   ): Promise<z.infer<S>> {
-    if (!response.ok)
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => undefined);
+      const code = (body as { error?: { code?: unknown } } | undefined)?.error
+        ?.code;
       throw new ApiError(
         response.status,
         `${site} answered ${response.status}.`,
+        typeof code === "string" ? code : undefined,
       );
+    }
     return unwrap(site, response, schema);
   }
 
@@ -152,8 +160,10 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     site: string,
     path: string,
     schema: S,
+    /** Read only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
-    return read(site, await authed(site, path, {}), schema);
+    return read(site, await authed(site, path, {}, undefined, account), schema);
   }
 
   async function put<S extends z.ZodType>(

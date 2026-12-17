@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey } from "node:crypto";
+import { createPrivateKey, createPublicKey, randomBytes } from "node:crypto";
 import { generateSealingKeyPair } from "@veolms/code-checker/seal";
 import type { ServerConfig } from "@veolms/config";
 
@@ -39,7 +39,12 @@ export function sealingKeys(
     }
   } else if (!config.PRODUCTION_DEPLOYMENT) {
     if (!devPair) {
-      devPair = { kid: "dev", privateKey: generateSealingKeyPair().privateKey };
+      // A kid of its own per process: an attempt sealed to an older process's
+      // key then says "unknown key" (retried), not "broken" (dropped).
+      devPair = {
+        kid: `dev-${randomBytes(4).toString("hex")}`,
+        privateKey: generateSealingKeyPair().privateKey,
+      };
       logger?.debug(
         "No CODE_ATTEMPT_SEALING_KEYS: made a key for this process only.",
       );

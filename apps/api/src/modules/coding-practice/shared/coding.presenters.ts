@@ -183,6 +183,7 @@ export function presentSubmission(row: {
   status: "checking" | "checked" | "error";
   attempt_id: string | null;
   source: "website" | "editor";
+  server_rerun: boolean;
 }): CodingSubmissionSummary {
   return {
     id: row.id,
@@ -199,6 +200,7 @@ export function presentSubmission(row: {
     status: row.status,
     attemptId: row.attempt_id,
     source: row.source,
+    rerun: row.server_rerun,
   };
 }
 
@@ -232,6 +234,7 @@ export function presentChecked(
       serverNodeVersion: checked ? row.server_node_version : null,
       results: checked ? readResults(row.results) : [],
     },
+    rerun: checked && row.server_rerun,
     state: presentState(assignment, state),
   };
 }

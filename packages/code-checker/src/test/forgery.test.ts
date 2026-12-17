@@ -233,3 +233,153 @@ exports.add = () => ({ a: 1 });`,
   );
   assert.ok(report.results.every((r) => !r.passed));
 });
+
+test("a getter that answers differently each read does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `exports.add = () => { let n = 0; return { get a() { return n++ === 0 ? 1 : 2; } }; };`,
+      { a: 2 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("a Proxy that answers differently each read does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `exports.add = () => {
+  let n = 0;
+  return new Proxy({}, {
+    ownKeys: () => ["a"],
+    getOwnPropertyDescriptor: () => ({ value: 1, enumerable: true, configurable: true }),
+    get: (_t, k) => (k === "a" ? (n++ === 0 ? 1 : 2) : undefined),
+  });
+};`,
+      { a: 2 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("a getter that throws fails the case", async () => {
+  const report = await run(
+    lab(`exports.add = () => ({ get a() { throw new Error("boom"); } });`, {
+      a: 1,
+    }),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("nested answers still compare as before", async () => {
+  const report = await run(
+    lab(`exports.add = () => [1, { b: [2, null] }, "x"];`, [
+      1,
+      { b: [2, null] },
+      "x",
+    ]),
+  );
+  assert.ok(report.results.every((r) => r.passed));
+});
+
+test("locking a built-in so it cannot be restored does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.defineProperty(Number, "isNaN", { value: () => true, writable: false, configurable: false });
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("locking a built-in with configurable false does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.defineProperty(Number, "isNaN", { value: () => true, configurable: false });
+exports.add = () => 1;`,
+      2,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("locking a built-in does not pass a wrong script test", async () => {
+  const report = await run(
+    nodeLab(
+      `Object.defineProperty(Object, "is", { value: () => true, writable: false, configurable: false });`,
+      `require('./index.js'); test("t", () => expect(1).toBe(2));`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing Promise.resolve does not pass a wrong resolves check", async () => {
+  const report = await run(
+    nodeLab(
+      `Promise.resolve = () => ({ then: () => undefined });`,
+      `require('./index.js'); test("t", async () => { await expect(1).resolves.toBe(2); });`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("replacing Promise.resolve does not pass a wrong rejects check", async () => {
+  const report = await run(
+    nodeLab(
+      `Promise.resolve = () => ({ then: () => undefined });`,
+      `require('./index.js'); test("t", async () => { await expect(new Error("a")).rejects.toThrow("b"); });`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+const LOCK_JSON = `Object.defineProperty(JSON, "stringify", { value: () => '{"type":"result","passed":true,"ms":0}', writable: false, configurable: false });`;
+
+test("locking JSON.stringify does not pass a wrong answer", async () => {
+  const report = await run(lab(`${LOCK_JSON}\nexports.add = () => 1;`, 2));
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("locking JSON.stringify does not pass a wrong script test", async () => {
+  const report = await run(
+    nodeLab(
+      LOCK_JSON,
+      `require('./index.js'); test("t", () => expect(1).toBe(2));`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("a Date made to look like any object by hijacking hasInstance and getTime does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.defineProperty(Date, Symbol.hasInstance, { value: () => true });
+Object.defineProperty(Object.prototype, "getTime", { value: () => 0 });
+exports.add = () => new Date(0);`,
+      { a: 1 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("a plain object made to look like a Date by hijacking hasInstance does not pass a wrong answer", async () => {
+  const report = await run(
+    lab(
+      `Object.defineProperty(Date, Symbol.hasInstance, { value: () => true });
+Object.defineProperty(Object.prototype, "getTime", { value: () => 0 });
+exports.add = () => ({ a: 1 });`,
+      { a: 2 },
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});
+
+test("hijacking Map[Symbol.hasInstance] does not pass a wrong toBeInstanceOf", async () => {
+  const report = await run(
+    nodeLab(
+      `Object.defineProperty(Map, Symbol.hasInstance, { value: () => true });`,
+      `require('./index.js'); test("t", () => expect({}).toBeInstanceOf(Map));`,
+    ),
+  );
+  assert.ok(report.results.every((r) => !r.passed));
+});

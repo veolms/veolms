@@ -105,9 +105,14 @@ describe("verdictLines", () => {
       verdictLines({ ...base, localPassed: false, status: "checking" }),
       ["ProCodrr is checking…"],
     );
-    assert.deepEqual(verdictLines({ ...base, status: "confirmed" }), [
-      "Confirmed by ProCodrr",
-    ]);
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...server, passed: 2, rerun: true },
+      }),
+      ["Confirmed by ProCodrr"],
+    );
     assert.deepEqual(verdictLines({ ...base, status: "not-checked" }), [
       "ProCodrr could not check this attempt. Run & check again.",
     ]);
@@ -122,10 +127,28 @@ describe("verdictLines", () => {
       verdictLines({
         ...base,
         status: "confirmed",
-        server: { ...server, passed: 2 },
+        server: { ...server, passed: 2, rerun: true },
       }),
       ["Confirmed by ProCodrr"],
     );
+  });
+  it('a pass the server took without running the checks says "Saved on", never "Confirmed by"', () => {
+    const pass = { ...server, passed: 2 };
+    assert.deepEqual(
+      verdictLines({ ...base, status: "confirmed", server: pass }),
+      ["Saved on ProCodrr"],
+    );
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...pass, rerun: false },
+      }),
+      ["Saved on ProCodrr"],
+    );
+    assert.deepEqual(verdictLines({ ...base, status: "confirmed" }), [
+      "Saved on ProCodrr",
+    ]);
   });
   it("a disagreement lists the server's checklist, and the Node line only when the majors differ", () => {
     const lines = verdictLines({ ...base, status: "different", server });

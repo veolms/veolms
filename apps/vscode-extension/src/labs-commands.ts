@@ -588,8 +588,21 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
-    /** Seals and sends the attempts that are waiting. Never throws. */
-    flushAttempts: () => runCheckNow.flush().catch(() => {}),
+    /** Seals and sends the attempts that are waiting; first rebuilds any that a reload lost the sealed copy of. Never throws. */
+    flushAttempts: async () => {
+      try {
+        await scanned;
+        const site = await deps.signedInSite();
+        for (const folder of known.list()) {
+          const state = await readLabState(folder);
+          if (state && state.site === site)
+            await runCheckNow.rebuild(`${state.site}|${state.assignmentId}`);
+        }
+      } catch (error) {
+        deps.log(`labs: could not look for unsent attempts — ${reason(error)}`);
+      }
+      await runCheckNow.flush().catch(() => {});
+    },
     pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
     /** Another account (or nobody) is signed in to the site: the old results leave the screen. */
@@ -611,8 +624,8 @@ export function createLabs(deps: LabsDeps) {
     /** The server's answer to an attempt, from the outbox or a fetch. */
     answer: runCheckNow.answer,
     /** The server refused an attempt: it is `not-checked`, here and on screen. */
-    refused: (labKey: string, attemptId: string) =>
-      runCheckNow.setStatus(labKey, attemptId, "not-checked"),
+    refused: (labKey: string, attemptId: string, author?: string) =>
+      runCheckNow.setStatus(labKey, attemptId, "not-checked", author),
     /** A `coding.checked` event arrived. */
     checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */

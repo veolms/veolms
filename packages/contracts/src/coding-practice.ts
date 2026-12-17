@@ -554,6 +554,8 @@ export const submitCodingResponseSchema = z.strictObject({
   /** True when this submission completed the lesson for the first time. */
   firstPass: z.boolean(),
   check: codingCheckSchema,
+  /** True only when the server itself ran the checker; false when it accepted the learner's results. */
+  rerun: z.boolean().default(false),
   state: codingLearnerStateSchema,
 });
 
@@ -575,6 +577,8 @@ export const codingSubmissionSummarySchema = z.strictObject({
   status: codingCheckStatusSchema,
   attemptId: uuid.nullable(),
   source: z.enum(["website", "editor"]),
+  /** True only when the server itself ran the checker for this submission. */
+  rerun: z.boolean().default(false),
 });
 /** `source` keeps only that source's submissions, before the history limit. */
 export const codingSubmissionsQuerySchema = z.object({

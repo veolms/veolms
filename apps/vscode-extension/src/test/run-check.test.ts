@@ -93,6 +93,9 @@ function setup(
   const calls: string[] = [];
   const written: string[] = [];
   const attemptsAdded: Attempt[] = [];
+  // Whose log each write was told to go to (undefined: not named).
+  const addedFor: unknown[] = [];
+  const statusWho: unknown[] = [];
   const statuses: Array<[string, string]> = [];
   const queued: Array<{
     attemptId: string;
@@ -146,8 +149,10 @@ function setup(
         report: CheckReport,
         _v: string,
         meta: any,
+        who?: unknown,
       ) => {
         if (opts.addThrows) throw new Error("disk full");
+        addedFor.push(who);
         const a: Attempt = {
           n: attemptsAdded.length + 1,
           at: new Date().toISOString(),
@@ -169,8 +174,10 @@ function setup(
         id: string,
         status: string,
         server?: Attempt["server"],
+        who?: unknown,
       ) => {
         statuses.push([id, status]);
+        statusWho.push(who);
         const a = attemptsAdded.find((x) => x.attemptId === id);
         if (!a) return undefined;
         if (mayMove(a.status, status as never)) {
@@ -180,6 +187,7 @@ function setup(
         return { ...a };
       },
       list: async () => [...attemptsAdded].reverse(),
+      files: async () => [{ path: "main.js", content: "x" }],
     } as never,
     outbox: {
       add: async (
@@ -245,6 +253,8 @@ function setup(
     calls,
     written,
     attemptsAdded,
+    addedFor,
+    statusWho,
     statuses,
     queued,
     flushes: () => flushes,
@@ -581,10 +591,12 @@ const answerOf = (
     agreed?: boolean | null;
     results?: CheckResult[];
     node?: string | null;
+    rerun?: boolean;
   } = {},
 ) => {
   const results = o.results ?? [];
   return {
+    ...(o.rerun !== undefined && { rerun: o.rerun }),
     submissionId: ID,
     attemptId,
     passed: results.length > 0 && results.every((r) => r.passed),
@@ -654,7 +666,11 @@ describe("the server's verdict", () => {
     await rc.answer(
       keyOf(ID),
       id,
-      answerOf(id, { agreed: true, results: [result("a", true)] }),
+      answerOf(id, {
+        agreed: true,
+        rerun: true,
+        results: [result("a", true)],
+      }),
     );
     assert.ok(t.written.includes("Confirmed by ProCodrr"));
     assert.deepEqual(t.reports.at(-1), [1, 1]);
@@ -761,6 +777,7 @@ describe("the server's verdict", () => {
     const later = createRunCheck({
       ...(t.deps as object),
       api: {
+        account: async () => "acct-A",
         get: async () =>
           answerOf(id, { agreed: true, results: [result("a", true)] }),
       },
@@ -893,6 +910,7 @@ describe("who made an attempt, and what its answer is called", () => {
       const who = { current: "acct-A", online: false };
       const clock = { t: 1_000_000 };
       const delivered: Array<{ as: string; id: string }> = [];
+      let tried = 0;
       const outbox = createOutbox({
         root,
         now: () => clock.t,
@@ -906,6 +924,7 @@ describe("who made an attempt, and what its answer is called", () => {
             body: any,
             account?: string,
           ) => {
+            tried++;
             if (account !== undefined && account !== who.current)
               throw new WrongAccountError(SITE);
             if (!who.online) throw new ApiError(0, "offline");
@@ -920,13 +939,15 @@ describe("who made an attempt, and what its answer is called", () => {
       const rc = createRunCheck(t.deps);
       await rc.run(lab("function"), "/f"); // offline: queued
       assert.equal(await rc.pending(), 1);
+      assert.equal(tried, 1);
       who.current = "acct-B";
       who.online = true;
+      clock.t += 3_600_000; // past the retry wait: the send is due, and B's token refuses it
       await rc.flush();
+      assert.equal(tried, 2);
       assert.equal(delivered.length, 0);
       assert.equal(await rc.pending(), 1);
       who.current = "acct-A";
-      clock.t += 3_600_000; // past the retry wait of the first failed send
       await rc.flush();
       assert.deepEqual(
         delivered.map((d) => d.as),
@@ -1143,6 +1164,128 @@ describe("a run that lost the lab to a newer run", () => {
   });
 });
 
+describe("one account at a time", () => {
+  it("the account is fixed when the run starts: a sign-in switch during the run does not move the attempt", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    // B signs in while the folder is being saved.
+    (t.deps as any).saveFiles = async () => void (who.current = "acct-B");
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.deepEqual(t.addedFor, ["acct-A"]);
+    assert.deepEqual(
+      t.queued.map((q) => q.author),
+      ["acct-A"],
+    );
+  });
+
+  it("an answer for account A is written to A's record, and shows nothing while B is signed in", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    who.current = "acct-B"; // before the screen was cleared
+    const before = seen.length;
+    const reported = t.reports.length;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: true, results: [result("a", true)] }),
+      "acct-A",
+    );
+    assert.equal(t.statusWho.at(-1), "acct-A");
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed"); // kept for A
+    assert.equal(seen.length, before);
+    assert.equal(t.reports.length, reported);
+    // The server's refusal goes to A's record the same way.
+    const t2 = setup({ author: "acct-A", results: [[result("a", true)]] });
+    (t2.deps as any).api.account = async () => who.current;
+    const rc2 = createRunCheck(t2.deps);
+    who.current = "acct-A";
+    await rc2.run(lab("function"), "/f");
+    who.current = "acct-B";
+    await rc2.setStatus(
+      keyOf(ID),
+      t2.attemptsAdded[0]!.attemptId!,
+      "not-checked",
+      "acct-A",
+    );
+    assert.equal(t2.statusWho.at(-1), "acct-A");
+    assert.equal(t2.attemptsAdded[0]!.status, "not-checked");
+  });
+
+  it("two flushes overlapping never queue one attempt twice", async () => {
+    const t = setup({
+      key: false,
+      results: [[result("a", true)], [result("a", true)]],
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    await rc.run(lab("function", OTHER), "/f");
+    assert.equal(await rc.pending(), 2);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked = 0;
+    (t.deps as any).sealingKey = async () => {
+      if (asked++ === 0) await gate; // the first flush pauses on the first attempt
+      return KEY;
+    };
+    const first = rc.flush();
+    await settle();
+    await rc.flush(); // queues the second attempt, then ends
+    release();
+    await first; // carries on from its earlier list: the second is no longer its to queue
+    assert.deepEqual(
+      t.queued.map((q) => q.attemptId).sort(),
+      t.attemptsAdded.map((a) => a.attemptId!).sort(),
+    );
+  });
+
+  it("after a window reload, a waiting attempt with no queued copy is rebuilt from the history and sent", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // offline, no key: waiting
+    const made = t.attemptsAdded[0]!;
+    assert.equal(made.status, "waiting");
+    assert.deepEqual(t.queued, []);
+    // The window reloads: a new run-check knows nothing of it.
+    const rc = createRunCheck(t.deps);
+    (t.deps as any).sealingKey = async () => KEY;
+    assert.equal(await rc.pending(), 0);
+    await rc.rebuild(keyOf(ID));
+    assert.equal(await rc.pending(), 1);
+    await rc.rebuild(keyOf(ID)); // asked again: still one
+    assert.equal(await rc.pending(), 1);
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+    const { author, attemptId, envelope } = t.queued[0]!;
+    assert.equal(author, "acct-A");
+    assert.equal(attemptId, made.attemptId);
+    const plain = open(envelope);
+    assert.deepEqual(attemptPlainSchema.safeParse(plain).error, undefined);
+    assert.equal(plain.madeAt, made.at);
+    assert.equal(plain.assignmentId, ID);
+    assert.deepEqual(plain.files, [{ path: "main.js", content: "x" }]);
+    assert.deepEqual(plain.results, [{ id: "a", passed: true, ms: 3 }]);
+  });
+
+  it("a rebuild leaves alone what is already queued or already answered", async () => {
+    const queuedAlready = setup({ key: false, stillQueued: true });
+    await createRunCheck(queuedAlready.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(queuedAlready.deps);
+    await rc.rebuild(keyOf(ID)); // the outbox has it
+    assert.equal(await rc.pending(), 0);
+    const answered = setup({ key: false });
+    await createRunCheck(answered.deps).run(lab("function"), "/f");
+    answered.attemptsAdded[0]!.status = "checking";
+    const rc2 = createRunCheck(answered.deps);
+    await rc2.rebuild(keyOf(ID));
+    assert.equal(await rc2.pending(), 0);
+  });
+});
+
 describe("asking for a verdict again", () => {
   it("a failed fetch after coding.checked is retried by polling even while the stream is live", async () => {
     let fail = true;
@@ -1167,12 +1310,14 @@ describe("asking for a verdict again", () => {
     assert.equal(t.attemptsAdded[0]!.status, "confirmed");
   });
 
-  it("a failed fetch for an attempt that is not checking is not remembered as unanswered", async () => {
+  it("a failed fetch while the attempt is still waiting is asked again once it is checking, even with a live stream", async () => {
+    let fail = true;
     const t = setup({
       streamLive: true,
-      stillQueued: true, // the attempt is still waiting, not checking
+      stillQueued: true, // coding.checked beat the POST's answer: still waiting
       get: async () => {
-        throw new ApiError(0, "offline");
+        if (fail) throw new ApiError(0, "offline");
+        return confirmedOf(t.attemptsAdded[0]!.attemptId!);
       },
     });
     const rc = createRunCheck(t.deps);
@@ -1180,9 +1325,31 @@ describe("asking for a verdict again", () => {
     const id = t.attemptsAdded[0]!.attemptId!;
     await rc.checked(SITE, ID, id);
     assert.equal(t.gets.length, 1);
-    t.attemptsAdded[0]!.status = "checking"; // later it starts checking
+    t.attemptsAdded[0]!.status = "checking"; // the POST's answer arrives
     await rc.resync(keyOf(ID));
-    t.timers.shift()!(); // the live stream covers it: nothing to ask
+    fail = false;
+    t.timers.shift()!(); // the stream already told of the verdict, so only this ask can find it
+    await settle();
+    assert.equal(t.gets.length, 2);
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+  });
+
+  it("a failed fetch for an attempt that has already ended is not remembered", async () => {
+    const t = setup({
+      streamLive: true,
+      get: async () => {
+        throw new ApiError(0, "offline");
+      },
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.attemptsAdded[0]!.status = "not-checked";
+    await rc.checked(SITE, ID, id);
+    assert.equal(t.gets.length, 1);
+    t.attemptsAdded[0]!.status = "checking"; // reopened by hand
+    await rc.resync(keyOf(ID));
+    t.timers.shift()!(); // the stream covers it: nothing to ask
     await settle();
     assert.equal(t.gets.length, 1);
   });

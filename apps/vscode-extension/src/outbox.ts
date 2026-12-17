@@ -23,13 +23,15 @@ import { readIfExists } from "./local-fs.ts";
 const LOCK_STALE_MS = 60_000;
 const BACKOFF_FIRST_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;
+/** The API's error code for an assignment it does not know (CodingErrors.assignmentNotFound). */
+const LAB_NOT_FOUND = "CODING_ASSIGNMENT_NOT_FOUND";
 
 interface Queued {
   labKey: string;
   site: string;
   assignmentId: string;
   envelope: AttemptEnvelope;
-  /** The account that made it (`accountOf`): only that account's token may send it. */
+  /** The account that made it (`accountOf`): only that account's token may send it. Missing: never sent. */
   author?: string;
   /** What the server said, kept until the local record has it. */
   outcome?: Outcome;
@@ -45,14 +47,22 @@ export interface OutboxDeps {
   api: Pick<Api, "post" | "account">;
   now(): number;
   log?(line: string): void;
-  /** The server took the attempt (it may still be checking it). */
+  /**
+   * The server took the attempt (it may still be checking it). `author` is the
+   * account that made it: the record is written for them, whoever is signed in now.
+   */
   onAnswer(
     labKey: string,
     attemptId: string,
     response: SubmitCodingResponse,
+    author: string,
   ): void | Promise<void>;
   /** The server will never take this attempt: it is gone from the outbox. */
-  onRefused(labKey: string, attemptId: string): void | Promise<void>;
+  onRefused(
+    labKey: string,
+    attemptId: string,
+    author: string,
+  ): void | Promise<void>;
 }
 
 export interface Outbox {
@@ -156,9 +166,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       await writeAtomic(fileOf(id), JSON.stringify(item)).catch(() => {});
     }
     try {
+      const author = item.author!; // send() never settles an authorless envelope
       if ("answer" in outcome)
-        await deps.onAnswer(item.labKey, id, outcome.answer);
-      else await deps.onRefused(item.labKey, id);
+        await deps.onAnswer(item.labKey, id, outcome.answer, author);
+      else await deps.onRefused(item.labKey, id, author);
       await rm(fileOf(id), { force: true });
     } catch (error) {
       deps.log?.(`Could not record the server's answer: ${String(error)}`);
@@ -177,10 +188,11 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       await rename(fileOf(id), join(dir, `${id}.broken`));
       return;
     }
+    // From before envelopes named their author (a developer build): no token is known to be its own, so it is left alone.
+    if (!item.author) return;
     if (item.outcome) {
-      // Told only to its author's record; under another account it is kept for them.
-      if (item.author && (await deps.api.account(item.site)) !== item.author)
-        return;
+      // Told only while its author is signed in; under another account it is kept for them.
+      if ((await deps.api.account(item.site)) !== item.author) return;
       return settle(id, item, item.outcome);
     }
     const waitKey = `${item.site}\n${item.author ?? ""}`;
@@ -196,8 +208,13 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       );
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
-      // 404: the lab is gone for good. 403 keeps retrying: access may come back.
-      if (status === 400 || status === 404 || status === 409) {
+      // 404 with the API's own lab-not-found code: the lab is gone for good. Any other 404 (a server
+      // without this route, a rollback) and 403 keep retrying: the route or access may come back.
+      const labGone =
+        status === 404 &&
+        error instanceof ApiError &&
+        error.code === LAB_NOT_FOUND;
+      if (status === 400 || labGone || status === 409) {
         await settle(id, item, { refused: true });
       } else if (status === 401) {
         // The token is gone, or it is another account's: the attempt waits, untouched, for its author to sign in.

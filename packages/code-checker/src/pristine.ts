@@ -73,27 +73,52 @@ for (const name of [
   if (descriptor) entries.push([globalThis, name, descriptor]);
 }
 
+// NaN !== NaN, so Number.NaN and friends need the second test.
 const same = (a: PropertyDescriptor, b?: PropertyDescriptor) =>
-  !!b && a.value === b.value && a.get === b.get && a.set === b.set;
+  !!b &&
+  (a.value === b.value || (a.value !== a.value && b.value !== b.value)) &&
+  a.get === b.get &&
+  a.set === b.set;
 
 // Own copies and index loops: this code must not call anything the learner can replace.
 const getDescriptor = Object.getOwnPropertyDescriptor;
 const define = Object.defineProperty;
 
-export function pristine<T>(run: () => T): T {
+/**
+ * Runs `run` with the original built-ins. When a built-in cannot be put back (the learner
+ * locked it with writable:false / configurable:false), a strict call throws instead of
+ * running on the learner's version; send() passes `lenient` so a result is still reported.
+ */
+export function pristine<T>(run: () => T, lenient = false): T {
   const swapped: Entry[] = [];
+  let stuck: PropertyKey | undefined;
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
     const current = getDescriptor(entry[0], entry[1]);
     if (same(entry[2], current)) continue;
     try {
       define(entry[0], entry[1], entry[2]);
-      if (current) swapped[swapped.length] = [entry[0], entry[1], current];
     } catch {
-      // not configurable: the learner could not have changed it either
+      // A non-configurable but writable property still takes its value back.
+      try {
+        if ("value" in entry[2])
+          define(entry[0], entry[1], { value: entry[2].value });
+      } catch {
+        // locked: checked below
+      }
     }
+    const now = getDescriptor(entry[0], entry[1]);
+    if (current && !same(current, now))
+      swapped[swapped.length] = [entry[0], entry[1], current];
+    if (!same(entry[2], now) && stuck === undefined) stuck = entry[1];
   }
   try {
+    if (stuck !== undefined && !lenient)
+      throw new Error(
+        "The program locked the built-in " +
+          String(stuck) +
+          ", so the checker cannot trust its own answer.",
+      );
     return run();
   } finally {
     for (let i = 0; i < swapped.length; i++) {

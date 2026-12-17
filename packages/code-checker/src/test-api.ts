@@ -33,6 +33,17 @@ export interface Registered {
   hidden: boolean;
 }
 
+// Captured at load: the learner can replace Promise.resolve / then before the callbacks run.
+const NativePromise = Promise;
+const nativeResolve = Promise.resolve;
+const nativeThen = Promise.prototype.then;
+const nativeApply = Reflect.apply;
+const NativeRegExp = RegExp;
+// instanceof asks the class's Symbol.hasInstance, which the learner can add to Map, Date ...
+const nativeHasInstance = Function.prototype[Symbol.hasInstance];
+const instanceOf = (value: unknown, type: unknown) =>
+  nativeApply(nativeHasInstance, type, [value]) as boolean;
+
 function fail(message: string): never {
   const error: any = new Error(message);
   error.name = "AssertionError";
@@ -61,8 +72,8 @@ export function createTestApi(ctx: ApiContext) {
   function matchesError(error: any, expected: any): boolean {
     if (!expected) return true;
     if (typeof expected === "function")
-      return expected.prototype !== undefined && error instanceof expected;
-    if (expected instanceof RegExp)
+      return expected.prototype !== undefined && instanceOf(error, expected);
+    if (instanceOf(expected, NativeRegExp))
       return expected.test(String(error && error.message));
     if (typeof expected === "object")
       return Object.keys(expected).every((key) =>
@@ -214,10 +225,9 @@ export function createTestApi(ctx: ApiContext) {
         );
       },
       toMatch: (pattern: any) => {
-        const ok =
-          pattern instanceof RegExp
-            ? pattern.test(String(actual))
-            : String(actual).indexOf(pattern) >= 0;
+        const ok = instanceOf(pattern, NativeRegExp)
+          ? pattern.test(String(actual))
+          : String(actual).indexOf(pattern) >= 0;
         check(
           ok,
           "Expected " + d(actual) + " to match " + d(pattern) + ".",
@@ -238,7 +248,7 @@ export function createTestApi(ctx: ApiContext) {
       },
       toBeInstanceOf: (type: any) =>
         check(
-          actual instanceof type,
+          instanceOf(actual, type),
           "Expected an instance of " +
             (type && type.name) +
             ", got " +
@@ -312,14 +322,29 @@ export function createTestApi(ctx: ApiContext) {
     api.rejects = {};
     Object.keys(api).forEach((name) => {
       if (typeof api[name] !== "function") return;
+      // Every part runs with the originals: it executes after expect() has returned.
       api.resolves[name] = (...args: unknown[]) =>
-        Promise.resolve(actual).then((value) =>
-          matchers(value, false)[name]!(...args),
+        pristine(() =>
+          nativeApply(
+            nativeThen,
+            nativeApply(nativeResolve, NativePromise, [actual]),
+            [
+              (value: unknown) =>
+                pristine(() => matchers(value, false)[name]!(...args)),
+            ],
+          ),
         );
       api.rejects[name] = (...args: unknown[]) =>
-        Promise.resolve(actual).then(
-          () => fail("Expected the promise to reject."),
-          (error) => matchers(error, false)[name]!(...args),
+        pristine(() =>
+          nativeApply(
+            nativeThen,
+            nativeApply(nativeResolve, NativePromise, [actual]),
+            [
+              () => fail("Expected the promise to reject."),
+              (error: unknown) =>
+                pristine(() => matchers(error, false)[name]!(...args)),
+            ],
+          ),
         );
     });
     return api;

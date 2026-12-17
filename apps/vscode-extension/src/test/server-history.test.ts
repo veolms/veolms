@@ -26,6 +26,7 @@ const row = (
   status: "checked",
   attemptId: crypto.randomUUID(),
   source: "editor",
+  rerun: false,
   ...over,
 });
 
@@ -192,6 +193,34 @@ describe("server history", () => {
     const [a] = await at.list(key);
     assert.equal(a!.results[0]!.name, "adds");
     assert.equal(a!.results[0]!.hidden, false);
+  });
+
+  it("a history pulled for account A is never written into account B's log", async () => {
+    let who: string | undefined = "u1";
+    const at = createAttempts(dir, async () => who);
+    const key = `s|${crypto.randomUUID()}`;
+    let release!: (rows: unknown) => void;
+    const asked: Array<string | undefined> = [];
+    const pending = refreshServerHistory({
+      api: {
+        get: (_s: string, _p: string, _schema: unknown, account?: string) => {
+          asked.push(account);
+          return new Promise((r) => (release = r));
+        },
+      } as never,
+      attempts: at,
+      site: "s",
+      assignmentId: key.slice(2),
+      log: () => {},
+      changed: () => {},
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    who = "u2"; // B signs in while A's history is on its way
+    release({ submissions: [row()] });
+    await pending;
+    assert.deepEqual(asked, ["u1"]); // the call itself is bound to A's token
+    assert.deepEqual(await at.list(key), []); // B's log stays empty
+    assert.equal((await at.list(key, "u1")).length, 1);
   });
 
   it("offline opening does not wait for history", async () => {

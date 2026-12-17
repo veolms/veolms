@@ -98,7 +98,8 @@ async function wire(down: ApiError) {
     saveDirty: async () => {},
     flush: (f) => sync.flush(f),
   });
-  const attempts = createAttempts(join(root, "store"));
+  // As extension.ts wires it: each account has its own log.
+  const attempts = createAttempts(join(root, "store"), async () => "u1");
   const outbox = createOutbox({
     root: join(root, "store"),
     api,

@@ -33,8 +33,12 @@ describe("attempt docs", () => {
     showHiddenInputs: false,
   };
 
-  function setup(current: CodingFile[]) {
-    const attempts = createAttempts(join(dir, String(Math.random())));
+  function setup(
+    current: CodingFile[],
+    account?: (site: string) => Promise<string | undefined>,
+    onSave?: () => void,
+  ) {
+    const attempts = createAttempts(join(dir, String(Math.random())), account);
     const log: string[] = [];
     const lines: string[] = [];
     const written: Array<[string, string]> = [];
@@ -49,7 +53,10 @@ describe("attempt docs", () => {
         clear: () => void log.push("clear"),
         write: (l) => void lines.push(...l),
       },
-      saveFiles: async () => void log.push("save"),
+      saveFiles: async () => {
+        log.push("save");
+        onSave?.();
+      },
       readFiles: async () => current,
       writeFile: async (_f, path, content) => {
         log.push("write");
@@ -84,6 +91,28 @@ describe("attempt docs", () => {
     ]);
     assert.deepEqual(s.log, ["save", "write"]);
     assert.deepEqual(s.written, [["server.js", "old"]]);
+  });
+
+  it("restore keeps the current code in the account that asked, even if another signs in meanwhile", async () => {
+    let who: string | undefined = "u1";
+    const s = setup(
+      [{ path: "server.js", content: "now" }],
+      async () => who,
+      () => void (who = "u2"), // B signs in while the folder is being saved
+    );
+    for (const text of ["old", "mid"])
+      await s.attempts.add(
+        lab.labKey,
+        [{ path: "server.js", content: text }],
+        report(5, 8),
+        "v1",
+        undefined,
+        "u1",
+      );
+    await s.docs.restore(lab, 1);
+    assert.deepEqual(s.written, [["server.js", "old"]]);
+    assert.deepEqual(await s.attempts.list(lab.labKey), []); // u2's log is untouched
+    assert.equal((await s.attempts.list(lab.labKey, "u1")).length, 3);
   });
 
   it("an attempt document returns the exact text of that attempt's file", async () => {
@@ -135,6 +164,14 @@ describe("attempt docs", () => {
       "v1",
       { attemptId: "a1", suiteHash: "h", status: "confirmed" },
     );
+    // The server ran the checks itself: that is what "Confirmed" means.
+    await s.attempts.setStatus(lab.labKey, "a1", "confirmed", {
+      passed: 8,
+      total: 8,
+      results: [],
+      nodeVersion: null,
+      rerun: true,
+    });
     await s.docs.compare(lab, 1);
     assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
   });

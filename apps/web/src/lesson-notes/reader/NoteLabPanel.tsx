@@ -130,7 +130,7 @@ export function NoteLabPanel({
     },
     [draft, pauseTimer],
   );
-  const submitter = useSubmitWithRetry(lesson, recorded);
+  const submitter = useSubmitWithRetry(lesson, recorded, pauseTimer);
 
   // A ref, not the state: two clicks in one moment must not start two runs.
   const runningRef = useRef(false);

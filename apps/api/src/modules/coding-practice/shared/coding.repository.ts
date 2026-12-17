@@ -617,6 +617,8 @@ export async function finishCheck(
     results: unknown;
     /** Null when no checker ran (the learner's own report was kept). */
     serverNodeVersion: string | null;
+    /** Whether the server itself ran the checker for this verdict. */
+    rerun: boolean;
     now: Date;
   },
 ): Promise<boolean> {
@@ -630,6 +632,7 @@ export async function finishCheck(
       failed_test_ids: input.failedTestIds,
       results: toJson(input.results),
       server_node_version: input.serverNodeVersion,
+      server_rerun: input.rerun,
       checked_at: input.now,
       check_next_at: null,
       check_lease_until: null,
@@ -655,8 +658,10 @@ export async function failCheck(
     .set({
       check_error: input.error.slice(0, 500),
       check_lease_until: null,
+      // An error is as final as a verdict: it gets a time too, so a client
+      // that missed its signal can be told (listCheckedSince).
       ...(input.giveUp
-        ? { status: "error", check_next_at: null }
+        ? { status: "error", check_next_at: null, checked_at: input.nextAt }
         : { check_next_at: input.nextAt }),
     })
     .where("id", "=", input.id)
@@ -665,19 +670,25 @@ export async function failCheck(
     .executeTakeFirst();
 }
 
-/** Checks that finished since `since` for these learners (newest 500). */
+/**
+ * Checks that ended (a verdict, or given up as "error") since `since` for
+ * these learners: one page in id order, `limit` rows after the id `after`.
+ */
 export function listCheckedSince(
   database: DatabaseExecutor,
-  input: { userIds: string[]; since: Date },
+  input: { userIds: string[]; since: Date; after?: string; limit?: number },
 ) {
   return database
     .selectFrom("coding_submissions")
     .select(["id", "user_id", "assignment_id", "attempt_id"])
     .where("user_id", "in", input.userIds)
-    .where("status", "=", "checked")
+    .where("status", "in", ["checked", "error"])
     .where("checked_at", ">=", input.since)
-    .orderBy("checked_at", "desc")
-    .limit(500)
+    .$if(input.after !== undefined, (query) =>
+      query.where("id", ">", input.after!),
+    )
+    .orderBy("id")
+    .limit(input.limit ?? 500)
     .execute();
 }
 
@@ -870,6 +881,7 @@ export function listSubmissions(
       "s.status",
       "s.attempt_id",
       "s.source",
+      "s.server_rerun",
       "v.version_number",
     ])
     .where("s.user_id", "=", input.userId)

@@ -12,6 +12,7 @@ import {
   updateNotificationPreferencesSchema,
 } from "@veolms/contracts";
 
+import { withPrimary } from "@veolms/database";
 import { z } from "zod";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -46,8 +47,10 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   const hub = createNotificationStreamHub({
     connectionString: config.DATABASE_URL,
     logger: app.log,
+    // The first stream's request opens the hub inside its read-copy context;
+    // a lagging copy would miss the rows and the window would be cleared.
     settledCodingChecks: (userIds, since) =>
-      settledChecksSince(options.database, userIds, since),
+      withPrimary(() => settledChecksSince(options.database, userIds, since)),
   });
   app.addHook("onClose", async () => {
     await hub.stop();

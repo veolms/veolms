@@ -365,7 +365,10 @@ export function CodingWorkspace({
     },
     [draft, onPassed, pauseTimer, exercise.settings.showHiddenInputs],
   );
-  const submitter = useSubmitWithRetry(lesson, recorded);
+  const submitter = useSubmitWithRetry(lesson, recorded, () => {
+    pauseTimer();
+    onPassed();
+  });
 
   const activeFile =
     draft.files.find((file) => file.path === activePath) ?? draft.files[0];

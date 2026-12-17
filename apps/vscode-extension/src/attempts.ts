@@ -23,7 +23,12 @@ export interface ServerResult {
   total: number;
   results: CheckResult[];
   nodeVersion: string | null;
+  /** True only when the server ran the checks itself; missing (older records) counts as false. */
+  rerun?: boolean;
 }
+
+/** The server's `rerun`: read loosely, so an answer without it means "did not run". */
+const rerunOf = (x: object) => (x as { rerun?: unknown }).rerun === true;
 
 export interface Attempt {
   n: number;
@@ -45,7 +50,7 @@ export interface Attempt {
 /**
  * The server names a test by its id only. Name and hidden come from the lab's own
  * suite; a test the suite does not know is labelled by its id and treated as
- * hidden, so none of its details show.
+ * hidden, so none of its details show: not even a message is kept for it.
  */
 export function serverResults(
   results: Array<{
@@ -68,7 +73,7 @@ export function serverResults(
       hidden: test?.hidden ?? true,
       passed: r.passed,
       ms: r.ms ?? 0,
-      ...(r.message !== undefined && { message: r.message }),
+      ...(test && r.message !== undefined && { message: r.message }),
     };
   });
 }
@@ -91,6 +96,7 @@ export function answerToStatus(
       total: response.totalCount,
       results: serverResults(check.results, tests),
       nodeVersion: check.serverNodeVersion,
+      ...(rerunOf(response) && { rerun: true }),
     },
   };
 }
@@ -118,9 +124,19 @@ function migrate(raw: Attempt & { sent?: string; passedOnServer?: boolean }) {
   return attempt as Attempt;
 }
 
+/**
+ * Whose log a call is about. Left out: whoever is signed in when the call reaches the
+ * disk. A caller that does awaited work first names it up front (`who`), so a sign-in
+ * switch in between never moves its write into another account's log. `null`: nobody
+ * (the shared log).
+ */
+export type Account = string | null;
+
 export interface Attempts {
+  /** The account signed in to the lab's site now, to be passed back to later calls. */
+  who(labKey: string): Promise<Account>;
   /** Newest first. */
-  list(labKey: string): Promise<Attempt[]>;
+  list(labKey: string, account?: Account): Promise<Attempt[]>;
   add(
     labKey: string,
     files: CodingFile[],
@@ -132,8 +148,9 @@ export interface Attempts {
       suiteHash: string;
       status: AttemptStatus;
     },
+    account?: Account,
   ): Promise<Attempt>;
-  files(labKey: string, n: number): Promise<CodingFile[]>;
+  files(labKey: string, n: number, account?: Account): Promise<CodingFile[]>;
   /**
    * Waiting and checking only move forward: a verdict is never taken back by a late
    * pending write. Returns the attempt as stored, which may not be what was asked for.
@@ -143,6 +160,7 @@ export interface Attempts {
     attemptId: string,
     status: AttemptStatus,
     server?: ServerResult,
+    account?: Account,
   ): Promise<Attempt | undefined>;
   /** The learner's attempts as the server has them; true when the log changed. */
   mergeServer(
@@ -150,6 +168,7 @@ export interface Attempts {
     rows: CodingSubmissionSummary[],
     /** The lab's suite: names the tests and says which are hidden. */
     tests?: CodingTests,
+    account?: Account,
   ): Promise<boolean>;
 }
 
@@ -189,12 +208,17 @@ export function createAttempts(
   account: (site: string) => Promise<string | undefined> = async () =>
     undefined,
 ): Attempts {
-  const dirFor = async (labKey: string) => {
-    const who = await account(labKey.slice(0, labKey.indexOf("|")));
-    return join(root, "attempts", sha256(who ? `${who}\n${labKey}` : labKey));
+  const whoIs = async (labKey: string): Promise<Account> =>
+    (await account(labKey.slice(0, labKey.indexOf("|")))) ?? null;
+  const logFor = async (labKey: string, named?: Account) => {
+    const who = named === undefined ? await whoIs(labKey) : named;
+    return join(
+      root,
+      "attempts",
+      sha256(who ? `${who}\n${labKey}` : labKey),
+      "log.json",
+    );
   };
-  const logFor = async (labKey: string) =>
-    join(await dirFor(labKey), "log.json");
 
   /** Oldest first on disk. A log that does not parse is set aside and a new one starts. */
   async function load(file: string): Promise<Attempt[]> {
@@ -228,10 +252,11 @@ export function createAttempts(
   };
 
   return {
-    async list(labKey) {
-      return (await load(await logFor(labKey))).reverse();
+    who: whoIs,
+    async list(labKey, who) {
+      return (await load(await logFor(labKey, who))).reverse();
     },
-    add: (labKey, files, report, versionId, meta) =>
+    add: (labKey, files, report, versionId, meta, who) =>
       serial(labKey, async () => {
         await mkdir(join(root, "blobs"), { recursive: true });
         const hashes: Record<string, string> = {};
@@ -240,7 +265,7 @@ export function createAttempts(
           hashes[f.path] = hash;
           await writeBlob(root, hash, f.content); // same text, same file
         }
-        const file = await logFor(labKey);
+        const file = await logFor(labKey, who);
         const log = await load(file);
         const attempt: Attempt = {
           n: (log.at(-1)?.n ?? 0) + 1,
@@ -265,8 +290,10 @@ export function createAttempts(
         await save(file, log);
         return attempt;
       }),
-    async files(labKey, n) {
-      const attempt = (await load(await logFor(labKey))).find((a) => a.n === n);
+    async files(labKey, n, who) {
+      const attempt = (await load(await logFor(labKey, who))).find(
+        (a) => a.n === n,
+      );
       if (!attempt) return [];
       return Promise.all(
         Object.entries(attempt.files).map(async ([path, hash]) => ({
@@ -275,9 +302,9 @@ export function createAttempts(
         })),
       );
     },
-    setStatus: (labKey, attemptId, status, server) =>
+    setStatus: (labKey, attemptId, status, server, who) =>
       serial(labKey, async () => {
-        const file = await logFor(labKey);
+        const file = await logFor(labKey, who);
         const log = await load(file);
         const attempt = log.find((a) => a.attemptId === attemptId);
         if (!attempt || !mayMove(attempt.status, status)) return attempt;
@@ -286,9 +313,9 @@ export function createAttempts(
         await save(file, log);
         return attempt;
       }),
-    mergeServer: (labKey, rows, tests) =>
+    mergeServer: (labKey, rows, tests, who) =>
       serial(labKey, async () => {
-        const file = await logFor(labKey);
+        const file = await logFor(labKey, who);
         const log = await load(file);
         let changed = false;
         const ordered = rows
@@ -307,6 +334,7 @@ export function createAttempts(
             total: row.totalCount,
             results: serverResults(row.results, tests),
             nodeVersion: null,
+            ...(rerunOf(row) && { rerun: true }),
           };
           const known = log.find((a) => a.attemptId === row.attemptId);
           if (known) {

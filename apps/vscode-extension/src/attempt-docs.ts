@@ -95,8 +95,10 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
 
     /** Undoable: the current code is first kept as a new attempt. */
     async restore(lab: DocsLab, n: number): Promise<void> {
-      const [latest] = await deps.attempts.list(lab.labKey);
-      const old = await deps.attempts.files(lab.labKey, n);
+      // Whose log this is, fixed before any awaited work: saving the folder can outlast a sign-in switch.
+      const who = await deps.attempts.who(lab.labKey);
+      const [latest] = await deps.attempts.list(lab.labKey, who);
+      const old = await deps.attempts.files(lab.labKey, n, who);
       if (!latest || old.length === 0) return;
       await deps.saveFiles(lab.folder);
       const current = await deps.readFiles(lab).catch(() => []);
@@ -114,6 +116,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
         lab.versionId,
         // A copy for the learner's own history: never sent.
         { attemptId: null, suiteHash: latest.suiteHash, status: "local" },
+        who,
       );
       for (const f of old) await deps.writeFile(lab.folder, f.path, f.content);
     },

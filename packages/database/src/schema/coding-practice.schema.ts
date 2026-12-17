@@ -98,6 +98,8 @@ export interface CodingSubmissionTable {
   client_passed: boolean | null;
   client_results: Json | null;
   server_node_version: string | null;
+  /** True when the server ran the checker; false when it took the learner's report. */
+  server_rerun: Generated<boolean>;
   checked_at: Date | null;
   check_tries: Generated<number>;
   check_next_at: Date | null;

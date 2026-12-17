@@ -46,7 +46,12 @@ test("a submit answer without check is refused", () => {
     serverNodeVersion: null,
     results: [],
   };
-  assert.ok(submitCodingResponseSchema.safeParse({ ...answer, check }).success);
+  const full = { ...answer, check, rerun: false };
+  assert.ok(submitCodingResponseSchema.safeParse(full).success);
+  // An older server leaves rerun out: read as "not re-run", never refused.
+  const old = submitCodingResponseSchema.safeParse({ ...answer, check });
+  assert.ok(old.success);
+  assert.equal(old.data.rerun, false);
 });
 
 test("attemptsPerHour is 120 and keptEditorAttempts is 500", () => {

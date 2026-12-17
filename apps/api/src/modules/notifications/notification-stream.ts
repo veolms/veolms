@@ -57,6 +57,9 @@ const MAX_STREAM_JITTER_MS = 60 * 1000;
 const CHANGED_THROTTLE_MS = 1_000;
 /** How far back a verdict resend reaches past the moment LISTEN dropped. */
 const CLOCK_SKEW_MS = 5_000;
+/** A failed verdict resend is tried again after this long, doubling, up to this many times. */
+const RESYNC_RETRY_MS = 2_000;
+const RESYNC_MAX_RETRIES = 5;
 /** How often a stream opened with an editor token checks the token again. */
 const EDITOR_TOKEN_CHECK_MS = 5 * 60 * 1000;
 
@@ -119,6 +122,8 @@ export function createNotificationStreamHub({
   let retryDelay = RECONNECT_MIN_MS;
   /** When signals started being missed; cleared once they are caught up. */
   let missedSince: Date | undefined;
+  let resyncTimer: NodeJS.Timeout | undefined;
+  let resyncRetries = 0;
 
   function notifyUsers(userIds: Iterable<string>) {
     for (const userId of userIds) {
@@ -218,6 +223,8 @@ export function createNotificationStreamHub({
 
   /** Sends the verdicts that settled while LISTEN was down. */
   async function resyncCodingChecks(): Promise<void> {
+    clearTimeout(resyncTimer);
+    resyncTimer = undefined;
     const since = missedSince;
     missedSince = undefined;
     const users = [...subscribers.keys()];
@@ -235,9 +242,21 @@ export function createNotificationStreamHub({
       }
     } catch (error) {
       logger.warn({ err: error }, "Could not resend missed lab verdicts");
-      // The next reconnect tries again.
+      // Kept for the next reconnect, and retried here a few times: LISTEN
+      // may stay up, so no reconnect would come.
       missedSince = since;
+      if (!stopped && resyncRetries < RESYNC_MAX_RETRIES) {
+        resyncTimer = setTimeout(
+          // While LISTEN is down the next reconnect resends, from the same window.
+          () => void (listening && resyncCodingChecks()),
+          RESYNC_RETRY_MS * 2 ** resyncRetries,
+        );
+        resyncTimer.unref();
+        resyncRetries += 1;
+        return;
+      }
     }
+    resyncRetries = 0;
   }
 
   return {
@@ -266,6 +285,7 @@ export function createNotificationStreamHub({
       stopped = true;
       listening = false;
       clearTimeout(retryTimer);
+      clearTimeout(resyncTimer);
       for (const forUser of [...subscribers.values()]) {
         for (const subscriber of [...forUser]) subscriber.close();
       }

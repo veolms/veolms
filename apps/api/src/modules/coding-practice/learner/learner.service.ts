@@ -770,6 +770,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     results: unknown;
     /** Null when no checker ran. */
     nodeVersion: string | null;
+    /** Whether the server ran the checker (false: the learner's report was kept). */
+    rerun: boolean;
   }
 
   /**
@@ -805,6 +807,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
       failedTestIds: verdict.failedTestIds,
       results: verdict.results,
       serverNodeVersion: verdict.nodeVersion,
+      rerun: verdict.rerun,
       now,
     });
     if (!finished) return null;
@@ -887,13 +890,19 @@ export function createLearnerService(options: LearnerServiceOptions) {
         throw new Error("The lab is gone; its attempt cannot be checked.");
       if (exercise.kind !== "function" && exercise.kind !== "node")
         throw new Error(`A ${exercise.kind} lab has no server check.`);
-      const { content } = await loadVersion(row.exercise_version_id);
-      const run = await options
-        .runner()
-        .check(
-          buildCheckInput(exercise.kind, content, readFiles(row.files)),
-          readResults(row.client_results),
+      // A trusting runner would turn the stored client report into a pass the
+      // server never checked: leave the row for a server that can run code
+      // (or for the give-up after a day).
+      const runner = options.runner();
+      if (runner.kind === "trust")
+        throw new Error(
+          "This server does not run lab code; it cannot check it.",
         );
+      const { content } = await loadVersion(row.exercise_version_id);
+      const run = await runner.check(
+        buildCheckInput(exercise.kind, content, readFiles(row.files)),
+        readResults(row.client_results),
+      );
       const verdict: Verdict = {
         passed: run.failedTestIds.length === 0,
         passedCount: run.passedCount,
@@ -901,6 +910,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
         failedTestIds: run.failedTestIds,
         results: run.results,
         nodeVersion: run.nodeVersion,
+        rerun: true,
       };
       const now = new Date();
       const thresholdPolicy = await activityCredit.loadThresholdPolicy();
@@ -1012,7 +1022,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
         id: test.id,
         passed: result.passed,
         ms: result.ms,
-        message: result.message?.slice(0, 500),
+        // jsonb cannot hold NUL; a sealed attempt skips the website's NUL guard.
+        message: result.message?.replaceAll("\u0000", "").slice(0, 500),
       };
     });
 
@@ -1112,6 +1123,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
           failedTestIds,
           results,
           nodeVersion: null,
+          rerun: false,
         },
         activeSeconds: input.activeSeconds,
         now,

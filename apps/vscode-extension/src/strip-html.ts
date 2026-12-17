@@ -51,6 +51,13 @@ const SUFFIX: Record<AttemptStatus, string> = {
   local: "",
 };
 
+// A pass the server only took on trust is "saved", as on the attempt page.
+function suffix(a: Pick<Attempt, "status" | "server">): string {
+  const word =
+    a.status === "confirmed" && !a.server?.rerun ? "saved" : SUFFIX[a.status];
+  return word && ` · ${word}`;
+}
+
 function ago(iso: string, now: number): string {
   const min = Math.floor((now - Date.parse(iso)) / 60_000);
   if (!(min >= 1)) return "just now";
@@ -137,11 +144,11 @@ export function stripHtml(
       ).join("");
       score = `<div class="bar" aria-hidden="true">${segs}</div>`;
     } else if (state.phase === "finished") {
-      // Once the server disagrees, the bar shows the server's checks, not the learner's.
-      const results =
-        state.status === "different" && state.server
-          ? state.server.results
-          : state.report.results;
+      // Whenever the server has a result, the bar shows its checks, not the learner's:
+      // "agreed" compares pass or fail only, so the counts can still differ.
+      const results = state.server
+        ? state.server.results
+        : state.report.results;
       const passed = results.filter((r) => r.passed).length;
       const segs = results
         .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
@@ -182,7 +189,7 @@ ${line}`;
     .map(
       (a) =>
         `<option value="${a.n}"${a.n === picked ? " selected" : ""}>${esc(
-          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)}${SUFFIX[a.status] && ` · ${SUFFIX[a.status]}`}`,
+          `Attempt ${a.n} · ${(a.server ?? a).passed}/${(a.server ?? a).total} · ${ago(a.at, now)}${suffix(a)}`,
         )}</option>`,
     )
     .join("");

@@ -75,7 +75,9 @@ export function verdictLines(input: {
       const passed = server
         ? server.total > 0 && server.passed === server.total
         : input.localPassed;
-      return passed ? [`Confirmed by ${name}`] : [];
+      if (!passed) return [];
+      // "Confirmed" says the server ran the checks itself; a pass it only took on trust is just saved.
+      return [server?.rerun ? `Confirmed by ${name}` : `Saved on ${name}`];
     }
     case "different": {
       const lines = [`${name} got a different result`];

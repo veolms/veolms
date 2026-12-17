@@ -132,12 +132,12 @@ export async function activate(
     api,
     now: Date.now,
     log: (line) => output.appendLine(line),
-    onAnswer: async (labKey, attemptId, response) => {
-      await labsRef.labs?.answer(labKey, attemptId, response);
+    onAnswer: async (labKey, attemptId, response, author) => {
+      await labsRef.labs?.answer(labKey, attemptId, response, author);
     },
     // Through the run-check, so what the strip shows follows the stored status.
-    onRefused: async (labKey, attemptId) => {
-      await labsRef.labs?.refused(labKey, attemptId);
+    onRefused: async (labKey, attemptId, author) => {
+      await labsRef.labs?.refused(labKey, attemptId, author);
     },
   });
   const labs = createLabs({
