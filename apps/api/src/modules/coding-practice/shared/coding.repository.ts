@@ -509,7 +509,14 @@ export async function insertSubmission(
 }
 
 /**
- * Stores an editor attempt as "checking"; a repeated attempt id returns the first row.
+ * How long a "checking" row belongs to the process that stored it (and to the
+ * sweep's claim): the sweep takes the row only if that process died or failed.
+ */
+export const CHECK_LEASE_MS = 120_000;
+
+/**
+ * Stores an attempt as "checking", leased to the caller for CHECK_LEASE_MS so
+ * the sweep does not run the same check at once; a repeated attempt id returns the first row.
  * Null means this attempt id is already used by another learner or assignment.
  */
 export async function insertCheckingSubmission(
@@ -554,6 +561,7 @@ export async function insertCheckingSubmission(
       client_passed: input.clientPassed,
       client_results: toJson(input.clientResults),
       check_next_at: input.now,
+      check_lease_until: new Date(input.now.getTime() + CHECK_LEASE_MS),
     })
     .onConflict((conflict) =>
       conflict

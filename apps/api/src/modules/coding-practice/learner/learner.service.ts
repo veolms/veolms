@@ -1016,6 +1016,13 @@ export function createLearnerService(options: LearnerServiceOptions) {
 
     const exercise = await repo.findExercise(database, assignment.exercise_id);
     if (!exercise) throw CodingErrors.assignmentNotFound();
+    // The extension only sends labs the server can re-run.
+    if (
+      input.source === "editor" &&
+      exercise.kind !== "function" &&
+      exercise.kind !== "node"
+    )
+      throw CodingErrors.attemptBroken();
     // Only a claimed pass needs checking; with no tests there is nothing to run.
     const serverChecks =
       clientPassed &&

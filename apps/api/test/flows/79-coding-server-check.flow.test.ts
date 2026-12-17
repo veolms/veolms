@@ -20,6 +20,10 @@ import {
   setCodeCheckRunnerForTests,
   type CodeCheckRunner,
 } from "../../src/modules/coding-practice/check/check-runner.ts";
+import { createAccessService } from "../../src/modules/access/access.service.ts";
+import { createCourseService } from "../../src/modules/courses/course/course.service.ts";
+import { createLearnerService } from "../../src/modules/coding-practice/learner/learner.service.ts";
+import { createLearningActivityCredit } from "../../src/modules/learning-progress/index.ts";
 import { inProcessRunner } from "../../src/modules/coding-practice/check/in-process-runner.ts";
 import {
   insertCheckingSubmission,
@@ -503,15 +507,27 @@ await test("a changed byte, a stranger's key or another lab's envelope is refuse
   assert.equal(unknown.status, 400);
   assert.equal(unknown.body.error?.code, "CODING_SEALING_UNKNOWN_KEY");
 
-  // Sealed for this lab, sent to another lab's route.
-  const other = await attemptSetup("brokenother");
+  // Sealed for this lab, sent to another lab of the same course the learner
+  // can open: refused for the mismatch, not for access.
+  const second = await createLab(
+    flow,
+    admin,
+    setup.course,
+    setup.course.lessons[2]!.id,
+    "Another lab",
+  );
+  const secondOpen = await setup.client.get(
+    `/v1/coding-assignments/${second.assignmentId}`,
+  );
+  assert.equal(secondOpen.status, 200, JSON.stringify(secondOpen.body));
   const wrongRoute = await setup.editor.request<Answer>(
     "POST",
-    `/v1/coding-assignments/${other.lab.assignmentId}/attempts`,
+    `/v1/coding-assignments/${second.assignmentId}/attempts`,
     { envelope },
     bearer(setup.token),
   );
-  assert.ok([400, 404].includes(wrongRoute.status));
+  assert.equal(wrongRoute.status, 400, JSON.stringify(wrongRoute.body));
+  assert.equal(wrongRoute.body.error?.code, "CODING_ATTEMPT_BROKEN");
   assert.equal((await setup.rows()).length, 0);
 });
 
@@ -610,7 +626,107 @@ await test("a check that throws stays checking, is not counted, and is marked fo
   assert.equal(row!.status, "checking");
   assert.equal(row!.check_error, "the checker is down");
   assert.ok(row!.check_next_at! > new Date());
+  assert.equal(row!.check_lease_until, null);
   assert.equal(await setup.labDone(), false);
+});
+
+await test("a stored check is leased so the sweep leaves it alone while this process works on it", async () => {
+  const setup = await attemptSetup("leased");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  setCheckInlineWaitMsForTests(50);
+  await withRunner(
+    countingRunner(() => gate),
+    async () => {
+      const { envelope } = setup.sealed(PASSING_CODE);
+      const answer = await setup.send({ envelope });
+      assert.equal(answer.body.data!.check.status, "checking");
+      const [row] = await setup.rows();
+      assert.ok(row!.check_lease_until! > new Date(Date.now() + 60_000));
+      release();
+      for (let i = 0; i < 80; i += 1) {
+        if ((await setup.rows())[0]!.status === "checked") break;
+        await sleep(100);
+      }
+      const [done] = await setup.rows();
+      assert.equal(done!.status, "checked");
+      assert.equal(done!.check_lease_until, null);
+    },
+  );
+});
+
+await test("two finishers of one checking row count it once", async () => {
+  const setup = await attemptSetup("race");
+  const stream = await openStream(flow, bearer(setup.token));
+  const codingChecked = eventCounter(stream, "coding.checked");
+  const learningChanged = eventCounter(stream, "learning.changed");
+  const submissionId = crypto.randomUUID();
+  const inserted = await insertCheckingSubmission(flow.database, {
+    id: submissionId,
+    userId: setup.userId,
+    assignmentId: setup.lab.assignmentId,
+    versionId: setup.versionId,
+    suiteHash: setup.suiteHash,
+    attemptId: crypto.randomUUID(),
+    source: "editor",
+    files: [{ path: "index.js", content: PASSING_CODE }],
+    clientPassed: true,
+    clientResults: setup.ids.map((id) => ({ id, passed: true })),
+    durationMs: 5,
+    solveSeconds: null,
+    now: new Date(),
+  });
+  assert.equal(inserted?.inserted, true);
+  const runner = countingRunner();
+  const service = createLearnerService({
+    database: flow.database,
+    getAcademyId: async () => null,
+    authService: {} as never,
+    courseService: createCourseService({
+      database: flow.database,
+      services: flow.services,
+    }),
+    accessService: createAccessService(),
+    activityCredit: createLearningActivityCredit({
+      database: flow.database,
+      clock: flow.clock,
+    }),
+    runner: () => runner,
+    sealing: { current: null, privateKeys: {} },
+  });
+  try {
+    await Promise.all([
+      service.finishPendingCheck(submissionId),
+      service.finishPendingCheck(submissionId),
+    ]);
+    const state = await flow.database
+      .selectFrom("coding_learner_states")
+      .select(["attempts_count", "failed_attempts_count"])
+      .where("user_id", "=", setup.userId)
+      .executeTakeFirstOrThrow();
+    assert.equal(state.attempts_count, 1);
+    assert.equal(state.failed_attempts_count, 0);
+    assert.equal((await setup.rows())[0]!.status, "checked");
+    await settled(codingChecked, 1);
+    await settled(learningChanged, 1);
+  } finally {
+    stream.close();
+  }
+});
+
+await test("a sealed attempt for a lab the server cannot run is refused", async () => {
+  const setup = await attemptSetup("sealedweb");
+  await flow.database
+    .updateTable("coding_exercises")
+    .set({ kind: "web" })
+    .where("id", "=", setup.lab.exerciseId)
+    .execute();
+  const answer = await setup.send({
+    envelope: setup.sealed(PASSING_CODE).envelope,
+  });
+  assert.equal(answer.status, 400, JSON.stringify(answer.body));
+  assert.equal(answer.body.error?.code, "CODING_ATTEMPT_BROKEN");
+  assert.equal((await setup.rows()).length, 0);
 });
 
 await test("labs the server cannot run, and a server set to trust, keep today's behaviour", async () => {
