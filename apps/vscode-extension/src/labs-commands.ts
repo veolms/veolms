@@ -565,6 +565,20 @@ export function createLabs(deps: LabsDeps) {
     flushAttempts: () => runCheckNow.flush().catch(() => {}),
     pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
+    /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
+    async reaskChecking(): Promise<void> {
+      try {
+        await scanned;
+        const site = await deps.signedInSite();
+        for (const folder of known.list()) {
+          const state = await readLabState(folder);
+          if (state && state.site === site)
+            await runCheckNow.reask(`${state.site}|${state.assignmentId}`);
+        }
+      } catch (error) {
+        deps.log(`labs: could not re-ask the checks — ${reason(error)}`);
+      }
+    },
     /** The server's answer to an attempt, from the outbox or a fetch. */
     answer: runCheckNow.answer,
     /** A `coding.checked` event arrived. */

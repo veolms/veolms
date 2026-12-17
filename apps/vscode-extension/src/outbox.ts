@@ -157,7 +157,8 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       );
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
-      if (status === 400 || status === 409) {
+      // 404: the lab is gone for good. 403 keeps retrying: access may come back.
+      if (status === 400 || status === 404 || status === 409) {
         await rm(fileOf(id), { force: true });
         await tell(() => deps.onRefused(item.labKey, id));
       } else if (status === 401) {

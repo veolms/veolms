@@ -165,7 +165,7 @@ describe("outbox", () => {
     assert.equal(await outbox.pending(), 0);
   });
 
-  for (const status of [409, 400]) {
+  for (const status of [409, 400, 404]) {
     it(`a ${status} removes the envelope and marks the attempt not checked`, async () => {
       const t = setup(async () => {
         throw new ApiError(status, "no");
@@ -175,6 +175,19 @@ describe("outbox", () => {
       assert.deepEqual(t.refused, ["a1"]);
       assert.deepEqual(t.answers, []);
       assert.equal(await t.outbox.pending(), 0);
+    });
+  }
+
+  // 403: access may come back. 503: the server has no key for it yet.
+  for (const status of [403, 503]) {
+    it(`a ${status} keeps the envelope to try again`, async () => {
+      const t = setup(async () => {
+        throw new ApiError(status, "not now");
+      });
+      await t.add("a1");
+      await t.outbox.flush();
+      assert.deepEqual(t.refused, []);
+      assert.equal(await t.outbox.pending(), 1);
     });
   }
 

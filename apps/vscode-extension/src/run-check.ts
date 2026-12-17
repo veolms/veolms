@@ -472,9 +472,19 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
+  /** Attempts still checking from before (a reloaded window, a dropped stream): ask once, then keep asking. */
+  async function reask(labKey: string): Promise<void> {
+    for (const a of await deps.attempts.list(labKey))
+      if (a.status === "checking" && a.attemptId) {
+        await refreshAttempt(labKey, a.attemptId);
+        if (await isChecking(labKey, a.attemptId)) poll(labKey, a.attemptId);
+      }
+  }
+
   return {
     run,
     flush,
+    reask,
     /** Attempts still to be sent: sealed and queued, or waiting for a key. */
     async pending() {
       return unsealed.size + (await deps.outbox.pending());
@@ -483,15 +493,7 @@ export function createRunCheck(deps: RunCheckDeps) {
     showStatusFor(labKey: string) {
       if (labKey === barLab && barShown) deps.statusBar.show();
       else deps.statusBar.hide?.();
-      // Attempts still checking from before (a reloaded window): ask once, then keep asking.
-      void (async () => {
-        for (const a of await deps.attempts.list(labKey))
-          if (a.status === "checking" && a.attemptId) {
-            await refreshAttempt(labKey, a.attemptId);
-            if (await isChecking(labKey, a.attemptId))
-              poll(labKey, a.attemptId);
-          }
-      })().catch(() => {});
+      void reask(labKey).catch(() => {});
     },
     /** The server's answer to an attempt (from the outbox or a fetch). */
     answer,

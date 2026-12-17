@@ -258,6 +258,8 @@ export async function activate(
     onReady: () => {
       model.refresh();
       void labs.flushAttempts();
+      // A verdict sent while the stream was down is asked for now.
+      void labs.reaskChecking();
     },
     onStatus: showStatus,
     timers: {
@@ -535,6 +537,7 @@ export async function activate(
   void labs.resume();
   void labs.syncAll();
   void labs.flushAttempts();
+  void labs.reaskChecking();
   // Sealed attempts that could not be sent yet are tried again every minute.
   const attemptsTimer = setInterval(() => {
     void (async () => {

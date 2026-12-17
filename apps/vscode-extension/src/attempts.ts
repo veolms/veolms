@@ -219,12 +219,17 @@ export function createAttempts(root: string): Attempts {
           };
           const known = log.find((a) => a.attemptId === row.attemptId);
           if (known) {
-            // Only a waiting or checking attempt takes the server's word.
+            // Only a waiting or checking attempt takes the server's word, and
+            // "confirmed" needs the server to agree with the local pass.
             if (
               (known.status === "waiting" || known.status === "checking") &&
               status !== known.status
             ) {
-              known.status = status;
+              const localPass = known.total > 0 && known.passed === known.total;
+              known.status =
+                status === "confirmed" && localPass !== row.passed
+                  ? "different"
+                  : status;
               if (status === "confirmed") known.server = server;
               changed = true;
             }

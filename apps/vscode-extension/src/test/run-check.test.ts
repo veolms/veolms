@@ -792,6 +792,23 @@ describe("the server's verdict", () => {
     assert.equal(t.attemptsAdded[0]!.status, "checking");
   });
 
+  it("asking again after the poll gave up (a dropped stream, a reload) fetches the verdict", async () => {
+    let answer: unknown = answerOf("x", { status: "checking" });
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    for (let i = 0; i < 12; i++) {
+      t.timers.splice(0)[0]!();
+      await settle();
+    }
+    assert.equal(t.timers.length, 0);
+    assert.equal(t.attemptsAdded[0]!.status, "checking");
+    answer = answerOf(id, { agreed: true, results: [result("a", true)] });
+    await rc.reask(keyOf(ID));
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+  });
+
   it("a poll stops as soon as the verdict is in", async () => {
     let answer: unknown;
     const t = setup({ get: async () => answer });

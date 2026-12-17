@@ -40,6 +40,10 @@ describe("server history", () => {
     key: `s|${crypto.randomUUID()}`,
   });
   const report = { durationMs: 1, results: [] };
+  const passReport = {
+    durationMs: 1,
+    results: [{ id: "t1", name: "t1", hidden: false, passed: true, ms: 1 }],
+  };
 
   it("attempts from another computer are added after the local ones", async () => {
     const { at, key } = fresh();
@@ -94,6 +98,56 @@ describe("server history", () => {
     assert.deepEqual(
       list.map((a) => a.status),
       ["different", "not-checked"],
+    );
+  });
+
+  it("a waiting attempt the server agrees with becomes confirmed", async () => {
+    const { at, key } = fresh();
+    const mine = await at.add(
+      key,
+      [{ path: "a.js", content: "a" }],
+      passReport,
+      "v1",
+      { attemptId: crypto.randomUUID(), suiteHash: "h", status: "waiting" },
+    );
+    await at.mergeServer(key, [
+      row({ attemptId: mine.attemptId, status: "checked", passed: true }),
+    ]);
+    const [a] = await at.list(key);
+    assert.equal(a!.status, "confirmed");
+    assert.equal(a!.server?.total, 1);
+  });
+
+  it("a checking pass the server rejects becomes different, with the server's results", async () => {
+    const { at, key } = fresh();
+    const mine = await at.add(
+      key,
+      [{ path: "a.js", content: "a" }],
+      passReport,
+      "v1",
+      { attemptId: crypto.randomUUID(), suiteHash: "h", status: "checking" },
+    );
+    assert.equal(
+      await at.mergeServer(key, [
+        row({
+          attemptId: mine.attemptId,
+          status: "checked",
+          passed: false,
+          passedCount: 0,
+          totalCount: 1,
+        }),
+      ]),
+      true,
+    );
+    const [a] = await at.list(key);
+    assert.equal(a!.status, "different");
+    assert.equal(a!.server?.passed, 0);
+    // The status is final: asking again changes nothing.
+    assert.equal(
+      await at.mergeServer(key, [
+        row({ attemptId: mine.attemptId, status: "checked", passed: true }),
+      ]),
+      false,
     );
   });
 
