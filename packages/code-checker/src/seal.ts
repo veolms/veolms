@@ -106,13 +106,16 @@ export function openAttempt(
       publicFromRaw(epkRaw),
       epkRaw,
     );
+    const tag = Buffer.from(env.tag, "base64url");
+    if (tag.length !== 16) throw new Error("bad tag length");
     const decipher = createDecipheriv(
       "aes-256-gcm",
       aesKey,
       Buffer.from(env.iv, "base64url"),
+      { authTagLength: 16 },
     );
     decipher.setAAD(Buffer.from(`${INFO}|${env.kid}`));
-    decipher.setAuthTag(Buffer.from(env.tag, "base64url"));
+    decipher.setAuthTag(tag);
     const text = Buffer.concat([
       decipher.update(Buffer.from(env.ct, "base64url")),
       decipher.final(),

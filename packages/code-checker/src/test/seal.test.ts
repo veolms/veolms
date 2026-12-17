@@ -49,3 +49,43 @@ test("two seals of the same attempt differ", () => {
   assert.notEqual(a.epk, b.epk);
   assert.notEqual(a.iv, b.iv);
 });
+
+const flip = (b64: string) => {
+  const b = Buffer.from(b64, "base64url");
+  b[0] = b[0]! ^ 1;
+  return b.toString("base64url");
+};
+
+test("a changed tag, a changed iv or a truncated tag is refused", () => {
+  const { publicKey, privateKey } = generateSealingKeyPair();
+  const env = sealAttempt(plain, { kid: "k1", publicKey });
+  const keys = { k1: privateKey };
+  for (const bad of [
+    { ...env, tag: flip(env.tag) },
+    { ...env, iv: flip(env.iv) },
+    {
+      ...env,
+      tag: Buffer.from(env.tag, "base64url")
+        .subarray(0, 4)
+        .toString("base64url"),
+    },
+  ])
+    assert.throws(() => openAttempt(bad, keys), { code: "BROKEN" });
+});
+
+test("a swapped kid or a wrong private key under the right kid is refused", () => {
+  const a = generateSealingKeyPair();
+  const b = generateSealingKeyPair();
+  const env = sealAttempt(plain, { kid: "k1", publicKey: a.publicKey });
+  assert.throws(
+    () =>
+      openAttempt(
+        { ...env, kid: "k2" },
+        { k1: a.privateKey, k2: a.privateKey },
+      ),
+    { code: "BROKEN" },
+  );
+  assert.throws(() => openAttempt(env, { k1: b.privateKey }), {
+    code: "BROKEN",
+  });
+});
