@@ -210,6 +210,7 @@ export function NotesEditorSession({
     editor,
     saved: saving.saved,
     dirty: saving.keptDirty,
+    queued: saving.queuedDelete,
     revert: saving.revert,
   });
 
