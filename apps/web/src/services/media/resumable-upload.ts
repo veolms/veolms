@@ -34,6 +34,8 @@ export interface ResumableVideoUploadOptions {
   discardOnAbort?: () => boolean;
   /** Keeps this upload's checkpoint apart from the same file sent elsewhere. */
   scope?: string;
+  /** The course whose lesson the video is for (its forensic watermark). */
+  courseId?: string | null;
 }
 
 export interface ResumableVideoUploadResult {
@@ -445,6 +447,7 @@ export async function uploadVideoResumable(
       contentType: file.type,
       fileSize: file.size,
       visibility,
+      ...(options.courseId ? { courseId: options.courseId } : {}),
     });
     mediaAssetId = started.mediaAssetId;
     partSize = started.partSize;

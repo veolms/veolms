@@ -461,6 +461,7 @@ export function createMediaService({
       mime_type: payload.contentType,
       size_bytes: payload.fileSize,
       status: "uploading",
+      ...(payload.courseId ? { metadata: { courseId: payload.courseId } } : {}),
     });
 
     return {
@@ -566,6 +567,9 @@ export function createMediaService({
         status: "uploading",
         upload_id: uploadId,
         upload_part_size: partSize,
+        ...(payload.courseId
+          ? { metadata: { courseId: payload.courseId } }
+          : {}),
       });
     } catch (error) {
       // Never leave an orphaned multipart upload behind when the asset row
@@ -1230,6 +1234,10 @@ export function createMediaService({
         videoSize,
         videoMetadata: videoMetadata ?? undefined,
         thumbnailDestination: `public/thumbnails/${media.id}/original.webp`,
+        forensicWatermark: await mediaRepo.findForensicWatermarkForMedia(
+          database,
+          media.id,
+        ),
       });
       if (dispatchResult?.providerJobId) {
         // Cancellation must address the provider by ITS job id.
@@ -1355,6 +1363,12 @@ export function createMediaService({
         videoSize: retryVideoSize,
         videoMetadata: retryVideoMetadata ?? undefined,
         thumbnailDestination: `public/thumbnails/${mediaId}/original.webp`,
+        // Read again, not stored: the switch is fixed once the video is in a
+        // lesson, and before that the course's current setting is the right one.
+        forensicWatermark: await mediaRepo.findForensicWatermarkForMedia(
+          database,
+          mediaId,
+        ),
       });
       if (dispatchResult?.providerJobId) {
         await mediaRepo.setVideoJobProviderJobId(
@@ -2052,8 +2066,21 @@ export function createMediaService({
       });
   }
 
+  /**
+   * The viewer id a lesson's token carries: the signed-in user's id when the
+   * course has the forensic watermark on, so the CDN hands them their own
+   * mix of marked pieces. Otherwise none (everyone gets the plain pieces).
+   */
+  function forensicViewer(
+    context: { forensic_watermark?: boolean | null },
+    user: PlaybackUser | undefined,
+  ): string | undefined {
+    return context.forensic_watermark && user ? user.id : undefined;
+  }
+
   function createPlaybackSegmentToken(
     manifestKey: string,
+    viewer?: string,
   ): VideoPlaybackToken | null {
     const manifestPrefix = manifestKey.replace(/\/[^/]+$/u, "");
     if (services.storage.isCdnPublicKey(manifestPrefix)) return null;
@@ -2072,6 +2099,7 @@ export function createMediaService({
     const token = services.storage.createCdnAccessToken(
       manifestPrefix,
       expiresAt,
+      viewer,
     );
     if (!token) {
       throw new AppError(
@@ -2211,7 +2239,10 @@ export function createMediaService({
         "Media delivery is not configured.",
       );
     }
-    const playbackToken = createPlaybackSegmentToken(manifestKey);
+    const playbackToken = createPlaybackSegmentToken(
+      manifestKey,
+      forensicViewer(context, user),
+    );
     notePlayback(context, user, options.logger);
     // Read alongside the chapters; access has already been checked above.
     const playbackJob = await mediaRepo.findVideoJobStateByVideoId(
@@ -2327,7 +2358,10 @@ export function createMediaService({
       context,
       { verifyManifest: false },
     );
-    const playbackToken = createPlaybackSegmentToken(manifestKey);
+    const playbackToken = createPlaybackSegmentToken(
+      manifestKey,
+      forensicViewer(context, user),
+    );
     if (!playbackToken) {
       throw new AppError(
         409,

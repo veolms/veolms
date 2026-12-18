@@ -45,6 +45,11 @@ export interface CourseTable {
    * placed, listed after the placed courses in each list's own order.
    */
   sort_position: number | null;
+  /**
+   * Veo Media marks every viewer's copy of the course's videos. Set while
+   * the course has no video; fixed from its first one.
+   */
+  forensic_watermark: Generated<boolean>;
 }
 
 export interface CategoryTable {

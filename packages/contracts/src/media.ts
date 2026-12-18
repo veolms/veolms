@@ -185,6 +185,11 @@ export const presignMediaRequestSchema = z
     fileSize: z.number().int().positive(),
     type: mediaAssetTypeSchema,
     visibility: z.enum(["public", "protected"]).default("protected"),
+    /**
+     * The course whose lesson this video is for: its forensic watermark
+     * switch decides whether Veo Media marks the video when it is encoded.
+     */
+    courseId: z.uuid().optional(),
   })
   .refine((data) => data.fileSize <= MEDIA_MAX_SIZES[data.type], {
     message: "File size exceeds maximum allowed for this media type",
@@ -379,6 +384,8 @@ export const videoJobEventSchema = z.looseObject({
   deleteMedia: z.boolean().optional(),
   thumbnailDestination: z.string().optional(),
   chapterThumbnails: chapterThumbnailCaptureSchema.optional(),
+  /** Veo Media marks each viewer's copy (the course's forensic watermark). */
+  forensicWatermark: z.boolean().optional(),
 });
 
 export const lambdaResponseSchema = z.object({

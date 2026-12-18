@@ -383,6 +383,9 @@ export function createMediaConvertDispatcher(options: {
       sourceKey: videoKey,
       outputPrefix,
       videoSize: String(payload.videoSize || 0),
+      // Veo Media's own key (AWS ignores it): the course's switch, not the
+      // Veo Media project's, decides whether this video is marked.
+      "veo:forensicWatermark": String(payload.forensicWatermark === true),
     };
 
     if (payload.videoMetadata) {

@@ -49,6 +49,8 @@ export const courseKeys = {
     [...courseKeys.all, "linked-courses", id] as const,
   partialAccess: (id: string) =>
     [...courseKeys.all, "partial-access", id] as const,
+  forensicWatermark: (id: string) =>
+    [...courseKeys.all, "forensic-watermark", id] as const,
   partialAccessOptions: () =>
     [...courseKeys.all, "partial-access-options"] as const,
   offer: (idOrSlug: string, offerSlug: string) =>
