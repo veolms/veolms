@@ -125,3 +125,39 @@ test("a partial refund with no line is refused on a bump order", async () => {
   const whole = await admin.post("/v1/refunds", { orderId });
   assert.equal(whole.status, 200, JSON.stringify(whole.body));
 });
+
+test("course revenue counts only that course's line", async () => {
+  const a = await createCourse(flow, { price: 1000 });
+  const b = await createCourse(flow, { price: 500 });
+  const orderId = await buyCart([a.id, b.id]);
+  const lineB = await lineOf(orderId, b.id);
+
+  // Stats are cached per query, so the figures after the refund ask in
+  // another way (naming the currency) to read fresh ones.
+  const statsFor = async (courseId: string, fresh = false) => {
+    const response = await admin.get<{
+      netRevenue: number;
+      refundedAmount: number;
+      totalOrders: number;
+    }>(`/v1/orders/stats?courseId=${courseId}${fresh ? "&currency=INR" : ""}`);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body.data!;
+  };
+
+  const before = await statsFor(a.id);
+  assert.equal(before.netRevenue, 1000 * 100);
+  assert.equal(before.totalOrders, 1);
+  assert.equal((await statsFor(b.id)).netRevenue, 500 * 100);
+
+  const refunded = await admin.post("/v1/refunds", {
+    orderId,
+    orderItemId: lineB.id,
+  });
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+
+  const afterA = await statsFor(a.id, true);
+  assert.equal(afterA.refundedAmount, 0);
+  assert.equal(afterA.netRevenue, 1000 * 100);
+  const afterB = await statsFor(b.id, true);
+  assert.equal(afterB.refundedAmount, 500 * 100);
+});

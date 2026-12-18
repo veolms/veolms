@@ -451,6 +451,12 @@ export function createOrderService({
     requestedCurrency: string | undefined,
   ): Promise<OrderStatsResponse> {
     const rows = await orderRepo.getOrderStatsByCurrency(database, scope, {
+      // A course filter that keeps orders makes revenue count only those
+      // courses' lines; excluding courses has no lines to single out.
+      courseId:
+        filters.courseMode === "exclude"
+          ? undefined
+          : [...(filters.courseIds ?? [])],
       where: allOf(adminOrderConditions(scope, filters)),
     });
     const selected = requestedCurrency

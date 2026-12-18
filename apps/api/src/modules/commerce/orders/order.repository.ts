@@ -382,6 +382,58 @@ function inSettledCurrency(amount: RawBuilder<number>) {
     else ${amount} end)`;
 }
 
+/** The course ids of a `courseId` filter, or undefined when it filters nothing. */
+function courseIdList(courseId: string | string[] | undefined) {
+  const ids = courseIdListFilter(courseId);
+  return ids.length > 0 ? ids : undefined;
+}
+
+/**
+ * What order `o` took for the lines of `courseIds`: the whole order total
+ * with no course filter, otherwise only the matching lines' final amounts.
+ * An order with an add-on counts for the course asked about, not the add-on.
+ */
+function matchingLineAmount(courseIds: string[] | undefined) {
+  if (!courseIds) return sql<number>`o.total_amount`;
+  return sql<number>`(select coalesce(sum(oi.final_amount), 0)
+    from order_items oi
+    where oi.order_id = o.id and oi.course_id = any(${courseIds}::uuid[]))`;
+}
+
+/**
+ * Processed refunds against order `o`. With a course filter: refunds aimed
+ * at a matching line, plus the order-level refunds (aimed at no line) in the
+ * share of the order those lines make up.
+ */
+function refundedAmountOf(courseIds: string[] | undefined) {
+  if (!courseIds) {
+    return sql<number>`(
+      select coalesce(sum(r.amount), 0)
+      from refunds r
+      where r.order_id = o.id and r.status = 'processed'
+        and ${notOfExtraPayment}
+    )`;
+  }
+  return sql<number>`(
+    (select coalesce(sum(r.amount), 0)
+      from refunds r
+      where r.order_id = o.id and r.status = 'processed'
+        and ${notOfExtraPayment}
+        and r.order_item_id in (
+          select oi.id from order_items oi
+          where oi.order_id = o.id and oi.course_id = any(${courseIds}::uuid[])
+        ))
+    + (case when o.total_amount > 0 then
+        round((select coalesce(sum(r.amount), 0)
+          from refunds r
+          where r.order_id = o.id and r.status = 'processed'
+            and ${notOfExtraPayment}
+            and r.order_item_id is null)::numeric
+          * ${matchingLineAmount(courseIds)} / o.total_amount)
+      else 0 end)
+  )`;
+}
+
 /**
  * Aggregates the cohort of orders matching `filters`, one row per currency
  * (amounts in different currencies can't be summed).
@@ -397,6 +449,9 @@ export async function getOrderStatsByCurrency(
   scope: OrderScope,
   filters: OrderStatsFilters,
 ): Promise<OrderStatsRow[]> {
+  const courseIds = courseIdList(filters.courseId);
+  const gross = inSettledCurrency(matchingLineAmount(courseIds));
+  const refunded = inSettledCurrency(refundedAmountOf(courseIds));
   let query = database
     .selectFrom("orders as o")
     .select([
@@ -408,7 +463,7 @@ export async function getOrderStatsByCurrency(
       sql<number>`count(distinct o.user_id) filter (where o.status in ('paid', 'partially_refunded'))::int`.as(
         "unique_buyers",
       ),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`o.total_amount`)} else 0 end), 0)::bigint`.as(
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${gross} else 0 end), 0)::bigint`.as(
         "gross_paid",
       ),
       // Creator earnings: successful only (matches TagMango Total Earnings).
@@ -424,27 +479,16 @@ export async function getOrderStatsByCurrency(
       sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then o.after_commission_amount else 0 end), 0)::bigint`.as(
         "stored_earnings",
       ),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') and o.after_commission_amount is null then ${inSettledCurrency(sql`o.total_amount`)} else 0 end), 0)::bigint`.as(
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') and o.after_commission_amount is null then ${gross} else 0 end), 0)::bigint`.as(
         "unstored_gross",
       ),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') and o.after_commission_amount is null then ${inSettledCurrency(sql`(
-        select coalesce(sum(r.amount), 0)
-        from refunds r
-        where r.order_id = o.id and r.status = 'processed'
-          and ${notOfExtraPayment}
-      )`)} else 0 end), 0)::bigint`.as("unstored_refunded"),
-      sql<number>`coalesce(sum(${inSettledCurrency(sql`(
-        select coalesce(sum(r.amount), 0)
-        from refunds r
-        where r.order_id = o.id and r.status = 'processed'
-          and ${notOfExtraPayment}
-      )`)}), 0)::bigint`.as("refunded_amount"),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`(
-        select coalesce(sum(r.amount), 0)
-        from refunds r
-        where r.order_id = o.id and r.status = 'processed'
-          and ${notOfExtraPayment}
-      )`)} else 0 end), 0)::bigint`.as("refunded_against_paid"),
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') and o.after_commission_amount is null then ${refunded} else 0 end), 0)::bigint`.as(
+        "unstored_refunded",
+      ),
+      sql<number>`coalesce(sum(${refunded}), 0)::bigint`.as("refunded_amount"),
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${refunded} else 0 end), 0)::bigint`.as(
+        "refunded_against_paid",
+      ),
     ])
     .groupBy(settledCurrency)
     .orderBy(settledCurrency);
@@ -463,19 +507,14 @@ export async function getOrderStatsByCurrency(
   } else if (filters.to) {
     query = query.where("o.created_at", "<=", filters.to);
   }
-  if (filters.courseId) {
-    const courseIds = Array.isArray(filters.courseId)
-      ? filters.courseId
-      : [filters.courseId];
-    if (courseIds.length > 0) {
-      query = query.where(
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM order_items oi
-          WHERE oi.order_id = o.id
-            AND oi.course_id = ANY(${courseIds}::uuid[])
-        )`,
-      );
-    }
+  if (courseIds) {
+    query = query.where(
+      sql<boolean>`EXISTS (
+        SELECT 1 FROM order_items oi
+        WHERE oi.order_id = o.id
+          AND oi.course_id = ANY(${courseIds}::uuid[])
+      )`,
+    );
   }
   if (filters.couponId) {
     query = query.where("o.coupon_id", "=", filters.couponId);
@@ -512,21 +551,21 @@ export async function getRevenueTrend(
   scope: OrderScope,
   filters: RevenueTrendFilters,
 ): Promise<RevenueTrendPoint[]> {
+  const courseIds = courseIdList(filters.courseId);
+  const gross = inSettledCurrency(matchingLineAmount(courseIds));
+  const refunded = inSettledCurrency(refundedAmountOf(courseIds));
   let query = database
     .selectFrom("orders as o")
     .select([
       sql<string>`to_char(date_trunc('day', o.created_at at time zone 'UTC'), 'YYYY-MM-DD')`.as(
         "date",
       ),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`o.total_amount`)} else 0 end), 0)::bigint`.as(
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${gross} else 0 end), 0)::bigint`.as(
         "gross_paid",
       ),
-      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`(
-        select coalesce(sum(r.amount), 0)
-        from refunds r
-        where r.order_id = o.id and r.status = 'processed'
-          and ${notOfExtraPayment}
-      )`)} else 0 end), 0)::bigint`.as("refunded_amount"),
+      sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${refunded} else 0 end), 0)::bigint`.as(
+        "refunded_amount",
+      ),
     ])
     .where(settledCurrency, "=", filters.currency)
     .groupBy(sql`date_trunc('day', o.created_at at time zone 'UTC')`)
@@ -543,19 +582,14 @@ export async function getRevenueTrend(
   } else if (filters.to) {
     query = query.where("o.created_at", "<=", filters.to);
   }
-  if (filters.courseId) {
-    const courseIds = Array.isArray(filters.courseId)
-      ? filters.courseId
-      : [filters.courseId];
-    if (courseIds.length > 0) {
-      query = query.where(
-        sql<boolean>`EXISTS (
-          SELECT 1 FROM order_items oi
-          WHERE oi.order_id = o.id
-            AND oi.course_id = ANY(${courseIds}::uuid[])
-        )`,
-      );
-    }
+  if (courseIds) {
+    query = query.where(
+      sql<boolean>`EXISTS (
+        SELECT 1 FROM order_items oi
+        WHERE oi.order_id = o.id
+          AND oi.course_id = ANY(${courseIds}::uuid[])
+      )`,
+    );
   }
 
   const rows = await query.execute();
