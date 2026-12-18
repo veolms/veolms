@@ -108,6 +108,8 @@ export interface LessonVideoUploadProps {
   uploadKey?: string;
   /** The lesson's title, shown in the upload tray. */
   uploadTitle?: string;
+  /** The lesson's course: its forensic watermark decides how the video is encoded. */
+  courseId?: string | null;
 }
 
 function toTitleCase(words: string): string {
@@ -185,6 +187,7 @@ export const LessonVideoUpload = forwardRef<
     onProcessingChange,
     uploadKey,
     uploadTitle,
+    courseId = null,
   },
   ref,
 ) {
@@ -1174,6 +1177,7 @@ export const LessonVideoUpload = forwardRef<
         label: uploadTitle || "Lesson video",
         file,
         visibility,
+        courseId,
         replacesMediaId: mediaAssetId ?? null,
         // A first video, or one replacing a video that never played, is
         // attached while it still processes.
@@ -1187,6 +1191,7 @@ export const LessonVideoUpload = forwardRef<
     [
       activeMediaId,
       attachWhileProcessing,
+      courseId,
       keeperKey,
       mediaAssetId,
       onPreviewFile,

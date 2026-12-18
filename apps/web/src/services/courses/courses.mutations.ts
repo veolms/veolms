@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type {
+  CourseForensicWatermark,
   Category,
   LessonContentKind,
   LessonContentsResponse,
@@ -804,6 +805,25 @@ export function useReorderCourseIncludes() {
         queryKey: courseKeys.preview(variables.courseId),
       });
       invalidateCoursePublicViews(queryClient, variables.courseId);
+    },
+  });
+}
+
+/** Turns the course's forensic watermark on or off (before its first video). */
+export function useSetCourseForensicWatermark(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<CourseForensicWatermark, ApiError, boolean>({
+    mutationFn: (enabled) =>
+      coursesService.setForensicWatermark(courseId, { enabled }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(courseKeys.forensicWatermark(courseId), data);
+    },
+    // Refused: the course got a video or Veo Media went away; show why.
+    onError: () => {
+      void queryClient.invalidateQueries({
+        queryKey: courseKeys.forensicWatermark(courseId),
+      });
     },
   });
 }

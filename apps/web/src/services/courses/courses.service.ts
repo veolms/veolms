@@ -3,6 +3,8 @@ import { api } from "../../lib/api-client";
 import { staticCurriculumUrl } from "../../courses/staticCurriculum";
 import type { HeroVideoPlayback, VideoPlaybackToken } from "@veolms/contracts";
 import type {
+  CourseForensicWatermark,
+  UpdateCourseForensicWatermarkRequest,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
@@ -584,6 +586,24 @@ export const coursesService = {
   /** Every partial access, for a coupon to be limited to. */
   listPartialAccessOptions: (): Promise<PartialAccessOptionsResponse> => {
     return api.get<PartialAccessOptionsResponse>("/course-offers");
+  },
+
+  getForensicWatermark: (
+    courseId: string,
+  ): Promise<CourseForensicWatermark> => {
+    return api.get<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+    );
+  },
+
+  setForensicWatermark: (
+    courseId: string,
+    payload: UpdateCourseForensicWatermarkRequest,
+  ): Promise<CourseForensicWatermark> => {
+    return api.put<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+      payload,
+    );
   },
 
   listPartialAccess: (courseId: string): Promise<PartialAccessListResponse> => {

@@ -73,6 +73,8 @@ export interface LessonContentPartProps {
   onVideoUploadActiveChange?: (active: boolean) => void;
   /** The lesson's id: its video upload keeps running when this closes. */
   lessonId?: string;
+  /** The lesson's course, sent with its video upload (forensic watermark). */
+  courseId?: string | null;
   onUploadThumbnail?: (file: File) => void | Promise<void>;
   /** Removes the lesson's own picture (the video's frame shows again). */
   onRemoveThumbnail?: () => void | Promise<void>;
@@ -196,6 +198,7 @@ export function LessonContentPart({
   youtubeImport = null,
   onVideoUploadActiveChange,
   lessonId,
+  courseId,
   onUploadThumbnail,
   onRemoveThumbnail,
   customThumbnailUrl,
@@ -382,6 +385,7 @@ export function LessonContentPart({
                 youtubeImport={youtubeImport}
                 onActiveChange={onVideoUploadActiveChange}
                 uploadKey={lessonId}
+                courseId={courseId}
                 uploadTitle={title}
                 onThumbnailAvailable={setProcessingThumbnailMediaId}
                 onProcessingComplete={() => {

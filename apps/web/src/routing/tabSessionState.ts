@@ -143,7 +143,7 @@ export const rememberSettingsTab = (tab: SettingsTab) => {
   }
 };
 
-export const rememberPlatformTab = (tab: PlatformTab) => {
+export const rememberPlatformTab = (tab: string) => {
   try {
     getSessionStorage()?.setItem(PLATFORM_TAB_SESSION_KEY, tab);
   } catch {

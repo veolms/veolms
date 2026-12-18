@@ -42,6 +42,8 @@ export interface KeptUpload {
   label: string;
   file: File;
   visibility: PresignMediaRequest["visibility"];
+  /** The lesson's course: its forensic watermark decides how the video is encoded. */
+  courseId: string | null;
   status: KeptUploadStatus;
   percent: number;
   loadedBytes: number;
@@ -194,6 +196,7 @@ async function runTransfer(key: string, controller: AbortController) {
       const result = await uploadVideoResumable({
         file: entry.file,
         visibility: entry.visibility,
+        courseId: entry.courseId,
         scope: key,
         signal: controller.signal,
         discardOnAbort: () => discarded.has(controller),
@@ -352,6 +355,7 @@ export function startKeptUpload(options: {
   label: string;
   file: File;
   visibility?: PresignMediaRequest["visibility"];
+  courseId?: string | null;
   replacesMediaId: string | null;
   attachNow: boolean;
   attach: Attach;
@@ -369,6 +373,7 @@ export function startKeptUpload(options: {
     label: options.label,
     file: options.file,
     visibility: options.visibility ?? "protected",
+    courseId: options.courseId ?? null,
     status: "uploading",
     percent: 0,
     loadedBytes: 0,

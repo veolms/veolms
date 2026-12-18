@@ -142,6 +142,7 @@ export function LessonEditContentPart({
     <LessonContentPart
       layout="page"
       lessonId={lesson.id}
+      courseId={courseId}
       draft={{
         title: fields.title,
         // The Content part has no quiz kind: a quiz lesson opens on Video.

@@ -400,6 +400,29 @@ export type UpdateCourseSettingsRequest = z.infer<
 >;
 
 /**
+ * A course's forensic watermark (Veo Media): every video of the course
+ * carries an invisible per-viewer mark. Set while the course has no video
+ * yet (`locked` once it has one); turning it on needs Veo Media connected
+ * (`available`).
+ */
+export const courseForensicWatermarkSchema = z.object({
+  enabled: z.boolean(),
+  locked: z.boolean(),
+  available: z.boolean(),
+});
+
+export const updateCourseForensicWatermarkRequestSchema = z.object({
+  enabled: z.boolean(),
+});
+
+export type CourseForensicWatermark = z.infer<
+  typeof courseForensicWatermarkSchema
+>;
+export type UpdateCourseForensicWatermarkRequest = z.infer<
+  typeof updateCourseForensicWatermarkRequestSchema
+>;
+
+/**
  * One line of a course's "This course includes" card (see
  * course-includes.ts): its title (`text`), a quieter line under it, an icon
  * and its colour. A line saved before icons and colours existed has none;

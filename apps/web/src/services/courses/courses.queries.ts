@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+  CourseForensicWatermark,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
@@ -290,6 +291,15 @@ export function usePartialAccessOptions() {
     queryKey: courseKeys.partialAccessOptions(),
     queryFn: () => coursesService.listPartialAccessOptions(),
     staleTime: 60 * 1000,
+  });
+}
+
+/** The course's forensic watermark switch and whether it can change (editor only). */
+export function useCourseForensicWatermark(courseId: string | null) {
+  return useQuery<CourseForensicWatermark, ApiError>({
+    queryKey: courseKeys.forensicWatermark(courseId ?? ""),
+    queryFn: () => coursesService.getForensicWatermark(courseId!),
+    enabled: Boolean(courseId),
   });
 }
 

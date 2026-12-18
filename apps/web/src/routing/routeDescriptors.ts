@@ -771,8 +771,13 @@ const hasOwn = <ObjectType extends object>(
   key: PropertyKey,
 ): key is keyof ObjectType => Object.prototype.hasOwnProperty.call(value, key);
 
+/**
+ * `/platform/<tab>`: core's tabs, or an id-shaped one a plugin may add; the
+ * page falls back to its first tab for one it does not have, as Analytics does.
+ */
 const isPlatformTab = (value: string) =>
-  (PLATFORM_TABS as readonly string[]).includes(value);
+  (PLATFORM_TABS as readonly string[]).includes(value) ||
+  /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /**
  * `/analytics/<tab>`: the analytics page with that section open. The
