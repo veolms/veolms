@@ -55,7 +55,6 @@ import {
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
-import { AllTasksPanel } from "./AllTasksPanel";
 import { useChatDraft } from "../store/chatDrafts.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
@@ -82,14 +81,7 @@ import type { DraftChatPerson } from "./useStartDirectChat";
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
-  | "chats"
-  | "archived"
-  | "new"
-  | "newGroup"
-  | "starred"
-  | "tasks"
-  | "settings"
-  | "groups";
+  "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -130,6 +122,7 @@ export function ChatList({
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
 }) {
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();
   const assistantUserId = assistant.data?.assistant?.userId ?? null;
@@ -168,16 +161,6 @@ export function ChatList({
           onPanel("chats");
           onSelect(roomId);
         }}
-      />
-    );
-  }
-  if (panel === "tasks") {
-    return (
-      <AllTasksPanel
-        viewerId={viewerId}
-        onBack={() => onPanel("chats")}
-        onOpen={onJumpToMessage}
-        onToast={onToast}
       />
     );
   }
@@ -273,7 +256,7 @@ export function ChatList({
                 </DropdownMenuItem>
               ) : null}
               {isStaff ? (
-                <DropdownMenuItem onClick={() => onPanel("tasks")}>
+                <DropdownMenuItem onClick={() => void navigate("/tasks")}>
                   <ListChecks size={18} aria-hidden="true" /> Tasks
                 </DropdownMenuItem>
               ) : null}

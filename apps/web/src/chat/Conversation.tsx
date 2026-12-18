@@ -7,6 +7,7 @@ import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import type {
   ChatAttachment,
   ChatMessage,
@@ -34,7 +35,6 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
-  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -86,8 +86,9 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
-import { ForwardTaskDialog } from "./ForwardTaskDialog";
-import { TaskDialog } from "./TaskDialog";
+import { ForwardDialog as ForwardTaskDialog } from "../tasks/ForwardDialog";
+import { MessageTaskDialog } from "../tasks/MessageTaskDialog";
+import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
@@ -366,7 +367,8 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
-  const chatTask = useChatTask();
+  const navigate = useNavigate();
+  const updateTask = useUpdateAnyTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -603,23 +605,22 @@ export function Conversation({
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
       case "task":
-      case "task-edit":
         setDialog({ kind: "task", message });
+        return;
+      case "task-open":
+        if (message.task?.id) void navigate(`/tasks/${message.task.id}`);
         return;
       case "task-forward":
         setDialog({ kind: "task-forward", message });
         return;
-      case "untask":
-        chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
-        return;
       case "task-todo":
       case "task-doing":
       case "task-done":
-        chatTask.mutate(
+        if (!message.task?.id) return;
+        updateTask.mutate(
           {
-            ...base,
-            change: "update",
-            task: { status: action.slice(5) as "todo" | "doing" | "done" },
+            taskId: message.task.id,
+            body: { status: action.slice(5) as "todo" | "doing" | "done" },
           },
           { onError: fail },
         );
@@ -1208,22 +1209,21 @@ export function Conversation({
       />
 
       {dialog?.kind === "task" ? (
-        <TaskDialog
+        <MessageTaskDialog
           message={dialog.message}
-          viewerId={viewerId}
+          isDirect={room.kind === "direct"}
           onClose={() => setDialog(null)}
           onToast={onToast}
         />
       ) : null}
 
-      {dialog?.kind === "task-forward" && dialog.message.task ? (
+      {dialog?.kind === "task-forward" && dialog.message.task?.id ? (
         <ForwardTaskDialog
-          taskId={dialog.message.task.id}
-          title={dialog.message.task.title}
-          currentAssigneeId={dialog.message.task.assignee?.id ?? null}
-          viewerId={viewerId}
+          task={{
+            id: dialog.message.task.id,
+            assignee: dialog.message.task.assignee,
+          }}
           onClose={() => setDialog(null)}
-          onToast={onToast}
         />
       ) : null}
 
