@@ -15,8 +15,22 @@ import {
   type QuizAssignment,
   type QuizQuestionCategory,
   type QuizQuestionType,
+  type RestoreQuizRequest,
 } from "@veolms/contracts";
 import { useQueryClient } from "@tanstack/react-query";
+import { sameValue } from "../../editing/drafts";
+import { useHistoryValue, usePageHistory } from "../../editing/history";
+import {
+  EMPTY_NAME_MESSAGE,
+  goesWithIt,
+  type PendingDelete,
+  type SaveOutcome,
+  useChangeGroup,
+  usePageSave,
+  usePendingValue,
+  usePendingValueMap,
+} from "../../editing/save";
+import { getApiError } from "../../lib/api-error";
 import { quizKeys } from "../../services/quizzes/quizzes.keys";
 import { quizzesService } from "../../services/quizzes/quizzes.service";
 import {
@@ -27,6 +41,8 @@ import {
   useDeleteQuizAssignment,
   useDeleteQuizQuestion,
   usePublishQuiz,
+  useRestoreQuiz,
+  useRestoreQuizQuestion,
   useSetQuizStatus,
   useUpdateQuizAssignment,
   useUpdateQuiz,
@@ -40,9 +56,11 @@ import {
 import {
   useCourseEditor,
   useCourseOverview,
+  useGetThingUses,
   useMyCourses,
   useUpdateLesson,
 } from "../../services/courses";
+import { lessonNotesKeys } from "../../services/lesson-notes";
 import { type ThemedSelectOption } from "../../ThemedSelect";
 import { type DescribedSelectOption } from "../../components/lesson-editor/DescribedSelect";
 import { selectQuizAssignment } from "../quizAssignmentSelection";
@@ -62,7 +80,14 @@ import { useAuthStore } from "../../store/auth.store";
 import { useCapabilities } from "../../services/authorization";
 import type { QuizAiResult } from "../../services/question-ai";
 import { useQuizAiAvailable } from "../ai/QuizAiTools";
-import { keptQuestionOf, useKeptQuizWork } from "./useKeptQuizWork";
+import {
+  keptQuestionOf,
+  type KeptQuestion,
+  type KeptQuizDetails,
+  type KeptQuizRules,
+  useKeptQuizWork,
+} from "./useKeptQuizWork";
+import { useKeptQuestionCopies } from "./useKeptQuestionCopies";
 import {
   optionsForNewQuestion,
   type OptionDraft,
@@ -130,6 +155,32 @@ export interface QuizAuthoringProps {
    * closed, so it opens again from the saved quiz, not this copy's values.
    */
   active?: boolean;
+  /**
+   * "page": Edit lesson page — edits wait for header Save and share pending
+   * values across the Quiz part and the note's builder panel.
+   * "self" (default): standalone Quiz builder auto-save behavior.
+   */
+  saveMode?: "page" | "self";
+  /**
+   * Page mode: a lesson with no quiz shows a blank one, and only makes it on
+   * the server once this turns false (the person has touched it), so looking
+   * at the Quiz part leaves no empty quiz behind.
+   */
+  deferNewQuiz?: boolean;
+}
+
+function rulesOfAssignment(a: QuizAssignment): KeptQuizRules {
+  return {
+    passPercentage: a.passPercentage,
+    maxAttempts: a.maxAttempts,
+    timeLimitMinutes: a.timeLimitSeconds ? a.timeLimitSeconds / 60 : 0,
+    shuffleQuestions: a.shuffleQuestions,
+    shuffleOptions: a.shuffleOptions,
+    availableFrom: toDateTimeLocal(a.availableFrom),
+    availableUntil: toDateTimeLocal(a.availableUntil),
+    feedbackMode: a.feedbackMode,
+    required: a.required,
+  };
 }
 
 /** Every state, query, mutation, effect and handler of the quiz builder. */
@@ -150,7 +201,10 @@ export function useQuizAuthoring({
   previewHref = null,
   onPublished,
   active = true,
+  saveMode = "self",
+  deferNewQuiz = false,
 }: QuizAuthoringProps) {
+  const isPageMode = saveMode === "page";
   const isEmbeddedAuthoring = Boolean(courseId && lessonId);
   const quizzes = useMyQuizzes();
   const myCourses = useMyCourses({
@@ -225,6 +279,13 @@ export function useQuizAuthoring({
   );
   const editingQuestionIdRef = useRef(editingQuestionId);
   editingQuestionIdRef.current = editingQuestionId;
+  // Edits typed onto an optimistic `temp-q-*` question before its server POST
+  // settles, so `addQuestion.onSuccess` promotes them onto the real id.
+  const tempQuestionEditsRef = useRef<Map<string, KeptQuestion>>(new Map());
+  // Those edits once the question has its real id, waiting for the render
+  // that knows it (the page's store takes a value only for a question it
+  // has seen). Option ids are the server's.
+  const arrivedQuestionEditsRef = useRef<Map<string, KeptQuestion>>(new Map());
   // Kept stable across ID swaps (temp-q-* -> real id, or published -> cloned
   // draft id on first edit) so the open question stays mounted with its cursor.
   const [editingStableKey, setEditingStableKey] = useState<string | null>(null);
@@ -469,6 +530,29 @@ export function useQuizAuthoring({
   const hasExplicitlyDeletedOrDetachedRef = useRef(false);
   const deleteQuizMutation = useDeleteQuiz();
   const deleteAssignmentMutation = useDeleteQuizAssignment();
+  const restoreQuizMutation = useRestoreQuiz();
+  const restoreQuestionMutation = useRestoreQuizQuestion();
+  const getThingUses = useGetThingUses(effectiveCourseId ?? "");
+  const {
+    askDelete,
+    queueDelete,
+    cancelDelete,
+    save: savePage,
+    queueRename,
+    queuedDeletes,
+  } = usePageSave();
+  const { pushAdd, pushPendingDelete, finalize } = usePageHistory();
+  const [queuedDeletedQuestionIdsHere, setQueuedDeletedQuestionIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const queuedDeletedRef = useRef<Set<string>>(new Set());
+  const questionIdRemapRef = useRef<Map<string, string>>(new Map());
+  const [queuedQuizDeleteHere, setQueuedQuizDelete] = useState(false);
+  const [queuedDetachHere, setQueuedDetach] = useState(false);
+  const creatingNewQuizRef = useRef(false);
+  // "New quiz" could not make its quiz: said, so typing never goes nowhere.
+  const [newQuizError, setNewQuizError] = useState<unknown>(null);
+  const assignmentsSnapshotRef = useRef<unknown>(undefined);
   const [showDeleteConfirm, setShowDeleteConfirmState] = useState(false);
   const [showDetachConfirm, setShowDetachConfirmState] = useState(false);
   // An old refusal must not show when a dialog opens again.
@@ -534,12 +618,41 @@ export function useQuizAuthoring({
     courseId,
     lessonId,
   ]);
+  // Deletes waiting for Save, from this editor or another of the same quiz
+  // (the Quiz part and a note's panel): the page's list is the one truth.
+  const queuedQuizDelete =
+    queuedQuizDeleteHere ||
+    (quizId !== null && queuedDeletes.has(`quiz:${quizId}`));
+  const queuedDetach =
+    queuedDetachHere ||
+    (assignment !== null &&
+      assignment !== undefined &&
+      queuedDeletes.has(`quiz-detach:${assignment.id}`));
+  const queuedDeletedQuestionIds = useMemo<ReadonlySet<string>>(() => {
+    const prefix = `quiz-question:${quizId ?? ""}:`;
+    const ids = new Set(queuedDeletedQuestionIdsHere);
+    for (const key of queuedDeletes) {
+      if (quizId && key.startsWith(prefix)) ids.add(key.slice(prefix.length));
+    }
+    return ids;
+  }, [queuedDeletedQuestionIdsHere, queuedDeletes, quizId]);
+  const queuedQuestionIdsRef = useRef(queuedDeletedQuestionIds);
+  queuedQuestionIdsRef.current = queuedDeletedQuestionIds;
+  /** Waiting for deletion, by its id now or the id it had before a copy. */
+  const isQuestionQueued = useCallback((id: string) => {
+    if (queuedDeletedRef.current.has(id)) return true;
+    for (const [before, after] of questionIdRemapRef.current) {
+      if (after === id && queuedQuestionIdsRef.current.has(before)) return true;
+    }
+    return queuedQuestionIdsRef.current.has(id);
+  }, []);
+
   // The draft, or the newest version when nothing is in draft: the server
   // sends questions for this version only.
   const version = quiz.data?.editableVersion ?? undefined;
 
   useEffect(() => {
-    if (initialQuizId) return;
+    if (isPageMode || initialQuizId) return;
 
     browserDraftHydratedRef.current = true;
     let savedDraft: QuizBuilderBrowserDraft | null = null;
@@ -573,10 +686,22 @@ export function useQuizAuthoring({
     setAvailableFrom(savedDraft.assignment.availableFrom);
     setAvailableUntil(savedDraft.assignment.availableUntil);
     setFeedbackMode(savedDraft.assignment.feedbackMode);
-  }, [draftAccountId, initialQuizId, lessonTitle, unscopedDraftStorageKey]);
+  }, [
+    draftAccountId,
+    initialQuizId,
+    isPageMode,
+    lessonTitle,
+    unscopedDraftStorageKey,
+  ]);
 
   useEffect(() => {
-    if (!browserDraftHydratedRef.current || quizId || !draftStorageKey) return;
+    if (
+      isPageMode ||
+      !browserDraftHydratedRef.current ||
+      quizId ||
+      !draftStorageKey
+    )
+      return;
 
     const draft: QuizBuilderBrowserDraft = {
       title: quizTitle,
@@ -618,6 +743,7 @@ export function useQuizAuthoring({
       // The in-memory editor remains the source of truth for this session.
     }
   }, [
+    isPageMode,
     description,
     draftQuestions,
     draftStorageKey,
@@ -633,6 +759,109 @@ export function useQuizAuthoring({
     availableUntil,
     quizId,
     quizTitle,
+  ]);
+
+  // "New quiz" in page mode creates an empty draft quiz on the server at once
+  // so every edit lives under a real quiz id (undo removes the added quiz).
+  useEffect(() => {
+    if (
+      !isPageMode ||
+      !active ||
+      initialQuizId ||
+      quizId ||
+      !courseId ||
+      !lessonId ||
+      hasExplicitlyDeletedOrDetachedRef.current ||
+      assignments.isPending ||
+      creatingNewQuizRef.current
+    ) {
+      return;
+    }
+    const existing = (assignments.data ?? []).find(
+      (item) => item.lessonId === lessonId && item.courseId === courseId,
+    );
+    if (existing) {
+      setQuizId(existing.quizId);
+      return;
+    }
+    if (deferNewQuiz) return;
+    creatingNewQuizRef.current = true;
+    setNewQuizError(null);
+    const title = lessonTitle?.trim() || "Untitled quiz";
+    void quizzesService
+      .create({ title })
+      .then((created) => {
+        qc.setQueryData(quizKeys.detail(created.id), created);
+        void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+        lastLoadedQuizIdRef.current = created.id;
+        setQuizId(created.id);
+        setQuizTitle(created.title);
+        setDetailsLoadedFor(created.id);
+        lastSavedDetailsRef.current = {
+          title: created.title,
+          description: "",
+          instructions: "",
+        };
+        pushAdd({
+          label: `Quiz '${created.title}'`,
+          part: "quiz",
+          thing: `quiz:${created.id}`,
+          // Undo still works after this editor is gone (another lesson).
+          action: { kind: "quiz.add", ids: { quizId: created.id } },
+          remove: async () => {
+            try {
+              await quizzesService.deleteQuiz(created.id);
+              hasExplicitlyDeletedOrDetachedRef.current = true;
+              setQuizId(null);
+              qc.removeQueries({ queryKey: quizKeys.detail(created.id) });
+              onQuizDeleted?.();
+              return { ok: true };
+            } catch (error) {
+              return {
+                ok: false,
+                reason: quizErrorMessage(error) ?? "Couldn't remove the quiz.",
+              };
+            }
+          },
+          restore: async () => {
+            try {
+              await quizzesService.restoreQuiz(created.id, { assignments: [] });
+              hasExplicitlyDeletedOrDetachedRef.current = false;
+              setQuizId(created.id);
+              await qc.invalidateQueries({
+                queryKey: quizKeys.detail(created.id),
+              });
+              return { ok: true };
+            } catch (error) {
+              return {
+                ok: false,
+                reason:
+                  quizErrorMessage(error) ?? "Couldn't bring back the quiz.",
+              };
+            }
+          },
+        });
+      })
+      .catch((error: unknown) => {
+        setNewQuizError(error);
+      })
+      .finally(() => {
+        creatingNewQuizRef.current = false;
+      });
+  }, [
+    active,
+    assignments.data,
+    assignments.isPending,
+    courseId,
+    deferNewQuiz,
+    initialQuizId,
+    isPageMode,
+    lessonId,
+    lessonTitle,
+    onQuizDeleted,
+    pushAdd,
+    qc,
+    quizId,
   ]);
 
   useEffect(() => {
@@ -945,9 +1174,679 @@ export function useQuizAuthoring({
     ],
   );
 
+  // Pending shared values and tab-wide history (page mode only).
+  const thingKey =
+    isPageMode && quizId ? (`quiz:${quizId}` as const) : undefined;
+  const loadedDetailsServer = useMemo<KeptQuizDetails | undefined>(
+    () =>
+      isPageMode && quizId && detailsLoadedFor === quizId && quiz.data
+        ? {
+            title: quiz.data.title,
+            description: quiz.data.description ?? "",
+            instructions: quiz.data.editableVersion?.instructions ?? "",
+          }
+        : undefined,
+    [detailsLoadedFor, isPageMode, quiz.data, quizId],
+  );
+  const detailsPending = usePendingValue<KeptQuizDetails>(
+    `quiz:${quizId ?? "none"}.details`,
+    { label: "Quiz details", server: loadedDetailsServer, lessonId },
+  );
+
+  const loadedRulesServer = useMemo<KeptQuizRules | undefined>(
+    () =>
+      isPageMode &&
+      quizId &&
+      rulesLoadedFrom &&
+      rulesLoadedFrom.quizId === quizId
+        ? rulesOfAssignment(rulesLoadedFrom)
+        : undefined,
+    [isPageMode, quizId, rulesLoadedFrom],
+  );
+  const rulesPending = usePendingValue<KeptQuizRules>(
+    `quiz:${quizId ?? "none"}.rules`,
+    { label: "Quiz rules", server: loadedRulesServer, lessonId },
+  );
+
+  const serverQuestionItems = useMemo(
+    () =>
+      (version?.questions ?? []).map((q, index) => ({
+        id: q.id,
+        path: `quiz:${quizId ?? "none"}.question:${q.id}`,
+        label: `Question ${index + 1}`,
+        server: keptQuestionOf(q),
+      })),
+    [quizId, version?.questions],
+  );
+  const pendingQuestions = usePendingValueMap<KeptQuestion>(
+    serverQuestionItems,
+    {
+      lessonId,
+      enabled: isPageMode && Boolean(quizId) && !queuedQuizDelete,
+    },
+  );
+
+  // Sync local details state with shared pending value (page mode).
+  const lastDetailsSyncRef = useRef<KeptQuizDetails | null>(null);
+  const currentDetails = useMemo<KeptQuizDetails>(
+    () => ({ title: quizTitle, description, instructions }),
+    [description, instructions, quizTitle],
+  );
+  useEffect(() => {
+    if (!isPageMode || !loadedDetailsServer || queuedQuizDelete) return;
+    const prevSync = lastDetailsSyncRef.current;
+    if (!prevSync) {
+      lastDetailsSyncRef.current = currentDetails;
+      if (
+        detailsPending.value &&
+        !sameValue(detailsPending.value, currentDetails)
+      ) {
+        lastDetailsSyncRef.current = detailsPending.value;
+        setQuizTitle(detailsPending.value.title);
+        setDescription(detailsPending.value.description);
+        setInstructions(detailsPending.value.instructions);
+      }
+      return;
+    }
+    if (!sameValue(currentDetails, prevSync)) {
+      lastDetailsSyncRef.current = currentDetails;
+      detailsPending.set(currentDetails);
+    } else if (
+      detailsPending.value &&
+      !sameValue(detailsPending.value, currentDetails)
+    ) {
+      lastDetailsSyncRef.current = detailsPending.value;
+      setQuizTitle(detailsPending.value.title);
+      setDescription(detailsPending.value.description);
+      setInstructions(detailsPending.value.instructions);
+    }
+  }, [
+    currentDetails,
+    detailsPending,
+    isPageMode,
+    loadedDetailsServer,
+    queuedQuizDelete,
+  ]);
+  useEffect(() => {
+    lastDetailsSyncRef.current = null;
+  }, [quizId]);
+
+  // Sync local rules state with shared pending value (page mode).
+  const lastRulesSyncRef = useRef<KeptQuizRules | null>(null);
+  const currentRules = useMemo<KeptQuizRules>(
+    () => ({
+      passPercentage,
+      maxAttempts,
+      timeLimitMinutes,
+      shuffleQuestions,
+      shuffleOptions,
+      availableFrom,
+      availableUntil,
+      feedbackMode,
+      required,
+    }),
+    [
+      availableFrom,
+      availableUntil,
+      feedbackMode,
+      maxAttempts,
+      passPercentage,
+      required,
+      shuffleOptions,
+      shuffleQuestions,
+      timeLimitMinutes,
+    ],
+  );
+  useEffect(() => {
+    if (!isPageMode || !loadedRulesServer || queuedQuizDelete || queuedDetach)
+      return;
+    const prevSync = lastRulesSyncRef.current;
+    const applyRulesState = (next: KeptQuizRules) => {
+      setPassPercentage(next.passPercentage);
+      setMaxAttempts(next.maxAttempts);
+      setTimeLimitMinutes(next.timeLimitMinutes);
+      setShuffleQuestions(next.shuffleQuestions);
+      setShuffleOptions(next.shuffleOptions);
+      setAvailableFrom(next.availableFrom);
+      setAvailableUntil(next.availableUntil);
+      setFeedbackMode(next.feedbackMode as typeof feedbackMode);
+      setRequired(next.required);
+    };
+    if (!prevSync) {
+      lastRulesSyncRef.current = currentRules;
+      if (rulesPending.value && !sameValue(rulesPending.value, currentRules)) {
+        lastRulesSyncRef.current = rulesPending.value;
+        applyRulesState(rulesPending.value);
+      }
+      return;
+    }
+    if (!sameValue(currentRules, prevSync)) {
+      lastRulesSyncRef.current = currentRules;
+      rulesPending.set(currentRules);
+    } else if (
+      rulesPending.value &&
+      !sameValue(rulesPending.value, currentRules)
+    ) {
+      lastRulesSyncRef.current = rulesPending.value;
+      applyRulesState(rulesPending.value);
+    }
+  }, [
+    currentRules,
+    isPageMode,
+    loadedRulesServer,
+    queuedDetach,
+    queuedQuizDelete,
+    rulesPending,
+  ]);
+  useEffect(() => {
+    lastRulesSyncRef.current = null;
+  }, [quizId, assignment?.id]);
+
+  // Sync currently open question with shared pending value (page mode).
+  const lastOpenQuestionSyncRef = useRef<{
+    id: string;
+    value: KeptQuestion;
+  } | null>(null);
+  const currentOpenQuestion = useMemo<KeptQuestion>(
+    () => ({
+      questionType,
+      prompt,
+      points,
+      explanation,
+      category,
+      answerLimits,
+      options,
+    }),
+    [
+      answerLimits,
+      category,
+      explanation,
+      options,
+      points,
+      prompt,
+      questionType,
+    ],
+  );
+  const currentOpenQuestionRef = useRef(currentOpenQuestion);
+  currentOpenQuestionRef.current = currentOpenQuestion;
+  useEffect(() => {
+    if (
+      !isPageMode ||
+      !quizId ||
+      !editingQuestionId ||
+      editingQuestionId.startsWith("temp-q-") ||
+      queuedQuizDelete
+    ) {
+      lastOpenQuestionSyncRef.current = null;
+      return;
+    }
+    const qPath = `quiz:${quizId}.question:${editingQuestionId}`;
+    const shared = pendingQuestions.get(editingQuestionId);
+    const applyOpen = (next: KeptQuestion) => {
+      setQuestionType(next.questionType);
+      setPrompt(next.prompt);
+      setPoints(next.points);
+      setPointsInput(String(next.points));
+      setExplanation(next.explanation);
+      setCategory(next.category);
+      setAnswerLimits(next.answerLimits);
+      setAnswerLimitsInput({
+        minLength: String(next.answerLimits.minLength),
+        maxLength: String(next.answerLimits.maxLength),
+      });
+      setOptions(next.options);
+    };
+    const prev = lastOpenQuestionSyncRef.current;
+    const arrived = arrivedQuestionEditsRef.current.get(editingQuestionId);
+    if (arrived && (!prev || prev.id !== editingQuestionId)) {
+      // Typed while the new question was on its way: kept, as unsaved.
+      arrivedQuestionEditsRef.current.delete(editingQuestionId);
+      lastOpenQuestionSyncRef.current = {
+        id: editingQuestionId,
+        value: arrived,
+      };
+      pendingQuestions.set(qPath, arrived);
+      if (!sameValue(arrived, currentOpenQuestion)) applyOpen(arrived);
+      return;
+    }
+    if (!prev || prev.id !== editingQuestionId) {
+      lastOpenQuestionSyncRef.current = {
+        id: editingQuestionId,
+        value: currentOpenQuestion,
+      };
+      if (shared && !sameValue(shared, currentOpenQuestion)) {
+        lastOpenQuestionSyncRef.current = {
+          id: editingQuestionId,
+          value: shared,
+        };
+        applyOpen(shared);
+      }
+      return;
+    }
+    if (!sameValue(currentOpenQuestion, prev.value)) {
+      lastOpenQuestionSyncRef.current = {
+        id: editingQuestionId,
+        value: currentOpenQuestion,
+      };
+      pendingQuestions.set(qPath, currentOpenQuestion);
+    } else if (shared && !sameValue(shared, currentOpenQuestion)) {
+      lastOpenQuestionSyncRef.current = {
+        id: editingQuestionId,
+        value: shared,
+      };
+      applyOpen(shared);
+    }
+  }, [
+    currentOpenQuestion,
+    editingQuestionId,
+    isPageMode,
+    pendingQuestions,
+    queuedQuizDelete,
+    quizId,
+  ]);
+
+  // A new question closed before it arrived: what was typed on it waits in
+  // the page's store like any other unsaved question.
+  useEffect(() => {
+    if (!isPageMode || !quizId) return;
+    for (const [id, edits] of [...arrivedQuestionEditsRef.current]) {
+      if (id === editingQuestionId) continue;
+      if (!serverQuestionItems.some((item) => item.id === id)) continue;
+      arrivedQuestionEditsRef.current.delete(id);
+      pendingQuestions.set(`quiz:${quizId}.question:${id}`, edits);
+    }
+  }, [
+    editingQuestionId,
+    isPageMode,
+    pendingQuestions,
+    quizId,
+    serverQuestionItems,
+  ]);
+
+  // Tab-wide undo/redo history for quiz details, rules, and open question (Task 12).
+  const detailsHistoryReady =
+    isPageMode &&
+    Boolean(quizId) &&
+    detailsLoadedFor === quizId &&
+    !queuedQuizDelete;
+  const rulesHistoryReady =
+    isPageMode &&
+    Boolean(quizId && rulesLoadedFrom && rulesLoadedFrom.quizId === quizId) &&
+    !queuedQuizDelete &&
+    !queuedDetach;
+  const openQuestionIndex = (version?.questions ?? []).findIndex(
+    (q) => q.id === editingQuestionId,
+  );
+  const openQuestionNumber = openQuestionIndex >= 0 ? openQuestionIndex + 1 : 1;
+  const questionHistoryReady =
+    isPageMode &&
+    Boolean(
+      quizId && editingQuestionId && !editingQuestionId.startsWith("temp-q-"),
+    ) &&
+    !queuedQuizDelete;
+  const qHistPrefix = `quiz:${quizId ?? "none"}.question:${editingQuestionId ?? "none"}`;
+
+  // The title is never empty for long and never sent empty (page mode): it
+  // goes back to the saved name, with a line saying why.
+  const savedQuizTitle = loadedDetailsServer?.title;
+  const savedQuizTitleRef = useRef(savedQuizTitle);
+  savedQuizTitleRef.current = savedQuizTitle;
+  const quizTitleRef = useRef(quizTitle);
+  quizTitleRef.current = quizTitle;
+  const [nameNotice, setNameNotice] = useState<string | null>(null);
+  // The name put back with the line: the line stays until the title changes
+  // from it (typing), not just because it is no longer empty.
+  const putBackQuizTitleRef = useRef<string | null>(null);
+  const putBackSavedQuizTitle = useCallback((say: boolean) => {
+    const saved = savedQuizTitleRef.current;
+    if (saved === undefined) return;
+    if (quizTitleRef.current !== saved) setQuizTitle(saved);
+    if (say) {
+      putBackQuizTitleRef.current = saved;
+      setNameNotice(EMPTY_NAME_MESSAGE);
+    }
+  }, []);
+  const quizTitlePath = `quiz:${quizId ?? "none"}.title`;
+  useEffect(() => {
+    if (!isPageMode || savedQuizTitle === undefined) return;
+    if (quizTitle.trim()) {
+      if (quizTitle !== putBackQuizTitleRef.current) setNameNotice(null);
+      return;
+    }
+    // Being typed: leaving the box puts the name back.
+    const active = document.activeElement;
+    if (active?.closest(`[data-edit-path="${quizTitlePath}"]`)) return;
+    putBackSavedQuizTitle(true);
+  }, [
+    isPageMode,
+    putBackSavedQuizTitle,
+    quizTitle,
+    quizTitlePath,
+    savedQuizTitle,
+  ]);
+  const finishQuizTitle = useCallback(() => {
+    if (isPageMode && !quizTitleRef.current.trim()) putBackSavedQuizTitle(true);
+  }, [isPageMode, putBackSavedQuizTitle]);
+  const escapeQuizTitle = useCallback(() => {
+    if (isPageMode) putBackSavedQuizTitle(false);
+  }, [isPageMode, putBackSavedQuizTitle]);
+
+  // A quiz named in notes or other lessons: Save asks before renaming it.
+  // One on no lesson yet (made here) that this course does not show
+  // either is shown nowhere: the uses route does not know it (404).
+  const quizOnNoLesson = !assignment;
+  // This lesson is one of the lessons using it, so it is not "another".
+  const quizHeldHere = Boolean(
+    assignment && assignment.lessonId === effectiveLessonId,
+  );
+  useEffect(() => {
+    if (!isPageMode || !quizId || savedQuizTitle === undefined) return;
+    const renamedQuizId = quizId;
+    const rename = {
+      id: `quiz:${renamedQuizId}`,
+      label: "Quiz",
+      from: savedQuizTitle,
+      to: quizTitle.trim() || savedQuizTitle,
+      shownIn: async () => {
+        try {
+          const uses = await getThingUses("quiz", renamedQuizId);
+          return {
+            notes: uses.notes,
+            otherLessons: Math.max(0, uses.lessons - (quizHeldHere ? 1 : 0)),
+          };
+        } catch (error) {
+          if (quizOnNoLesson && getApiError(error).status === 404) return {};
+          throw error;
+        }
+      },
+    };
+    queueRename(rename);
+    // No clean-up when this editor goes: another editor of the same thing
+    // may still send it, and Save asks only about renames it sends.
+  }, [
+    getThingUses,
+    isPageMode,
+    queueRename,
+    quizHeldHere,
+    quizId,
+    quizOnNoLesson,
+    quizTitle,
+    savedQuizTitle,
+  ]);
+
+  const titleHistory = useHistoryValue({
+    path: quizTitlePath,
+    label: "Quiz title",
+    part: "quiz",
+    thing: thingKey,
+    value: quizTitle,
+    server: loadedDetailsServer?.title,
+    // An undo to an empty title puts the saved name back instead.
+    apply: (title) =>
+      title.trim() ? setQuizTitle(title) : putBackSavedQuizTitle(true),
+    kind: "text",
+    ready: detailsHistoryReady,
+  });
+  const descriptionHistory = useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.description`,
+    label: "Quiz description",
+    part: "quiz",
+    thing: thingKey,
+    value: description,
+    server: loadedDetailsServer?.description,
+    apply: setDescription,
+    kind: "text",
+    ready: detailsHistoryReady,
+  });
+  const instructionsHistory = useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.instructions`,
+    label: "Quiz instructions",
+    part: "quiz",
+    thing: thingKey,
+    value: instructions,
+    server: loadedDetailsServer?.instructions,
+    apply: setInstructions,
+    kind: "text",
+    ready: detailsHistoryReady,
+  });
+  // A save sends the texts trimmed: the boxes take that without a step.
+  const detailsRebaseRef = useRef({
+    title: titleHistory.rebase,
+    description: descriptionHistory.rebase,
+    instructions: instructionsHistory.rebase,
+  });
+  detailsRebaseRef.current = {
+    title: titleHistory.rebase,
+    description: descriptionHistory.rebase,
+    instructions: instructionsHistory.rebase,
+  };
+
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.required`,
+    label: "Quiz required",
+    part: "quiz",
+    thing: thingKey,
+    value: required,
+    server: loadedRulesServer?.required,
+    apply: setRequired,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.passPercentage`,
+    label: "Pass percentage",
+    part: "quiz",
+    thing: thingKey,
+    value: passPercentage,
+    server: loadedRulesServer?.passPercentage,
+    apply: setPassPercentage,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.maxAttempts`,
+    label: "Maximum attempts",
+    part: "quiz",
+    thing: thingKey,
+    value: maxAttempts,
+    server: loadedRulesServer?.maxAttempts,
+    apply: setMaxAttempts,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.timeLimitMinutes`,
+    label: "Time limit",
+    part: "quiz",
+    thing: thingKey,
+    value: timeLimitMinutes,
+    server: loadedRulesServer?.timeLimitMinutes,
+    apply: setTimeLimitMinutes,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.shuffleQuestions`,
+    label: "Shuffle questions",
+    part: "quiz",
+    thing: thingKey,
+    value: shuffleQuestions,
+    server: loadedRulesServer?.shuffleQuestions,
+    apply: setShuffleQuestions,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.shuffleOptions`,
+    label: "Shuffle options",
+    part: "quiz",
+    thing: thingKey,
+    value: shuffleOptions,
+    server: loadedRulesServer?.shuffleOptions,
+    apply: setShuffleOptions,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.availableFrom`,
+    label: "Available from",
+    part: "quiz",
+    thing: thingKey,
+    value: availableFrom,
+    server: loadedRulesServer?.availableFrom,
+    apply: setAvailableFrom,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.availableUntil`,
+    label: "Available until",
+    part: "quiz",
+    thing: thingKey,
+    value: availableUntil,
+    server: loadedRulesServer?.availableUntil,
+    apply: setAvailableUntil,
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+  useHistoryValue({
+    path: `quiz:${quizId ?? "none"}.feedbackMode`,
+    label: "Feedback mode",
+    part: "quiz",
+    thing: thingKey,
+    value: feedbackMode,
+    server: loadedRulesServer?.feedbackMode as typeof feedbackMode | undefined,
+    apply: (v) => setFeedbackMode(v),
+    kind: "step",
+    ready: rulesHistoryReady,
+  });
+
+  useHistoryValue({
+    path: `${qHistPrefix}.prompt`,
+    label: `Question ${openQuestionNumber} prompt`,
+    part: "quiz",
+    thing: thingKey,
+    value: prompt,
+    apply: setPrompt,
+    kind: "text",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.questionType`,
+    label: `Question ${openQuestionNumber} type`,
+    part: "quiz",
+    thing: thingKey,
+    value: questionType,
+    apply: setQuestionType,
+    kind: "step",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.points`,
+    label: `Question ${openQuestionNumber} points`,
+    part: "quiz",
+    thing: thingKey,
+    value: points,
+    apply: (next) => {
+      setPoints(next);
+      setPointsInput(String(next));
+    },
+    kind: "step",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.explanation`,
+    label: `Question ${openQuestionNumber} explanation`,
+    part: "quiz",
+    thing: thingKey,
+    value: explanation,
+    apply: setExplanation,
+    kind: "text",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.category`,
+    label: `Question ${openQuestionNumber} category`,
+    part: "quiz",
+    thing: thingKey,
+    value: category,
+    apply: setCategory,
+    kind: "step",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.answerLimits`,
+    label: `Question ${openQuestionNumber} answer length`,
+    part: "quiz",
+    thing: thingKey,
+    value: answerLimits,
+    apply: (next) => {
+      setAnswerLimits(next);
+      setAnswerLimitsInput({
+        minLength: String(next.minLength),
+        maxLength: String(next.maxLength),
+      });
+    },
+    kind: "step",
+    ready: questionHistoryReady,
+  });
+  useHistoryValue({
+    path: `${qHistPrefix}.options`,
+    label: `Question ${openQuestionNumber} options`,
+    part: "quiz",
+    thing: thingKey,
+    value: options,
+    apply: setOptions,
+    kind: "text",
+    ready: questionHistoryReady,
+  });
+
+  const remapAfterClone = useCallback(
+    (
+      oldQuestions: readonly SavedQuestion[],
+      newQuestions: readonly SavedQuestion[],
+      /** What a save just sent for one question: its copy reads like this. */
+      sent?: { id: string; prompt: string; questionType: string },
+    ) => {
+      if (!quizId) return;
+      // The copy is read by place, which is only safe when the list kept its
+      // shape: a question deleted meanwhile moves the places. The edit then
+      // stays with its old id, and shows as "was deleted" until discarded.
+      if (oldQuestions.length !== newQuestions.length) return;
+      for (let i = 0; i < oldQuestions.length; i += 1) {
+        const oldQ = oldQuestions[i];
+        const newQ = newQuestions[i];
+        if (!oldQ || !newQ || oldQ.id === newQ.id) continue;
+        const expected = sent && sent.id === oldQ.id ? sent : oldQ;
+        if (
+          expected.prompt !== newQ.prompt ||
+          expected.questionType !== newQ.questionType
+        )
+          continue;
+        questionIdRemapRef.current.set(oldQ.id, newQ.id);
+        pendingQuestions.move(
+          `quiz:${quizId}.question:${oldQ.id}`,
+          `quiz:${quizId}.question:${newQ.id}`,
+          `Question ${i + 1}`,
+          keptQuestionOf(newQ),
+        );
+        if (queuedDeletedRef.current.has(oldQ.id)) {
+          queuedDeletedRef.current.delete(oldQ.id);
+          queuedDeletedRef.current.add(newQ.id);
+          setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
+        }
+        if (editingQuestionIdRef.current === oldQ.id) {
+          editingQuestionIdRef.current = newQ.id;
+          setEditingQuestionId(newQ.id);
+        }
+      }
+    },
+    [pendingQuestions, quizId],
+  );
+
   const flushDetailsPersistence = useCallback(
     (overrideTitle?: string, overrideDesc?: string, overrideInstr?: string) => {
-      if (!quizId || !editsSettings) return;
+      if (isPageMode || !quizId || !editsSettings) return;
       // Put back and waiting for Keep: sent after it (see `useKeptQuizWork`).
       if (keptWorkRef.current?.detailsHeld) return;
       const t = (
@@ -1032,6 +1931,7 @@ export function useQuizAuthoring({
       );
     },
     [
+      isPageMode,
       quizId,
       editsSettings,
       quizTitle,
@@ -1044,6 +1944,18 @@ export function useQuizAuthoring({
 
   const scheduleAutoSaveDetails = useCallback(
     (overrideTitle?: string, overrideDesc?: string, overrideInstr?: string) => {
+      if (isPageMode) {
+        if (!quizId) return;
+        const next: KeptQuizDetails = {
+          title: overrideTitle !== undefined ? overrideTitle : quizTitle,
+          description: overrideDesc !== undefined ? overrideDesc : description,
+          instructions:
+            overrideInstr !== undefined ? overrideInstr : instructions,
+        };
+        lastDetailsSyncRef.current = next;
+        detailsPending.set(next);
+        return;
+      }
       if (detailsTimerRef.current !== null) {
         window.clearTimeout(detailsTimerRef.current);
       }
@@ -1051,7 +1963,15 @@ export function useQuizAuthoring({
         flushDetailsPersistence(overrideTitle, overrideDesc, overrideInstr);
       }, 750);
     },
-    [flushDetailsPersistence],
+    [
+      description,
+      detailsPending,
+      flushDetailsPersistence,
+      instructions,
+      isPageMode,
+      quizId,
+      quizTitle,
+    ],
   );
 
   const flushQuestionSave = useCallback(
@@ -1064,6 +1984,7 @@ export function useQuizAuthoring({
       overrideQuestionId?: string,
       extra?: QuestionSaveExtra,
     ) => {
+      if (isPageMode) return;
       if (questionDebounceRef.current !== null) {
         window.clearTimeout(questionDebounceRef.current);
         questionDebounceRef.current = null;
@@ -1164,6 +2085,7 @@ export function useQuizAuthoring({
       } else send();
     },
     [
+      isPageMode,
       quizId,
       editingQuestionId,
       prompt,
@@ -1241,6 +2163,35 @@ export function useQuizAuthoring({
       extra?: QuestionSaveExtra,
     ) => {
       if (!editingQuestionId) return;
+      if (isPageMode) {
+        if (!quizId) return;
+        const rawPoints =
+          overridePoints !== undefined ? overridePoints : points;
+        const qPoints =
+          Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : 1;
+        const next: KeptQuestion = {
+          questionType: overrideType ?? questionType,
+          prompt: overridePrompt !== undefined ? overridePrompt : prompt,
+          points: qPoints,
+          explanation: overrideExpl !== undefined ? overrideExpl : explanation,
+          category: extra?.category !== undefined ? extra.category : category,
+          answerLimits: extra?.answerLimits ?? answerLimits,
+          options: overrideOptions ?? options,
+        };
+        if (editingQuestionId.startsWith("temp-q-")) {
+          tempQuestionEditsRef.current.set(editingQuestionId, next);
+          return;
+        }
+        lastOpenQuestionSyncRef.current = {
+          id: editingQuestionId,
+          value: next,
+        };
+        pendingQuestions.set(
+          `quiz:${quizId}.question:${editingQuestionId}`,
+          next,
+        );
+        return;
+      }
       if (!quizId && editingQuestionId.startsWith("temp-q-")) {
         flushQuestionSave(
           overrideType,
@@ -1268,7 +2219,20 @@ export function useQuizAuthoring({
         );
       }, 700);
     },
-    [editingQuestionId, flushQuestionSave, quizId],
+    [
+      answerLimits,
+      category,
+      editingQuestionId,
+      explanation,
+      flushQuestionSave,
+      isPageMode,
+      options,
+      pendingQuestions,
+      points,
+      prompt,
+      questionType,
+      quizId,
+    ],
   );
 
   const selectType = (nextType: QuizQuestionType) => {
@@ -1399,6 +2363,20 @@ export function useQuizAuthoring({
   );
   openQuestionForEditingRef.current = editQuestion;
 
+  // A question typed before its quiz was copied follows it into the copy.
+  useKeptQuestionCopies({
+    quizId,
+    // A question waiting to be deleted is hidden: no one can close it again.
+    questions: (version?.questions ?? []).filter(
+      (question) => !queuedDeletedQuestionIds.has(question.id),
+    ),
+    settled: !quiz.isFetching,
+    openQuestionId: editingQuestionId,
+    enabled: isPageMode && !queuedQuizDelete && !queuedDetach && editsQuestions,
+    resolveAgain: pendingQuestions.resolveAgain,
+    openQuestion: editQuestion,
+  });
+
   const handleToggleExpandQuestion = (question: EditableQuestion) => {
     if (!editsQuestions) return;
     if (editingQuestionId === question.id) {
@@ -1423,21 +2401,20 @@ export function useQuizAuthoring({
   const questionStableKey = (id: string) =>
     id === editingQuestionId && editingStableKey ? editingStableKey : id;
 
-  // Hidden (another quiz or part shown): the open question is saved and
-  // closed. The same quiz may be edited elsewhere meanwhile; opened again,
-  // it shows the saved quiz instead of this copy's older values.
+  // Hidden (another quiz or part shown): in self mode, the open question is saved and
+  // closed so the saved quiz reloads cleanly. In page mode, pendingValues shares everything.
   const wasActiveRef = useRef(active);
   useEffect(() => {
     const wasActive = wasActiveRef.current;
     wasActiveRef.current = active;
-    if (active || !wasActive) return;
+    if (isPageMode || active || !wasActive) return;
     const openId = editingQuestionIdRef.current;
     if (!openId) return;
     flushQuestionSaveRef.current();
     // A question still being added stays open: its save waits for the
     // server's id, and goes out only while it is the one being edited.
     if (!openId.startsWith("temp-q-")) setEditingQuestionId(null);
-  }, [active]);
+  }, [active, isPageMode]);
 
   /**
    * Questions AI wrote for this lecture go into the quiz like questions
@@ -1485,6 +2462,10 @@ export function useQuizAuthoring({
   const handleAddNewQuestion = (
     newType: QuizQuestionType = "single_choice",
   ) => {
+    if (!quizId && isPageMode) {
+      addWhenReadyRef.current = newType;
+      return;
+    }
     if (!quizId) {
       const nextIdx = draftQuestions.length + 1;
       const newQuestion: QuizBuilderQuestionDraft = {
@@ -1563,6 +2544,73 @@ export function useQuizAuthoring({
             setEditingQuestionId((currentId) =>
               currentId === tempQuestionId ? realQ.id : currentId,
             );
+            const draftedTemp =
+              tempQuestionEditsRef.current.get(tempQuestionId);
+            tempQuestionEditsRef.current.delete(tempQuestionId);
+            if (isPageMode) {
+              const inFlight =
+                editingQuestionIdRef.current === tempQuestionId
+                  ? currentOpenQuestionRef.current
+                  : draftedTemp;
+              // The optimistic options' ids become the server's, by place.
+              const typed = inFlight
+                ? {
+                    ...inFlight,
+                    options: inFlight.options.map((option, index) => {
+                      const real = realQ.options[index];
+                      return real && option.id?.startsWith("temp-opt-")
+                        ? { ...option, id: real.id }
+                        : option;
+                    }),
+                  }
+                : undefined;
+              // Only what was typed: a question added and not touched is
+              // not a change.
+              if (typed && !sameValue(typed, keptQuestionOf(realQ))) {
+                arrivedQuestionEditsRef.current.set(realQ.id, typed);
+              }
+              pushAdd({
+                label: "Add question",
+                part: "quiz",
+                thing: `quiz:${quizId}`,
+                action: {
+                  kind: "quizQuestion.add",
+                  ids: { quizId, questionId: realQ.id },
+                },
+                remove: async () => {
+                  try {
+                    await quizzesService.deleteQuestion(quizId, realQ.id);
+                    await qc.invalidateQueries({
+                      queryKey: quizKeys.detail(quizId),
+                    });
+                    return { ok: true };
+                  } catch (error) {
+                    return {
+                      ok: false,
+                      reason:
+                        quizErrorMessage(error) ??
+                        "Couldn't remove the question.",
+                    };
+                  }
+                },
+                restore: async () => {
+                  try {
+                    await quizzesService.restoreQuestion(quizId, realQ.id);
+                    await qc.invalidateQueries({
+                      queryKey: quizKeys.detail(quizId),
+                    });
+                    return { ok: true };
+                  } catch (error) {
+                    return {
+                      ok: false,
+                      reason:
+                        quizErrorMessage(error) ??
+                        "Couldn't bring back the question.",
+                    };
+                  }
+                },
+              });
+            }
             if (pendingSaveAfterCreateRef.current) {
               pendingSaveAfterCreateRef.current = false;
               // Through the ref: the `flushQuestionSave` of the click that
@@ -1583,6 +2631,7 @@ export function useQuizAuthoring({
           }
         },
         onError: () => {
+          tempQuestionEditsRef.current.delete(tempQuestionId);
           qc.setQueryData<Quiz>(quizKeys.detail(quizId), (prev) =>
             withEditableQuestions(prev, (questions) =>
               questions.filter((q) => q.id !== tempQuestionId),
@@ -1596,8 +2645,19 @@ export function useQuizAuthoring({
     );
   };
 
+  // A question asked for before the lesson's quiz exists (the first touch of
+  // the Quiz part makes it): added as soon as it does, not lost with the
+  // local draft the quiz then replaces.
+  const addWhenReadyRef = useRef<QuizQuestionType | null>(null);
+  useEffect(() => {
+    if (!quizId || !version || !addWhenReadyRef.current) return;
+    const wanted = addWhenReadyRef.current;
+    addWhenReadyRef.current = null;
+    handleAddNewQuestion(wanted);
+  });
+
   const flushAssignmentPersistence = useCallback(() => {
-    if (!assignment || !editsSettings) return;
+    if (isPageMode || !assignment || !editsSettings) return;
     if (keptWorkRef.current?.rulesHeld) return;
     if (assignmentTimerRef.current !== null) {
       window.clearTimeout(assignmentTimerRef.current);
@@ -1627,6 +2687,7 @@ export function useQuizAuthoring({
       },
     );
   }, [
+    isPageMode,
     assignment,
     editsSettings,
     assignmentPayload,
@@ -1635,14 +2696,14 @@ export function useQuizAuthoring({
   ]);
 
   const scheduleAutoSaveAssignment = useCallback(() => {
-    if (!assignment) return;
+    if (isPageMode || !assignment) return;
     if (assignmentTimerRef.current !== null) {
       window.clearTimeout(assignmentTimerRef.current);
     }
     assignmentTimerRef.current = window.setTimeout(() => {
       flushAssignmentPersistence();
     }, 750);
-  }, [assignment, flushAssignmentPersistence]);
+  }, [assignment, flushAssignmentPersistence, isPageMode]);
 
   const assignPublishedVersion = (
     publishedQuiz: NonNullable<typeof quiz.data>,
@@ -1719,6 +2780,292 @@ export function useQuizAuthoring({
     );
   };
 
+  const finalizeQuizHistory = useCallback(() => {
+    if (isPageMode && quizId) {
+      finalize(`quiz:${quizId}`);
+    }
+  }, [finalize, isPageMode, quizId]);
+
+  const detailsDirty =
+    isPageMode &&
+    Boolean(
+      quizId && loadedDetailsServer && !queuedQuizDelete && !queuedDetach,
+    ) &&
+    !sameValue(currentDetails, loadedDetailsServer);
+  const rulesDirty =
+    isPageMode &&
+    Boolean(
+      quizId && loadedRulesServer && !queuedQuizDelete && !queuedDetach,
+    ) &&
+    !sameValue(currentRules, loadedRulesServer);
+  const dirtyQuestionIds = useMemo(
+    () =>
+      isPageMode && !queuedQuizDelete && !queuedDetach
+        ? pendingQuestions.dirtyIds.filter(
+            (id) => !queuedDeletedQuestionIds.has(id),
+          )
+        : [],
+    [
+      isPageMode,
+      pendingQuestions.dirtyIds,
+      queuedDeletedQuestionIds,
+      queuedDetach,
+      queuedQuizDelete,
+    ],
+  );
+  const unsavedQuizPaths = useMemo(() => {
+    if (!isPageMode || !quizId || queuedQuizDelete || queuedDetach) return [];
+    return [
+      ...(detailsDirty ? [`quiz:${quizId}.details`] : []),
+      ...(rulesDirty ? [`quiz:${quizId}.rules`] : []),
+      ...dirtyQuestionIds.map((id) => `quiz:${quizId}.question:${id}`),
+    ];
+  }, [
+    detailsDirty,
+    dirtyQuestionIds,
+    isPageMode,
+    queuedDetach,
+    queuedQuizDelete,
+    quizId,
+    rulesDirty,
+  ]);
+  const hasUnsavedPageChanges = unsavedQuizPaths.length > 0;
+
+  const saveQuizGroup = useCallback(async (): Promise<SaveOutcome> => {
+    if (!quizId) return { ok: true };
+    let latestDetails = detailsPending.value ?? currentDetails;
+    if (!latestDetails.title.trim() && loadedDetailsServer) {
+      // Saved while the box was empty: the saved name stays.
+      latestDetails = { ...latestDetails, title: loadedDetailsServer.title };
+      putBackSavedQuizTitle(true);
+    }
+    const latestRules = rulesPending.value ?? currentRules;
+    const prevQuestions =
+      qc.getQueryData<Quiz>(quizKeys.detail(quizId))?.editableVersion
+        ?.questions ?? [];
+
+    for (let i = 0; i < prevQuestions.length; i += 1) {
+      const q = prevQuestions[i]!;
+      if (isQuestionQueued(q.id)) continue;
+      const pendingQ = pendingQuestions.get(q.id);
+      if (!pendingQ) continue;
+      const isDirtyQ = pendingQuestions.dirtyIds.includes(q.id);
+      if (!isDirtyQ) continue;
+      const problem = quizQuestionProblem({
+        questionType: pendingQ.questionType,
+        prompt: pendingQ.prompt,
+        options: pendingQ.options,
+        answerLimits: pendingQ.answerLimits,
+      });
+      if (problem) {
+        setUnfinishedQuestion({ number: i + 1, problem });
+        return {
+          ok: false,
+          reason: `Question ${i + 1} is not finished: ${problem}.`,
+        };
+      }
+    }
+    setUnfinishedQuestion(null);
+
+    const dirtyOrigIds = [...dirtyQuestionIds];
+
+    try {
+      if (detailsDirty && editsSettings) {
+        const beforeQuestions =
+          qc.getQueryData<Quiz>(quizKeys.detail(quizId))?.editableVersion
+            ?.questions ?? [];
+        const updatedQuiz = await quizzesService.update(quizId, {
+          title: latestDetails.title.trim(),
+          description: latestDetails.description.trim() || null,
+          instructions: latestDetails.instructions.trim() || null,
+        });
+        const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
+        remapAfterClone(beforeQuestions, nextQuestions);
+        qc.setQueryData(quizKeys.detail(quizId), updatedQuiz);
+        lastSavedDetailsRef.current = {
+          title: latestDetails.title.trim(),
+          description: latestDetails.description.trim(),
+          instructions: latestDetails.instructions.trim(),
+        };
+        // Forgotten only while it is still what was sent: typing during
+        // the save stays unsaved.
+        const nowDetails = detailsPending.peek();
+        if (nowDetails === undefined || sameValue(nowDetails, latestDetails)) {
+          // The boxes take the trimmed texts in the same render as their
+          // history bases: no step for what the person did not type.
+          const trimmed = lastSavedDetailsRef.current;
+          if (!sameValue(trimmed, latestDetails)) {
+            for (const key of ["title", "description", "instructions"] as const)
+              if (latestDetails[key] !== trimmed[key])
+                detailsRebaseRef.current[key](trimmed[key]);
+            lastDetailsSyncRef.current = trimmed;
+            setQuizTitle(trimmed.title);
+            setDescription(trimmed.description);
+            setInstructions(trimmed.instructions);
+          }
+          detailsPending.set(undefined);
+        }
+      }
+
+      if (rulesDirty && assignment && editsSettings) {
+        await quizzesService.updateAssignment(assignment.id, {
+          required: latestRules.required,
+          passPercentage: latestRules.passPercentage,
+          maxAttempts: latestRules.maxAttempts,
+          timeLimitSeconds:
+            latestRules.timeLimitMinutes > 0
+              ? Math.round(latestRules.timeLimitMinutes * 60)
+              : null,
+          shuffleQuestions: latestRules.shuffleQuestions,
+          shuffleOptions: latestRules.shuffleOptions,
+          feedbackMode: latestRules.feedbackMode as typeof feedbackMode,
+          availableFrom: latestRules.availableFrom
+            ? new Date(latestRules.availableFrom)
+            : null,
+          availableUntil: latestRules.availableUntil
+            ? new Date(latestRules.availableUntil)
+            : null,
+          ...(assignmentVersionId
+            ? { quizVersionId: assignmentVersionId }
+            : {}),
+        });
+        void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+        const nowRules = rulesPending.peek();
+        if (nowRules === undefined || sameValue(nowRules, latestRules))
+          rulesPending.set(undefined);
+      }
+
+      for (const origId of dirtyOrigIds) {
+        // A copy of a published quiz gives its questions new ids: the
+        // question is read from the page's store at its id now, not from
+        // this render's list.
+        const currentId = questionIdRemapRef.current.get(origId) ?? origId;
+        if (isQuestionQueued(currentId)) continue;
+        const currentPath = `quiz:${quizId}.question:${currentId}`;
+        if (!pendingQuestions.isUnsaved(currentPath)) continue;
+        const pendingQ = pendingQuestions.read(currentPath);
+        if (!pendingQ) continue;
+        const beforeQuestions =
+          qc.getQueryData<Quiz>(quizKeys.detail(quizId))?.editableVersion
+            ?.questions ?? [];
+        const updatedQuiz = await quizzesService.updateQuestion(
+          quizId,
+          currentId,
+          {
+            ...questionSavePayload({
+              questionType: pendingQ.questionType,
+              prompt: pendingQ.prompt,
+              points:
+                Number.isFinite(pendingQ.points) && pendingQ.points > 0
+                  ? pendingQ.points
+                  : 1,
+              explanation: pendingQ.explanation,
+              importance: null,
+              category: pendingQ.category,
+              answerLimits: pendingQ.answerLimits,
+              options: pendingQ.options,
+            }),
+            // The page edits no stars: left out, the question keeps its own.
+            importance: undefined,
+          },
+        );
+        const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
+        remapAfterClone(beforeQuestions, nextQuestions, {
+          id: currentId,
+          prompt: pendingQ.prompt.trim(),
+          questionType: pendingQ.questionType,
+        });
+        qc.setQueryData(quizKeys.detail(quizId), updatedQuiz);
+        const finalId = questionIdRemapRef.current.get(currentId) ?? currentId;
+        const finalPath = `quiz:${quizId}.question:${finalId}`;
+        // Typed on during the save: it stays unsaved, to be sent next time.
+        if (sameValue(pendingQuestions.read(finalPath), pendingQ))
+          pendingQuestions.clear(finalPath);
+      }
+
+      // The quiz carries its own copy of its assignments, and the page reads
+      // that one over the list's: new rules need it read again, or the boxes
+      // go back to the old rules. Last, so a question save's answer can't
+      // be overwritten by an older read.
+      if (rulesDirty && assignment && editsSettings)
+        void qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: quizErrorMessage(error) ?? "Couldn't save the quiz.",
+      };
+    }
+  }, [
+    assignment,
+    assignmentVersionId,
+    currentDetails,
+    currentRules,
+    detailsDirty,
+    detailsPending,
+    dirtyQuestionIds,
+    editsSettings,
+    isQuestionQueued,
+    loadedDetailsServer,
+    pendingQuestions,
+    putBackSavedQuizTitle,
+    qc,
+    quizId,
+    remapAfterClone,
+    rulesDirty,
+    rulesPending,
+  ]);
+
+  useChangeGroup(
+    isPageMode && quizId
+      ? {
+          id: `quiz:${quizId}`,
+          label: quizTitle.trim() || "Quiz",
+          part: "quiz",
+          order: 30,
+          unsaved: unsavedQuizPaths,
+          problem: null,
+          save: saveQuizGroup,
+        }
+      : null,
+  );
+
+  const saveQuizForPublish = useCallback(async (): Promise<boolean> => {
+    if (!isPageMode || !quizId) return true;
+    // Every question delete of this quiz waiting on the page, whichever
+    // editor queued it.
+    const prefix = `quiz-question:${quizId}:`;
+    const deleteKeys = [
+      ...new Set([
+        ...[...queuedDeletedRef.current].map((qId) => `${prefix}${qId}`),
+        ...[...queuedDeletes].filter((key) => key.startsWith(prefix)),
+      ]),
+    ];
+    return await savePage({
+      groups: [`quiz:${quizId}`],
+      deletes: deleteKeys,
+    });
+  }, [isPageMode, queuedDeletes, quizId, savePage]);
+
+  // Publishing waits for Save first: a second click meanwhile is the same
+  // publish, not another one.
+  const savingToPublishRef = useRef(false);
+  const [savingToPublish, setSavingToPublish] = useState(false);
+  const saveThenPublish = (go: () => void) => {
+    if (savingToPublishRef.current) return;
+    savingToPublishRef.current = true;
+    setSavingToPublish(true);
+    void saveQuizForPublish()
+      .then((ok) => {
+        if (ok) go();
+      })
+      .finally(() => {
+        savingToPublishRef.current = false;
+        setSavingToPublish(false);
+      });
+  };
+
   /**
    * Makes the edits to an assigned quiz reach its learners: publishes the
    * draft the edits were saved into, then points the lesson at it. Editing a
@@ -1783,6 +3130,7 @@ export function useQuizAuthoring({
               .filter((item) => item.publishedAt)
               .at(-1);
             if (published) moveLessonToVersion(published.id);
+            finalizeQuizHistory();
             onPublished?.();
           },
         },
@@ -1805,6 +3153,10 @@ export function useQuizAuthoring({
     }
     setPublishNotice(null);
     statusAtClickRef.current = { quizId, status: quiz.data?.status };
+    if (isPageMode) {
+      saveThenPublish(publishChangesNow);
+      return;
+    }
     // Carried on by the effect below.
     setPublishStep("save");
   };
@@ -1832,21 +3184,34 @@ export function useQuizAuthoring({
     if (!version) return;
     if (heldByKeptWork()) return;
     if (heldByUnfinishedQuestion()) return;
-    if (
-      version.publishedAt &&
-      quiz.data &&
-      effectiveCourseId &&
-      effectiveLessonId
-    ) {
-      assignPublishedVersion(quiz.data);
-    } else {
-      publish.mutate(
-        { id: quizId, visibility },
-        effectiveCourseId && effectiveLessonId
-          ? { onSuccess: assignPublishedVersion }
-          : undefined,
-      );
+    const runPublishAndAttach = () => {
+      if (
+        version.publishedAt &&
+        quiz.data &&
+        effectiveCourseId &&
+        effectiveLessonId
+      ) {
+        assignPublishedVersion(quiz.data);
+        finalizeQuizHistory();
+      } else {
+        publish.mutate(
+          { id: quizId, visibility },
+          effectiveCourseId && effectiveLessonId
+            ? {
+                onSuccess: (publishedQuiz) => {
+                  assignPublishedVersion(publishedQuiz);
+                  finalizeQuizHistory();
+                },
+              }
+            : { onSuccess: () => finalizeQuizHistory() },
+        );
+      }
+    };
+    if (isPageMode) {
+      saveThenPublish(runPublishAndAttach);
+      return;
     }
+    runPublishAndAttach();
   };
 
   useEffect(() => {
@@ -2000,6 +3365,7 @@ export function useQuizAuthoring({
   }, [quiz.data?.versions, assignmentVersionId]);
 
   const anyError =
+    newQuizError ||
     create.error ||
     addQuestion.error ||
     updateQuestion.error ||
@@ -2078,6 +3444,7 @@ export function useQuizAuthoring({
     if (assign.error) assign.reset();
     if (updateAssignment.error) updateAssignment.reset();
     if (updateQuiz.error) updateQuiz.reset();
+    setNewQuizError(null);
     setPublishNotice(null);
   };
   // The failed-save notice goes once none is left (retried, or its question
@@ -2095,9 +3462,40 @@ export function useQuizAuthoring({
         : publishNotice === "status-changed"
           ? "Someone else changed whether this quiz is shown to learners, so nothing was published. The quiz is refreshed; check it, then try again."
           : null);
-  const editableQuestions: readonly EditableQuestion[] = quizId
-    ? (version?.questions ?? [])
-    : draftQuestions;
+  const editableQuestions: readonly EditableQuestion[] = useMemo(() => {
+    const baseQuestions: readonly EditableQuestion[] = quizId
+      ? (version?.questions ?? [])
+      : draftQuestions;
+    return baseQuestions
+      .filter((q) => !queuedDeletedQuestionIds.has(q.id))
+      .map((q) => {
+        if (!isPageMode) return q;
+        const edited = pendingQuestions.get(q.id);
+        if (!edited) return q;
+        return {
+          ...q,
+          questionType: edited.questionType,
+          prompt: edited.prompt,
+          points: edited.points,
+          explanation: edited.explanation || null,
+          category: edited.category,
+          answerLimits: edited.answerLimits,
+          options: edited.options.map((opt, idx) => ({
+            id: opt.id ?? `${q.id}-opt-${idx}`,
+            text: opt.text,
+            isCorrect: opt.isCorrect,
+            feedback: opt.feedback || null,
+          })),
+        };
+      });
+  }, [
+    draftQuestions,
+    isPageMode,
+    pendingQuestions,
+    queuedDeletedQuestionIds,
+    quizId,
+    version?.questions,
+  ]);
   const canPersistBrowserDraft = Boolean(
     quizTitle.trim() || lessonTitle?.trim(),
   );
@@ -2121,6 +3519,7 @@ export function useQuizAuthoring({
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
   const publishingChanges =
+    savingToPublish ||
     publishStep !== null ||
     asksStatus ||
     publish.isPending ||
@@ -2164,10 +3563,10 @@ export function useQuizAuthoring({
 
   /** Takes a question out: a draft's at once, a saved one on the server. */
   const removeQuestion = (question: EditableQuestion) => {
-    if (editingQuestionId === question.id) {
-      setEditingQuestionId(null);
-    }
     if (question.id.startsWith("temp-q-")) {
+      if (editingQuestionId === question.id) {
+        setEditingQuestionId(null);
+      }
       if (!quizId) {
         setDraftQuestions((current) =>
           current.filter((q) => q.id !== question.id),
@@ -2181,31 +3580,529 @@ export function useQuizAuthoring({
       }
       return;
     }
-    if (quizId) {
-      deleteQuestion.mutate(
-        { quizId, questionId: question.id },
-        // Its kept work is of a question that is gone now.
-        {
-          onSuccess: () => {
-            keptWorkRef.current?.forgetDeletedQuestion(question.id);
-            deletedQuestionIdsRef.current.add(question.id);
-            queuedQuestionSavesRef.current.delete(question.id);
-            // Only its own failed save goes; another question's stays.
-            failedQuestionSavesRef.current.delete(question.id);
-            if (!hasFailedSave(quizId)) {
-              setQuestionSaveStatus((curr) =>
-                curr === "failed" ? null : curr,
-              );
-              // Clears the error shown for it (not while another save is on
-              // its way: resetting would cut it loose from its callbacks).
-              if (updateQuestion.error && !questionSaveInFlightRef.current)
-                updateQuestion.reset();
-            }
+    if (!isPageMode) {
+      if (editingQuestionId === question.id) {
+        setEditingQuestionId(null);
+      }
+      if (quizId) {
+        deleteQuestion.mutate(
+          { quizId, questionId: question.id },
+          // Its kept work is of a question that is gone now.
+          {
+            onSuccess: () => {
+              keptWorkRef.current?.forgetDeletedQuestion(question.id);
+              deletedQuestionIdsRef.current.add(question.id);
+              queuedQuestionSavesRef.current.delete(question.id);
+              // Only its own failed save goes; another question's stays.
+              failedQuestionSavesRef.current.delete(question.id);
+              if (!hasFailedSave(quizId)) {
+                setQuestionSaveStatus((curr) =>
+                  curr === "failed" ? null : curr,
+                );
+                // Clears the error shown for it (not while another save is
+                // on its way: resetting would cut it loose from its
+                // callbacks).
+                if (updateQuestion.error && !questionSaveInFlightRef.current)
+                  updateQuestion.reset();
+              }
+            },
           },
+        );
+      }
+      return;
+    }
+    if (!quizId) return;
+    const qIndex = (version?.questions ?? []).findIndex(
+      (q) => q.id === question.id,
+    );
+    const questionLabel = `Question ${qIndex >= 0 ? qIndex + 1 : editableQuestions.length}`;
+    const targetQuizId = quizId;
+    const origQuestionId = question.id;
+    const deleteKey = `quiz-question:${targetQuizId}:${origQuestionId}`;
+
+    const resolveQId = () =>
+      questionIdRemapRef.current.get(origQuestionId) ?? origQuestionId;
+
+    const stageHide = () => {
+      const currId = resolveQId();
+      queuedDeletedRef.current.add(currId);
+      setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
+      if (editingQuestionIdRef.current === currId) {
+        setEditingQuestionId(null);
+        setEditingStableKey(null);
+      }
+      const pending: PendingDelete = {
+        key: deleteKey,
+        label: questionLabel,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        send: async () => {
+          const finalQId = resolveQId();
+          try {
+            await quizzesService.deleteQuestion(targetQuizId, finalQId);
+            queuedDeletedRef.current.delete(finalQId);
+            setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
+            pendingQuestions.clear(`quiz:${targetQuizId}.question:${finalQId}`);
+            await qc.invalidateQueries({
+              queryKey: quizKeys.detail(targetQuizId),
+            });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason:
+                quizErrorMessage(error) ?? "Couldn't delete the question.",
+            };
+          }
         },
-      );
+        bringBack: () => {
+          const curr = resolveQId();
+          queuedDeletedRef.current.delete(origQuestionId);
+          queuedDeletedRef.current.delete(curr);
+          setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
+        },
+        restoreSaved: async () => {
+          const finalQId = resolveQId();
+          try {
+            await restoreQuestionMutation.mutateAsync({
+              quizId: targetQuizId,
+              questionId: finalQId,
+            });
+            await qc.invalidateQueries({
+              queryKey: quizKeys.detail(targetQuizId),
+            });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason:
+                quizErrorMessage(error) ?? "Couldn't bring back the question.",
+            };
+          }
+        },
+        serverAction: () => ({
+          kind: "quizQuestion.delete",
+          ids: { quizId: targetQuizId, questionId: resolveQId() },
+        }),
+      };
+      queueDelete(pending);
+    };
+
+    // Learners' answers point at the published question (a draft's copy
+    // leads back to it): ask with that id, not a fresh copy's.
+    const publishedQuestionId =
+      [...questionIdRemapRef.current].find(
+        ([, copy]) => copy === origQuestionId,
+      )?.[0] ?? origQuestionId;
+    const countsUses =
+      Boolean(effectiveCourseId) && !publishedQuestionId.startsWith("temp-");
+    void askDelete({
+      kind: "question",
+      name: questionLabel,
+      uses: countsUses
+        ? () => getThingUses("question", publishedQuestionId)
+        : undefined,
+    }).then((yes) => {
+      if (!yes) return;
+      stageHide();
+      pushPendingDelete({
+        deleteKey,
+        label: questionLabel,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        cancel: () => cancelDelete(deleteKey),
+        requeue: () => stageHide(),
+      });
+    });
+  };
+
+  /** The waiting details and every question's kept work of a quiz let go. */
+  const dropQuizDrafts = (targetQuizId: string) => {
+    detailsPending.set(undefined);
+    // The questions' map is switched off while a removal waits, so it lists
+    // none: read them from the cache and from the copies made on the way.
+    const questionIds = new Set([
+      ...(
+        qc.getQueryData<Quiz>(quizKeys.detail(targetQuizId))?.editableVersion
+          ?.questions ?? []
+      ).map((q) => q.id),
+      ...questionIdRemapRef.current.keys(),
+      ...questionIdRemapRef.current.values(),
+    ]);
+    for (const qId of questionIds) {
+      pendingQuestions.forget(`quiz:${targetQuizId}.question:${qId}`);
     }
   };
+
+  const openDeleteConfirm = useCallback(() => {
+    if (!isPageMode) {
+      setShowDeleteConfirm(true);
+      return;
+    }
+    if (!quizId) return;
+    const targetQuizId = quizId;
+    const labelTitle = quizTitle.trim() || "Untitled quiz";
+    const qCount = editableQuestions.length;
+    const rawAssignments = quiz.data?.assignments?.length
+      ? quiz.data.assignments
+      : assignment
+        ? [assignment]
+        : [];
+    const assignmentsForRestore: RestoreQuizRequest["assignments"] =
+      rawAssignments.map((a) => ({
+        lessonId: a.lessonId,
+        quizVersionId: a.quizVersionId,
+        required: a.required,
+        passPercentage: a.passPercentage,
+        maxAttempts: a.maxAttempts,
+        timeLimitSeconds: a.timeLimitSeconds,
+        shuffleQuestions: a.shuffleQuestions,
+        shuffleOptions: a.shuffleOptions,
+        feedbackMode: a.feedbackMode,
+        availableFrom: a.availableFrom ? new Date(a.availableFrom) : null,
+        availableUntil: a.availableUntil ? new Date(a.availableUntil) : null,
+      }));
+    const deleteKey = `quiz:${targetQuizId}`;
+    const deleteLabel = `Quiz '${labelTitle}'`;
+
+    const filterAssignmentsOut = () => {
+      if (!effectiveCourseId) return;
+      assignmentsSnapshotRef.current = qc.getQueryData(
+        quizKeys.courseAssignments(effectiveCourseId),
+      );
+      qc.setQueryData(
+        quizKeys.courseAssignments(effectiveCourseId),
+        (old: unknown) => {
+          if (!old) return old;
+          if (Array.isArray(old)) {
+            return old.filter(
+              (a: { quizId?: string }) => a.quizId !== targetQuizId,
+            );
+          }
+          if (
+            typeof old === "object" &&
+            old !== null &&
+            "assignments" in old &&
+            Array.isArray((old as { assignments: unknown[] }).assignments)
+          ) {
+            return {
+              ...(old as object),
+              assignments: (
+                old as { assignments: { quizId?: string }[] }
+              ).assignments.filter((a) => a.quizId !== targetQuizId),
+            };
+          }
+          return old;
+        },
+      );
+    };
+
+    const stageQuizDelete = () => {
+      hasExplicitlyDeletedOrDetachedRef.current = true;
+      setQueuedQuizDelete(true);
+      filterAssignmentsOut();
+      const pending: PendingDelete = {
+        key: deleteKey,
+        label: deleteLabel,
+        detail: qCount > 0 ? goesWithIt(qCount, "question") : undefined,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        send: async () => {
+          try {
+            await quizzesService.deleteQuiz(targetQuizId);
+            rulesPending.set(undefined);
+            // Every question's kept work goes with the quiz.
+            dropQuizDrafts(targetQuizId);
+            qc.removeQueries({ queryKey: quizKeys.detail(targetQuizId) });
+            void qc.invalidateQueries({ queryKey: quizKeys.all });
+            void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason: quizErrorMessage(error) ?? "Couldn't delete the quiz.",
+            };
+          }
+        },
+        bringBack: () => {
+          hasExplicitlyDeletedOrDetachedRef.current = false;
+          setQueuedQuizDelete(false);
+          if (
+            effectiveCourseId &&
+            assignmentsSnapshotRef.current !== undefined
+          ) {
+            qc.setQueryData(
+              quizKeys.courseAssignments(effectiveCourseId),
+              assignmentsSnapshotRef.current,
+            );
+          }
+          // The snapshot is from before the removal: read the list again so
+          // a quiz another lesson got meanwhile is not lost from it.
+          if (effectiveCourseId) {
+            void qc.invalidateQueries({
+              queryKey: quizKeys.courseAssignments(effectiveCourseId),
+            });
+          }
+          void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+        },
+        restoreSaved: async () => {
+          try {
+            await restoreQuizMutation.mutateAsync({
+              id: targetQuizId,
+              payload: { assignments: assignmentsForRestore },
+            });
+            hasExplicitlyDeletedOrDetachedRef.current = false;
+            setQueuedQuizDelete(false);
+            await qc.invalidateQueries({ queryKey: quizKeys.all });
+            void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason:
+                quizErrorMessage(error) ?? "Couldn't bring back the quiz.",
+            };
+          }
+        },
+        serverAction: () => ({
+          kind: "quiz.delete",
+          ids: {
+            quizId: targetQuizId,
+            ...(effectiveCourseId ? { courseId: effectiveCourseId } : {}),
+            ...(effectiveLessonId ? { lessonId: effectiveLessonId } : {}),
+          },
+          body: { assignments: assignmentsForRestore },
+        }),
+      };
+      queueDelete(pending);
+      onQuizDeleted?.();
+    };
+
+    void askDelete({
+      kind: "quiz",
+      name: labelTitle,
+      detail: qCount > 0 ? goesWithIt(qCount, "question") : undefined,
+      uses: effectiveCourseId
+        ? () => getThingUses("quiz", targetQuizId)
+        : undefined,
+    }).then((yes) => {
+      if (!yes) return;
+      stageQuizDelete();
+      pushPendingDelete({
+        deleteKey,
+        label: deleteLabel,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        cancel: () => cancelDelete(deleteKey),
+        requeue: () => stageQuizDelete(),
+      });
+    });
+  }, [
+    askDelete,
+    assignment,
+    cancelDelete,
+    detailsPending,
+    editableQuestions.length,
+    effectiveCourseId,
+    effectiveLessonId,
+    getThingUses,
+    isPageMode,
+    onQuizDeleted,
+    pendingQuestions,
+    pushPendingDelete,
+    qc,
+    queueDelete,
+    quiz.data,
+    quizId,
+    quizTitle,
+    restoreQuizMutation,
+    rulesPending,
+  ]);
+
+  const openDetachConfirm = useCallback(() => {
+    if (!isPageMode) {
+      setShowDetachConfirm(true);
+      return;
+    }
+    if (!assignment || !quizId || !effectiveCourseId || !effectiveLessonId) {
+      return;
+    }
+    let currentAssignmentId = assignment.id;
+    const targetQuizId = quizId;
+    const targetCourseId = effectiveCourseId;
+    const targetLessonId = effectiveLessonId;
+    const labelTitle = quizTitle.trim() || "Untitled quiz";
+    const detachKey = `quiz-detach:${assignment.id}`;
+    const detachLabel = `Link to '${labelTitle}'`;
+    // The rules as saved, not the editor's unsaved ones: an Undo after Save
+    // puts back the link that was there.
+    const assignPayloadSnapshot: AssignQuizRequest = {
+      quizVersionId: assignment.quizVersionId,
+      required: assignment.required,
+      passPercentage: assignment.passPercentage,
+      maxAttempts: assignment.maxAttempts,
+      timeLimitSeconds: assignment.timeLimitSeconds ?? null,
+      shuffleQuestions: assignment.shuffleQuestions,
+      shuffleOptions: assignment.shuffleOptions,
+      feedbackMode: assignment.feedbackMode,
+      availableFrom: assignment.availableFrom
+        ? new Date(assignment.availableFrom)
+        : null,
+      availableUntil: assignment.availableUntil
+        ? new Date(assignment.availableUntil)
+        : null,
+    };
+
+    const filterThisAssignmentOut = () => {
+      assignmentsSnapshotRef.current = qc.getQueryData(
+        quizKeys.courseAssignments(targetCourseId),
+      );
+      qc.setQueryData(
+        quizKeys.courseAssignments(targetCourseId),
+        (old: unknown) => {
+          if (!old) return old;
+          if (Array.isArray(old)) {
+            return old.filter(
+              (a: { id?: string; lessonId?: string }) =>
+                a.id !== currentAssignmentId && a.lessonId !== targetLessonId,
+            );
+          }
+          if (
+            typeof old === "object" &&
+            old !== null &&
+            "assignments" in old &&
+            Array.isArray((old as { assignments: unknown[] }).assignments)
+          ) {
+            return {
+              ...(old as object),
+              assignments: (
+                old as { assignments: { id?: string; lessonId?: string }[] }
+              ).assignments.filter(
+                (a) =>
+                  a.id !== currentAssignmentId && a.lessonId !== targetLessonId,
+              ),
+            };
+          }
+          return old;
+        },
+      );
+    };
+
+    const stageDetach = () => {
+      hasExplicitlyDeletedOrDetachedRef.current = true;
+      setQueuedDetach(true);
+      filterThisAssignmentOut();
+      const pending: PendingDelete = {
+        key: detachKey,
+        label: detachLabel,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        send: async () => {
+          try {
+            await quizzesService.deleteAssignment(currentAssignmentId);
+            rulesPending.set(undefined);
+            // The warning said unsaved changes to the quiz are lost.
+            dropQuizDrafts(targetQuizId);
+            void qc.invalidateQueries({ queryKey: quizKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason: quizErrorMessage(error) ?? "Couldn't detach the quiz.",
+            };
+          }
+        },
+        bringBack: () => {
+          hasExplicitlyDeletedOrDetachedRef.current = false;
+          setQueuedDetach(false);
+          if (assignmentsSnapshotRef.current !== undefined) {
+            qc.setQueryData(
+              quizKeys.courseAssignments(targetCourseId),
+              assignmentsSnapshotRef.current,
+            );
+          }
+          void qc.invalidateQueries({
+            queryKey: quizKeys.courseAssignments(targetCourseId),
+          });
+        },
+        restoreSaved: async () => {
+          try {
+            const restored = await quizzesService.assign(
+              targetCourseId,
+              targetLessonId,
+              assignPayloadSnapshot,
+            );
+            currentAssignmentId = restored.id;
+            hasExplicitlyDeletedOrDetachedRef.current = false;
+            setQueuedDetach(false);
+            await qc.invalidateQueries({ queryKey: quizKeys.all });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              reason:
+                quizErrorMessage(error) ??
+                "Couldn't re-attach the quiz to the lesson.",
+            };
+          }
+        },
+        serverAction: () => ({
+          kind: "quiz.detach",
+          ids: {
+            quizId: targetQuizId,
+            courseId: targetCourseId,
+            lessonId: targetLessonId,
+            assignmentId: currentAssignmentId,
+          },
+          body: { payload: assignPayloadSnapshot },
+        }),
+      };
+      queueDelete(pending);
+      onQuizDeleted?.();
+    };
+
+    void askDelete({
+      kind: "quiz from this lesson",
+      name: labelTitle,
+      // The panel is rebuilt when the quiz leaves the lesson, which takes its
+      // unsent changes with it.
+      detail: `The quiz will remain safely in your quiz library and can be re-attached later.${
+        hasUnsavedPageChanges
+          ? " Unsaved changes to this quiz will be lost."
+          : ""
+      }`,
+      uses: effectiveCourseId
+        ? () => getThingUses("quiz", targetQuizId)
+        : undefined,
+    }).then((yes) => {
+      if (!yes) return;
+      stageDetach();
+      pushPendingDelete({
+        deleteKey: detachKey,
+        label: detachLabel,
+        part: "quiz",
+        thing: `quiz:${targetQuizId}`,
+        cancel: () => cancelDelete(detachKey),
+        requeue: () => stageDetach(),
+      });
+    });
+  }, [
+    askDelete,
+    assignment,
+    cancelDelete,
+    effectiveCourseId,
+    effectiveLessonId,
+    getThingUses,
+    hasUnsavedPageChanges,
+    isPageMode,
+    onQuizDeleted,
+    pushPendingDelete,
+    qc,
+    queueDelete,
+    quizId,
+    quizTitle,
+    rulesPending,
+  ]);
 
   /** The lesson's own Free Preview switch. */
   const setLessonPreview = (checked: boolean) => {
@@ -2301,6 +4198,7 @@ export function useQuizAuthoring({
     editsDetails,
     editsSettings,
     editsQuestions,
+    enabled: !isPageMode,
   });
   keptWorkRef.current = keptWork;
   // Gone as soon as the kept work is answered.
@@ -2312,6 +4210,12 @@ export function useQuizAuthoring({
       : null;
 
   return {
+    saveMode,
+    hasUnsavedPageChanges,
+    openDeleteConfirm,
+    openDetachConfirm,
+    saveQuizForPublish,
+    finalizeQuizHistory,
     courseId,
     lessonId,
     lessonTitle,
@@ -2347,6 +4251,10 @@ export function useQuizAuthoring({
     lastLoadedQuizIdRef,
     quizTitle,
     setQuizTitle,
+    /** "A name can't be empty." after an emptied title went back. */
+    nameNotice,
+    finishQuizTitle,
+    escapeQuizTitle,
     description,
     setDescription,
     instructions,
@@ -2512,6 +4420,7 @@ export function useQuizAuthoring({
     hasUnpublishedChanges,
     lessonOnOlderVersion,
     publishingChanges,
+    savingToPublish,
     assignsToLesson,
     mayPublishAndAssign,
     mayUpdateLessonVersion,

@@ -94,11 +94,16 @@ async function openNotesTab(page: Page, course: TestCourse) {
   );
 }
 
-/** Save or Publish of the notes, in the Edit lesson page's right panel. */
-function notesButton(page: Page, name: "Save" | "Publish note") {
+/** The page's top Save button. */
+function savePageButton(page: Page) {
+  return page.getByRole("button", { name: "Save", exact: true });
+}
+
+/** Publish of the notes, in the Edit lesson page's right panel. */
+function publishNoteButton(page: Page) {
   return page
     .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name, exact: true });
+    .getByRole("button", { name: "Publish note", exact: true });
 }
 
 function saveStatus(page: Page, words: string) {
@@ -281,9 +286,9 @@ test("staff add a quiz and a lab from the pickers, and a graded quiz is refused"
     .click();
   await expect(editor.getByText("Double it")).toBeVisible();
 
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
   // A quiz that is now graded (attached to a lesson) cannot be published.
@@ -310,7 +315,7 @@ test("staff add a quiz and a lab from the pickers, and a graded quiz is refused"
   await expect(
     editor.getByText("This quiz can't be shown: it is now a graded quiz."),
   ).toBeVisible({ timeout: 60_000 });
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(
     page.getByText("Quiz 1: it is now a graded quiz.", { exact: false }),
   ).toBeVisible();
@@ -366,9 +371,16 @@ test("staff make a note's quiz and lab with New quiz and New lab", async ({
     .getByRole("button", { name: "Done editing question" })
     .click();
   await expect(quizPanel.getByText("Who answers a request?")).toBeVisible();
+  // Save at the top after writing the question, then reopen the quiz to publish it.
+  await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(quizPanel).toBeHidden();
+  await savePageButton(page).click();
+  await expect(saveStatus(page, "Saved")).toBeVisible();
   await expect(
-    quizPanel.getByRole("status").filter({ hasText: "Saving…" }),
-  ).toHaveCount(0);
+    editor.getByText("This quiz can't be shown: it is not published."),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Edit quiz here" }).first().click();
+  await expect(quizPanel).toBeVisible();
   // The menu closes on any scroll, and the panel may still be settling:
   // open it again until the choice is made.
   const visibility = quizPanel.getByRole("button", {
@@ -443,8 +455,8 @@ test("staff make a note's quiz and lab with New quiz and New lab", async ({
   // Both are in the note, and the notes save and publish.
   await expect(editor.getByText("Requests check")).toBeVisible();
   await expect(editor.getByText("Triple it")).toBeVisible({ timeout: 30_000 });
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 });

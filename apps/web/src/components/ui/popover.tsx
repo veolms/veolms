@@ -10,8 +10,15 @@ function Popover({
   defaultOpen = false,
   onOpenChange,
   actionsRef: externalActionsRef,
+  backDismiss = true,
   ...props
-}: PopoverPrimitive.Root.Props) {
+}: PopoverPrimitive.Root.Props & {
+  /**
+   * Adds a history entry so the phone's Back closes it. Off for a small
+   * list that outside click and Escape close well enough.
+   */
+  backDismiss?: boolean;
+}) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const open = openProp ?? uncontrolledOpen;
   const popoverActionsRef = React.useRef<PopoverPrimitive.Root.Actions | null>(
@@ -19,6 +26,7 @@ function Popover({
   );
 
   useBackDismiss({
+    enabled: backDismiss,
     open,
     onDismiss: () => popoverActionsRef.current?.close(),
   });

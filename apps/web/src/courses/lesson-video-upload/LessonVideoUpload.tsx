@@ -72,9 +72,19 @@ export interface LessonVideoUploadProps {
   videoNoun?: string;
   stackStatusBelow?: boolean;
   onPreviewFile?: (file: File | null) => void;
-  onMediaAttached: (
+  onMediaAttached?: (
     mediaAssetId: string,
   ) => void | boolean | Promise<void | boolean>;
+  /**
+   * Called once a video is ready (or accepted for background processing) when
+   * the parent page saves attachment later instead of committing at upload.
+   */
+  onMediaReady?: (mediaAssetId: string) => void;
+  /**
+   * What is still running that the parent does not hold yet: a file on its
+   * way up, or a processed one waiting to be handed over (a replacement).
+   */
+  onWorkChange?: (work: "uploading" | "processing" | null) => void;
   onProcessingComplete?: (mediaAssetId: string) => void | Promise<void>;
   /** Persist a lesson's first uploaded video before transcoding completes. */
   attachWhileProcessing?: boolean;
@@ -179,6 +189,8 @@ export const LessonVideoUpload = forwardRef<
     stackStatusBelow = false,
     onPreviewFile,
     onMediaAttached,
+    onMediaReady,
+    onWorkChange,
     attachWhileProcessing = false,
     onProcessingComplete,
     onThumbnailAvailable,
@@ -208,6 +220,7 @@ export const LessonVideoUpload = forwardRef<
   const reconnectTimerRef = useRef<number | null>(null);
   const streamReconnectAttemptRef = useRef(0);
   const onMediaAttachedRef = useRef(onMediaAttached);
+  const onMediaReadyRef = useRef(onMediaReady);
   const onProcessingCompleteRef = useRef(onProcessingComplete);
   const onThumbnailAvailableRef = useRef(onThumbnailAvailable);
   const thumbnailNotifiedMediaIdRef = useRef<string | null>(null);
@@ -215,6 +228,10 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     onMediaAttachedRef.current = onMediaAttached;
   }, [onMediaAttached]);
+
+  useEffect(() => {
+    onMediaReadyRef.current = onMediaReady;
+  }, [onMediaReady]);
 
   useEffect(() => {
     onProcessingCompleteRef.current = onProcessingComplete;
@@ -321,6 +338,30 @@ export const LessonVideoUpload = forwardRef<
   }, [hasVideoAtRisk]);
   useEffect(() => () => onActiveChangeRef.current?.(false), []);
 
+  const work =
+    phase === "uploading" || phase === "confirming"
+      ? "uploading"
+      : candidateMediaId && (phase === "transcoding" || phase === "ready")
+        ? "processing"
+        : null;
+  useEffect(() => {
+    onWorkChange?.(work);
+  }, [onWorkChange, work]);
+  // Gone (Leave, another lesson): nothing is running here any more.
+  useEffect(() => () => onWorkChange?.(null), [onWorkChange]);
+
+  /**
+   * How a sent video is attached: handed to the page (which saves it with
+   * Save), or attached to the lesson at once.
+   */
+  const attachVideo = useCallback((id: string) => {
+    if (onMediaReadyRef.current) {
+      onMediaReadyRef.current(id);
+      return true;
+    }
+    return onMediaAttachedRef.current?.(id) ?? true;
+  }, []);
+
   const commitCandidate = useCallback(
     async (candidateId: string) => {
       if (
@@ -333,7 +374,22 @@ export const LessonVideoUpload = forwardRef<
       committingMediaIdRef.current = candidateId;
       setAttachmentError(null);
       try {
-        const result = await onMediaAttachedRef.current(candidateId);
+        if (onMediaReadyRef.current) {
+          // The page attaches it with Save: the keeper has nothing left to do.
+          onMediaReadyRef.current(candidateId);
+          finishKeptUpload(keeperKey, candidateId);
+          committedMediaIdRef.current = candidateId;
+          setCandidateMediaId((current) =>
+            current === candidateId ? null : current,
+          );
+          replacementForMediaIdRef.current = null;
+          setSelectedFile(null);
+          uploadedThisSessionRef.current = false;
+          return;
+        }
+        const result = onMediaAttachedRef.current
+          ? await onMediaAttachedRef.current(candidateId)
+          : true;
         // Attached: the keeper has nothing left to do, even if this card
         // was closed while the lesson was being saved.
         if (result !== false) finishKeptUpload(keeperKey, candidateId);
@@ -645,6 +701,8 @@ export const LessonVideoUpload = forwardRef<
       if (
         unattached &&
         !hasKeptUpload(keeperKey) &&
+        !onMediaReadyRef.current &&
+        onMediaAttachedRef.current &&
         replacementForMediaIdRef.current === null &&
         committedMediaIdRef.current !== unattached &&
         committingMediaIdRef.current !== unattached
@@ -659,12 +717,12 @@ export const LessonVideoUpload = forwardRef<
   // This card is on screen: the keeper leaves attaching a sent video to it.
   // The way to attach stays current for when the card is gone.
   useEffect(
-    () => watchKeptUpload(keeperKey, (id) => onMediaAttachedRef.current(id)),
-    [keeperKey],
+    () => watchKeptUpload(keeperKey, (id) => attachVideo(id)),
+    [attachVideo, keeperKey],
   );
   useEffect(() => {
-    setKeptUploadAttach(keeperKey, (id) => onMediaAttachedRef.current(id));
-  }, [keeperKey, onMediaAttached]);
+    setKeptUploadAttach(keeperKey, (id) => attachVideo(id));
+  }, [attachVideo, keeperKey, onMediaAttached, onMediaReady]);
 
   useEffect(() => {
     // Keep a candidate while its attachment is in flight. A first lesson
@@ -1185,11 +1243,12 @@ export const LessonVideoUpload = forwardRef<
           attachWhileProcessing &&
           (!mediaAssetId ||
             failedReplacementForMediaIdRef.current === mediaAssetId),
-        attach: (id) => onMediaAttachedRef.current(id),
+        attach: (id) => attachVideo(id),
       });
     },
     [
       activeMediaId,
+      attachVideo,
       attachWhileProcessing,
       courseId,
       keeperKey,

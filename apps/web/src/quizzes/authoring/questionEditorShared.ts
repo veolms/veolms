@@ -36,17 +36,20 @@ export function useQuestionExplanation(
     setShowExplanation(!partLook || Boolean(question.explanation?.trim()));
   }
   useEffect(() => {
-    if (removedExplanation === null) return;
+    // One Save page: Undo at the top does this, no timed message here.
+    if (authoring.saveMode === "page" || removedExplanation === null) return;
     const timer = window.setTimeout(() => setRemovedExplanation(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [removedExplanation]);
+  }, [authoring.saveMode, removedExplanation]);
 
   const removeExplanation = () => {
     const text = authoring.explanation;
     authoring.setExplanation("");
     setShowExplanation(false);
-    // An explanation that was empty just closes, with no message.
-    setRemovedExplanation(text.trim() ? text : null);
+    if (authoring.saveMode !== "page") {
+      // An explanation that was empty just closes, with no message.
+      setRemovedExplanation(text.trim() ? text : null);
+    }
     authoring.scheduleAutoSaveQuestion(
       undefined,
       undefined,
@@ -102,6 +105,13 @@ export function changePointsInput(authoring: QuizAuthoring, typed: string) {
   }
 }
 
+/** One Save page: the page's Save sends it; elsewhere it goes out now. */
+function saveNow(authoring: QuizAuthoring, points: number) {
+  if (authoring.saveMode === "page")
+    authoring.scheduleAutoSaveQuestion(undefined, undefined, undefined, points);
+  else authoring.flushQuestionSave(undefined, undefined, undefined, points);
+}
+
 /** The points field left: an empty or zero entry goes back to what is kept. */
 export function commitPointsInput(authoring: QuizAuthoring) {
   const parsed = parseFloat(authoring.pointsInput);
@@ -109,10 +119,10 @@ export function commitPointsInput(authoring: QuizAuthoring) {
     const fallback = authoring.points > 0 ? authoring.points : 1;
     authoring.setPoints(fallback);
     authoring.setPointsInput(String(fallback));
-    authoring.flushQuestionSave(undefined, undefined, undefined, fallback);
+    saveNow(authoring, fallback);
   } else {
     authoring.setPoints(parsed);
     authoring.setPointsInput(String(parsed));
-    authoring.flushQuestionSave(undefined, undefined, undefined, parsed);
+    saveNow(authoring, parsed);
   }
 }

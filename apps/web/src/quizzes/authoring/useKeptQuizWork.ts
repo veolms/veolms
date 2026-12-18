@@ -73,14 +73,14 @@ export function keptQuestionOf(question: EditableQuestion): KeptQuestion {
   };
 }
 
-const isQuestion = (value: unknown): value is KeptQuestion =>
+export const isQuestion = (value: unknown): value is KeptQuestion =>
   typeof value === "object" && value !== null;
 
 /**
  * A question as it reads, without ids: the first edit of a published quiz
  * copies every question and option under new ids.
  */
-const wordsOf = (question: KeptQuestion) => ({
+export const wordsOf = (question: KeptQuestion) => ({
   ...question,
   options: (question.options ?? []).map(({ text, isCorrect, feedback }) => ({
     text,
@@ -95,7 +95,7 @@ const wordsOf = (question: KeptQuestion) => ({
  * last. None when that is not one question, so deleted and copied are not
  * told apart.
  */
-function copyOf(
+export function copyOf(
   record: KeptRecord,
   questions: readonly EditableQuestion[],
 ): EditableQuestion | undefined {
@@ -147,6 +147,7 @@ export interface UseKeptQuizWorkArgs {
   editsDetails: boolean;
   editsSettings: boolean;
   editsQuestions: boolean;
+  enabled?: boolean;
 }
 
 /**
@@ -164,8 +165,9 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
     rulesFrom,
     openQuestionId,
     questions,
+    enabled = true,
   } = args;
-  const loaded = Boolean(quizId && quiz && quiz.id === quizId);
+  const loaded = enabled && Boolean(quizId && quiz && quiz.id === quizId);
   const drafts = useEditorDrafts();
   // Put back while the restore offer is open: not saved until Keep.
   const offerOpen = useRef(false);
@@ -234,7 +236,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
       args.applyDetails(value);
       put("details");
     },
-    enabled: Boolean(quizId) && args.editsDetails,
+    enabled: enabled && Boolean(quizId) && args.editsDetails,
   });
 
   const serverRules = useMemo(
@@ -253,7 +255,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
       args.applyRules(value);
       put("rules");
     },
-    enabled: Boolean(quizId) && args.editsSettings,
+    enabled: enabled && Boolean(quizId) && args.editsSettings,
   });
 
   const openIndex = questions.findIndex((q) => q.id === openQuestionId);
@@ -272,6 +274,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
       put("question");
     },
     enabled:
+      enabled &&
       Boolean(quizId && openQuestionId) &&
       !openQuestionId?.startsWith("temp-q-") &&
       args.editsQuestions,
@@ -287,7 +290,14 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
   const keptQuestions = useKeptRecords(`quiz:${quizId}.question:`);
   const openQuestion = args.openQuestion;
   useEffect(() => {
-    if (!loaded || !quizId || openQuestionId || !args.editsQuestions || !drafts)
+    if (
+      !enabled ||
+      !loaded ||
+      !quizId ||
+      openQuestionId ||
+      !args.editsQuestions ||
+      !drafts
+    )
       return;
     const prefix = `quiz:${quizId}.question:`;
     const unmatched: KeptRecord[] = [];
@@ -350,6 +360,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
   }, [
     args.editsQuestions,
     drafts,
+    enabled,
     keptQuestions,
     loaded,
     openQuestion,
@@ -413,7 +424,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
    * put them back. Publishing now would leave their kept text out.
    */
   const questionsWait =
-    Boolean(args.editsQuestions) && keptQuestions.length > 0;
+    enabled && Boolean(args.editsQuestions) && keptQuestions.length > 0;
 
   /** Kept work put back is not answered yet: publishing now would leave it out. */
   const waitsForKeep = () =>

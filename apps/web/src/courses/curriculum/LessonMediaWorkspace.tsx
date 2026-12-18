@@ -130,6 +130,8 @@ export interface LessonMediaWorkspaceProps {
   mediaInfo?: AttachedMediaInfo | null;
   playbackRevision?: number;
   previewFile?: File | null;
+  /** `previewFile` is a video that finished processing (not saved yet). */
+  previewFileReady?: boolean;
   disabled?: boolean;
   onUploadFile?: (file: File) => void | Promise<void>;
   onChangeVideoClick?: () => void;
@@ -182,6 +184,7 @@ export function LessonMediaWorkspace({
   mediaInfo,
   playbackRevision = 0,
   previewFile = null,
+  previewFileReady = false,
   disabled = false,
   onUploadFile,
   videoUploadSection,
@@ -480,10 +483,15 @@ export function LessonMediaWorkspace({
     if (!finished) return;
     setThumbnailPreviewFile(null);
     if (thumbnailError) return;
+    // On Edit lesson the picture waits for the page's Save.
     setThumbnailDoneMessage(
-      wasUploadingThumbnail.current ? "Thumbnail saved" : "Thumbnail removed",
+      wasUploadingThumbnail.current
+        ? onLessonPage
+          ? "Thumbnail ready. Save to keep it."
+          : "Thumbnail saved"
+        : "Thumbnail removed",
     );
-  }, [isThumbnailBusy, thumbnailError, thumbnailPreviewFile]);
+  }, [isThumbnailBusy, onLessonPage, thumbnailError, thumbnailPreviewFile]);
   useEffect(() => {
     if (!thumbnailDoneMessage) return;
     const timer = window.setTimeout(() => setThumbnailDoneMessage(null), 4000);
@@ -743,7 +751,7 @@ export function LessonMediaWorkspace({
                   ]
                     .filter(Boolean)
                     .join(", ")}
-                  processing={Boolean(previewFile)}
+                  processing={Boolean(previewFile) && !previewFileReady}
                   disabled={disabled}
                   onReplace={handleChooseFile}
                   onRemove={onRemoveMedia}
@@ -1039,7 +1047,13 @@ export function LessonMediaWorkspace({
                         <button
                           type="button"
                           disabled={disabled}
-                          onClick={() => setConfirmingRemove(true)}
+                          // On Edit lesson a removal waits for Save and
+                          // can be undone: it is a change, not a question.
+                          onClick={() =>
+                            onLessonPage
+                              ? void onRemoveMedia()
+                              : setConfirmingRemove(true)
+                          }
                           aria-label={`Remove ${contentType === "document" ? "document" : contentType} from lesson`}
                           title="Remove from lesson (stays in your library)"
                           className={`flex h-8.5 w-8.5 items-center justify-center rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] text-(--muted) transition-colors ${onLessonPage ? "max-sm:size-12 max-sm:rounded-xl" : ""} hover:border-red-500/40 hover:text-red-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50`}

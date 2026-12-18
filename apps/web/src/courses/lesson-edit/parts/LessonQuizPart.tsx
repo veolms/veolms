@@ -183,6 +183,10 @@ export function LessonQuizPart({
       ? chosen
       : (keys[0] ?? (isLoading || isError ? null : LESSON_QUIZ));
   const [opened, setOpened] = useState<readonly string[]>([]);
+  // A lesson with no quiz shows a blank one; the quiz is only made on the
+  // server once the person touches it. A delete starts that over.
+  const [touched, setTouched] = useState(false);
+  const [blankRound, setBlankRound] = useState(0);
   if (active && !opened.includes(active)) setOpened([...opened, active]);
   const select = (key: string) => {
     setChosen(key);
@@ -361,17 +365,38 @@ export function LessonQuizPart({
           key={key}
           hidden={key !== active}
           className="max-sm:flex max-sm:min-h-full max-sm:flex-col"
+          // Only the lesson's own quiz counts: using a note's quiz must not
+          // make an empty quiz for the lesson when it is switched to.
+          onPointerDownCapture={
+            key === LESSON_QUIZ ? () => setTouched(true) : undefined
+          }
+          onKeyDownCapture={
+            key === LESSON_QUIZ ? () => setTouched(true) : undefined
+          }
         >
           <Suspense fallback={FALLBACK}>
             {key === LESSON_QUIZ ? (
               <QuizAuthoringPanel
+                key={blankRound}
                 look="part"
                 phoneLayout
+                saveMode="page"
+                deferNewQuiz={!touched}
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}
-                lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save lesson."
+                onQuizDeleted={() => {
+                  setTouched(false);
+                  setBlankRound((round) => round + 1);
+                  setOpened((current) =>
+                    current.filter((item) => item !== LESSON_QUIZ),
+                  );
+                  setChosen((current) =>
+                    current === LESSON_QUIZ ? null : current,
+                  );
+                }}
+                lessonPreviewElsewhere="Free preview is set in the Content part, and saved with Save."
                 settingsContainer={hosts[key] ?? null}
                 settingsOpen={panelOpen}
                 previewHref={lessonItem ? lessonPreview : null}
@@ -380,6 +405,7 @@ export function LessonQuizPart({
               <QuizAuthoringPanel
                 look="part"
                 phoneLayout
+                saveMode="page"
                 active={shown && key === active}
                 initialQuizId={key}
                 forNote

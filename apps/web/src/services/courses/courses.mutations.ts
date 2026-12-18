@@ -35,6 +35,7 @@ import type {
   ReorderCoursesResponse,
   ReorderLessonsRequest,
   ReorderSectionsRequest,
+  RestoreResult,
   RestoreCourseResponse,
   LessonResource,
   UpdateCourseAccessRuleRequest,
@@ -461,6 +462,28 @@ export function useDeleteLessonResource() {
   >({
     mutationFn: ({ courseId, resourceId }) =>
       coursesService.deleteLessonResource(courseId, resourceId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.editor(variables.courseId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.preview(variables.courseId),
+      });
+      invalidateCoursePublicViews(queryClient, variables.courseId);
+    },
+  });
+}
+
+export function useRestoreLessonResource() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    RestoreResult,
+    ApiError,
+    { courseId: string; resourceId: string }
+  >({
+    mutationFn: ({ courseId, resourceId }) =>
+      coursesService.restoreLessonResource(courseId, resourceId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: courseKeys.editor(variables.courseId),

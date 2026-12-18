@@ -70,13 +70,19 @@ function saveStatus(page: Page, words: string) {
 }
 
 /**
- * Save or Publish of the notes, in the Edit lesson page's right panel. The
- * page's own button is "Save lesson".
+ * The page's top Save button (the whole Edit lesson page saves together).
  */
-function notesButton(page: Page, name: "Save" | "Publish note") {
+function savePageButton(page: Page) {
+  return page.getByRole("button", { name: "Save", exact: true });
+}
+
+/**
+ * Publish of the notes, in the Edit lesson page's right panel.
+ */
+function publishNoteButton(page: Page) {
   return page
     .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name, exact: true });
+    .getByRole("button", { name: "Publish note", exact: true });
 }
 
 /** A learner who has the course, signed in in this browser. */
@@ -305,9 +311,9 @@ test("owner pastes Notion notes and a learner reads them", async ({
   ).toBeVisible();
   await expect(editor.getByText("Never boil green tea leaves")).toBeVisible();
 
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 
   // A learner opens them from the lesson card's Notes button, which the
@@ -444,7 +450,7 @@ test("a draft stays hidden until it is published", async ({
   await editor.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Then add the milk.");
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(
     saveStatus(page, "Published, with unpublished changes"),
   ).toBeVisible();
@@ -460,7 +466,7 @@ test("a draft stays hidden until it is published", async ({
   // Once the owner publishes, the learner reads the new text.
   await academy.signInAsAdmin();
   await openNotesTab(page, course, 1);
-  await notesButton(page, "Publish note").click();
+  await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
   await academy.signInAs(learner);
   await page.goto(`/learn/${course.slug}/lecture-1?view=notes`);
@@ -488,13 +494,23 @@ test("the studio asks before leaving notes that are not saved", async ({
   await expect(saveStatus(page, "Not saved")).toBeVisible();
 
   // Leaving the Edit lesson page asks; the owner stays and loses nothing.
-  const leaveQuestion = page.getByRole("alertdialog", {
-    name: "Leave without saving?",
+  const browserDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    browserDialogs.push(dialog.message());
+    void dialog.dismiss();
   });
   await page.getByRole("link", { name: "Back to Edit course" }).click();
-  await expect(leaveQuestion).toBeVisible();
-  await leaveQuestion.getByRole("button", { name: "Stay" }).click();
-  await expect(leaveQuestion).toBeHidden();
+  const leaveDialog = page.getByRole("dialog", {
+    name: "Leave without saving?",
+  });
+  await expect(leaveDialog).toBeVisible();
+  await expect(
+    leaveDialog.getByText(
+      "You have unsaved changes. They stay on this computer, so you can come back to them. Leave anyway?",
+    ),
+  ).toBeVisible();
+  await leaveDialog.getByRole("button", { name: "Stay", exact: true }).click();
+  await expect(leaveDialog).toBeHidden();
   await expect(page).toHaveURL(
     new RegExp(
       `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}`,
@@ -504,16 +520,29 @@ test("the studio asks before leaving notes that are not saved", async ({
   await expect(editor.getByText("Rinse the cup first.")).toBeVisible();
   await expect(saveStatus(page, "Not saved")).toBeVisible();
 
+  // Asked again, Leave leaves: the Curriculum opens. Back on the notes,
+  // the typing is still there, kept on this computer.
+  await page.getByRole("link", { name: "Back to Edit course" }).click();
+  await expect(leaveDialog).toBeVisible();
+  await leaveDialog.getByRole("button", { name: "Leave", exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
+  );
+  await openNotesTab(page, course, 1);
+  await expect(editor.getByText("Rinse the cup first.")).toBeVisible();
+
   // Once saved, leaving does not ask.
-  await notesButton(page, "Save").click();
+  await savePageButton(page).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
+  await expect(saveStatus(page, "Saved")).toBeVisible();
   await page.getByRole("link", { name: "Back to Edit course" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/curriculum`, "u"),
   );
-  await expect(leaveQuestion).toBeHidden();
+  await expect(leaveDialog).toBeHidden();
   await page.getByRole("tab", { name: "Pricing", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(`/courses/${course.id}/edit/pricing`, "u"),
   );
+  expect(browserDialogs).toHaveLength(0);
 });
