@@ -222,7 +222,8 @@ export type TaskScope = z.infer<typeof taskScopeSchema>;
 export const taskListQuerySchema = z.strictObject({
   scope: taskScopeSchema.default("mine"),
   /** Left out: every status. */
-  status: taskStatusSchema.optional(),
+  /** "open": To do and Doing together. */
+  status: z.union([taskStatusSchema, z.literal("open")]).optional(),
   /** A person's id, "me" or "none" (unassigned). Team scope only. */
   assignee: z.union([z.literal("me"), z.literal("none"), z.uuid()]).optional(),
   creator: z.uuid().optional(),
