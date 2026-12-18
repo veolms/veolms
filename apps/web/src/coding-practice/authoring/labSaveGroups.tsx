@@ -232,10 +232,14 @@ export function useLabSaveGroup(
     if (sameValue(pending.peek(), done.sent)) pending.set(undefined);
   });
 
+  // Deletion chosen after this Save was planned: the lab is not updated.
+  const waitingDeleteRef = useRef(false);
+
   const send = useCallback(async (): Promise<SaveOutcome> => {
     const sent = pending.peek();
     const saved = serverRef.current;
-    if (sent === undefined || !saved) return { ok: true };
+    if (sent === undefined || !saved || waitingDeleteRef.current)
+      return { ok: true };
     // Saved while the name box was empty: the saved name stays.
     const payload = sent.title.trim() ? sent : { ...sent, title: saved.title };
     if (sameValue(payload, saved)) {
@@ -258,6 +262,7 @@ export function useLabSaveGroup(
   }, [exerciseId, pending, update]);
 
   const waitingDelete = queuedDeletes.has(`lab:${exerciseId}`);
+  waitingDeleteRef.current = waitingDelete;
   const isDirty =
     serverForm !== undefined &&
     pending.value !== undefined &&
