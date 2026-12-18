@@ -2773,7 +2773,8 @@ export function createChatRepository() {
      * copy locks its source) and is then refused, and a copy made earlier
      * is counted here, so an object a forwarded message shows is never
      * deleted. Two rows sharing an object, both removed together, now free
-     * it (before, each kept it for the other).
+     * it (before, each kept it for the other). A task file that points at the
+     * object keeps it as well.
      */
     async deleteUploadsKeepingShared(
       db: Executor,
@@ -2792,7 +2793,15 @@ export function createChatRepository() {
         .select("storage_key")
         .where("storage_key", "in", keys)
         .execute();
-      const stillUsed = new Set(used.map((row) => row.storage_key));
+      // A task keeps a chat file by reference, so a task using it keeps it too.
+      const usedByTasks = await db
+        .selectFrom("task_attachments")
+        .select("storage_key")
+        .where("storage_key", "in", keys)
+        .execute();
+      const stillUsed = new Set(
+        [...used, ...usedByTasks].map((row) => row.storage_key),
+      );
       return keys.filter((key) => !stillUsed.has(key));
     },
 
