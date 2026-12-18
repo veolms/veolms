@@ -424,7 +424,7 @@ export function useKeptQuizWork(args: UseKeptQuizWorkArgs) {
    * put them back. Publishing now would leave their kept text out.
    */
   const questionsWait =
-    Boolean(args.editsQuestions) && keptQuestions.length > 0;
+    enabled && Boolean(args.editsQuestions) && keptQuestions.length > 0;
 
   /** Kept work put back is not answered yet: publishing now would leave it out. */
   const waitsForKeep = () =>

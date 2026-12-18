@@ -1494,17 +1494,23 @@ export function useQuizAuthoring({
   const quizTitleRef = useRef(quizTitle);
   quizTitleRef.current = quizTitle;
   const [nameNotice, setNameNotice] = useState<string | null>(null);
+  // The name put back with the line: the line stays until the title changes
+  // from it (typing), not just because it is no longer empty.
+  const putBackQuizTitleRef = useRef<string | null>(null);
   const putBackSavedQuizTitle = useCallback((say: boolean) => {
     const saved = savedQuizTitleRef.current;
     if (saved === undefined) return;
     if (quizTitleRef.current !== saved) setQuizTitle(saved);
-    if (say) setNameNotice(EMPTY_NAME_MESSAGE);
+    if (say) {
+      putBackQuizTitleRef.current = saved;
+      setNameNotice(EMPTY_NAME_MESSAGE);
+    }
   }, []);
   const quizTitlePath = `quiz:${quizId ?? "none"}.title`;
   useEffect(() => {
     if (!isPageMode || savedQuizTitle === undefined) return;
     if (quizTitle.trim()) {
-      setNameNotice(null);
+      if (quizTitle !== putBackQuizTitleRef.current) setNameNotice(null);
       return;
     }
     // Being typed: leaving the box puts the name back.
@@ -1529,6 +1535,10 @@ export function useQuizAuthoring({
   // One on no lesson yet (made here) that this course does not show
   // either is shown nowhere: the uses route does not know it (404).
   const quizOnNoLesson = !assignment;
+  // This lesson is one of the lessons using it, so it is not "another".
+  const quizHeldHere = Boolean(
+    assignment && assignment.lessonId === effectiveLessonId,
+  );
   useEffect(() => {
     if (!isPageMode || !quizId || savedQuizTitle === undefined) return;
     const renamedQuizId = quizId;
@@ -1542,7 +1552,7 @@ export function useQuizAuthoring({
           const uses = await getThingUses("quiz", renamedQuizId);
           return {
             notes: uses.notes,
-            otherLessons: Math.max(0, uses.lessons - 1),
+            otherLessons: Math.max(0, uses.lessons - (quizHeldHere ? 1 : 0)),
           };
         } catch (error) {
           if (quizOnNoLesson && getApiError(error).status === 404) return {};
@@ -1557,6 +1567,7 @@ export function useQuizAuthoring({
     getThingUses,
     isPageMode,
     queueRename,
+    quizHeldHere,
     quizId,
     quizOnNoLesson,
     quizTitle,
@@ -3412,6 +3423,7 @@ export function useQuizAuthoring({
     if (assign.error) assign.reset();
     if (updateAssignment.error) updateAssignment.reset();
     if (updateQuiz.error) updateQuiz.reset();
+    setNewQuizError(null);
     setPublishNotice(null);
   };
   // The failed-save notice goes once none is left (retried, or its question

@@ -365,8 +365,14 @@ export function LessonQuizPart({
           key={key}
           hidden={key !== active}
           className="max-sm:flex max-sm:min-h-full max-sm:flex-col"
-          onPointerDownCapture={() => setTouched(true)}
-          onKeyDownCapture={() => setTouched(true)}
+          // Only the lesson's own quiz counts: using a note's quiz must not
+          // make an empty quiz for the lesson when it is switched to.
+          onPointerDownCapture={
+            key === LESSON_QUIZ ? () => setTouched(true) : undefined
+          }
+          onKeyDownCapture={
+            key === LESSON_QUIZ ? () => setTouched(true) : undefined
+          }
         >
           <Suspense fallback={FALLBACK}>
             {key === LESSON_QUIZ ? (

@@ -152,3 +152,35 @@ test("changing a question on the page keeps the stars it was given", async ({
   );
   expect(changed?.importance).toBe(4);
 });
+
+test("a quiz title cleared and left puts the name back and says why", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await academy.createQuiz(course, 2, {
+    title: QUIZ_TITLE,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: PROMPT,
+        points: 1,
+        options: [
+          { text: "Data in chunks", isCorrect: true },
+          { text: "The whole file at once", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[1]!.id}?part=quiz`,
+  );
+  const title = page.getByRole("textbox", { name: "Quiz title" });
+  await expect(title).toHaveValue(QUIZ_TITLE, { timeout: 90_000 });
+  await title.fill("");
+  await title.press("Tab");
+  await expect(title).toHaveValue(QUIZ_TITLE);
+  await expect(page.getByText("A name can't be empty.")).toBeVisible();
+});
