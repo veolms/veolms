@@ -1,5 +1,7 @@
 import type { CheckReport } from "@veolms/code-checker";
 
+import type { AttemptStatus, ServerResult } from "./attempts.ts";
+
 const WIDTH = 60;
 const green = (s: string) => `\u001b[32m${s}\u001b[0m`;
 const red = (s: string) => `\u001b[31m${s}\u001b[0m`;
@@ -39,4 +41,69 @@ export function formatChecklist(input: {
     if (row) lines.push(`    ${row}`);
   }
   return lines;
+}
+
+const major = (v: string) => /^v?(\d+)/.exec(v.trim())?.[1];
+const vOf = (v: string) => `v${v.trim().replace(/^v/, "")}`;
+
+/** What the server's answer means for the learner, as terminal lines (the Copy table's texts). */
+export function verdictLines(input: {
+  status: AttemptStatus;
+  /** FLAVOUR.displayName. */
+  name: string;
+  /** The learner's own computer passed every check. */
+  localPassed: boolean;
+  attempt: number;
+  files: string[];
+  showHiddenInputs: boolean;
+  server?: ServerResult;
+  /** The learner's `node -v`, when known. */
+  localNode?: string;
+}): string[] {
+  const { name, server } = input;
+  switch (input.status) {
+    case "waiting":
+      return ["Waiting to send. It is sent when you are back online."];
+    case "checking":
+      return [
+        input.localPassed
+          ? `Passed on your computer. ${name} is checking…`
+          : `${name} is checking…`,
+      ];
+    case "confirmed": {
+      // Only a pass the server agrees with is "confirmed"; an agreed fail is just a fail.
+      const passed = server
+        ? server.total > 0 && server.passed === server.total
+        : input.localPassed;
+      if (!passed) return [];
+      // "Confirmed" says the server ran the checks itself; a pass it only took on trust is just saved.
+      return [server?.rerun ? `Confirmed by ${name}` : `Saved on ${name}`];
+    }
+    case "different": {
+      const lines = [`${name} got a different result`];
+      if (server)
+        lines.push(
+          ...formatChecklist({
+            attempt: input.attempt,
+            report: { durationMs: 0, results: server.results },
+            files: input.files,
+            showHiddenInputs: input.showHiddenInputs,
+          }),
+        );
+      const mine = input.localNode;
+      if (
+        mine &&
+        server?.nodeVersion &&
+        major(mine) !== major(server.nodeVersion)
+      )
+        lines.push(
+          `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(server.nodeVersion)}).`,
+        );
+      return lines;
+    }
+    case "not-checked":
+      return [`${name} could not check this attempt. Run & check again.`];
+    case "local":
+      return [];
+  }
 }

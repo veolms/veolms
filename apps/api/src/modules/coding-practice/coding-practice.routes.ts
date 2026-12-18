@@ -10,6 +10,8 @@ import {
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
   codingSolutionResponseSchema,
+  ATTEMPT_REQUEST_MAX_BYTES,
+  codingSubmissionsQuerySchema,
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   createCodingExerciseRequestSchema,
@@ -17,6 +19,8 @@ import {
   publishCodingExerciseRequestSchema,
   saveCodingDraftRequestSchema,
   saveCodingDraftResponseSchema,
+  sealingKeyResponseSchema,
+  sendAttemptRequestSchema,
   submitCodingRequestSchema,
   submitCodingResponseSchema,
   updateCodingAssignmentPlacementRequestSchema,
@@ -31,6 +35,7 @@ import { createLearningActivityCredit } from "../learning-progress/index.ts";
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
+import { learnerCheckOptions } from "./check/check-options.ts";
 import { createAnalyticsService } from "./analytics/analytics.service.ts";
 import { createAuthoringService } from "./authoring/authoring.service.ts";
 import { createCodingPracticeController } from "./coding-practice.controller.ts";
@@ -53,6 +58,10 @@ const exerciseParams = z.object({ id: z.uuid() });
 const courseParams = z.object({ courseId: z.uuid() });
 const lessonParams = z.object({ courseId: z.uuid(), lessonId: z.uuid() });
 const assignmentParams = z.object({ assignmentId: z.uuid() });
+const attemptParams = z.object({
+  assignmentId: z.uuid(),
+  attemptId: z.uuid(),
+});
 
 const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   const auth = createAuthContext(options);
@@ -73,7 +82,10 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   };
   const controller = createCodingPracticeController({
     authoring: createAuthoringService(shared),
-    learner: createLearnerService(shared),
+    learner: createLearnerService({
+      ...shared,
+      ...learnerCheckOptions(app.log),
+    }),
     analytics: createAnalyticsService(shared),
   });
   // Exercise ids are not course ids, so the permission is checked here
@@ -360,14 +372,88 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
         operationId: "listMyCodingSubmissions",
         tags,
         params: assignmentParams,
+        querystring: codingSubmissionsQuerySchema,
         response: {
           200: jsonResponse("My submissions", codingSubmissionsResponseSchema),
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token reads its own attempts too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.listSubmissions,
+  );
+  app.post(
+    "/coding-assignments/:assignmentId/attempts",
+    {
+      // Over Fastify's 1 MB default: a sealed 128 KB attempt can be larger.
+      bodyLimit: ATTEMPT_REQUEST_MAX_BYTES,
+      config: {
+        rateLimit: perUser(CODING_LIMITS.attemptsPerHour, "1 hour"),
+      },
+      schema: {
+        operationId: "sendCodingAttempt",
+        tags,
+        summary: "Send a lab attempt sealed by the VS Code extension",
+        description:
+          "The server opens the attempt, re-runs the code, and counts only its own verdict. Sending the same attempt id again answers the first one.",
+        params: assignmentParams,
+        body: sendAttemptRequestSchema,
+        response: {
+          200: jsonResponse("Attempt recorded", submitCodingResponseSchema),
+          ...errors,
+          503: errorResponse("Sending attempts is not set up"),
+        },
+      },
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
+    },
+    controller.sendAttempt,
+  );
+  app.get(
+    "/coding-assignments/:assignmentId/attempts/:attemptId",
+    {
+      schema: {
+        operationId: "getCodingAttempt",
+        tags,
+        summary: "One of my lab attempts, with the server's check",
+        params: attemptParams,
+        response: {
+          200: jsonResponse("The attempt", submitCodingResponseSchema),
+          ...errors,
+        },
+      },
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
+    },
+    controller.getAttempt,
+  );
+  app.get(
+    "/coding-attempts/sealing-key",
+    {
+      schema: {
+        operationId: "getCodingSealingKey",
+        tags,
+        summary: "The public key the extension seals lab attempts to",
+        response: {
+          200: jsonResponse("The key", sealingKeyResponseSchema),
+          ...errors,
+          503: errorResponse("Sending attempts is not set up"),
+        },
+      },
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
+    },
+    controller.sealingKey,
   );
   app.post(
     "/coding-assignments/:assignmentId/solution",

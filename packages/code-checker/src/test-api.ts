@@ -7,6 +7,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
+import { pristine } from "./pristine.ts";
+import { snapshot } from "./snapshot.ts";
 
 export interface Veo {
   equal(a: unknown, b: unknown, approx?: boolean): boolean;
@@ -32,6 +34,17 @@ export interface Registered {
   hidden: boolean;
 }
 
+// Captured at load: the learner can replace Promise.resolve / then before the callbacks run.
+const NativePromise = Promise;
+const nativeResolve = Promise.resolve;
+const nativeThen = Promise.prototype.then;
+const nativeApply = Reflect.apply;
+const NativeRegExp = RegExp;
+// instanceof asks the class's Symbol.hasInstance, which the learner can add to Map, Date ...
+const nativeHasInstance = Function.prototype[Symbol.hasInstance];
+const instanceOf = (value: unknown, type: unknown) =>
+  nativeApply(nativeHasInstance, type, [value]) as boolean;
+
 function fail(message: string): never {
   const error: any = new Error(message);
   error.name = "AssertionError";
@@ -53,15 +66,25 @@ export function createTestApi(ctx: ApiContext) {
   const { veo } = ctx;
   const registered: Registered[] = [];
   const running = new Set<ChildProcess>();
-  const inspect = (value: unknown) =>
-    typeof value === "string" ? "'" + value + "'" : veo.describe(value);
+  // Messages are built even when a check passes. describe() runs JSON.stringify, which would
+  // call a toJSON the learner added to Object.prototype / Array.prototype on the live
+  // actual and expected values and could rewrite them for the next check, so describe a
+  // prototype-less copy instead.
+  const inspect = (value: unknown) => {
+    if (typeof value === "string") return "'" + value + "'";
+    try {
+      return veo.describe(snapshot(value));
+    } catch {
+      return "[a value that could not be printed]";
+    }
+  };
   const d = inspect;
 
   function matchesError(error: any, expected: any): boolean {
     if (!expected) return true;
     if (typeof expected === "function")
-      return expected.prototype !== undefined && error instanceof expected;
-    if (expected instanceof RegExp)
+      return expected.prototype !== undefined && instanceOf(error, expected);
+    if (instanceOf(expected, NativeRegExp))
       return expected.test(String(error && error.message));
     if (typeof expected === "object")
       return Object.keys(expected).every((key) =>
@@ -70,7 +93,12 @@ export function createTestApi(ctx: ApiContext) {
     return true;
   }
 
-  function matchers(actual: any, negate: boolean): Record<string, any> {
+  // Both run with the original built-ins: expect() is called after learner code loaded,
+  // and the wrapping below must not depend on anything the learner can replace.
+  const matchers = (actual: any, negate: boolean) =>
+    pristine(() => buildMatchers(actual, negate));
+
+  function buildMatchers(actual: any, negate: boolean): Record<string, any> {
     const check = (ok: boolean, message: string, negated: string) => {
       if (negate ? ok : !ok) fail(negate ? negated : message);
     };
@@ -208,10 +236,9 @@ export function createTestApi(ctx: ApiContext) {
         );
       },
       toMatch: (pattern: any) => {
-        const ok =
-          pattern instanceof RegExp
-            ? pattern.test(String(actual))
-            : String(actual).indexOf(pattern) >= 0;
+        const ok = instanceOf(pattern, NativeRegExp)
+          ? pattern.test(String(actual))
+          : String(actual).indexOf(pattern) >= 0;
         check(
           ok,
           "Expected " + d(actual) + " to match " + d(pattern) + ".",
@@ -232,7 +259,7 @@ export function createTestApi(ctx: ApiContext) {
       },
       toBeInstanceOf: (type: any) =>
         check(
-          actual instanceof type,
+          instanceOf(actual, type),
           "Expected an instance of " +
             (type && type.name) +
             ", got " +
@@ -289,24 +316,46 @@ export function createTestApi(ctx: ApiContext) {
         );
       },
     };
+    // Each check runs with the originals too.
+    for (const name of Object.keys(api)) {
+      const matcher = api[name];
+      api[name] = (...args: unknown[]) => pristine(() => matcher(...args));
+    }
     return api;
   }
 
-  function expect(actual: unknown) {
+  const expect = (actual: unknown) => pristine(() => buildExpect(actual));
+
+  function buildExpect(actual: unknown) {
     const api: Record<string, any> = matchers(actual, false);
     api.not = matchers(actual, true);
     api.resolves = {};
     api.rejects = {};
     Object.keys(api).forEach((name) => {
       if (typeof api[name] !== "function") return;
+      // Every part runs with the originals: it executes after expect() has returned.
       api.resolves[name] = (...args: unknown[]) =>
-        Promise.resolve(actual).then((value) =>
-          matchers(value, false)[name]!(...args),
+        pristine(() =>
+          nativeApply(
+            nativeThen,
+            nativeApply(nativeResolve, NativePromise, [actual]),
+            [
+              (value: unknown) =>
+                pristine(() => matchers(value, false)[name]!(...args)),
+            ],
+          ),
         );
       api.rejects[name] = (...args: unknown[]) =>
-        Promise.resolve(actual).then(
-          () => fail("Expected the promise to reject."),
-          (error) => matchers(error, false)[name]!(...args),
+        pristine(() =>
+          nativeApply(
+            nativeThen,
+            nativeApply(nativeResolve, NativePromise, [actual]),
+            [
+              () => fail("Expected the promise to reject."),
+              (error: unknown) =>
+                pristine(() => matchers(error, false)[name]!(...args)),
+            ],
+          ),
         );
     });
     return api;
@@ -346,7 +395,7 @@ export function createTestApi(ctx: ApiContext) {
   ) => {
     const child = spawn(ctx.node, [...pre, entryAbs, ...args], {
       cwd: ctx.dir,
-      env: { ...process.env, ...env },
+      env: { ...jobEnv, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
@@ -479,6 +528,9 @@ export function createTestApi(ctx: ApiContext) {
 
   return { registered, test, describe, expect, fn, run, server, stopAll };
 }
+
+// The env this harness was started with (already without the API's secrets).
+const jobEnv = { ...process.env };
 
 const tail = (text: string) =>
   text.trim() ? " " + text.trim().slice(-300) : "";

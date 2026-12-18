@@ -18,6 +18,13 @@ export function createLabResults() {
       byLab.set(key(args.assignmentId), latest);
       for (const listener of listeners) listener();
     },
+    /** Forgets a lab's result (and the latest, when it is that lab's). */
+    clear(assignmentId: string): void {
+      const had = byLab.delete(key(assignmentId));
+      if (latest && key(latest.args.assignmentId) === key(assignmentId))
+        latest = undefined;
+      if (had) for (const listener of listeners) listener();
+    },
     get: (assignmentId: string): LabResult | undefined =>
       byLab.get(key(assignmentId)),
     latest: (): LabResult | undefined => latest,

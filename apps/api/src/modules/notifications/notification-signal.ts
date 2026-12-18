@@ -1,3 +1,5 @@
+import type { CodingCheckedEvent } from "@veolms/contracts";
+
 /**
  * "These users' notifications changed", told to every API process over
  * Postgres LISTEN/NOTIFY (the same way the cache bus keeps caches in step).
@@ -90,6 +92,61 @@ export function decodeLearningSignal(
       typeof message.c === "string"
     ) {
       return { userId: message.u, courseId: message.c };
+    }
+  } catch {
+    // Not ours, or corrupted: ignored.
+  }
+  return null;
+}
+
+/**
+ * "The server finished checking this learner's lab attempt", for their open
+ * extension window and website. Only ids travel (u = learner, a = assignment,
+ * s = submission, t = attempt, null when none).
+ */
+export const CODING_SIGNAL_CHANNEL = "veolms_coding";
+
+export function encodeCodingSignal(
+  userId: string,
+  event: CodingCheckedEvent,
+): string {
+  return JSON.stringify({
+    v: 1,
+    u: userId,
+    a: event.assignmentId,
+    s: event.submissionId,
+    t: event.attemptId,
+  });
+}
+
+/** The learner and event in a payload, or null when it is not one of ours. */
+export function decodeCodingSignal(
+  payload: string | undefined,
+): { userId: string; event: CodingCheckedEvent } | null {
+  if (!payload || Buffer.byteLength(payload) > MAX_PAYLOAD_BYTES) return null;
+  try {
+    const message = JSON.parse(payload) as {
+      v?: unknown;
+      u?: unknown;
+      a?: unknown;
+      s?: unknown;
+      t?: unknown;
+    };
+    if (
+      message.v === 1 &&
+      typeof message.u === "string" &&
+      typeof message.a === "string" &&
+      typeof message.s === "string" &&
+      (message.t === null || typeof message.t === "string")
+    ) {
+      return {
+        userId: message.u,
+        event: {
+          assignmentId: message.a,
+          submissionId: message.s,
+          attemptId: message.t,
+        },
+      };
     }
   } catch {
     // Not ours, or corrupted: ignored.
