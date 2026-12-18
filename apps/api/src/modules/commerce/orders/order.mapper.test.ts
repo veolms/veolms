@@ -35,6 +35,7 @@ await test("part of a course is named by the course it opens, and how much of it
   );
   assert.ok(
     orderItemSummarySchema.safeParse({
+      id: "33333333-3333-4333-8333-333333333333",
       titleSnapshot: partRow.title_snapshot,
       lineRole: "primary",
       refundableAmount: 0,

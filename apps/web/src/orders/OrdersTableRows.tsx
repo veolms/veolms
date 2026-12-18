@@ -61,13 +61,17 @@ export function orderWhen(value: string | Date): { day: string; time: string } {
 /** The course an order is shown by: its first item, with its picture. */
 export function orderCourse(order: AdminOrder, courses: CourseLookup) {
   const item = order.items[0];
-  if (!item) return { title: "—", thumbnailUrl: null, more: 0 };
+  if (!item) return { title: "—", thumbnailUrl: null, more: 0, addOn: false };
+  const addOn = order.items.length === 2 && order.items[1]?.lineRole === "bump";
   const label = orderItemLabel(item);
   const course = courses.get(item.opensCourseId ?? item.courseId ?? "");
   return {
     title: label.title,
     thumbnailUrl: course?.thumbnailUrl ?? item.thumbnail?.url ?? null,
-    more: order.items.length - 1,
+    // Exactly one add-on beside the primary line reads as "· + Add-on",
+    // not as "+1 more".
+    addOn,
+    more: addOn ? 0 : order.items.length - 1,
   };
 }
 
@@ -162,6 +166,9 @@ export function OrderTableRow({
           />
           <p className="m-0 line-clamp-2 text-sm font-semibold text-(--text)">
             {course.title}
+            {course.addOn && (
+              <span className="font-normal text-(--muted)"> · + Add-on</span>
+            )}
             {course.more > 0 && (
               <span className="font-normal text-(--muted)">
                 {" "}
@@ -260,6 +267,7 @@ export function OrderListCard({
           />
           <p className="m-0 min-w-0 flex-1 truncate text-sm text-(--text-secondary)">
             {course.title}
+            {course.addOn && " · + Add-on"}
             {course.more > 0 && ` +${course.more}`}
           </p>
           <StatusPill status={order.status} />

@@ -17,6 +17,7 @@ function order(overrides: Partial<AdminOrder> = {}): AdminOrder {
     afterCommissionAmount: null,
     items: [
       {
+        id: "33333333-3333-4333-8333-333333333333",
         titleSnapshot: "JavaScript",
         lineRole: "primary",
         refundableAmount: 0,

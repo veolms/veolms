@@ -657,6 +657,8 @@ export type Order = Purchase;
 
 /** What a list row shows of a purchased item. */
 export const orderItemSummarySchema = z.strictObject({
+  /** The order line, which a refund of one line names. */
+  id: z.uuid(),
   titleSnapshot: z.string(),
   /** An add-on (order bump) is a second line beside the primary one. */
   lineRole: z.enum(["primary", "bump"]),

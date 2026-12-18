@@ -13,6 +13,7 @@ import {
   toMajorUnits,
 } from "@veolms/contracts/commerce/money";
 import { formatCurrency, getCurrencySymbol } from "./orderHelpers";
+import { refundTargets } from "./refundLines";
 import {
   OUTSIDE_REFUND_EXPLANATION,
   OUTSIDE_REFUND_REFERENCE_LABEL,
@@ -50,6 +51,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   const [transferReference, setTransferReference] = useState<string>("");
   const [preserveAccess, setPreserveAccess] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [targetKey, setTargetKey] = useState<string>("order");
 
   // One key per opened dialog. If a submit fails with an unknown outcome
   // (timeout, dropped connection) and the admin clicks again, the retry
@@ -60,6 +62,11 @@ export const OrderRefundModal = memo(function OrderRefundModal({
     () => (openOrderId ? crypto.randomUUID() : undefined),
     [openOrderId],
   );
+
+  // A newly opened order starts on the whole order.
+  useEffect(() => {
+    setTargetKey("order");
+  }, [openOrderId]);
 
   // Lock body scroll and listen for ESC key, only while the dialog is open.
   // This component stays mounted while closed, and locking then left the
@@ -88,8 +95,11 @@ export const OrderRefundModal = memo(function OrderRefundModal({
 
   if (!order) return null;
 
-  // order.totalAmount is minor units; the input is typed in major units.
-  const totalPaid = toMajorUnits(order.totalAmount, order.currency);
+  // What can be refunded: the whole order, or (with an add-on) one line.
+  // Minor units; the input is typed in major units.
+  const targets = refundTargets(order);
+  const target = targets.find((t) => t.key === targetKey) ?? targets[0]!;
+  const totalPaid = toMajorUnits(target.refundable, order.currency);
   // The field was labelled ₹ whatever currency the order was paid in.
   const currencySymbol = getCurrencySymbol(order.currency);
   // An order paid by manual transfer has no gateway payment to refund: staff
@@ -109,11 +119,14 @@ export const OrderRefundModal = memo(function OrderRefundModal({
       }
       if (parsedInr > totalPaid) {
         setErrorMessage(
-          `Partial refund cannot exceed total paid amount (${formatCurrency(order.totalAmount, order.currency)}).`,
+          `Partial refund cannot exceed the refundable amount (${formatCurrency(target.refundable, order.currency)}).`,
         );
         return;
       }
       amountPaise = Math.round(parsedInr * minorUnitsPerMajor(order.currency));
+    } else if (target.orderItemId) {
+      // A full refund of one line is that line's remainder.
+      amountPaise = target.refundable;
     }
 
     const outside = toOutsideRefundInput(
@@ -129,6 +142,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
       await refundMutation.mutateAsync({
         orderId: order.id,
         payload: {
+          orderItemId: target.orderItemId,
           amount: amountPaise,
           reason: reason.trim() || undefined,
           preserveAccess,
@@ -222,6 +236,42 @@ export const OrderRefundModal = memo(function OrderRefundModal({
               </div>
             )}
 
+            {/* Which part of the order (only when it has an add-on) */}
+            {targets.length > 1 && (
+              <fieldset className="m-0 min-w-0 border-none p-0">
+                <legend className="mb-2 block p-0 text-[0.78rem] font-semibold text-(--text-secondary)">
+                  Refund
+                </legend>
+                <div className="space-y-2">
+                  {targets.map((t) => (
+                    <label
+                      key={t.key}
+                      className={`flex cursor-pointer items-center justify-between gap-3 rounded-[12px] p-3 text-[0.82rem] transition-all ${
+                        t.key === target.key
+                          ? "bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] shadow-[inset_0_0_0_1.5px_var(--accent)]"
+                          : RAISED_CARD_CLASS
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 font-semibold text-(--text)">
+                        <input
+                          type="radio"
+                          name="refund-target"
+                          value={t.key}
+                          checked={t.key === target.key}
+                          onChange={() => setTargetKey(t.key)}
+                          className="accent-(--accent)"
+                        />
+                        {t.label}
+                      </span>
+                      <span className="tabular-nums text-(--muted)">
+                        {formatCurrency(t.refundable, order.currency)}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
             {/* Refund Type Selection */}
             <div>
               <label className="block text-[0.78rem] font-semibold text-(--text-secondary) mb-2">
@@ -248,7 +298,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                     )}
                   </div>
                   <span className="block text-[0.74rem] text-(--muted) mt-1 tabular-nums font-medium">
-                    {formatCurrency(order.totalAmount, order.currency)}
+                    {formatCurrency(target.refundable, order.currency)}
                   </span>
                 </button>
 
@@ -297,7 +347,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                     min="1"
                     max={totalPaid}
                     step="1"
-                    placeholder={`Max ${formatCurrency(order.totalAmount, order.currency)}`}
+                    placeholder={`Max ${formatCurrency(target.refundable, order.currency)}`}
                     value={partialAmountInr}
                     onChange={(e) => setPartialAmountInr(e.target.value)}
                     className={`w-full rounded-[12px] border-none bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] ${

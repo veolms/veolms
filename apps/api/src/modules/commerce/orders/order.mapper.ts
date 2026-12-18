@@ -54,6 +54,7 @@ interface OrderItemRowLike {
 
 /** What an order response carries of an item's money, in minor units. */
 interface OrderItemSummaryRowLike extends OrderItemRowLike {
+  id: string;
   final_amount: number;
   /** What refunds already count against the line (see `countedRefunds`). */
   refunded_amount: number;
@@ -116,6 +117,7 @@ const UNPAID_OUTCOMES: ReadonlySet<OrderStatus> = new Set([
 function toOrderItemSummary(row: OrderItemSummaryRowLike): OrderItemSummary {
   const display = toOrderItemDisplay(row);
   return {
+    id: row.id,
     titleSnapshot: row.title_snapshot,
     lineRole: row.line_role,
     refundableAmount: Math.max(0, row.final_amount - row.refunded_amount),
