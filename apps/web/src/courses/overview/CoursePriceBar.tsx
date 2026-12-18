@@ -104,6 +104,8 @@ export interface CoursePriceBarProps {
   guarantee?: CoursePurchaseGuarantee;
   /** A further row under the price, above the perks. */
   children?: ReactNode;
+  /** Between the coupon and the button (the add-on); the three then stack. */
+  beforeAction?: ReactNode;
   /** At the top of the bar: this course alone, or a bundle with it. */
   choice?: ReactNode;
   /** The bar itself, to bring into view and move focus into. */
@@ -374,6 +376,7 @@ export function CoursePriceBar({
   checkoutNote,
   guarantee,
   children,
+  beforeAction,
   choice,
   panelRef,
 }: CoursePriceBarProps) {
@@ -446,22 +449,28 @@ export function CoursePriceBar({
           ) : (
             <div
               className={
-                receipt
-                  ? receiptActionsClasses
-                  : `grid grid-cols-1 gap-2.5 @md/price:flex @md/price:items-center @2xl/price:min-w-0 @2xl/price:justify-end @2xl/price:gap-4 ${
-                      controlsReserveClasses[
-                        coupon
-                          ? coupon.applied
-                            ? "applied"
-                            : "field"
-                          : "button"
-                      ]
-                    }`
+                beforeAction
+                  ? "flex min-w-0 flex-col gap-2.5 @2xl/price:basis-full"
+                  : receipt
+                    ? receiptActionsClasses
+                    : `grid grid-cols-1 gap-2.5 @md/price:flex @md/price:items-center @2xl/price:min-w-0 @2xl/price:justify-end @2xl/price:gap-4 ${
+                        controlsReserveClasses[
+                          coupon
+                            ? coupon.applied
+                              ? "applied"
+                              : "field"
+                            : "button"
+                        ]
+                      }`
               }
             >
               {coupon ? (
                 <div
-                  className={`${couponSlotClasses} ${receipt ? receiptCouponSlotClasses : ""}`}
+                  className={
+                    beforeAction
+                      ? "@container/coupon min-w-0"
+                      : `${couponSlotClasses} ${receipt ? receiptCouponSlotClasses : ""}`
+                  }
                 >
                   <CourseCouponControl
                     {...coupon}
@@ -470,6 +479,7 @@ export function CoursePriceBar({
                   />
                 </div>
               ) : null}
+              {beforeAction}
               {/* With no price beside it and no coupon either, the button
                   takes the whole bar. */}
               {/* It stays put under the pointer: it darkens, its glow
@@ -485,13 +495,15 @@ export function CoursePriceBar({
                 <Button
                   motion="static"
                   className={`${priceBarActionClasses} @md/price:min-w-50 @md/price:flex-[9999_1_12.5rem] ${
-                    receipt
-                      ? receiptButtonClasses
-                      : coupon
-                        ? buttonBesideCouponClasses
-                        : price || pendingPrice
-                          ? buttonAloneClasses
-                          : ""
+                    beforeAction
+                      ? "w-full"
+                      : receipt
+                        ? receiptButtonClasses
+                        : coupon
+                          ? buttonBesideCouponClasses
+                          : price || pendingPrice
+                            ? buttonAloneClasses
+                            : ""
                   }`}
                   disabled={action.disabled}
                   onClick={action.onClick}

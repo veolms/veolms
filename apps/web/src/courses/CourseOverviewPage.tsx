@@ -56,6 +56,14 @@ import { readPastedCouponCode } from "./pastedCouponCode";
 import { readCheckoutLinkParams } from "./overview/checkoutLinkParams";
 import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { CourseSalesSections } from "./overview/CourseSalesSections";
+import { OrderBumpOption } from "./overview/OrderBumpOption";
+import { useOrderBump } from "./overview/useOrderBump";
+import {
+  checkoutIntent,
+  isBumpRefusal,
+  primaryOnlyPreview,
+  withBump,
+} from "./overview/orderBump";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
 import type { CourseSection } from "../learning/courseContent";
 import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
@@ -452,6 +460,18 @@ function CoursePurchaseSection({
           }),
     [chosenBundleId, buyCourseId, isFree, voluntaryAmount, baseNumericPrice],
   );
+  // The optional add-on, offered with a paid course or bundle on sale here.
+  const bump = useOrderBump({
+    item: checkoutItem,
+    couponCode: isFree ? null : (appliedCoupon?.code ?? null),
+    enabled:
+      !(isFree || isEnrolled || isCreatorNormal || isPreview) &&
+      !(isInvitationOnly || pricePending),
+  });
+  const bumpedItem = useMemo(
+    () => withBump(checkoutItem, bump.selected, bump.offered),
+    [checkoutItem, bump.selected, bump.offered],
+  );
 
   // What a payment would charge before the coupon, and whether the coupon
   // total on the card was worked out for it. Both are read during render, so
@@ -472,10 +492,12 @@ function CoursePurchaseSection({
     let cancelled = false;
     const handle = window.setTimeout(async () => {
       try {
-        const res = await previewCheckout({
-          items: [checkoutItem],
-          couponCode: appliedCouponCode,
-        });
+        const res = primaryOnlyPreview(
+          await previewCheckout({
+            items: [bumpedItem],
+            couponCode: appliedCouponCode,
+          }),
+        );
         if (cancelled) return;
         if (res.couponValidation && !res.couponValidation.valid) {
           setAppliedCoupon(null);
@@ -505,7 +527,7 @@ function CoursePurchaseSection({
     };
   }, [
     appliedCouponCode,
-    checkoutItem,
+    bumpedItem,
     couponTotalIsStale,
     payableAmount,
     previewCheckout,
@@ -649,10 +671,9 @@ function CoursePurchaseSection({
       : "";
 
     try {
-      const res = await preview.mutateAsync({
-        items: [checkoutItem],
-        couponCode: code,
-      });
+      const res = primaryOnlyPreview(
+        await preview.mutateAsync({ items: [bumpedItem], couponCode: code }),
+      );
 
       if (res.couponValidation && !res.couponValidation.valid) {
         // Never the code itself: a private code is the creator's to share.
@@ -820,12 +841,16 @@ function CoursePurchaseSection({
       // The key identifies this purchase, not this click: a second click on
       // the same course, amount and coupon must reach the same order. A new
       // key per click made the server see every retry as a new purchase.
-      const intent = JSON.stringify([item, couponCode ?? null]);
+      // The add-on ticked is part of the purchase, and so of the key.
+      const bought = withBump(item, bump.selected, bump.offered);
+      const bumpId = bought.bump?.offerVersionId ?? null;
+      const intent = checkoutIntent(item, bumpId, couponCode ?? null);
       if (checkoutIntentRef.current?.intent !== intent) {
         checkoutIntentRef.current = { intent, key: crypto.randomUUID() };
       }
       const order = await createOrder.mutateAsync({
-        items: [item],
+        items: [bought],
+        bumpOfferedVersionId: bump.offered?.versionId,
         ...(couponCode ? { couponCode } : {}),
         idempotencyKey: checkoutIntentRef.current.key,
       });
@@ -973,6 +998,13 @@ function CoursePurchaseSection({
         step: "order_failed",
         outcome: (error as { code?: string } | null)?.code ?? "error",
       });
+      // The add-on shown is no longer the one on offer: it is unticked and
+      // asked for again, and its notice says to review the total.
+      if (isBumpRefusal(error)) {
+        setIsPaymentBusy(false);
+        void bump.refresh();
+        return;
+      }
       setPaymentError(
         readCheckoutStartError(
           error,
@@ -1282,7 +1314,9 @@ function CoursePurchaseSection({
     } else {
       const payable =
         voluntaryAmount > baseNumericPrice ? voluntaryAmount : baseNumericPrice;
-      const finalPayable = appliedCoupon ? appliedCoupon.totalAmount : payable;
+      const finalPayable =
+        bump.lines.find((row) => row.label === "Total")?.amount ??
+        (appliedCoupon ? appliedCoupon.totalAmount : payable);
       ctaLabel = isPaymentBusy
         ? "Processing…"
         : paidCtaLabel(finalPayable, appliedCoupon?.currency ?? courseCurrency);
@@ -1321,7 +1355,8 @@ function CoursePurchaseSection({
     // button names no price and takes no payment: a click here used to send
     // the new amount under the old total. It ends when the new total
     // arrives, or when the coupon comes off because it could not be had.
-    if (couponTotalIsStale) {
+    // So too while the total with or without the add-on is being asked for.
+    if (couponTotalIsStale || bump.pending) {
       ctaDisabled = true;
       ctaOnClick = undefined;
       if (!isPaymentBusy) {
@@ -1492,6 +1527,18 @@ function CoursePurchaseSection({
       // no reason at all, and neither would a pasted code that was refused
       // while another coupon is applied.
       couponError={couponError}
+      beforeAction={
+        bump.offered ? (
+          <OrderBumpOption
+            offered={bump.offered}
+            selected={bump.selected}
+            onToggle={bump.toggle}
+            disabled={isPaymentBusy}
+            lines={bump.lines}
+            notice={bump.notice}
+          />
+        ) : undefined
+      }
       action={{
         label: ctaLabel,
         icon: ctaIcon,
