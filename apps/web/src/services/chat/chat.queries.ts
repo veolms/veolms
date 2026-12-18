@@ -297,6 +297,33 @@ export function useAllChatTasks(status: ChatTaskStatus, person?: string) {
   });
 }
 
+/** The team's tasks (task admins) or the ones you gave, wherever they are. */
+export function useTaskOverview(
+  view: "team" | "given",
+  status: ChatTaskStatus,
+  person?: string,
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey: chatKeys.taskOverview(view, status, person),
+    queryFn: ({ pageParam }) =>
+      chatService.taskOverview(view, status, person, pageParam ?? undefined),
+    enabled,
+    placeholderData: keepPreviousData,
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+/** One task with its timeline. */
+export function useTaskDetail(taskId: string | null) {
+  return useQuery({
+    queryKey: chatKeys.task(taskId ?? ""),
+    queryFn: () => chatService.getTask(taskId!),
+    enabled: taskId !== null,
+  });
+}
+
 /** Your chat privacy and preferences (defaults until it loads). */
 export function useChatProfile(enabled = true) {
   return useQuery({

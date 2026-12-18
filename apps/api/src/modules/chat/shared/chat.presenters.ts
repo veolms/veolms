@@ -168,6 +168,8 @@ export function presentMessage(row: MessageRow): ChatMessage {
     task:
       !deleted && row.task_seq
         ? {
+            // The database client parses bigint as a number.
+            id: row.task_row_id == null ? "" : String(row.task_row_id),
             status: row.task_status ?? "todo",
             title: row.task_title ?? "",
             assignee: row.task_assignee_id

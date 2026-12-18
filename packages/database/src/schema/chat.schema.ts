@@ -227,6 +227,22 @@ export interface ChatTaskTable {
   due_on: string | null;
   status_changed_at: Generated<Date>;
   status_changed_by: string | null;
+  /** Who gave it to the current assignee (the first giver, or the forwarder). */
+  assigned_by: string | null;
+  forwarded_by: string | null;
+  forwarded_at: Date | null;
+}
+
+/** What happened to a task, oldest first (task management v3). */
+export interface ChatTaskEventTable {
+  id: Generated<string>;
+  task_id: string;
+  actor_id: string | null;
+  kind: "created" | "assigned" | "status" | "title" | "due" | "forwarded";
+  /** Status words, a person's name, a title or a day, as shown. */
+  from_value: string | null;
+  to_value: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface ChatTaskReminderRunTable {

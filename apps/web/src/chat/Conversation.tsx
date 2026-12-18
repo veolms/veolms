@@ -86,6 +86,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
+import { ForwardTaskDialog } from "./ForwardTaskDialog";
 import { TaskDialog } from "./TaskDialog";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
@@ -128,6 +129,7 @@ type DialogState =
   | { kind: "restrict"; message: ChatMessage; mode: "mute" | "ban" }
   | { kind: "react"; message: ChatMessage }
   | { kind: "task"; message: ChatMessage }
+  | { kind: "task-forward"; message: ChatMessage }
   | { kind: "clear-chat"; mode: "clear" | "delete" }
   | { kind: "mute" }
   | null;
@@ -321,10 +323,19 @@ export function Conversation({
     const leftWindow = (event: DragEvent) => {
       if (!event.relatedTarget) setDragging(false);
     };
+    // Escape cancels the drag only: claimed first, so the chat's own Escape
+    // (which closes the chat) sees it as handled.
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setDragging(false);
+    };
+    window.addEventListener("keydown", cancel, true);
     window.addEventListener("dragend", end);
     window.addEventListener("drop", end);
     document.addEventListener("dragleave", leftWindow);
     return () => {
+      window.removeEventListener("keydown", cancel, true);
       window.removeEventListener("dragend", end);
       window.removeEventListener("drop", end);
       document.removeEventListener("dragleave", leftWindow);
@@ -595,6 +606,9 @@ export function Conversation({
       case "task-edit":
         setDialog({ kind: "task", message });
         return;
+      case "task-forward":
+        setDialog({ kind: "task-forward", message });
+        return;
       case "untask":
         chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
         return;
@@ -757,10 +771,10 @@ export function Conversation({
       }}
     >
       {dragging ? (
-        // WhatsApp Web: the whole chat under the header, message box
-        // included, becomes the place to drop.
+        // The whole chat, header and message box included, becomes the
+        // place to drop.
         <div
-          className="absolute inset-x-0 top-16 bottom-0 z-40 flex flex-col items-center justify-center gap-3 bg-[color-mix(in_srgb,var(--chat-bg)_92%,transparent)] p-6 text-center"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[color-mix(in_srgb,var(--chat-bg)_92%,transparent)] p-6 text-center"
           onDragOver={(event) => {
             event.preventDefault();
             event.dataTransfer.dropEffect = "copy";
@@ -1196,6 +1210,17 @@ export function Conversation({
       {dialog?.kind === "task" ? (
         <TaskDialog
           message={dialog.message}
+          viewerId={viewerId}
+          onClose={() => setDialog(null)}
+          onToast={onToast}
+        />
+      ) : null}
+
+      {dialog?.kind === "task-forward" && dialog.message.task ? (
+        <ForwardTaskDialog
+          taskId={dialog.message.task.id}
+          title={dialog.message.task.title}
+          currentAssigneeId={dialog.message.task.assignee?.id ?? null}
           viewerId={viewerId}
           onClose={() => setDialog(null)}
           onToast={onToast}

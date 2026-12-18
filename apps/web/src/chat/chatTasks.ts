@@ -56,6 +56,7 @@ export function readTask(
   if (!task) return null;
   if ("status" in task && task.status) return task;
   return {
+    id: "",
     status: "done" in task && task.done ? "done" : "todo",
     title: "Task",
     assignee: null,

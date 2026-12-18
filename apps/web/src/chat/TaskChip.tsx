@@ -1,3 +1,4 @@
+import { ArrowBendUpRightIcon as ArrowBendUpRight } from "@phosphor-icons/react/ArrowBendUpRight";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
@@ -35,12 +36,14 @@ export function TaskChip({
   task,
   onStatus,
   onEdit,
+  onForward,
   onRemove,
   className,
 }: {
   task: ChatTask;
   onStatus: (status: ChatTaskStatus) => void;
   onEdit: () => void;
+  onForward: () => void;
   onRemove: () => void;
   className?: string | undefined;
 }) {
@@ -97,6 +100,9 @@ export function TaskChip({
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onEdit}>
           <PencilSimple size={18} aria-hidden="true" /> Edit task
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onForward}>
+          <ArrowBendUpRight size={18} aria-hidden="true" /> Forward task
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onRemove}>
           <Trash size={18} aria-hidden="true" /> Remove task

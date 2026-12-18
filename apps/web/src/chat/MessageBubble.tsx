@@ -570,6 +570,7 @@ export const MessageBubble = memo(function MessageBubble({
             className={hasMedia ? "mx-1.5 mt-1" : undefined}
             onStatus={(status) => onAction(`task-${status}`, message)}
             onEdit={() => onAction("task-edit", message)}
+            onForward={() => onAction("task-forward", message)}
             onRemove={() => onAction("untask", message)}
           />
         ) : null}
