@@ -128,17 +128,22 @@ export function LessonEditContentPart({
   const [videoWork, setVideoWork] = useState<"uploading" | "processing" | null>(
     null,
   );
-  const markUploading = useCallback(
-    (kind: LessonContentKind, on: boolean) =>
-      setUploadingKinds((previous) => {
-        if (previous.has(kind) === on) return previous;
-        const next = new Set(previous);
-        if (on) next.add(kind);
-        else next.delete(kind);
-        return next;
-      }),
-    [],
-  );
+  // Two files of one kind can be on their way at once: the kind is still
+  // uploading until the last of them is done.
+  const uploadCountsRef = useRef(new Map<LessonContentKind, number>());
+  const markUploading = useCallback((kind: LessonContentKind, on: boolean) => {
+    const counts = uploadCountsRef.current;
+    const count = Math.max(0, (counts.get(kind) ?? 0) + (on ? 1 : -1));
+    counts.set(kind, count);
+    const busy = count > 0;
+    setUploadingKinds((previous) => {
+      if (previous.has(kind) === busy) return previous;
+      const next = new Set(previous);
+      if (busy) next.add(kind);
+      else next.delete(kind);
+      return next;
+    });
+  }, []);
   const uploadedMetaRef = useRef(
     new Map<string, { name: string; sizeBytes: number; mimeType?: string }>(),
   );

@@ -231,17 +231,20 @@ export function LessonContentPart({
   } | null>(null);
   const previewFileRef = useRef(previewFile);
   previewFileRef.current = previewFile;
-  // The file a handed-over video was made from, by its id.
-  const [readyVideoFile, setReadyVideoFile] = useState<{
-    id: string;
-    file: File;
-  } | null>(null);
+  // The file each handed-over video was made from, by its id: Undo can go
+  // back to an earlier one after a later one was handed over.
+  const [readyVideoFiles, setReadyVideoFiles] = useState<
+    ReadonlyMap<string, File>
+  >(() => new Map());
   const handOverVideo = useMemo(
     () =>
       onMediaReady
         ? (mediaAssetId: string) => {
             const file = previewFileRef.current;
-            if (file) setReadyVideoFile({ id: mediaAssetId, file });
+            if (file)
+              setReadyVideoFiles((previous) =>
+                new Map(previous).set(mediaAssetId, file),
+              );
             onMediaReady(mediaAssetId);
           }
         : undefined,
@@ -251,13 +254,13 @@ export function LessonContentPart({
   const [processedVideoIds, setProcessedVideoIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
+  const readyVideoFile =
+    pendingVideoMediaId && mediaInfo?.id === pendingVideoMediaId
+      ? readyVideoFiles.get(pendingVideoMediaId)
+      : undefined;
   const keptVideoFile =
-    !previewFile &&
-    contentType === "video" &&
-    readyVideoFile &&
-    pendingVideoMediaId === readyVideoFile.id &&
-    mediaInfo?.id === readyVideoFile.id
-      ? readyVideoFile.file
+    !previewFile && contentType === "video" && readyVideoFile
+      ? readyVideoFile
       : null;
   // A text file dropped on the document's upload area, for the reading.
   const [pendingReadingFile, setPendingReadingFile] = useState<File | null>(
@@ -406,8 +409,8 @@ export function LessonContentPart({
           previewFile={previewFile ?? keptVideoFile}
           previewFileReady={Boolean(
             keptVideoFile &&
-            readyVideoFile &&
-            processedVideoIds.has(readyVideoFile.id),
+            pendingVideoMediaId &&
+            processedVideoIds.has(pendingVideoMediaId),
           )}
           // Without a way to attach what is uploaded, nothing is offered.
           disabled={

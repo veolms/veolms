@@ -66,6 +66,15 @@ function writePending(
     const forgetKey = facts?.drafts?.keyOf(facts.lessonId, facts.path);
     if (facts?.drafts && forgetKey) {
       forgetKept(forgetKey);
+      // The copy set aside when this was typed over goes with it.
+      forgetKept(
+        earlierKey(
+          facts.drafts.userId,
+          facts.drafts.courseId,
+          facts.lessonId,
+          facts.path,
+        ),
+      );
       facts.drafts.bases.delete(slot);
     }
     return;
@@ -432,6 +441,9 @@ export function usePendingValueMap<T>(
       const key = drafts?.keyOf(slotLesson, path);
       if (drafts && key) {
         forgetKept(key);
+        forgetKept(
+          earlierKey(drafts.userId, drafts.courseId, slotLesson, path),
+        );
         drafts.bases.delete(slot);
       }
     },
