@@ -62,3 +62,16 @@ test("a primary line without a course is a bundle", () => {
   );
   assert.equal(targets[1]?.label, "Bundle only");
 });
+
+test("whole order is what the lines still hold after the add-on was refunded", () => {
+  const targets = refundTargets(
+    order(
+      [
+        item({ id: "p", refundableAmount: 1000 }),
+        item({ id: "b", lineRole: "bump", refundableAmount: 0 }),
+      ],
+      1180,
+    ),
+  );
+  assert.equal(targets[0]?.refundable, 1000);
+});

@@ -23,6 +23,9 @@ export function refundTargets(order: AdminOrder): RefundTarget[] {
   const primary = order.items.find((i) => i.lineRole === "primary");
   const bump = order.items.find((i) => i.lineRole === "bump");
   if (!primary || !bump) return [whole];
+  // After a line refund the total overstates what is left: the whole order
+  // can return what its lines still hold.
+  whole.refundable = primary.refundableAmount + bump.refundableAmount;
   return [
     whole,
     {

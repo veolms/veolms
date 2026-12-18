@@ -60,7 +60,9 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   const openOrderId = order?.id;
   const idempotencyKey = useMemo(
     () => (openOrderId ? crypto.randomUUID() : undefined),
-    [openOrderId],
+    // A different target is a different refund, so it gets its own key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openOrderId, targetKey],
   );
 
   // A newly opened order starts on the whole order.
