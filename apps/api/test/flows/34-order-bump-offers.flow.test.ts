@@ -7,8 +7,13 @@ import { after, test } from "node:test";
 
 import { sql } from "kysely";
 
-import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+import { enableOrderBumps, makeBundle } from "./setup/flow-order-bumps.ts";
 
 const flow = await startFlowApp();
 after(() => flow.close());
@@ -68,4 +73,155 @@ test("order bump schema: one bump per order, the bump link is enforced, permissi
     select enabled from features where feature_key = 'order_bump'
   `.execute(db);
   assert.equal(feature.rows[0]?.enabled, false);
+});
+
+interface OfferView {
+  id: string;
+  status: string;
+  published: { id: string; version: number; price: number } | null;
+  draft: { id: string; version: number; price: number } | null;
+  warnings: string[];
+  stats: { offered: number; accepted: number; takeRatePercent: number | null };
+}
+
+const draftBody = (bumpId: string, over: Record<string, unknown> = {}) => ({
+  bumpType: "course",
+  bumpId,
+  headline: "Add this",
+  description: "",
+  imageMediaId: null,
+  price: 49_900,
+  currency: "INR",
+  intlPrice: null,
+  intlCurrency: null,
+  startsAt: null,
+  endsAt: null,
+  ...over,
+});
+
+const byParent = (type: string, id: string) =>
+  `/v1/order-bumps/by-parent/${type}/${id}`;
+
+test("owner drafts, publishes and edits an offer; each publish is a new version", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const parent = await createCourse(flow, { pricing: "paid", price: 2_000 });
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+
+  const saved = await admin.put<OfferView>(
+    `${byParent("course", parent.id)}/draft`,
+    draftBody(addOn.id),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const offerId = saved.body.data!.id;
+  assert.equal(saved.body.data!.published, null);
+
+  const first = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/publish`,
+  );
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.data!.status, "published");
+  assert.equal(first.body.data!.published?.version, 1);
+  assert.equal(first.body.data!.published?.price, 49_900);
+
+  const edited = await admin.put<OfferView>(
+    `${byParent("course", parent.id)}/draft`,
+    draftBody(addOn.id, { price: 39_900 }),
+  );
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  const view = await admin.get<OfferView | null>(byParent("course", parent.id));
+  assert.equal(view.body.data?.published?.price, 49_900);
+  assert.equal(view.body.data?.draft?.price, 39_900);
+
+  const second = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/publish`,
+  );
+  assert.equal(second.body.data?.published?.version, 2);
+  assert.equal(second.body.data?.published?.price, 39_900);
+  assert.equal(second.body.data?.draft, null);
+
+  const audit = await flow.database
+    .selectFrom("order_bump_audit")
+    .select("action")
+    .where("offer_id", "=", offerId)
+    .orderBy("created_at", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  // Rows written in one transaction share a timestamp only if inserted in
+  // one statement; these are separate statements, so the order is stable.
+  assert.deepEqual(
+    audit.map((row) => row.action).sort(),
+    ["create", "edit", "edit", "publish", "publish"].sort(),
+  );
+
+  const paused = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/pause`,
+  );
+  assert.equal(paused.body.data?.status, "paused");
+  const resumed = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/resume`,
+  );
+  assert.equal(resumed.body.data?.status, "published");
+  const archived = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/archive`,
+  );
+  assert.equal(archived.body.data?.status, "archived");
+  const gone = await admin.get<OfferView | null>(byParent("course", parent.id));
+  assert.equal(gone.body.data, null);
+});
+
+test("invalid offers are refused", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const parent = await createCourse(flow, { pricing: "paid", price: 2_000 });
+  const inside = await createCourse(flow, { pricing: "paid", price: 999 });
+  const other = await createCourse(flow, { pricing: "paid", price: 999 });
+  const bundle = await makeBundle(admin, {
+    title: "Parent bundle",
+    price: 1_500,
+    courseIds: [inside.id, other.id],
+  });
+  assert.equal(bundle.status, 200, JSON.stringify(bundle.body));
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+
+  const refused = async (
+    parentType: string,
+    parentId: string,
+    body: Record<string, unknown>,
+  ) => {
+    const response = await admin.put(
+      `${byParent(parentType, parentId)}/draft`,
+      body,
+    );
+    assert.equal(response.status, 400, JSON.stringify(response.body));
+    assert.equal(response.body.error?.code, "ORDER_BUMP_INVALID");
+  };
+
+  await refused("course", parent.id, draftBody(parent.id));
+  await refused("bundle", bundle.body.data!.id, draftBody(inside.id));
+  await refused("course", parent.id, draftBody(addOn.id, { price: 50 }));
+  await refused("course", parent.id, draftBody(addOn.id, { price: 49_950 }));
+  await refused("course", parent.id, draftBody(addOn.id, { currency: "USD" }));
+});
+
+test("offer routes respect the permission and the switch", async () => {
+  await flow.database
+    .updateTable("features")
+    .set({ enabled: false })
+    .where("feature_key", "=", "order_bump")
+    .execute();
+  const { invalidateCache, cacheTags } = await import("@veolms/api-core");
+  invalidateCache([cacheTags.rbac]);
+
+  const admin = await signedInAdmin(flow);
+  const { client } = await signedUpLearner(flow, "obsoffers");
+  const parent = await createCourse(flow, { pricing: "paid", price: 2_000 });
+  const url = byParent("course", parent.id);
+
+  const off = await admin.get(url);
+  assert.equal(off.body.error?.code, "FEATURE_DISABLED");
+
+  await enableOrderBumps(flow);
+  assert.equal((await client.get(url)).status, 403);
+  assert.equal((await admin.get(url)).status, 200);
 });

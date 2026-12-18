@@ -7,3 +7,4 @@ export * from "./payment.ts";
 export * from "./pricing-region.ts";
 export * from "./refund.ts";
 export * from "./order-confirmation.ts";
+export * from "./order-bump.ts";

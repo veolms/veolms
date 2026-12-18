@@ -5,7 +5,6 @@
  * part of it, which charges only for the rest.
  */
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -16,6 +15,7 @@ import {
 import type { FlowClient } from "./setup/flow-app.ts";
 import { courseAccess, createCourse, play } from "./setup/flow-courses.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
+import { makeBundle as createBundle } from "./setup/flow-order-bumps.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -36,10 +36,8 @@ interface CheckoutOrder {
 }
 
 function makeBundle(courses: FlowCourse[], price: number) {
-  return admin.post<{ id: string }>("/v1/bundles", {
-    slug: `flow-bundle-${crypto.randomUUID().slice(0, 8)}`,
+  return createBundle(admin, {
     title: `Bundle of ${courses.length}`,
-    status: "published",
     price,
     courseIds: courses.map((course) => course.id),
   });
