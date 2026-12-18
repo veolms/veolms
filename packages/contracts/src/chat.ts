@@ -247,6 +247,8 @@ export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
 /** A day, as `yyyy-mm-dd`. */
 const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const chatTaskSchema = z.object({
+  /** The task's own number: it keeps it when forwarded to another chat. */
+  id: z.string(),
   status: chatTaskStatusSchema,
   title: z.string(),
   /** A current member of the chat, or null while nobody has it. */
@@ -946,6 +948,15 @@ export const chatTaskUpdateRequestSchema = z
   })
   .refine((body) => Object.keys(body).length > 0, "Nothing to change");
 export type ChatTaskUpdateRequest = z.infer<typeof chatTaskUpdateRequestSchema>;
+/** Change a task by its number (status, title, day; not its assignee: forward it). */
+export const chatTaskPatchRequestSchema = z
+  .strictObject({
+    status: chatTaskStatusSchema.optional(),
+    title: taskTitleSchema.optional(),
+    dueOn: taskDaySchema.nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+export type ChatTaskPatchRequest = z.infer<typeof chatTaskPatchRequestSchema>;
 
 export const chatTaskListQuerySchema = z.strictObject({
   status: chatTaskStatusSchema.default("todo"),
@@ -991,6 +1002,106 @@ export const chatAllTasksResponseSchema = z.object({
     .optional(),
 });
 export type ChatAllTasksResponse = z.infer<typeof chatAllTasksResponseSchema>;
+
+/** A task is "stuck" when it has sat in Doing this many days. */
+export const CHAT_TASK_STUCK_DAYS = 3;
+const taskIdSchema = z.string().regex(/^\d{1,18}$/);
+export const chatTaskParamsSchema = z.strictObject({ taskId: taskIdSchema });
+
+/** Forward a task: it moves to this person (task management v3). */
+export const chatTaskForwardRequestSchema = z.strictObject({
+  assigneeId: z.uuid(),
+});
+export type ChatTaskForwardRequest = z.infer<
+  typeof chatTaskForwardRequestSchema
+>;
+export const chatTaskForwardResponseSchema = z.object({
+  taskId: z.string(),
+  /** Where the task is now: the chat with the new assignee. */
+  roomId: z.uuid(),
+  seq: z.number().int(),
+});
+
+export const chatTaskEventKindSchema = z.enum([
+  "created",
+  "assigned",
+  "status",
+  "title",
+  "due",
+  "forwarded",
+]);
+export const chatTaskEventSchema = z.object({
+  id: z.string(),
+  kind: chatTaskEventKindSchema,
+  actor: chatPersonSchema.nullable(),
+  /** Status words, a person's name, a title or a day. */
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  at: z.string(),
+});
+export type ChatTaskEvent = z.infer<typeof chatTaskEventSchema>;
+
+/** One task as the overview and the task page show it. */
+export const chatTaskSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: chatTaskStatusSchema,
+  dueOn: taskDaySchema.nullable(),
+  statusChangedAt: z.string(),
+  assignee: chatPersonSchema.nullable(),
+  assignedBy: chatPersonSchema.nullable(),
+  forwardedBy: chatPersonSchema.nullable(),
+  /** Sat in Doing for CHAT_TASK_STUCK_DAYS or more. */
+  stuck: z.boolean(),
+  overdue: z.boolean(),
+  /** The chat the task is in now; null when the viewer is not in it. */
+  roomId: z.uuid().nullable(),
+  seq: z.number().int(),
+  roomTitle: z.string().nullable(),
+});
+export type ChatTaskSummary = z.infer<typeof chatTaskSummarySchema>;
+
+/** "team": every task (task admins); "given": what you gave or forwarded. */
+export const chatTaskOverviewQuerySchema = z.strictObject({
+  view: z.enum(["team", "given"]).default("team"),
+  status: chatTaskStatusSchema.default("todo"),
+  person: z.uuid().optional(),
+  cursor: seqSchema.optional(),
+});
+export type ChatTaskOverviewQuery = z.infer<typeof chatTaskOverviewQuerySchema>;
+export const chatTaskOverviewResponseSchema = z.object({
+  items: z.array(chatTaskSummarySchema),
+  nextCursor: z.number().int().nullable(),
+  summary: z
+    .array(
+      z.object({
+        person: chatPersonSchema,
+        todo: z.number().int(),
+        doing: z.number().int(),
+        overdue: z.number().int(),
+        stuck: z.number().int(),
+      }),
+    )
+    .optional(),
+});
+export type ChatTaskOverviewResponse = z.infer<
+  typeof chatTaskOverviewResponseSchema
+>;
+
+export const chatTaskDetailResponseSchema = z.object({
+  task: chatTaskSummarySchema,
+  /** The message the task was made from (text only). */
+  body: z.string(),
+  attachmentCount: z.number().int(),
+  events: z.array(chatTaskEventSchema),
+  /** The viewer may forward it (a task admin, or its assignee or maker). */
+  canForward: z.boolean(),
+  /** The viewer may change its status, day and title. */
+  canChange: z.boolean(),
+});
+export type ChatTaskDetailResponse = z.infer<
+  typeof chatTaskDetailResponseSchema
+>;
 
 /**
  * Speak to text (staff only): record, get English, Hindi (Devanagari) or
