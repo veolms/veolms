@@ -147,6 +147,10 @@ export const permissions = [
   "affiliate.read",
   "affiliate.manage",
   "affiliate.payout",
+
+  // Order bump: an optional add-on offered at checkout on a course or bundle.
+  "order_bump.read",
+  "order_bump.manage",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

@@ -8,6 +8,7 @@ export * from "./chapters.schema.ts";
 export * from "./subtitles.schema.ts";
 export * from "./media.schema.ts";
 export * from "./commerce.schema.ts";
+export * from "./order-bump.schema.ts";
 export * from "./learning-interactions.schema.ts";
 export * from "./webhooks.schema.ts";
 export * from "./notifications.schema.ts";
@@ -88,6 +89,11 @@ import type {
   YoutubeImportJobTable,
 } from "./media.schema.ts";
 
+import type {
+  OrderBumpAuditTable,
+  OrderBumpOfferTable,
+  OrderBumpOfferVersionTable,
+} from "./order-bump.schema.ts";
 import type {
   CourseBundleTable,
   CourseBundleItemTable,
@@ -279,6 +285,9 @@ export interface Database {
   payments: PaymentTable;
   payment_attempts: PaymentAttemptTable;
   refunds: RefundTable;
+  order_bump_offers: OrderBumpOfferTable;
+  order_bump_offer_versions: OrderBumpOfferVersionTable;
+  order_bump_audit: OrderBumpAuditTable;
   access_grants: AccessGrantTable;
   enrollments: EnrollmentTable;
   creator_payment_configs: CreatorPaymentConfigTable;

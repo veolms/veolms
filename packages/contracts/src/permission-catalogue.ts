@@ -345,6 +345,17 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Create and edit course bundles.",
         ["course.read"],
       ),
+      entry(
+        "order_bump.read",
+        "View order bumps",
+        "See add-on offers and their results on course and bundle pricing.",
+      ),
+      entry(
+        "order_bump.manage",
+        "Manage order bumps",
+        "Create, edit, publish and pause add-on offers at checkout.",
+        ["order_bump.read"],
+      ),
     ],
   },
   {

@@ -146,6 +146,8 @@ export interface OrderTable {
   cgst_amount: Generated<number>;
   sgst_amount: Generated<number>;
   igst_amount: Generated<number>;
+  /** The add-on version shown to the learner at checkout, if any. */
+  offered_bump_version_id: Generated<string | null>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -155,6 +157,8 @@ export interface InvoiceNumberCounterTable {
   year: number;
   last_number: number;
 }
+
+export type OrderItemLineRole = "primary" | "bump";
 
 export interface OrderItemTable {
   id: string;
@@ -174,6 +178,10 @@ export interface OrderItemTable {
   cgst_amount: Generated<number>;
   sgst_amount: Generated<number>;
   igst_amount: Generated<number>;
+  /** "bump" for the add-on line; it points at its primary line. */
+  line_role: Generated<OrderItemLineRole>;
+  parent_item_id: string | null;
+  bump_offer_version_id: string | null;
   created_at: Generated<Date>;
 }
 
