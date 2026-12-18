@@ -142,14 +142,14 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           title="Tasks"
           description="What is given to you, what you gave, and how it is going."
         />
-        <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5">
+        <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-col-reverse max-sm:items-stretch">
           <SearchField
             value={searchInput}
             onChange={setSearchInput}
             label="Search tasks"
             placeholder="Search by title, text or #number"
             shortcut
-            className="max-w-sm"
+            className="max-w-sm max-sm:max-w-none"
           />
           <Button
             motion="static"
