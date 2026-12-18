@@ -10,6 +10,7 @@ import { test } from "node:test";
 import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 
+import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
 import { grantPlatformRole } from "@veolms/database";
 import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 
@@ -517,6 +518,92 @@ await test("a chat message becomes a task; its files come by reference; asking a
   } finally {
     await rm(diskFile, { force: true });
   }
+});
+
+async function notes(type: string, recipientId: string, title: string) {
+  const rows = await flow.database
+    .selectFrom("outbox_events")
+    .select("payload")
+    .where("event_type", "=", type)
+    .execute();
+  return rows
+    .map((row) => row.payload as Record<string, unknown>)
+    .filter(
+      (payload) =>
+        payload.recipientUserId === recipientId && payload.taskTitle === title,
+    );
+}
+
+await test("people are told when a task is given, forwarded, discussed or finished (never about their own action)", async () => {
+  const title = "Notify me about this";
+  const made = await makeTask(ann.client, { title, assigneeId: bob.userId });
+  assert.equal((await notes("task.assigned", bob.userId, title)).length, 1);
+  assert.equal((await notes("task.assigned", ann.userId, title)).length, 0);
+  assert.equal(
+    (await notes("task.assigned", bob.userId, title))[0]!.deepLink,
+    `/tasks/${made.task.id}`,
+  );
+
+  ok(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "On it",
+    }),
+    201,
+  );
+  assert.equal((await notes("task.commented", ann.userId, title)).length, 1);
+  assert.equal((await notes("task.commented", bob.userId, title)).length, 0);
+
+  ok(
+    await bob.client.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: eve.userId,
+    }),
+  );
+  const forwarded = await notes("task.assigned", eve.userId, title);
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0]!.forwarded, true);
+
+  ok(await eve.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
+  assert.equal((await notes("task.done", ann.userId, title)).length, 1);
+  assert.equal((await notes("task.done", bob.userId, title)).length, 1);
+  assert.equal((await notes("task.done", eve.userId, title)).length, 0);
+});
+
+await test("the daily reminder tells each assignee their open tasks, once a day", async () => {
+  const reminders = createTaskReminders();
+  const sent = async (day: string) =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select(["dedupe_key", "payload"])
+        .where("event_type", "=", "task.reminder")
+        .where("dedupe_key", "like", `%:${day}`)
+        .execute()
+    ).map((row) => row);
+
+  // 07:30 in India: too early, and the day is not used up.
+  assert.equal(
+    await reminders.run(flow.database, new Date("2031-01-10T02:00:00Z")),
+    0,
+  );
+  assert.deepEqual(await sent("2031-01-10"), []);
+
+  // 11:30 in India.
+  const at = new Date("2031-01-10T06:00:00Z");
+  const queued = await reminders.run(flow.database, at);
+  assert.ok(queued >= 1);
+  const rows = await sent("2031-01-10");
+  assert.equal(rows.length, queued);
+  const evePayload = rows.find(
+    (row) =>
+      (row.payload as { recipientUserId: string }).recipientUserId ===
+      eve.userId,
+  )?.payload as
+    { openCount: number; overdueCount: number; deepLink: string } | undefined;
+  assert.ok(evePayload, "eve has open tasks");
+  assert.ok(evePayload.overdueCount >= 1, "the audit task is late");
+  assert.equal(evePayload.deepLink, "/tasks");
+
+  assert.equal(await reminders.run(flow.database, at), 0, "once a day");
 });
 
 await flow.close();

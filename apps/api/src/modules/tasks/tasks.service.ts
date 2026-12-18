@@ -46,6 +46,7 @@ import {
   stuckBefore,
   type PeopleById,
 } from "./tasks.presenters.ts";
+import { taskNotes } from "./tasks.notify.ts";
 import * as repository from "./tasks.repository.ts";
 
 const OBJECT_PREFIX = "protected/task-uploads";
@@ -279,6 +280,14 @@ export function createTasksService({
         });
       }
       await claimFiles(trx, userId, body.attachmentIds, { taskId: id });
+      await taskNotes.assigned(trx, {
+        taskId: id,
+        title: body.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: assigneeId,
+        forwarded: false,
+      });
       return id;
     });
     return await detail(userId, taskId);
@@ -455,6 +464,27 @@ export function createTasksService({
       if (events.length === 0) return;
       await repository.updateTask(trx, taskId, patch);
       for (const event of events) await repository.addEvent(trx, event);
+      const actorName =
+        (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
+      if (patch.status === "done") {
+        await taskNotes.done(trx, {
+          taskId,
+          title: task.title,
+          actorId: userId,
+          actorName,
+          recipientIds: [task.created_by, task.assigned_by, task.forwarded_by],
+        });
+      }
+      if (patch.assignee) {
+        await taskNotes.assigned(trx, {
+          taskId,
+          title: task.title,
+          actorId: userId,
+          actorName,
+          recipientId: patch.assignee.id,
+          forwarded: false,
+        });
+      }
     });
     return await detail(userId, taskId);
   }
@@ -494,6 +524,14 @@ export function createTasksService({
           : null,
         to: people.get(body.assigneeId)?.name ?? null,
       });
+      await taskNotes.assigned(trx, {
+        taskId,
+        title: task.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: body.assigneeId,
+        forwarded: true,
+      });
       if (body.note) {
         await repository.insertComment(trx, {
           id: crypto.randomUUID(),
@@ -513,7 +551,7 @@ export function createTasksService({
     body: TaskCommentRequest,
   ): Promise<TaskDetailResponse> {
     await database.transaction().execute(async (trx) => {
-      await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const plainText = markdownToPlainText(body.content);
       const commentId = crypto.randomUUID();
       await repository.insertComment(trx, {
@@ -531,6 +569,19 @@ export function createTasksService({
         to: snippetFrom(plainText, 80),
       });
       await repository.touchTask(trx, taskId);
+      await taskNotes.commented(trx, {
+        taskId,
+        title: task.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        snippet: snippetFrom(plainText, 120),
+        recipientIds: [
+          task.assignee_id,
+          task.created_by,
+          task.assigned_by,
+          task.forwarded_by,
+        ],
+      });
     });
     return await detail(userId, taskId);
   }
@@ -663,6 +714,14 @@ export function createTasksService({
         });
       }
       await repository.copyChatFilesToTask(trx, id, body.roomId, body.seq);
+      await taskNotes.assigned(trx, {
+        taskId: id,
+        title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: assigneeId,
+        forwarded: false,
+      });
       return id;
     });
     return { detail: await detail(userId, taskId), created: true };
