@@ -1,8 +1,13 @@
-import { ANDROID_FALLBACK_CHANNEL_ID, androidChannel } from "@veolms/contracts";
+import {
+  ANDROID_FALLBACK_CHANNEL_ID,
+  androidChannel,
+  optionalNotificationGroupOf,
+} from "@veolms/contracts";
 import { escapeHtml, type EmailContent } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
 import { clampText } from "../../lib/text.ts";
+import { unsubscribeHeaders, unsubscribeUrlFor } from "./email-unsubscribe.ts";
 import type { NewPushDelivery } from "./push/push-deliveries.repository.ts";
 import type { PushPayload } from "./push/push-message.ts";
 import type { NotificationEmailBrand } from "./notifications.templates.ts";
@@ -45,20 +50,50 @@ function digestSubject(count: number): string {
 }
 
 /**
+ * When every digest item belongs to the same optional notification group,
+ * the digest carries that group's one-click unsubscribe token (RFC 8058),
+ * so a mail client can still turn that kind of mail off from the digest.
+ * When the items span groups or include mandatory notices, the digest links
+ * to notification settings instead (a single message can name only one
+ * List-Unsubscribe action).
+ */
+function digestUnsubscribe(
+  items: readonly DigestNotificationItem[],
+  userId: string,
+  now: Date,
+): { url: string; headers: Record<string, string> } | null {
+  const groups = new Set<string>();
+  for (const item of items) {
+    const group = optionalNotificationGroupOf(item.type);
+    if (!group) return null;
+    groups.add(group);
+  }
+  if (groups.size !== 1) return null;
+  const url = unsubscribeUrlFor(userId, items[0]!.type, now);
+  if (!url) return null;
+  return { url, headers: unsubscribeHeaders(url) };
+}
+
+/**
  * The email half of one quiet-hours window's digest. It lists every eligible
  * unread notification (title and body), linking each to its page and the
- * footer to notification settings. Callers must not pass an empty list.
+ * footer to notification settings (or a one-click unsubscribe when every
+ * item belongs to one optional group). Callers must not pass an empty list.
  */
 export function buildNotificationDigestEmail(
   items: readonly DigestNotificationItem[],
   brand?: NotificationEmailBrand,
-): EmailContent {
+  input: { userId: string; now: Date } = { userId: "", now: new Date() },
+): EmailContent & { headers: Record<string, string> | null } {
   if (items.length === 0) {
     throw new Error("A notification digest needs at least one item.");
   }
   const subject = digestSubject(items.length);
   const settings = settingsUrl();
   const academy = brand?.name ?? config.ACADEMY_NAME;
+  const unsubscribe = input.userId
+    ? digestUnsubscribe(items, input.userId, input.now)
+    : null;
   const textLines = [
     `You set quiet hours and ${items.length === 1 ? "1 notification arrived" : `${items.length} notifications arrived`} while quiet hours were on.`,
     "",
@@ -71,7 +106,9 @@ export function buildNotificationDigestEmail(
         "",
       ];
     }),
-    `Manage which notifications you receive: ${settings}`,
+    unsubscribe
+      ? `Unsubscribe from these emails: ${unsubscribe.url}`
+      : `Manage which notifications you receive: ${settings}`,
   ];
 
   const itemHtml = items
@@ -92,7 +129,7 @@ export function buildNotificationDigestEmail(
 <h1 style="margin:0 0 16px;font-size:22px;line-height:28px;">${escapeHtml(subject)}</h1>
 <p style="margin:0 0 20px;font-size:15px;line-height:22px;color:#444;">You set quiet hours. Here is what arrived while they were on.</p>
 <ol style="margin:0;padding-left:20px;">${itemHtml}</ol>
-<p style="margin:24px 0 0;font-size:12px;line-height:18px;color:#777;">Manage which notifications you receive in your <a href="${escapeHtml(settings)}" style="color:#777;">notification settings</a>.</p>
+${unsubscribe ? `<p style="margin:24px 0 0;font-size:12px;line-height:18px;color:#777;"><a href="${escapeHtml(unsubscribe.url)}" style="color:#777;">Unsubscribe from these emails</a></p>` : `<p style="margin:24px 0 0;font-size:12px;line-height:18px;color:#777;">Manage which notifications you receive in your <a href="${escapeHtml(settings)}" style="color:#777;">notification settings</a>.</p>`}
 </main>
 </body></html>`;
 
@@ -100,6 +137,7 @@ export function buildNotificationDigestEmail(
     subject,
     text: textLines.join("\n").trim(),
     html,
+    headers: unsubscribe?.headers ?? null,
   };
 }
 

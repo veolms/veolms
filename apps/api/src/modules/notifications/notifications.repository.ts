@@ -458,7 +458,7 @@ export async function claimEmailDeliveries(
                       from notification_quiet_hours_overrides ov
                       where ov.user_id = n.recipient_user_id
                         and ov.starts_at <= n.created_at
-                        and n.created_at < ov.expires_at
+                        and n.created_at < coalesce(ov.ended_at, ov.expires_at)
                     )
                 )
             )

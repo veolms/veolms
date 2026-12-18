@@ -26,7 +26,7 @@ import {
   createAuthMiddleware,
   editorBearerToken,
 } from "../../../middlewares/auth.middleware.ts";
-import { createSessionService } from "../../auth/index.ts";
+import { createAuthService, createSessionService } from "../../auth/index.ts";
 import { config } from "../../../config.ts";
 import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
@@ -35,6 +35,7 @@ import { createNotificationService } from "../notifications.service.ts";
 
 const notificationRoutes: RoutePlugin = async (app, options) => {
   const sessionService = createSessionService({ database: options.database });
+  const authService = createAuthService({ database: options.database });
   const middleware = createAuthMiddleware(sessionService);
   const requireAuthenticated = [
     middleware.authenticate,
@@ -44,7 +45,13 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   // The stream is also the VS Code extension's: it opens it with its editor
   // token, which no other route here takes.
   const streamAuth = [middleware.authenticate, middleware.requireUserOrEditor];
-  const service = createNotificationService({ database: options.database });
+  const service = createNotificationService({
+    database: options.database,
+    recipients: {
+      listRecipientsByIds: (userIds) =>
+        authService.listNotificationRecipientsByIds(userIds),
+    },
+  });
   // One LISTEN connection for this process's open streams, opened when the
   // first stream is (an app built for tests opens none). DATABASE_URL is
   // the writer on every server: LISTEN does not work on a replica.

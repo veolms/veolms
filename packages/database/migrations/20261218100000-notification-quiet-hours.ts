@@ -54,6 +54,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       local_date date,
       starts_at timestamptz not null,
       expires_at timestamptz not null,
+      ended_at timestamptz,
       created_at timestamptz not null default current_timestamp,
       updated_at timestamptz not null default current_timestamp,
       constraint notification_quiet_hours_overrides_kind_valid
@@ -61,15 +62,19 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       constraint notification_quiet_hours_overrides_local_date_only_today
         check ((kind = 'today') = (local_date is not null)),
       constraint notification_quiet_hours_overrides_expiry_after_start
-        check (expires_at > starts_at)
+        check (expires_at > starts_at),
+      constraint notification_quiet_hours_overrides_end_after_start
+        check (ended_at is null or ended_at > starts_at)
     )
   `.execute(database);
-  // One "skip today" per user and local day: tapping it again keeps the
-  // existing row (idempotent), and it can never cover two days at once.
+  // One active "skip today" per user and local day: tapping it again keeps
+  // the existing live row (idempotent), and it can never cover two days at
+  // once. A cancelled row keeps its interval for delivery but no longer
+  // blocks a fresh override on the same day.
   await sql`
     create unique index if not exists notification_quiet_hours_today_unique
       on notification_quiet_hours_overrides (user_id, local_date)
-      where kind = 'today'
+      where kind = 'today' and ended_at is null
   `.execute(database);
   // Claim-time lookups and the worker's expiry scan.
   await sql`
@@ -132,10 +137,13 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         references notification_quiet_hours_occurrences (id) on delete cascade,
       channel text not null,
       notification_count integer not null,
+      lane text not null default 'transactional',
       payload jsonb not null,
       created_at timestamptz not null default current_timestamp,
       constraint notification_digests_channel_valid
         check (channel in ('email', 'push')),
+      constraint notification_digests_lane_valid
+        check (lane in ('transactional', 'bulk')),
       constraint notification_digests_count_valid
         check (notification_count >= 1),
       constraint notification_digests_occurrence_channel_unique
@@ -185,6 +193,34 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  // Rollback must not lose pending delivery work: before the digest rows are
+  // dropped, hand the originals that an unsent digest replaced back to the
+  // email queue. Digests that were already sent stay skipped (the learner
+  // saw them); only unsent digest deliveries have their originals requeued.
+  await sql`
+    update notification_deliveries d
+    set status = 'pending',
+        last_error = null,
+        locked_until = null,
+        updated_at = current_timestamp
+    from notifications n,
+         notification_digests dg,
+         notification_quiet_hours_occurrences o
+    where d.notification_id = n.id
+      and d.channel = 'email'
+      and d.status = 'skipped'
+      and d.last_error = 'Suppressed during notification quiet hours'
+      and n.recipient_user_id = o.user_id
+      and dg.occurrence_id = o.id
+      and n.created_at <= o.scheduled_end_at
+      and not exists (
+        select 1
+        from notification_deliveries dd
+        where dd.digest_id = dg.id
+          and dd.channel = 'email'
+          and dd.status = 'sent'
+      )
+  `.execute(database);
   await sql`delete from push_deliveries where source = 'digest'`.execute(
     database,
   );

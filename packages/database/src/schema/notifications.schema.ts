@@ -98,6 +98,14 @@ export interface NotificationQuietHoursOverrideTable {
   starts_at: Date;
   /** Absolute expiry (always in the future while active). */
   expires_at: Date;
+  /**
+   * When the learner cancelled this override ("resume quiet hours"), null
+   * while it is live. The row (and its `starts_at`..`expires_at` interval)
+   * is kept after cancellation so claims and the finalizer can still tell
+   * which notifications arrived during the override; only new notifications
+   * stop being released. Live coverage ends here.
+   */
+  ended_at: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -139,6 +147,9 @@ export interface NotificationDigestTable {
   occurrence_id: string;
   channel: NotificationDigestChannel;
   notification_count: number;
+  /** "bulk" when every held email item was bulk-lane mail; else
+   * "transactional". Kept so a recreated delivery honors the lane policy. */
+  lane: Generated<"transactional" | "bulk">;
   payload: Json;
   created_at: Generated<Date>;
 }

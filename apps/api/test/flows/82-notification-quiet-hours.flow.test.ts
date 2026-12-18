@@ -18,6 +18,8 @@ import { test } from "node:test";
 
 import { sql } from "kysely";
 
+import type { NotificationQuietHoursState } from "@veolms/contracts";
+
 import { config } from "../../src/config.ts";
 import { createOutboxService } from "../../src/events/outbox.service.ts";
 import { createAuthService } from "../../src/modules/auth/index.ts";
@@ -110,21 +112,36 @@ async function queueEmail(userId: string) {
   });
 }
 
-interface QuietHoursState {
-  schedule: {
-    enabled: boolean;
-    timezone: string;
-    startTime: string;
-    endTime: string;
-  } | null;
-  active: boolean;
-  windowEndsAt: string | null;
-  override: {
-    kind: string;
-    startsAt: string;
-    expiresAt: string;
-    localDate: string | null;
-  } | null;
+interface QuietHoursState extends NotificationQuietHoursState {}
+
+/**
+ * The local calendar day the 22:00–06:30 Asia/Kolkata window belongs to at
+ * `instant`, exactly as the worker's opener computes it: before 22:00 the
+ * window belongs to the previous local day (it runs overnight), from 22:00
+ * on it belongs to the current local day.
+ */
+function fixtureWindowLocalDate(instant: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  const year = value("year");
+  const month = value("month");
+  const day = value("day");
+  const hour = Number(value("hour"));
+  // Quiet hours are 22:00 local until 06:30 local the next day: before the
+  // 22:00 start, the window in force belongs to the previous local day.
+  const localDate = new Date(
+    Date.UTC(Number(year), Number(month) - 1, Number(day)),
+  );
+  if (hour < 22) localDate.setUTCDate(localDate.getUTCDate() - 1);
+  return `${localDate.getUTCFullYear()}-${String(localDate.getUTCMonth() + 1).padStart(2, "0")}-${String(localDate.getUTCDate()).padStart(2, "0")}`;
 }
 
 await test("a quiet-hours window holds queued email and push, then digests them once at its end", async () => {
@@ -169,7 +186,7 @@ await test("a quiet-hours window holds queued email and push, then digests them 
     insert into notification_quiet_hours_occurrences (
       id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
     ) values (
-      ${crypto.randomUUID()}, ${userId}, '2026-12-18', ${start}, ${end},
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)}, ${start}, ${end},
       'open', ${now}
     )
   `.execute(flow.database);
@@ -240,7 +257,7 @@ await test("a quiet-hours window holds queued email and push, then digests them 
       "o.id",
       "dg.occurrence_id",
     )
-    .select(["dg.channel", "dg.notification_count"])
+    .select(["dg.id", "dg.channel", "dg.notification_count"])
     .where("o.user_id", "=", userId)
     .execute();
   assert.equal(digests.length, 2, "one digest per channel");
@@ -254,6 +271,26 @@ await test("a quiet-hours window holds queued email and push, then digests them 
   const digestMail = flow.email.sent.find((m) => /digest/iu.test(m.subject));
   assert.ok(digestMail, "the digest email was sent");
   assert.match(digestMail!.subject, /2 notifications/);
+  // Both items are learning.reminder mail (one optional group), so the
+  // digest carries that group's one-click unsubscribe, as originals did.
+  const digestDelivery = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notification_digests as dg", "dg.id", "d.digest_id")
+    .select(["d.payload"])
+    .where("d.digest_id", "=", emailDigest!.id)
+    .executeTakeFirstOrThrow();
+  const digestHeaders =
+    (digestDelivery.payload as { headers?: Record<string, string> }).headers ??
+    {};
+  assert.match(
+    digestHeaders["List-Unsubscribe"] ?? "",
+    /^<https?:\/\/.+\/v1\/email\/unsubscribe\/.+>$/,
+    "the digest keeps the one-click unsubscribe for its single group",
+  );
+  assert.equal(
+    digestHeaders["List-Unsubscribe-Post"],
+    "List-Unsubscribe=One-Click",
+  );
 
   // The digest push reached the phone.
   const phonePush = fakeFcm
@@ -292,7 +329,7 @@ await test("a timed override releases the rest of the window; removing it resume
     insert into notification_quiet_hours_occurrences (
       id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
     ) values (
-      ${crypto.randomUUID()}, ${userId}, '2026-12-18', ${start}, ${end},
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)}, ${start}, ${end},
       'open', ${now}
     )
   `.execute(flow.database);
@@ -387,11 +424,18 @@ await test("skip today covers the whole local day and idempotently; disable fina
   const now = new Date();
   const start = new Date(now.getTime() - 20 * 60 * 60 * 1000);
   const end = new Date(now.getTime() + 4 * 60 * 60 * 1000);
+  // The day before the worker's current window day: an overnight window that
+  // began the previous local day and continues into today.
+  const previousDay = new Date(
+    Date.parse(`${fixtureWindowLocalDate(now)}T00:00:00Z`),
+  );
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+  const yesterday = `${previousDay.getUTCFullYear()}-${String(previousDay.getUTCMonth() + 1).padStart(2, "0")}-${String(previousDay.getUTCDate()).padStart(2, "0")}`;
   await sql`
     insert into notification_quiet_hours_occurrences (
       id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
     ) values (
-      ${crypto.randomUUID()}, ${userId}, '2026-12-17', ${start}, ${end},
+      ${crypto.randomUUID()}, ${userId}, ${yesterday}, ${start}, ${end},
       'open', ${now}
     )
   `.execute(flow.database);
@@ -463,7 +507,7 @@ await test("chat pushes are never suppressed by quiet hours", async () => {
     insert into notification_quiet_hours_occurrences (
       id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
     ) values (
-      ${crypto.randomUUID()}, ${userId}, '2026-12-18',
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)},
       ${new Date(now.getTime() - 60 * 60 * 1000)},
       ${new Date(now.getTime() + 8 * 60 * 60 * 1000)},
       'open', ${now}
@@ -515,6 +559,113 @@ await test("chat pushes are never suppressed by quiet hours", async () => {
     .pushesFor(phoneFid)
     .find((p) => p.data?.kind === "chat_message");
   assert.ok(chatPush, "the chat push was delivered during quiet hours");
+});
+
+await test("invoice and calendar originals are never replaced by the digest", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "inv");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+
+  // An open window is in force.
+  const now = new Date();
+  const start = new Date(now.getTime() - 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)}, ${start}, ${end},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+
+  // Queue an ordinary reminder (consolidated) and an invoice carrying an
+  // attachment (payment.completed → order-invoice attachment), directly as
+  // notification deliveries with their real payloads.
+  await queueEmail(userId);
+  const invoiceNotificationId = crypto.randomUUID();
+  await flow.database.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("notifications")
+      .values({
+        id: invoiceNotificationId,
+        source_event_id: crypto.randomUUID(),
+        recipient_user_id: userId,
+        type: "payment.completed",
+        category: "transactional",
+        title: "Your payment",
+        body: "Paid",
+        deep_link: null,
+      })
+      .execute();
+    await trx
+      .insertInto("notification_deliveries")
+      .values({
+        id: crypto.randomUUID(),
+        notification_id: invoiceNotificationId,
+        digest_id: null,
+        channel: "email",
+        status: "pending",
+        lane: "transactional",
+        destination: learner.email,
+        payload: {
+          subject: "Your payment",
+          text: "Receipt",
+          html: "<p>Receipt</p>",
+          attachments: [
+            { kind: "order-invoice", orderId: crypto.randomUUID() },
+          ],
+        },
+        locked_until: null,
+        provider_message_id: null,
+        last_error: null,
+        sent_at: null,
+      })
+      .execute();
+  });
+  // Process the outbox once so the reminder notification is created while
+  // the window is still open (and held); the invoice delivery already
+  // exists, so both are in place before the window ends.
+  await runUntilIdle();
+
+  // End the window: the reminder is digested and skipped; the invoice is
+  // left pending on its own delivery path.
+  await flow.database
+    .updateTable("notifications")
+    .set({ created_at: new Date(now.getTime() - 60 * 1000) })
+    .where("recipient_user_id", "=", userId)
+    .where("created_at", ">", new Date(now.getTime() - 60 * 1000))
+    .execute();
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+
+  const rows = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["d.status", "d.last_error", "n.type"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .execute();
+  const reminderRow = rows.find((r) => r.type === "learning.reminder");
+  const invoiceRow = rows.find((r) => r.type === "payment.completed");
+  assert.equal(reminderRow?.status, "skipped", "reminder consolidated");
+  // The invoice original is never consolidated: it goes out on its own
+  // delivery path (sent here, since the test worker sends all pending mail).
+  assert.notEqual(
+    invoiceRow?.status,
+    "skipped",
+    "the invoice original is not replaced by the digest",
+  );
+  assert.notEqual(invoiceRow?.status, undefined, "invoice delivery exists");
 });
 
 await flow.close();

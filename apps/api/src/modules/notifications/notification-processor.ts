@@ -77,6 +77,18 @@ export interface NotificationProcessor {
   process(): Promise<NotificationProcessorResult>;
 }
 
+/** The quiet-hours pass's "nothing happened" result, for failure fallback. */
+function emptyQuietHoursResult(): NotificationQuietHoursProcessingResult {
+  return {
+    opened: 0,
+    finalized: 0,
+    emailDigests: 0,
+    pushDigests: 0,
+    recovered: 0,
+    overridesExpired: 0,
+  };
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -149,6 +161,22 @@ export function createNotificationProcessor({
     database,
     pushEnabled: Boolean(push),
     webPushEnabled: push?.sendsToBrowsers ?? false,
+    recipients: {
+      listRecipientsByIds: async (userIds) => {
+        if (recipients.findRecipients) {
+          return await recipients.findRecipients(userIds);
+        }
+        const found = [];
+        for (const userId of userIds) {
+          const recipient = await recipients.findRecipient(userId);
+          if (recipient) found.push(recipient);
+        }
+        return found;
+      },
+    },
+    logger: {
+      warn: (object, message) => log.warn(object, message),
+    },
   });
   const log = logger.child({ job: "notification-worker" });
 
@@ -525,8 +553,18 @@ export function createNotificationProcessor({
     // Quiet hours run before any email/push claim, so a window that just
     // opened starts holding queued deliveries in the same cycle, and a
     // window that just ended is finalized (digests + held skips) before its
-    // deliveries would be claimed.
-    const quietHours = await service.processQuietHours();
+    // deliveries would be claimed. A quiet-hours failure is logged and the
+    // cycle continues: one learner's unresolvable window must never stop
+    // unrelated transactional email or chat push.
+    const quietHours = await service
+      .processQuietHours()
+      .catch((error: unknown) => {
+        log.error(
+          { err: error },
+          "Quiet-hours pass failed; delivery continues",
+        );
+        return emptyQuietHoursResult();
+      });
     const emailResult = await processEmail();
     const pushResult = push ? await push.process() : null;
     if (push) {
