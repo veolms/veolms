@@ -14,6 +14,7 @@ import { expect, test, type Academy, type TestCourse } from "./support/test";
 
 const SAVED = "Steep for three minutes.";
 const ADDED = " Then add the milk.";
+const AFTER = " Then add the sugar.";
 const NOTES = "notes.doc";
 const STORED = { timeout: 20_000 };
 
@@ -138,9 +139,9 @@ test("leaving while the notes Save is on its way loses nothing", async ({
   await notesSave(page).click();
   await held.started;
   await page.getByRole("link", { name: /^Back to/u }).click();
-  // Moving away may ask first; the Save is still on its way either way.
-  const leave = page.getByRole("button", { name: "Leave", exact: true });
-  if (await leave.isVisible().catch(() => false)) await leave.click();
+  // Moving away while the Save is on its way asks first.
+  await page.getByRole("button", { name: "Leave", exact: true }).click();
+  await expect(page).not.toHaveURL(/part=notes/u);
   // A Save that is held is never answered: it dies with the page. The words
   // are still kept on this computer, so they come back when the page opens.
   await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
@@ -158,18 +159,19 @@ test("Discarded words never come back, not even after a Save", async ({
   await expect(notes(page)).not.toContainText(ADDED.trim());
   await expect(notes(page)).toContainText(SAVED);
 
-  // A Save after Discard sends the older notes; the discarded words stay gone.
+  // A new sentence after Discard is saved by Save; the discarded words stay
+  // gone, and the new sentence is still there after a reload.
   await notes(page).click();
   await page.keyboard.press("Control+End");
-  await page.keyboard.insertText(" ");
-  await page.keyboard.press("Backspace");
-  const save = notesSave(page);
-  if (await save.isEnabled()) await save.click();
+  await page.keyboard.insertText(AFTER);
+  await notesSave(page).click();
+  await expect(saveStatus(page, "Draft saved")).toBeVisible();
   await expect
     .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
     .toEqual([]);
   await page.reload();
   await expect(notes(page).getByText(SAVED)).toBeVisible({ timeout: 90_000 });
+  await expect(notes(page)).toContainText(AFTER.trim());
   await expect(notes(page)).not.toContainText(ADDED.trim());
   await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
 });
