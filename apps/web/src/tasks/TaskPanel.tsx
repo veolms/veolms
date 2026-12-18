@@ -25,7 +25,9 @@ import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMark
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { useTask, useUpdateTask } from "../services/tasks";
+import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
+import { useDeleteTask, useTask, useUpdateTask } from "../services/tasks";
+import { useAuthStore } from "../store/auth.store";
 import { ForwardDialog } from "./ForwardDialog";
 import { TaskActivity, toTaskAttachmentItems } from "./TaskActivity";
 import { TaskProperties } from "./TaskProperties";
@@ -323,7 +325,7 @@ function PanelContent({
             {task.error.message}
           </p>
         ) : (
-          <TaskView detail={task.data} />
+          <TaskView detail={task.data} onDeleted={onClose} />
         )}
       </div>
     </div>
@@ -331,8 +333,20 @@ function PanelContent({
 }
 
 /** The task: its title and text, Properties, then Activity. */
-function TaskView({ detail }: { detail: TaskDetailResponse }) {
+function TaskView({
+  detail,
+  onDeleted,
+}: {
+  detail: TaskDetailResponse;
+  onDeleted: () => void;
+}) {
   const { task, canChange } = detail;
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const remove = useDeleteTask();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Its maker, or a task manager, may delete it.
+  const canDelete =
+    detail.canManage || (viewerId != null && task.createdBy?.id === viewerId);
   const update = useUpdateTask(task.id);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(task.title);
@@ -458,9 +472,33 @@ function TaskView({ detail }: { detail: TaskDetailResponse }) {
 
       <TaskProperties detail={detail} onForward={() => setForwarding(true)} />
       <TaskActivity detail={detail} />
+      {canDelete ? (
+        <div className="flex flex-col items-start gap-1.5">
+          <button
+            type="button"
+            onClick={() => setConfirmingDelete(true)}
+            className="text-xs font-semibold text-rose-500 hover:underline"
+          >
+            Delete this task
+          </button>
+          {remove.error ? (
+            <p role="alert" className="m-0 text-xs text-rose-500">
+              {remove.error.message}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {forwarding ? (
         <ForwardDialog task={task} onClose={() => setForwarding(false)} />
       ) : null}
+      <ConfirmDeleteModal
+        isOpen={confirmingDelete}
+        title="Delete this task?"
+        message="Its timeline, comments and files go with it. This cannot be undone."
+        confirmLabel="Delete task"
+        onClose={() => setConfirmingDelete(false)}
+        onConfirm={() => remove.mutate(task.id, { onSuccess: onDeleted })}
+      />
     </div>
   );
 }

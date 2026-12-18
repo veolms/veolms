@@ -62,7 +62,11 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       : requested === "team" && canSeeTeam
         ? "team"
         : "mine";
-  const stats = useTaskStats(view);
+  // "N open tasks" in a chat opens the list of that chat's tasks.
+  const roomParam = params.get("room");
+  const roomId =
+    roomParam && /^[0-9a-f-]{36}$/i.test(roomParam) ? roomParam : undefined;
+  const stats = useTaskStats(view, roomId);
   const team = useTaskTeam(view === "team");
 
   const [searchInput, setSearchInput] = useState("");
@@ -88,6 +92,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
     () => ({
       scope: view,
       sort,
+      ...(roomId ? { roomId } : {}),
       ...(chip === "overdue"
         ? { overdue: "1" as const }
         : chip === "stuck"
@@ -99,7 +104,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       ...(priority !== ANY ? { priority: priority as TaskPriority } : {}),
       ...(search ? { search } : {}),
     }),
-    [view, sort, chip, assignee, priority, search],
+    [view, sort, roomId, chip, assignee, priority, search],
   );
   const latestView = useRef({ taskId, filters });
   useEffect(() => {
@@ -111,8 +116,11 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   // The open task is kept in the address, so it can be shared and reloaded.
   // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
-    const query = view === "mine" ? "" : `?view=${view}`;
-    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${query}`, {
+    const query = new URLSearchParams();
+    if (view !== "mine") query.set("view", view);
+    if (roomId) query.set("room", roomId);
+    const suffix = query.size ? `?${query}` : "";
+    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
       replace: Boolean(taskId),
       state: withKeepScroll(null),
     });
@@ -121,6 +129,8 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const prevId = selectedIndex > 0 ? tasks[selectedIndex - 1]?.id : undefined;
   const nextId = selectedIndex >= 0 ? tasks[selectedIndex + 1]?.id : undefined;
 
+  const withRoom = (path: string) =>
+    roomId ? `${path}${path.includes("?") ? "&" : "?"}room=${roomId}` : path;
   const open = stats.data ? stats.data.todo + stats.data.doing : undefined;
   const chips = [
     { id: "open" as const, label: "Open", count: open },
@@ -162,19 +172,39 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         </div>
       </div>
 
+      {roomId ? (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
+          Only the tasks made in{" "}
+          <span className="font-semibold text-(--text)">
+            {tasks.find((task) => task.source.roomTitle)?.source.roomTitle ??
+              "one chat"}
+          </span>
+          <Link
+            to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
+            className="font-semibold text-(--accent) hover:underline"
+          >
+            Show all tasks
+          </Link>
+        </p>
+      ) : null}
+
       <nav
         aria-label="Tasks"
         className="flex gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
       >
-        <ViewTab to="/tasks" active={view === "mine"} label="My tasks" />
         <ViewTab
-          to="/tasks?view=given"
+          to={withRoom("/tasks")}
+          active={view === "mine"}
+          label="My tasks"
+        />
+        <ViewTab
+          to={withRoom("/tasks?view=given")}
           active={view === "given"}
           label="Given by me"
         />
         {canSeeTeam ? (
           <ViewTab
-            to="/tasks?view=team"
+            to={withRoom("/tasks?view=team")}
             active={view === "team"}
             label="Team"
           />
