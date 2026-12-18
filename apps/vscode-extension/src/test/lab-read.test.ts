@@ -133,7 +133,7 @@ describe("reading a lab's local files", () => {
   });
 
   it("says the site could not be reached, not that the code differs", async () => {
-    const { reader, calls } = await setup({ check: "failed" });
+    const { reader, calls } = await setup({ check: "offline" });
     await assert.rejects(
       reader.read(LAB),
       (e) =>
@@ -141,6 +141,59 @@ describe("reading a lab's local files", () => {
         e.message === "Could not reach the site to check your code. Try again.",
     );
     assert.ok(!calls.includes("flush"));
+  });
+
+  it("allowOffline reads the disk files when the site cannot be reached", async () => {
+    const { reader, calls } = await setup({ check: "offline" });
+    assert.equal(
+      (await reader.read(LAB, { allowOffline: true })).files.length,
+      1,
+    );
+    assert.ok(!calls.includes("flush"));
+  });
+
+  it("signed out (a 401): allowOffline reads the disk files, otherwise it asks to sign in", async () => {
+    const run = await setup({ check: "signed-out" });
+    assert.equal(
+      (await run.reader.read(LAB, { allowOffline: true })).files.length,
+      1,
+    );
+    assert.ok(!run.calls.includes("flush"));
+    await assert.rejects(
+      run.reader.read(LAB),
+      (e) =>
+        e instanceof LabFilesError &&
+        e.message ===
+          "You are signed out of the site. Sign in, then press the button again.",
+    );
+  });
+
+  it("a local disk error stops the read, even with allowOffline, and does not blame the site", async () => {
+    for (const opts of [{}, { allowOffline: true }]) {
+      const { reader, calls } = await setup({ check: "error" });
+      await assert.rejects(
+        reader.read(LAB, opts),
+        (e) =>
+          e instanceof LabFilesError &&
+          /on this computer/.test(e.message) &&
+          !/site/.test(e.message),
+      );
+      assert.ok(!calls.includes("flush"));
+    }
+  });
+
+  it("a site that answered and refused stops the read, even with allowOffline", async () => {
+    for (const opts of [{}, { allowOffline: true }]) {
+      const { reader, calls } = await setup({ check: "failed" });
+      await assert.rejects(
+        reader.read(LAB, opts),
+        (e) =>
+          e instanceof LabFilesError &&
+          e.message ===
+            "The site would not check your code. Open this lab from the course list again.",
+      );
+      assert.ok(!calls.includes("flush"));
+    }
   });
 
   it("with the real sync, an unreachable site says so and does not claim the code differs", async () => {

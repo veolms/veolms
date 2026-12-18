@@ -84,7 +84,12 @@ export function createAuth(deps: AuthDeps) {
         origin,
         code,
       );
-      await deps.tokens.set(origin, { token, tokenId, userName: user.name });
+      await deps.tokens.set(origin, {
+        token,
+        tokenId,
+        userName: user.name,
+        userId: user.id,
+      });
       await deps.sites.add(origin);
       await deps.sites.setActive(origin);
       deps.showInfo(`Signed in to ${origin} as ${user.name}.`);

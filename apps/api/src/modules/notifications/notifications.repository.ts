@@ -15,6 +15,7 @@ import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
 import {
+  CODING_SIGNAL_CHANNEL,
   LEARNING_SIGNAL_CHANNEL,
   NOTIFICATION_SIGNAL_CHANNEL,
 } from "./notification-signal.ts";
@@ -619,6 +620,16 @@ export async function publishLearningSignal(
   payload: string,
 ): Promise<void> {
   await sql`select pg_notify(${LEARNING_SIGNAL_CHANNEL}, ${payload})`.execute(
+    database,
+  );
+}
+
+/** Sends one coding signal (see notification-signal.ts), as above. */
+export async function publishCodingSignal(
+  database: Kysely<Database>,
+  payload: string,
+): Promise<void> {
+  await sql`select pg_notify(${CODING_SIGNAL_CHANNEL}, ${payload})`.execute(
     database,
   );
 }

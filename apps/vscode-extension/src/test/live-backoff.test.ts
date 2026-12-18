@@ -35,6 +35,7 @@ function setup(script: Script[] = []) {
       },
     },
     onLearningChanged: () => {},
+    onCodingChecked: () => {},
     onReady: () => {},
     onStatus: (status) => void statuses.push(status),
     timers: {

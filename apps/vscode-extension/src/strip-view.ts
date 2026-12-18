@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
-import type { Attempts } from "./attempts.ts";
+import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
@@ -38,7 +38,9 @@ export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
   let current: { state: LabState; folder: string; labKey: string } | undefined;
   const runStates = new Map<string, RunState>();
-  let viewing: number | undefined;
+  // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
+  let viewing:
+    { n: number; who: Account; attemptId: string | null } | undefined;
   const tasks = new Map<string, string>(); // hash -> statement
 
   const labFor = async (): Promise<DocsLab | undefined> => {
@@ -61,7 +63,10 @@ export function createStripView(deps: StripDeps) {
       return;
     }
     const suite: LabSuite | undefined = await deps.suites.read(current.labKey);
-    const attempts = await deps.attempts.list(current.labKey);
+    const who = await deps.attempts.who(current.labKey);
+    // Another account is signed in now: the selection (and its Restore) is not theirs.
+    if (viewing && viewing.who !== who) viewing = undefined;
+    const attempts = await deps.attempts.list(current.labKey, who);
     webview.html = stripHtml(
       {
         kind: KINDS[current.state.kind],
@@ -72,7 +77,7 @@ export function createStripView(deps: StripDeps) {
         task: plainTask(suite?.statement ?? ""),
         state: runStates.get(current.labKey) ?? { phase: "idle" },
         attempts,
-        viewing,
+        viewing: viewing?.n,
         displayName: FLAVOUR.displayName,
       },
       deps.nonce(),
@@ -104,11 +109,21 @@ export function createStripView(deps: StripDeps) {
         vscode.Uri.from({ scheme: TASK_SCHEME, path: `/${hash}/Task.md` }),
       );
     } else if (m.type === "view") {
-      viewing = m.n;
+      const who = await deps.attempts.who(current.labKey);
+      const attemptId =
+        (await deps.attempts.list(current.labKey, who)).find((a) => a.n === m.n)
+          ?.attemptId ?? null;
+      viewing = { n: m.n, who, attemptId };
       await render();
-      await deps.docs.compare(lab, m.n);
+      await deps.docs.compare(lab, m.n, who);
     } else if (m.type === "restore") {
-      await deps.docs.restore(lab, m.n);
+      // Only what was chosen, for the account it was chosen under; a stale click writes nothing.
+      const chosen = viewing?.n === m.n ? viewing : undefined;
+      if (chosen)
+        await deps.docs.restore(lab, m.n, {
+          who: chosen.who,
+          attemptId: chosen.attemptId,
+        });
       viewing = undefined;
       await render();
     } else if (m.type === "back") {

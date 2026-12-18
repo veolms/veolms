@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
 
-import type { Api } from "./api.ts";
+import { ApiError, type Api } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
@@ -23,6 +23,7 @@ import { OpenFileError } from "./local-fs.ts";
 import { prefetchSuite } from "./lab-suite.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
+import { refreshServerHistory } from "./server-history.ts";
 import {
   hasLabs,
   labArgsOf,
@@ -276,6 +277,26 @@ export function createLabs(deps: LabsDeps) {
         ).then(
           (ok) => ok && deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
         );
+        void refreshServerHistory({
+          api: deps.check.api,
+          attempts: deps.check.attempts,
+          site: args.site,
+          assignmentId: args.assignmentId,
+          log: deps.log,
+          tests: async (k) => (await deps.check.suites.read(k))?.tests,
+          // The merge can finish an attempt the strip still shows as checking.
+          changed: () => {
+            const labKey = `${args.site}|${args.assignmentId}`;
+            deps.suiteReady?.(labKey);
+            void runCheckNow
+              .resync(labKey)
+              .catch((error) =>
+                deps.log(
+                  `labs: could not refresh the attempt — ${reason(error)}`,
+                ),
+              );
+          },
+        });
         await deps.enterFocus({
           folder: lab.folder,
           files: Object.keys(state.files).map((f) => join(lab.folder, f)),
@@ -400,8 +421,14 @@ export function createLabs(deps: LabsDeps) {
   const runCheckNow = createRunCheck({
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
-    readFiles: async (_folder, state) =>
-      (await reader.read(state.assignmentId)).files,
+    // The site may be down: the files on disk run, and the attempt waits to be sent.
+    // The folder is the one being run: found without asking who is signed in.
+    readFiles: async (folder, state) =>
+      (
+        await readerFor(async () => folder).read(state.assignmentId, {
+          allowOffline: true,
+        })
+      ).files,
     nodePath: () => nodeAt(currentEntry),
   });
   let currentEntry = "";
@@ -411,7 +438,18 @@ export function createLabs(deps: LabsDeps) {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
-      const lab = await prepareLab(args);
+      const lab = await prepareLab(args).catch(async (error) => {
+        // The course outline is not in memory and the site is down, or nobody is signed in (401):
+        // a lab already on disk still runs (it is never sent signed out). A 403 or 404 stays a stop.
+        const down =
+          error instanceof ApiError &&
+          (error.status === 0 || error.status === 401 || error.status >= 500);
+        const folder = down
+          ? await folderOfLab(args.site, args.assignmentId)
+          : undefined;
+        if (!folder) throw error;
+        return { folder };
+      });
       if (!lab) return;
       const state = await readLabState(lab.folder);
       if (!state)
@@ -527,21 +565,29 @@ export function createLabs(deps: LabsDeps) {
     );
   }
 
-  const reader = createLabReader({
-    async folderOf(assignmentId) {
-      await scanned;
-      const site = await deps.signedInSite();
-      for (const folder of known.list()) {
-        const state = await readLabState(folder);
-        if (state?.assignmentId === assignmentId && state.site === site)
-          return folder;
-      }
-      return undefined;
-    },
-    check: (folder, opts) => sync.check(folder, opts),
-    saveDirty,
-    flush: (folder) => sync.flush(folder),
-  });
+  /** The folder of the lab this site's lab has on this computer, if any. */
+  async function folderOfLab(site: string | undefined, assignmentId: string) {
+    await scanned;
+    for (const folder of known.list()) {
+      const state = await readLabState(folder);
+      if (state?.assignmentId === assignmentId && state.site === site)
+        return folder;
+    }
+    return undefined;
+  }
+
+  const readerFor = (
+    folderOf: (assignmentId: string) => Promise<string | undefined>,
+  ) =>
+    createLabReader({
+      folderOf,
+      check: (folder, opts) => sync.check(folder, opts),
+      saveDirty,
+      flush: (folder) => sync.flush(folder),
+    });
+  const reader = readerFor(async (assignmentId) =>
+    folderOfLab(await deps.signedInSite(), assignmentId),
+  );
 
   return {
     setupCourse: (node: TreeNode) =>
@@ -552,7 +598,46 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
+    /** Seals and sends the attempts that are waiting; first rebuilds any that a reload lost the sealed copy of. Never throws. */
+    flushAttempts: async () => {
+      try {
+        await scanned;
+        const site = await deps.signedInSite();
+        for (const folder of known.list()) {
+          const state = await readLabState(folder);
+          if (state && state.site === site)
+            await runCheckNow.rebuild(`${state.site}|${state.assignmentId}`);
+        }
+      } catch (error) {
+        deps.log(`labs: could not look for unsent attempts — ${reason(error)}`);
+      }
+      await runCheckNow.flush().catch(() => {});
+    },
+    pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
+    /** Another account (or nobody) is signed in to the site: the old results leave the screen. */
+    accountChanged: runCheckNow.accountChanged,
+    /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
+    async reaskChecking(): Promise<void> {
+      try {
+        await scanned;
+        const site = await deps.signedInSite();
+        for (const folder of known.list()) {
+          const state = await readLabState(folder);
+          if (state && state.site === site)
+            await runCheckNow.reask(`${state.site}|${state.assignmentId}`);
+        }
+      } catch (error) {
+        deps.log(`labs: could not re-ask the checks — ${reason(error)}`);
+      }
+    },
+    /** The server's answer to an attempt, from the outbox or a fetch. */
+    answer: runCheckNow.answer,
+    /** The server refused an attempt: it is `not-checked`, here and on screen. */
+    refused: (labKey: string, attemptId: string, author?: string) =>
+      runCheckNow.setStatus(labKey, attemptId, "not-checked", author),
+    /** A `coding.checked` event arrived. */
+    checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */
     labForFile,
     saveDirty,

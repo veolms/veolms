@@ -144,6 +144,41 @@ describe("api.get", () => {
   });
 });
 
+describe("api.post as an account", () => {
+  const schema = editorCoursesSchema;
+  it("sends only when the site is signed in as that account", async () => {
+    const { api, tokens, calls } = await setup(() =>
+      json(200, { courses: [COURSE] }),
+    );
+    await tokens.set(A, {
+      token: "tok-a",
+      tokenId: "id-a",
+      userName: "Asha",
+      userId: "u1",
+    });
+    assert.equal(await api.account(A), "u1");
+    await api.post(A, "/x", schema, {}, "u1");
+    assert.equal(calls.length, 1);
+    // Another learner signs in: the first one's call is refused before anything leaves.
+    await tokens.set(A, {
+      token: "tok-2",
+      tokenId: "id-2",
+      userName: "Ben",
+      userId: "u2",
+    });
+    await assert.rejects(api.post(A, "/x", schema, {}, "u1"), {
+      status: 401,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(await tokens.get(A).then((t) => t?.token), "tok-2"); // not signed out by this
+  });
+
+  it("a token stored before ids were kept is known by name", async () => {
+    const { api } = await setup(() => json(200, {}));
+    assert.equal(await api.account(A), "name:Asha");
+  });
+});
+
 describe("api.exchangeCode", () => {
   it("posts the code without a bearer and returns the checked session", async () => {
     const reply = { token: "t", tokenId: "i", user: { id: "u", name: "Asha" } };

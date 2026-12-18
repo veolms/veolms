@@ -62,7 +62,14 @@ import {
   TimerControl,
   type QuestionNavigation,
 } from "./WorkspaceHeaderParts";
+import { serverChecksLab } from "../../services/coding-practice";
 import { runLab, submissionBody, submissionResults } from "./labRun";
+import {
+  CHECKING_TEXT,
+  COULD_NOT_CHECK_TEXT,
+  DIFFERENT_TEXT,
+  withServerResults,
+} from "./serverCheck";
 import { useKeyboardOpen } from "./useKeyboardOpen";
 import { useSubmitWithRetry } from "./useSubmitWithRetry";
 import {
@@ -260,6 +267,9 @@ export function CodingWorkspace({
   );
   const [phoneView, setPhoneView] = useState<PhoneView>("problem");
   const [report, setReport] = useState<RunReport | null>(null);
+  // The latest run, for the server's answer to come back and lie over.
+  const reportRef = useRef(report);
+  reportRef.current = report;
   const [consoleLines, setConsoleLines] = useState<ConsoleEntry[]>([]);
   const [running, setRunning] = useState<"run" | "submit" | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -286,9 +296,40 @@ export function CodingWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [max, restore]);
 
+  // The code last submitted, until the server's first answer acknowledges it.
+  const submittedFiles = useRef<CodingFile[] | null>(null);
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(editableOnly(draft.files));
+      // Once: a later check verdict must not mark newer edits as saved.
+      if (submittedFiles.current) {
+        draft.markSaved(editableOnly(submittedFiles.current));
+        submittedFiles.current = null;
+      }
+      const { status, agreed } = response.check;
+      if (status === "checking" || status === "error") {
+        // Nothing counts yet: the counts stay the ones from this device.
+        setSubmitResult((current) =>
+          current
+            ? {
+                ...current,
+                attempts: response.state.attempts,
+                pending: false,
+                serverState: status,
+              }
+            : current,
+        );
+        setAnnouncement(
+          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+        );
+        return;
+      }
+      // The server failed a run this device passed: its failing tests show.
+      const different = agreed === false && !response.passed;
+      const shown =
+        different && reportRef.current
+          ? withServerResults(reportRef.current, response.check.results)
+          : null;
+      if (shown) setReport(shown);
       setSubmitResult((current) =>
         current
           ? {
@@ -298,6 +339,10 @@ export function CodingWorkspace({
               totalCount: response.totalCount,
               attempts: response.state.attempts,
               pending: false,
+              serverState: different ? "different" : undefined,
+              firstFailure: shown
+                ? firstFailureOf(shown, exercise.settings.showHiddenInputs)
+                : current.firstFailure,
             }
           : current,
       );
@@ -312,13 +357,18 @@ export function CodingWorkspace({
         );
       } else {
         setAnnouncement(
-          `${response.passedCount} of ${response.totalCount} tests passed.`,
+          different
+            ? DIFFERENT_TEXT
+            : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
     },
-    [draft, onPassed, pauseTimer],
+    [draft, onPassed, pauseTimer, exercise.settings.showHiddenInputs],
   );
-  const submitter = useSubmitWithRetry(lesson, recorded);
+  const submitter = useSubmitWithRetry(lesson, recorded, () => {
+    pauseTimer();
+    onPassed();
+  });
 
   const activeFile =
     draft.files.find((file) => file.path === activePath) ?? draft.files[0];
@@ -402,30 +452,25 @@ export function CodingWorkspace({
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
     const results = submissionResults(result);
-    const failed = result.tests.find((test) => test.status !== "passed");
     const passedCount = results.filter((item) => item.passed).length;
+    const ranPassed = !result.problem && passedCount === results.length;
+    // A node or function pass is the server's to confirm: it counts, and the
+    // timer stops, only when the server says so. A failure stands as it is.
+    const serverChecked =
+      !preview &&
+      ranPassed &&
+      results.length > 0 &&
+      serverChecksLab(exercise.kind);
     // The verdict shows at once, from this run; the server records it in
     // the background (and again later when offline).
     setSubmitResult({
-      passed: !result.problem && passedCount === results.length,
+      passed: ranPassed && !serverChecked,
       passedCount,
       totalCount: results.length,
-      firstFailure: failed
-        ? {
-            name: failed.name,
-            hidden: failed.hidden && !exercise.settings.showHiddenInputs,
-            message:
-              failed.hidden && !exercise.settings.showHiddenInputs
-                ? undefined
-                : failed.message,
-          }
-        : result.problem
-          ? {
-              name: "Your code",
-              hidden: false,
-              message: result.problem.message,
-            }
-          : null,
+      firstFailure:
+        firstFailureOf(result, exercise.settings.showHiddenInputs) ?? null,
+      // Until the server replies there is nothing to say but the counts.
+      serverState: serverChecked ? "sending" : undefined,
       runtimeMs: result.tests.reduce((sum, test) => sum + (test.ms ?? 0), 0),
       solveSeconds: timer.seconds,
       attempts: lesson.state.attempts + 1,
@@ -433,13 +478,14 @@ export function CodingWorkspace({
     });
     setProblemTab("result");
     setPhoneView("problem");
-    if (!result.problem && passedCount === results.length) timer.pause();
+    if (ranPassed && !serverChecked) timer.pause();
     if (preview) {
       setAnnouncement(
         `${passedCount} of ${results.length} tests passed. Preview: nothing was saved.`,
       );
       return;
     }
+    submittedFiles.current = files;
     submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,
@@ -1047,6 +1093,23 @@ function PreviewBanner() {
   );
 }
 
+/** The first failing test the learner may see, or the problem with their code. */
+function firstFailureOf(
+  run: Pick<RunReport, "tests" | "problem">,
+  showHiddenInputs: boolean,
+): SubmitResult["firstFailure"] {
+  const failed = run.tests.find((test) => test.status !== "passed");
+  if (failed)
+    return {
+      name: failed.name,
+      hidden: failed.hidden && !showHiddenInputs,
+      message: failed.hidden && !showHiddenInputs ? undefined : failed.message,
+    };
+  return run.problem
+    ? { name: "Your code", hidden: false, message: run.problem.message }
+    : null;
+}
+
 function OutcomeBar({
   outcome,
   onContinue,
@@ -1083,7 +1146,17 @@ function OutcomeBar({
       </div>
     );
   }
-  if (outcome.kind === "failed") {
+  if (outcome.kind === "checking") {
+    return (
+      <div
+        role="status"
+        className={`${base} bg-[color-mix(in_srgb,var(--text)_5%,transparent)]`}
+      >
+        <span className="font-semibold text-(--text)">{CHECKING_TEXT}</span>
+      </div>
+    );
+  }
+  if (outcome.kind === "failed" || outcome.kind === "different") {
     return (
       <div
         className={`${base} bg-[color-mix(in_srgb,var(--code-fail)_9%,transparent)]`}
@@ -1093,7 +1166,9 @@ function OutcomeBar({
           passed.
         </span>
         <span className="text-(--text-secondary)">
-          Fix the failing tests and submit again.
+          {outcome.kind === "different"
+            ? DIFFERENT_TEXT
+            : "Fix the failing tests and submit again."}
         </span>
       </div>
     );

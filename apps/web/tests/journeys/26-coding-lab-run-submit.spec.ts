@@ -61,8 +61,55 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
   await expect(results).toContainText("Accepted", { timeout: 60_000 });
   await expect(results).toContainText("2 / 2 passed");
 
-  // Submit counts it: the lab is accepted and marked solved.
-  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  // Submit counts it: the lab is accepted and marked solved, but only once
+  // the server has answered. The page's own run never makes it Solved.
+  // (Honest code cannot be made to pass here and fail on the server, so this
+  // checks the wait: nothing counts before the submit request is answered.)
+  await test.step("nothing is Solved before the server answers the submit", async () => {
+    const resultPanel = page.getByRole("tabpanel", {
+      name: "Result",
+      exact: true,
+    });
+    // The reply is held until both checks below are done, so they cannot
+    // race with it.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held: () => void = () => {};
+    const submitHeld = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const submitUrl = /\/coding-assignments\/[^/]+\/submissions$/u;
+    await page.route(submitUrl, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      held();
+      await gate;
+      return route.continue();
+    });
+    const submitAnswered = page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "POST" && submitUrl.test(reply.url()),
+      { timeout: 60_000 },
+    );
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    await submitHeld;
+    try {
+      expect(await page.getByText("Solved", { exact: true }).count()).toBe(0);
+      expect(
+        await resultPanel.getByRole("heading", { name: "Accepted" }).count(),
+      ).toBe(0);
+    } finally {
+      release();
+    }
+    await submitAnswered;
+    await page.unroute(submitUrl);
+    await expect(
+      resultPanel.getByRole("heading", {
+        name: /^(Checking your code on ProCodrr…|Accepted)$/u,
+      }),
+    ).toBeVisible();
+  });
   await expect(page.getByText("2 / 2 tests passed")).toBeVisible({
     timeout: 60_000,
   });

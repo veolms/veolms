@@ -717,13 +717,256 @@ export async function insertSubmission(
     .execute();
 }
 
-/** Counts the attempt; the first pass is kept, never moved. */
+/**
+ * How long a "checking" row belongs to the process that stored it (and to the
+ * sweep's claim): the sweep takes the row only if that process died or failed.
+ */
+export const CHECK_LEASE_MS = 120_000;
+
+/**
+ * Stores an attempt as "checking", leased to the caller for CHECK_LEASE_MS so
+ * the sweep does not run the same check at once; a repeated attempt id returns the first row.
+ * Null means this attempt id is already used by another learner or assignment.
+ */
+export async function insertCheckingSubmission(
+  database: DatabaseExecutor,
+  input: {
+    id: string;
+    userId: string;
+    assignmentId: string;
+    versionId: string;
+    suiteHash: string;
+    attemptId: string | null;
+    source: "website" | "editor";
+    files: unknown;
+    clientPassed: boolean;
+    clientResults: unknown;
+    durationMs: number | null;
+    solveSeconds: number | null;
+    now: Date;
+    /** When the learner made it, if earlier than `now` (an attempt sent late). */
+    createdAt?: Date;
+  },
+): Promise<{ inserted: boolean; id: string } | null> {
+  const row = await database
+    .insertInto("coding_submissions")
+    .values({
+      id: input.id,
+      user_id: input.userId,
+      assignment_id: input.assignmentId,
+      exercise_version_id: input.versionId,
+      suite_hash: input.suiteHash,
+      // Not a pass until the server's own check says so.
+      passed: false,
+      passed_count: 0,
+      total_count: 0,
+      failed_test_ids: [],
+      files: toJson(input.files),
+      results: null,
+      duration_ms: input.durationMs,
+      solve_seconds: input.solveSeconds,
+      created_at: input.createdAt ?? input.now,
+      status: "checking",
+      attempt_id: input.attemptId,
+      source: input.source,
+      client_passed: input.clientPassed,
+      client_results: toJson(input.clientResults),
+      received_at: input.now,
+      check_next_at: input.now,
+      check_lease_until: new Date(input.now.getTime() + CHECK_LEASE_MS),
+    })
+    .onConflict((conflict) =>
+      conflict
+        .column("attempt_id")
+        .where("attempt_id", "is not", null)
+        .doNothing(),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  if (row) return { inserted: true, id: row.id };
+  const existing = await database
+    .selectFrom("coding_submissions")
+    .select("id")
+    .where("attempt_id", "=", input.attemptId)
+    .where("user_id", "=", input.userId)
+    .where("assignment_id", "=", input.assignmentId)
+    .executeTakeFirst();
+  if (!existing) return null;
+  return { inserted: false, id: existing.id };
+}
+
+export function findSubmissionById(database: DatabaseExecutor, id: string) {
+  return database
+    .selectFrom("coding_submissions")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
+export function findSubmissionByAttempt(
+  database: DatabaseExecutor,
+  input: { userId: string; attemptId: string },
+) {
+  return database
+    .selectFrom("coding_submissions")
+    .selectAll()
+    .where("user_id", "=", input.userId)
+    .where("attempt_id", "=", input.attemptId)
+    .executeTakeFirst();
+}
+
+/** The server's verdict; false when the row is no longer "checking". */
+export async function finishCheck(
+  database: DatabaseExecutor,
+  input: {
+    id: string;
+    passed: boolean;
+    passedCount: number;
+    totalCount: number;
+    failedTestIds: string[];
+    results: unknown;
+    /** Null when no checker ran (the learner's own report was kept). */
+    serverNodeVersion: string | null;
+    /** Whether the server itself ran the checker for this verdict. */
+    rerun: boolean;
+    now: Date;
+  },
+): Promise<boolean> {
+  const done = await database
+    .updateTable("coding_submissions")
+    .set({
+      status: "checked",
+      passed: input.passed,
+      passed_count: input.passedCount,
+      total_count: input.totalCount,
+      failed_test_ids: input.failedTestIds,
+      results: toJson(input.results),
+      server_node_version: input.serverNodeVersion,
+      server_rerun: input.rerun,
+      checked_at: input.now,
+      check_next_at: null,
+      check_lease_until: null,
+      check_error: null,
+    })
+    .where("id", "=", input.id)
+    .where("status", "=", "checking")
+    .returning("id")
+    .executeTakeFirst();
+  return done !== undefined;
+}
+
+/**
+ * A check that could not run: retried at `nextAt`, or given up as "error".
+ * Returns the row it changed, undefined when it was no longer "checking".
+ */
+export async function failCheck(
+  database: DatabaseExecutor,
+  input: { id: string; error: string; giveUp: boolean; nextAt: Date },
+) {
+  return await database
+    .updateTable("coding_submissions")
+    .set({
+      check_error: input.error.slice(0, 500),
+      check_lease_until: null,
+      // An error is as final as a verdict: it gets a time too, so a client
+      // that missed its signal can be told (listCheckedSince).
+      ...(input.giveUp
+        ? { status: "error", check_next_at: null, checked_at: input.nextAt }
+        : { check_next_at: input.nextAt }),
+    })
+    .where("id", "=", input.id)
+    .where("status", "=", "checking")
+    .returning(["id", "user_id", "assignment_id", "attempt_id"])
+    .executeTakeFirst();
+}
+
+/**
+ * Checks that ended (a verdict, or given up as "error") since `since` for
+ * these learners: one page in id order, `limit` rows after the id `after`.
+ */
+export function listCheckedSince(
+  database: DatabaseExecutor,
+  input: { userIds: string[]; since: Date; after?: string; limit?: number },
+) {
+  return database
+    .selectFrom("coding_submissions")
+    .select(["id", "user_id", "assignment_id", "attempt_id"])
+    .where("user_id", "in", input.userIds)
+    .where("status", "in", ["checked", "error"])
+    .where("checked_at", ">=", input.since)
+    .$if(input.after !== undefined, (query) =>
+      query.where("id", ">", input.after!),
+    )
+    .orderBy("id")
+    .limit(input.limit ?? 500)
+    .execute();
+}
+
+/** Takes the oldest due "checking" row for `leaseMs`; undefined when none. */
+export async function claimCheckingSubmission(
+  database: DatabaseExecutor,
+  input: { leaseMs: number; now: Date },
+) {
+  const result = await sql<{
+    id: string;
+    check_tries: number;
+    received_at: Date;
+  }>`
+    update coding_submissions
+    set check_lease_until = ${new Date(input.now.getTime() + input.leaseMs)},
+        check_tries = check_tries + 1
+    where id = (
+      select id from coding_submissions
+      where status = 'checking'
+        and check_next_at <= ${input.now}
+        and (check_lease_until is null or check_lease_until < ${input.now})
+      order by check_next_at asc
+      limit 1
+      for update skip locked
+    )
+    returning id, check_tries, received_at
+  `.execute(database);
+  return result.rows[0];
+}
+
+/**
+ * Editor attempts keep their code and results only for the newest `keep`
+ * failed ones; older ones keep their counts and failed test ids.
+ */
+export async function pruneEditorAttempts(
+  database: DatabaseExecutor,
+  input: { userId: string; assignmentId: string; keep: number },
+) {
+  await sql`
+    update coding_submissions
+    set files = null, results = null, client_results = null
+    where user_id = ${input.userId}::uuid
+      and assignment_id = ${input.assignmentId}::uuid
+      and source = 'editor'
+      and passed = false
+      and status <> 'checking'
+      and files is not null
+      and id not in (
+        select id from coding_submissions
+        where user_id = ${input.userId}::uuid
+          and assignment_id = ${input.assignmentId}::uuid
+          and source = 'editor'
+          and passed = false
+          and status <> 'checking'
+        order by created_at desc
+        limit ${input.keep}
+      )
+  `.execute(database);
+}
+
+/** Counts the attempt; the first pass (and the submission that set it) is kept, never moved. */
 export function recordAttempt(
   database: DatabaseExecutor,
   input: {
     userId: string;
     assignmentId: string;
     versionId: string;
+    submissionId: string;
     passed: boolean;
     /** The learner's timer at this submit; a pass keeps the fastest. */
     solveSeconds: number | null;
@@ -733,6 +976,7 @@ export function recordAttempt(
   const failed = input.passed ? 0 : 1;
   const passedAt = input.passed ? input.now : null;
   const passedVersion = input.passed ? input.versionId : null;
+  const passedSubmission = input.passed ? input.submissionId : null;
   const solve = input.passed ? input.solveSeconds : null;
   return database
     .insertInto("coding_learner_states")
@@ -743,6 +987,7 @@ export function recordAttempt(
       failed_attempts_count: failed,
       first_opened_at: input.now,
       first_passed_at: passedAt,
+      first_pass_submission_id: passedSubmission,
       passed_version_id: passedVersion,
       last_submitted_at: input.now,
       best_solve_seconds: solve,
@@ -752,6 +997,7 @@ export function recordAttempt(
       conflict.columns(["user_id", "assignment_id"]).doUpdateSet({
         attempts_count: sql`coding_learner_states.attempts_count + 1`,
         failed_attempts_count: sql`coding_learner_states.failed_attempts_count + ${failed}`,
+        first_pass_submission_id: sql`case when coding_learner_states.first_passed_at is null then ${passedSubmission}::uuid else coding_learner_states.first_pass_submission_id end`,
         first_passed_at: sql`coalesce(coding_learner_states.first_passed_at, ${passedAt}::timestamptz)`,
         passed_version_id: sql`coalesce(coding_learner_states.passed_version_id, ${passedVersion}::uuid)`,
         best_solve_seconds: sql`least(coding_learner_states.best_solve_seconds, ${solve}::int)`,
@@ -773,16 +1019,20 @@ export async function pruneFailedSubmissions(
 ) {
   await sql`
     update coding_submissions
-    set files = null, results = null
+    set files = null, results = null, client_results = null
     where user_id = ${input.userId}::uuid
       and assignment_id = ${input.assignmentId}::uuid
       and passed = false
+      and source = 'website'
+      and status <> 'checking'
       and files is not null
       and id not in (
         select id from coding_submissions
         where user_id = ${input.userId}::uuid
           and assignment_id = ${input.assignmentId}::uuid
           and passed = false
+          and source = 'website'
+          and status <> 'checking'
         order by created_at desc
         limit ${input.keep}
       )
@@ -816,7 +1066,13 @@ export function recordSolutionView(
 
 export function listSubmissions(
   database: DatabaseExecutor,
-  input: { userId: string; assignmentId: string; limit: number },
+  input: {
+    userId: string;
+    assignmentId: string;
+    /** Only this source's submissions; the limit applies after this. */
+    source?: "editor" | "website";
+    limit: number;
+  },
 ) {
   return database
     .selectFrom("coding_submissions as s")
@@ -832,10 +1088,17 @@ export function listSubmissions(
       "s.created_at",
       "s.duration_ms",
       "s.solve_seconds",
+      "s.status",
+      "s.attempt_id",
+      "s.source",
+      "s.server_rerun",
       "v.version_number",
     ])
     .where("s.user_id", "=", input.userId)
     .where("s.assignment_id", "=", input.assignmentId)
+    .$if(input.source !== undefined, (query) =>
+      query.where("s.source", "=", input.source!),
+    )
     .orderBy("s.created_at", "desc")
     .limit(input.limit)
     .execute();
@@ -878,7 +1141,11 @@ export async function countDraftOnlyLearners(
   return row?.count ?? 0;
 }
 
-/** Per learner: attempts up to and including their first pass. */
+/**
+ * Per learner: attempts up to and including their first pass. An editor
+ * attempt is dated when it was made, so the cutoff is when the first passing
+ * submission was made, not when the server settled it.
+ */
 export async function listAttemptsToPass(
   database: DatabaseExecutor,
   assignmentId: string,
@@ -888,9 +1155,11 @@ export async function listAttemptsToPass(
     from coding_submissions sub
     join coding_learner_states st
       on st.user_id = sub.user_id and st.assignment_id = sub.assignment_id
+    left join coding_submissions first_pass on first_pass.id = st.first_pass_submission_id
     where sub.assignment_id = ${assignmentId}::uuid
+      and sub.status = 'checked'
       and st.first_passed_at is not null
-      and sub.created_at <= st.first_passed_at
+      and sub.created_at <= coalesce(first_pass.created_at, st.first_passed_at)
     group by sub.user_id
   `.execute(database);
   return result.rows.map((row) => row.attempts);
@@ -907,6 +1176,7 @@ export async function countLatestFailuresByTest(
       select distinct on (user_id) failed_test_ids
       from coding_submissions
       where assignment_id = ${assignmentId}::uuid
+        and status = 'checked'
       order by user_id, created_at desc
     ) latest, unnest(latest.failed_test_ids) as test_id
     group by test_id
@@ -1059,6 +1329,7 @@ export async function listSubmissionDays(
     from coding_submissions s
     join coding_assignments a on a.id = s.assignment_id
     where s.user_id = ${input.userId}::uuid
+      and s.status = 'checked'
       and s.created_at > now() - interval '366 days'
       ${course}
     group by 1
@@ -1088,6 +1359,7 @@ export function listRecentSubmissions(
       "s.created_at",
     ])
     .where("s.user_id", "=", input.userId)
+    .where("s.status", "=", "checked")
     .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
     .orderBy("s.created_at", "desc")

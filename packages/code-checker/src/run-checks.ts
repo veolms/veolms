@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,6 +22,16 @@ const LOAD_LIMIT_MS = 3000;
 export const SUITE_TIMEOUT_MS = 10_000;
 const STOPPED = "Stopped: the tests ran out of time.";
 const NOT_RUN = "Not run: the tests ran out of time.";
+
+/** Only what node needs to start; the parent's secrets stay out. */
+function defaultEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of ["PATH", "SystemRoot", "TEMP", "TMP"]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
 
 export async function runChecks(
   input: CheckInput,
@@ -58,7 +69,7 @@ export async function runChecks(
     );
     const jobs: {
       base: CheckResult;
-      job: CaseJob | ScriptJob;
+      job: Omit<CaseJob, "nonce"> | Omit<ScriptJob, "nonce">;
       timeoutMs: number;
     }[] =
       tests.format === "cases"
@@ -123,15 +134,22 @@ export async function runChecks(
         continue;
       }
       const jobFile = path.join(dir, `.veo-job-${index}.json`);
-      await writeFile(jobFile, JSON.stringify(job));
+      const nonce = randomBytes(16).toString("hex");
+      await writeFile(jobFile, JSON.stringify({ ...job, nonce }));
       const outcome = await runCase(
         options,
+        nonce,
         [...nodeArgs, jobFile],
         dir,
         timeoutMs,
         deadline,
       );
       if (outcome === "aborted") break;
+      if ("unavailable" in outcome) {
+        // Node itself would not start: not a verdict on the learner's code.
+        error = outcome.unavailable;
+        break;
+      }
       if (outcome.message === STOPPED) outOfTime = true;
       const result: CheckResult = { ...base, ...outcome };
       results.push(result);
@@ -149,11 +167,12 @@ export async function runChecks(
   return { results, durationMs: Date.now() - began, error };
 }
 
-type Outcome = Partial<CheckResult>;
+type Outcome = Partial<CheckResult> | { unavailable: string };
 
 /** Runs one harness process; resolves "aborted" when the signal fires first. */
 function runCase(
   options: CheckOptions,
+  nonce: string,
   args: string[],
   cwd: string,
   timeoutMs: number,
@@ -163,13 +182,15 @@ function runCase(
     const child = spawn(options.node, args, {
       shell: false,
       cwd,
+      env: options.env ?? defaultEnv(),
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
-    let result: Outcome | undefined;
+    let result: Partial<CheckResult> | undefined;
     let buffer = "";
+    const marker = PREFIX + nonce + " ";
     let stderr = "";
     const done = (value: Outcome | "aborted") => {
       if (settled) return;
@@ -178,7 +199,12 @@ function runCase(
       options.signal?.removeEventListener("abort", onAbort);
       // Wait for the process to go: Windows cannot delete its working folder while it runs.
       if (child.exitCode === null && child.signalCode === null) {
-        child.once("close", () => resolve(value));
+        // A stuck kill must not hang the caller: give up waiting after 2 s.
+        const giveUp = setTimeout(() => resolve(value), 2000);
+        child.once("close", () => {
+          clearTimeout(giveUp);
+          resolve(value);
+        });
         killTree(child);
       } else resolve(value);
     };
@@ -203,10 +229,10 @@ function runCase(
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (!line.startsWith(PREFIX)) continue;
-        let message: { type: string } & Outcome;
+        if (!line.startsWith(marker)) continue;
+        let message: { type: string } & Partial<CheckResult>;
         try {
-          message = JSON.parse(line.slice(PREFIX.length));
+          message = JSON.parse(line.slice(marker.length));
         } catch {
           continue; // a learner line that only looks like ours
         }
@@ -234,7 +260,7 @@ function runCase(
           );
         } else if (message.type === "result") {
           const { type: _type, ...rest } = message;
-          result = rest;
+          result ??= rest; // the first result wins
         }
       }
     });
@@ -243,10 +269,7 @@ function runCase(
       (chunk: Buffer) => (stderr = (stderr + chunk).slice(-500)),
     );
     child.on("error", (error) =>
-      done({
-        passed: false,
-        message: `Could not start Node: ${error.message}`,
-      }),
+      done({ unavailable: `Could not start Node: ${error.message}` }),
     );
     child.on("close", () =>
       done(
