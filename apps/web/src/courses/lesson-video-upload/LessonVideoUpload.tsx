@@ -1425,17 +1425,17 @@ export const LessonVideoUpload = forwardRef<
     );
   };
 
-  // The same reading as the card's "Processing" badge, for the preview.
+  // For the preview: only while the server says the video is being
+  // processed. A lesson opened with a finished video has no status yet, and
+  // "not known" must not cover that video and its Play button.
   const processingNow =
     uploadStage === "processing" &&
+    (transcodeStatus === "queued" ||
+      transcodeStatus === "provisioning" ||
+      transcodeStatus === "processing") &&
     !isReplacingVideo &&
     !isPendingReplacement &&
-    !(
-      playbackReady ||
-      transcodeStatus === "ready" ||
-      transcodeStatus === "completed"
-    ) &&
-    !(transcodeStatus === "failed" || transcodeStatus === "cancelled") &&
+    !playbackReady &&
     !(isStreamError ? null : errorMessage);
   const processingSecondsLeft = useProcessingSecondsLeft(
     hasReceivedProgress ? transcodeProgress : null,
