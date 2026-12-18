@@ -371,7 +371,25 @@ export function useNotesSaving({
     }
     try {
       await restoreMutation.mutateAsync({ deletedAt });
-      const restored = await lessonNotesService.getDraft(courseId, lessonId);
+    } catch (error) {
+      const reason = notesErrorMessage(error);
+      setProblem(reason);
+      return { ok: false, reason };
+    }
+    // The notes are back on the server now. Reading them again may fail
+    // without undoing that: the restore is done, and the page's refetch
+    // (started when the restore ended) shows them as soon as it can.
+    let restored: LessonNoteDraftResponse | null | undefined;
+    try {
+      restored = await lessonNotesService.getDraft(courseId, lessonId);
+    } catch {
+      restored = undefined;
+    }
+    setQueuedDelete(false);
+    setProblem(null);
+    setPublishProblem(null);
+    setConflict(false);
+    if (restored !== undefined) {
       // The page's copy follows at once, so the editor is not emptied while
       // the asked-again draft is on its way.
       queryClient.setQueryData(
@@ -379,10 +397,6 @@ export function useNotesSaving({
         restored,
       );
       setSaved(restored);
-      setQueuedDelete(false);
-      setProblem(null);
-      setPublishProblem(null);
-      setConflict(false);
       if (editor && !editor.isDestroyed) {
         editor
           .chain()
@@ -391,13 +405,9 @@ export function useNotesSaving({
           .setContent(restored ? fromDoc(restored.doc) : "")
           .run();
       }
-      setDirty(false);
-      return { ok: true };
-    } catch (error) {
-      const reason = notesErrorMessage(error);
-      setProblem(reason);
-      return { ok: false, reason };
     }
+    setDirty(false);
+    return { ok: true };
   }, [courseId, editor, lessonId, queryClient, restoreMutation]);
 
   const bringBackFromQueue = useCallback(() => {

@@ -6,6 +6,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { CONTROL_URL } from "./support/ports";
 import { expect, test } from "./support/test";
 
 const OLD_TITLE = "Streams from the start";
@@ -60,4 +61,72 @@ test("Undo after Save puts the old title back", async ({ page, academy }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: NEW_TITLE }),
   ).toHaveCount(0);
+});
+
+test("Undo of deleted notes works even when reading them again fails once", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  const lessonId = course.lessons[0]!.id;
+  const made = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Notes that were deleted." }],
+          },
+        ],
+      },
+      publish: false,
+    }),
+  });
+  if (!made.ok) throw new Error(`Lesson notes: ${await made.text()}`);
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
+  const notes = page.getByRole("textbox", { name: "Lesson notes" });
+  await expect(notes).toContainText("Notes that were deleted.", {
+    timeout: 90_000,
+  });
+
+  // Deleted and saved.
+  await page.getByRole("button", { name: "More note actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete notes" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await saveButton(page).click();
+  await page
+    .getByRole("dialog", { name: "Save and delete 1 thing?", exact: true })
+    .getByRole("button", { name: "Save and delete", exact: true })
+    .click();
+  await expect(saveState(page)).toContainText("Saved", { timeout: 60_000 });
+
+  // The first two reads of the notes after Undo's restore fail: the page's
+  // own refresh and the one Undo makes itself.
+  let refused = 0;
+  await page.route("**/notes/draft", async (route) => {
+    if (route.request().method() === "GET" && refused < 2) {
+      refused += 1;
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+
+  // The restore happened, so Undo says so, and the notes are back.
+  await expect(page.getByText(/Restored Notes/u).first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(notes).toContainText("Notes that were deleted.", {
+    timeout: 60_000,
+  });
 });
