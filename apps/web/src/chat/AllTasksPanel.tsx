@@ -7,10 +7,15 @@ import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { useAllChatTasks, useChatTask } from "../services/chat";
+import { useCapabilities } from "../services/authorization";
 import { ChatAvatar } from "./ChatAvatar";
 import { ListPanelHeader } from "./ChatControls";
 import { TASK_STATUSES } from "./chatTasks";
+import { TaskPage } from "./TaskPage";
 import { TaskRow } from "./TaskRow";
+import { TeamTasksView } from "./TeamTasksView";
+
+type Scope = "mine" | "given" | "team";
 
 /**
  * Tasks from every task chat the person is in (staff). At the top, one line
@@ -29,6 +34,14 @@ export function AllTasksPanel({
   onOpen: (roomId: string, seq: number) => void;
   onToast: (message: string) => void;
 }) {
+  const [scope, setScope] = useState<Scope>("mine");
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const isTaskAdmin = useCapabilities().can("chat.manage");
+  const scopes: Array<{ id: Scope; label: string }> = [
+    { id: "mine", label: "My tasks" },
+    ...(isTaskAdmin ? [{ id: "team" as const, label: "Team" }] : []),
+    { id: "given", label: "Given by me" },
+  ];
   const [status, setStatus] = useState<ChatTaskStatus>("todo");
   // "everyone", "me" or a person's id (picked from the summary).
   const [person, setPerson] = useState("everyone");
@@ -52,11 +65,33 @@ export function AllTasksPanel({
     ...(picked ? [{ id: picked.id, label: picked.name }] : []),
   ];
 
+  if (openTask) {
+    return (
+      <TaskPage
+        taskId={openTask}
+        viewerId={viewerId}
+        onBack={() => setOpenTask(null)}
+        onToast={onToast}
+        onOpenChat={onOpen}
+      />
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ListPanelHeader title="Tasks" onBack={onBack} />
+      <FilterChips
+        ariaLabel="Which tasks"
+        value={scope}
+        onChange={setScope}
+        items={scopes}
+        className="px-3 pb-2"
+      />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {summary.length > 0 ? (
+        {scope !== "mine" ? (
+          <TeamTasksView view={scope} onOpenTask={setOpenTask} />
+        ) : null}
+        {scope === "mine" && summary.length > 0 ? (
           <ul
             aria-label="Tasks per person"
             className="m-0 mb-2 flex list-none flex-col gap-0.5 p-0"
@@ -101,23 +136,25 @@ export function AllTasksPanel({
             })}
           </ul>
         ) : null}
-        <div className="flex flex-col gap-2 pb-2">
-          <FilterChips
-            ariaLabel="Whose tasks"
-            value={person}
-            onChange={setPerson}
-            items={whose}
-            className="px-1"
-          />
-          <FilterChips
-            ariaLabel="Show tasks"
-            value={status}
-            onChange={setStatus}
-            items={TASK_STATUSES.map((s) => ({ id: s.id, label: s.label }))}
-            className="px-1"
-          />
-        </div>
-        {tasks.isError ? (
+        {scope === "mine" ? (
+          <div className="flex flex-col gap-2 pb-2">
+            <FilterChips
+              ariaLabel="Whose tasks"
+              value={person}
+              onChange={setPerson}
+              items={whose}
+              className="px-1"
+            />
+            <FilterChips
+              ariaLabel="Show tasks"
+              value={status}
+              onChange={setStatus}
+              items={TASK_STATUSES.map((s) => ({ id: s.id, label: s.label }))}
+              className="px-1"
+            />
+          </div>
+        ) : null}
+        {scope !== "mine" ? null : tasks.isError ? (
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
             {getApiError(tasks.error).message}
           </p>
@@ -146,6 +183,7 @@ export function AllTasksPanel({
                 showAssignee
                 busy={change.isPending}
                 onJump={() => onOpen(item.roomId, item.message.seq)}
+                onDetails={() => setOpenTask(item.message.task!.id)}
                 onMove={(next) =>
                   change.mutate(
                     {
@@ -161,12 +199,14 @@ export function AllTasksPanel({
             ))}
           </ul>
         )}
-        <InfiniteListEnd
-          hasNextPage={Boolean(tasks.hasNextPage)}
-          isFetchingNextPage={tasks.isFetchingNextPage}
-          fetchNextPage={tasks.fetchNextPage}
-          label="tasks"
-        />
+        {scope === "mine" ? (
+          <InfiniteListEnd
+            hasNextPage={Boolean(tasks.hasNextPage)}
+            isFetchingNextPage={tasks.isFetchingNextPage}
+            fetchNextPage={tasks.fetchNextPage}
+            label="tasks"
+          />
+        ) : null}
       </div>
     </div>
   );

@@ -86,6 +86,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
+import { ForwardTaskDialog } from "./ForwardTaskDialog";
 import { TaskDialog } from "./TaskDialog";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
@@ -128,6 +129,7 @@ type DialogState =
   | { kind: "restrict"; message: ChatMessage; mode: "mute" | "ban" }
   | { kind: "react"; message: ChatMessage }
   | { kind: "task"; message: ChatMessage }
+  | { kind: "task-forward"; message: ChatMessage }
   | { kind: "clear-chat"; mode: "clear" | "delete" }
   | { kind: "mute" }
   | null;
@@ -603,6 +605,9 @@ export function Conversation({
       case "task":
       case "task-edit":
         setDialog({ kind: "task", message });
+        return;
+      case "task-forward":
+        setDialog({ kind: "task-forward", message });
         return;
       case "untask":
         chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
@@ -1205,6 +1210,17 @@ export function Conversation({
       {dialog?.kind === "task" ? (
         <TaskDialog
           message={dialog.message}
+          viewerId={viewerId}
+          onClose={() => setDialog(null)}
+          onToast={onToast}
+        />
+      ) : null}
+
+      {dialog?.kind === "task-forward" && dialog.message.task ? (
+        <ForwardTaskDialog
+          taskId={dialog.message.task.id}
+          title={dialog.message.task.title}
+          currentAssigneeId={dialog.message.task.assignee?.id ?? null}
           viewerId={viewerId}
           onClose={() => setDialog(null)}
           onToast={onToast}

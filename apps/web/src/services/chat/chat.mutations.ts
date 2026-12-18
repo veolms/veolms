@@ -6,6 +6,7 @@ import {
 import type {
   ChatForwardRequest,
   ChatTaskCreateRequest,
+  ChatTaskPatchRequest,
   ChatTaskUpdateRequest,
   ChatMessage,
   ChatProfile,
@@ -171,6 +172,38 @@ export function useChatTask() {
       });
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     },
+  });
+}
+
+/** Everything a changed or forwarded task can show: its lists, page and chats. */
+function refreshTasks(client: QueryClient, taskId: string) {
+  void client.invalidateQueries({ queryKey: chatKeys.task(taskId) });
+  void client.invalidateQueries({ queryKey: chatKeys.taskOverviews() });
+  void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
+  void client.invalidateQueries({ queryKey: [...chatKeys.all, "tasks"] });
+  void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+}
+
+/** Status, day or title of a task, by its number. */
+export function usePatchChatTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { taskId: string; change: ChatTaskPatchRequest }) =>
+      chatService.patchTask(v.taskId, v.change),
+    onSuccess: ({ message }, v) => {
+      if (message.task) refreshTasks(client, message.task.id);
+      else refreshTasks(client, v.taskId);
+    },
+  });
+}
+
+/** Move a task to another team member. */
+export function useForwardChatTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { taskId: string; assigneeId: string }) =>
+      chatService.forwardTask(v.taskId, { assigneeId: v.assigneeId }),
+    onSuccess: (result) => refreshTasks(client, result.taskId),
   });
 }
 
