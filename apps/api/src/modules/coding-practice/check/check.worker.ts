@@ -13,7 +13,8 @@ const GIVE_UP_MS = 24 * 3600_000;
 
 /** What a pass needs from the database; tests swap it. */
 export interface CheckStore {
-  claim(now: Date): Promise<{ id: string; created_at: Date } | undefined>;
+  /** `received_at`: when the server stored it (not when the learner made it). */
+  claim(now: Date): Promise<{ id: string; received_at: Date } | undefined>;
   /** Closes a still-"checking" attempt as an error and tells its learner. */
   giveUp(id: string, now: Date): Promise<void>;
 }
@@ -59,7 +60,7 @@ export async function sweepStuckChecks(input: {
     const row = await input.store.claim(now);
     if (!row) break;
     try {
-      if (now.getTime() - row.created_at.getTime() >= GIVE_UP_MS) {
+      if (now.getTime() - row.received_at.getTime() >= GIVE_UP_MS) {
         await input.store.giveUp(row.id, now);
         counts.gaveUp += 1;
       } else {

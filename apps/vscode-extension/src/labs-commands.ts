@@ -422,8 +422,13 @@ export function createLabs(deps: LabsDeps) {
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
     // The site may be down: the files on disk run, and the attempt waits to be sent.
-    readFiles: async (_folder, state) =>
-      (await reader.read(state.assignmentId, { allowOffline: true })).files,
+    // The folder is the one being run: found without asking who is signed in.
+    readFiles: async (folder, state) =>
+      (
+        await readerFor(async () => folder).read(state.assignmentId, {
+          allowOffline: true,
+        })
+      ).files,
     nodePath: () => nodeAt(currentEntry),
   });
   let currentEntry = "";
@@ -434,10 +439,11 @@ export function createLabs(deps: LabsDeps) {
       const args = await labArgsFor(arg);
       if (!args) return;
       const lab = await prepareLab(args).catch(async (error) => {
-        // The course outline is not in memory and the site is down: a lab already on disk still runs.
+        // The course outline is not in memory and the site is down, or nobody is signed in (401):
+        // a lab already on disk still runs (it is never sent signed out). A 403 or 404 stays a stop.
         const down =
           error instanceof ApiError &&
-          (error.status === 0 || error.status >= 500);
+          (error.status === 0 || error.status === 401 || error.status >= 500);
         const folder = down
           ? await folderOfLab(args.site, args.assignmentId)
           : undefined;
@@ -570,14 +576,18 @@ export function createLabs(deps: LabsDeps) {
     return undefined;
   }
 
-  const reader = createLabReader({
-    async folderOf(assignmentId) {
-      return folderOfLab(await deps.signedInSite(), assignmentId);
-    },
-    check: (folder, opts) => sync.check(folder, opts),
-    saveDirty,
-    flush: (folder) => sync.flush(folder),
-  });
+  const readerFor = (
+    folderOf: (assignmentId: string) => Promise<string | undefined>,
+  ) =>
+    createLabReader({
+      folderOf,
+      check: (folder, opts) => sync.check(folder, opts),
+      saveDirty,
+      flush: (folder) => sync.flush(folder),
+    });
+  const reader = readerFor(async (assignmentId) =>
+    folderOfLab(await deps.signedInSite(), assignmentId),
+  );
 
   return {
     setupCourse: (node: TreeNode) =>

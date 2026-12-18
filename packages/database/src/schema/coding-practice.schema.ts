@@ -100,6 +100,8 @@ export interface CodingSubmissionTable {
   server_node_version: string | null;
   /** True when the server ran the checker; false when it took the learner's report. */
   server_rerun: Generated<boolean>;
+  /** When the server stored it; `created_at` is the learner's own time for an attempt made offline. */
+  received_at: Generated<Date>;
   checked_at: Date | null;
   check_tries: Generated<number>;
   check_next_at: Date | null;

@@ -4,14 +4,13 @@
  */
 const nativeKeys = Object.keys;
 const nativeIsArray = Array.isArray;
-const nativeGetProto = Object.getPrototypeOf;
 const nativeDefine = Object.defineProperty;
 const nativeCreate = Object.create;
+const nativeSetProto = Object.setPrototypeOf;
 const nativeApply = Reflect.apply;
-const nativeObjectProto = Object.prototype;
+const NativeArray = Array;
 const NativeDate = Date;
 const nativeGetTime = Date.prototype.getTime;
-const nativeIsView = ArrayBuffer.isView;
 
 /**
  * The learner's answer as plain data, each property read exactly once. A getter or Proxy
@@ -34,24 +33,36 @@ export function snapshot(
     // not a Date
   }
   if (time !== undefined) return new NativeDate(time);
-  const isArray = nativeIsArray(value);
-  const copy: Record<PropertyKey, unknown> = isArray
-    ? new Array((value as unknown[]).length)
-    : nativeCreate(
-        nativeIsView(value) ? nativeObjectProto : nativeGetProto(value),
-      );
   from[from.length] = value;
+  const input = value as Record<string, unknown>;
+  if (nativeIsArray(value)) {
+    // Every index below length, read once: own, non-enumerable or inherited alike.
+    const length = (value as unknown[]).length;
+    const copy = new NativeArray(length);
+    // No prototype: describe() runs JSON.stringify on the copy, and an inherited toJSON
+    // (a class method, or one added to Array.prototype) would run learner code on it.
+    nativeSetProto(copy, null);
+    to[to.length] = copy;
+    for (let i = 0; i < length; i++)
+      define(copy, i, snapshot(input[i], from, to));
+    return copy;
+  }
+  const copy = nativeCreate(null);
   to[to.length] = copy;
   const keys = nativeKeys(value);
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]!;
-    // defineProperty, not assignment: a "__proto__" key must stay an own property.
-    nativeDefine(copy, key, {
-      value: snapshot((value as Record<string, unknown>)[key], from, to),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    define(copy, key, snapshot(input[key], from, to));
   }
   return copy;
+}
+
+// defineProperty, not assignment: a "__proto__" key must stay an own property.
+function define(target: object, key: PropertyKey, value: unknown) {
+  nativeDefine(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 }

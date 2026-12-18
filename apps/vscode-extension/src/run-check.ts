@@ -299,7 +299,7 @@ export function createRunCheck(deps: RunCheckDeps) {
     response: SubmitCodingResponse,
     /** The account the attempt belongs to; left out: whoever is signed in. */
     author?: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const tests = (await deps.suites.read(labKey).catch(() => undefined))
       ?.tests;
     const { status, server } = answerToStatus(response, tests);
@@ -311,10 +311,13 @@ export function createRunCheck(deps: RunCheckDeps) {
       server,
       author,
     );
+    // False: no record of that attempt (e.g. it was dropped), so nothing took the answer.
+    if (!stored) return false;
     // Kept for its author; the screen and the asking are for whoever is signed in now.
-    if (!stored || !(await isCurrent(labKey, author))) return;
+    if (!(await isCurrent(labKey, author))) return true;
     show(labKey, stored);
     if (stored.status === "checking") poll(labKey, attemptId);
+    return true;
   }
 
   const isChecking = async (labKey: string, attemptId: string) =>
@@ -398,6 +401,14 @@ export function createRunCheck(deps: RunCheckDeps) {
       // Who made it, fixed now: every write below goes to this account's log, and it is
       // only ever sent with this account's token, whoever signs in while the run goes on.
       const author = await deps.api.account(lab.site);
+      // The run's own baseline, so a sign-in during the site's first run is noticed too.
+      if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
+        forget(lab.site, author, labKey); // an earlier account's results are still on show
+      viewers.set(lab.site, author);
+      // Whether this run may still show anything: it keeps its place on the screen and the account that made it is signed in.
+      const showing = async () =>
+        owners.get(labKey) === mine &&
+        (await deps.api.account(lab.site)) === author;
       deps.terminal.show();
       await deps.saveFiles(folder);
       if (signal.aborted) return;
@@ -457,7 +468,9 @@ export function createRunCheck(deps: RunCheckDeps) {
           harness: deps.harness,
           signal,
           onResult: () => {
-            deps.statusBar.text = `Checking… ${++done} of ${total}`;
+            done++;
+            if (owners.get(labKey) !== mine) return; // revoked: another account is signed in
+            deps.statusBar.text = `Checking… ${done} of ${total}`;
             emit(labKey, { phase: "running", done, total });
           },
         },
@@ -470,7 +483,6 @@ export function createRunCheck(deps: RunCheckDeps) {
         return say(report.error);
       }
       const attemptId = madeId;
-      viewers.set(lab.site, author);
       // Not yet in `unsealed`: a rebuild after a reload must not mistake it for a lost one.
       making.add(attemptId);
       const attempt = await deps.attempts.add(
@@ -483,7 +495,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       // A newer run took over while this one was being recorded: the attempt stays in the
       // history and is still sent, but the bar and the terminal are the newer run's.
-      if (current === mine) {
+      if (current === mine && (await showing())) {
         // Until the server has answered, the bar says so; present() replaces it.
         setBar(`$(sync~spin) Checking on ${name}`);
         say(
@@ -514,7 +526,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           },
         });
       // Nobody was signed in to make it: it is never sent under whoever signs in later.
-      else
+      else {
         await deps.attempts.setStatus(
           labKey,
           attemptId,
@@ -522,6 +534,9 @@ export function createRunCheck(deps: RunCheckDeps) {
           undefined,
           null,
         );
+        if (current === mine)
+          say(`Sign in to ${name} to have this checked there.`);
+      }
       making.delete(attemptId);
       try {
         await flush();
@@ -533,8 +548,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       const status = stored?.status ?? "waiting";
       if (status === "checking") poll(labKey, attemptId);
-      // A newer run of this lab has the screen now: this result is in the history only.
-      if (owners.get(labKey) !== mine) return;
+      // A newer run of this lab has the screen now, or the account changed: this result is in the history only.
+      if (!(await showing())) return;
       shown.set(labKey, {
         lab,
         node: localNode,
@@ -572,17 +587,24 @@ export function createRunCheck(deps: RunCheckDeps) {
   async function accountChanged(site: string): Promise<void> {
     const now = await deps.api.account(site);
     if (!viewers.has(site) || viewers.get(site) === now) return;
+    forget(site, now);
+  }
+
+  /** `keep`: a run that is just starting under the new account. */
+  function forget(site: string, now: string | undefined, keep?: string): void {
     viewers.set(site, now);
     const mine = (labKey: string) => labKey.startsWith(`${site}|`);
-    for (const [labKey, controller] of [...owners])
-      if (mine(labKey)) {
-        controller.abort(); // a run in progress must not show under the new account
+    // A run in progress is not stopped (its attempt is still its author's) but it loses the screen.
+    for (const labKey of [...owners.keys()])
+      if (mine(labKey) && labKey !== keep) {
         owners.delete(labKey);
         emit(labKey, { phase: "idle" });
       }
-    for (const labKey of [...shown.keys()])
+    for (const [labKey, entry] of [...shown])
       if (mine(labKey)) {
         shown.delete(labKey);
+        // The course list must not count it as started for the new account.
+        deps.clearResult?.(entry.lab);
         emit(labKey, { phase: "idle" });
       }
     if (barLab && mine(barLab)) {
@@ -609,34 +631,47 @@ export function createRunCheck(deps: RunCheckDeps) {
         a.status !== "waiting" ||
         unsealed.has(id) ||
         making.has(id) ||
-        sealing.has(id) ||
-        (await deps.outbox.has(id))
+        sealing.has(id)
       )
         continue;
-      // A record whose files are gone cannot be sent; it stays as it is.
-      const files = await deps.attempts
-        .files(labKey, a.n, author)
-        .catch(() => []);
-      if (files.length === 0 || unsealed.has(id) || making.has(id)) continue;
-      unsealed.set(id, {
-        labKey,
-        site,
-        author,
-        plain: {
-          attemptId: id,
-          assignmentId,
-          versionId: a.versionId,
-          suiteHash: a.suiteHash,
-          files,
-          results: a.results.map(toSubmitted),
-          durationMs: 0,
-          madeAt: a.at,
-          nodeVersion: await deps
-            .nodePath()
-            .then(learnersNode, () => "")
-            .catch(() => ""),
-        },
-      });
+      // Claimed for the whole rebuild, so two recoveries never both queue it.
+      making.add(id);
+      try {
+        if (await deps.outbox.has(id)) continue;
+        // A record whose files are gone cannot be sent; it stays as it is.
+        const files = await deps.attempts
+          .files(labKey, a.n, author)
+          .catch(() => []);
+        if (files.length === 0) continue;
+        const nodeVersion = await deps
+          .nodePath()
+          .then(learnersNode, () => "")
+          .catch(() => "");
+        // Slow steps are over: it may have been answered, queued or sent meanwhile.
+        const now = (await deps.attempts.list(labKey, author)).find(
+          (x) => x.attemptId === id,
+        );
+        if (now?.status !== "waiting" || unsealed.has(id)) continue;
+        if (await deps.outbox.has(id)) continue;
+        unsealed.set(id, {
+          labKey,
+          site,
+          author,
+          plain: {
+            attemptId: id,
+            assignmentId,
+            versionId: a.versionId,
+            suiteHash: a.suiteHash,
+            files,
+            results: a.results.map(toSubmitted),
+            durationMs: 0,
+            madeAt: a.at,
+            nodeVersion,
+          },
+        });
+      } finally {
+        making.delete(id);
+      }
     }
   }
 
@@ -675,7 +710,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       status: AttemptStatus,
       /** The account the attempt belongs to; left out: whoever is signed in. */
       author?: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
       const stored = await deps.attempts.setStatus(
         labKey,
         attemptId,
@@ -684,6 +719,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         author,
       );
       if (stored && (await isCurrent(labKey, author))) show(labKey, stored);
+      return stored !== undefined;
     },
     /** The lab's stored attempts changed behind our back (the server's history was merged): show what the newest run's attempt says now. */
     async resync(labKey: string): Promise<void> {

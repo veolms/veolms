@@ -173,6 +173,20 @@ export interface Attempts {
 }
 
 /**
+ * Past the cap, the oldest failed attempts go first; passed ones stay, and so does one
+ * the server has not answered yet (its answer needs a record to land in).
+ * shortcut: blobs of dropped attempts stay on disk, sweep them if storage grows.
+ */
+function prune(log: Attempt[]) {
+  for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
+    const a = log[i]!;
+    const unanswered = a.status === "waiting" || a.status === "checking";
+    if (!unanswered && (a.passed < a.total || a.total === 0)) log.splice(i, 1);
+    else i++;
+  }
+}
+
+/**
  * A blob is named by its text's hash, so an existing one is already right. Two
  * writers racing to the same name (Windows refuses the second rename) both end with the file there.
  */
@@ -280,13 +294,7 @@ export function createAttempts(
           suiteHash: meta?.suiteHash ?? "",
         };
         log.push(attempt);
-        // Past the cap, the oldest failed attempts go first; passed ones stay.
-        // shortcut: blobs of dropped attempts stay on disk, sweep them if storage grows.
-        for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
-          if (log[i]!.passed < log[i]!.total || log[i]!.total === 0)
-            log.splice(i, 1);
-          else i++;
-        }
+        prune(log);
         await save(file, log);
         return attempt;
       }),
@@ -377,12 +385,7 @@ export function createAttempts(
           changed = true;
         }
         if (!changed) return false;
-        // Same cap rule as add: oldest failed attempts go first.
-        for (let i = 0; log.length > MAX_ATTEMPTS && i < log.length;) {
-          if (log[i]!.passed < log[i]!.total || log[i]!.total === 0)
-            log.splice(i, 1);
-          else i++;
-        }
+        prune(log);
         await save(file, log);
         return true;
       }),

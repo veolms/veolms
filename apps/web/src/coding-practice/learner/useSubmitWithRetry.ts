@@ -56,7 +56,11 @@ export function useSubmitWithRetry(
   const solved = useRef(onSolvedLate);
   solved.current = onSolvedLate;
   // The retry timer sends again through this, not through `send` itself.
-  const resend = useRef<(payload: SubmitCodingRequest) => void>(() => {});
+  const resend = useRef<(payload: SubmitCodingRequest, runOf?: number) => void>(
+    () => {},
+  );
+  // The run that left the waiting submit on the device: every retry keeps it.
+  const waitingRun = useRef<number | null>(null);
 
   /** The server's word on a submit, or that it is still checking. */
   const answered = useCallback(
@@ -145,12 +149,14 @@ export function useSubmitWithRetry(
   }, [watching]);
 
   const send = useCallback(
-    (payload: SubmitCodingRequest) => {
+    (payload: SubmitCodingRequest, retryOf?: number) => {
       if (timer.current) window.clearTimeout(timer.current);
-      const sentIn = ++run.current;
+      // A retry is still the run it first went out in; only a new submit starts a run.
+      const sentIn = retryOf ?? ++run.current;
       mutation.mutate(payload, {
         onSuccess: (response) => {
           writePendingSubmit(assignmentId, null);
+          waitingRun.current = null;
           attempt.current = 0;
           // A newer run has started: keep its screen, still count a solve.
           if (sentIn !== run.current) {
@@ -167,6 +173,7 @@ export function useSubmitWithRetry(
           const status = apiError.status;
           if (status === 409) {
             writePendingSubmit(assignmentId, null);
+            waitingRun.current = null;
             if (current) setOutcome({ kind: "updated" });
             return;
           }
@@ -177,12 +184,14 @@ export function useSubmitWithRetry(
             status !== 408
           ) {
             writePendingSubmit(assignmentId, null);
+            waitingRun.current = null;
             if (current)
               setOutcome({ kind: "error", message: apiError.message });
             return;
           }
           // Offline, a timeout or a busy server: keep it and try again.
           writePendingSubmit(assignmentId, payload);
+          waitingRun.current = sentIn;
           if (current)
             setOutcome({
               kind: "saving",
@@ -196,7 +205,7 @@ export function useSubmitWithRetry(
             ]!;
           attempt.current += 1;
           timer.current = window.setTimeout(
-            () => resend.current(payload),
+            () => resend.current(payload, sentIn),
             delay,
           );
         },
@@ -214,7 +223,7 @@ export function useSubmitWithRetry(
     else if (pending) writePendingSubmit(assignmentId, null);
     const onOnline = () => {
       const waiting = readPendingSubmit(assignmentId);
-      if (waiting) send(waiting);
+      if (waiting) send(waiting, waitingRun.current ?? undefined);
     };
     window.addEventListener("online", onOnline);
     return () => {
@@ -226,7 +235,7 @@ export function useSubmitWithRetry(
   }, [assignmentId]);
 
   return {
-    submit: send,
+    submit: (payload: SubmitCodingRequest) => send(payload),
     sending: mutation.isPending,
     outcome,
     clearOutcome: () => {

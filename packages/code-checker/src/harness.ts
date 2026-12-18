@@ -22,8 +22,10 @@ const realExit = process.exit.bind(process);
 // Learner code can replace fs.writeSync (and re-sync the ESM binding), so the harness
 // keeps the originals it reports through; every other built-in is covered by pristine().
 const rawWrite = writeSync;
-// globalThis.Buffer is an accessor that pristine() cannot restore, so keep it too.
-const NativeBuffer = Buffer;
+// The line is encoded by hand: Buffer.from and TextEncoder run code the learner can lock.
+const NativeUint8Array = Uint8Array;
+const nativeCharCodeAt = String.prototype.charCodeAt;
+const HEX = "0123456789abcdef";
 const nativeCreate = Object.create;
 const nativeAssign = Object.assign;
 const NativePromise = Promise;
@@ -43,28 +45,48 @@ const SOURCE_EXTENSIONS = [
   ".tsx",
 ];
 
+/** ASCII bytes of a JSON text: every non-ASCII character becomes a backslash-u escape, which JSON.parse reads back. */
+function asciiBytes(text: string) {
+  let ascii = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = nativeApply(nativeCharCodeAt, text, [i]) as number;
+    ascii +=
+      code < 127
+        ? text[i]
+        : "\\u" +
+          HEX[(code >> 12) & 15] +
+          HEX[(code >> 8) & 15] +
+          HEX[(code >> 4) & 15] +
+          HEX[code & 15];
+  }
+  const bytes = new NativeUint8Array(ascii.length);
+  for (let i = 0; i < ascii.length; i++)
+    bytes[i] = nativeApply(nativeCharCodeAt, ascii, [i]) as number;
+  return bytes;
+}
+
 function send(message: Record<string, unknown>, done = false) {
   if (message.type === "result") {
     if (sent) return;
     sent = true;
   }
-  // Learner code can replace built-ins and patch process.stdout; the line goes out
-  // through the fs.writeSync captured at load, on fd 1.
-  pristine(() => {
-    // No prototype: an Object.prototype.toJSON from the learner cannot rewrite the message.
-    const plain = nativeAssign(nativeCreate(null), message);
-    // The leading newline keeps a learner's unfinished line from swallowing ours.
-    const bytes = NativeBuffer.from(
-      "\n" + PREFIX + nonce + " " + nativeStringify(plain) + "\n",
-    );
-    for (let offset = 0; offset < bytes.length;) {
-      try {
-        offset += rawWrite(1, bytes, offset);
-      } catch (error) {
-        if ((error as { code?: string }).code !== "EAGAIN") throw error;
-      }
+  // Only functions captured at load run here (no pristine(), no Buffer): learner code can
+  // replace and lock any built-in, but not the references taken before it ran. The leading
+  // newline keeps a learner's unfinished line from swallowing ours; a null prototype keeps an
+  // Object.prototype.toJSON from rewriting the message.
+  const plain = nativeAssign(nativeCreate(null), message);
+  const bytes = asciiBytes(
+    "\n" + PREFIX + nonce + " " + nativeStringify(plain) + "\n",
+  );
+  const total = bytes.length;
+  for (let offset = 0; offset < total;) {
+    try {
+      // An explicit length: fs.writeSync would otherwise read buffer.byteLength.
+      offset += rawWrite(1, bytes, offset, total - offset);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "EAGAIN") throw error;
     }
-  }, true);
+  }
   if (done) realExit(0);
 }
 
@@ -379,13 +401,16 @@ async function main() {
       value = await race(value, timeoutMs);
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (crash) throw crash.error;
-    // Copied first (its own call, so a getter that patches built-ins is undone), then
-    // describe and equal both read the copy.
+    // Copied first (its own call, so a getter that patches built-ins is undone). The copies
+    // have no prototype, so describe()'s JSON.stringify can run no learner toJSON on either
+    // side; the verdict is decided before anything is described.
     const answer = pristine(() => snapshot(value));
     const verdict = pristine(() => {
+      const want = snapshot(test.expected);
+      const ok = veo.equal(answer, want, test.compare === "approx");
       const actual = veo.describe(answer);
-      const expected = veo.describe(test.expected);
-      return veo.equal(answer, test.expected, test.compare === "approx")
+      const expected = veo.describe(want);
+      return ok
         ? { passed: true, actual, expected }
         : {
             passed: false,

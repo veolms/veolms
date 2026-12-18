@@ -221,8 +221,31 @@ export function createNotificationStreamHub({
     void resyncCodingChecks();
   }
 
-  /** Sends the verdicts that settled while LISTEN was down. */
+  let resyncing = false;
+  let resyncAgain = false;
+
+  /**
+   * Sends the verdicts that settled while LISTEN was down. One resend runs
+   * at a time (a reconnect and a retry timer could overlap); a request made
+   * meanwhile runs once more when it ends, with whatever window is then kept.
+   */
   async function resyncCodingChecks(): Promise<void> {
+    if (resyncing) {
+      resyncAgain = true;
+      return;
+    }
+    resyncing = true;
+    try {
+      do {
+        resyncAgain = false;
+        await resyncOnce();
+      } while (resyncAgain && !stopped);
+    } finally {
+      resyncing = false;
+    }
+  }
+
+  async function resyncOnce(): Promise<void> {
     clearTimeout(resyncTimer);
     resyncTimer = undefined;
     const since = missedSince;
@@ -243,8 +266,11 @@ export function createNotificationStreamHub({
     } catch (error) {
       logger.warn({ err: error }, "Could not resend missed lab verdicts");
       // Kept for the next reconnect, and retried here a few times: LISTEN
-      // may stay up, so no reconnect would come.
-      missedSince = since;
+      // may stay up, so no reconnect would come. The earliest time wins: a
+      // drop during this attempt must not shorten the window.
+      // Set again by a drop while we awaited; TypeScript cannot see that.
+      const dropped = missedSince as Date | undefined;
+      missedSince = dropped && dropped < since ? dropped : since;
       if (!stopped && resyncRetries < RESYNC_MAX_RETRIES) {
         resyncTimer = setTimeout(
           // While LISTEN is down the next reconnect resends, from the same window.

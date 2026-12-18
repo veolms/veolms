@@ -37,7 +37,8 @@ describe("server history", () => {
   );
   after(async () => rm(dir, { recursive: true, force: true }));
   const fresh = () => ({
-    at: createAttempts(dir),
+    // Signed in, as the history is only ever pulled for an account.
+    at: createAttempts(dir, async () => "u1"),
     key: `s|${crypto.randomUUID()}`,
   });
   const report = { durationMs: 1, results: [] };
@@ -221,6 +222,29 @@ describe("server history", () => {
     assert.deepEqual(asked, ["u1"]); // the call itself is bound to A's token
     assert.deepEqual(await at.list(key), []); // B's log stays empty
     assert.equal((await at.list(key, "u1")).length, 1);
+  });
+
+  it("nobody signed in: no history is pulled and nothing lands in the shared log", async () => {
+    const at = createAttempts(dir, async () => undefined);
+    const key = `s|${crypto.randomUUID()}`;
+    let asked = 0;
+    let changed = 0;
+    await refreshServerHistory({
+      api: {
+        get: async () => {
+          asked++;
+          return { submissions: [row()] };
+        },
+      } as never,
+      attempts: at,
+      site: "s",
+      assignmentId: key.slice(2),
+      log: () => {},
+      changed: () => changed++,
+    });
+    assert.equal(asked, 0);
+    assert.equal(changed, 0);
+    assert.deepEqual(await at.list(key), []);
   });
 
   it("offline opening does not wait for history", async () => {

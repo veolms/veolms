@@ -50,19 +50,20 @@ export interface OutboxDeps {
   /**
    * The server took the attempt (it may still be checking it). `author` is the
    * account that made it: the record is written for them, whoever is signed in now.
+   * Returns `false` when there was no local record to write it into: the outcome is kept.
    */
   onAnswer(
     labKey: string,
     attemptId: string,
     response: SubmitCodingResponse,
     author: string,
-  ): void | Promise<void>;
-  /** The server will never take this attempt: it is gone from the outbox. */
+  ): boolean | void | Promise<boolean | void>;
+  /** The server will never take this attempt: it is gone from the outbox. `false`: no record took it. */
   onRefused(
     labKey: string,
     attemptId: string,
     author: string,
-  ): void | Promise<void>;
+  ): boolean | void | Promise<boolean | void>;
 }
 
 export interface Outbox {
@@ -167,10 +168,12 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     }
     try {
       const author = item.author!; // send() never settles an authorless envelope
-      if ("answer" in outcome)
-        await deps.onAnswer(item.labKey, id, outcome.answer, author);
-      else await deps.onRefused(item.labKey, id, author);
-      await rm(fileOf(id), { force: true });
+      const recorded =
+        "answer" in outcome
+          ? await deps.onAnswer(item.labKey, id, outcome.answer, author)
+          : await deps.onRefused(item.labKey, id, author);
+      // No local record yet (or any more): the outcome stays, and is told again without another send.
+      if (recorded !== false) await rm(fileOf(id), { force: true });
     } catch (error) {
       deps.log?.(`Could not record the server's answer: ${String(error)}`);
     }

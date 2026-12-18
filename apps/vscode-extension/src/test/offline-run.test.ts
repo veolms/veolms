@@ -67,7 +67,8 @@ const suite: LabSuite = {
 };
 
 /** Everything of Run & check as extension.ts and labs-commands.ts wire it, with the site unreachable. */
-async function wire(down: ApiError) {
+async function wire(down: ApiError, as: string | null = "u1") {
+  const signedInAs = as ?? undefined; // null: nobody signed in
   const state = lab();
   await writeLabState(folder, state);
   const unreachable = async () => {
@@ -77,7 +78,7 @@ async function wire(down: ApiError) {
     get: unreachable,
     put: unreachable,
     post: unreachable,
-    account: async () => "u1",
+    account: async () => signedInAs,
   } as never;
   // What the lab's last open left on disk.
   const suites = createSuiteStore(join(root, "store"));
@@ -99,7 +100,7 @@ async function wire(down: ApiError) {
     flush: (f) => sync.flush(f),
   });
   // As extension.ts wires it: each account has its own log.
-  const attempts = createAttempts(join(root, "store"), async () => "u1");
+  const attempts = createAttempts(join(root, "store"), async () => signedInAs);
   const outbox = createOutbox({
     root: join(root, "store"),
     api,
@@ -169,6 +170,22 @@ describe("Run & check with the site unreachable", () => {
       );
     });
   }
+
+  it("signed out, a downloaded lab still runs here, is never sent, and asks to sign in", async () => {
+    const { state, runCheckNow, attempts, written } = await wire(
+      new ApiError(401, "Not signed in"),
+      null,
+    );
+    await runCheckNow.run(state, folder);
+    const [attempt] = await attempts.list(`${SITE}|${ID}`);
+    assert.equal(attempt?.passed, 1); // the checks ran on the disk files
+    assert.equal(attempt?.status, "not-checked"); // never queued under whoever signs in later
+    assert.equal(await runCheckNow.pending(), 0);
+    assert.ok(
+      written.some((l) => l.includes("Sign in")),
+      written.join("\n"),
+    );
+  });
 
   it("still stops when online and local code differ", async () => {
     const { state, reader, runCheckNow } = await wire(

@@ -440,6 +440,32 @@ describe("attempts", () => {
     assert.equal(list[0]!.n, MAX_ATTEMPTS + 1);
   });
 
+  it("past 500 a waiting or checking attempt is never the one dropped", async () => {
+    const { at, key } = fresh();
+    for (let i = 0; i < MAX_ATTEMPTS; i++)
+      await at.add(key, file(`p${i}`), report(true), "v1"); // 500 passed ones stay
+    for (const [id, status] of [
+      ["w1", "waiting"],
+      ["c1", "checking"],
+    ] as const)
+      await at.add(key, file(id), report(false), "v1", {
+        attemptId: id,
+        suiteHash: "h",
+        status,
+      });
+    const list = await at.list(key);
+    // Nothing else could go, so the log is over the cap rather than losing an unanswered attempt.
+    assert.deepEqual(
+      list.slice(0, 2).map((a) => a.attemptId),
+      ["c1", "w1"],
+    );
+    assert.equal(list.length, MAX_ATTEMPTS + 2);
+    // Once answered as a fail, it can be dropped like any other failed attempt.
+    await at.setStatus(key, "w1", "different");
+    await at.add(key, file("again"), report(false), "v1");
+    assert.ok(!(await at.list(key)).some((a) => a.attemptId === "w1"));
+  });
+
   it("a damaged log.json starts a new log and keeps the old file as log.broken.json", async () => {
     const { at, key } = fresh();
     await at.add(key, file("a"), report(false), "v1");

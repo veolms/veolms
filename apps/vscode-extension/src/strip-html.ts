@@ -149,7 +149,11 @@ export function stripHtml(
       const results = state.server
         ? state.server.results
         : state.report.results;
-      const passed = results.filter((r) => r.passed).length;
+      // The score is the server's own count: its check details can be pruned and leave no results.
+      const { passed, total } = state.server ?? {
+        passed: results.filter((r) => r.passed).length,
+        total: results.length,
+      };
       const segs = results
         .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
         .join("");
@@ -174,8 +178,8 @@ export function stripHtml(
           : state.status === "checking" || state.status === "confirmed"
             ? `<div class="sent">${esc(text)}</div>`
             : `<div class="sent wait">${WARN}${esc(text)}</div>`;
-      score = `<div class="score"><b>${passed} of ${results.length}</b><span>checks passed</span></div>
-<div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
+      score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>
+<div class="bar" aria-label="${passed} of ${total} checks passed">${segs}</div>
 ${line}`;
     } else if (newest) {
       // The server's count once it has answered: after a reload it still says what ProCodrr found.

@@ -264,6 +264,38 @@ describe("outbox", () => {
     assert.deepEqual(t.answers, []);
   });
 
+  it("an outcome nobody recorded (the attempt has no local record) is kept, then removed once recorded, with no second POST", async () => {
+    for (const refuse of [false, true]) {
+      let recorded = false;
+      const root = join(dir, `unrecorded-${refuse}`);
+      let posts = 0;
+      const outbox = createOutbox({
+        root,
+        now: () => 1_000_000,
+        api: {
+          post: async () => {
+            posts++;
+            if (refuse) throw new ApiError(409, "taken");
+            return ANSWER;
+          },
+          account: async () => "u1",
+        } as never,
+        // false: there was no record to write the outcome into.
+        onAnswer: () => recorded,
+        onRefused: () => recorded,
+      });
+      await outbox.add("k", SITE, ASSIGNMENT, "a1", ENVELOPE);
+      await outbox.flush();
+      assert.equal(await outbox.pending(), 1); // kept: nothing recorded it
+      await outbox.flush();
+      assert.equal(await outbox.pending(), 1);
+      recorded = true;
+      await outbox.flush();
+      assert.equal(await outbox.pending(), 0);
+      assert.equal(posts, 1);
+    }
+  });
+
   it("a callback that throws does not stop the pass", async () => {
     const root = join(dir, "throwing");
     const posts: string[] = [];

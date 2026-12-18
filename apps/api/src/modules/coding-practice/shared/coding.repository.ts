@@ -562,6 +562,7 @@ export async function insertCheckingSubmission(
       source: input.source,
       client_passed: input.clientPassed,
       client_results: toJson(input.clientResults),
+      received_at: input.now,
       check_next_at: input.now,
       check_lease_until: new Date(input.now.getTime() + CHECK_LEASE_MS),
     })
@@ -700,7 +701,7 @@ export async function claimCheckingSubmission(
   const result = await sql<{
     id: string;
     check_tries: number;
-    created_at: Date;
+    received_at: Date;
   }>`
     update coding_submissions
     set check_lease_until = ${new Date(input.now.getTime() + input.leaseMs)},
@@ -714,7 +715,7 @@ export async function claimCheckingSubmission(
       limit 1
       for update skip locked
     )
-    returning id, check_tries, created_at
+    returning id, check_tries, received_at
   `.execute(database);
   return result.rows[0];
 }

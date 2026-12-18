@@ -90,8 +90,25 @@ describe("loadSuite", () => {
     }
   });
 
-  it("does not hide a 401, 403 or 404 behind the cache", async () => {
-    for (const status of [401, 403, 404]) {
+  it("signed out (a 401) the cached suite stands in: the lab still runs on this computer", async () => {
+    const suite = await loadSuite(
+      { api: apiFailing(new ApiError(401, "Not signed in")), store },
+      SITE,
+      ID,
+    );
+    assert.equal(suite.versionId, "v1");
+    await assert.rejects(
+      loadSuite(
+        { api: apiFailing(new ApiError(401, "Not signed in")), store },
+        SITE,
+        crypto.randomUUID(),
+      ),
+      { message: NOT_DOWNLOADED },
+    );
+  });
+
+  it("does not hide a 403 or 404 behind the cache", async () => {
+    for (const status of [403, 404]) {
       const error = new ApiError(status, "no");
       await assert.rejects(
         loadSuite({ api: apiFailing(error), store }, SITE, ID),

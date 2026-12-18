@@ -83,6 +83,8 @@ const same = (a: PropertyDescriptor, b?: PropertyDescriptor) =>
 // Own copies and index loops: this code must not call anything the learner can replace.
 const getDescriptor = Object.getOwnPropertyDescriptor;
 const define = Object.defineProperty;
+const NativeError = Error;
+const NativeString = String;
 
 /**
  * Runs `run` with the original built-ins. When a built-in cannot be put back (the learner
@@ -114,9 +116,9 @@ export function pristine<T>(run: () => T, lenient = false): T {
   }
   try {
     if (stuck !== undefined && !lenient)
-      throw new Error(
+      throw new NativeError(
         "The program locked the built-in " +
-          String(stuck) +
+          NativeString(stuck) +
           ", so the checker cannot trust its own answer.",
       );
     return run();

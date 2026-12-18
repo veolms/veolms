@@ -1086,7 +1086,7 @@ await test("the sweep takes a due checking row, and gives up on one a day old", 
   const due = (created: Date) =>
     flow.database
       .updateTable("coding_submissions")
-      .set({ check_next_at: new Date(), created_at: created })
+      .set({ check_next_at: new Date(), received_at: created })
       .where("id", "=", row!.id)
       .execute();
   await due(new Date());
@@ -1287,7 +1287,7 @@ await test("a check given up as an error is resent like a verdict, and every pag
     .set({
       check_next_at: new Date(),
       check_lease_until: null,
-      created_at: new Date(Date.now() - 25 * 3600_000),
+      received_at: new Date(Date.now() - 25 * 3600_000),
     })
     .where("id", "=", stuck!.id)
     .execute();
@@ -1358,6 +1358,88 @@ await test("a verdict resend that fails while LISTEN stays up is tried again, th
   }
   await sleep(300);
   assert.equal(calls, 2);
+});
+
+await test("two verdict resends never overlap, and a failed one keeps the earliest unresolved time", async () => {
+  const { userId } = await labAndLearner();
+  const quiet = { info() {}, warn() {} };
+  const sinces: number[] = [];
+  let running = 0;
+  let busiest = 0;
+  const hub = createNotificationStreamHub({
+    connectionString: FLOW_DATABASE_URL,
+    logger: quiet,
+    settledCodingChecks: async (_users, since) => {
+      sinces.push(since.getTime());
+      running += 1;
+      busiest = Math.max(busiest, running);
+      try {
+        if (sinces.length === 1) {
+          // Slow and failing: LISTEN drops and returns meanwhile.
+          await sleep(2_500);
+          throw new Error("the database blinked");
+        }
+        return [];
+      } finally {
+        running -= 1;
+      }
+    },
+  });
+  try {
+    hub.subscribe(userId, {
+      changed() {},
+      learningChanged() {},
+      codingChecked() {},
+      close() {},
+    });
+    for (let i = 0; i < 100 && !hub.isListening(); i += 1) await sleep(100);
+    await sleep(300);
+    await sql`select pg_terminate_backend(pid) from pg_stat_activity
+      where application_name = 'veolms-notification-stream'
+        and pid <> pg_backend_pid()`.execute(flow.database);
+    for (let i = 0; i < 100 && sinces.length < 2; i += 1) await sleep(100);
+    assert.ok(sinces.length >= 2);
+    assert.equal(busiest, 1);
+    // The second try starts from the first one's window, not the later drop.
+    assert.equal(sinces[1], sinces[0]);
+  } finally {
+    await hub.stop();
+  }
+});
+
+await test("the give-up counts from when the server received an attempt, not from when the learner made it offline", async () => {
+  const setup = await attemptSetup("backdated");
+  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+  await withRunner(
+    {
+      kind: "lambda",
+      check: async () => {
+        throw new Error("the checker is down");
+      },
+    },
+    async () => {
+      await setup.send({
+        envelope: setup.sealed(PASSING_CODE, true, { madeAt: threeDaysAgo })
+          .envelope,
+      });
+    },
+  );
+  const [row] = await setup.rows();
+  assert.ok(row!.created_at.getTime() < Date.now() - 2 * 24 * 3600_000);
+  assert.ok(row!.received_at.getTime() > Date.now() - 60_000);
+  await flow.database
+    .updateTable("coding_submissions")
+    .set({ check_next_at: new Date(), check_lease_until: null })
+    .where("id", "=", row!.id)
+    .execute();
+  const seen: string[] = [];
+  const counts = await sweepStuckChecks({
+    store: checkStore(flow.database),
+    finish: async (id) => void seen.push(id),
+  });
+  assert.equal(counts.gaveUp, 0);
+  assert.deepEqual(seen, [row!.id]);
+  assert.equal((await setup.rows())[0]!.status, "checking");
 });
 
 await flow.close();

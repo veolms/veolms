@@ -99,9 +99,16 @@ export function createSuiteStore(root: string): SuiteStore {
   };
 }
 
-/** Offline (ApiError status 0, or any non-ApiError) or a 5xx: the cache may stand in. 401/403/404 must show. */
+/**
+ * Offline (ApiError status 0, or any non-ApiError), a 5xx, or signed out (401): the cache
+ * may stand in, so a downloaded lab still runs here (it is never sent signed out).
+ * 403/404 are the site's own refusals and must show.
+ */
 const mayUseCache = (error: unknown) =>
-  !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+  !(error instanceof ApiError) ||
+  error.status === 0 ||
+  error.status === 401 ||
+  error.status >= 500;
 
 /**
  * The key attempts are sealed to. Asks the site and keeps the answer; with no

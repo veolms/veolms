@@ -132,13 +132,13 @@ export async function activate(
     api,
     now: Date.now,
     log: (line) => output.appendLine(line),
-    onAnswer: async (labKey, attemptId, response, author) => {
-      await labsRef.labs?.answer(labKey, attemptId, response, author);
-    },
+    // False (no window ready, or no local record): the outbox keeps the outcome and tells again.
+    onAnswer: async (labKey, attemptId, response, author) =>
+      (await labsRef.labs?.answer(labKey, attemptId, response, author)) ??
+      false,
     // Through the run-check, so what the strip shows follows the stored status.
-    onRefused: async (labKey, attemptId, author) => {
-      await labsRef.labs?.refused(labKey, attemptId, author);
-    },
+    onRefused: async (labKey, attemptId, author) =>
+      (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
   });
   const labs = createLabs({
     api,

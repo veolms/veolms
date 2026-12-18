@@ -42,11 +42,13 @@ export async function refreshServerHistory(deps: {
     const labKey = `${deps.site}|${deps.assignmentId}`;
     // Who asked is fixed now: the rows go to this account's log, whoever is signed in when they arrive.
     const who = await deps.attempts.who(labKey);
+    // Nobody signed in: a sign-in during the pull could authenticate it, and the rows would land in the shared log.
+    if (!who) return;
     const rows = await pullServerHistory(
       deps.api,
       deps.site,
       deps.assignmentId,
-      who ?? undefined,
+      who,
     );
     const tests = await deps.tests?.(labKey).catch(() => undefined);
     if (await deps.attempts.mergeServer(labKey, rows, tests, who))

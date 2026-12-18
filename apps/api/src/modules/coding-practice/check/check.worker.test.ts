@@ -6,7 +6,7 @@ import { sweepStuckChecks, type CheckStore } from "./check.worker.ts";
 const HOUR = 3600_000;
 
 /** An in-memory stand-in for the claim: a row is taken once until its lease or retry time passes. */
-function fakeStore(rows: { id: string; created_at: Date; due: Date }[]) {
+function fakeStore(rows: { id: string; received_at: Date; due: Date }[]) {
   const finished: string[] = [];
   const gaveUp: string[] = [];
   const store: CheckStore = {
@@ -29,7 +29,7 @@ function fakeStore(rows: { id: string; created_at: Date; due: Date }[]) {
 
 test("a checking row left by a restart is finished by the sweep", async () => {
   const t0 = new Date("2026-01-01T00:00:00Z");
-  const fake = fakeStore([{ id: "a", created_at: t0, due: t0 }]);
+  const fake = fakeStore([{ id: "a", received_at: t0, due: t0 }]);
   const counts = await sweepStuckChecks({
     store: fake.store,
     finish: async (id) => {
@@ -44,7 +44,7 @@ test("a checking row left by a restart is finished by the sweep", async () => {
 
 test("a check that throws is retried and given up after the deadline", async () => {
   const t0 = new Date("2026-01-01T00:00:00Z");
-  const fake = fakeStore([{ id: "a", created_at: t0, due: t0 }]);
+  const fake = fakeStore([{ id: "a", received_at: t0, due: t0 }]);
   let clock = t0;
   let tries = 0;
   const finish = async () => {
@@ -70,7 +70,7 @@ test("a check that throws is retried and given up after the deadline", async () 
 
 test("two workers never finish the same row twice", async () => {
   const t0 = new Date("2026-01-01T00:00:00Z");
-  const fake = fakeStore([{ id: "a", created_at: t0, due: t0 }]);
+  const fake = fakeStore([{ id: "a", received_at: t0, due: t0 }]);
   const finish = async (id: string) => {
     fake.finished.push(id);
     await new Promise((resolve) => setTimeout(resolve, 10));

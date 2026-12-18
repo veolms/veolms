@@ -8,6 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 import { pristine } from "./pristine.ts";
+import { snapshot } from "./snapshot.ts";
 
 export interface Veo {
   equal(a: unknown, b: unknown, approx?: boolean): boolean;
@@ -65,8 +66,18 @@ export function createTestApi(ctx: ApiContext) {
   const { veo } = ctx;
   const registered: Registered[] = [];
   const running = new Set<ChildProcess>();
-  const inspect = (value: unknown) =>
-    typeof value === "string" ? "'" + value + "'" : veo.describe(value);
+  // Messages are built even when a check passes. describe() runs JSON.stringify, which would
+  // call a toJSON the learner added to Object.prototype / Array.prototype on the live
+  // actual and expected values and could rewrite them for the next check, so describe a
+  // prototype-less copy instead.
+  const inspect = (value: unknown) => {
+    if (typeof value === "string") return "'" + value + "'";
+    try {
+      return veo.describe(snapshot(value));
+    } catch {
+      return "[a value that could not be printed]";
+    }
+  };
   const d = inspect;
 
   function matchesError(error: any, expected: any): boolean {

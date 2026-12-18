@@ -200,6 +200,16 @@ describe("strip html", () => {
     assert.match(local, /Attempt 7 · 5\/8 /);
   });
 
+  it("a server result with its check details pruned still shows its score, not 0 of 0", () => {
+    const server = { passed: 3, total: 5, nodeVersion: null, results: [] };
+    const out = html(
+      model({ state: finished("different", { report: report(6, 8), server }) }),
+    );
+    assert.match(out, /<b>3 of 5<\/b>/);
+    assert.match(out, /aria-label="3 of 5 checks passed"/);
+    assert.equal(out.match(/<i class="seg /g)?.length ?? 0, 0);
+  });
+
   it("the attempts list shows waiting, checking, confirmed, different, not checked", () => {
     const out = html(
       model({

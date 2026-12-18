@@ -787,6 +787,18 @@ describe("the server's verdict", () => {
     assert.deepEqual(t.refreshed, [keyOf(ID)]);
   });
 
+  it("an answer or a refusal says whether a local record took it", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    const gone = "99999999-9999-4999-8999-999999999999";
+    assert.equal(await rc.answer(keyOf(ID), id, confirmedOf(id)), true);
+    assert.equal(await rc.answer(keyOf(ID), gone, confirmedOf(gone)), false);
+    assert.equal(await rc.setStatus(keyOf(ID), id, "not-checked"), true);
+    assert.equal(await rc.setStatus(keyOf(ID), gone, "not-checked"), false);
+  });
+
   it("a late still-checking answer does not take back a verdict", async () => {
     const t = setup();
     const rc = createRunCheck(t.deps);
@@ -1179,6 +1191,61 @@ describe("one account at a time", () => {
     );
   });
 
+  it("a run whose account changed before it ended saves the attempt for its author but shows nothing", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    // B signs in while the folder is being saved; nobody told the run-check (no accountChanged).
+    (t.deps as any).saveFiles = async () => void (who.current = "acct-B");
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(t.addedFor, ["acct-A"]);
+    assert.deepEqual(
+      t.queued.map((q) => q.author),
+      ["acct-A"],
+    );
+    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+    assert.ok(!seen.some((s) => s.phase === "finished"));
+    assert.deepEqual(t.reports, []);
+  });
+
+  it("when another account signs in during the very first run, the run is still saved but never shown", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    (t.deps as any).runChecks = async () => {
+      await gate;
+      return { results: [result("a", true)], durationMs: 9 } as CheckReport;
+    };
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    const running = rc.run(lab("function"), "/f"); // the site has no earlier result
+    await settle();
+    who.current = "acct-B";
+    await rc.accountChanged(SITE);
+    release();
+    await running;
+    assert.deepEqual(t.addedFor, ["acct-A"]); // kept for its author
+    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+    assert.ok(!seen.some((s) => s.phase === "finished"));
+    assert.equal(seen.at(-1)!.phase, "idle");
+  });
+
+  it("when another account signs in, the old account's result is taken back from the course list", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const before = t.cleared();
+    who.current = "acct-B";
+    await rc.accountChanged(SITE);
+    assert.equal(t.cleared(), before + 1);
+  });
+
   it("an answer for account A is written to A's record, and shows nothing while B is signed in", async () => {
     const t = setup({ author: "acct-A" });
     const who = { current: "acct-A" };
@@ -1269,6 +1336,30 @@ describe("one account at a time", () => {
     assert.equal(plain.assignmentId, ID);
     assert.deepEqual(plain.files, [{ path: "main.js", content: "x" }]);
     assert.deepEqual(plain.results, [{ id: "a", passed: true, ms: 3 }]);
+  });
+
+  it("two recoveries at once queue a waiting attempt once", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(t.deps); // a reloaded window
+    (t.deps as any).sealingKey = async () => KEY;
+    (t.deps as any).outbox.has = async (id: string) =>
+      t.queued.some((q) => q.attemptId === id);
+    const gates: Array<() => void> = [];
+    // Each rebuild waits here (for the learner's node version), as a slow `node -v` would.
+    (t.deps as any).nodePath = () =>
+      new Promise<string>((r) => gates.push(() => r("node")));
+    const first = rc.rebuild(keyOf(ID)); // start-up
+    const second = rc.rebuild(keyOf(ID)); // the stream became ready
+    await settle();
+    gates[0]!();
+    await first;
+    await rc.flush(); // sent: out of memory, in the outbox
+    gates.slice(1).forEach((g) => g());
+    await second;
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+    assert.equal(await rc.pending(), 0);
   });
 
   it("a rebuild leaves alone what is already queued or already answered", async () => {
