@@ -369,6 +369,9 @@ export function useNotesSaving({
       setQueuedDelete(false);
       return { ok: true };
     }
+    // Typing from here on is the person's: reading the notes back must not
+    // replace it, nor mark it as saved.
+    const startedAt = revision.current;
     try {
       await restoreMutation.mutateAsync({ deletedAt });
     } catch (error) {
@@ -397,7 +400,7 @@ export function useNotesSaving({
         restored,
       );
       setSaved(restored);
-      if (editor && !editor.isDestroyed) {
+      if (editor && !editor.isDestroyed && revision.current === startedAt) {
         editor
           .chain()
           .setMeta(INTERNAL_CHANGE, true)
@@ -406,7 +409,7 @@ export function useNotesSaving({
           .run();
       }
     }
-    setDirty(false);
+    if (revision.current === startedAt) setDirty(false);
     return { ok: true };
   }, [courseId, editor, lessonId, queryClient, restoreMutation]);
 
