@@ -268,6 +268,11 @@ export const taskStatsResponseSchema = z.object({
 });
 export type TaskStatsResponse = z.infer<typeof taskStatsResponseSchema>;
 
+export const taskTeamQuerySchema = z.strictObject({
+  /** Part of a name. */
+  search: z.string().trim().max(100).optional(),
+});
+
 /** The people a task can be given to or forwarded to. */
 export const taskTeamResponseSchema = z.object({
   people: z.array(taskPersonSchema),

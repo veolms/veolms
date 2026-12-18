@@ -1,0 +1,330 @@
+/**
+ * Tasks as their own module (TASK_MODULE_PLAN.md): anyone on the team makes a
+ * task and gives it to a team member; people see what they own, made or
+ * gave; managers see everyone's; the owner changes, forwards and discusses
+ * it; learners and strangers are kept out.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
+import { grantPlatformRole } from "@veolms/database";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+const ann = await signedUpLearner(flow, "tmann");
+const bob = await signedUpLearner(flow, "tmbob");
+const eve = await signedUpLearner(flow, "tmeve");
+const learner = await signedUpLearner(flow, "tmlearner");
+
+// Ann, Bob and Eve are on the team (a platform role other than student).
+for (const person of [ann, bob, eve]) {
+  await grantPlatformRole(flow.database, {
+    userId: person.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+}
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+function errorCode(response: { body: { error?: unknown } }) {
+  return (response.body.error as { code?: string } | undefined)?.code;
+}
+
+async function makeTask(
+  maker: typeof ann.client,
+  body: Record<string, unknown>,
+) {
+  return ok<TaskDetailResponse>(await maker.post("/v1/tasks", body), 201);
+}
+
+await test("a team member makes a task for another, with a timeline", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Fix the login page",
+    description: "It **fails** on Safari",
+    assigneeId: bob.userId,
+    priority: "high",
+    dueOn: "2030-01-15",
+  });
+  assert.match(made.task.id, /^\d+$/);
+  assert.equal(made.task.status, "todo");
+  assert.equal(made.task.priority, "high");
+  assert.equal(made.task.assignee?.id, bob.userId);
+  assert.equal(made.task.createdBy?.id, ann.userId);
+  assert.equal(made.task.source.kind, "manual");
+  assert.equal(made.canChange, true);
+  assert.deepEqual(
+    made.events.map((event) => event.kind),
+    ["created", "assigned"],
+  );
+
+  const mine = ok<TaskListResponse>(await bob.client.get("/v1/tasks"));
+  assert.ok(mine.items.some((task) => task.id === made.task.id));
+  const given = ok<TaskListResponse>(
+    await ann.client.get("/v1/tasks?scope=given"),
+  );
+  assert.ok(given.items.some((task) => task.id === made.task.id));
+  // The giver does not own it any more than the maker's own list shows.
+  const annMine = ok<TaskListResponse>(await ann.client.get("/v1/tasks"));
+  assert.ok(!annMine.items.some((task) => task.id === made.task.id));
+});
+
+await test("a task made with no assignee is the maker's own", async () => {
+  const made = await makeTask(ann.client, { title: "Plan the week" });
+  assert.equal(made.task.assignee?.id, ann.userId);
+  const nobody = await makeTask(ann.client, {
+    title: "Unowned",
+    assigneeId: null,
+  });
+  assert.equal(nobody.task.assignee, null);
+});
+
+await test("learners cannot make tasks or be given them", async () => {
+  const refused = await learner.client.post("/v1/tasks", { title: "Nope" });
+  assert.equal(refused.status, 403);
+  const toLearner = await ann.client.post("/v1/tasks", {
+    title: "For a learner",
+    assigneeId: learner.userId,
+  });
+  assert.equal(toLearner.status, 400);
+  assert.equal(errorCode(toLearner), "TASK_ASSIGNEE_NOT_TEAM");
+  assert.equal((await learner.client.get("/v1/tasks")).status, 200);
+});
+
+await test("a day that is not a day is refused", async () => {
+  const response = await ann.client.post("/v1/tasks", {
+    title: "Bad day",
+    dueOn: "2030-02-31",
+  });
+  assert.equal(response.status, 400);
+  assert.equal(errorCode(response), "TASK_DAY_INVALID");
+});
+
+await test("people with no part in a task cannot see it; the team view needs tasks.read", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Private to Ann and Bob",
+    assigneeId: bob.userId,
+  });
+  assert.equal((await eve.client.get(`/v1/tasks/${made.task.id}`)).status, 404);
+  assert.equal(
+    (await eve.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }))
+      .status,
+    404,
+  );
+  const team = await eve.client.get("/v1/tasks?scope=team");
+  assert.equal(team.status, 403);
+  assert.equal(errorCode(team), "TASK_FORBIDDEN");
+
+  const seen = ok<TaskDetailResponse>(
+    await admin.get(`/v1/tasks/${made.task.id}`),
+  );
+  assert.equal(seen.canManage, true);
+  const everyone = ok<TaskListResponse>(
+    await admin.get("/v1/tasks?scope=team"),
+  );
+  assert.ok(everyone.items.some((task) => task.id === made.task.id));
+});
+
+await test("the assignee changes a task; the timeline records each change", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Write the report",
+    assigneeId: bob.userId,
+  });
+  const doing = ok<TaskDetailResponse>(
+    await bob.client.patch(`/v1/tasks/${made.task.id}`, {
+      status: "doing",
+      priority: "urgent",
+      title: "Write the weekly report",
+      dueOn: "2030-03-01",
+    }),
+  );
+  assert.equal(doing.task.status, "doing");
+  assert.equal(doing.task.priority, "urgent");
+  assert.equal(doing.task.title, "Write the weekly report");
+  assert.equal(doing.task.dueOn, "2030-03-01");
+  const kinds = doing.events.map((event) => event.kind);
+  for (const kind of ["status", "priority", "title", "due"]) {
+    assert.ok(kinds.includes(kind as never), `timeline has ${kind}`);
+  }
+  const again = ok<TaskDetailResponse>(
+    await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "doing" }),
+  );
+  assert.equal(again.events.length, doing.events.length, "no change, no event");
+
+  const done = ok<TaskDetailResponse>(
+    await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }),
+  );
+  assert.equal(done.task.status, "done");
+});
+
+await test("only a manager gives a task to someone by changing it; others forward", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Reassign me",
+    assigneeId: bob.userId,
+  });
+  const refused = await bob.client.patch(`/v1/tasks/${made.task.id}`, {
+    assigneeId: eve.userId,
+  });
+  assert.equal(refused.status, 403);
+  const reassigned = ok<TaskDetailResponse>(
+    await admin.patch(`/v1/tasks/${made.task.id}`, { assigneeId: eve.userId }),
+  );
+  assert.equal(reassigned.task.assignee?.id, eve.userId);
+});
+
+await test("the assignee forwards a task and keeps tracking it", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Forward me",
+    assigneeId: bob.userId,
+  });
+  const forwarded = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: eve.userId,
+      note: "Eve knows this one",
+    }),
+  );
+  assert.equal(forwarded.task.id, made.task.id, "keeps its number");
+  assert.equal(forwarded.task.assignee?.id, eve.userId);
+  assert.equal(forwarded.task.forwardedBy?.id, bob.userId);
+  assert.ok(forwarded.events.some((event) => event.kind === "forwarded"));
+  assert.equal(forwarded.comments[0]?.content, "Eve knows this one");
+
+  const bobMine = ok<TaskListResponse>(await bob.client.get("/v1/tasks"));
+  assert.ok(!bobMine.items.some((task) => task.id === made.task.id));
+  const bobGiven = ok<TaskListResponse>(
+    await bob.client.get("/v1/tasks?scope=given"),
+  );
+  assert.ok(bobGiven.items.some((task) => task.id === made.task.id));
+  // The previous assignee can still open it.
+  assert.equal((await bob.client.get(`/v1/tasks/${made.task.id}`)).status, 200);
+  const eveMine = ok<TaskListResponse>(await eve.client.get("/v1/tasks"));
+  assert.ok(eveMine.items.some((task) => task.id === made.task.id));
+
+  const same = await bob.client.post(`/v1/tasks/${made.task.id}/forward`, {
+    assigneeId: eve.userId,
+  });
+  assert.equal(same.status, 403, "no longer bob's to forward");
+  const toSame = await eve.client.post(`/v1/tasks/${made.task.id}/forward`, {
+    assigneeId: eve.userId,
+  });
+  assert.equal(toSame.status, 400);
+  assert.equal(errorCode(toSame), "TASK_FORWARD_SAME");
+  const toLearner = await eve.client.post(`/v1/tasks/${made.task.id}/forward`, {
+    assigneeId: learner.userId,
+  });
+  assert.equal(toLearner.status, 400);
+});
+
+await test("comments: add, edit your own, others cannot, a manager can delete", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Discuss me",
+    assigneeId: bob.userId,
+  });
+  const withComment = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "Started on it",
+    }),
+    201,
+  );
+  assert.equal(withComment.task.commentCount, 1);
+  const commentId = withComment.comments[0]!.id;
+  assert.equal(withComment.comments[0]!.canChange, true);
+
+  const edited = ok<TaskDetailResponse>(
+    await bob.client.patch(`/v1/tasks/${made.task.id}/comments/${commentId}`, {
+      content: "Started, half done",
+    }),
+  );
+  assert.equal(edited.comments[0]!.content, "Started, half done");
+  assert.ok(edited.comments[0]!.editedAt);
+
+  const other = await ann.client.patch(
+    `/v1/tasks/${made.task.id}/comments/${commentId}`,
+    { content: "Mine now" },
+  );
+  assert.equal(other.status, 403);
+  assert.equal(
+    (
+      await eve.client.post(`/v1/tasks/${made.task.id}/comments`, {
+        content: "Hello",
+      })
+    ).status,
+    404,
+  );
+
+  const removed = ok<TaskDetailResponse>(
+    await admin.delete(`/v1/tasks/${made.task.id}/comments/${commentId}`),
+  );
+  assert.equal(removed.comments.length, 0);
+  assert.equal(removed.task.commentCount, 0);
+});
+
+await test("lists filter, search by number or words, and count", async () => {
+  const late = await makeTask(ann.client, {
+    title: "Zebra crossing audit",
+    assigneeId: eve.userId,
+    dueOn: "2020-01-01",
+  });
+  const overdue = ok<TaskListResponse>(
+    await eve.client.get("/v1/tasks?overdue=1"),
+  );
+  assert.ok(overdue.items.some((task) => task.id === late.task.id));
+  assert.ok(overdue.items.every((task) => task.overdue));
+
+  const byWords = ok<TaskListResponse>(
+    await eve.client.get("/v1/tasks?search=zebra"),
+  );
+  assert.deepEqual(
+    byWords.items.map((task) => task.id),
+    [late.task.id],
+  );
+  const byNumber = ok<TaskListResponse>(
+    await eve.client.get(`/v1/tasks?search=%23${late.task.id}`),
+  );
+  assert.ok(byNumber.items.some((task) => task.id === late.task.id));
+
+  const stats = ok<{
+    todo: number;
+    overdue: number;
+    people?: unknown[];
+  }>(await eve.client.get("/v1/tasks/stats"));
+  assert.ok(stats.todo >= 1);
+  assert.ok(stats.overdue >= 1);
+  assert.equal(stats.people, undefined);
+  const teamStats = ok<{ people?: { person: { id: string } }[] }>(
+    await admin.get("/v1/tasks/stats?scope=team"),
+  );
+  assert.ok(teamStats.people?.some((row) => row.person.id === eve.userId));
+
+  const page = ok<TaskListResponse>(await eve.client.get("/v1/tasks?limit=1"));
+  assert.equal(page.items.length, 1);
+});
+
+await test("the people a task can go to are the team, and learners are not", async () => {
+  const team = ok<{ people: { id: string }[] }>(
+    await ann.client.get("/v1/tasks/team"),
+  );
+  const ids = team.people.map((person) => person.id);
+  assert.ok(ids.includes(bob.userId));
+  assert.ok(!ids.includes(learner.userId));
+  assert.equal((await learner.client.get("/v1/tasks/team")).status, 403);
+});
+
+await flow.close();
