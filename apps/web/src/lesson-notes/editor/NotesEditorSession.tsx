@@ -209,7 +209,7 @@ export function NotesEditorSession({
   useKeptNotes({
     editor,
     saved: saving.saved,
-    dirty: saving.dirty,
+    dirty: saving.keptDirty,
     revert: saving.revert,
   });
 

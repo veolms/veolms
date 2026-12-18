@@ -541,6 +541,11 @@ export function useNotesSaving({
   return {
     saved,
     dirty: !queuedDelete && (dirty || (!saved && !empty)),
+    // What is kept on this computer: while the notes wait to be deleted, the
+    // typing from before still counts, until the delete is sent.
+    keptDirty: queuedDelete
+      ? preDeleteDirtyRef.current
+      : dirty || (!saved && !empty),
     queuedDelete,
     state,
     problem: [problem, publishProblem].filter(Boolean).join("\n") || null,
