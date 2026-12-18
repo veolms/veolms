@@ -32,6 +32,7 @@ import {
 import {
   AV1_CODEC_PREFIX,
   H264_CODEC_PREFIX,
+  deviceVideoCodec,
   evaluateCodecSpeedCapability,
   isHandheldDevice,
   noteAv1Failure,
@@ -637,6 +638,52 @@ function variantsForSelectedAudio(
 }
 
 /**
+ * Plays `toHeight` (or the lower height already downloading) from just
+ * ahead of the playhead, by dropping the video buffered beyond it. A new ABR
+ * cap alone only changes what is fetched next, and the buffer ahead can hold
+ * the whole lesson in the old height: on a decoder too slow for it, the
+ * picture kept lagging the sound for minutes after the step-down (15 Dec
+ * 2026). Shaka clears even when the variant is already the active one.
+ *
+ * The cut lies just past the first segment start at least the safe margin
+ * ahead, so the segment fetched first starts there. A cut inside a segment
+ * that began at or behind the playhead made Shaka append that whole segment
+ * over the audio being played, and the sound stayed up to 35 ms off until
+ * the next seek (16 Dec 2026).
+ */
+export function selectStepDownVariant(
+  player: Pick<
+    ShakaPlayerLike,
+    "getVariantTracks" | "getAudioTracks" | "selectVariantTrack" | "getManifest"
+  >,
+  toHeight: number,
+  now: number,
+): void {
+  const candidates = variantsForSelectedAudio(
+    player.getVariantTracks(),
+    player.getAudioTracks(),
+  );
+  const active = candidates.find((track) => track.active);
+  const target =
+    active && (active.height ?? Infinity) <= toHeight
+      ? active
+      : variantForHeight(candidates, toHeight);
+  if (!target) return;
+  const segmentStart = nextSegmentStart(
+    player,
+    active,
+    now + AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+  );
+  player.selectVariantTrack(
+    target,
+    true,
+    segmentStart === null
+      ? AUTO_ADAPT_SAFE_MARGIN_SECONDS
+      : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS,
+  );
+}
+
+/**
  * The variant to play for a chosen height: the tallest not above it, or the
  * shortest when every variant is taller. Among variants of one height the
  * playing one, else the one with the most bandwidth (the best encode).
@@ -690,7 +737,7 @@ function isLowerQuality(
  * can only begin at a segment start, where its keyframe is.
  */
 function nextSegmentStart(
-  player: ShakaPlayerLike,
+  player: Pick<ShakaPlayerLike, "getManifest">,
   active: ShakaVariantTrackLike | undefined,
   time: number,
 ): number | null {
@@ -1996,14 +2043,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private hasH264Variant(player: ShakaPlayerLike | null): boolean {
     if (!player) return false;
     const manifest = player.getManifest?.();
-    if (manifest?.variants?.length) {
-      return manifest.variants.some((variant) =>
+    if (
+      manifest?.variants?.some((variant) =>
         variant.video?.codecs?.startsWith(H264_CODEC_PREFIX),
-      );
+      ) ||
+      player
+        .getVariantTracks()
+        .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX))
+    ) {
+      return true;
     }
-    return player
-      .getVariantTracks()
-      .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX));
+    // Shaka drops the other codec's variants from the loaded manifest, so
+    // with AV1 playing neither list above ever shows H.264 and the fallback
+    // never ran (15 Dec 2026). Every AV1 lesson is encoded on top of H.264.
+    // shortcut: assumes H.264 exists for any AV1 lesson; read the unfiltered
+    // manifest if AV1-only lessons are ever published (the reload then plays
+    // AV1 again, once).
+    return this.isAv1CurrentlyActive(player);
   }
 
   private supportsSmoothCodecSwitch(): boolean {
@@ -4880,18 +4936,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.stopWatchingForHoldRelease();
     this.#autoQuality = true;
     this.#qualityChoice = "auto";
+    const fromHeight =
+      player.getVariantTracks().find((track) => track.active)?.height ?? null;
     player.configure({ abr: this.abrConfiguration(source, runtime) });
-    const candidates = variantsForSelectedAudio(
-      player.getVariantTracks(),
-      player.getAudioTracks(),
-    );
-    const activeBefore = candidates.find((track) => track.active);
-    const targetTrack = variantForHeight(candidates, toHeight);
-    if (targetTrack && (activeBefore?.height ?? Infinity) > toHeight) {
-      player.selectVariantTrack(
-        targetTrack,
-        true,
-        AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+    // Only above normal speed: at 1x the cap shapes downloads as before, so a
+    // strained start does not leave the whole lesson at a low height.
+    if (this.desiredPlaybackRate > 1) {
+      selectStepDownVariant(
+        player,
+        toHeight,
+        this.mediaElement?.currentTime ?? 0,
       );
     }
     this.refreshTracks(false);
@@ -4906,7 +4960,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#framesStillSince = 0;
     this.resetStrainDetector();
     markPlayback("auto-quality-step-down", {
-      fromHeight: activeBefore?.height ?? null,
+      fromHeight,
       toHeight,
       reason,
     });
@@ -5022,6 +5076,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       autoQuality: this.#autoQuality,
       isAv1Active,
       canSwitchToH264,
+      av1Software:
+        isAv1Active && deviceVideoCodec().reason === "software-computer",
     });
 
     if (action.type === "step-down") {
@@ -5036,9 +5092,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     if (action.type === "switch-codec-h264") {
       return this.switchH264OnPressure(source, action.reason);
-    }
-    if (action.type === "exhausted-strain") {
-      this.emitPlaybackStrain({ stops: 2, cause: action.cause });
     }
     return false;
   }
