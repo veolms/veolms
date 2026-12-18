@@ -54,6 +54,7 @@ export const orderBumpWarningSchema = z.enum([
   "bump_unavailable",
   "price_not_below_normal",
   "currency_mismatch",
+  "overlap",
 ]);
 export type OrderBumpWarning = z.infer<typeof orderBumpWarningSchema>;
 

@@ -196,7 +196,7 @@ export function createCheckoutService({
       storage,
       now: new Date(),
       pricing: priced.pricing,
-      gateway: paymentGateways.forCountry(context.country),
+      gateway: orderBump.gatewayForBump(paymentGateways, context.country),
     });
     const { pricing } = bump;
     const { couponValidation } = priced;
@@ -823,7 +823,7 @@ export function createCheckoutService({
       storage,
       now,
       pricing: priced.pricing,
-      gateway: paymentGateways.forCountry(context.country),
+      gateway: orderBump.gatewayForBump(paymentGateways, context.country),
     });
     const { pricing } = bump;
 

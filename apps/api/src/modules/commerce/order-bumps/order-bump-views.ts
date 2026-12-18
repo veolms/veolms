@@ -178,6 +178,13 @@ export function createOrderBumpViews(services: Pick<AppServices, "storage">) {
     if (parent && parent.currency !== version.currency) {
       warnings.push("currency_mismatch");
     }
+    if (
+      parent &&
+      product &&
+      parent.courseIds.some((courseId) => product.courseIds.includes(courseId))
+    ) {
+      warnings.push("overlap");
+    }
     return warnings;
   }
 

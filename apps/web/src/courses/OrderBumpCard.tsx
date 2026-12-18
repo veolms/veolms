@@ -41,6 +41,8 @@ const WARNINGS: Record<OrderBumpOfferView["warnings"][number], string> = {
     "The add-on's price is not below its normal price, so it offers no saving.",
   currency_mismatch:
     "The add-on is priced in another currency than the offer, so buyers may not see it.",
+  overlap:
+    "The add-on shares a course with this one, so it is not shown at checkout.",
 };
 
 const ISSUE_FIELDS: Record<string, keyof OrderBumpFormState> = {

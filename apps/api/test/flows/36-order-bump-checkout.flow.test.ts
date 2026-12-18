@@ -17,7 +17,11 @@ import type { FlowClient } from "./setup/flow-app.ts";
 import { fakePaymentGateways } from "./setup/fake-payment-gateway.ts";
 import { courseAccess, createCourse } from "./setup/flow-courses.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
-import { enableOrderBumps, publishBump } from "./setup/flow-order-bumps.ts";
+import {
+  enableOrderBumps,
+  makeBundle,
+  publishBump,
+} from "./setup/flow-order-bumps.ts";
 // After the flow setup, which sets the environment the API reads.
 import { createExtraPaymentRefundService } from "../../src/modules/commerce/payments/extra-payment-refund.service.ts";
 
@@ -721,6 +725,22 @@ await test("receipt and history label the add-on", async () => {
     [parent.title, "Add-on: Add this"],
   );
 
+  // The receipt email names the line the same way.
+  const completed = await flow.database
+    .selectFrom("outbox_events")
+    .select("payload")
+    .where("event_type", "=", "payment.completed")
+    .where("dedupe_key", "like", "payment.completed:%")
+    .orderBy("occurred_at", "desc")
+    .execute();
+  const receipt = completed.find(
+    (row) => (row.payload as { orderId?: string }).orderId === orderId,
+  );
+  assert.deepEqual((receipt?.payload as { itemTitles?: string[] }).itemTitles, [
+    parent.title,
+    "Add-on: Add this",
+  ]);
+
   // The learner's history, and the academy's list, name the add-on line and
   // show what is still refundable on each line.
   const history = await client.get<{
@@ -812,6 +832,50 @@ await test("the offer's stats count a bought and a declined offer, and a refunde
     after.revenue.map((r) => [r.currency, r.amount, r.refunded]),
     [["INR", 49_900, 49_900]],
   );
+});
+
+await test("a bundle edited to hold the add-on's course stops offering it", async () => {
+  const inBundle = await createCourse(flow, { pricing: "paid", price: 900 });
+  const second = await createCourse(flow, { pricing: "paid", price: 900 });
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  const bundle = await makeBundle(admin, {
+    title: "Overlap parent",
+    price: 1_500,
+    courseIds: [inBundle.id, second.id],
+  });
+  assert.equal(bundle.status, 200, JSON.stringify(bundle.body));
+  const bundleId = bundle.body.data!.id;
+  const { versionId } = await publishBump(admin, {
+    parentType: "bundle",
+    parentId: bundleId,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 499,
+  });
+  const { client } = await signedUpLearner(flow);
+  const item = (bump?: string): Item => ({
+    itemType: "bundle",
+    bundleId,
+    ...(bump ? { bump: { offerVersionId: bump } } : {}),
+  });
+
+  // Offered first (and now in the offer cache), so the check below proves the
+  // overlap is read on every request, not once per cached offer.
+  const before = await preview(client, [item()]);
+  assert.equal(before.body.data!.bump?.offered?.versionId, versionId);
+
+  const edited = await admin.patch(`/v1/bundles/${bundleId}`, {
+    courseIds: [inBundle.id, second.id, addOn.id],
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+
+  const after = await preview(client, [item()]);
+  assert.equal(after.status, 200, JSON.stringify(after.body));
+  assert.equal(after.body.data!.bump, null);
+
+  const refused = await createOrder(client, [item(versionId)]);
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "BUMP_UNAVAILABLE");
 });
 
 await flow.close();

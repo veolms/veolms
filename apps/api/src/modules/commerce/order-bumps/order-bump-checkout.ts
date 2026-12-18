@@ -7,8 +7,10 @@ import type {
   CartItemInput,
   CheckoutPreviewResponse,
   PaymentGateway,
+  PaymentGateways,
   PricingCalculation,
 } from "@veolms/contracts";
+import { AppError } from "../../../lib/errors.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import {
@@ -16,6 +18,27 @@ import {
   type ResolveBumpInput,
   type ResolvedBump,
 } from "./order-bump-resolver.ts";
+
+/**
+ * The gateway a new payment from `country` would use, or undefined when the
+ * academy has none set up. Only the add-on needs it (it is never offered
+ * without a gateway that can refund part of an order), so a checkout that
+ * needs no gateway, such as a free course, must not fail for its absence.
+ * Any other error is not swallowed.
+ */
+export function gatewayForBump(
+  gateways: PaymentGateways,
+  country: string | null | undefined,
+): PaymentGateway | undefined {
+  try {
+    return gateways.forCountry(country);
+  } catch (error) {
+    if (error instanceof AppError && error.code === "PAYMENTS_NOT_CONFIGURED") {
+      return undefined;
+    }
+    throw error;
+  }
+}
 
 /**
  * The pricing with the add-on as its last line. The add-on is added after

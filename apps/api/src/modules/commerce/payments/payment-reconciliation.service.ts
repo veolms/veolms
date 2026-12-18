@@ -5,6 +5,7 @@ import type { AccessService } from "../../access/access.service.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
+import { orderItemInvoiceTitle } from "../orders/order.mapper.ts";
 import { recordCouponRedemptionForPaidOrder } from "../coupons/coupon-redemption.service.ts";
 import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
@@ -470,7 +471,10 @@ export function createPaymentReconciliationService({
           recipientUserId: order.user_id,
           totalAmount: order.total_amount,
           currency: order.currency,
-          itemTitles: orderItems.map((item) => item.title_snapshot),
+          // Named as the invoice names them; the event caps a title at 255.
+          itemTitles: orderItems.map((item) =>
+            orderItemInvoiceTitle(item).slice(0, 255),
+          ),
         },
       });
     });

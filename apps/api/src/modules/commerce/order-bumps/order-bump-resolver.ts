@@ -8,7 +8,7 @@ import { isFeatureOn } from "../../authorization/permission-cache.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
 import { minimumCardPayment, minorUnitsPerMajor } from "../shared/currency.ts";
 import type { Executor } from "../shared/repository.types.ts";
-import { bumpIdOf, loadProduct } from "./order-bump-views.ts";
+import { bumpIdOf, loadParent, loadProduct } from "./order-bump-views.ts";
 import * as repo from "./order-bump.repository.ts";
 
 /** An offer a buyer can take, priced in the pricing calculation's unit. */
@@ -201,6 +201,14 @@ export async function resolveBumpOffer(
 
   const product = await loadProduct(executor, offer.bumpType, offer.bumpId);
   if (!product?.onSale) return null;
+  // Bundle contents change after an offer is published and the offer cache is
+  // not cleared by that, so the add-on is checked against the parent's
+  // courses on every request: never charge twice for one course (D5).
+  const parentFacts = await loadParent(executor, parent.type, parent.id);
+  if (!parentFacts) return null;
+  if (parentFacts.courseIds.some((id) => product.courseIds.includes(id))) {
+    return null;
+  }
   let owned = false;
   if (input.userId) {
     const enrolled = new Set(
