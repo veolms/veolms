@@ -45,6 +45,7 @@ export * from "./student.ts";
 export * from "./analytics.ts";
 export * from "./dashboard.ts";
 export * from "./support.ts";
+export * from "./tasks.ts";
 export * from "./workshop.ts";
 export * from "./live.ts";
 export * from "./meeting.ts";
