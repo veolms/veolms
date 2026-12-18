@@ -260,7 +260,10 @@ export async function insertTask(
       assigned_by: values.assigneeId ? values.createdBy : null,
       source_kind: values.sourceKind,
       source_room_id: values.sourceRoomId ?? null,
-      source_message_seq: values.sourceMessageSeq ?? null,
+      source_message_seq:
+        values.sourceMessageSeq == null
+          ? null
+          : String(values.sourceMessageSeq),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -545,4 +548,214 @@ export async function listRoomTitles(
   return new Map(
     rows.map((row) => [row.id, row.peer_name ?? row.title ?? "Chat"] as const),
   );
+}
+
+// ---------------------------------------------------------------- files
+
+export interface NewAttachment {
+  id: string;
+  ownerId: string;
+  kind: string;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  width: number | null;
+  height: number | null;
+  durationMs?: number | null;
+  chatUploadId?: string | null;
+  taskId?: string | null;
+}
+
+export async function insertAttachment(
+  database: DatabaseExecutor,
+  file: NewAttachment,
+) {
+  await database
+    .insertInto("task_attachments")
+    .values({
+      id: file.id,
+      owner_id: file.ownerId,
+      task_id: file.taskId ?? null,
+      kind: file.kind,
+      storage_key: file.storageKey,
+      file_name: file.fileName,
+      mime_type: file.mimeType,
+      file_size: file.fileSize,
+      width: file.width,
+      height: file.height,
+      duration_ms: file.durationMs ?? null,
+      chat_upload_id: file.chatUploadId ?? null,
+    })
+    .execute();
+}
+
+/** A file, and the people on the task it belongs to (none while unsent). */
+export async function findAttachment(
+  database: DatabaseExecutor,
+  attachmentId: string,
+) {
+  return await database
+    .selectFrom("task_attachments as a")
+    .leftJoin("tasks as t", "t.id", "a.task_id")
+    .select([
+      "a.id",
+      "a.owner_id",
+      "a.task_id",
+      "a.storage_key",
+      "a.file_name",
+      "a.mime_type",
+      "a.kind",
+      "a.chat_upload_id",
+      "t.assignee_id",
+      "t.created_by",
+      "t.assigned_by",
+      "t.forwarded_by",
+    ])
+    .where("a.id", "=", attachmentId)
+    .executeTakeFirst();
+}
+
+export async function uploadedBytesSince(
+  database: DatabaseExecutor,
+  ownerId: string,
+  since: Date,
+): Promise<number> {
+  const row = await database
+    .selectFrom("task_attachments")
+    .select(sql<string>`coalesce(sum(file_size), 0)`.as("bytes"))
+    .where("owner_id", "=", ownerId)
+    .where("chat_upload_id", "is", null)
+    .where("created_at", ">=", since)
+    .executeTakeFirst();
+  return Number(row?.bytes ?? 0);
+}
+
+/** Uploads of this person's own never sent with a task or comment. */
+export async function listAbandonedAttachments(
+  database: DatabaseExecutor,
+  ownerId: string,
+  olderThan: Date,
+) {
+  return await database
+    .selectFrom("task_attachments")
+    .select(["id", "storage_key"])
+    .where("owner_id", "=", ownerId)
+    .where("task_id", "is", null)
+    .where("chat_upload_id", "is", null)
+    .where("created_at", "<", olderThan)
+    .limit(50)
+    .execute();
+}
+
+/** Deletes those still unsent; answers what was deleted. */
+export async function deleteUnclaimedAttachments(
+  database: DatabaseExecutor,
+  ids: readonly string[],
+) {
+  if (ids.length === 0) return [];
+  return await database
+    .deleteFrom("task_attachments")
+    .where("id", "in", [...ids])
+    .where("task_id", "is", null)
+    .returning(["id", "storage_key"])
+    .execute();
+}
+
+/**
+ * Attaches the person's own unsent uploads to a task (or one of its
+ * comments). Answers how many were claimed: fewer than asked means one was
+ * not theirs, already sent, or gone.
+ */
+export async function claimAttachments(
+  database: DatabaseExecutor,
+  ownerId: string,
+  ids: readonly string[],
+  target: { taskId: string; commentId?: string },
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const rows = await database
+    .updateTable("task_attachments")
+    .set({ task_id: target.taskId, comment_id: target.commentId ?? null })
+    .where("id", "in", [...ids])
+    .where("owner_id", "=", ownerId)
+    .where("task_id", "is", null)
+    .where("chat_upload_id", "is", null)
+    .returning("id")
+    .execute();
+  return rows.length;
+}
+
+/** A chat message the person is in, for turning into a task. */
+export async function findChatMessageFor(
+  database: DatabaseExecutor,
+  viewerId: string,
+  roomId: string,
+  seq: number,
+) {
+  const message = await database
+    .selectFrom("chat_messages as m")
+    .innerJoin("chat_members as me", (join) =>
+      join
+        .onRef("me.room_id", "=", "m.room_id")
+        .on("me.user_id", "=", viewerId)
+        .on("me.state", "=", "active"),
+    )
+    .innerJoin("chat_rooms as r", "r.id", "m.room_id")
+    .select(["m.body", "r.kind as room_kind"])
+    .where("m.room_id", "=", roomId)
+    .where("m.seq", "=", String(seq))
+    .where("m.deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!message) return undefined;
+  const others = await database
+    .selectFrom("chat_members")
+    .select("user_id")
+    .where("room_id", "=", roomId)
+    .where("state", "=", "active")
+    .where("user_id", "<>", viewerId)
+    .limit(2)
+    .execute();
+  return {
+    body: message.body,
+    isDirect: message.room_kind === "direct",
+    onlyOtherId: others.length === 1 ? others[0]!.user_id : null,
+  };
+}
+
+export async function findTaskBySource(
+  database: DatabaseExecutor,
+  roomId: string,
+  seq: number,
+) {
+  return await database
+    .selectFrom("tasks")
+    .select("id")
+    .where("source_room_id", "=", roomId)
+    .where("source_message_seq", "=", String(seq))
+    .executeTakeFirst();
+}
+
+/** The files a chat message holds, to be pointed at by a task. */
+export async function copyChatFilesToTask(
+  database: DatabaseExecutor,
+  taskId: string,
+  roomId: string,
+  seq: number,
+) {
+  await sql`
+    insert into task_attachments (
+      owner_id, task_id, kind, storage_key, file_name, mime_type, file_size,
+      width, height, duration_ms, chat_upload_id, created_at
+    )
+    select
+      u.owner_id, ${taskId}::bigint, u.kind, u.storage_key, u.file_name,
+      u.mime_type, u.size_bytes, u.width, u.height, u.duration_ms, u.id,
+      u.created_at
+    from chat_uploads u
+    where u.room_id = ${roomId}::uuid
+      and u.message_seq = ${seq}
+      and u.removed_at is null
+    on conflict do nothing
+  `.execute(database);
 }

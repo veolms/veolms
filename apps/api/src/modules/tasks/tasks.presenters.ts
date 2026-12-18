@@ -141,7 +141,8 @@ export function presentComment(
     author: personOf(people, row.author_id),
     content: row.content,
     createdAt: row.created_at.toISOString(),
-    editedAt: row.updated_at ? row.updated_at.toISOString() : null,
+    editedAt:
+      row.edited_by && row.updated_at ? row.updated_at.toISOString() : null,
     attachments: [...attachments],
     canChange,
   };
