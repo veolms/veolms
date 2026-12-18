@@ -1234,6 +1234,90 @@ describe("one account at a time", () => {
     assert.equal(seen.at(-1)!.phase, "idle");
   });
 
+  it("an older run that is still deciding what to show does not publish over a newer run of the lab", async () => {
+    const t = setup({
+      author: "acct-A",
+      results: [[result("a", true)], [result("a", true)]],
+    });
+    let afterList = false;
+    let gated = false;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const list = (t.deps as any).attempts.list;
+    (t.deps as any).attempts.list = async (...a: unknown[]) => {
+      afterList = true;
+      return list(...a);
+    };
+    // The first run's last account lookup (just before it would publish) is slow.
+    (t.deps as any).api.account = async () => {
+      if (afterList && !gated) {
+        gated = true;
+        await gate;
+      }
+      return "acct-A";
+    };
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    const first = rc.run(lab("function"), "/f");
+    await settle();
+    await rc.run(lab("function"), "/f"); // takes the lab while the first is still waiting
+    release();
+    await first;
+    const lastFinished = seen.filter((s) => s.phase === "finished").at(-1)!;
+    assert.ok(
+      lastFinished.phase === "finished" &&
+        lastFinished.attempt.attemptId === t.attemptsAdded[1]!.attemptId,
+    );
+  });
+
+  it("a run whose account changed while its checks were loading never starts its display", async () => {
+    const t = setup({ author: "acct-A" });
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const read = (t.deps as any).suites.read;
+    (t.deps as any).suites.read = async (...a: unknown[]) => {
+      await gate;
+      return read(...a);
+    };
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    const running = rc.run(lab("function"), "/f");
+    await settle();
+    who.current = "acct-B"; // B signs in while the lab's checks are loading
+    await rc.accountChanged(SITE);
+    release();
+    await running;
+    assert.ok(!seen.some((s) => s.phase === "running"));
+    assert.equal(seen.at(-1)!.phase, "idle"); // nothing leaves the strip disabled
+    assert.notEqual(t.bar.text, "Checking…");
+    assert.deepEqual(t.addedFor, ["acct-A"]); // the attempt is still its author's
+    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+  });
+
+  it("a revoked run does not print its set-up errors either", async () => {
+    const t = setup({ author: "acct-A", suite: false }); // the checks were never downloaded
+    const who = { current: "acct-A" };
+    (t.deps as any).api.account = async () => who.current;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const read = (t.deps as any).suites.read;
+    (t.deps as any).suites.read = async (...a: unknown[]) => {
+      await gate;
+      return read(...a);
+    };
+    const rc = createRunCheck(t.deps);
+    const running = rc.run(lab("function"), "/f");
+    await settle();
+    who.current = "acct-B";
+    await rc.accountChanged(SITE);
+    t.written.length = 0;
+    release();
+    await running;
+    assert.deepEqual(t.written, []);
+  });
+
   it("when another account signs in, the old account's result is taken back from the course list", async () => {
     const t = setup({ author: "acct-A" });
     const who = { current: "acct-A" };

@@ -405,10 +405,15 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
         forget(lab.site, author, labKey); // an earlier account's results are still on show
       viewers.set(lab.site, author);
-      // Whether this run may still show anything: it keeps its place on the screen and the account that made it is signed in.
-      const showing = async () =>
-        owners.get(labKey) === mine &&
-        (await deps.api.account(lab.site)) === author;
+      // The one way this run touches the screen (strip, bar, terminal): only while the account
+      // that made it is signed in and it still owns the lab. Looked up first, then checked and
+      // updated with no await between, so nothing can take the lab in the gap.
+      const display = async (update: () => void): Promise<boolean> => {
+        const now = await deps.api.account(lab.site);
+        if (now !== author || owners.get(labKey) !== mine) return false;
+        update();
+        return true;
+      };
       deps.terminal.show();
       await deps.saveFiles(folder);
       if (signal.aborted) return;
@@ -421,8 +426,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         );
       } catch (error) {
         if (signal.aborted) return;
-        deps.terminal.clear();
-        return say((error as Error).message);
+        await display(() => {
+          deps.terminal.clear();
+          say((error as Error).message);
+        });
+        return;
       }
       const files = await deps.readFiles(folder, lab);
       if (signal.aborted) return;
@@ -431,20 +439,27 @@ export function createRunCheck(deps: RunCheckDeps) {
         node = await deps.nodePath();
       } catch (error) {
         if (signal.aborted) return;
-        deps.terminal.clear();
-        return say((error as Error).message);
+        await display(() => {
+          deps.terminal.clear();
+          say((error as Error).message);
+        });
+        return;
       }
       if (signal.aborted) return;
       const total =
         suite.tests.format === "cases"
           ? suite.tests.cases.length
           : suite.tests.tests.length;
-      deps.terminal.clear();
-      deps.statusBar.text = "Checking…";
-      deps.statusBar.show();
-      barLab = labKey;
-      started = true;
-      emit(labKey, { phase: "running", done: 0, total });
+      // A run that lost the screen meanwhile still runs and is saved, but starts no display.
+      await display(() => {
+        deps.terminal.clear();
+        deps.statusBar.text = "Checking…";
+        deps.statusBar.show();
+        barLab = labKey;
+        started = true;
+        emit(labKey, { phase: "running", done: 0, total });
+      });
+      if (signal.aborted) return;
       if (suite.kind === "node")
         await deps.terminal.runProgram({
           node,
@@ -478,9 +493,12 @@ export function createRunCheck(deps: RunCheckDeps) {
       // A newer run took over: this one leaves no attempt and no text.
       if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
-        deps.statusBar.text = "✗ Could not run the checks";
-        keepBar = true;
-        return say(report.error);
+        await display(() => {
+          deps.statusBar.text = "✗ Could not run the checks";
+          keepBar = true;
+          say(report.error!);
+        });
+        return;
       }
       const attemptId = madeId;
       // Not yet in `unsealed`: a rebuild after a reload must not mistake it for a lost one.
@@ -495,18 +513,19 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       // A newer run took over while this one was being recorded: the attempt stays in the
       // history and is still sent, but the bar and the terminal are the newer run's.
-      if (current === mine && (await showing())) {
-        // Until the server has answered, the bar says so; present() replaces it.
-        setBar(`$(sync~spin) Checking on ${name}`);
-        say(
-          ...formatChecklist({
-            attempt: attempt.n,
-            report,
-            files: files.map((f) => f.path),
-            showHiddenInputs: suite.settings.showHiddenInputs,
-          }),
-        );
-      }
+      if (current === mine)
+        await display(() => {
+          // Until the server has answered, the bar says so; present() replaces it.
+          setBar(`$(sync~spin) Checking on ${name}`);
+          say(
+            ...formatChecklist({
+              attempt: attempt.n,
+              report,
+              files: files.map((f) => f.path),
+              showHiddenInputs: suite.settings.showHiddenInputs,
+            }),
+          );
+        });
       const localNode = await learnersNode(node);
       if (author)
         unsealed.set(attemptId, {
@@ -535,7 +554,9 @@ export function createRunCheck(deps: RunCheckDeps) {
           null,
         );
         if (current === mine)
-          say(`Sign in to ${name} to have this checked there.`);
+          await display(() =>
+            say(`Sign in to ${name} to have this checked there.`),
+          );
       }
       making.delete(attemptId);
       try {
@@ -549,23 +570,24 @@ export function createRunCheck(deps: RunCheckDeps) {
       const status = stored?.status ?? "waiting";
       if (status === "checking") poll(labKey, attemptId);
       // A newer run of this lab has the screen now, or the account changed: this result is in the history only.
-      if (!(await showing())) return;
-      shown.set(labKey, {
-        lab,
-        node: localNode,
-        state: {
-          phase: "finished",
-          attempt,
-          report,
-          status,
-          server: stored?.server,
-          folder,
-          entry: lab.entry,
-          showHiddenInputs: suite.settings.showHiddenInputs,
-        },
+      await display(() => {
+        shown.set(labKey, {
+          lab,
+          node: localNode,
+          state: {
+            phase: "finished",
+            attempt,
+            report,
+            status,
+            server: stored?.server,
+            folder,
+            entry: lab.entry,
+            showHiddenInputs: suite.settings.showHiddenInputs,
+          },
+        });
+        present(labKey, true);
+        finished = true;
       });
-      present(labKey, true);
-      finished = true;
     } finally {
       making.delete(madeId);
       const newest = current === mine;
