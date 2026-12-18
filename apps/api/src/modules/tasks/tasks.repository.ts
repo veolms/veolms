@@ -338,6 +338,11 @@ export async function touchTask(database: DatabaseExecutor, taskId: string) {
     .execute();
 }
 
+/** Removes a task with its timeline, comments and files (they cascade). */
+export async function deleteTask(database: DatabaseExecutor, taskId: string) {
+  await database.deleteFrom("tasks").where("id", "=", taskId).execute();
+}
+
 export async function addEvent(
   database: DatabaseExecutor,
   event: {

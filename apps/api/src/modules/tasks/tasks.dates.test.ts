@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isTaskOverdue } from "./chat.task-dates.ts";
+import { isTaskOverdue } from "./tasks.dates.ts";
 
 void test("a task is late only after its due day, in India, and while not done", () => {
   // 23:30 in India on the 10th (18:00 UTC).

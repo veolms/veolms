@@ -41,6 +41,14 @@ export function createTasksController({ service }: { service: TasksService }) {
     await reply.status(created ? 201 : 200).send(detail);
   }
 
+  async function remove(
+    request: FastifyRequest<TaskParams>,
+    reply: FastifyReply,
+  ) {
+    await service.remove(request.user!.id, request.params.taskId);
+    await reply.status(204).send();
+  }
+
   async function uploadAttachment(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -185,6 +193,7 @@ export function createTasksController({ service }: { service: TasksService }) {
     get,
     update,
     forward,
+    remove,
     addComment,
     editComment,
     deleteComment,
