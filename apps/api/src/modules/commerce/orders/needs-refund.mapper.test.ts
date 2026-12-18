@@ -7,6 +7,7 @@ import { describeSurplusCapture } from "../payments/surplus-payment.ts";
 import {
   compareNewestFirst,
   isCourseDuplicateStillOwed,
+  toAddOnAlreadyHeldEntry,
   isDuplicateStillOwed,
   toCursorTime,
   toDuplicateBundlePurchaseEntry,
@@ -17,6 +18,7 @@ import {
   withoutCoursesOfDuplicateBundles,
 } from "./needs-refund.mapper.ts";
 import type {
+  AddOnRefundToReturnRow,
   DuplicateBundlePurchaseRow,
   DuplicatePurchaseRow,
   StuckManualTransferRow,
@@ -494,5 +496,40 @@ await test("a cursor time is padded to the six fractional digits the queries pri
   assert.equal(
     toCursorTime("2026-10-13T00:14:07Z"),
     "2026-10-13T00:14:07.000000Z",
+  );
+});
+
+await test("an add-on whose automatic refund failed is listed as its line, in minor units", () => {
+  const row: AddOnRefundToReturnRow = {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    order_id: "00000000-0000-4000-8000-0000000000a2",
+    order_number: "ORD-1",
+    user_id: "00000000-0000-4000-8000-0000000000a3",
+    title_snapshot: "Add this",
+    amount: 49_900,
+    refunded_amount: 0,
+    currency: "INR",
+    gateway_provider: "razorpay",
+    gateway_payment_id: "pay_1",
+    paid_at: new Date("2026-12-01T10:00:00Z"),
+    paid_at_cursor: "2026-12-01T10:00:00.000000Z",
+  };
+  const entry = toAddOnAlreadyHeldEntry(row, buyer);
+  assert.equal(needsRefundEntrySchema.safeParse(entry).success, true);
+  assert.deepEqual(
+    {
+      kind: entry.kind,
+      id: entry.id,
+      courseTitle: entry.courseTitle,
+      amount: entry.amount,
+      refundedAmount: entry.refundedAmount,
+    },
+    {
+      kind: "addon_already_held",
+      id: row.id,
+      courseTitle: "Add this",
+      amount: 49_900,
+      refundedAmount: 0,
+    },
   );
 });

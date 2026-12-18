@@ -166,6 +166,20 @@ export function describeNeedsRefundEntry(
     };
   }
 
+  // An add-on the learner already had: the course was delivered, and the
+  // add-on's own automatic refund could not be made.
+  if (entry.kind === "addon_already_held") {
+    const orderNumber = withHash(entry.order.orderNumber);
+    return {
+      ...shared,
+      courseTitle: `Add-on: ${entry.courseTitle}`,
+      reason: `The learner already had this add-on when order ${orderNumber} was paid. The course was delivered, but the automatic refund of the add-on could not be made.`,
+      action: `Refund the add-on line (${shared.amount}) on this order and keep the learner's access. Do not refund the whole order.`,
+      orderNumber,
+      orderLabel: "Order to refund",
+    };
+  }
+
   const later = withHash(entry.order.orderNumber);
   const earlier = withHash(entry.earlierOrder.orderNumber);
   const keepsAccess = "The learner keeps access either way.";

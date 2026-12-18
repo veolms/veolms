@@ -5,7 +5,8 @@ import { z } from "zod";
  * (requires `billing.read`, as the admin orders list does).
  *
  * Nothing on this list is refunded automatically and no access changes
- * because of it. An entry leaves the list once the money is back: a surplus
+ * because of it (an add-on the buyer already had is on it because its
+ * automatic refund could not be made). An entry leaves the list once the money is back: a surplus
  * payment when the gateway has reported refunds covering all of it, a
  * duplicate purchase (of a course or of a whole bundle) when either order
  * has been refunded in full or the later one has been refunded at least
@@ -233,12 +234,38 @@ export type ManualTransferForClosedOrderNeedsRefund = z.infer<
   typeof manualTransferForClosedOrderNeedsRefundSchema
 >;
 
+/**
+ * An add-on (order bump) line the buyer already had when the order was
+ * paid. The order was delivered without it and its price was to go back
+ * automatically, as a refund of that line that keeps the buyer's access,
+ * but the gateway refused that refund or it was never confirmed. Staff
+ * refund the add-on line of the order (keeping access). The entry leaves
+ * the list once that line has been refunded in full, or the whole order
+ * has.
+ */
+export const addOnAlreadyHeldNeedsRefundSchema = z.strictObject({
+  kind: z.literal("addon_already_held"),
+  /** The add-on line (order item) to refund. */
+  id: z.uuid(),
+  buyer: needsRefundBuyerSchema,
+  /** The add-on, as the order names it. */
+  courseTitle: z.string(),
+  /** The order the add-on line is on. It is paid, and the course delivered. */
+  order: needsRefundOrderRefSchema,
+  /** `amount` is the add-on line's price; `refundedAmount` what of it went back. */
+  ...needsRefundMoneyFields,
+});
+export type AddOnAlreadyHeldNeedsRefund = z.infer<
+  typeof addOnAlreadyHeldNeedsRefundSchema
+>;
+
 export const needsRefundEntrySchema = z.discriminatedUnion("kind", [
   surplusPaymentNeedsRefundSchema,
   duplicatePurchaseNeedsRefundSchema,
   duplicateBundlePurchaseNeedsRefundSchema,
   manualTransferForPaidOrderNeedsRefundSchema,
   manualTransferForClosedOrderNeedsRefundSchema,
+  addOnAlreadyHeldNeedsRefundSchema,
 ]);
 export type NeedsRefundEntry = z.infer<typeof needsRefundEntrySchema>;
 

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 
+import { AppError } from "@veolms/api-core";
+
 import type {
   CreateGatewayRefundInput,
   GatewayOrderStatus,
@@ -173,14 +175,15 @@ export class FakePaymentGateway implements PaymentGateway {
     return { ...payment };
   }
 
-  readonly #refundOutcomes: ("lost" | "pending")[] = [];
+  readonly #refundOutcomes: ("lost" | "pending" | "refused")[] = [];
   readonly #refundIdsByKey = new Map<string, string>();
 
   /**
    * How the next refund goes, instead of settling at once: "lost", made
-   * but its answer never arrives (a timeout); "pending", settled later.
+   * but its answer never arrives (a timeout); "pending", settled later;
+   * "refused", the gateway says no for good and makes no refund.
    */
-  nextRefund(outcome: "lost" | "pending"): void {
+  nextRefund(outcome: "lost" | "pending" | "refused"): void {
     this.#refundOutcomes.push(outcome);
   }
 
@@ -230,6 +233,14 @@ export class FakePaymentGateway implements PaymentGateway {
       );
     }
     const outcome = this.#refundOutcomes.shift();
+    if (outcome === "refused") {
+      // As Razorpay answers a refund it will not make: a 400, no refund.
+      throw new AppError(
+        400,
+        "PAYMENT_GATEWAY_ERROR",
+        "The payment cannot be refunded",
+      );
+    }
     const refund: GatewayRefundDetails = {
       gatewayRefundId: `rfnd_flow_${this.#run}_${++this.#next}`,
       gatewayPaymentId: input.gatewayPaymentId,

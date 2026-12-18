@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import type { Executor } from "../shared/repository.types.ts";
 import { MANUAL_PAYMENT_ID_PREFIX } from "../payments/manual-payment.repository.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../payments/surplus-payment.ts";
+import { BUMP_AUTO_REFUND_REASON } from "../payments/extra-payment.ts";
 
 /**
  * Where a page of the list ends: the last entry's time (Postgres text, so
@@ -96,6 +97,94 @@ export async function listSurplusPaymentsToReturn(
         ? sql`(s.paid_at, s.id) < (${cursor.paidAt}::timestamptz, ${cursor.id}::uuid)`
         : sql`true`
     }
+    order by s.paid_at desc, s.id desc
+    limit ${limit}
+  `.execute(database);
+  return result.rows;
+}
+
+export interface AddOnRefundToReturnRow {
+  /** The add-on line (order item). */
+  id: string;
+  order_id: string;
+  order_number: string;
+  user_id: string;
+  title_snapshot: string;
+  /** The line's price, in minor units. */
+  amount: number;
+  /** What of the line has gone back since, in minor units. */
+  refunded_amount: number;
+  currency: string;
+  gateway_provider: string;
+  gateway_payment_id: string | null;
+  paid_at: Date;
+  paid_at_cursor: string;
+}
+
+/**
+ * Add-on lines the buyer already had when the order was paid, whose
+ * automatic refund (payment-reconciliation.service.ts, reason
+ * BUMP_AUTO_REFUND_REASON) ended `failed`: the gateway refused it, or it
+ * was given up as stranded. Either clears the row's key but keeps its
+ * reason. Listed until the line is refunded in full some other way (staff
+ * refunding the line; the counted refunds of refund.repository.ts) or the
+ * whole order is refunded. Newest first by when the payment was captured.
+ */
+export async function listAddOnRefundsToReturn(
+  database: Executor,
+  { cursor, limit }: NeedsRefundPage,
+): Promise<AddOnRefundToReturnRow[]> {
+  const result = await sql<AddOnRefundToReturnRow>`
+    select s.*, ${cursorText("s.paid_at")} as paid_at_cursor
+    from (
+      select distinct on (oi.id)
+        oi.id,
+        o.id as order_id,
+        o.order_number,
+        o.user_id,
+        oi.title_snapshot,
+        oi.final_amount as amount,
+        coalesce(
+          (
+            select sum(c.amount)::int
+            from refunds c
+            where c.order_item_id = oi.id
+              and c.status in ('processed', 'pending')
+              and not exists (
+                select 1 from payments cp
+                where cp.id = c.payment_id
+                  and cp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+              )
+          ),
+          0
+        ) as refunded_amount,
+        p.currency,
+        p.gateway_provider,
+        p.gateway_payment_id,
+        coalesce(
+          (
+            select max(pa.created_at)
+            from payment_attempts pa
+            where pa.payment_id = p.id and pa.status = 'captured'
+          ),
+          p.updated_at
+        ) as paid_at
+      from refunds r
+      join order_items oi on oi.id = r.order_item_id
+      join orders o on o.id = r.order_id
+      join payments p on p.id = r.payment_id
+      where r.status = 'failed'
+        and r.reason = ${BUMP_AUTO_REFUND_REASON}
+        and oi.line_role = 'bump'
+        and o.status in ('paid', 'partially_refunded')
+      order by oi.id
+    ) s
+    where s.refunded_amount < s.amount
+      and ${
+        cursor
+          ? sql`(s.paid_at, s.id) < (${cursor.paidAt}::timestamptz, ${cursor.id}::uuid)`
+          : sql`true`
+      }
     order by s.paid_at desc, s.id desc
     limit ${limit}
   `.execute(database);

@@ -1,4 +1,5 @@
 import type {
+  AddOnAlreadyHeldNeedsRefund,
   DuplicateBundlePurchaseNeedsRefund,
   DuplicatePurchaseNeedsRefund,
   ManualTransferForClosedOrderNeedsRefund,
@@ -8,6 +9,7 @@ import type {
 } from "@veolms/contracts";
 import { refundedSoFar } from "../payments/surplus-payment.ts";
 import {
+  type AddOnRefundToReturnRow,
   CLOSED_UNPAID_ORDER_STATUSES,
   type ClosedUnpaidOrderStatus,
   type DuplicateBundlePurchaseRow,
@@ -51,6 +53,25 @@ export function toSurplusPaymentEntry(
     // Part refunds are noted on the payment row; it only leaves the list
     // (becomes `refunded`) when they cover the whole amount.
     refundedAmount: Math.min(refundedSoFar(row.error_description), row.amount),
+    currency: row.currency,
+    gatewayProvider: row.gateway_provider,
+    gatewayPaymentId: row.gateway_payment_id,
+    paidAt: row.paid_at,
+  };
+}
+
+export function toAddOnAlreadyHeldEntry(
+  row: AddOnRefundToReturnRow,
+  user?: BuyerRowLike,
+): AddOnAlreadyHeldNeedsRefund {
+  return {
+    kind: "addon_already_held",
+    id: row.id,
+    buyer: toNeedsRefundBuyer(user),
+    courseTitle: row.title_snapshot,
+    order: { id: row.order_id, orderNumber: row.order_number },
+    amount: Number(row.amount),
+    refundedAmount: Math.min(Number(row.refunded_amount), Number(row.amount)),
     currency: row.currency,
     gatewayProvider: row.gateway_provider,
     gatewayPaymentId: row.gateway_payment_id,

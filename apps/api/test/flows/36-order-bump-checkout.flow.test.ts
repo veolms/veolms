@@ -576,6 +576,67 @@ await test("an add-on refund the gateway did not answer is sent by the scheduled
   assert.equal((await courseAccess(client, addOn)).access?.access, "full");
 });
 
+await test("an add-on refund the gateway refuses goes on the staff list until the line is refunded", async () => {
+  const { parent, addOn, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  const created = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const orderId = created.body.data!.order.id;
+  const granted = await admin.post("/v1/access/grants", {
+    userId,
+    courseId: addOn.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+
+  // The gateway says no for good: no refund is made, none is retried.
+  flow.gateway.nextRefund("refused");
+  await payFor(client, created.body.data!);
+  assert.equal(await orderStatus(orderId), "paid");
+  assert.deepEqual(flow.gateway.refundsOf(await paymentOf(orderId)), []);
+  const bumpLine = await flow.database
+    .selectFrom("order_items")
+    .select(["id", "final_amount"])
+    .where("order_id", "=", orderId)
+    .where("line_role", "=", "bump")
+    .executeTakeFirstOrThrow();
+
+  interface Entry {
+    kind: string;
+    id: string;
+    order: { id: string };
+    amount: number;
+    refundedAmount: number;
+    courseTitle: string;
+  }
+  const listed = async () => {
+    const list = await admin.get<{ entries: Entry[] }>(
+      "/v1/orders/needs-refund?limit=100",
+    );
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    return list.body.data!.entries.filter(
+      (entry) => entry.order.id === orderId,
+    );
+  };
+  const [entry, ...more] = await listed();
+  assert.deepEqual(more, []);
+  assert.equal(entry!.kind, "addon_already_held");
+  assert.equal(entry!.id, bumpLine.id);
+  assert.equal(entry!.amount, 49_900);
+  assert.equal(entry!.refundedAmount, 0);
+  assert.equal(entry!.courseTitle, "Add this");
+
+  // Staff refund the add-on line, keeping access: it leaves the list.
+  const refunded = await admin.post("/v1/refunds", {
+    orderId,
+    orderItemId: bumpLine.id,
+    preserveAccess: true,
+  });
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+  assert.equal(await orderStatus(orderId), "partially_refunded");
+  assert.deepEqual(await listed(), []);
+  assert.equal((await courseAccess(client, addOn)).access?.access, "full");
+});
+
 await test("if the learner got the course itself before paying, the whole payment goes back", async () => {
   const { parent, versionId } = await courseWithBump();
   const { client, userId } = await signedUpLearner(flow);

@@ -419,7 +419,7 @@ export function createExtraPaymentRefundService({
         // Logged as an error on purpose: someone has to return this money.
         log?.error(
           { err, orderId, orderItemId },
-          "The gateway refused the automatic refund of an add-on the buyer already had. Refund the add-on line from the order",
+          "The gateway refused the automatic refund of an add-on the buyer already had. It is on the staff list of payments to refund by hand",
         );
         return "refused";
       }

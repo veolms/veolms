@@ -8,6 +8,7 @@ import { AppError } from "../../../lib/errors.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import {
   compareNewestFirst,
+  toAddOnAlreadyHeldEntry,
   isCourseDuplicateStillOwed,
   isDuplicateStillOwed,
   toCursorTime,
@@ -22,9 +23,10 @@ import * as needsRefundRepo from "./needs-refund.repository.ts";
 export interface NeedsRefundService {
   /**
    * Money staff have to return by hand, newest first: surplus payments
-   * still to be returned, courses and bundles paid for twice, and
-   * transfers reported for an order that was then paid another way,
-   * cancelled or failed. Read-only; nothing is refunded and no access
+   * still to be returned, courses and bundles paid for twice, transfers
+   * reported for an order that was then paid another way, cancelled or
+   * failed, and add-ons the buyer already had whose automatic refund
+   * could not be made. Read-only; nothing is refunded and no access
    * changes because something is on this list.
    */
   listNeedsRefund(
@@ -63,17 +65,22 @@ export function createNeedsRefundService({
     // One more than a page of each kind. Whatever the mix, the newest
     // `limit` of them all together are then in hand, and anything beyond
     // them means there is another page.
-    const [surplusRows, duplicates, transferRows] = await Promise.all([
-      needsRefundRepo.listSurplusPaymentsToReturn(database, {
-        cursor: decoded,
-        limit: limit + 1,
-      }),
-      needsRefundRepo.listDuplicatePurchases(database),
-      needsRefundRepo.listStuckManualTransfers(database, {
-        cursor: decoded,
-        limit: limit + 1,
-      }),
-    ]);
+    const [surplusRows, duplicates, transferRows, addOnRows] =
+      await Promise.all([
+        needsRefundRepo.listSurplusPaymentsToReturn(database, {
+          cursor: decoded,
+          limit: limit + 1,
+        }),
+        needsRefundRepo.listDuplicatePurchases(database),
+        needsRefundRepo.listStuckManualTransfers(database, {
+          cursor: decoded,
+          limit: limit + 1,
+        }),
+        needsRefundRepo.listAddOnRefundsToReturn(database, {
+          cursor: decoded,
+          limit: limit + 1,
+        }),
+      ]);
     const after = decoded && {
       paid_at_cursor: decoded.paidAt,
       id: decoded.id,
@@ -100,6 +107,7 @@ export function createNeedsRefundService({
       ...duplicateRows.map((row) => ({ kind: "duplicate" as const, row })),
       ...duplicateBundleRows.map((row) => ({ kind: "bundle" as const, row })),
       ...transferRows.map((row) => ({ kind: "transfer" as const, row })),
+      ...addOnRows.map((row) => ({ kind: "addon" as const, row })),
     ].sort((a, b) => compareNewestFirst(a.row, b.row));
     const pageRows = merged.slice(0, limit);
     if (pageRows.length === 0) {
@@ -121,6 +129,9 @@ export function createNeedsRefundService({
       }
       if (entry.kind === "bundle") {
         return toDuplicateBundlePurchaseEntry(entry.row, buyer);
+      }
+      if (entry.kind === "addon") {
+        return toAddOnAlreadyHeldEntry(entry.row, buyer);
       }
       return toStuckManualTransferEntry(entry.row, buyer);
     });
