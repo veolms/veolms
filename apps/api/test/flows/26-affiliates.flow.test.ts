@@ -28,6 +28,7 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+import { enableOrderBumps, publishBump } from "./setup/flow-order-bumps.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
@@ -839,6 +840,87 @@ await test("when writing the commission fails, the payment still completes and t
   const rows = await ledger(rahul.id);
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.order_id, bought.orderId);
+});
+
+await test("an affiliate earns on the add-on, and a bump-only refund reverses only that", async () => {
+  await enableOrderBumps(flow);
+  const rahul = await affiliate();
+  const parent = await createCourse(flow, { pricing: "paid", price: 3_000 });
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  const { versionId } = await publishBump(admin, {
+    parentType: "course",
+    parentId: parent.id,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 500,
+  });
+  const { client } = await referredBuyer(rahul.code);
+  const created = await client.post<{
+    order: { id: string };
+    gateway: { gatewayOrderId: string };
+  }>("/v1/checkout/orders", {
+    items: [
+      {
+        itemType: "course",
+        courseId: parent.id,
+        bump: { offerVersionId: versionId },
+      },
+    ],
+    bumpOfferedVersionId: versionId,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const orderId = created.body.data!.order.id;
+  const paid = flow.gateway.pay(created.body.data!.gateway.gatewayOrderId);
+  const confirmed = await client.post("/v1/payments/verify", {
+    orderId,
+    gatewayOrderId: created.body.data!.gateway.gatewayOrderId,
+    ...paid,
+  });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+
+  const lines = await flow.database
+    .selectFrom("order_items")
+    .select(["id", "line_role"])
+    .where("order_id", "=", orderId)
+    .execute();
+  const primaryLine = lines.find((line) => line.line_role === "primary")!;
+  const bumpLine = lines.find((line) => line.line_role === "bump")!;
+
+  // One sale per line: 20% of ₹3,000 and of ₹500.
+  const sales = await ledger(rahul.id);
+  assert.deepEqual(
+    sales.map((row) => [row.kind, row.order_item_id, row.amount]).sort(),
+    [
+      ["sale", primaryLine.id, 60_000],
+      ["sale", bumpLine.id, 10_000],
+    ].sort(),
+  );
+
+  const refund = await admin.post("/v1/refunds", {
+    orderId,
+    orderItemId: bumpLine.id,
+  });
+  assert.equal(refund.status, 200, JSON.stringify(refund.body));
+  const afterRefund = await ledger(rahul.id);
+  const reversals = afterRefund.filter((row) => row.kind === "reversal");
+  assert.equal(reversals.length, 1);
+  assert.equal(reversals[0]!.amount, -10_000);
+  const bumpSale = afterRefund.find(
+    (row) => row.kind === "sale" && row.order_item_id === bumpLine.id,
+  )!;
+  assert.equal(reversals[0]!.order_item_id, bumpLine.id);
+  assert.equal(reversals[0]!.parent_id, bumpSale.id);
+
+  // The line is refunded already: a second refund of it is refused.
+  const again = await admin.post("/v1/refunds", {
+    orderId,
+    orderItemId: bumpLine.id,
+  });
+  assert.equal(again.status, 400, JSON.stringify(again.body));
+  assert.equal(
+    (await ledger(rahul.id)).filter((row) => row.kind === "reversal").length,
+    1,
+  );
 });
 
 await flow.close();

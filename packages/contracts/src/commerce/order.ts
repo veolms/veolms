@@ -658,6 +658,13 @@ export type Order = Purchase;
 /** What a list row shows of a purchased item. */
 export const orderItemSummarySchema = z.strictObject({
   titleSnapshot: z.string(),
+  /** An add-on (order bump) is a second line beside the primary one. */
+  lineRole: z.enum(["primary", "bump"]),
+  /**
+   * What can still be refunded on this line, in minor units: what it cost
+   * less the refunds already counted against it.
+   */
+  refundableAmount: z.number().int().nonnegative(),
   courseId: z.uuid().nullable(),
   /**
    * The course a learner opens for this item, when it is not `courseId`:

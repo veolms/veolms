@@ -9,6 +9,7 @@ import type { Executor } from "../shared/repository.types.ts";
 import { CHECKOUT_HAND_OUT_ATTEMPT_STATUS } from "../shared/open-orders.ts";
 import { escapeLikePattern } from "../../../lib/like-pattern.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../payments/surplus-payment.ts";
+import { countedRefunds } from "../refunds/refund.repository.ts";
 import { assignInvoiceNumber } from "../invoices/invoice.repository.ts";
 import { fuzzyMatchesAny } from "../../../lib/fuzzy-search.ts";
 
@@ -855,7 +856,7 @@ export async function listOrderItemSummariesByOrderIds(
   orderIds: string[],
 ) {
   if (orderIds.length === 0) return [];
-  return await database
+  const rows = await database
     .selectFrom("order_items")
     .innerJoin("orders", "orders.id", "order_items.order_id")
     .leftJoin("courses", "courses.id", "order_items.course_id")
@@ -902,6 +903,8 @@ export async function listOrderItemSummariesByOrderIds(
       "order_items.id",
       "order_items.order_id",
       "order_items.title_snapshot",
+      "order_items.line_role",
+      "order_items.final_amount",
       "order_items.course_id",
       "courses.title as course_title",
       "opens.linked_course_id as opens_course_id",
@@ -946,7 +949,32 @@ export async function listOrderItemSummariesByOrderIds(
     )
     .where("order_items.order_id", "in", orderIds)
     .orderBy("order_items.created_at", "asc")
+    // An add-on line is written with its primary line: primary first.
+    .orderBy("order_items.line_role", "desc")
+    .orderBy("order_items.id", "asc")
     .execute();
+
+  // What each line has already given back, in one query for the whole list.
+  const refunds = await countedRefunds(database)
+    .select(["r.order_item_id", "r.amount"])
+    .where(
+      "r.order_item_id",
+      "in",
+      rows.map((row) => row.id),
+    )
+    .execute();
+  const refunded = new Map<string, number>();
+  for (const refund of refunds) {
+    if (!refund.order_item_id) continue;
+    refunded.set(
+      refund.order_item_id,
+      (refunded.get(refund.order_item_id) ?? 0) + refund.amount,
+    );
+  }
+  return rows.map((row) => ({
+    ...row,
+    refunded_amount: refunded.get(row.id) ?? 0,
+  }));
 }
 
 export async function insertOrder(

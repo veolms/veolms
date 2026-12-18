@@ -40,6 +40,8 @@ interface AdminOrderRowLike extends OrderRowLike {
 
 interface OrderItemRowLike {
   title_snapshot: string;
+  /** An add-on line is sold beside its primary line (order bump). */
+  line_role: "primary" | "bump";
   course_id: string | null;
   course_title?: string | null;
   opens_course_id?: string | null;
@@ -48,6 +50,13 @@ interface OrderItemRowLike {
   total_sections?: number | null;
   /** Postgres answers `exists` with a boolean; Kysely types it 0 | 1 too. */
   completes_part?: boolean | 0 | 1 | null;
+}
+
+/** What an order response carries of an item's money, in minor units. */
+interface OrderItemSummaryRowLike extends OrderItemRowLike {
+  final_amount: number;
+  /** What refunds already count against the line (see `countedRefunds`). */
+  refunded_amount: number;
 }
 
 /**
@@ -78,6 +87,7 @@ export function toOrderItemDisplay(
  * when that was part of it or the rest of it.
  */
 export function orderItemInvoiceTitle(row: OrderItemRowLike): string {
+  if (row.line_role === "bump") return `Add-on: ${row.title_snapshot}`;
   const display = toOrderItemDisplay(row);
   if (display?.kind === "partial_access") {
     return `${display.courseTitle} — Partial access (${display.openSections} of ${display.totalSections} sections)`;
@@ -103,10 +113,12 @@ const UNPAID_OUTCOMES: ReadonlySet<OrderStatus> = new Set([
   "expired",
 ]);
 
-function toOrderItemSummary(row: OrderItemRowLike): OrderItemSummary {
+function toOrderItemSummary(row: OrderItemSummaryRowLike): OrderItemSummary {
   const display = toOrderItemDisplay(row);
   return {
     titleSnapshot: row.title_snapshot,
+    lineRole: row.line_role,
+    refundableAmount: Math.max(0, row.final_amount - row.refunded_amount),
     courseId: row.course_id,
     ...(row.opens_course_id ? { opensCourseId: row.opens_course_id } : {}),
     ...(display ? { display } : {}),
@@ -141,7 +153,7 @@ export function toOrderPaymentSummary(
 /** An order as its buyer sees it (purchase history). */
 export function toLearnerOrder(
   row: OrderRowLike,
-  items: OrderItemRowLike[],
+  items: OrderItemSummaryRowLike[],
   payment?: OrderPaymentRowLike,
 ): LearnerOrder {
   return {
@@ -165,7 +177,7 @@ export function toLearnerOrder(
  */
 export function toAdminOrder(
   row: AdminOrderRowLike,
-  items: OrderItemRowLike[],
+  items: OrderItemSummaryRowLike[],
   related: {
     user?: { display_name: string; username: string; email: string | null };
     avatarUrl: string | null;

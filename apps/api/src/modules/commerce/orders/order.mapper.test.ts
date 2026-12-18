@@ -10,6 +10,7 @@ import {
 } from "./order.mapper.ts";
 
 const partRow = {
+  line_role: "primary" as const,
   title_snapshot: "Master TypeScript Core Concepts",
   course_id: "00000000-0000-4000-8000-000000000001",
   course_title: "Master TypeScript Core Concepts",
@@ -35,6 +36,8 @@ await test("part of a course is named by the course it opens, and how much of it
   assert.ok(
     orderItemSummarySchema.safeParse({
       titleSnapshot: partRow.title_snapshot,
+      lineRole: "primary",
+      refundableAmount: 0,
       courseId: partRow.course_id,
       display,
     }).success,
@@ -43,6 +46,7 @@ await test("part of a course is named by the course it opens, and how much of it
 
 await test("the course bought after part of it is named by the course, as an upgrade", () => {
   const row = {
+    line_role: "primary" as const,
     title_snapshot:
       "The Ultimate TypeScript Course (upgrade from Master TypeScript Core Concepts)",
     course_id: "00000000-0000-4000-8000-000000000002",
@@ -65,6 +69,7 @@ await test("the course bought after part of it is named by the course, as an upg
 
 await test("any other item keeps its stored title", () => {
   const row = {
+    line_role: "primary" as const,
     title_snapshot: "Complete Backend with Node.js",
     course_id: "00000000-0000-4000-8000-000000000003",
     course_title: "Complete Backend with Node.js",
@@ -76,6 +81,13 @@ await test("any other item keeps its stored title", () => {
   };
   assert.equal(toOrderItemDisplay(row), undefined);
   assert.equal(orderItemInvoiceTitle(row), "Complete Backend with Node.js");
+});
+
+await test("an add-on line is named as one on the invoice", () => {
+  assert.equal(
+    orderItemInvoiceTitle({ ...partRow, line_role: "bump" }),
+    `Add-on: ${partRow.title_snapshot}`,
+  );
 });
 
 await test("an unlisted course that opens a whole course is not called partial", () => {

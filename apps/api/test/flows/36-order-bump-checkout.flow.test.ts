@@ -696,4 +696,122 @@ await test("the switch off hides the bump", async () => {
   }
 });
 
+interface ListedItem {
+  titleSnapshot: string;
+  lineRole: "primary" | "bump";
+  refundableAmount: number;
+}
+
+await test("receipt and history label the add-on", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+  const created = await createOrder(client, [courseItem(parent, versionId)], {
+    bumpOfferedVersionId: versionId,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  await payFor(client, created.body.data!);
+  const orderId = created.body.data!.order.id;
+
+  const invoice = await client.get<{ items: { title: string }[] }>(
+    `/v1/orders/${orderId}/invoice`,
+  );
+  assert.equal(invoice.status, 200, JSON.stringify(invoice.body));
+  assert.deepEqual(
+    invoice.body.data!.items.map((item) => item.title),
+    [parent.title, "Add-on: Add this"],
+  );
+
+  // The learner's history, and the academy's list, name the add-on line and
+  // show what is still refundable on each line.
+  const history = await client.get<{
+    orders: { id: string; items: ListedItem[] }[];
+  }>("/v1/orders?limit=50");
+  assert.equal(history.status, 200, JSON.stringify(history.body));
+  const mine = history.body.data!.orders.find((o) => o.id === orderId)!;
+  assert.deepEqual(
+    mine.items.map((item) => [item.lineRole, item.refundableAmount]),
+    [
+      ["primary", 299_900],
+      ["bump", 49_900],
+    ],
+  );
+  const listed = await admin.get<{
+    orders: { id: string; items: ListedItem[] }[];
+  }>("/v1/orders?view=admin&limit=100");
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  const row = listed.body.data!.orders.find((o) => o.id === orderId)!;
+  assert.equal(row.items[0]!.lineRole, "primary");
+  assert.equal(row.items[1]!.lineRole, "bump");
+  assert.equal(row.items[1]!.refundableAmount, 49_900);
+
+  const confirmation = await client.get<{ items: { title: string }[] }>(
+    `/v1/orders/${orderId}/confirmation`,
+  );
+  assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
+  assert.deepEqual(
+    confirmation.body.data!.items.map((item) => item.title),
+    [parent.title, "Add this"],
+  );
+});
+
+await test("the offer's stats count a bought and a declined offer, and a refunded line", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const buyer = await signedUpLearner(flow);
+  const bought = await createOrder(
+    buyer.client,
+    [courseItem(parent, versionId)],
+    { bumpOfferedVersionId: versionId },
+  );
+  assert.equal(bought.status, 200, JSON.stringify(bought.body));
+  await payFor(buyer.client, bought.body.data!);
+
+  const passer = await signedUpLearner(flow);
+  const declined = await createOrder(passer.client, [courseItem(parent)], {
+    bumpOfferedVersionId: versionId,
+  });
+  assert.equal(declined.status, 200, JSON.stringify(declined.body));
+  await payFor(passer.client, declined.body.data!);
+
+  interface View {
+    stats: {
+      offered: number;
+      accepted: number;
+      takeRatePercent: number;
+      revenue: { currency: string; amount: number; refunded: number }[];
+    };
+  }
+  const stats = async () => {
+    const view = await admin.get<View>(
+      `/v1/order-bumps/by-parent/course/${parent.id}`,
+    );
+    assert.equal(view.status, 200, JSON.stringify(view.body));
+    return view.body.data!.stats;
+  };
+  const before = await stats();
+  assert.equal(before.offered, 2);
+  assert.equal(before.accepted, 1);
+  assert.equal(before.takeRatePercent, 50);
+  assert.deepEqual(
+    before.revenue.map((r) => [r.currency, r.amount, r.refunded]),
+    [["INR", 49_900, 0]],
+  );
+
+  const bumpLine = await flow.database
+    .selectFrom("order_items")
+    .select("id")
+    .where("order_id", "=", bought.body.data!.order.id)
+    .where("line_role", "=", "bump")
+    .executeTakeFirstOrThrow();
+  const refunded = await admin.post("/v1/refunds", {
+    orderId: bought.body.data!.order.id,
+    orderItemId: bumpLine.id,
+  });
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+  const after = await stats();
+  assert.deepEqual(
+    after.revenue.map((r) => [r.currency, r.amount, r.refunded]),
+    [["INR", 49_900, 49_900]],
+  );
+});
+
 await flow.close();

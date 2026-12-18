@@ -1,5 +1,5 @@
 import type { Database } from "@veolms/database";
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 
 type Executor = Kysely<Database> | Transaction<Database>;
 
@@ -37,6 +37,8 @@ export async function listConfirmationItems(
       "w.welcome_link_url as workshop_welcome_link_url",
     ])
     .where("i.order_id", "=", orderId)
+    // The add-on comes after the course it was bought with.
+    .orderBy(sql`i.line_role = 'bump'`)
     .orderBy("i.created_at", "asc")
     .orderBy("i.id", "asc")
     .execute();

@@ -15,7 +15,14 @@ function order(overrides: Partial<AdminOrder> = {}): AdminOrder {
     taxAmount: 0,
     totalAmount: 49900,
     afterCommissionAmount: null,
-    items: [{ titleSnapshot: "JavaScript", courseId: null }],
+    items: [
+      {
+        titleSnapshot: "JavaScript",
+        lineRole: "primary",
+        refundableAmount: 0,
+        courseId: null,
+      },
+    ],
     paidAt: "2026-11-11T08:24:00.000Z",
     createdAt: "2026-11-11T08:22:00.000Z",
     admin: {
