@@ -373,8 +373,8 @@ await test("files: upload, send with a task, open by those who may see it", asyn
   );
   assert.equal(sent.kind, "image");
   // Unsent: only the uploader opens it.
-  assert.ok(opened(await ann.client.get(sent.url)));
-  assert.equal((await bob.client.get(sent.url)).status, 404);
+  assert.ok(opened(await ann.client.get(`/v1${sent.url}`)));
+  assert.equal((await bob.client.get(`/v1${sent.url}`)).status, 404);
 
   const made = await makeTask(ann.client, {
     title: "With a screenshot",
@@ -383,9 +383,9 @@ await test("files: upload, send with a task, open by those who may see it", asyn
   });
   assert.equal(made.attachments.length, 1);
   assert.equal(made.task.attachmentCount, 1);
-  assert.ok(opened(await bob.client.get(sent.url)));
-  assert.equal((await eve.client.get(sent.url)).status, 404);
-  assert.ok(opened(await admin.get(sent.url)));
+  assert.ok(opened(await bob.client.get(`/v1${sent.url}`)));
+  assert.equal((await eve.client.get(`/v1${sent.url}`)).status, 404);
+  assert.ok(opened(await admin.get(`/v1${sent.url}`)));
 
   // A sent file cannot be claimed again, nor someone else's.
   const again = await ann.client.post(`/v1/tasks/${made.task.id}/comments`, {
@@ -479,8 +479,11 @@ await test("a chat message becomes a task; its files come by reference; asking a
     assert.equal(made.attachments.length, 1);
 
     // Bob, not in the chat's membership for ann's view, still opens the file.
-    assert.ok(opened(await bob.client.get(made.attachments[0]!.url)));
-    assert.equal((await eve.client.get(made.attachments[0]!.url)).status, 404);
+    assert.ok(opened(await bob.client.get(`/v1${made.attachments[0]!.url}`)));
+    assert.equal(
+      (await eve.client.get(`/v1${made.attachments[0]!.url}`)).status,
+      404,
+    );
 
     const again = ok<TaskDetailResponse>(
       await bob.client.post("/v1/tasks/from-message", {

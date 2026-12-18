@@ -124,7 +124,7 @@ export function presentAttachment(row: AttachmentRow): TaskAttachment {
     width: row.width,
     height: row.height,
     durationMs: row.duration_ms,
-    url: `/v1/tasks/attachments/${row.id}`,
+    url: `/tasks/attachments/${row.id}`,
   };
 }
 
