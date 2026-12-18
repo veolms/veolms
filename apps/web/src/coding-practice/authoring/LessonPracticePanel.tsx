@@ -144,6 +144,18 @@ export function QuestionEditor({
   renderHeading?: ExerciseWorkbenchProps["renderHeading"];
 }) {
   const exercise = useCodingExercise(exerciseId);
+  // The lab went away while it was open (Undo of its creation): the next lab
+  // or the empty list is shown, not an error. Only an answer that came after
+  // this editor opened counts: a lab brought back (Redo) still holds its old
+  // 404 while it is fetched again.
+  const [openedAt] = useState(() => Date.now());
+  const goneStatus =
+    exercise.isError &&
+    exercise.errorUpdatedAt >= openedAt &&
+    getApiError(exercise.error).status === 404;
+  useEffect(() => {
+    if (goneStatus) onBack();
+  }, [goneStatus, onBack]);
   // AI replaced the draft: the editor starts again from the new content
   // (and checks it), not from what it had loaded.
   const [generation, setGeneration] = useState(0);

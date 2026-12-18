@@ -112,3 +112,35 @@ test("a lab chosen for deletion can be brought back with Undo and removed again 
     page.getByRole("button", { name: "Save", exact: true }),
   ).toContainText("Save · 1");
 });
+
+test("Undo of a brand-new lab leaves no error behind", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+
+  await page
+    .getByRole("button", { name: "New lab" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("textbox", { name: "Lab title" }).fill("Triple it");
+  await page.getByRole("button", { name: "Create and write it" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Problem statement" }),
+  ).toBeVisible({ timeout: 60_000 });
+
+  // Undo takes the new lab away again: the page shows no labs, not an error.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText("The question could not be found.")).toHaveCount(
+    0,
+  );
+});
