@@ -5,6 +5,7 @@ import {
   createCourseIncludeRequestSchema,
   updateCourseIncludeRequestSchema,
   reorderCourseIncludesRequestSchema,
+  restoreResultSchema,
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -114,6 +115,30 @@ const includesRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("course.details.update", "course"),
     },
     controller.deleteCourseInclude,
+  );
+
+  app.post(
+    "/courses/:id/includes/:includeId/restore",
+    {
+      schema: {
+        operationId: "restoreCourseInclude",
+        tags: ["Course Includes"],
+        summary: "Bring back a deleted course include item",
+        description:
+          "Brings the line back with its id, words and place; later lines move down one if its place was taken. A line that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), includeId: z.uuid() }),
+        response: {
+          200: jsonResponse(
+            "Course include item restored",
+            restoreResultSchema,
+          ),
+          403: errorResponse("Forbidden - not course owner"),
+          404: errorResponse("Include item not found"),
+        },
+      },
+      preHandler: ctx.authorize("course.details.update", "course"),
+    },
+    controller.restoreCourseInclude,
   );
 
   app.post(

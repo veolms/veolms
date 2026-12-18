@@ -59,6 +59,12 @@ export function createCodingPracticeController({
       ),
     remove: async (request: FastifyRequest) =>
       authoring.remove(actor(request), params<{ id: string }>(request).id),
+    restore: async (request: FastifyRequest) =>
+      authoring.restore(
+        actor(request),
+        params<{ id: string }>(request).id,
+        request.body as never,
+      ),
     stats: async (request: FastifyRequest) =>
       learner.stats(
         actor(request),

@@ -9,6 +9,7 @@ import type {
   LecturePracticeResponse,
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
+  RestoreCodingExerciseRequest,
   SubmitCodingRequest,
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
@@ -117,6 +118,31 @@ export function useDeleteCodingExercise() {
       });
       // Notes that hold the lab now say it is gone, and count it no more.
       void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
+    },
+  });
+}
+
+export function useRestoreCodingExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      exerciseId,
+      payload,
+    }: {
+      exerciseId: string;
+      payload: RestoreCodingExerciseRequest;
+    }) => codingPracticeService.restoreExercise(exerciseId, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({
+        queryKey: codingKeys.exercise(vars.exerciseId),
+      });
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
     },
   });
 }

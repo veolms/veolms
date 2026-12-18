@@ -202,6 +202,8 @@ export interface CourseIncludeTable {
   position: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the line is deleted; Restore clears it. Null: shown. */
+  deleted_at: Date | null;
 }
 
 /** Whoever holds `course_id` also holds `linked_course_id`. */
