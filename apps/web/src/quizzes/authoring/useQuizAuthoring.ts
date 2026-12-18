@@ -1807,10 +1807,19 @@ export function useQuizAuthoring({
       newQuestions: readonly SavedQuestion[],
     ) => {
       if (!quizId) return;
+      // The copy is read by place, which is only safe when the list kept its
+      // shape: a question deleted meanwhile moves the places. The edit then
+      // stays with its old id, and shows as "was deleted" until discarded.
+      if (oldQuestions.length !== newQuestions.length) return;
       for (let i = 0; i < oldQuestions.length; i += 1) {
         const oldQ = oldQuestions[i];
         const newQ = newQuestions[i];
         if (!oldQ || !newQ || oldQ.id === newQ.id) continue;
+        if (
+          oldQ.prompt !== newQ.prompt ||
+          oldQ.questionType !== newQ.questionType
+        )
+          continue;
         questionIdRemapRef.current.set(oldQ.id, newQ.id);
         pendingQuestions.move(
           `quiz:${quizId}.question:${oldQ.id}`,
@@ -3695,6 +3704,24 @@ export function useQuizAuthoring({
     });
   };
 
+  /** The waiting details and every question's kept work of a quiz let go. */
+  const dropQuizDrafts = (targetQuizId: string) => {
+    detailsPending.set(undefined);
+    // The questions' map is switched off while a removal waits, so it lists
+    // none: read them from the cache and from the copies made on the way.
+    const questionIds = new Set([
+      ...(
+        qc.getQueryData<Quiz>(quizKeys.detail(targetQuizId))?.editableVersion
+          ?.questions ?? []
+      ).map((q) => q.id),
+      ...questionIdRemapRef.current.keys(),
+      ...questionIdRemapRef.current.values(),
+    ]);
+    for (const qId of questionIds) {
+      pendingQuestions.forget(`quiz:${targetQuizId}.question:${qId}`);
+    }
+  };
+
   const openDeleteConfirm = useCallback(() => {
     if (!isPageMode) {
       setShowDeleteConfirm(true);
@@ -3771,21 +3798,9 @@ export function useQuizAuthoring({
         send: async () => {
           try {
             await quizzesService.deleteQuiz(targetQuizId);
-            detailsPending.set(undefined);
             rulesPending.set(undefined);
-            // Every question's kept work goes with the quiz (the map is
-            // switched off while the delete waits, so it lists none).
-            const questionIds = new Set([
-              ...(
-                qc.getQueryData<Quiz>(quizKeys.detail(targetQuizId))
-                  ?.editableVersion?.questions ?? []
-              ).map((q) => q.id),
-              ...questionIdRemapRef.current.keys(),
-              ...questionIdRemapRef.current.values(),
-            ]);
-            for (const qId of questionIds) {
-              pendingQuestions.forget(`quiz:${targetQuizId}.question:${qId}`);
-            }
+            // Every question's kept work goes with the quiz.
+            dropQuizDrafts(targetQuizId);
             qc.removeQueries({ queryKey: quizKeys.detail(targetQuizId) });
             void qc.invalidateQueries({ queryKey: quizKeys.all });
             void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
@@ -3808,7 +3823,10 @@ export function useQuizAuthoring({
               quizKeys.courseAssignments(effectiveCourseId),
               assignmentsSnapshotRef.current,
             );
-          } else if (effectiveCourseId) {
+          }
+          // The snapshot is from before the removal: read the list again so
+          // a quiz another lesson got meanwhile is not lost from it.
+          if (effectiveCourseId) {
             void qc.invalidateQueries({
               queryKey: quizKeys.courseAssignments(effectiveCourseId),
             });
@@ -3971,6 +3989,8 @@ export function useQuizAuthoring({
           try {
             await quizzesService.deleteAssignment(currentAssignmentId);
             rulesPending.set(undefined);
+            // The warning said unsaved changes to the quiz are lost.
+            dropQuizDrafts(targetQuizId);
             void qc.invalidateQueries({ queryKey: quizKeys.all });
             return { ok: true };
           } catch (error) {
@@ -3988,11 +4008,10 @@ export function useQuizAuthoring({
               quizKeys.courseAssignments(targetCourseId),
               assignmentsSnapshotRef.current,
             );
-          } else {
-            void qc.invalidateQueries({
-              queryKey: quizKeys.courseAssignments(targetCourseId),
-            });
           }
+          void qc.invalidateQueries({
+            queryKey: quizKeys.courseAssignments(targetCourseId),
+          });
         },
         restoreSaved: async () => {
           try {

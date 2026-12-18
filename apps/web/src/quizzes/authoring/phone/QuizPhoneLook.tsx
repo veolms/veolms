@@ -99,6 +99,11 @@ export function QuizPhoneLook({
           </span>
           <input
             value={authoring.quizTitle}
+            data-edit-path={
+              authoring.saveMode === "page" && authoring.quizId
+                ? `quiz:${authoring.quizId}.title`
+                : undefined
+            }
             aria-label="Quiz title"
             placeholder={authoring.lessonTitle || "Untitled quiz"}
             readOnly={!authoring.editsDetails}
@@ -109,9 +114,11 @@ export function QuizPhoneLook({
                 authoring.scheduleAutoSaveDetails(event.target.value);
             }}
             onBlur={() => {
-              if (authoring.quizId) authoring.flushDetailsPersistence();
+              if (authoring.saveMode === "page") authoring.finishQuizTitle();
+              else if (authoring.quizId) authoring.flushDetailsPersistence();
             }}
             onKeyDown={(event) => {
+              if (event.key === "Escape") authoring.escapeQuizTitle();
               if (event.key === "Enter") {
                 event.preventDefault();
                 event.currentTarget.blur();
