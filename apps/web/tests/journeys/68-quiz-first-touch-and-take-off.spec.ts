@@ -8,7 +8,10 @@
  * Taking a quiz off a lesson drops what was changed on the quiz and not yet
  * saved. The question says so before it happens, and Cancel changes nothing.
  */
+import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
+
+const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
 const QUIZ_TITLE = "Streams in one question";
 const NEW_TITLE = "Streams, renamed before it left";
@@ -96,4 +99,56 @@ test("taking a quiz off a lesson warns that unsaved changes to it are lost", asy
   await expect(ask).toBeHidden();
   // Cancel keeps the quiz on the lesson and the new title in the box.
   await expect(quizTitle).toHaveValue(NEW_TITLE);
+});
+
+test("changing a question on the page keeps the stars it was given", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  const { quizId } = await academy.createQuiz(course, 2, {
+    title: QUIZ_TITLE,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: PROMPT,
+        points: 1,
+        importance: 4,
+        options: [
+          { text: "Data in chunks", isCorrect: true },
+          { text: "The whole file at once", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[1]!.id}?part=quiz`,
+  );
+  await page.getByRole("button", { name: PROMPT }).click({ timeout: 90_000 });
+  const prompt = page.getByRole("textbox", { name: "Question prompt" });
+  await prompt.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("What does a readable stream hand you?");
+  await page.getByRole("button", { name: "Done editing question" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status", { name: "Save state" })).toHaveText(
+    "Saved",
+    { timeout: 60_000 },
+  );
+
+  // The question was not touched in any way that has to do with its stars.
+  const read = await page.request.get(`${API}/quizzes/${quizId}`);
+  const body = (await read.json()) as {
+    data: {
+      editableVersion: {
+        questions: { prompt: string; importance: number | null }[];
+      } | null;
+    };
+  };
+  const changed = body.data.editableVersion?.questions.find((question) =>
+    question.prompt.startsWith("What does a readable stream hand"),
+  );
+  expect(changed?.importance).toBe(4);
 });

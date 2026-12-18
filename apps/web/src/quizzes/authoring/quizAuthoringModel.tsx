@@ -78,7 +78,8 @@ export function questionSavePayload(fields: {
   prompt: string;
   points: number;
   explanation: string;
-  importance: number | null;
+  /** Left out, the question keeps the stars it has (the page edits none). */
+  importance?: number | null;
   category: QuizQuestionCategory | null;
   answerLimits: QuizAnswerLimits;
   options: OptionDraft[];
@@ -90,7 +91,9 @@ export function questionSavePayload(fields: {
     prompt: fields.prompt.trim(),
     points,
     explanation: fields.explanation.trim() || null,
-    importance: fields.importance,
+    ...(fields.importance !== undefined
+      ? { importance: fields.importance }
+      : {}),
     category: fields.category,
     // Limits belong to a short answer only; the API refuses them on a
     // choice question.

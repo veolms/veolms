@@ -2936,7 +2936,6 @@ export function useQuizAuthoring({
                 ? pendingQ.points
                 : 1,
             explanation: pendingQ.explanation,
-            importance: null,
             category: pendingQ.category,
             answerLimits: pendingQ.answerLimits,
             options: pendingQ.options,
