@@ -145,28 +145,6 @@ export const ChatErrors = {
     ),
   invalidReaction: () =>
     new AppError(400, "CHAT_INVALID_REACTION", "Reactions must be one emoji."),
-  taskAssigneeNotMember: () =>
-    new AppError(
-      400,
-      "CHAT_TASK_ASSIGNEE_NOT_MEMBER",
-      "A task can only be given to someone in this chat.",
-    ),
-  taskForwardDenied: () =>
-    new AppError(
-      403,
-      "CHAT_TASK_FORWARD_DENIED",
-      "Only a task admin, or the person who has or made the task, can forward it.",
-    ),
-  taskForwardTarget: () =>
-    new AppError(
-      400,
-      "CHAT_TASK_FORWARD_TARGET",
-      "Pick a team member other than yourself or the current assignee.",
-    ),
-  taskTitleRequired: () =>
-    new AppError(400, "CHAT_TASK_TITLE_REQUIRED", "Give the task a title."),
-  taskDayInvalid: () =>
-    new AppError(400, "CHAT_TASK_DAY_INVALID", "That is not a real day."),
   wrongRoomKind: () =>
     new AppError(
       400,
