@@ -509,7 +509,17 @@ export const Composer = forwardRef<
     };
   }, [emojiQuery, emojiOpen, mentionQuery]);
 
+  const lastEditedRef = useRef<ChatMessage | null>(null);
   useEffect(() => {
+    // Edit ended some other way (Reply on another message): the edited text
+    // must not stay in the box, or sending it posts a duplicate.
+    const ended = lastEditedRef.current;
+    lastEditedRef.current = editing;
+    if (!editing && ended) {
+      setText((current) =>
+        current === ended.body ? draftBeforeEditRef.current : current,
+      );
+    }
     if (editing) {
       draftBeforeEditRef.current = drafts.get(room.id) ?? "";
       mentionStartRef.current = null;

@@ -134,8 +134,49 @@ export const CHAT_UPLOAD_MIME_TYPES = {
     "text/csv",
     "text/markdown",
     "application/json",
+    // Code and markup (SVG, HTML, JS...): stored under this neutral type, so
+    // they are only ever downloaded, never shown in a page where they run.
+    "application/octet-stream",
   ],
 } as const;
+/** Extensions sent as that download-only file (the browser's type for them varies). */
+export const CHAT_UPLOAD_CODE_EXTENSIONS = [
+  "svg",
+  "html",
+  "htm",
+  "xhtml",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "ts",
+  "tsx",
+  "css",
+  "scss",
+  "xml",
+  "php",
+  "py",
+  "java",
+  "c",
+  "cpp",
+  "h",
+  "cs",
+  "go",
+  "rs",
+  "rb",
+  "sql",
+  "sh",
+  "bat",
+  "ps1",
+  "yml",
+  "yaml",
+  "toml",
+  "ini",
+  "env",
+  "vue",
+  "svelte",
+  "ipynb",
+] as const;
 export const chatUploadKindSchema = z.enum(["image", "video", "audio", "file"]);
 export type ChatUploadKind = z.infer<typeof chatUploadKindSchema>;
 
