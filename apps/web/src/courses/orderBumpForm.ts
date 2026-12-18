@@ -61,8 +61,12 @@ export function fromView(view: OrderBumpOfferView | null): OrderBumpFormState {
   };
 }
 
-const amountOf = (text: string): number =>
-  text.trim() === "" ? Number.NaN : Number(text);
+/** A typed amount: digits only, with up to two decimals when `decimals`. */
+const amountOf = (text: string, decimals = false): number => {
+  const typed = text.trim();
+  const pattern = decimals ? /^\d+(\.\d{1,2})?$/u : /^\d+$/u;
+  return pattern.test(typed) ? Number(typed) : Number.NaN;
+};
 
 /**
  * The request body. `currency` is the parent's; the international price is
@@ -83,7 +87,9 @@ export function toDraftInput(
     price: Math.round(amountOf(form.price) * minorUnitsPerMajor(currency)),
     currency,
     intlPrice: hasIntl
-      ? Math.round(amountOf(form.intlPrice) * minorUnitsPerMajor(intlCurrency))
+      ? Math.round(
+          amountOf(form.intlPrice, true) * minorUnitsPerMajor(intlCurrency),
+        )
       : null,
     intlCurrency: hasIntl ? intlCurrency : null,
     startsAt: form.startsAt || null,
@@ -91,10 +97,8 @@ export function toDraftInput(
   };
 }
 
-const wholePositive = (text: string): boolean => {
-  const value = amountOf(text);
-  return Number.isInteger(value) && value > 0;
-};
+const positive = (text: string, decimals = false): boolean =>
+  amountOf(text, decimals) > 0;
 
 /** The rules a person can break while typing; the server decides the rest. */
 export function formErrors(
@@ -110,11 +114,11 @@ export function formErrors(
   if (form.description.trim().length > DESCRIPTION_MAX) {
     errors.description = `Keep the description to ${DESCRIPTION_MAX} characters.`;
   }
-  if (!wholePositive(form.price)) {
+  if (!positive(form.price)) {
     errors.price = "Set a whole price above 0.";
   }
-  if (form.intlPrice.trim() !== "" && !wholePositive(form.intlPrice)) {
-    errors.intlPrice = "Set a whole price above 0.";
+  if (form.intlPrice.trim() !== "" && !positive(form.intlPrice, true)) {
+    errors.intlPrice = "Set a price above 0, with up to two decimals.";
   }
   if (
     form.startsAt &&

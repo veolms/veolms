@@ -135,3 +135,39 @@ test("statsLine prefers rupees and stops short when nothing was offered", () => 
     "Offered 10 · Added 2 (20%) · ₹1,000",
   );
 });
+
+test("an international price takes cents; a domestic one stays whole", () => {
+  const form = { ...fromView(view), intlPrice: "4.99" };
+  assert.equal(formErrors(form).intlPrice, undefined);
+  assert.equal(toDraftInput(form, "INR", "USD").intlPrice, 499);
+  assert.ok(formErrors({ ...form, intlPrice: "4.999" }).intlPrice);
+  assert.ok(formErrors({ ...form, intlPrice: "1e3" }).intlPrice);
+  assert.ok(formErrors({ ...form, price: "4.99" }).price);
+  assert.ok(formErrors({ ...form, price: "0x10" }).price);
+});
+
+test("a fractional international price round-trips and can be saved again", () => {
+  const fractional = {
+    ...view,
+    draft: { ...version, intlPrice: 499 },
+  };
+  const form = fromView(fractional);
+  assert.equal(form.intlPrice, "4.99");
+  assert.deepEqual(formErrors(form), {});
+  assert.equal(toDraftInput(form, "INR", "USD").intlPrice, 499);
+});
+
+test("statsLine notes refunded add-on revenue", () => {
+  assert.equal(
+    statsLine(
+      {
+        offered: 10,
+        accepted: 2,
+        takeRatePercent: 20,
+        revenue: [{ currency: "INR", amount: 100_000, refunded: 50_000 }],
+      },
+      formatMoney,
+    ),
+    "Offered 10 · Added 2 (20%) · ₹1,000 (₹500 refunded)",
+  );
+});
