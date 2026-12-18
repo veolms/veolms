@@ -229,6 +229,7 @@ import type {
   ChatSpeechUsageTable,
   ChatStarTable,
   ChatTaskReminderRunTable,
+  ChatTaskEventTable,
   ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
@@ -428,6 +429,7 @@ export interface Database {
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
   chat_tasks: ChatTaskTable;
+  chat_task_events: ChatTaskEventTable;
   chat_task_reminder_runs: ChatTaskReminderRunTable;
   chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
