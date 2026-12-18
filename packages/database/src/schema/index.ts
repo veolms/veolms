@@ -27,6 +27,7 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./tasks.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
@@ -211,6 +212,13 @@ import type {
   SupportMessageTable,
   SupportTicketTable,
 } from "./support.schema.ts";
+import type {
+  TaskAttachmentTable,
+  TaskCommentTable,
+  TaskEventTable,
+  TaskReminderRunTable,
+  TaskTable,
+} from "./tasks.schema.ts";
 import type {
   WorkshopRegistrationTable,
   LiveAttendanceTable,
@@ -399,6 +407,13 @@ export interface Database {
   support_messages: SupportMessageTable;
   support_attachments: SupportAttachmentTable;
   support_events: SupportEventTable;
+
+  // Tasks
+  tasks: TaskTable;
+  task_events: TaskEventTable;
+  task_comments: TaskCommentTable;
+  task_attachments: TaskAttachmentTable;
+  task_reminder_runs: TaskReminderRunTable;
 
   // Assistants (chat members backed by an outside agent)
   assistant_conversations: AssistantConversationTable;
