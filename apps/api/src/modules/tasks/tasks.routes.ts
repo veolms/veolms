@@ -21,11 +21,14 @@ import {
   taskUpdateRequestSchema,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
+import { z } from "zod";
 
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
+import { getChatRuntime } from "../chat/shared/chat.runtime.ts";
+import { createTaskChatSync } from "./tasks.chat-sync.ts";
 import { createTasksController } from "./tasks.controller.ts";
 import { createTasksService } from "./tasks.service.ts";
 
@@ -48,6 +51,9 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
   const service = createTasksService({
     database: options.database,
     services: options.services,
+    // Chat shows a task on its message and in a forward card.
+    onChange: (change) =>
+      createTaskChatSync(getChatRuntime(app, options.database)).changed(change),
   });
   const controller = createTasksController({ service });
   const tags = ["Tasks"];
@@ -236,6 +242,26 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.update,
+  );
+
+  app.delete(
+    "/tasks/:taskId",
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "deleteTask",
+        tags,
+        summary: "Delete a task (its maker, or a task manager)",
+        params: taskParamsSchema,
+        response: {
+          204: z.undefined().describe("Deleted."),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Only its maker or a task manager can delete it"),
+          404: errorResponse("Not found, or not yours to see"),
+        },
+      },
+    },
+    controller.remove,
   );
 
   app.post(

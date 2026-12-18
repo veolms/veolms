@@ -46,6 +46,7 @@ import {
   stuckBefore,
   type PeopleById,
 } from "./tasks.presenters.ts";
+import type { TaskChange } from "./tasks.chat-sync.ts";
 import { taskNotes } from "./tasks.notify.ts";
 import * as repository from "./tasks.repository.ts";
 
@@ -101,10 +102,30 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
 export function createTasksService({
   database,
   services,
+  onChange,
 }: {
   database: Kysely<Database>;
   services: AppServices;
+  /** Told after a change is saved (chat catches up); never fails the change. */
+  onChange?: (change: TaskChange) => Promise<void>;
 }) {
+  const announce = async (
+    kind: TaskChange["kind"],
+    done: TaskDetailResponse,
+    actorId: string,
+    extra: Partial<TaskChange> = {},
+  ) => {
+    await onChange?.({
+      kind,
+      taskId: done.task.id,
+      title: done.task.title,
+      actorId,
+      roomId: done.task.source.roomId,
+      seq: done.task.source.seq,
+      ...extra,
+    });
+    return done;
+  };
   const access = createTasksAccess(database);
   const storageGuard = createStorageGuard();
   const uploadStore = createDiscussionUploadStore(services.storage, {
@@ -486,7 +507,7 @@ export function createTasksService({
         });
       }
     });
-    return await detail(userId, taskId);
+    return await announce("updated", await detail(userId, taskId), userId);
   }
 
   /**
@@ -542,7 +563,9 @@ export function createTasksService({
         });
       }
     });
-    return await detail(userId, taskId);
+    return await announce("forwarded", await detail(userId, taskId), userId, {
+      assigneeId: body.assigneeId,
+    });
   }
 
   async function addComment(
@@ -724,7 +747,35 @@ export function createTasksService({
       });
       return id;
     });
-    return { detail: await detail(userId, taskId), created: true };
+    return {
+      detail: await announce("created", await detail(userId, taskId), userId),
+      created: true,
+    };
+  }
+
+  /**
+   * Deletes a task (a mistake, or no longer wanted): its maker, or a task
+   * manager. The timeline, comments and files go with it.
+   */
+  async function remove(userId: string, taskId: string): Promise<void> {
+    const gone = await database.transaction().execute(async (trx) => {
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const can = await powers(userId, task);
+      if (!can.canManage && task.created_by !== userId) throw forbidden();
+      await repository.deleteTask(trx, taskId);
+      return task;
+    });
+    await onChange?.({
+      kind: "deleted",
+      taskId,
+      title: gone.title,
+      actorId: userId,
+      roomId: gone.source_room_id,
+      seq:
+        gone.source_message_seq === null
+          ? null
+          : Number(gone.source_message_seq),
+    });
   }
 
   /** Removes this person's uploads they never sent, a day after they were made. */
@@ -886,6 +937,7 @@ export function createTasksService({
     detail,
     update,
     forward,
+    remove,
     addComment,
     editComment,
     deleteComment,
