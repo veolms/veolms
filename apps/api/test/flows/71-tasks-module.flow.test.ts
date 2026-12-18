@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+
 import { grantPlatformRole } from "@veolms/database";
+import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
@@ -325,6 +328,195 @@ await test("the people a task can go to are the team, and learners are not", asy
   assert.ok(ids.includes(bob.userId));
   assert.ok(!ids.includes(learner.userId));
   assert.equal((await learner.client.get("/v1/tasks/team")).status, 403);
+});
+
+/** A file opens as the bytes (disk) or a redirect to a signed link (object storage). */
+function opened(response: { status: number }) {
+  return response.status === 200 || response.status === 302;
+}
+
+function multipart(name: string, type: string, bytes: Buffer) {
+  const boundary = "----taskflow";
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n`,
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return {
+    payload: Buffer.concat([head, bytes, tail]),
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+  };
+}
+
+async function upload(
+  who: typeof ann.client,
+  name = "shot.jpg",
+  type = "image/jpeg",
+) {
+  const { payload, headers } = multipart(
+    name,
+    type,
+    Buffer.from("fake-image-bytes"),
+  );
+  return await who.request<{
+    id: string;
+    name: string;
+    url: string;
+    kind: string;
+  }>("POST", "/v1/tasks/attachments", payload, headers);
+}
+
+await test("files: upload, send with a task, open by those who may see it", async () => {
+  const sent = ok<{ id: string; kind: string; url: string }>(
+    await upload(ann.client),
+    201,
+  );
+  assert.equal(sent.kind, "image");
+  // Unsent: only the uploader opens it.
+  assert.ok(opened(await ann.client.get(sent.url)));
+  assert.equal((await bob.client.get(sent.url)).status, 404);
+
+  const made = await makeTask(ann.client, {
+    title: "With a screenshot",
+    assigneeId: bob.userId,
+    attachmentIds: [sent.id],
+  });
+  assert.equal(made.attachments.length, 1);
+  assert.equal(made.task.attachmentCount, 1);
+  assert.ok(opened(await bob.client.get(sent.url)));
+  assert.equal((await eve.client.get(sent.url)).status, 404);
+  assert.ok(opened(await admin.get(sent.url)));
+
+  // A sent file cannot be claimed again, nor someone else's.
+  const again = await ann.client.post(`/v1/tasks/${made.task.id}/comments`, {
+    content: "again",
+    attachmentIds: [sent.id],
+  });
+  assert.equal(again.status, 400);
+  assert.equal(errorCode(again), "TASK_ATTACHMENT_INVALID");
+  const theirs = ok<{ id: string }>(await upload(bob.client), 201);
+  const stolen = await ann.client.post("/v1/tasks", {
+    title: "Stolen file",
+    attachmentIds: [theirs.id],
+  });
+  assert.equal(stolen.status, 400);
+
+  // A comment carries files too.
+  const more = ok<{ id: string }>(
+    await upload(bob.client, "notes.pdf", "application/pdf"),
+    201,
+  );
+  const commented = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "Notes attached",
+      attachmentIds: [more.id],
+    }),
+    201,
+  );
+  assert.equal(commented.comments[0]?.attachments[0]?.name, "notes.pdf");
+
+  assert.equal(
+    (await upload(ann.client, "tool.exe", "application/x-msdownload")).status,
+    415,
+  );
+  assert.equal((await upload(learner.client)).status, 403);
+});
+
+await test("a chat message becomes a task; its files come by reference; asking again answers the same task", async () => {
+  const room = ok<{ room: { id: string } }>(
+    await admin.post("/v1/chat/team-rooms", {
+      title: "Tasks from chat",
+      memberIds: [ann.userId, bob.userId],
+    }),
+    201,
+  ).room.id;
+  const said = ok<{ message: { seq: number } }>(
+    await ann.client.post(`/v1/chat/rooms/${room}/messages`, {
+      clientId: crypto.randomUUID(),
+      body: "Please fix the broken checkout page",
+    }),
+    201,
+  ).message;
+  const storageKey = `protected/chat/${crypto.randomUUID()}.jpg`;
+  await flow.database
+    .insertInto("chat_uploads")
+    .values({
+      id: crypto.randomUUID(),
+      owner_id: ann.userId,
+      room_id: room,
+      kind: "image",
+      mime_type: "image/jpeg",
+      file_name: "checkout.jpg",
+      size_bytes: 16,
+      width: null,
+      height: null,
+      duration_ms: null,
+      waveform: null,
+      storage_key: storageKey,
+      status: "attached",
+      message_seq: said.seq,
+    })
+    .execute();
+  const dir = `${process.cwd()}/.data/chat-uploads`;
+  await mkdir(dir, { recursive: true });
+  const diskFile = `${dir}/${storageKey.split("/").pop()}`;
+  await writeFile(diskFile, "fake-image-bytes");
+  try {
+    const made = ok<TaskDetailResponse>(
+      await ann.client.post("/v1/tasks/from-message", {
+        roomId: room,
+        seq: said.seq,
+        assigneeId: bob.userId,
+      }),
+      201,
+    );
+    assert.equal(made.task.title, "Please fix the broken checkout page");
+    assert.equal(made.description, "Please fix the broken checkout page");
+    assert.equal(made.task.source.kind, "chat");
+    assert.equal(made.task.source.roomId, room);
+    assert.equal(made.task.source.seq, said.seq);
+    assert.equal(made.task.source.roomTitle, "Tasks from chat");
+    assert.equal(made.attachments.length, 1);
+
+    // Bob, not in the chat's membership for ann's view, still opens the file.
+    assert.ok(opened(await bob.client.get(made.attachments[0]!.url)));
+    assert.equal((await eve.client.get(made.attachments[0]!.url)).status, 404);
+
+    const again = ok<TaskDetailResponse>(
+      await bob.client.post("/v1/tasks/from-message", {
+        roomId: room,
+        seq: said.seq,
+      }),
+    );
+    assert.equal(again.task.id, made.task.id, "one task per message");
+
+    // Not in the chat: no such message.
+    const outsider = await eve.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+    });
+    assert.equal(outsider.status, 404);
+
+    // Chat clearing out its file rows must not delete a file a task uses.
+    const uploadId = (
+      await flow.database
+        .selectFrom("chat_uploads")
+        .select("id")
+        .where("storage_key", "=", storageKey)
+        .executeTakeFirstOrThrow()
+    ).id;
+    const unused = await flow.database
+      .transaction()
+      .execute((trx) =>
+        createChatRepository().deleteUploadsKeepingShared(trx, [uploadId]),
+      );
+    assert.deepEqual(unused, [], "the task still uses the stored file");
+    const after = ok<TaskDetailResponse>(
+      await bob.client.get(`/v1/tasks/${made.task.id}`),
+    );
+    assert.equal(after.attachments.length, 1);
+  } finally {
+    await rm(diskFile, { force: true });
+  }
 });
 
 await flow.close();

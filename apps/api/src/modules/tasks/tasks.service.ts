@@ -1,9 +1,14 @@
+import { extname } from "node:path";
+import type { Readable } from "node:stream";
+
 import {
+  TASK_ATTACHMENT_MAX_BYTES,
   TASKS_PAGE_SIZE,
   type TaskCommentRequest,
   type TaskCreateRequest,
   type TaskDetailResponse,
   type TaskForwardRequest,
+  type TaskFromMessageRequest,
   type TaskListQuery,
   type TaskListResponse,
   type TaskPriority,
@@ -15,7 +20,17 @@ import {
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Kysely } from "kysely";
 
+import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import type { AppServices } from "../../services/index.ts";
+import {
+  DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
+  createDiscussionUploadStore,
+  getDiscussionAttachmentDisposition,
+  isAllowedExtensionForMimeType,
+  isSupportedDiscussionUploadMimeType,
+} from "../discussion-uploads/index.ts";
+import { createStorageGuard } from "../storage/index.ts";
 import { markdownToPlainText, snippetFrom } from "../support/support.text.ts";
 import { createTasksAccess } from "./tasks.access.ts";
 import { assertRealDay, indiaClock } from "./tasks.dates.ts";
@@ -33,8 +48,35 @@ import {
 } from "./tasks.presenters.ts";
 import * as repository from "./tasks.repository.ts";
 
+const OBJECT_PREFIX = "protected/task-uploads";
+const DAILY_UPLOAD_BYTES = 500 * 1024 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A signed link to a file is good for this long, then asked for again. */
+const FILE_LINK_SECONDS = 15 * 60;
+
+/** A file as the route receives it, before it is stored. */
+export interface IncomingTaskFile {
+  filename: string;
+  mimetype: string;
+  stream: Readable;
+  isTruncated: () => boolean;
+  /** Fields sent after the file are only readable once it is stored. */
+  dimensions: () => { width: number | null; height: number | null };
+}
+
+function resolveExtension(fileName: string, mimeType: string): string {
+  const ext = extname(fileName).toLowerCase();
+  if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
+  return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
+}
+
+const hasObjectStorage = () =>
+  Boolean(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY);
+
 const notFound = () =>
   httpError(404, "TASK_NOT_FOUND", "We couldn't find this task.");
+const notFound404 = () =>
+  httpError(404, "TASK_ATTACHMENT_NOT_FOUND", "File not found.");
 const forbidden = () =>
   httpError(403, "TASK_FORBIDDEN", "You can't do that with this task.");
 
@@ -57,10 +99,47 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
  */
 export function createTasksService({
   database,
+  services,
 }: {
   database: Kysely<Database>;
+  services: AppServices;
 }) {
   const access = createTasksAccess(database);
+  const storageGuard = createStorageGuard();
+  const uploadStore = createDiscussionUploadStore(services.storage, {
+    objectPrefix: OBJECT_PREFIX,
+    diskDirectory: `${process.cwd()}/.data/task-uploads`,
+  });
+  // Files that came from chat are read where chat keeps them.
+  const chatStore = createDiscussionUploadStore(services.storage, {
+    objectPrefix: "protected/chat",
+    diskDirectory: `${process.cwd()}/.data/chat-uploads`,
+  });
+  const fileNameOf = (storageKey: string) => storageKey.split("/").pop() ?? "";
+
+  /** The person's own unsent uploads become the task's (or comment's) files. */
+  async function claimFiles(
+    db: DatabaseExecutor,
+    userId: string,
+    ids: readonly string[] | undefined,
+    target: { taskId: string; commentId?: string },
+  ) {
+    const wanted = [...new Set(ids ?? [])];
+    if (wanted.length === 0) return;
+    const claimed = await repository.claimAttachments(
+      db,
+      userId,
+      wanted,
+      target,
+    );
+    if (claimed !== wanted.length) {
+      throw httpError(
+        400,
+        "TASK_ATTACHMENT_INVALID",
+        "One of the files can't be attached. Upload it again.",
+      );
+    }
+  }
 
   async function peopleFor(
     db: DatabaseExecutor,
@@ -199,6 +278,7 @@ export function createTasksService({
           to: people.get(assigneeId)?.name ?? null,
         });
       }
+      await claimFiles(trx, userId, body.attachmentIds, { taskId: id });
       return id;
     });
     return await detail(userId, taskId);
@@ -435,13 +515,15 @@ export function createTasksService({
     await database.transaction().execute(async (trx) => {
       await loadVisible(trx, userId, taskId, { forUpdate: true });
       const plainText = markdownToPlainText(body.content);
+      const commentId = crypto.randomUUID();
       await repository.insertComment(trx, {
-        id: crypto.randomUUID(),
+        id: commentId,
         taskId,
         authorId: userId,
         content: body.content,
         plainText,
       });
+      await claimFiles(trx, userId, body.attachmentIds, { taskId, commentId });
       await repository.addEvent(trx, {
         taskId,
         actorId: userId,
@@ -498,6 +580,231 @@ export function createTasksService({
     return await detail(userId, taskId);
   }
 
+  /**
+   * Makes a task from a chat message the person is in: its text becomes the
+   * description, its files come along by reference. A message has one task:
+   * asking again answers the existing one.
+   */
+  async function createFromMessage(
+    userId: string,
+    body: TaskFromMessageRequest,
+  ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    assertRealDay(body.dueOn);
+    const message = await repository.findChatMessageFor(
+      database,
+      userId,
+      body.roomId,
+      body.seq,
+    );
+    if (!message) {
+      throw httpError(
+        404,
+        "TASK_MESSAGE_NOT_FOUND",
+        "We couldn't find that message.",
+      );
+    }
+    const existing = await repository.findTaskBySource(
+      database,
+      body.roomId,
+      body.seq,
+    );
+    if (existing) {
+      return {
+        detail: await detail(userId, String(existing.id)),
+        created: false,
+      };
+    }
+    const description = message.body.trim();
+    const title =
+      body.title ?? snippetFrom(markdownToPlainText(description), 120);
+    if (!title) {
+      throw httpError(
+        400,
+        "TASK_TITLE_REQUIRED",
+        "This message has only files. Give the task a title.",
+      );
+    }
+    // Left out: the other person in a private chat, else the maker.
+    const assigneeId =
+      body.assigneeId === undefined
+        ? message.isDirect && message.onlyOtherId
+          ? message.onlyOtherId
+          : userId
+        : body.assigneeId;
+    await assertAssignable(assigneeId);
+    const taskId = await database.transaction().execute(async (trx) => {
+      const created = await repository.insertTask(trx, {
+        title,
+        description,
+        plainText: markdownToPlainText(description),
+        priority: body.priority ?? "medium",
+        dueOn: body.dueOn ?? null,
+        assigneeId,
+        createdBy: userId,
+        sourceKind: "chat",
+        sourceRoomId: body.roomId,
+        sourceMessageSeq: body.seq,
+      });
+      const id = String(created.id);
+      await repository.addEvent(trx, {
+        taskId: id,
+        actorId: userId,
+        kind: "created",
+        to: title,
+      });
+      if (assigneeId && assigneeId !== userId) {
+        const people = await peopleFor(trx, [assigneeId]);
+        await repository.addEvent(trx, {
+          taskId: id,
+          actorId: userId,
+          kind: "assigned",
+          to: people.get(assigneeId)?.name ?? null,
+        });
+      }
+      await repository.copyChatFilesToTask(trx, id, body.roomId, body.seq);
+      return id;
+    });
+    return { detail: await detail(userId, taskId), created: true };
+  }
+
+  /** Removes this person's uploads they never sent, a day after they were made. */
+  async function tidyAbandonedUploads(userId: string) {
+    const abandoned = await repository.listAbandonedAttachments(
+      database,
+      userId,
+      new Date(Date.now() - DAY_MS),
+    );
+    if (abandoned.length === 0) return;
+    const removed = await repository.deleteUnclaimedAttachments(
+      database,
+      abandoned.map((row) => row.id),
+    );
+    await Promise.all(
+      removed.map((row) => uploadStore.remove(fileNameOf(row.storage_key))),
+    );
+  }
+
+  /** Stores a file to send with a task or comment (by its id, afterwards). */
+  async function uploadAttachment(
+    userId: string,
+    file: IncomingTaskFile,
+    roles: readonly string[] = [],
+  ) {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    if (!isSupportedDiscussionUploadMimeType(file.mimetype)) {
+      throw httpError(
+        415,
+        "UNSUPPORTED_MEDIA_TYPE",
+        "Choose an image, a video, a PDF or a document.",
+      );
+    }
+    const usedBytes = await repository.uploadedBytesSince(
+      database,
+      userId,
+      new Date(Date.now() - DAY_MS),
+    );
+    if (usedBytes >= DAILY_UPLOAD_BYTES) {
+      throw httpError(
+        429,
+        "UPLOAD_QUOTA_EXCEEDED",
+        "You've added a lot of files today. Try again tomorrow.",
+      );
+    }
+    await storageGuard.precheck(database, { userId, roles, bytes: 0 });
+    const id = crypto.randomUUID();
+    const fileName = `${id}${resolveExtension(file.filename, file.mimetype)}`;
+    const stored = await uploadStore.putNamedFromStream({
+      fileName,
+      mimeType: file.mimetype,
+      stream: file.stream,
+    });
+    if (stored.size > TASK_ATTACHMENT_MAX_BYTES || file.isTruncated()) {
+      await uploadStore.remove(fileName);
+      throw httpError(413, "PAYLOAD_TOO_LARGE", "Files can be up to 50 MB.");
+    }
+    if (stored.size === 0) {
+      await uploadStore.remove(fileName);
+      throw httpError(400, "EMPTY_FILE", "This file is empty.");
+    }
+    const row = {
+      id,
+      ownerId: userId,
+      kind: file.mimetype.startsWith("image/")
+        ? "image"
+        : file.mimetype.startsWith("video/")
+          ? "video"
+          : file.mimetype.startsWith("audio/")
+            ? "audio"
+            : "file",
+      storageKey: `${OBJECT_PREFIX}/${fileName}`,
+      fileName: file.filename.slice(0, 255) || fileName,
+      mimeType: file.mimetype,
+      fileSize: stored.size,
+      ...file.dimensions(),
+    };
+    try {
+      await database.transaction().execute(async (trx) => {
+        await storageGuard.assertCanStore(trx, {
+          userId,
+          roles,
+          bytes: row.fileSize,
+        });
+        await repository.insertAttachment(trx, row);
+      });
+    } catch (error) {
+      await uploadStore.remove(fileName);
+      throw error;
+    }
+    void tidyAbandonedUploads(userId).catch(() => undefined);
+    return presentAttachment({
+      id,
+      comment_id: null,
+      kind: row.kind,
+      file_name: row.fileName,
+      mime_type: row.mimeType,
+      file_size: String(row.fileSize),
+      width: row.width,
+      height: row.height,
+      duration_ms: null,
+    });
+  }
+
+  /**
+   * A file for its uploader while unsent; once sent, for anyone who may see
+   * the task. A signed link when files are in object storage.
+   */
+  async function openAttachment(viewerId: string, attachmentId: string) {
+    const file = await repository.findAttachment(database, attachmentId);
+    if (!file) throw notFound404();
+    const allowed = file.task_id
+      ? access.isInvolved(viewerId, file) || (await access.canReadAll(viewerId))
+      : file.owner_id === viewerId;
+    if (!allowed) throw notFound404();
+    const disposition = getDiscussionAttachmentDisposition(
+      file.mime_type,
+      file.file_name,
+    );
+    if (hasObjectStorage()) {
+      const url = await services.storage.getPresignedGetUrl(
+        file.storage_key,
+        FILE_LINK_SECONDS,
+        { responseContentDisposition: disposition },
+      );
+      return { kind: "redirect" as const, url, maxAge: FILE_LINK_SECONDS - 60 };
+    }
+    const store = file.chat_upload_id ? chatStore : uploadStore;
+    const stored = await store.get(fileNameOf(file.storage_key));
+    if (!stored) throw notFound404();
+    return {
+      kind: "stream" as const,
+      stream: stored.stream,
+      size: stored.size,
+      mimeType: file.mime_type,
+      disposition,
+    };
+  }
+
   /** The people a task can be given or forwarded to. */
   async function team(
     userId: string,
@@ -512,6 +819,9 @@ export function createTasksService({
 
   return {
     create,
+    createFromMessage,
+    uploadAttachment,
+    openAttachment,
     list,
     stats,
     detail,

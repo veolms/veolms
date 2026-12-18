@@ -1,5 +1,10 @@
+import fastifyMultipart from "@fastify/multipart";
 import { normalizeIP } from "@fastify/rate-limit";
 import {
+  TASK_ATTACHMENT_MAX_BYTES,
+  taskAttachmentParamsSchema,
+  taskAttachmentSchema,
+  taskFromMessageRequestSchema,
   taskCommentEditRequestSchema,
   taskCommentParamsSchema,
   taskCommentRequestSchema,
@@ -35,8 +40,15 @@ function perUser(max: number, timeWindow: string) {
 }
 
 const tasksRoutes: RoutePlugin = async (app, options) => {
+  await app.register(fastifyMultipart, {
+    limits: { files: 1, fields: 4, fileSize: TASK_ATTACHMENT_MAX_BYTES },
+  });
+
   const { signedIn } = createPermissionPreHandlers(options.database);
-  const service = createTasksService({ database: options.database });
+  const service = createTasksService({
+    database: options.database,
+    services: options.services,
+  });
   const controller = createTasksController({ service });
   const tags = ["Tasks"];
   const detailResponse = (description: string) =>
@@ -61,6 +73,67 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.create,
+  );
+
+  app.post(
+    "/tasks/from-message",
+    {
+      config: { rateLimit: perUser(60, "1 hour") },
+      preHandler: [...signedIn],
+      schema: {
+        operationId: "createTaskFromMessage",
+        tags,
+        summary: "Make a task from a chat message, with its files",
+        body: taskFromMessageRequestSchema,
+        response: {
+          200: detailResponse("The message already had a task."),
+          201: detailResponse("The new task."),
+          400: errorResponse("Invalid day or assignee, or a title is needed"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Not on the team"),
+          404: errorResponse("No such message in a chat you are in"),
+        },
+      },
+    },
+    controller.createFromMessage,
+  );
+
+  app.post(
+    "/tasks/attachments",
+    {
+      config: { rateLimit: perUser(30, "1 minute") },
+      preHandler: [...signedIn],
+      schema: {
+        operationId: "uploadTaskAttachment",
+        tags,
+        summary: "Upload a file to send with a task or comment",
+        consumes: ["multipart/form-data"],
+        response: {
+          201: jsonResponse("The stored file.", taskAttachmentSchema),
+          400: errorResponse("File is required"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Not on the team, or no storage space left"),
+          413: errorResponse("File is too large"),
+          415: errorResponse("File type not supported"),
+          429: errorResponse("Too many files"),
+        },
+      },
+    },
+    controller.uploadAttachment,
+  );
+
+  app.get(
+    "/tasks/attachments/:attachmentId",
+    {
+      preHandler: signedIn,
+      schema: {
+        operationId: "getTaskAttachment",
+        tags,
+        summary: "Open a file on a task or comment",
+        params: taskAttachmentParamsSchema,
+      },
+    },
+    controller.openAttachment,
   );
 
   app.get(

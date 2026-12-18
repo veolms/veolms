@@ -59,6 +59,10 @@ export const taskSourceSchema = z.object({
 });
 export type TaskSource = z.infer<typeof taskSourceSchema>;
 
+export const taskAttachmentParamsSchema = z.strictObject({
+  attachmentId: z.uuid(),
+});
+
 export const taskAttachmentSchema = z.object({
   id: z.uuid(),
   kind: z.string(),
