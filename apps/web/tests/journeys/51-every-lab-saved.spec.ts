@@ -144,3 +144,26 @@ test("Undo of a brand-new lab leaves no error behind", async ({
     0,
   );
 });
+
+test("a lab title cleared and left puts the name back and says why", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await makeLab(course, LAB_1, "double");
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+  await labInList(page, LAB_1).click({ timeout: 90_000 });
+  await page.getByRole("tab", { name: "Settings" }).click({ timeout: 60_000 });
+
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("");
+  await title.press("Tab");
+  await expect(title).toHaveValue(LAB_1);
+  await expect(page.getByText("A name can't be empty.")).toBeVisible();
+});

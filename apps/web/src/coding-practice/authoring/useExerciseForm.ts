@@ -110,19 +110,25 @@ export function useExerciseForm(exercise: CodingExercise) {
   const savedTitleRef = useRef(serverForm.title);
   savedTitleRef.current = serverForm.title;
   const [nameNotice, setNameNotice] = useState<string | null>(null);
+  // The name put back with the line: the line stays until the title changes
+  // from it (typing), not just because it is no longer empty.
+  const putBackTitleRef = useRef<string | null>(null);
   const putBackSavedTitle = useCallback(
     (say: boolean) => {
       const now = currentForm();
       if (now.title !== savedTitleRef.current)
         writeForm({ ...now, title: savedTitleRef.current });
-      if (say) setNameNotice(EMPTY_NAME_MESSAGE);
+      if (say) {
+        putBackTitleRef.current = savedTitleRef.current;
+        setNameNotice(EMPTY_NAME_MESSAGE);
+      }
     },
     [currentForm, writeForm],
   );
   const titleBoxPath = `lab:${exercise.id}.title`;
   useEffect(() => {
     if (form.title.trim()) {
-      setNameNotice(null);
+      if (form.title !== putBackTitleRef.current) setNameNotice(null);
       return;
     }
     // Being typed: leaving the box puts the name back.
