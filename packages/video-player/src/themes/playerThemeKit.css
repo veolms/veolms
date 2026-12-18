@@ -800,6 +800,47 @@
   box-shadow: var(--video-player-control-shadow) !important;
 }
 
+/* Frost's controls are bare: no tint, no blur, no glass shadow behind the
+   play key, the keys beside it, the time, Lessons, full screen and the rest,
+   so the picture (a face in the corner) shows through. Their icons keep their
+   glow and the text a shadow, which is what keeps them readable. Everything
+   that paints a control reads these three, so this is the one place. Only
+   the Settings button below is glass (the user's call, after the Lessons
+   button sat blurred over a face). */
+[data-player-theme="frost"]
+  :is(
+    [data-lesson-player-controls],
+    [data-lesson-central-controls],
+    [data-player-bottom-corner-controls-layer],
+    [data-mobile-player-corner]
+  ) {
+  --video-player-control-surface: transparent;
+  --video-player-control-backdrop: none;
+  --video-player-control-shadow: none;
+  --video-player-play-surface: transparent;
+  --video-player-play-text: var(--video-player-control-text);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
+}
+
+/* The Settings button is the one piece of glass: Frost's own control
+   surface, blur and shadow (the same values as the theme's tokens). In the
+   base layer, as the kit's other rules that must beat the button's own
+   important utilities (`!bg-transparent`, `!shadow-none`). */
+@layer base {
+  [data-player-theme="frost"]
+    button[data-player-control][aria-label="Settings"] {
+    --video-player-control-surface: rgb(12 18 28 / 0.16);
+    --video-player-control-backdrop: blur(8px) saturate(1.5) brightness(0.84);
+    --video-player-control-shadow:
+      inset 0 1px 3px rgb(255 255 255 / 0.22),
+      inset 0 0 12px rgb(255 255 255 / 0.05), 0 6px 20px rgb(4 12 24 / 0.18);
+    background-color: var(--video-player-control-surface) !important;
+    box-shadow: var(--video-player-control-shadow) !important;
+    -webkit-backdrop-filter: var(--video-player-control-backdrop);
+    backdrop-filter: var(--video-player-control-backdrop);
+  }
+}
+
 /* Glass that is glass from its first frame. Chrome blurs only what is
    inside a parent that is part-way through an opacity fade, so the keys
    came up see-through and frosted only once their layer's fade ended. In
@@ -930,8 +971,8 @@
     0 8px 24px rgb(4 12 24 / 0.22);
 }
 
-/* Every icon gives off a little light, as the control panel's do; the
-   white play key glows round its disc instead (its icon is dark). */
+/* Every icon gives off a little light, as the control panel's do (the
+   play key too: its disc is gone, so its icon is white like the rest). */
 [data-player-theme="frost"]
   :is(
     [data-player-control],
@@ -942,16 +983,9 @@
   filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.4));
 }
 
-[data-player-theme="frost"] [data-player-control-cluster="playback"] svg {
-  filter: none;
-}
-
 [data-player-theme="frost"]:not([data-player-theme="youtube"])
   [data-player-control-cluster="playback"][data-player-control-cluster][class] {
-  box-shadow:
-    inset 0 -1px 2px rgb(11 22 34 / 0.14),
-    0 0 18px rgb(255 255 255 / 0.3),
-    0 6px 18px rgb(4 12 24 / 0.22) !important;
+  box-shadow: none !important;
 }
 
 /* A switch that is on glows white (Frost's accent is plain white). */
