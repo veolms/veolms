@@ -218,9 +218,12 @@ export function useSubmitWithRetry(
   // A submit left on the device by an earlier visit goes out now.
   useEffect(() => {
     const pending = readPendingSubmit(assignmentId);
-    if (pending && pending.versionId === lesson.exercise.versionId)
-      send(pending);
-    else if (pending) writePendingSubmit(assignmentId, null);
+    if (pending && pending.versionId === lesson.exercise.versionId) {
+      // Its run is fixed now, so a back-online resend while it is still out keeps it.
+      const restored = ++run.current;
+      waitingRun.current = restored;
+      send(pending, restored);
+    } else if (pending) writePendingSubmit(assignmentId, null);
     const onOnline = () => {
       const waiting = readPendingSubmit(assignmentId);
       if (waiting) send(waiting, waitingRun.current ?? undefined);

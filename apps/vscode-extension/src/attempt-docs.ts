@@ -143,7 +143,13 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
         { attemptId: null, suiteHash: latest.suiteHash, status: "local" },
         who,
       );
-      for (const f of old) await deps.writeFile(lab.folder, f.path, f.content);
+      // The backup stays with its author; the folder is written only while that account is still signed in.
+      const stillOwner = async () =>
+        !chosen || (await deps.attempts.who(lab.labKey)) === who;
+      for (const f of old) {
+        if (!(await stillOwner())) return false;
+        await deps.writeFile(lab.folder, f.path, f.content);
+      }
       return true;
     },
   };

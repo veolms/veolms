@@ -23,7 +23,7 @@ const realExit = process.exit.bind(process);
 // keeps the originals it reports through; every other built-in is covered by pristine().
 const rawWrite = writeSync;
 // The line is encoded by hand: Buffer.from and TextEncoder run code the learner can lock.
-const NativeUint8Array = Uint8Array;
+const nativeSlice = String.prototype.slice;
 const nativeCharCodeAt = String.prototype.charCodeAt;
 const HEX = "0123456789abcdef";
 const nativeCreate = Object.create;
@@ -45,8 +45,8 @@ const SOURCE_EXTENSIONS = [
   ".tsx",
 ];
 
-/** ASCII bytes of a JSON text: every non-ASCII character becomes a backslash-u escape, which JSON.parse reads back. */
-function asciiBytes(text: string) {
+/** A JSON text in ASCII only: every non-ASCII character becomes a backslash-u escape, which JSON.parse reads back. */
+function asciiText(text: string) {
   let ascii = "";
   for (let i = 0; i < text.length; i++) {
     const code = nativeApply(nativeCharCodeAt, text, [i]) as number;
@@ -59,10 +59,7 @@ function asciiBytes(text: string) {
           HEX[(code >> 4) & 15] +
           HEX[code & 15];
   }
-  const bytes = new NativeUint8Array(ascii.length);
-  for (let i = 0; i < ascii.length; i++)
-    bytes[i] = nativeApply(nativeCharCodeAt, ascii, [i]) as number;
-  return bytes;
+  return ascii;
 }
 
 function send(message: Record<string, unknown>, done = false) {
@@ -75,14 +72,15 @@ function send(message: Record<string, unknown>, done = false) {
   // newline keeps a learner's unfinished line from swallowing ours; a null prototype keeps an
   // Object.prototype.toJSON from rewriting the message.
   const plain = nativeAssign(nativeCreate(null), message);
-  const bytes = asciiBytes(
+  // A string, never a typed array: fs.writeSync reads a buffer's byteLength, and learner
+  // code can put a getter there (or on length) that rewrites the bytes. A string's length
+  // cannot be hooked, and in ASCII one character is one byte written.
+  const line = asciiText(
     "\n" + PREFIX + nonce + " " + nativeStringify(plain) + "\n",
   );
-  const total = bytes.length;
-  for (let offset = 0; offset < total;) {
+  for (let offset = 0; offset < line.length;) {
     try {
-      // An explicit length: fs.writeSync would otherwise read buffer.byteLength.
-      offset += rawWrite(1, bytes, offset, total - offset);
+      offset += rawWrite(1, nativeApply(nativeSlice, line, [offset]) as string);
     } catch (error) {
       if ((error as { code?: string }).code !== "EAGAIN") throw error;
     }

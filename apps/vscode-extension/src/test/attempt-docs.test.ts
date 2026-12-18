@@ -37,6 +37,7 @@ describe("attempt docs", () => {
     current: CodingFile[],
     account?: (site: string) => Promise<string | undefined>,
     onSave?: () => void,
+    onRead?: () => void,
   ) {
     const attempts = createAttempts(join(dir, String(Math.random())), account);
     const log: string[] = [];
@@ -57,7 +58,7 @@ describe("attempt docs", () => {
         log.push("save");
         onSave?.();
       },
-      readFiles: async () => current,
+      readFiles: async () => (onRead?.(), current),
       writeFile: async (_f, path, content) => {
         log.push("write");
         written.push([path, content]);
@@ -176,6 +177,28 @@ describe("attempt docs", () => {
       [{ path: "server.js", content: "now" }],
       async () => who,
       () => void (who = "u2"),
+    );
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(1, 1),
+      "v1",
+      { attemptId: "a-1", suiteHash: "h", status: "confirmed" },
+    );
+    assert.equal(
+      await s.docs.restore(lab, 1, { who: "u1", attemptId: "a-1" }),
+      false,
+    );
+    assert.deepEqual(s.written, []);
+  });
+
+  it("a Restore writes nothing when the account changes while the current code is being kept", async () => {
+    let who: string | undefined = "u1";
+    const s = setup(
+      [{ path: "server.js", content: "now" }],
+      async () => who,
+      undefined,
+      () => void (who = "u2"), // B signs in after the save, while the code is read and kept
     );
     await s.attempts.add(
       lab.labKey,

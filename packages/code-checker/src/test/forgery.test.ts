@@ -417,6 +417,41 @@ test("locking Buffer.from does not pass a wrong script test", async () => {
   assertFailed(report);
 });
 
+// A getter on the shared typed-array prototype rewrites the bytes it is asked about.
+const HOOK_TYPED_ARRAY = (
+  key: string,
+) => `const proto = Object.getPrototypeOf(Uint8Array.prototype);
+const own = Object.getOwnPropertyDescriptor(proto, "${key}").get;
+const from = '"passed":false', to = '"passed":true ';
+Object.defineProperty(proto, "${key}", { configurable: true, get() {
+  const n = Reflect.apply(own, this, []);
+  for (let i = 0; i + from.length <= n; i++) {
+    let hit = true;
+    for (let j = 0; j < from.length; j++) if (this[i + j] !== from.charCodeAt(j)) hit = false;
+    if (hit) for (let j = 0; j < to.length; j++) this[i + j] = to.charCodeAt(j);
+  }
+  return n;
+} });`;
+
+for (const key of ["length", "byteLength"]) {
+  test(`a getter on typed-array ${key} does not pass a wrong answer`, async () => {
+    const report = await run(
+      lab(`${HOOK_TYPED_ARRAY(key)}\nexports.add = () => 1;`, 2),
+    );
+    assertFailed(report);
+  });
+
+  test(`a getter on typed-array ${key} does not pass a wrong script test`, async () => {
+    const report = await run(
+      nodeLab(
+        HOOK_TYPED_ARRAY(key),
+        `require('./index.js'); test("t", () => expect(1).toBe(2));`,
+      ),
+    );
+    assertFailed(report);
+  });
+}
+
 test("replacing the global Array while the answer is copied does not pass a wrong answer", async () => {
   const report = await run(
     lab(
