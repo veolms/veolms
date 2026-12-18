@@ -2439,6 +2439,10 @@ export function useQuizAuthoring({
   const handleAddNewQuestion = (
     newType: QuizQuestionType = "single_choice",
   ) => {
+    if (!quizId && isPageMode) {
+      addWhenReadyRef.current = newType;
+      return;
+    }
     if (!quizId) {
       const nextIdx = draftQuestions.length + 1;
       const newQuestion: QuizBuilderQuestionDraft = {
@@ -2617,6 +2621,17 @@ export function useQuizAuthoring({
       },
     );
   };
+
+  // A question asked for before the lesson's quiz exists (the first touch of
+  // the Quiz part makes it): added as soon as it does, not lost with the
+  // local draft the quiz then replaces.
+  const addWhenReadyRef = useRef<QuizQuestionType | null>(null);
+  useEffect(() => {
+    if (!quizId || !version || !addWhenReadyRef.current) return;
+    const wanted = addWhenReadyRef.current;
+    addWhenReadyRef.current = null;
+    handleAddNewQuestion(wanted);
+  });
 
   const flushAssignmentPersistence = useCallback(() => {
     if (isPageMode || !assignment || !editsSettings) return;
@@ -4007,8 +4022,13 @@ export function useQuizAuthoring({
     void askDelete({
       kind: "quiz from this lesson",
       name: labelTitle,
-      detail:
-        "The quiz will remain safely in your quiz library and can be re-attached later.",
+      // The panel is rebuilt when the quiz leaves the lesson, which takes its
+      // unsent changes with it.
+      detail: `The quiz will remain safely in your quiz library and can be re-attached later.${
+        hasUnsavedPageChanges
+          ? " Unsaved changes to this quiz will be lost."
+          : ""
+      }`,
       uses: effectiveCourseId
         ? () => getThingUses("quiz", targetQuizId)
         : undefined,
@@ -4031,6 +4051,7 @@ export function useQuizAuthoring({
     effectiveCourseId,
     effectiveLessonId,
     getThingUses,
+    hasUnsavedPageChanges,
     isPageMode,
     onQuizDeleted,
     pushPendingDelete,
