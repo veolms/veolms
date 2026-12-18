@@ -141,6 +141,14 @@ export function createPaymentRecoveryWorker({
           { paymentId: payment.id, orderId: result.orderId },
           "Payment recovered and fulfilled via gateway order verification",
         );
+        // Delivered without an add-on the buyer already had: its money
+        // goes back.
+        if (result.orderId && result.bumpRefundKeys) {
+          await extraPaymentRefunds.refundHeldAddOns(
+            result.orderId,
+            result.bumpRefundKeys,
+          );
+        }
         if (result.orderId && result.userId) {
           // See duplicate-purchase.ts: a recovered payment is often the one
           // for an order the buyer had already replaced and paid again.

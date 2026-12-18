@@ -4,6 +4,7 @@ import type { Executor } from "../shared/repository.types.ts";
 import {
   AUTO_REFUND_RETRY_MIN_MS,
   autoRefundKey,
+  bumpAutoRefundKey,
 } from "../payments/extra-payment.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../payments/surplus-payment.ts";
 
@@ -417,6 +418,40 @@ export async function listDueAutoRefunds(
     .where("r.idempotency_key", "like", `${autoRefundKey("")}%`)
     .where("p.error_code", "=", SURPLUS_CAPTURE_ERROR_CODE)
     .where("p.status", "in", ["captured", "refunded"])
+    .where("p.gateway_provider", "in", [...input.gatewayProviders])
+    .where("p.gateway_payment_id", "is not", null)
+    .where(
+      sql<boolean>`(
+        r.updated_at <= r.created_at
+        or ${input.now}::timestamptz - r.updated_at
+          >= greatest(make_interval(secs => ${minWaitSeconds}::double precision), r.updated_at - r.created_at)
+      )`,
+    )
+    .orderBy("r.updated_at", "asc")
+    .orderBy("r.id", "asc")
+    .limit(input.limit ?? 100)
+    .execute();
+}
+
+/**
+ * Automatic refunds of add-on lines the buyer already had
+ * (bumpAutoRefundKey), reserved and not yet accepted by the gateway, and
+ * due for an attempt now by the same rule as listDueAutoRefunds. Only
+ * payments of the gateways given, with a gateway payment to refund.
+ */
+export async function listDueBumpAutoRefunds(
+  database: Executor,
+  input: { now: Date; gatewayProviders: readonly string[]; limit?: number },
+) {
+  if (input.gatewayProviders.length === 0) return [];
+  const minWaitSeconds = AUTO_REFUND_RETRY_MIN_MS / 1000;
+  return await database
+    .selectFrom("refunds as r")
+    .innerJoin("payments as p", "p.id", "r.payment_id")
+    .select(["r.id", "r.order_id", "r.idempotency_key"])
+    .where("r.status", "=", "pending")
+    .where("r.gateway_refund_id", "is", null)
+    .where("r.idempotency_key", "like", `${bumpAutoRefundKey("")}%`)
     .where("p.gateway_provider", "in", [...input.gatewayProviders])
     .where("p.gateway_payment_id", "is not", null)
     .where(

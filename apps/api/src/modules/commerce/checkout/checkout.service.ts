@@ -465,6 +465,13 @@ export function createCheckoutService({
     if (result.autoRefundReserved) {
       await extraPaymentRefunds.refundExtraPayment(payment.id);
     }
+    // Delivered without an add-on the buyer already had: its money goes back.
+    if (result.orderId && result.bumpRefundKeys) {
+      await extraPaymentRefunds.refundHeldAddOns(
+        result.orderId,
+        result.bumpRefundKeys,
+      );
+    }
     if (result.outcome === "recorded_as_extra") {
       // The order was closed unpaid. The buyer is told why it cannot be
       // continued, as for any order for something they already have.

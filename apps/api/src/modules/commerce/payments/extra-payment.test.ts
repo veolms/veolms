@@ -5,6 +5,8 @@ import {
   AUTO_REFUND_RETRY_MIN_MS,
   autoRefundAttemptDue,
   autoRefundKey,
+  bumpAutoRefundKey,
+  bumpItemIdOfAutoRefundKey,
   classifyAutoRefundFailure,
   decideCapturedPayment,
   describeExtraCaptureForClosedOrder,
@@ -19,6 +21,12 @@ import { applySurplusRefund, refundedSoFar } from "./surplus-payment.ts";
 const gateway = { gateway_provider: "razorpay", amount: 49900 };
 const manual = { gateway_provider: "manual", amount: 49900 };
 const free = { gateway_provider: "free", amount: 0 };
+const courseA = {
+  itemId: "item-a",
+  title: "Course A",
+  lineRole: "primary",
+} as const;
+const addOn = { itemId: "item-b", title: "Add-on", lineRole: "bump" } as const;
 
 await test("only money that came through the gateway can go back through it", () => {
   assert.equal(isGatewayMoney(gateway), true);
@@ -36,7 +44,7 @@ await test("the first payment of an order the buyer has nothing of is delivered"
       decideCapturedPayment({
         orderStatus,
         payment: gateway,
-        heldTitles: [],
+        held: [],
         autoRefund: true,
       }),
       { kind: "fulfil" },
@@ -49,7 +57,7 @@ await test("a late payment on an expired order is honoured when the buyer has no
     decideCapturedPayment({
       orderStatus: "expired",
       payment: gateway,
-      heldTitles: [],
+      held: [],
       autoRefund: true,
     }),
     { kind: "fulfil" },
@@ -66,7 +74,7 @@ await test("a second gateway payment for a paid order is extra and is refunded",
       decideCapturedPayment({
         orderStatus,
         payment: gateway,
-        heldTitles: [],
+        held: [],
         autoRefund: true,
       }),
       { kind: "extra", why: "order_already_paid", refund: true },
@@ -85,7 +93,7 @@ await test("a payment for something the buyer already has is extra and is refund
       decideCapturedPayment({
         orderStatus,
         payment: gateway,
-        heldTitles: ["Course A"],
+        held: [courseA],
         autoRefund: true,
       }),
       { kind: "extra", why: "already_held", refund: true },
@@ -93,12 +101,58 @@ await test("a payment for something the buyer already has is extra and is refund
   }
 });
 
+await test("when the buyer already has only the add-on, the order is delivered and the add-on refunded", () => {
+  for (const orderStatus of [
+    "pending",
+    "payment_processing",
+    "expired",
+  ] as const) {
+    assert.deepEqual(
+      decideCapturedPayment({
+        orderStatus,
+        payment: gateway,
+        held: [addOn],
+        autoRefund: true,
+      }),
+      { kind: "fulfil", refundBumpItemIds: ["item-b"] },
+    );
+  }
+  // The course itself held as well: the whole payment goes back.
+  assert.deepEqual(
+    decideCapturedPayment({
+      orderStatus: "pending",
+      payment: gateway,
+      held: [courseA, addOn],
+      autoRefund: true,
+    }),
+    { kind: "extra", why: "already_held", refund: true },
+  );
+  // An order that cannot be paid any more is not delivered for an add-on.
+  assert.deepEqual(
+    decideCapturedPayment({
+      orderStatus: "cancelled",
+      payment: gateway,
+      held: [addOn],
+      autoRefund: true,
+    }),
+    { kind: "extra", why: "already_held", refund: true },
+  );
+});
+
+await test("an add-on refund key names its line and is never an extra payment's", () => {
+  assert.equal(bumpAutoRefundKey("line-1"), "auto-refund-bump:line-1");
+  assert.equal(bumpItemIdOfAutoRefundKey("auto-refund-bump:line-1"), "line-1");
+  assert.equal(bumpItemIdOfAutoRefundKey(autoRefundKey("pay-1")), null);
+  assert.equal(bumpItemIdOfAutoRefundKey(null), null);
+  assert.equal(isAutoRefundKey(bumpAutoRefundKey("line-1")), false);
+});
+
 await test("with automatic refunds off, a late payment is honoured as before and a surplus is only listed", () => {
   assert.deepEqual(
     decideCapturedPayment({
       orderStatus: "expired",
       payment: gateway,
-      heldTitles: ["Course A"],
+      held: [courseA],
       autoRefund: false,
     }),
     { kind: "fulfil" },
@@ -107,7 +161,7 @@ await test("with automatic refunds off, a late payment is honoured as before and
     decideCapturedPayment({
       orderStatus: "paid",
       payment: gateway,
-      heldTitles: [],
+      held: [],
       autoRefund: false,
     }),
     { kind: "extra", why: "order_already_paid", refund: false },
@@ -119,7 +173,7 @@ await test("a manual transfer or a no-cost payment is never refunded by code", (
     decideCapturedPayment({
       orderStatus: "paid",
       payment: manual,
-      heldTitles: [],
+      held: [],
       autoRefund: true,
     }),
     { kind: "extra", why: "order_already_paid", refund: false },
@@ -129,7 +183,7 @@ await test("a manual transfer or a no-cost payment is never refunded by code", (
     decideCapturedPayment({
       orderStatus: "pending",
       payment: free,
-      heldTitles: ["Course A"],
+      held: [courseA],
       autoRefund: true,
     }),
     { kind: "fulfil" },
@@ -142,7 +196,7 @@ await test("money for a cancelled or failed order the buyer has nothing of is ex
       decideCapturedPayment({
         orderStatus,
         payment: gateway,
-        heldTitles: [],
+        held: [],
         autoRefund: true,
       }),
       { kind: "extra", why: "order_closed", refund: true },
@@ -152,7 +206,7 @@ await test("money for a cancelled or failed order the buyer has nothing of is ex
       decideCapturedPayment({
         orderStatus,
         payment: gateway,
-        heldTitles: ["Course A"],
+        held: [courseA],
         autoRefund: false,
       }),
       { kind: "extra", why: "order_closed", refund: false },
@@ -161,7 +215,7 @@ await test("money for a cancelled or failed order the buyer has nothing of is ex
 });
 
 await test("a cancelled order is not honoured the way an expired one is", () => {
-  const late = { payment: gateway, heldTitles: [], autoRefund: true };
+  const late = { payment: gateway, held: [], autoRefund: true };
   assert.equal(
     decideCapturedPayment({ ...late, orderStatus: "expired" }).kind,
     "fulfil",
@@ -178,7 +232,7 @@ await test("a no-cost payment for a closed order moved no money and is left to t
       decideCapturedPayment({
         orderStatus,
         payment: free,
-        heldTitles: [],
+        held: [],
         autoRefund: true,
       }),
       { kind: "not_fulfillable" },

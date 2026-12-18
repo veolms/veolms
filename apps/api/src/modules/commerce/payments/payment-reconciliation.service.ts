@@ -14,10 +14,12 @@ import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.rep
 import type { FastifyBaseLogger } from "fastify";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
-import { listHeldItemTitles } from "../shared/order-holdings.ts";
+import { listHeldItems } from "../shared/order-holdings.ts";
 import {
   AUTO_REFUND_REASON,
+  BUMP_AUTO_REFUND_REASON,
   autoRefundKey,
+  bumpAutoRefundKey,
   decideCapturedPayment,
   describeExtraCaptureForClosedOrder,
   describeExtraCaptureForHeldItems,
@@ -74,6 +76,13 @@ export interface FinalizePaymentResult {
    * pass sends it if the caller cannot.
    */
   autoRefundReserved?: boolean;
+  /**
+   * The order was delivered without add-on lines the buyer already had,
+   * and a refund of each was reserved under these idempotency keys
+   * (bumpAutoRefundKey). The caller sends them (refundHeldAddOns) once this
+   * has returned; the scheduled pass sends them if the caller cannot.
+   */
+  bumpRefundKeys?: string[];
 }
 
 export interface PaymentReconciliationService {
@@ -132,6 +141,7 @@ export function createPaymentReconciliationService({
     let recordedAsSurplus = false;
     let recordedAsExtra = false;
     let autoRefundReserved = false;
+    const bumpRefundKeys: string[] = [];
 
     await database.transaction().execute(async (trx) => {
       /**
@@ -268,22 +278,25 @@ export function createPaymentReconciliationService({
       //     unpaid order paid through the gateway while automatic refunds
       //     are on (decideCapturedPayment); an order that is already paid
       //     takes the branch below as before.
-      const heldTitles =
+      const held =
         autoRefund &&
         isGatewayMoney(claimed) &&
         !isOrderAlreadyPaid(order.status)
-          ? await listHeldItemTitles(trx, order, now)
+          ? await listHeldItems(trx, order, now)
           : [];
       const decision = decideCapturedPayment({
         orderStatus: order.status,
         payment: claimed,
-        heldTitles,
+        held,
         autoRefund,
       });
       if (decision.kind === "extra" && decision.why === "already_held") {
         await recordExtraPayment(
           claimed,
-          describeExtraCaptureForHeldItems(order.order_number, heldTitles),
+          describeExtraCaptureForHeldItems(
+            order.order_number,
+            held.map((item) => item.title),
+          ),
           decision.refund,
         );
         // The order sold nothing new: it is closed unpaid, as the expiry
@@ -385,13 +398,43 @@ export function createPaymentReconciliationService({
       //    Both access_grants and enrollments use ON CONFLICT DO NOTHING,
       //    providing an additional safety layer on top of the payment gate.
       //    Single shared owner of this two-table write — see course-access.service.ts.
+      //    An add-on line the buyer already had (decideCapturedPayment) is
+      //    left out: they keep what they have, and the line's money goes
+      //    back. Its refund is reserved here, with the payment, so it is
+      //    sent even if the caller never gets to it (the scheduled pass).
+      //    preserve_access: the access the buyer has to it is not this
+      //    order's to take away.
       const orderItems = await orderRepo.listOrderItems(trx, order.id);
+      const refundBumpItemIds = new Set(
+        decision.kind === "fulfil" ? (decision.refundBumpItemIds ?? []) : [],
+      );
       enrolledCourseIds = await courseAccessService.grantAccessForOrder(
         trx,
         order,
-        orderItems,
+        orderItems.filter((item) => !refundBumpItemIds.has(item.id)),
         now,
       );
+      for (const item of orderItems) {
+        if (!refundBumpItemIds.has(item.id) || item.final_amount <= 0) continue;
+        const key = bumpAutoRefundKey(item.id);
+        await refundRepo.insertRefund(trx, {
+          id: crypto.randomUUID(),
+          order_id: order.id,
+          order_item_id: item.id,
+          payment_id: claimed.id,
+          gateway_refund_id: null,
+          amount: item.final_amount,
+          currency: claimed.currency,
+          reason: BUMP_AUTO_REFUND_REASON,
+          status: "pending",
+          created_by: null,
+          idempotency_key: key,
+          preserve_access: true,
+          created_at: now,
+          updated_at: now,
+        });
+        bumpRefundKeys.push(key);
+      }
 
       // 4b. The affiliate's commissions, if the order has affiliate credit:
       //     written with the payment so a sale is never paid without them,
@@ -453,6 +496,7 @@ export function createPaymentReconciliationService({
       orderId,
       userId,
       enrollmentCount: enrolledCourseIds.length,
+      ...(bumpRefundKeys.length > 0 ? { bumpRefundKeys } : {}),
     };
   }
 

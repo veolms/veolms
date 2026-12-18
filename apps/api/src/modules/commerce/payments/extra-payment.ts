@@ -39,6 +39,32 @@ export function isAutoRefundKey(key: string | null | undefined): boolean {
 }
 
 /**
+ * The reason on the refund of an add-on line the buyer already had when
+ * the order was paid (the order itself is delivered).
+ */
+export const BUMP_AUTO_REFUND_REASON =
+  "Automatic refund: you already had this add-on";
+
+const BUMP_AUTO_REFUND_PREFIX = "auto-refund-bump:";
+
+/**
+ * The idempotency key of the automatic refund of one add-on line. Never
+ * starts with "auto-refund:", so it is not taken for an extra payment's.
+ */
+export function bumpAutoRefundKey(orderItemId: string): string {
+  return `${BUMP_AUTO_REFUND_PREFIX}${orderItemId}`;
+}
+
+/** The order line a bumpAutoRefundKey refunds, or null for any other key. */
+export function bumpItemIdOfAutoRefundKey(
+  key: string | null | undefined,
+): string | null {
+  return key?.startsWith(BUMP_AUTO_REFUND_PREFIX)
+    ? key.slice(BUMP_AUTO_REFUND_PREFIX.length) || null
+    : null;
+}
+
+/**
  * Whether a payment's money came through the payment gateway. A no-cost
  * order's payment moved no money, and a manual transfer never passed the
  * gateway, so neither can be refunded through it.
@@ -63,9 +89,20 @@ function canStillBePaid(status: OrderStatus): boolean {
   );
 }
 
+/** A line of an order the buyer already has something of. */
+export interface HeldItem {
+  itemId: string;
+  title: string;
+  lineRole: "primary" | "bump";
+}
+
 export type CapturedPaymentDecision =
-  /** The first payment for something the buyer does not have: deliver it. */
-  | { kind: "fulfil" }
+  /**
+   * The first payment for something the buyer does not have: deliver it.
+   * With `refundBumpItemIds`, the buyer already has the add-on lines
+   * listed: the order is delivered without them and each is refunded.
+   */
+  | { kind: "fulfil"; refundBumpItemIds?: string[] }
   /**
    * Extra money. `refund` says whether it is sent back automatically;
    * otherwise it is only listed for staff.
@@ -85,7 +122,7 @@ export type CapturedPaymentDecision =
  * What to do with a payment the gateway has captured, decided inside the
  * transaction that records it, with the order row locked.
  *
- * `heldTitles` is what the buyer already has of what the order sells. It
+ * `held` is what the buyer already has of what the order sells. It
  * only counts for gateway money while automatic refunds are on: with them
  * off, a late payment is honoured as it always was and staff see the
  * duplicate on their list.
@@ -101,7 +138,7 @@ export type CapturedPaymentDecision =
 export function decideCapturedPayment(input: {
   orderStatus: OrderStatus;
   payment: { gateway_provider: string; amount: number };
-  heldTitles: readonly string[];
+  held: readonly HeldItem[];
   autoRefund: boolean;
 }): CapturedPaymentDecision {
   const refundable = input.autoRefund && isGatewayMoney(input.payment);
@@ -115,7 +152,20 @@ export function decideCapturedPayment(input: {
   // gave them access, another order of theirs was paid), the whole payment
   // goes back and the order is closed unpaid. Nothing of the order is
   // delivered, so they buy the items they do not have again.
-  if (refundable && input.heldTitles.length > 0) {
+  //
+  // An add-on is the one exception: when all the buyer has is add-on lines
+  // and the order can still be paid, the course they came for is delivered
+  // and only those lines go back (refundBumpItemIds).
+  if (refundable && input.held.length > 0) {
+    if (
+      canStillBePaid(input.orderStatus) &&
+      input.held.every((item) => item.lineRole === "bump")
+    ) {
+      return {
+        kind: "fulfil",
+        refundBumpItemIds: input.held.map((item) => item.itemId),
+      };
+    }
     return { kind: "extra", why: "already_held", refund: true };
   }
   if (canStillBePaid(input.orderStatus)) return { kind: "fulfil" };
@@ -172,6 +222,13 @@ export interface SoldItem {
   title_snapshot: string;
 }
 
+export interface Holdings {
+  ownedCourseIds: ReadonlySet<string>;
+  bundleCourses: ReadonlyArray<{ bundle_id: string; course_id: string }>;
+  heldQuizPricingIds: ReadonlySet<string>;
+  heldWorkshopIds?: ReadonlySet<string>;
+}
+
 /**
  * The lines of an order the buyer already has something of: a course they
  * have access to, a bundle holding such a course, or a quiz pass they hold.
@@ -180,18 +237,21 @@ export interface SoldItem {
  */
 export function heldItemTitles(
   items: readonly SoldItem[],
-  holdings: {
-    ownedCourseIds: ReadonlySet<string>;
-    bundleCourses: ReadonlyArray<{ bundle_id: string; course_id: string }>;
-    heldQuizPricingIds: ReadonlySet<string>;
-    heldWorkshopIds?: ReadonlySet<string>;
-  },
+  holdings: Holdings,
 ): string[] {
-  const held: string[] = [];
+  return heldItems(items, holdings).map((item) => item.title_snapshot);
+}
+
+/** heldItemTitles, returning the lines themselves. */
+export function heldItems<T extends SoldItem>(
+  items: readonly T[],
+  holdings: Holdings,
+): T[] {
+  const held: T[] = [];
   for (const item of items) {
     if (item.item_type === "course" && item.course_id) {
       if (holdings.ownedCourseIds.has(item.course_id)) {
-        held.push(item.title_snapshot);
+        held.push(item);
       }
     } else if (item.item_type === "bundle" && item.bundle_id) {
       const ownsOne = holdings.bundleCourses.some(
@@ -199,14 +259,14 @@ export function heldItemTitles(
           row.bundle_id === item.bundle_id &&
           holdings.ownedCourseIds.has(row.course_id),
       );
-      if (ownsOne) held.push(item.title_snapshot);
+      if (ownsOne) held.push(item);
     } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
       if (holdings.heldQuizPricingIds.has(item.quiz_pricing_id)) {
-        held.push(item.title_snapshot);
+        held.push(item);
       }
     } else if (item.item_type === "workshop" && item.workshop_id) {
       if (holdings.heldWorkshopIds?.has(item.workshop_id)) {
-        held.push(item.title_snapshot);
+        held.push(item);
       }
     }
   }

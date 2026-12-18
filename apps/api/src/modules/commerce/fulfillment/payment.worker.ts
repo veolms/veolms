@@ -201,6 +201,15 @@ export function createPaymentWorker({
         },
       });
     }
+    if (result.orderId && result.bumpRefundKeys) {
+      // Delivered without an add-on the buyer already had: its money goes
+      // back. After the event is marked processed; a refund that cannot be
+      // sent now is sent by the scheduled pass.
+      await extraPaymentRefunds?.refundHeldAddOns(
+        result.orderId,
+        result.bumpRefundKeys,
+      );
+    }
     log?.info(
       {
         outcome: result.outcome,

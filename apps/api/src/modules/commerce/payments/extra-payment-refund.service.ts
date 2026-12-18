@@ -7,11 +7,16 @@ import type { Kysely, Transaction } from "kysely";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as orderRepo from "../orders/order.repository.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
-import { isDefinitiveGatewayRejection } from "../refunds/refund.service.ts";
+import {
+  createRefundService,
+  isDefinitiveGatewayRejection,
+} from "../refunds/refund.service.ts";
 import { AppError } from "../../../lib/errors.ts";
 import {
   AUTO_REFUND_REASON,
+  BUMP_AUTO_REFUND_REASON,
   autoRefundAttemptDue,
+  bumpItemIdOfAutoRefundKey,
   classifyAutoRefundFailure,
 } from "./extra-payment.ts";
 import * as paymentRepo from "./payment.repository.ts";
@@ -144,7 +149,19 @@ export interface ExtraPaymentRefundService {
    * a refund that could not be sent stays on the staff list.
    */
   refundExtraPayment(paymentId: string): Promise<ExtraPaymentRefundOutcome>;
-  /** Sends every reserved automatic refund that is due. One bounded pass. */
+  /**
+   * Sends the refunds reserved for add-on lines the buyer already had when
+   * the order was paid (payment-reconciliation.service.ts's
+   * `bumpRefundKeys`), each through refund.service.ts as a line refund
+   * that keeps access. Never throws: the order is delivered either way,
+   * and a refund that could not be sent is tried again by the scheduled
+   * pass.
+   */
+  refundHeldAddOns(orderId: string, keys: readonly string[]): Promise<void>;
+  /**
+   * Sends every reserved automatic refund that is due, extra payments' and
+   * add-on lines' both. One bounded pass.
+   */
   refundDueExtraPayments(): Promise<Record<ExtraPaymentRefundOutcome, number>>;
 }
 
@@ -158,6 +175,7 @@ export function createExtraPaymentRefundService({
   logger?: FastifyBaseLogger;
 }): ExtraPaymentRefundService {
   const log = logger?.child({ job: "extra-payment-refund" });
+  const refundService = createRefundService({ database, paymentGateways });
 
   async function send(paymentId: string): Promise<ExtraPaymentRefundOutcome> {
     const reservation = await refundRepo.findAutoRefundForPayment(
@@ -324,6 +342,111 @@ export function createExtraPaymentRefundService({
     }
   }
 
+  /**
+   * One add-on line's refund. Resumed through processRefund's idempotency
+   * replay: the row reserved with the payment is pending with no gateway id,
+   * so the same key sends it (and a repeat gets the gateway's same refund).
+   */
+  async function sendBumpRefund(
+    orderId: string,
+    key: string,
+  ): Promise<ExtraPaymentRefundOutcome> {
+    const orderItemId = bumpItemIdOfAutoRefundKey(key);
+    if (!orderItemId) return "skipped";
+    const reservation = await refundRepo.findRefundByIdempotencyKey(
+      database,
+      orderId,
+      key,
+    );
+    if (
+      !reservation ||
+      reservation.status !== "pending" ||
+      reservation.gateway_refund_id ||
+      reservation.order_item_id !== orderItemId
+    ) {
+      return "skipped";
+    }
+    const now = new Date();
+    if (
+      !autoRefundAttemptDue(
+        {
+          createdAt: reservation.created_at,
+          lastTouchedAt: reservation.updated_at,
+        },
+        now,
+      )
+    ) {
+      return "skipped";
+    }
+    // One caller per attempt, as for an extra payment's refund.
+    const mine = await refundRepo.claimAutoRefundAttempt(
+      database,
+      reservation.id,
+      reservation.updated_at,
+      now,
+    );
+    if (!mine) return "skipped";
+    const order = await orderRepo.findOrderById(database, orderId);
+    if (!order) return "skipped";
+
+    try {
+      // The buyer is named as who the refund is for; nobody started it.
+      // The row keeps created_by null.
+      const refund = await refundService.processRefund(
+        order.user_id,
+        {
+          orderId,
+          orderItemId,
+          reason: BUMP_AUTO_REFUND_REASON,
+          preserveAccess: true,
+          idempotencyKey: key,
+        },
+        { initiatedBy: "staff" },
+      );
+      if (refund.status === "processed") {
+        log?.info(
+          { orderId, refundId: refund.id, amount: refund.amount },
+          "Add-on the buyer already had refunded automatically",
+        );
+        return "refunded";
+      }
+      return refund.status === "failed" ? "refused" : "accepted";
+    } catch (err) {
+      // processRefund gives the reservation up when the gateway refused for
+      // good; otherwise it stays pending and is tried again.
+      const after = await refundRepo.findRefundById(database, reservation.id);
+      if (after?.status === "failed") {
+        // Logged as an error on purpose: someone has to return this money.
+        log?.error(
+          { err, orderId, orderItemId },
+          "The gateway refused the automatic refund of an add-on the buyer already had. Refund the add-on line from the order",
+        );
+        return "refused";
+      }
+      log?.warn(
+        { err, orderId, orderItemId },
+        "The automatic refund of an add-on the buyer already had could not be sent; it is tried again later",
+      );
+      return "retry_later";
+    }
+  }
+
+  async function refundHeldAddOns(
+    orderId: string,
+    keys: readonly string[],
+  ): Promise<void> {
+    for (const key of keys) {
+      try {
+        await sendBumpRefund(orderId, key);
+      } catch (err) {
+        log?.error(
+          { err, orderId },
+          "Automatic refund of an add-on the buyer already had failed; it is tried again later",
+        );
+      }
+    }
+  }
+
   async function refundDueExtraPayments() {
     const counts: Record<ExtraPaymentRefundOutcome, number> = {
       refunded: 0,
@@ -348,8 +471,35 @@ export function createExtraPaymentRefundService({
       );
       counts[outcome] += 1;
     }
+    const unsentAddOns = await refundRepo.listDueBumpAutoRefunds(database, {
+      now: new Date(),
+      gatewayProviders: paymentGateways.all.map(
+        (gateway) => gateway.providerName,
+      ),
+    });
+    for (const reservation of unsentAddOns) {
+      const outcome = await runBackgroundItem(
+        "extra-payment-refunds",
+        { table: "refunds", id: reservation.id },
+        async () => {
+          try {
+            return await sendBumpRefund(
+              reservation.order_id,
+              reservation.idempotency_key ?? "",
+            );
+          } catch (err) {
+            log?.error(
+              { err, orderId: reservation.order_id },
+              "Automatic refund of an add-on the buyer already had failed; it is tried again later",
+            );
+            return "retry_later" as const;
+          }
+        },
+      );
+      counts[outcome] += 1;
+    }
     return counts;
   }
 
-  return { refundExtraPayment, refundDueExtraPayments };
+  return { refundExtraPayment, refundHeldAddOns, refundDueExtraPayments };
 }

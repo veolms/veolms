@@ -3,12 +3,22 @@ import * as workshopOrders from "../../workshops/workshop-orders.ts";
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
-import { heldItemTitles } from "../payments/extra-payment.ts";
+import { heldItems } from "../payments/extra-payment.ts";
+import type { HeldItem } from "../payments/extra-payment.ts";
 import type { Executor } from "./repository.types.ts";
 
+/** listHeldItems, as the titles of those lines. */
+export async function listHeldItemTitles(
+  executor: Executor,
+  order: { id: string; user_id: string; created_at?: Date },
+  now: Date,
+): Promise<string[]> {
+  return (await listHeldItems(executor, order, now)).map((item) => item.title);
+}
+
 /**
- * What the buyer of an order already has of what the order sells, as the
- * titles of those order lines: a course they have access to (bought, free
+ * What the buyer of an order already has of what the order sells, as
+ * those order lines (id, title, and whether it is the add-on): a course they have access to (bought, free
  * or given by staff: one active enrolment either way), a bundle holding
  * such a course, a quiz pass they hold. Empty when paying the order would
  * give them only things they do not have yet.
@@ -17,11 +27,11 @@ import type { Executor } from "./repository.types.ts";
  * with. Read with `executor`, so inside the caller's transaction when the
  * answer has to hold until that transaction ends.
  */
-export async function listHeldItemTitles(
+export async function listHeldItems(
   executor: Executor,
   order: { id: string; user_id: string; created_at?: Date },
   now: Date,
-): Promise<string[]> {
+): Promise<HeldItem[]> {
   const [items, ownedCourseIds, ownedWhenOrdered] = await Promise.all([
     orderRepo.listOrderItems(executor, order.id),
     enrollmentRepo.listUserEnrolledCourseIds(executor, order.user_id),
@@ -81,10 +91,14 @@ export async function listHeldItemTitles(
     }
   }
 
-  return heldItemTitles(items, {
+  return heldItems(items, {
     ownedCourseIds: owned,
     bundleCourses,
     heldQuizPricingIds,
     heldWorkshopIds,
-  });
+  }).map((item) => ({
+    itemId: item.id,
+    title: item.title_snapshot,
+    lineRole: item.line_role,
+  }));
 }

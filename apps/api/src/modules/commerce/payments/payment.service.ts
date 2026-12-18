@@ -520,6 +520,15 @@ export function createPaymentService({
       }
     }
 
+    if (result.orderId && result.bumpRefundKeys) {
+      // Delivered without an add-on the buyer already had: its money goes
+      // back.
+      await extraPaymentRefunds.refundHeldAddOns(
+        result.orderId,
+        result.bumpRefundKeys,
+      );
+    }
+
     if (result.outcome === "finalized") {
       // This payment may be for an order the buyer had already replaced and
       // paid again (see duplicate-purchase.ts). The buyer's answer is the

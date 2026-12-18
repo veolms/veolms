@@ -14,9 +14,12 @@ import {
   startFlowApp,
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
+import { fakePaymentGateways } from "./setup/fake-payment-gateway.ts";
 import { courseAccess, createCourse } from "./setup/flow-courses.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
 import { enableOrderBumps, publishBump } from "./setup/flow-order-bumps.ts";
+// After the flow setup, which sets the environment the API reads.
+import { createExtraPaymentRefundService } from "../../src/modules/commerce/payments/extra-payment-refund.service.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -426,6 +429,187 @@ await test("owned add-on, international buyer and a bump with more than one item
   const twoOrder = await createOrder(buyer, two);
   assert.equal(twoOrder.status, 400, JSON.stringify(twoOrder.body));
   assert.equal(twoOrder.body.error?.code, "BUMP_SINGLE_ITEM_ONLY");
+});
+
+async function paymentOf(orderId: string) {
+  const payment = await flow.database
+    .selectFrom("payments")
+    .select(["gateway_payment_id"])
+    .where("order_id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  return payment.gateway_payment_id!;
+}
+
+async function orderStatus(orderId: string) {
+  const order = await flow.database
+    .selectFrom("orders")
+    .select("status")
+    .where("id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  return order.status;
+}
+
+await test("if the learner got the add-on before paying, only the add-on is refunded", async () => {
+  const { parent, addOn, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  const created = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const orderId = created.body.data!.order.id;
+
+  // Staff give the learner the add-on while the checkout is open.
+  const granted = await admin.post("/v1/access/grants", {
+    userId,
+    courseId: addOn.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+
+  await payFor(client, created.body.data!);
+
+  assert.equal(await orderStatus(orderId), "partially_refunded");
+  assert.deepEqual(
+    flow.gateway.refundsOf(await paymentOf(orderId)).map((r) => r.amount),
+    [49_900],
+  );
+  const bumpLine = await flow.database
+    .selectFrom("order_items")
+    .select(["id", "final_amount"])
+    .where("order_id", "=", orderId)
+    .where("line_role", "=", "bump")
+    .executeTakeFirstOrThrow();
+  const refunds = await flow.database
+    .selectFrom("refunds")
+    .select([
+      "order_item_id",
+      "amount",
+      "status",
+      "reason",
+      "preserve_access",
+      "created_by",
+      "idempotency_key",
+    ])
+    .where("order_id", "=", orderId)
+    .execute();
+  assert.deepEqual(refunds, [
+    {
+      order_item_id: bumpLine.id,
+      amount: bumpLine.final_amount,
+      status: "processed",
+      reason: "Automatic refund: you already had this add-on",
+      preserve_access: true,
+      created_by: null,
+      idempotency_key: `auto-refund-bump:${bumpLine.id}`,
+    },
+  ]);
+
+  // The course is delivered; the add-on stays the learner's by the staff
+  // grant, and this order gives none for it.
+  assert.equal((await courseAccess(client, parent)).access?.enrolled, true);
+  assert.equal((await courseAccess(client, addOn)).access?.access, "full");
+  const addOnGrants = await flow.database
+    .selectFrom("access_grants")
+    .select(["source", "order_id", "status"])
+    .where("user_id", "=", userId)
+    .where("course_id", "=", addOn.id)
+    .execute();
+  assert.deepEqual(addOnGrants, [
+    { source: "admin_grant", order_id: null, status: "active" },
+  ]);
+  const orderGrants = await flow.database
+    .selectFrom("access_grants")
+    .select(["course_id", "source"])
+    .where("order_id", "=", orderId)
+    .execute();
+  assert.deepEqual(orderGrants, [{ course_id: parent.id, source: "purchase" }]);
+});
+
+await test("an add-on refund the gateway did not answer is sent by the scheduled pass", async () => {
+  const { parent, addOn, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  const created = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const orderId = created.body.data!.order.id;
+  const granted = await admin.post("/v1/access/grants", {
+    userId,
+    courseId: addOn.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+
+  // The gateway makes the refund but its answer never arrives.
+  flow.gateway.nextRefund("lost");
+  await payFor(client, created.body.data!);
+  assert.equal(await orderStatus(orderId), "paid");
+  const [reserved] = await flow.database
+    .selectFrom("refunds")
+    .select(["id", "status", "gateway_refund_id", "idempotency_key"])
+    .where("order_id", "=", orderId)
+    .execute();
+  assert.equal(reserved!.status, "pending");
+  assert.equal(reserved!.gateway_refund_id, null);
+  assert.match(reserved!.idempotency_key!, /^auto-refund-bump:/);
+
+  // Due again: the wait since the last attempt is over.
+  const hourAgo = new Date(Date.now() - 60 * 60_000);
+  await flow.database
+    .updateTable("refunds")
+    .set({ created_at: hourAgo, updated_at: hourAgo })
+    .where("id", "=", reserved!.id)
+    .execute();
+  const pass = createExtraPaymentRefundService({
+    database: flow.database,
+    paymentGateways: fakePaymentGateways(flow.gateway),
+  });
+  const counts = await pass.refundDueExtraPayments();
+  assert.equal(counts.refunded, 1);
+
+  assert.equal(await orderStatus(orderId), "partially_refunded");
+  // The same gateway refund, not a second one.
+  assert.deepEqual(
+    flow.gateway.refundsOf(await paymentOf(orderId)).map((r) => r.amount),
+    [49_900],
+  );
+  const after = await flow.database
+    .selectFrom("refunds")
+    .select(["status", "preserve_access"])
+    .where("id", "=", reserved!.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(after, { status: "processed", preserve_access: true });
+  assert.equal((await courseAccess(client, addOn)).access?.access, "full");
+});
+
+await test("if the learner got the course itself before paying, the whole payment goes back", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  const created = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const orderId = created.body.data!.order.id;
+  const granted = await admin.post("/v1/access/grants", {
+    userId,
+    courseId: parent.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+
+  const checkout = created.body.data!;
+  const paid = flow.gateway.pay(checkout.gateway!.gatewayOrderId);
+  const verified = await client.post<{ orderStatus: string }>(
+    "/v1/payments/verify",
+    {
+      orderId,
+      gatewayOrderId: checkout.gateway!.gatewayOrderId,
+      ...paid,
+    },
+  );
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  assert.equal(verified.body.data?.orderStatus, "expired");
+  assert.deepEqual(
+    flow.gateway.refundsOf(await paymentOf(orderId)).map((r) => r.amount),
+    [349_800],
+  );
+  const orderGrants = await flow.database
+    .selectFrom("access_grants")
+    .select("id")
+    .where("order_id", "=", orderId)
+    .execute();
+  assert.deepEqual(orderGrants, []);
 });
 
 await test("the switch off hides the bump", async () => {
