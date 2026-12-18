@@ -1062,7 +1062,7 @@ export function Conversation({
           </span>
         </button>
       ) : null}
-      <VoiceMiniBar />
+      <VoiceMiniBar roomId={room.id} onJumpTo={(seq) => void jumpTo(seq)} />
 
       {room.tasksEnabled && (room.openTaskCount ?? 0) > 0 ? (
         <button
