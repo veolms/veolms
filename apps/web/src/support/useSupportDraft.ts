@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
-import {
-  SUPPORT_ATTACHMENTS_PER_MESSAGE,
-  type SupportAttachment,
-} from "@veolms/contracts/support";
+import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
 import {
   createDiscussionDraft,
@@ -32,14 +29,26 @@ export interface SupportDraftAttachment {
   error?: string;
   /** Refused for the sender's storage space (full, or uploads turned off). */
   storageCode?: StorageErrorCode;
-  uploaded?: SupportAttachment;
+  uploaded?: { id: string };
 }
+
+/** Sends one file to the server, reporting progress; answers its record. */
+export type DraftFileUploader = (
+  file: File,
+  dimensions: { width?: number; height?: number },
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+) => Promise<{ id: string }>;
 
 /**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.
+ * Tasks use the same draft with their own uploader.
  */
-export function useSupportDraft(initialMarkdown = "") {
+export function useSupportDraft(
+  initialMarkdown = "",
+  uploadFile: DraftFileUploader = supportService.uploadAttachment,
+) {
   const [draft, setDraft] = useState<DiscussionDraft>(() =>
     createDiscussionDraft(initialMarkdown),
   );
@@ -60,13 +69,12 @@ export function useSupportDraft(initialMarkdown = "") {
     (item: SupportDraftAttachment) => {
       const controller = new AbortController();
       uploads.current.set(item.id, controller);
-      supportService
-        .uploadAttachment(
-          item.file,
-          { width: item.width, height: item.height },
-          (progress) => patch(item.id, { progress }),
-          controller.signal,
-        )
+      uploadFile(
+        item.file,
+        { width: item.width, height: item.height },
+        (progress) => patch(item.id, { progress }),
+        controller.signal,
+      )
         .then((uploaded) =>
           patch(item.id, { state: "ready", progress: 1, uploaded }),
         )
@@ -82,7 +90,7 @@ export function useSupportDraft(initialMarkdown = "") {
         })
         .finally(() => uploads.current.delete(item.id));
     },
-    [patch],
+    [patch, uploadFile],
   );
 
   // The list as last drawn, so a file can be counted and started outside a
