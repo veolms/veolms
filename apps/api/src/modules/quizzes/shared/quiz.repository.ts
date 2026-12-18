@@ -680,15 +680,25 @@ export async function listQuestionsWithDeleted(
     .execute();
 }
 
+/**
+ * Keeps the question's place, unless a live question took it since: then it
+ * goes after the last one (the same rule as a restored section or lesson).
+ */
 export async function restoreQuestion(
   database: DatabaseExecutor,
   questionId: string,
 ) {
-  await database
-    .updateTable("quiz_questions")
-    .set({ deleted_at: null, updated_at: new Date() })
-    .where("id", "=", questionId)
-    .execute();
+  await sql`
+    update quiz_questions q set deleted_at = null, updated_at = ${new Date()},
+      position = case
+        when exists (select 1 from quiz_questions o
+          where o.quiz_version_id = q.quiz_version_id and o.deleted_at is null
+            and o.id <> q.id and o.position = q.position)
+        then (select coalesce(max(o.position), -1) + 1 from quiz_questions o
+          where o.quiz_version_id = q.quiz_version_id and o.deleted_at is null
+            and o.id <> q.id)
+        else q.position end
+    where q.id = ${questionId}`.execute(database);
 }
 
 export async function insertOptions(
@@ -1864,6 +1874,8 @@ export async function countQuizLessons(
     .innerJoin("courses as c", "c.id", "l.course_id")
     .select(sql<number>`count(distinct qa.lesson_id)::int`.as("count"))
     .where("qa.quiz_id", "=", quizId)
+    // A link taken off the lesson is no longer a use.
+    .where("qa.deleted_at", "is", null)
     .where("l.deleted_at", "is", null)
     .where("c.deleted_at", "is", null)
     .executeTakeFirst();
@@ -1890,7 +1902,8 @@ export async function isQuizInCourse(
               .selectFrom("quiz_assignments as qa")
               .select("qa.id")
               .where("qa.quiz_id", "=", quizId)
-              .where("qa.course_id", "=", courseId),
+              .where("qa.course_id", "=", courseId)
+              .where("qa.deleted_at", "is", null),
           ),
           eb.exists(
             eb
@@ -1975,6 +1988,12 @@ export async function countQuestionLearnersAnswered(
     join quiz_assignments qa on qa.id = a.assignment_id
     join courses c on c.id = qa.course_id
     where ans.question_id in (select id from copied_from)
+      -- "Submit anyway" writes a blank row for a question with nothing saved:
+      -- the same test as hasQuizAnswer.
+      and (coalesce(jsonb_array_length(
+            case when jsonb_typeof(ans.response_value::jsonb->'selectedOptionIds') = 'array'
+              then ans.response_value::jsonb->'selectedOptionIds' end), 0) > 0
+        or ans.response_value::jsonb->>'textResponse' ~ '\\S')
       and a.user_id <> ${actorId}::uuid
       and a.user_id is distinct from c.creator_id
   `.execute(database);
@@ -1992,6 +2011,7 @@ export async function countLessonQuizzes(
     .innerJoin("quizzes as q", "q.id", "qa.quiz_id")
     .select(sql<number>`count(distinct qa.quiz_id)::int`.as("count"))
     .where("qa.lesson_id", "in", [...lessonIds])
+    .where("qa.deleted_at", "is", null)
     .where("q.deleted_at", "is", null)
     .executeTakeFirst();
   return row?.count ?? 0;

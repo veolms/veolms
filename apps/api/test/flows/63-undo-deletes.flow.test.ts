@@ -2206,4 +2206,231 @@ await test("a lesson restore uses the delete time it finds under its lock, not o
   assert.deepEqual(await editorResourceIds(course), [resourceId]);
 });
 
+// --- Review round 3 ---
+
+/** The places of what is live under one parent: none may be shared. */
+async function livePlaces(
+  table: "course_sections" | "course_lessons" | "lesson_resources",
+  parentColumn: "course_id" | "section_id" | "lesson_id",
+  parentId: string,
+) {
+  const { rows } = await sql<{ position: number }>`
+    select position from ${sql.table(table)}
+    where ${sql.ref(parentColumn)} = ${parentId} and deleted_at is null
+    order by position`.execute(flow.database);
+  return rows.map((row) => row.position);
+}
+
+function assertDistinct(places: number[], what: string) {
+  assert.equal(
+    new Set(places).size,
+    places.length,
+    `${what} share a place: ${places.join(", ")}`,
+  );
+}
+
+await test("a restored section, lesson or file never shares a place with one added since", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const sectionId = (await editorSections(course))[0]!.id;
+  const section = async (title: string) =>
+    ok(
+      await admin.post<{ id: string }>(`${curriculumPath(course)}/sections`, {
+        title,
+      }),
+      201,
+    ).id;
+  const lesson = async (title: string) =>
+    ok(
+      await admin.post<{ id: string }>(
+        `${curriculumPath(course)}/sections/${sectionId}/lessons`,
+        { title, contentType: "video" },
+      ),
+      201,
+    ).id;
+
+  // Sections: one deleted, another added in its place, then the first restored.
+  const gone = await section("Deleted section");
+  ok(
+    await admin.request("DELETE", `${curriculumPath(course)}/sections/${gone}`),
+  );
+  await section("Added since");
+  ok(
+    await admin.post(`${curriculumPath(course)}/sections/${gone}/restore`, {}),
+  );
+  assertDistinct(
+    await livePlaces("course_sections", "course_id", course.id),
+    "sections",
+  );
+
+  // Lessons.
+  const goneLesson = course.lessons[1]!.id;
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${goneLesson}`,
+    ),
+  );
+  await lesson("Added since");
+  ok(
+    await admin.post(
+      `${curriculumPath(course)}/lessons/${goneLesson}/restore`,
+      {},
+    ),
+  );
+  assertDistinct(
+    await livePlaces("course_lessons", "section_id", sectionId),
+    "lessons",
+  );
+
+  // Files.
+  const lessonId = course.lessons[0]!.id;
+  await addResource(lessonId, 0);
+  const goneFile = await addResource(lessonId, 1);
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/resources/${goneFile}`,
+    ),
+  );
+  await addResource(lessonId, 1);
+  ok(
+    await admin.post(
+      `${curriculumPath(course)}/resources/${goneFile}/restore`,
+      {},
+    ),
+  );
+  assertDistinct(
+    await livePlaces("lesson_resources", "lesson_id", lessonId),
+    "files",
+  );
+});
+
+await test("a restored question never shares a place with one added since", async () => {
+  const quiz = await newQuiz("Question places");
+  const second = quiz.editableVersion!.questions[1]!;
+  ok(await deleteQuestion(quiz.id, second.id));
+  ok(
+    await admin.post<Quiz>(`/v1/quizzes/${quiz.id}/questions`, {
+      questionType: "true_false",
+      prompt: "Added since.",
+      points: 1,
+      options: [
+        { text: "True", isCorrect: true },
+        { text: "False", isCorrect: false },
+      ],
+    }),
+  );
+  ok(await restoreQuestion(quiz.id, second.id));
+  const { rows } = await sql<{ position: number }>`
+    select q.position from quiz_questions q
+    join quiz_versions v on v.id = q.quiz_version_id
+    where v.quiz_id = ${quiz.id} and v.published_at is null
+      and q.deleted_at is null`.execute(flow.database);
+  assert.equal(rows.length, 3);
+  assertDistinct(
+    rows.map((row) => row.position),
+    "questions",
+  );
+});
+
+await test("a quiz link that was taken off is not counted as a use", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const [first, second] = course.lessons;
+  const { quiz, assignmentId } = await quizOnLesson(
+    course,
+    second!.id,
+    "Link taken off",
+  );
+  // In a note too, so the course still uses the quiz.
+  ok(
+    await saveNoteBlocks(first!.id, course, [
+      { type: "quiz", quizId: quiz.id },
+    ]),
+  );
+  assert.equal(ok(await usesOf(course, "quiz", quiz.id)).lessons, 1);
+  assert.equal(ok(await usesOf(course, "lesson", second!.id)).quizzes, 1);
+
+  await flow.database
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", assignmentId)
+    .execute();
+  assert.equal(ok(await usesOf(course, "quiz", quiz.id)).lessons, 0);
+  assert.equal(ok(await usesOf(course, "lesson", second!.id)).quizzes, 0);
+
+  // A quiz that only a removed link ties to the course is not the course's.
+  const lonely = await quizOnLesson(
+    course,
+    course.lessons[2]!.id,
+    "Only a link",
+  );
+  await flow.database
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", lonely.assignmentId)
+    .execute();
+  failsWith(
+    await usesOf(course, "quiz", lonely.quiz.id),
+    404,
+    "QUIZ_NOT_FOUND",
+  );
+});
+
+await test("a blank answer left by Submit anyway does not count as a learner who answered", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const { assignmentId } = await quizOnLesson(
+    course,
+    course.lessons[1]!.id,
+    "Blank answers",
+  );
+  const { client: skipper, userId } = await signedUpLearner(flow, "blankskip");
+  assert.equal((await enrollForFree(skipper, course)).status, 200);
+  const attempt = ok(
+    await skipper.post<{ id: string; questions: { id: string }[] }>(
+      `/v1/quiz-assignments/${assignmentId}/attempts`,
+      {},
+    ),
+    201,
+  );
+  const questionId = attempt.questions[0]!.id;
+  // What "Submit anyway" writes for a question with nothing saved.
+  await flow.database
+    .insertInto("quiz_attempt_answers")
+    .values({
+      id: crypto.randomUUID(),
+      attempt_id: attempt.id,
+      question_id: questionId,
+      response_value: JSON.stringify({ selectedOptionIds: [] }),
+      is_correct: false,
+      points_awarded: 0,
+      grade_source: "key",
+      ai_score: null,
+      ai_confidence: null,
+      ai_feedback: null,
+      graded_at: null,
+      time_spent_seconds: null,
+    })
+    .execute();
+  assert.ok(userId);
+  assert.equal(
+    ok(await usesOf(course, "question", questionId)).learnersAnswered,
+    0,
+  );
+
+  // A learner who really answered is counted.
+  const { client: answerer } = await signedUpLearner(flow, "blankreal");
+  assert.equal((await enrollForFree(answerer, course)).status, 200);
+  await answerQuiz(answerer, assignmentId);
+  assert.equal(
+    ok(await usesOf(course, "question", questionId)).learnersAnswered,
+    1,
+  );
+});
+
 await flow.close();

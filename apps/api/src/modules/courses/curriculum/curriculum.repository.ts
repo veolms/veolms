@@ -158,18 +158,29 @@ export async function lockLiveLesson(
   return Boolean(row);
 }
 
+/**
+ * A restore keeps the place the item had, unless a live item took it since
+ * (new ones go after the last live one, so a deleted item's place can be
+ * handed out again): then it goes to the end. `restoreSection`,
+ * `restoreLesson` and `restoreResource` all follow this rule.
+ */
 export async function restoreSection(
   database: Kysely<Database>,
   sectionId: string,
   courseId: string,
   now: Date,
 ) {
-  await database
-    .updateTable("course_sections")
-    .set({ deleted_at: null, updated_at: now })
-    .where("id", "=", sectionId)
-    .where("course_id", "=", courseId)
-    .execute();
+  await sql`
+    update course_sections s set deleted_at = null, updated_at = ${now},
+      position = case
+        when exists (select 1 from course_sections o
+          where o.course_id = s.course_id and o.deleted_at is null
+            and o.id <> s.id and o.position = s.position)
+        then (select coalesce(max(o.position), -1) + 1 from course_sections o
+          where o.course_id = s.course_id and o.deleted_at is null
+            and o.id <> s.id)
+        else s.position end
+    where s.id = ${sectionId} and s.course_id = ${courseId}`.execute(database);
 }
 
 export async function findSectionsByCourseId(
@@ -411,18 +422,24 @@ export async function findLessonIncludingDeleted(
     .executeTakeFirst();
 }
 
+/** See `restoreSection`. */
 export async function restoreLesson(
   database: Kysely<Database>,
   lessonId: string,
   courseId: string,
   now: Date,
 ) {
-  await database
-    .updateTable("course_lessons")
-    .set({ deleted_at: null, updated_at: now })
-    .where("id", "=", lessonId)
-    .where("course_id", "=", courseId)
-    .execute();
+  await sql`
+    update course_lessons l set deleted_at = null, updated_at = ${now},
+      position = case
+        when exists (select 1 from course_lessons o
+          where o.section_id = l.section_id and o.deleted_at is null
+            and o.id <> l.id and o.position = l.position)
+        then (select coalesce(max(o.position), -1) + 1 from course_lessons o
+          where o.section_id = l.section_id and o.deleted_at is null
+            and o.id <> l.id)
+        else l.position end
+    where l.id = ${lessonId} and l.course_id = ${courseId}`.execute(database);
 }
 
 export async function findLessonsByCourseId(
@@ -708,15 +725,22 @@ export async function findResourceIncludingDeleted(
     .executeTakeFirst();
 }
 
+/** See `restoreSection`. */
 export async function restoreResource(
   database: Kysely<Database>,
   resourceId: string,
 ) {
-  await database
-    .updateTable("lesson_resources")
-    .set({ deleted_at: null })
-    .where("id", "=", resourceId)
-    .execute();
+  await sql`
+    update lesson_resources r set deleted_at = null,
+      position = case
+        when exists (select 1 from lesson_resources o
+          where o.lesson_id = r.lesson_id and o.deleted_at is null
+            and o.id <> r.id and o.position = r.position)
+        then (select coalesce(max(o.position), -1) + 1 from lesson_resources o
+          where o.lesson_id = r.lesson_id and o.deleted_at is null
+            and o.id <> r.id)
+        else r.position end
+    where r.id = ${resourceId}`.execute(database);
 }
 
 export async function findResourceByLessonId(
