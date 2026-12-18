@@ -10,6 +10,7 @@ import {
   useDeleteBundle,
   useUpdateBundle,
 } from "../services/bundles";
+import { OrderBumpCard } from "./OrderBumpCard";
 
 const inr = (amount: number) =>
   `₹${Math.round(amount).toLocaleString("en-IN")}`;
@@ -307,6 +308,14 @@ export function CourseBundleEditor({
           >
             {error}
           </p>
+        ) : null}
+
+        {bundle ? (
+          <OrderBumpCard
+            parentType="bundle"
+            parentId={bundle.id}
+            currency={bundle.currency}
+          />
         ) : null}
       </div>
 

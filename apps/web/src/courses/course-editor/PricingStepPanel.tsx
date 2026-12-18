@@ -1,6 +1,7 @@
 import { Checkbox } from "../../components/Checkbox";
 import { CourseQuizPricingCard } from "../CourseQuizPricingCard";
 import { CourseBundlesCard } from "../CourseBundlesCard";
+import { OrderBumpCard } from "../OrderBumpCard";
 import { CourseLinkedCoursesCard } from "../CourseLinkedCoursesCard";
 import { CoursePartialAccessCard } from "../CoursePartialAccessCard";
 import { ArrowUpRightIcon as ArrowUpRight } from "@phosphor-icons/react/ArrowUpRight";
@@ -17,7 +18,11 @@ import {
   type PricingControlKey,
   PricingControlStatusIndicator,
 } from "./statusIndicators";
-import { type PricingFormState, getCurrencySymbol } from "./pricingState";
+import {
+  INTERNATIONAL_PRICE_CURRENCY,
+  type PricingFormState,
+  getCurrencySymbol,
+} from "./pricingState";
 
 export interface PricingStepPanelProps {
   pricingValidationError: string | null;
@@ -413,6 +418,18 @@ export function PricingStepPanel({
 
       {/* Bundles: this course sold with others, for less */}
       <CourseBundlesCard courseId={currentCourseId} />
+
+      {/* Order bump: one more product offered at checkout */}
+      <OrderBumpCard
+        parentType="course"
+        parentId={currentCourseId}
+        currency={pricing.currency || "INR"}
+        intlCurrency={
+          !pricing.linkedOnly && pricing.internationalSellingPrice.trim()
+            ? INTERNATIONAL_PRICE_CURRENCY
+            : null
+        }
+      />
 
       {/* Card 3: Quiz Pricing */}
       {setsQuizPricing && (
