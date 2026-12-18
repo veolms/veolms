@@ -8,11 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type {
-  AssignQuizRequest,
-  RestoreCodingExerciseRequest,
-  RestoreQuizRequest,
-} from "@veolms/contracts";
+import type { AssignQuizRequest, RestoreQuizRequest } from "@veolms/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import { getApiError } from "../../lib/api-error";
@@ -506,12 +502,8 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
           if (direction === "undo") {
             await codingPracticeService.deleteExercise(exerciseId);
           } else {
-            const links =
-              (
-                action.body as
-                  { links?: RestoreCodingExerciseRequest["links"] } | undefined
-              )?.links ?? [];
-            await codingPracticeService.restoreExercise(exerciseId, { links });
+            // The server kept the placements while the lab was deleted.
+            await codingPracticeService.restoreExercise(exerciseId, {});
           }
           await queryClient.invalidateQueries({ queryKey: codingKeys.all });
           void queryClient.invalidateQueries({
@@ -637,12 +629,8 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
         }
         try {
           if (direction === "undo") {
-            const links =
-              (
-                action.body as
-                  { links?: RestoreCodingExerciseRequest["links"] } | undefined
-              )?.links ?? [];
-            await codingPracticeService.restoreExercise(exerciseId, { links });
+            // The server kept the placements while the lab was deleted.
+            await codingPracticeService.restoreExercise(exerciseId, {});
           } else {
             await codingPracticeService.deleteExercise(exerciseId);
           }

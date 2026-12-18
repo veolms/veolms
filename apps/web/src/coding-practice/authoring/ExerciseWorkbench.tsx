@@ -327,6 +327,7 @@ export function ExerciseWorkbench({
   const tryAsStudent = async () => {
     if (!previewAssignment) return;
     setSaveNote(null);
+    setPublishError(null);
     const tab = window.open("about:blank", "_blank");
     const result = await saveNow();
     const saved = result === "cancelled" ? null : result;

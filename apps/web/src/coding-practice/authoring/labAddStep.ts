@@ -1,9 +1,6 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type {
-  CodingExercise,
-  RestoreCodingExerciseRequest,
-} from "@veolms/contracts";
+import type { CodingExercise } from "@veolms/contracts";
 import { usePageHistory } from "../../editing/history";
 import { getApiError } from "../../lib/api-error";
 import {
@@ -11,22 +8,6 @@ import {
   codingPracticeService,
 } from "../../services/coding-practice";
 import { lessonNotesKeys } from "../../services/lesson-notes";
-
-/** Where a lab is placed, as a restore puts it back (ids kept). */
-export function restoreLinksOf(
-  exercise: CodingExercise,
-): RestoreCodingExerciseRequest["links"] {
-  return exercise.assignments.map((a) => ({
-    // Notes show the lab by this id: the restore keeps it.
-    id: a.id,
-    lessonId: a.lessonId ?? null,
-    exerciseVersionId: a.exerciseVersionId ?? null,
-    required: a.required,
-    noteOnly: a.noteOnly,
-    solutionPolicy: a.solutionPolicy,
-    solutionAfterFailedSubmits: a.solutionAfterFailedSubmits,
-  }));
-}
 
 /**
  * The undo step of a lab just made (New lab, Create with AI, a note's lab
@@ -38,7 +19,6 @@ export function usePushLabAdd(): (exercise: CodingExercise) => void {
   const { pushAdd } = usePageHistory();
   return useCallback(
     (exercise: CodingExercise) => {
-      const links = restoreLinksOf(exercise);
       const refresh = async () => {
         await qc.invalidateQueries({ queryKey: codingKeys.all });
         void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
@@ -50,7 +30,6 @@ export function usePushLabAdd(): (exercise: CodingExercise) => void {
         action: {
           kind: "codingExercise.add",
           ids: { exerciseId: exercise.id },
-          body: { links },
         },
         remove: async () => {
           try {
@@ -63,7 +42,9 @@ export function usePushLabAdd(): (exercise: CodingExercise) => void {
         },
         restore: async () => {
           try {
-            await codingPracticeService.restoreExercise(exercise.id, { links });
+            // No placements sent: the server keeps them while the lab is
+            // deleted, so a change made since stays as it is.
+            await codingPracticeService.restoreExercise(exercise.id, {});
             await refresh();
             return { ok: true };
           } catch (error) {

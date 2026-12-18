@@ -35,7 +35,6 @@ import {
   PracticeFormatFields,
   TopicsRow,
 } from "./PracticeFormatFields";
-import { restoreLinksOf } from "./labAddStep";
 import { useLabSaveHost } from "./labSaveGroups";
 import type { ExerciseForm } from "./useExerciseForm";
 
@@ -237,7 +236,6 @@ function DeleteLabGroup({
 
   const requestDelete = async () => {
     const labelTitle = title.trim() || exercise.title || "Untitled lab";
-    const links = restoreLinksOf(exercise);
     const yes = await askDelete({
       kind: "lab",
       name: labelTitle,
@@ -279,7 +277,7 @@ function DeleteLabGroup({
           try {
             await restoreMutation.mutateAsync({
               exerciseId: exercise.id,
-              payload: { links },
+              payload: {},
             });
             await qc.invalidateQueries({ queryKey: codingKeys.all });
             void qc.invalidateQueries({ queryKey: lessonNotesKeys.all });
@@ -291,7 +289,6 @@ function DeleteLabGroup({
         serverAction: () => ({
           kind: "codingExercise.delete",
           ids: { exerciseId: exercise.id },
-          body: { links },
         }),
       };
       queueDelete(pending);

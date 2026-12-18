@@ -167,3 +167,44 @@ test("a lab title cleared and left puts the name back and says why", async ({
   await expect(title).toHaveValue(LAB_1);
   await expect(page.getByText("A name can't be empty.")).toBeVisible();
 });
+
+test("Redo of a new lab keeps the lab list choice made after it was created", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+  await page
+    .getByRole("button", { name: "New lab" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("textbox", { name: "Lab title" }).fill("Triple it");
+  await page.getByRole("button", { name: "Create and write it" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Problem statement" }),
+  ).toBeVisible({ timeout: 60_000 });
+
+  // Not shown in the lesson's lab list: saved at once, not an Undo step.
+  const placement = page.getByRole("switch", {
+    name: "Show in the lesson's lab list",
+  });
+  await expect(placement).toBeChecked();
+  await placement.click();
+  await expect(placement).not.toBeChecked();
+  await expect(page.getByText("Saving…")).toHaveCount(0);
+
+  // Undo takes the lab away, Redo brings it back: the choice is still off.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(
+    page.getByRole("switch", { name: "Show in the lesson's lab list" }),
+  ).not.toBeChecked({ timeout: 30_000 });
+});
