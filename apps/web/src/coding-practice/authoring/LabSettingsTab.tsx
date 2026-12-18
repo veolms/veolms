@@ -36,6 +36,7 @@ import {
   TopicsRow,
 } from "./PracticeFormatFields";
 import { restoreLinksOf } from "./labAddStep";
+import { useLabSaveHost } from "./labSaveGroups";
 import type { ExerciseForm } from "./useExerciseForm";
 
 type Change = (patch: Partial<ExerciseForm>) => void;
@@ -223,7 +224,11 @@ function DeleteLabGroup({
 }) {
   const qc = useQueryClient();
   const { askDelete, queueDelete, cancelDelete } = usePageSave();
-  const { pushPendingDelete } = usePageHistory();
+  const ownHistory = usePageHistory();
+  // The page's own: it outlives this editor, which closes as the delete is
+  // chosen, so Redo can still choose the lab for deletion again.
+  const pushPendingDelete =
+    useLabSaveHost()?.pushPendingDelete ?? ownHistory.pushPendingDelete;
   const restoreMutation = useRestoreCodingExercise();
   // The page's course: the lab's first link may be in another course.
   const courseId =

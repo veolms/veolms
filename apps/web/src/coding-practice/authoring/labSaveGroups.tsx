@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { CodingExercise } from "@veolms/contracts";
+import { usePageHistory } from "../../editing/history";
 import {
   sameValue,
   useEditorDrafts,
@@ -46,6 +47,12 @@ interface LabSaveHost {
   /** An editor of this lab opened: its changes are in Save from now on. */
   track(exerciseId: string): void;
   status(exerciseId: string): LabSaveStatus;
+  /**
+   * Puts a lab's delete in Undo and Redo from here, not from the lab's own
+   * editor: the editor closes at once (another lab opens), and Redo must
+   * still be able to choose the lab for deletion again.
+   */
+  pushPendingDelete: ReturnType<typeof usePageHistory>["pushPendingDelete"];
 }
 
 const LabSaveContext = createContext<LabSaveHost | null>(null);
@@ -128,12 +135,14 @@ export function LabSaveGroups({ children }: { children: ReactNode }) {
       return new Map(prev).set(exerciseId, next);
     });
   }, []);
+  const { pushPendingDelete } = usePageHistory();
   const host = useMemo<LabSaveHost>(
     () => ({
       track,
       status: (exerciseId) => statuses.get(exerciseId) ?? IDLE,
+      pushPendingDelete,
     }),
-    [statuses, track],
+    [pushPendingDelete, statuses, track],
   );
 
   const ids = [...new Set([...tracked, ...keptIds])].filter(

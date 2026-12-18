@@ -76,3 +76,39 @@ test("Every lab's changes are saved", async ({ page, academy }) => {
   await expect(statement).toContainText(ADDED.trim());
   await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
 });
+
+test("a lab chosen for deletion can be brought back with Undo and removed again with Redo", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await makeLab(course, LAB_1, "double");
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+
+  await labInList(page, LAB_1).click({ timeout: 90_000 });
+  await page.getByRole("tab", { name: "Settings" }).click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Delete lab" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // Undo brings it back before anything is saved.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(labInList(page, LAB_1)).toBeVisible({ timeout: 30_000 });
+
+  // Redo chooses it for deletion again, and Save then asks about it.
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toContainText("Save · 1");
+});
