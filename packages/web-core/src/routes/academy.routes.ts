@@ -94,6 +94,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "chat",
       caseSensitive: true,
     }),
+    route("tasks/:taskId?", "routes/tasks/tasks.tsx", {
+      id: "tasks",
+      caseSensitive: true,
+    }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {
       id: "support-inbox",
       caseSensitive: true,
