@@ -494,17 +494,21 @@ export function CoursePriceBar({
               ) : (
                 <Button
                   motion="static"
-                  className={`${priceBarActionClasses} @md/price:min-w-50 @md/price:flex-[9999_1_12.5rem] ${
+                  className={
+                    // Stacked under the add-on: no row sizing, which in a
+                    // column would set the button's height.
                     beforeAction
-                      ? "w-full"
-                      : receipt
-                        ? receiptButtonClasses
-                        : coupon
-                          ? buttonBesideCouponClasses
-                          : price || pendingPrice
-                            ? buttonAloneClasses
-                            : ""
-                  }`}
+                      ? `${priceBarActionClasses} w-full`
+                      : `${priceBarActionClasses} @md/price:min-w-50 @md/price:flex-[9999_1_12.5rem] ${
+                          receipt
+                            ? receiptButtonClasses
+                            : coupon
+                              ? buttonBesideCouponClasses
+                              : price || pendingPrice
+                                ? buttonAloneClasses
+                                : ""
+                        }`
+                  }
                   disabled={action.disabled}
                   onClick={action.onClick}
                   data-pay-action=""
