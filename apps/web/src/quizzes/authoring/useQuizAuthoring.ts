@@ -1805,6 +1805,8 @@ export function useQuizAuthoring({
     (
       oldQuestions: readonly SavedQuestion[],
       newQuestions: readonly SavedQuestion[],
+      /** What a save just sent for one question: its copy reads like this. */
+      sent?: { id: string; prompt: string; questionType: string },
     ) => {
       if (!quizId) return;
       // The copy is read by place, which is only safe when the list kept its
@@ -1815,9 +1817,10 @@ export function useQuizAuthoring({
         const oldQ = oldQuestions[i];
         const newQ = newQuestions[i];
         if (!oldQ || !newQ || oldQ.id === newQ.id) continue;
+        const expected = sent && sent.id === oldQ.id ? sent : oldQ;
         if (
-          oldQ.prompt !== newQ.prompt ||
-          oldQ.questionType !== newQ.questionType
+          expected.prompt !== newQ.prompt ||
+          expected.questionType !== newQ.questionType
         )
           continue;
         questionIdRemapRef.current.set(oldQ.id, newQ.id);
@@ -2967,7 +2970,11 @@ export function useQuizAuthoring({
           },
         );
         const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
-        remapAfterClone(beforeQuestions, nextQuestions);
+        remapAfterClone(beforeQuestions, nextQuestions, {
+          id: currentId,
+          prompt: pendingQ.prompt.trim(),
+          questionType: pendingQ.questionType,
+        });
         qc.setQueryData(quizKeys.detail(quizId), updatedQuiz);
         const finalId = questionIdRemapRef.current.get(currentId) ?? currentId;
         const finalPath = `quiz:${quizId}.question:${finalId}`;

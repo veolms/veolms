@@ -94,3 +94,65 @@ test("Changes to a published quiz reach learners", async ({
   await expect(learnerPage.getByText(OLD_PROMPT)).toHaveCount(0);
   await context.close();
 });
+
+test("a prompt typed while the first change to a published quiz is saving is kept for the next Save", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await academy.createQuiz(course, 2, {
+    title: QUIZ_TITLE,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: OLD_PROMPT,
+        points: 1,
+        options: [
+          { text: "Data in chunks", isCorrect: true },
+          { text: "The whole file at once", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[1]!.id}?part=quiz`,
+  );
+  await page
+    .getByRole("button", { name: OLD_PROMPT })
+    .click({ timeout: 90_000 });
+  const prompt = page.getByRole("textbox", { name: "Question prompt" });
+  await prompt.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(NEW_PROMPT);
+
+  // The save of the first change is slow; the prompt changes again meanwhile.
+  await page.route("**/quizzes/*/questions/*", async (route) => {
+    if (route.request().method() !== "GET")
+      await new Promise((resolve) => setTimeout(resolve, 4_000));
+    await route.continue();
+  });
+  await saveButton(page).click();
+  const NEWEST = "What does a readable stream hand you, newest?";
+  // Save closes the question; it is opened again while the save is running.
+  await page
+    .getByRole("button", { name: NEW_PROMPT })
+    .click({ timeout: 30_000 });
+  await prompt.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(NEWEST);
+  await page.waitForTimeout(8_000);
+
+  // The newest text is still waiting: Save has one change, and sends it.
+  await expect(saveButton(page)).toContainText("Save · 1", { timeout: 30_000 });
+  await saveButton(page).click();
+  await expect(page.getByRole("status", { name: "Save state" })).toContainText(
+    "Saved",
+    { timeout: 60_000 },
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: NEWEST })).toBeVisible({
+    timeout: 90_000,
+  });
+});
