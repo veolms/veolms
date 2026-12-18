@@ -416,17 +416,20 @@ export function createCurriculumService({
     );
 
     await database.transaction().execute(async (trx) => {
+      // Course, then the section itself, read under its lock: the delete time
+      // it shows is the current one, so what is restored with it matches.
+      await requireLiveCourse(trx, courseId);
       const section = await curriculumRepo.findSectionIncludingDeleted(
         trx,
         sectionId,
         courseId,
+        true,
       );
       if (!section) {
         throw new AppError(404, "SECTION_NOT_FOUND", "Section not found.");
       }
       const deletedAt = section.deleted_at;
       if (!deletedAt) return;
-      await requireLiveCourse(trx, courseId);
 
       const now = new Date();
       const lessonIds = await curriculumRepo.findLessonIdsDeletedAt(
@@ -1071,8 +1074,7 @@ export function createCurriculumService({
       if (!lesson) {
         throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
       }
-      const deletedAt = lesson.deleted_at;
-      if (!deletedAt) return;
+      if (!lesson.deleted_at) return;
 
       // Course, then section: held until this commits, so a delete of either
       // that is in flight is waited for and then seen.
@@ -1091,6 +1093,16 @@ export function createCurriculumService({
         );
       }
 
+      // The lesson itself last, under its lock: the delete time it shows is
+      // the current one, so the resources restored with it match.
+      const current = await curriculumRepo.findLessonIncludingDeleted(
+        trx,
+        lessonId,
+        courseId,
+        true,
+      );
+      const deletedAt = current?.deleted_at;
+      if (!deletedAt) return;
       await curriculumRepo.restoreLesson(trx, lessonId, courseId, new Date());
       await curriculumRepo.restoreResourcesDeletedAt(
         trx,

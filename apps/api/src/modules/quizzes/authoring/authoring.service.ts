@@ -841,6 +841,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
           "The selected Quiz version does not belong to the Quiz.",
         );
     }
+    // Looked up here, not inside the transaction: its connection is busy.
+    const academyId = await options.getAcademyId();
     const restored = await database.transaction().execute(async (trx) => {
       // Locked, and looked at again: a restore sent twice waits here, then
       // finds the quiz restored and does nothing.
@@ -880,6 +882,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         await assignmentService.assign(actor, courseId, lessonId, assignment, {
           executor: trx,
           notify: false,
+          academyId,
         });
       }
       return new Set([

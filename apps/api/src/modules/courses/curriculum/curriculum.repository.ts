@@ -83,16 +83,23 @@ export async function softDeleteSection(
 }
 
 /** A section, deleted or not: Restore must find what a delete hid. */
+/**
+ * `lock`: take the row for this transaction and read it as committed under
+ * that lock, so a restore never works from a delete time that a newer delete
+ * has replaced.
+ */
 export async function findSectionIncludingDeleted(
   database: Kysely<Database>,
   sectionId: string,
   courseId: string,
+  lock = false,
 ) {
   return await database
     .selectFrom("course_sections")
     .selectAll()
     .where("id", "=", sectionId)
     .where("course_id", "=", courseId)
+    .$if(lock, (query) => query.forUpdate())
     .executeTakeFirst();
 }
 
@@ -393,12 +400,14 @@ export async function findLessonIncludingDeleted(
   database: Kysely<Database>,
   lessonId: string,
   courseId: string,
+  lock = false,
 ) {
   return await database
     .selectFrom("course_lessons")
     .selectAll()
     .where("id", "=", lessonId)
     .where("course_id", "=", courseId)
+    .$if(lock, (query) => query.forUpdate())
     .executeTakeFirst();
 }
 

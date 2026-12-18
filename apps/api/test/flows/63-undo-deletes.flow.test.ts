@@ -2048,4 +2048,162 @@ await test("a restore does not turn a lesson that stayed a video lesson into a q
   assert.equal((await readQuiz(quiz.id)).assignments.length, 1);
 });
 
+// --- Review round 2 ---
+
+await test("a lab restore will not move a placement learners submitted on into the notes only", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Submitted late");
+  const before = (await readLab(exerciseId)).assignments;
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  // A first submission that was already on its way when the lab was deleted.
+  const { userId } = await signedUpLearner(flow);
+  await flow.database
+    .insertInto("coding_submissions")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      assignment_id: before[0]!.id,
+      exercise_version_id: before[0]!.exerciseVersionId!,
+      suite_hash: "late",
+      passed: false,
+      passed_count: 0,
+      total_count: 1,
+      failed_test_ids: ["t1"],
+    })
+    .execute();
+
+  failsWith(
+    await restoreLab(
+      exerciseId,
+      linksOf(before).map((link) => ({ ...link, noteOnly: true })),
+    ),
+    409,
+    "NOTE_ONLY_HAS_SUBMISSIONS",
+  );
+  // The same placement, not moved, is fine.
+  ok(await restoreLab(exerciseId, linksOf(before)));
+  assert.equal((await readLab(exerciseId)).assignments[0]!.noteOnly, false);
+});
+
+await test("a lab restore sent without links is refused when its lecture was deleted", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Lecture gone");
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  ok(
+    await admin.request(
+      "DELETE",
+      `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}`,
+    ),
+  );
+  failsWith(
+    await admin.post(`/v1/coding-exercises/${exerciseId}/restore`, {}),
+    409,
+    "PARENT_DELETED",
+  );
+  // Nothing was half done: the lab is still deleted, and asking for no
+  // placements at all still works.
+  const lab = () =>
+    flow.database
+      .selectFrom("coding_exercises")
+      .select("deleted_at")
+      .where("id", "=", exerciseId)
+      .executeTakeFirstOrThrow();
+  assert.ok((await lab()).deleted_at);
+  ok(await restoreLab(exerciseId, []));
+  assert.equal((await lab()).deleted_at, null);
+});
+
+await test("a lab restore waits for a delete of the lecture it comes back to", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}],
+  });
+  const exerciseId = await newLab(course, "Lecture going");
+  const links = linksOf((await readLab(exerciseId)).assignments);
+  ok(await admin.delete(`/v1/coding-exercises/${exerciseId}`));
+  const { waited, response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("course_lessons")
+        .set({ deleted_at: new Date() })
+        .where("id", "=", course.lessons[1]!.id)
+        .execute();
+    },
+    () => restoreLab(exerciseId, links),
+  );
+  assert.equal(waited, true, "the restore waited for the lecture's delete");
+  failsWith(response, 409, "PARENT_DELETED");
+});
+
+await test("a section restore uses the delete time it finds under its lock, not one read before", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const sectionId = (await editorSections(course))[0]!.id;
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/sections/${sectionId}`,
+    ),
+  );
+  // Meanwhile another restore and a new delete went through: the section and
+  // its lessons now carry a newer time.
+  const newer = new Date(Date.now() + 60_000);
+  const { response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("course_sections")
+        .set({ deleted_at: newer })
+        .where("id", "=", sectionId)
+        .execute();
+      await trx
+        .updateTable("course_lessons")
+        .set({ deleted_at: newer })
+        .where("section_id", "=", sectionId)
+        .execute();
+    },
+    () =>
+      admin.post(`${curriculumPath(course)}/sections/${sectionId}/restore`, {}),
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await editorSections(course)).length, 1);
+  assert.equal((await editorLessonIds(course)).length, 2);
+});
+
+await test("a lesson restore uses the delete time it finds under its lock, not one read before", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const lessonId = course.lessons[0]!.id;
+  const resourceId = await addResource(lessonId, 1);
+  ok(
+    await admin.request(
+      "DELETE",
+      `${curriculumPath(course)}/lessons/${lessonId}`,
+    ),
+  );
+  const newer = new Date(Date.now() + 60_000);
+  const { response } = await sentWhileHeld(
+    async (trx) => {
+      await trx
+        .updateTable("course_lessons")
+        .set({ deleted_at: newer })
+        .where("id", "=", lessonId)
+        .execute();
+      await trx
+        .updateTable("lesson_resources")
+        .set({ deleted_at: newer })
+        .where("id", "=", resourceId)
+        .execute();
+    },
+    () =>
+      admin.post(`${curriculumPath(course)}/lessons/${lessonId}/restore`, {}),
+  );
+  assert.equal(response.status, 200);
+  assert.ok((await editorLessonIds(course)).includes(lessonId));
+  assert.deepEqual(await editorResourceIds(course), [resourceId]);
+});
+
 await flow.close();

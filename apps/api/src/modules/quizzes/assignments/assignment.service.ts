@@ -95,7 +95,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
     {
       executor = database,
       notify = true,
-    }: { executor?: DatabaseExecutor; notify?: boolean } = {},
+      academyId,
+    }: {
+      executor?: DatabaseExecutor;
+      notify?: boolean;
+      /** The academy, when the caller already has it: no lookup is made. */
+      academyId?: string | null;
+    } = {},
   ) {
     // Inside a caller's transaction every lookup runs there: one that went to
     // the pool could wait for a connection the callers hold.
@@ -133,7 +139,8 @@ export function createAssignmentService(options: QuizServiceOptions) {
         !(await reachesEveryQuiz(executor, actor, "quiz.settings.update")))
     )
       throw new AppError(403, "FORBIDDEN", "You do not own this Quiz.");
-    const currentAcademyId = await getAcademyId();
+    const currentAcademyId =
+      academyId === undefined ? await getAcademyId() : academyId;
     if (currentAcademyId && quiz.academy_id !== currentAcademyId)
       throw new AppError(
         403,

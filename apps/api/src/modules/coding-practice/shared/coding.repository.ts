@@ -524,6 +524,24 @@ export async function countLessonExercises(
 }
 
 /** A lesson whether or not it was deleted: what a restore checks a link against. */
+/**
+ * Whether the lecture is still there and not deleted, taking its row so a
+ * delete of it that starts meanwhile waits until this transaction ends.
+ */
+export async function lockLiveLesson(
+  database: DatabaseExecutor,
+  lessonId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("course_lessons")
+    .select("id")
+    .where("id", "=", lessonId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 export function findLessonWithDeleted(
   database: DatabaseExecutor,
   lessonId: string,

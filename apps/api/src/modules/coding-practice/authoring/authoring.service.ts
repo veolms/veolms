@@ -656,10 +656,35 @@ export function createAuthoringService(options: CodingServiceOptions) {
           row,
         ]),
       );
+      // Every lecture the lab will be on when this commits: the ones sent, or
+      // the ones it kept when none were sent. Each is locked, so a delete of
+      // it that is in flight is waited for, and then seen.
+      const placed = payload.links
+        ? payload.links.map((link) => link.lessonId)
+        : [...kept.keys()];
+      for (const lessonId of placed) {
+        if (lessonId && !(await repo.lockLiveLesson(trx, lessonId)))
+          throw new AppError(
+            409,
+            RESTORE_REFUSALS.parentDeleted,
+            "A lecture of this lab was deleted, so it cannot be restored there.",
+          );
+      }
       for (const link of payload.links ?? []) {
         const row = kept.get(link.lessonId);
         if (row) {
           kept.delete(link.lessonId);
+          // Turning a placement learners submitted on into notes-only would
+          // take it out of their lab lists: refused, as the Move button does.
+          if (link.noteOnly && !row.note_only) {
+            await repo.lockAssignment(trx, row.id);
+            if ((await repo.countSubmissions(trx, row.id)) > 0)
+              throw new AppError(
+                409,
+                "NOTE_ONLY_HAS_SUBMISSIONS",
+                "Learners have already submitted this lab, so it cannot move to the notes only.",
+              );
+          }
           await repo.updateAssignment(trx, row.id, {
             exercise_version_id: link.exerciseVersionId,
             required: link.required,
