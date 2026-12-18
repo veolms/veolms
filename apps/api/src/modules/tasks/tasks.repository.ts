@@ -18,7 +18,7 @@ export type TaskScope = "mine" | "given" | "team";
 export interface TaskFilters {
   viewerId: string;
   scope: TaskScope;
-  status?: TaskStatus;
+  status?: TaskStatus | "open";
   /** A person's id, or "none" for unassigned. */
   assignee?: string;
   creatorId?: string;
@@ -61,7 +61,8 @@ function filterExpression(
       sql<SqlBool>`tasks.assignee_id is distinct from ${v}::uuid`,
     );
   }
-  if (f.status) all.push(eb("tasks.status", "=", f.status));
+  if (f.status === "open") all.push(eb("tasks.status", "<>", "done"));
+  else if (f.status) all.push(eb("tasks.status", "=", f.status));
   if (f.assignee === "none") all.push(eb("tasks.assignee_id", "is", null));
   else if (f.assignee) all.push(eb("tasks.assignee_id", "=", f.assignee));
   if (f.creatorId) all.push(eb("tasks.created_by", "=", f.creatorId));
