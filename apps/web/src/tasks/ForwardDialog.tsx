@@ -21,7 +21,7 @@ export function ForwardDialog({
   task,
   onClose,
 }: {
-  task: TaskSummary;
+  task: Pick<TaskSummary, "id" | "assignee">;
   onClose: () => void;
 }) {
   const team = useTaskTeam();

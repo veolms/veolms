@@ -6,9 +6,9 @@ export const taskKeys = {
   all: ["tasks"] as const,
   lists: () => [...taskKeys.all, "list"] as const,
   list: (filters: TaskFilters) => [...taskKeys.lists(), filters] as const,
-  stats: (scope?: TaskScope) =>
+  stats: (scope?: TaskScope, roomId?: string) =>
     scope
-      ? ([...taskKeys.all, "stats", scope] as const)
+      ? ([...taskKeys.all, "stats", scope, roomId ?? "all"] as const)
       : ([...taskKeys.all, "stats"] as const),
   detail: (taskId: string) => [...taskKeys.all, "detail", taskId] as const,
   team: () => [...taskKeys.all, "team"] as const,

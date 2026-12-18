@@ -25,8 +25,13 @@ export const tasksService = {
       params: { ...filters, ...(cursor ? { cursor } : {}) },
     }),
 
-  stats: (scope: TaskScope): Promise<TaskStatsResponse> =>
-    api.get<TaskStatsResponse>("/tasks/stats", { params: { scope } }),
+  stats: (scope: TaskScope, roomId?: string): Promise<TaskStatsResponse> =>
+    api.get<TaskStatsResponse>("/tasks/stats", {
+      params: { scope, ...(roomId ? { roomId } : {}) },
+    }),
+
+  remove: (taskId: string): Promise<void> =>
+    api.delete<void>(`/tasks/${taskId}`),
 
   get: (taskId: string): Promise<TaskDetailResponse> =>
     api.get<TaskDetailResponse>(`/tasks/${taskId}`),

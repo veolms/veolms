@@ -46,11 +46,15 @@ export function useTasks(filters: TaskFilters, enabled = true) {
   });
 }
 
-export function useTaskStats(scope: TaskScope, enabled = true) {
+export function useTaskStats(
+  scope: TaskScope,
+  roomId?: string,
+  enabled = true,
+) {
   const account = useAccountKey();
   return useQuery<TaskStatsResponse, ApiError>({
-    queryKey: [...taskKeys.stats(scope), account],
-    queryFn: () => tasksService.stats(scope),
+    queryKey: [...taskKeys.stats(scope, roomId), account],
+    queryFn: () => tasksService.stats(scope, roomId),
     enabled,
     ...freshOnEveryVisit,
   });

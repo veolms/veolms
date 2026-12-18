@@ -9,6 +9,7 @@ import type {
 
 import type { ApiError } from "../../lib/api-error";
 import { useAuthStore } from "../../store/auth.store";
+import { chatKeys } from "../chat/chat.keys";
 import { taskKeys } from "./tasks.keys";
 import { tasksService } from "./tasks.service";
 
@@ -20,6 +21,13 @@ function useStoreTask() {
     queryClient.setQueryData([...taskKeys.detail(task.task.id), account], task);
     void queryClient.invalidateQueries({ queryKey: taskKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: taskKeys.stats() });
+    // A task from a message shows on it, and in the chat's open count.
+    void queryClient.invalidateQueries({ queryKey: chatKeys.rooms() });
+    if (task.task.source.roomId) {
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.room(task.task.source.roomId),
+      });
+    }
   };
 }
 
@@ -80,5 +88,31 @@ export function useTaskCommentAction(taskId: string) {
         ? tasksService.editComment(taskId, action.commentId, action.content)
         : tasksService.deleteComment(taskId, action.commentId),
     onSuccess: storeTask,
+  });
+}
+
+/** Any task by its number (a chip in chat changes the status of its own). */
+export function useUpdateAnyTask() {
+  const storeTask = useStoreTask();
+  return useMutation<
+    TaskDetailResponse,
+    ApiError,
+    { taskId: string; body: TaskUpdateRequest }
+  >({
+    mutationFn: ({ taskId, body }) => tasksService.update(taskId, body),
+    onSuccess: storeTask,
+  });
+}
+
+export function useDeleteTask() {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiError, string>({
+    mutationFn: (taskId) => tasksService.remove(taskId),
+    onSuccess: (_result, taskId) => {
+      queryClient.removeQueries({ queryKey: taskKeys.detail(taskId) });
+      void queryClient.invalidateQueries({ queryKey: taskKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: taskKeys.stats() });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
   });
 }
