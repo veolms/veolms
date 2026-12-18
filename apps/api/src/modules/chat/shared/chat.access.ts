@@ -338,6 +338,7 @@ export function createChatAccess(repository: ChatRepository) {
     receiptsOff,
     receiptsOffIn,
     allowsTasks,
+    isTeamMember,
     isPlatformModerator,
     isChatStaff,
     isManager,

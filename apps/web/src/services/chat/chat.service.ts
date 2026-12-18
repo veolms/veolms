@@ -1,5 +1,10 @@
 import type {
   ChatAllTasksResponse,
+  ChatMessage as ChatTaskMessage,
+  ChatTaskDetailResponse,
+  ChatTaskForwardRequest,
+  ChatTaskOverviewResponse,
+  ChatTaskPatchRequest,
   ChatAttachment,
   ChatBlockListResponse,
   ChatChangesResponse,
@@ -430,6 +435,29 @@ export const chatService = {
         ...(cursor ? { cursor } : {}),
       },
     }),
+  taskOverview: (
+    view: "team" | "given",
+    status: ChatTaskStatus,
+    person?: string,
+    cursor?: number,
+  ) =>
+    api.get<ChatTaskOverviewResponse>("/chat/tasks/overview", {
+      params: {
+        view,
+        status,
+        ...(person ? { person } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+    }),
+  getTask: (taskId: string) =>
+    api.get<ChatTaskDetailResponse>(`/chat/tasks/${taskId}`),
+  patchTask: (taskId: string, body: ChatTaskPatchRequest) =>
+    api.patch<{ message: ChatTaskMessage }>(`/chat/tasks/${taskId}`, body),
+  forwardTask: (taskId: string, body: ChatTaskForwardRequest) =>
+    api.post<{ taskId: string; roomId: string; seq: number }>(
+      `/chat/tasks/${taskId}/forward`,
+      body,
+    ),
   listAllTasks: (status: ChatTaskStatus, person?: string, cursor?: number) =>
     api.get<ChatAllTasksResponse>("/chat/tasks", {
       params: {
