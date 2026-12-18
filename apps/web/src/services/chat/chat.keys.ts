@@ -20,6 +20,16 @@ export const chatKeys = {
     status
       ? ([...chatKeys.all, "all-tasks", status, person ?? "everyone"] as const)
       : ([...chatKeys.all, "all-tasks"] as const),
+  /** The team's tasks, or those you gave (task management v3). */
+  taskOverview: (
+    view: "team" | "given",
+    status: "todo" | "doing" | "done",
+    person?: string,
+  ) =>
+    [...chatKeys.all, "task-overview", view, status, person ?? "all"] as const,
+  taskOverviews: () => [...chatKeys.all, "task-overview"] as const,
+  /** One task's page. */
+  task: (taskId: string) => [...chatKeys.all, "task", taskId] as const,
   profile: () => [...chatKeys.all, "profile"] as const,
   speech: () => [...chatKeys.all, "speech"] as const,
   platformSettings: () => [...chatKeys.all, "platform-settings"] as const,
