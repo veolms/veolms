@@ -112,8 +112,15 @@ export function PageLeaveGuard({
         return false;
       if (samePage(currentLocation.pathname, nextLocation.pathname))
         return false;
-      // Undo moving to its step's page: the person asked for that move.
-      if (isHistoryMove(nextLocation.state)) return false;
+      // Undo moving to its step's page: the person asked for that move. Not
+      // for a running upload (they did not ask to stop it), and not when
+      // the browser's Back or Forward lands on an entry Undo made earlier.
+      if (
+        !uploading &&
+        historyAction !== "POP" &&
+        isHistoryMove(nextLocation.state)
+      )
+        return false;
       if (historyAction === "POP") {
         const from = indexRef.current;
         const to = historyIndex();
