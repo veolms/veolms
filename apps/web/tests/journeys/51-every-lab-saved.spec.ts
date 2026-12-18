@@ -208,3 +208,57 @@ test("Redo of a new lab keeps the lab list choice made after it was created", as
     page.getByRole("switch", { name: "Show in the lesson's lab list" }),
   ).not.toBeChecked({ timeout: 30_000 });
 });
+
+test("an Undo that fails while the page is edited can be tried again", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse({
+    lessons: [{ title: "Numbers", preview: true }],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=practice`,
+  );
+  await page
+    .getByRole("button", { name: "New lab" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("textbox", { name: "Lab title" }).fill("Quadruple it");
+  await page.getByRole("button", { name: "Create and write it" }).click();
+  const statement = page.getByRole("textbox", { name: "Problem statement" });
+  await expect(statement).toBeVisible({ timeout: 60_000 });
+
+  // The server is slow, then refuses, to take the new lab away.
+  let refuse = true;
+  await page.route("**/coding-exercises/*", async (route) => {
+    if (refuse && route.request().method() === "DELETE") {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { message: "Try again later." } }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  // Meanwhile the page is edited, which starts a new line of changes.
+  await statement.fill("Write quadruple(n).");
+  await statement.press("Tab");
+  await page.waitForTimeout(5_000);
+
+  // The refused Undo is still there to try again, below the new edit.
+  refuse = false;
+  for (let tries = 0; tries < 6; tries += 1) {
+    if (await page.getByText("No labs yet", { exact: true }).isVisible()) break;
+    if (!(await undo.isEnabled())) break;
+    await undo.click();
+    await page.waitForTimeout(2_000);
+  }
+  await expect(page.getByText("No labs yet", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+});

@@ -1275,6 +1275,9 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
       try {
         while (true) {
           let step: HistoryStep;
+          // Where an undone step sat in the past: edits made while it runs
+          // go above it, and a new edit clears the redo list.
+          let below = 0;
           if (direction === "undo") {
             const decision = undoHistory(stateRef.current);
             const passed = passedMessage(decision.passed);
@@ -1282,6 +1285,7 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
             commitState(() => decision.state);
             if (decision.status === "empty") return say();
             step = decision.step;
+            below = decision.state.past.length;
           } else {
             const decision = redoHistory(stateRef.current);
             if (decision.status === "empty") return say();
@@ -1296,7 +1300,14 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
             commitState((prev) => {
               const moved = direction === "undo" ? prev.future : prev.past;
               const found = moved.find((candidate) => candidate.id === step.id);
-              if (!found) return prev;
+              if (!found) {
+                // Cleared by an edit made meanwhile: an undo that failed is
+                // put back where it was, under the new edits.
+                if (direction !== "undo") return prev;
+                const past = [...prev.past];
+                past.splice(below, 0, step);
+                return { ...prev, past };
+              }
               const left = moved.filter((candidate) => candidate !== found);
               return direction === "undo"
                 ? { past: [...prev.past, found], future: left }
