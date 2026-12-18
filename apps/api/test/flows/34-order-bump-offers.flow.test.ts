@@ -529,3 +529,72 @@ test("offer routes respect the permission and the switch", async () => {
   assert.equal((await client.get(url)).status, 403);
   assert.equal((await admin.get(url)).status, 200);
 });
+
+test("an offer resolves for a buyer only while the switch is on and the bump is not owned", async () => {
+  const { invalidateCache } = await import("@veolms/api-core");
+  const { orderBumpTag } =
+    await import("../../src/modules/commerce/order-bumps/order-bump.repository.ts");
+  const { resolveBumpOffer } =
+    await import("../../src/modules/commerce/order-bumps/order-bump-resolver.ts");
+  const { FakePaymentGateway } =
+    await import("./setup/fake-payment-gateway.ts");
+  const db = flow.database;
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const buyer = await signedUpLearner(flow, "obsresolve");
+  const parent = await createCourse(flow, { pricing: "paid", price: 2_000 });
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  await publishBump(admin, {
+    parentType: "course",
+    parentId: parent.id,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 499,
+  });
+
+  const pricing = {
+    currency: "INR",
+    amountUnit: "major" as const,
+    totalAmount: 2_000,
+    items: [
+      {
+        itemType: "course" as const,
+        itemId: parent.id,
+        title: "Parent",
+        unitPrice: 2_000,
+        discountAmount: 0,
+        taxAmount: 0,
+        finalAmount: 2_000,
+      },
+    ],
+  };
+  const resolve = (userId?: string) =>
+    resolveBumpOffer(db, {
+      parent: { type: "course", id: parent.id },
+      userId,
+      pricing,
+      gateway: new FakePaymentGateway(),
+      now: new Date(),
+    });
+
+  const bump = await resolve(buyer.userId);
+  assert.equal(bump?.bumpId, addOn.id);
+  assert.equal(bump?.price, 499);
+  assert.equal(bump?.currency, "INR");
+  assert.equal(bump?.amountUnit, "major");
+
+  await sql`
+    insert into enrollments (id, user_id, course_id, status, source, access_starts_at)
+    values (gen_random_uuid(), ${buyer.userId}::uuid, ${addOn.id}::uuid, 'active', 'admin_grant', now())
+  `.execute(db);
+  assert.equal(await resolve(buyer.userId), null);
+  assert.notEqual(await resolve(), null);
+
+  await sql`update features set enabled = false where feature_key = 'order_bump'`.execute(
+    db,
+  );
+  const { cacheTags } = await import("@veolms/api-core");
+  invalidateCache([cacheTags.rbac, orderBumpTag("course", parent.id)]);
+  assert.equal(await resolve(), null);
+  await enableOrderBumps(flow);
+});

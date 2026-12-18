@@ -65,6 +65,7 @@ function optionalSettlement(settlement: ReturnType<typeof settlementOf>) {
  */
 export class RazorpayPaymentGateway implements PaymentGateway {
   readonly providerName = "razorpay" as const;
+  readonly partialRefunds = true;
   private readonly keyId: string;
   private readonly keySecret: string;
   private readonly webhookSecret?: string;

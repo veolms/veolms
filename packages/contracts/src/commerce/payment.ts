@@ -381,6 +381,11 @@ export interface GatewayOrderStatus {
  */
 export interface PaymentGateway {
   readonly providerName: PaymentProvider;
+  /**
+   * Whether part of one payment can be refunded (a refund of one order
+   * line). Unset means no: the order bump is not offered on such a gateway.
+   */
+  readonly partialRefunds?: boolean;
   createOrder(input: CreateGatewayOrderInput): Promise<GatewayOrderOutput>;
   /**
    * Where the buyer pays a gateway order of this gateway's, for one whose

@@ -91,6 +91,7 @@ interface CashfreeRefund {
  */
 export class CashfreePaymentGateway implements PaymentGateway {
   readonly providerName = "cashfree" as const;
+  readonly partialRefunds = true;
   private readonly appId: string;
   private readonly secretKey: string;
   private readonly environment: CashfreeEnvironment;

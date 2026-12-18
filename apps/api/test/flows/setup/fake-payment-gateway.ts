@@ -30,6 +30,7 @@ interface FakeOrder {
  */
 export class FakePaymentGateway implements PaymentGateway {
   readonly providerName = "razorpay" as const;
+  readonly partialRefunds = true;
   readonly #secret = crypto.randomBytes(16).toString("hex");
   readonly #orders = new Map<string, FakeOrder>();
   readonly #payments = new Map<string, GatewayPaymentDetails>();
