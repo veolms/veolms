@@ -58,12 +58,7 @@ import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { CourseSalesSections } from "./overview/CourseSalesSections";
 import { OrderBumpOption } from "./overview/OrderBumpOption";
 import { useOrderBump } from "./overview/useOrderBump";
-import {
-  checkoutIntent,
-  isBumpRefusal,
-  primaryOnlyPreview,
-  withBump,
-} from "./overview/orderBump";
+import { checkoutIntent, isBumpRefusal, withBump } from "./overview/orderBump";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
 import type { CourseSection } from "../learning/courseContent";
 import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
@@ -468,10 +463,6 @@ function CoursePurchaseSection({
       !(isFree || isEnrolled || isCreatorNormal || isPreview) &&
       !(isInvitationOnly || pricePending),
   });
-  const bumpedItem = useMemo(
-    () => withBump(checkoutItem, bump.selected, bump.offered),
-    [checkoutItem, bump.selected, bump.offered],
-  );
 
   // What a payment would charge before the coupon, and whether the coupon
   // total on the card was worked out for it. Both are read during render, so
@@ -492,12 +483,12 @@ function CoursePurchaseSection({
     let cancelled = false;
     const handle = window.setTimeout(async () => {
       try {
-        const res = primaryOnlyPreview(
-          await previewCheckout({
-            items: [bumpedItem],
-            couponCode: appliedCouponCode,
-          }),
-        );
+        // Without the add-on: coupons never apply to it, so the result is
+        // the same, and a stale add-on can never block the coupon check.
+        const res = await previewCheckout({
+          items: [checkoutItem],
+          couponCode: appliedCouponCode,
+        });
         if (cancelled) return;
         if (res.couponValidation && !res.couponValidation.valid) {
           setAppliedCoupon(null);
@@ -527,7 +518,7 @@ function CoursePurchaseSection({
     };
   }, [
     appliedCouponCode,
-    bumpedItem,
+    checkoutItem,
     couponTotalIsStale,
     payableAmount,
     previewCheckout,
@@ -671,9 +662,11 @@ function CoursePurchaseSection({
       : "";
 
     try {
-      const res = primaryOnlyPreview(
-        await preview.mutateAsync({ items: [bumpedItem], couponCode: code }),
-      );
+      // Without the add-on (see the stale-coupon effect above).
+      const res = await preview.mutateAsync({
+        items: [checkoutItem],
+        couponCode: code,
+      });
 
       if (res.couponValidation && !res.couponValidation.valid) {
         // Never the code itself: a private code is the creator's to share.

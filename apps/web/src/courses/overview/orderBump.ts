@@ -72,35 +72,3 @@ export function isBumpRefusal(
       ? "unavailable"
       : null;
 }
-
-/**
- * A preview read for the course (or bundle) alone: the add-on's line taken
- * out of the totals. The coupon's figures on the card describe the course;
- * the add-on has its own rows (coupons never apply to it).
- */
-export function primaryOnlyPreview<
-  T extends {
-    pricing: { subtotalAmount?: number | undefined; totalAmount: number };
-    lines?: readonly PreviewLine[] | undefined;
-  },
->(res: T): T {
-  const bumpAmount = (res.lines ?? [])
-    .filter((line) => line.role === "bump")
-    .reduce((sum, line) => sum + line.amount, 0);
-  if (bumpAmount === 0) return res;
-  return {
-    ...res,
-    pricing: {
-      ...res.pricing,
-      totalAmount: Math.max(0, res.pricing.totalAmount - bumpAmount),
-      ...(res.pricing.subtotalAmount !== undefined
-        ? {
-            subtotalAmount: Math.max(
-              0,
-              res.pricing.subtotalAmount - bumpAmount,
-            ),
-          }
-        : {}),
-    },
-  };
-}

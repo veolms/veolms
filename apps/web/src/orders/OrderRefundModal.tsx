@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect } from "react";
+import { memo, useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { AdminOrder } from "@veolms/contracts";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -13,7 +13,7 @@ import {
   toMajorUnits,
 } from "@veolms/contracts/commerce/money";
 import { formatCurrency, getCurrencySymbol } from "./orderHelpers";
-import { refundTargets } from "./refundLines";
+import { canRefundPartially, refundTargets } from "./refundLines";
 import {
   OUTSIDE_REFUND_EXPLANATION,
   OUTSIDE_REFUND_REFERENCE_LABEL,
@@ -58,12 +58,23 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   // carries the same key, so the server resumes the first refund instead of
   // issuing a second one. Reopening the dialog starts a new refund.
   const openOrderId = order?.id;
-  const idempotencyKey = useMemo(
-    () => (openOrderId ? crypto.randomUUID() : undefined),
-    // A different target is a different refund, so it gets its own key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [openOrderId, targetKey],
-  );
+  // A different target is a different refund, so it gets its own key; going
+  // back to a target uses the key it had.
+  const keysRef = useRef<{ orderId?: string; keys: Map<string, string> }>({
+    keys: new Map(),
+  });
+  const idempotencyKey = useMemo(() => {
+    if (!openOrderId) return undefined;
+    if (keysRef.current.orderId !== openOrderId) {
+      keysRef.current = { orderId: openOrderId, keys: new Map() };
+    }
+    const { keys } = keysRef.current;
+    const known = keys.get(targetKey);
+    if (known) return known;
+    const created = crypto.randomUUID();
+    keys.set(targetKey, created);
+    return created;
+  }, [openOrderId, targetKey]);
 
   // A newly opened order starts on the whole order.
   useEffect(() => {
@@ -102,6 +113,9 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   const targets = refundTargets(order);
   const target = targets.find((t) => t.key === targetKey) ?? targets[0]!;
   const totalPaid = toMajorUnits(target.refundable, order.currency);
+  // A custom amount needs a line to take it from (see canRefundPartially).
+  const partialAllowed = canRefundPartially(targets, target);
+  const effectiveRefundType = partialAllowed ? refundType : "full";
   // The field was labelled ₹ whatever currency the order was paid in.
   const currencySymbol = getCurrencySymbol(order.currency);
   // An order paid by manual transfer has no gateway payment to refund: staff
@@ -113,7 +127,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
     setErrorMessage(null);
 
     let amountPaise: number | undefined;
-    if (refundType === "partial") {
+    if (effectiveRefundType === "partial") {
       const parsedInr = parseFloat(partialAmountInr);
       if (isNaN(parsedInr) || parsedInr <= 0) {
         setErrorMessage("Please enter a valid partial refund amount.");
@@ -279,12 +293,14 @@ export const OrderRefundModal = memo(function OrderRefundModal({
               <label className="block text-[0.78rem] font-semibold text-(--text-secondary) mb-2">
                 Refund Type
               </label>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div
+                className={`grid gap-2.5 ${partialAllowed ? "grid-cols-2" : "grid-cols-1"}`}
+              >
                 <button
                   type="button"
                   onClick={() => setRefundType("full")}
                   className={`rounded-[14px] p-3 sm:p-3.5 text-left transition-all cursor-pointer ${
-                    refundType === "full"
+                    effectiveRefundType === "full"
                       ? "bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] shadow-[inset_0_0_0_1.5px_var(--accent),var(--card-shadow,0_4px_12px_rgba(0,0,0,0.2))] text-(--text)"
                       : `${RAISED_CARD_CLASS} hover:bg-[color-mix(in_srgb,var(--text)_6%,var(--surface))] text-(--text)`
                   }`}
@@ -293,7 +309,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                     <span className="text-[0.82rem] font-bold text-(--text)">
                       Full Refund
                     </span>
-                    {refundType === "full" && (
+                    {effectiveRefundType === "full" && (
                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-(--accent) text-(--on-accent,#ffffff)">
                         <Check size={10} weight="bold" />
                       </span>
@@ -304,34 +320,36 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setRefundType("partial")}
-                  className={`rounded-[14px] p-3 sm:p-3.5 text-left transition-all cursor-pointer ${
-                    refundType === "partial"
-                      ? "bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] shadow-[inset_0_0_0_1.5px_var(--accent),var(--card-shadow,0_4px_12px_rgba(0,0,0,0.2))] text-(--text)"
-                      : `${RAISED_CARD_CLASS} hover:bg-[color-mix(in_srgb,var(--text)_6%,var(--surface))] text-(--text)`
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[0.82rem] font-bold text-(--text)">
-                      Partial Refund
-                    </span>
-                    {refundType === "partial" && (
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-(--accent) text-(--on-accent,#ffffff)">
-                        <Check size={10} weight="bold" />
+                {partialAllowed && (
+                  <button
+                    type="button"
+                    onClick={() => setRefundType("partial")}
+                    className={`rounded-[14px] p-3 sm:p-3.5 text-left transition-all cursor-pointer ${
+                      effectiveRefundType === "partial"
+                        ? "bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] shadow-[inset_0_0_0_1.5px_var(--accent),var(--card-shadow,0_4px_12px_rgba(0,0,0,0.2))] text-(--text)"
+                        : `${RAISED_CARD_CLASS} hover:bg-[color-mix(in_srgb,var(--text)_6%,var(--surface))] text-(--text)`
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[0.82rem] font-bold text-(--text)">
+                        Partial Refund
                       </span>
-                    )}
-                  </div>
-                  <span className="block text-[0.74rem] text-(--muted) mt-1 font-medium">
-                    Custom amount
-                  </span>
-                </button>
+                      {effectiveRefundType === "partial" && (
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-(--accent) text-(--on-accent,#ffffff)">
+                          <Check size={10} weight="bold" />
+                        </span>
+                      )}
+                    </div>
+                    <span className="block text-[0.74rem] text-(--muted) mt-1 font-medium">
+                      Custom amount
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Custom Amount Field (if partial) */}
-            {refundType === "partial" && (
+            {effectiveRefundType === "partial" && (
               <div className="animate-in fade-in duration-150">
                 <label
                   htmlFor="refund-amount"

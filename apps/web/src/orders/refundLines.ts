@@ -44,3 +44,15 @@ export function refundTargets(order: AdminOrder): RefundTarget[] {
     },
   ];
 }
+
+/**
+ * A custom amount can only be taken from one line. On an order with an
+ * add-on the whole-order target has no line to take it from (the server
+ * answers REFUND_LINE_REQUIRED), so it offers the full remainder only.
+ */
+export function canRefundPartially(
+  targets: readonly RefundTarget[],
+  target: RefundTarget,
+): boolean {
+  return targets.length === 1 || target.orderItemId !== undefined;
+}

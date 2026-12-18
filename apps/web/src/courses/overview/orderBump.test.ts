@@ -6,7 +6,6 @@ import {
   bumpTotals,
   checkoutIntent,
   isBumpRefusal,
-  primaryOnlyPreview,
   withBump,
 } from "./orderBump.ts";
 
@@ -98,26 +97,4 @@ await test("isBumpRefusal maps the two 409 codes and nothing else", () => {
   assert.equal(isBumpRefusal(apiError("BUMP_SINGLE_ITEM_ONLY", 400)), null);
   assert.equal(isBumpRefusal(null), null);
   assert.equal(isBumpRefusal(new Error("boom")), null);
-});
-
-await test("a coupon preview with the add-on is read for the course alone", () => {
-  const res = {
-    pricing: {
-      subtotalAmount: 3498,
-      discountAmount: 300,
-      totalAmount: 3198,
-      currency: "INR",
-    },
-    lines: [
-      { role: "primary" as const, title: "Course A", amount: 2699 },
-      { role: "bump" as const, title: "Workbook", amount: 499 },
-    ],
-  };
-  const primary = primaryOnlyPreview(res);
-  assert.equal(primary.pricing.totalAmount, 2699);
-  assert.equal(primary.pricing.subtotalAmount, 2999);
-  assert.equal(primary.pricing.discountAmount, 300);
-  // Without a bump line the preview is returned as it is.
-  const plain = { ...res, lines: [res.lines[0]!] };
-  assert.equal(primaryOnlyPreview(plain), plain);
 });

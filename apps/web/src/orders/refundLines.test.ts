@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AdminOrder } from "@veolms/contracts";
-import { refundTargets } from "./refundLines.ts";
+import { canRefundPartially, refundTargets } from "./refundLines.ts";
 
 type Item = AdminOrder["items"][number];
 
@@ -74,4 +74,19 @@ test("whole order is what the lines still hold after the add-on was refunded", (
     ),
   );
   assert.equal(targets[0]?.refundable, 1000);
+});
+
+test("a custom amount is offered on a plain order and on one line, not on the whole of an add-on order", () => {
+  const plain = refundTargets(order([item({ refundableAmount: 1180 })]));
+  assert.equal(canRefundPartially(plain, plain[0]!), true);
+
+  const withBump = refundTargets(
+    order([
+      item({ id: "p", refundableAmount: 1000 }),
+      item({ id: "b", lineRole: "bump", refundableAmount: 180 }),
+    ]),
+  );
+  assert.equal(canRefundPartially(withBump, withBump[0]!), false);
+  assert.equal(canRefundPartially(withBump, withBump[1]!), true);
+  assert.equal(canRefundPartially(withBump, withBump[2]!), true);
 });
