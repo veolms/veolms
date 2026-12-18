@@ -23,7 +23,10 @@ import {
   type NotificationCalendarInviteBuilder,
 } from "./notifications.types.ts";
 import type { PushSender, PushSendResult } from "./push/push-sender.ts";
-import { createNotificationService } from "./notifications.service.ts";
+import {
+  createNotificationService,
+  type NotificationQuietHoursProcessingResult,
+} from "./notifications.service.ts";
 
 const emailDeliveryPayloadSchema = z.strictObject({
   subject: z.string().min(1),
@@ -65,6 +68,8 @@ export interface NotificationProcessorResult {
   email: { sent: number; retried: number; failed: number };
   /** Null while push is off. */
   push: PushSendResult | null;
+  /** Quiet-hours worker pass (windows opened/finalized, digests, recovery). */
+  quietHours: NotificationQuietHoursProcessingResult;
   cleanedUp: number;
 }
 
@@ -517,6 +522,11 @@ export function createNotificationProcessor({
 
   async function process(): Promise<NotificationProcessorResult> {
     const outbox = await processOutbox();
+    // Quiet hours run before any email/push claim, so a window that just
+    // opened starts holding queued deliveries in the same cycle, and a
+    // window that just ended is finalized (digests + held skips) before its
+    // deliveries would be claimed.
+    const quietHours = await service.processQuietHours();
     const emailResult = await processEmail();
     const pushResult = push ? await push.process() : null;
     if (push) {
@@ -534,7 +544,13 @@ export function createNotificationProcessor({
       database,
       olderThan,
     );
-    return { outbox, email: emailResult, push: pushResult, cleanedUp };
+    return {
+      outbox,
+      email: emailResult,
+      push: pushResult,
+      quietHours,
+      cleanedUp,
+    };
   }
 
   return { process };

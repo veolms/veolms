@@ -29,7 +29,9 @@ export interface NotificationTable {
 
 export interface NotificationDeliveryTable {
   id: string;
-  notification_id: string;
+  /** Null for a digest delivery; the delivery targets one or the other. */
+  notification_id: string | null;
+  digest_id: string | null;
   channel: NotificationChannel;
   status: NotificationDeliveryStatus;
   lane: Generated<NotificationDeliveryLane>;
@@ -43,6 +45,102 @@ export interface NotificationDeliveryTable {
   sent_at: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+/**
+ * The student's recurring daily quiet-hours schedule, one row per user.
+ * Quiet hours run every local day from `start_time` until `end_time`
+ * (both `time` values in the user's `timezone`, which may cross midnight).
+ * Turning the schedule off keeps this row so re-enabling restores it.
+ */
+export interface NotificationQuietHoursScheduleTable {
+  user_id: string;
+  /** IANA id (validated at the API layer against pg_timezone_names). */
+  timezone: string;
+  /** Local wall-clock start, HH:mm. */
+  start_time: string;
+  /** Local wall-clock end, HH:mm. May be earlier than start_time (overnight). */
+  end_time: string;
+  enabled: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export type NotificationQuietHoursOverrideKind = "today" | "duration";
+
+/**
+ * A temporary override of the recurring schedule.
+ *
+ * `today`: quiet hours are skipped for the student's local calendar day
+ * (`local_date`). One row per (user, local_date), created idempotently. Its
+ * `expires_at` is the end of that day's quiet window when later than the
+ * next local midnight, so it also finishes suppressing a window that
+ * started the previous day and continues into this one. Such a window's
+ * digest is still generated at its original end.
+ *
+ * `duration`: quiet hours are skipped until `expires_at` (an absolute
+ * instant). Extending an active duration updates `expires_at` instead of
+ * adding a second row, so at most one active duration override exists.
+ *
+ * Expired rows stay for a retention window so the finalizer can still tell
+ * which notifications arrived during an override (and must not be skipped
+ * or digested as held); the worker removes old ones.
+ */
+export interface NotificationQuietHoursOverrideTable {
+  id: string;
+  user_id: string;
+  kind: NotificationQuietHoursOverrideKind;
+  /**
+   * The covered local calendar day for `today`; null for `duration`.
+   * Read as a `Date` (Postgres `date`); written as `YYYY-MM-DD`.
+   */
+  local_date: ColumnType<Date, string, Date> | null;
+  starts_at: Date;
+  /** Absolute expiry (always in the future while active). */
+  expires_at: Date;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export type NotificationQuietHoursOccurrenceStatus = "open" | "digested";
+
+/**
+ * One quiet-hours window, made durable by the worker the first time the
+ * schedule is active in it. `scheduled_start_at`/`scheduled_end_at` are
+ * absolute instants computed in the user's timezone, so an overnight
+ * window is a single occurrence spanning two calendar days and a DST
+ * transition changes the end instant without creating extra occurrences.
+ *
+ * Lifecycle: `open` while suppression is in force; the finalizer skips
+ * held originals, builds the per-channel digests and moves the row to
+ * `digested` in one transaction, freeing the (user_id, local_date) slot
+ * for the next day's window.
+ */
+export interface NotificationQuietHoursOccurrenceTable {
+  id: string;
+  user_id: string;
+  /** The local calendar day the window starts on (YYYY-MM-DD on write). */
+  local_date: ColumnType<Date, string, Date>;
+  scheduled_start_at: Date;
+  scheduled_end_at: Date;
+  status: NotificationQuietHoursOccurrenceStatus;
+  /** When suppression actually stopped (the window's end, or the moment
+   * the schedule was disabled/edited out of the window); null while open. */
+  ended_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export type NotificationDigestChannel = "email" | "push";
+
+/** One durable digest per quiet-hours occurrence and external channel. */
+export interface NotificationDigestTable {
+  id: string;
+  occurrence_id: string;
+  channel: NotificationDigestChannel;
+  notification_count: number;
+  payload: Json;
+  created_at: Generated<Date>;
 }
 
 export interface NotificationPreferenceTable {
@@ -65,7 +163,7 @@ export interface EmailSuppressionTable {
 }
 
 export type PushPlatform = "android" | "ios" | "web";
-export type PushDeliverySource = "notification" | "chat";
+export type PushDeliverySource = "notification" | "chat" | "digest";
 
 /**
  * One app install that can receive pushes, keyed by its Firebase

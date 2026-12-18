@@ -1,52 +1,52 @@
+import crypto from "node:crypto";
+
 import type {
   Notification,
   NotificationListQuery,
   NotificationListResponse,
   NotificationPreference,
+  NotificationQuietHoursOverride,
+  NotificationQuietHoursState,
+  NotificationQuietHoursSchedule,
   NotificationReadState,
   NotificationSummary,
   OptionalNotificationGroup,
   UpdateNotificationPreferences,
+  UpsertNotificationQuietHours,
 } from "@veolms/contracts";
 import {
   isKnownNotificationPreferenceType,
   LEGACY_NOTIFICATION_TYPE_ALIASES,
+  NOTIFICATION_QUIET_HOURS_DURATION_MINUTES,
   OPTIONAL_NOTIFICATION_GROUP_LABELS,
   OPTIONAL_NOTIFICATION_GROUPS,
 } from "@veolms/contracts";
-import type { Database, Json } from "@veolms/database";
+import type { Database, DatabaseExecutor, Json } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import type { ClaimedOutboxEvent } from "../../events/outbox.repository.ts";
 import * as outboxRepository from "../../events/outbox.repository.ts";
 import { AppError } from "../../lib/errors.ts";
 import { encodeNotificationSignal } from "./notification-signal.ts";
+import { loadEmailBrand } from "./notification-email-brand.ts";
 import * as notificationRepository from "./notifications.repository.ts";
+import * as quietHoursRepository from "./notification-quiet-hours.repository.ts";
+import type {
+  NotificationQuietHoursOccurrenceRow,
+  NotificationQuietHoursScheduleRow,
+} from "./notification-quiet-hours.repository.ts";
+import {
+  buildNotificationDigestEmail,
+  buildNotificationDigestPush,
+  NOTIFICATION_DIGEST_PUSH_TTL_SECONDS,
+  type DigestNotificationItem,
+} from "./notification-digest.ts";
 import { clampText } from "../../lib/text.ts";
 import {
   NOTIFICATION_BODY_MAX,
   NOTIFICATION_TITLE_MAX,
   renderNotificationTemplate,
-  type NotificationEmailBrand,
 } from "./notifications.templates.ts";
-
-/**
- * The academy's name and logo for the emails (cached by the brand service).
- * Loaded lazily: the brand service reaches into the auth module, which this
- * module must not import at load time. Without it the emails use the
- * configured name.
- */
-async function loadEmailBrand(
-  database: Kysely<Database>,
-): Promise<NotificationEmailBrand | undefined> {
-  try {
-    const { createAcademyBrandService } =
-      await import("../academy/academy-brand.service.ts");
-    return await createAcademyBrandService({ database }).getBrand();
-  } catch {
-    return undefined;
-  }
-}
 import type {
   ChatMessagePush,
   NotificationIntent,
@@ -92,6 +92,27 @@ export interface NotificationService {
     userId: string,
     input: UpdateNotificationPreferences,
   ): Promise<{ preferences: NotificationPreference[] }>;
+  getQuietHoursState(userId: string): Promise<NotificationQuietHoursState>;
+  upsertQuietHoursSchedule(
+    userId: string,
+    input: UpsertNotificationQuietHours,
+  ): Promise<NotificationQuietHoursState>;
+  disableQuietHours(userId: string): Promise<NotificationQuietHoursState>;
+  setQuietHoursOverride(
+    userId: string,
+    input: NotificationQuietHoursOverride,
+  ): Promise<NotificationQuietHoursState>;
+  removeQuietHoursOverride(
+    userId: string,
+  ): Promise<NotificationQuietHoursState>;
+  /**
+   * Worker pass: opens windows that are now in force, finalizes windows whose
+   * scheduled end passed (digests + held-original skips), expires/cleans
+   * overrides, and recreates any missing digest deliveries.
+   */
+  processQuietHours(input?: {
+    limit?: number;
+  }): Promise<NotificationQuietHoursProcessingResult>;
   /** See the implementation: null for an invalid or expired link. */
   unsubscribeByToken(
     token: string,
@@ -121,6 +142,123 @@ export interface ProcessedNotificationEvent {
   skipped: number;
   /** Users who got a notification, to be told over the stream. */
   notifiedUserIds: string[];
+}
+
+export interface NotificationQuietHoursProcessingResult {
+  /** Windows that began suppressing in this pass. */
+  opened: number;
+  /** Open windows whose scheduled end passed and were finalized. */
+  finalized: number;
+  /** New durable email/push digest artifacts created by those endings. */
+  emailDigests: number;
+  pushDigests: number;
+  /** Missing digest deliveries recreated by the crash recovery pass. */
+  recovered: number;
+  /** Expired override rows cleaned up. */
+  overridesExpired: number;
+}
+
+/** One global finalizer at a time across API processes (transaction-scoped). */
+const QUIET_HOURS_FINALIZER_LOCK_KEY = 681_260_131;
+/** Bounded page size for scans of held originals at finalization. */
+const QUIET_HOURS_HELD_PAGE_SIZE = 200;
+/** How far back the digest-delivery crash recovery pass looks. */
+const DIGEST_RECOVERY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+/** How long expired override rows are kept after their expiry. */
+const OVERRIDE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const HELD_DELIVERY_SKIP_REASON = "Suppressed during notification quiet hours";
+
+type DigestChannel = "email" | "push";
+
+/** A timezone id the API accepts, or null when unknown/invalid. */
+function canonicalTimeZone(timeZone: string): string | null {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+        .timeZone || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function presentSchedule(
+  row: NotificationQuietHoursScheduleRow,
+): NotificationQuietHoursSchedule {
+  return {
+    enabled: row.enabled,
+    timezone: row.timezone,
+    // PostgreSQL returns `time` values as HH:MM:SS; the contract wants HH:mm.
+    startTime: row.start_time.slice(0, 5),
+    endTime: row.end_time.slice(0, 5),
+  };
+}
+
+/**
+ * Resolves the signed-in user's notification preference for one type and
+ * channel, including preferences saved under an old type name. Missing means
+ * enabled, matching event processing.
+ */
+async function loadPreferenceChecker(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<(type: string, channel: DigestChannel) => boolean> {
+  const rows = await notificationRepository.getPreferences(database, userId);
+  const saved = new Map<string, boolean>();
+  for (const row of rows) {
+    saved.set(`${row.notification_type}:${row.channel}`, row.enabled);
+  }
+  return (type, channel) => {
+    let enabled = saved.get(`${type}:${channel}`);
+    const legacyType = LEGACY_NOTIFICATION_TYPE_ALIASES[type];
+    if (enabled === undefined && legacyType) {
+      enabled = saved.get(`${legacyType}:${channel}`);
+    }
+    return enabled ?? true;
+  };
+}
+
+/** All eligible held unread originals for one channel, in keyset pages. */
+async function collectHeldDigestItems(
+  database: DatabaseExecutor,
+  input: {
+    userId: string;
+    effectiveEnd: Date;
+    now: Date;
+    channel: DigestChannel;
+    preferenceEnabled: (type: string, channel: DigestChannel) => boolean;
+  },
+): Promise<DigestNotificationItem[]> {
+  const items: DigestNotificationItem[] = [];
+  let after: { createdAt: Date; id: string } | undefined;
+  for (;;) {
+    const query = {
+      userId: input.userId,
+      effectiveEnd: input.effectiveEnd,
+      now: input.now,
+      limit: QUIET_HOURS_HELD_PAGE_SIZE,
+      ...(after ? { after } : {}),
+    };
+    const page =
+      input.channel === "email"
+        ? await quietHoursRepository.listHeldEmailNotifications(database, query)
+        : await quietHoursRepository.listHeldPushNotifications(database, query);
+    for (const row of page) {
+      if (!input.preferenceEnabled(row.type, input.channel)) continue;
+      items.push({
+        id: row.id,
+        type: row.type,
+        title: row.title,
+        body: row.body,
+        deepLink: row.deep_link,
+        createdAt: row.created_at,
+      });
+    }
+    if (page.length < QUIET_HOURS_HELD_PAGE_SIZE) break;
+    const last = page[page.length - 1]!;
+    after = { createdAt: last.created_at, id: last.id };
+  }
+  return items;
 }
 
 interface DecodedCursor {
@@ -673,6 +811,561 @@ export function createNotificationService({
     return { created, skipped, notifiedUserIds: [...notifiedUserIds] };
   }
 
+  /**
+   * The effective quiet-hours state right now: the saved schedule, whether
+   * external delivery is suppressed at this instant, the active window's
+   * scheduled end, and the temporary override in force (if any).
+   */
+  async function getQuietHoursState(
+    userId: string,
+  ): Promise<NotificationQuietHoursState> {
+    const now = new Date();
+    const [schedule, overrides] = await Promise.all([
+      quietHoursRepository.findSchedule(database, userId),
+      quietHoursRepository.findActiveOverrides(database, userId, now),
+    ]);
+    if (!schedule || !schedule.enabled) {
+      return {
+        schedule: schedule ? presentSchedule(schedule) : null,
+        active: false,
+        windowEndsAt: null,
+        override: overrides[0] ? presentOverride(overrides[0]) : null,
+      };
+    }
+    const window = await quietHoursRepository.currentWindowForSchedule(
+      database,
+      {
+        timezone: schedule.timezone,
+        startTime: schedule.start_time,
+        endTime: schedule.end_time,
+        now,
+      },
+    );
+    const activeOverride = overrides[0];
+    const active = window !== undefined;
+    return {
+      schedule: presentSchedule(schedule),
+      active,
+      windowEndsAt: window?.scheduled_end_at.toISOString() ?? null,
+      override: activeOverride ? presentOverride(activeOverride) : null,
+    };
+  }
+
+  function presentOverride(row: {
+    kind: "today" | "duration";
+    starts_at: Date;
+    expires_at: Date;
+    local_date: Date | null;
+  }): NotificationQuietHoursState["override"] {
+    return {
+      kind: row.kind,
+      startsAt: row.starts_at.toISOString(),
+      expiresAt: row.expires_at.toISOString(),
+      // Postgres `date` columns read back as Date; the contract wants
+      // YYYY-MM-DD in the user's own terms.
+      localDate: row.local_date
+        ? `${row.local_date.getUTCFullYear()}-${String(row.local_date.getUTCMonth() + 1).padStart(2, "0")}-${String(row.local_date.getUTCDate()).padStart(2, "0")}`
+        : null,
+    };
+  }
+
+  /**
+   * Creates or updates the one-per-user schedule. Editing the timezone, start
+   * or end while a window is open recomputes that window's absolute instants
+   * from its own local start day, so it is never double-counted and a shorter
+   * schedule ends the window (and digests it) immediately.
+   */
+  async function upsertQuietHoursSchedule(
+    userId: string,
+    input: UpsertNotificationQuietHours,
+  ): Promise<NotificationQuietHoursState> {
+    const now = new Date();
+    const resolved = await resolveTimeZone(database, input.timezone);
+    return await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      const schedule = await quietHoursRepository.upsertSchedule(transaction, {
+        userId,
+        timezone: resolved,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        enabled: input.enabled,
+        now,
+      });
+      // Recompute any open window from the new times/zone.
+      const open = await quietHoursRepository.findOpenOccurrence(
+        transaction,
+        userId,
+      );
+      if (open) {
+        const recomputed = await quietHoursRepository.recomputeOccurrenceWindow(
+          transaction,
+          {
+            occurrenceId: open.id,
+            timezone: resolved,
+            startTime: input.startTime,
+            endTime: input.endTime,
+            now,
+          },
+        );
+        // The window may now end in the past: finalize it immediately.
+        if (
+          recomputed &&
+          recomputed.scheduled_end_at.getTime() <= now.getTime()
+        ) {
+          await finalizeOccurrence(transaction, recomputed, {
+            endedAt: recomputed.scheduled_end_at,
+            now,
+          });
+        }
+      }
+      return await presentStateInTransaction(transaction, userId, now);
+    });
+  }
+
+  async function resolveTimeZone(
+    database: DatabaseExecutor,
+    timeZone: string,
+  ): Promise<string> {
+    const canonical = canonicalTimeZone(timeZone) ?? timeZone;
+    const candidates =
+      canonical === timeZone ? [timeZone] : [timeZone, canonical];
+    const supported = await quietHoursRepository.supportedTimeZones(
+      database,
+      candidates,
+    );
+    const resolved = candidates.find((candidate) =>
+      supported.includes(candidate),
+    );
+    if (!resolved) {
+      throw new AppError(
+        400,
+        "INVALID_NOTIFICATION_QUIET_HOURS_TIMEZONE",
+        "That time zone is not supported. Choose a region-based zone such as Asia/Kolkata.",
+      );
+    }
+    return resolved;
+  }
+
+  async function disableQuietHours(
+    userId: string,
+  ): Promise<NotificationQuietHoursState> {
+    const now = new Date();
+    return await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      const open = await quietHoursRepository.findOpenOccurrence(
+        transaction,
+        userId,
+      );
+      if (open) {
+        // Finalize the window up to now: held originals are skipped and the
+        // digest (if any) is built, then the schedule is turned off.
+        await finalizeOccurrence(transaction, open, { endedAt: now, now });
+      }
+      await quietHoursRepository.disableSchedule(transaction, userId, now);
+      return await presentStateInTransaction(transaction, userId, now);
+    });
+  }
+
+  /**
+   * Applies a temporary override: skip today's window entirely (even one that
+   * started yesterday) or skip quiet hours for a preset length. Extending an
+   * active timed override never shrinks it; a fresh one replaces nothing.
+   */
+  async function setQuietHoursOverride(
+    userId: string,
+    input: NotificationQuietHoursOverride,
+  ): Promise<NotificationQuietHoursState> {
+    const now = new Date();
+    return await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      const schedule = await quietHoursRepository.findSchedule(
+        transaction,
+        userId,
+      );
+      if (!schedule || !schedule.enabled) {
+        throw new AppError(
+          409,
+          "QUIET_HOURS_DISABLED",
+          "Quiet hours are not set up, so there is nothing to skip.",
+        );
+      }
+      if (input.kind === "today") {
+        const coverage = await quietHoursRepository.todayOverrideCoverage(
+          transaction,
+          {
+            timezone: schedule.timezone,
+            startTime: schedule.start_time,
+            endTime: schedule.end_time,
+            now,
+          },
+        );
+        // Cover the whole of today: through the end of today's window (which
+        // for an overnight schedule ends tomorrow) or next local midnight,
+        // whichever is later.
+        const expiresAt =
+          coverage.windowEnd &&
+          coverage.windowEnd.getTime() > coverage.nextMidnight.getTime()
+            ? coverage.windowEnd
+            : coverage.nextMidnight;
+        await quietHoursRepository.insertTodayOverride(transaction, {
+          userId,
+          localDate: coverage.localDate,
+          startsAt: now,
+          expiresAt,
+          now,
+        });
+      } else {
+        const durationMinutes = input.durationMinutes;
+        if (
+          !(
+            NOTIFICATION_QUIET_HOURS_DURATION_MINUTES as readonly number[]
+          ).includes(durationMinutes)
+        ) {
+          throw new AppError(
+            400,
+            "INVALID_NOTIFICATION_QUIET_HOURS_OVERRIDE",
+            "durationMinutes must be one of 30, 60, 120 or 240.",
+          );
+        }
+        const expiresAt = new Date(now.getTime() + durationMinutes * 60_000);
+        await quietHoursRepository.upsertDurationOverride(transaction, {
+          userId,
+          startsAt: now,
+          expiresAt,
+          now,
+        });
+      }
+      return await presentStateInTransaction(transaction, userId, now);
+    });
+  }
+
+  /** Removes the temporary override in force; quiet hours resume immediately. */
+  async function removeQuietHoursOverride(
+    userId: string,
+  ): Promise<NotificationQuietHoursState> {
+    const now = new Date();
+    return await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      await quietHoursRepository.deleteActiveOverrides(
+        transaction,
+        userId,
+        now,
+      );
+      return await presentStateInTransaction(transaction, userId, now);
+    });
+  }
+
+  /**
+   * The effective state, read back inside the same transaction that made a
+   * change, so the response never lags behind the write.
+   */
+  async function presentStateInTransaction(
+    transaction: DatabaseExecutor,
+    userId: string,
+    now: Date,
+  ): Promise<NotificationQuietHoursState> {
+    const [schedule, overrides] = await Promise.all([
+      quietHoursRepository.findSchedule(transaction, userId),
+      quietHoursRepository.findActiveOverrides(transaction, userId, now),
+    ]);
+    if (!schedule || !schedule.enabled) {
+      return {
+        schedule: schedule ? presentSchedule(schedule) : null,
+        active: false,
+        windowEndsAt: null,
+        override: overrides[0] ? presentOverride(overrides[0]) : null,
+      };
+    }
+    const window = await quietHoursRepository.currentWindowForSchedule(
+      transaction,
+      {
+        timezone: schedule.timezone,
+        startTime: schedule.start_time,
+        endTime: schedule.end_time,
+        now,
+      },
+    );
+    return {
+      schedule: presentSchedule(schedule),
+      active: window !== undefined,
+      windowEndsAt: window?.scheduled_end_at.toISOString() ?? null,
+      override: overrides[0] ? presentOverride(overrides[0]) : null,
+    };
+  }
+
+  /**
+   * Ends one locked open window and writes its digests, held-original skips,
+   * and digest deliveries in the same transaction. Safe to crash or retry:
+   * the occurrence's digested transition decides the winner and every insert
+   * is idempotent.
+   */
+  async function finalizeOccurrence(
+    transaction: DatabaseExecutor,
+    occurrence: NotificationQuietHoursOccurrenceRow,
+    input: { endedAt: Date; now: Date },
+  ): Promise<{ emailDigestCreated: boolean; pushDigestCreated: boolean }> {
+    const finished = await quietHoursRepository.markOccurrenceDigested(
+      transaction,
+      { occurrenceId: occurrence.id, endedAt: input.endedAt, now: input.now },
+    );
+    if (!finished) {
+      return { emailDigestCreated: false, pushDigestCreated: false };
+    }
+
+    const userId = occurrence.user_id;
+    const preferenceEnabled = await loadPreferenceChecker(transaction, userId);
+    let emailDigestCreated = false;
+    let pushDigestCreated = false;
+
+    const emailAddress = (
+      (await quietHoursRepository.getUserEmail(transaction, userId)) ?? ""
+    ).trim();
+    if (emailAddress) {
+      const suppressed = await listSuppressedEmails(transaction, [
+        emailAddress,
+      ]);
+      if (!suppressed.has(emailAddress.toLowerCase())) {
+        const items = await collectHeldDigestItems(transaction, {
+          userId,
+          effectiveEnd: occurrence.scheduled_end_at,
+          now: input.now,
+          channel: "email",
+          preferenceEnabled,
+        });
+        if (items.length > 0) {
+          const brand = await loadEmailBrand(transaction);
+          const content = buildNotificationDigestEmail(items, brand);
+          const payload = content as unknown as Json;
+          const result = await quietHoursRepository.insertDigest(transaction, {
+            occurrenceId: occurrence.id,
+            channel: "email",
+            notificationCount: items.length,
+            payload,
+          });
+          emailDigestCreated = result.created;
+          await quietHoursRepository.insertDigestEmailDelivery(transaction, {
+            digestId: result.digest.id,
+            destination: emailAddress,
+            payload: result.created ? payload : result.digest.payload,
+          });
+        }
+      }
+    }
+
+    if (pushEnabled) {
+      const hasDevice = await quietHoursRepository.hasEligiblePushDevice(
+        transaction,
+        userId,
+      );
+      if (hasDevice) {
+        const items = await collectHeldDigestItems(transaction, {
+          userId,
+          effectiveEnd: occurrence.scheduled_end_at,
+          now: input.now,
+          channel: "push",
+          preferenceEnabled,
+        });
+        if (items.length > 0) {
+          const digestId = crypto.randomUUID();
+          const delivery = buildNotificationDigestPush({
+            digestId,
+            userId,
+            items,
+            now: input.now,
+          });
+          const result = await quietHoursRepository.insertDigest(transaction, {
+            id: digestId,
+            occurrenceId: occurrence.id,
+            channel: "push",
+            notificationCount: items.length,
+            payload: delivery.payload,
+          });
+          pushDigestCreated = result.created;
+          await quietHoursRepository.insertDigestPushDelivery(transaction, {
+            userId,
+            digestId: result.digest.id,
+            dedupeKey: result.created
+              ? delivery.dedupeKey
+              : `notification-digest:${result.digest.id}`,
+            payload: result.created ? delivery.payload : result.digest.payload,
+            expiresAt: result.created
+              ? delivery.expiresAt
+              : new Date(
+                  result.digest.created_at.getTime() +
+                    NOTIFICATION_DIGEST_PUSH_TTL_SECONDS * 1000,
+                ),
+          });
+        }
+      }
+    }
+
+    // Held originals are skipped permanently for both channels, up to the
+    // window's scheduled end. Notifications created during an override are
+    // outside this scope. Digest deliveries (and chat pushes) are untouched.
+    await quietHoursRepository.skipHeldEmailDeliveries(transaction, {
+      userId,
+      effectiveEnd: occurrence.scheduled_end_at,
+      now: input.now,
+      reason: HELD_DELIVERY_SKIP_REASON,
+    });
+    await quietHoursRepository.skipHeldPushDeliveries(transaction, {
+      userId,
+      effectiveEnd: occurrence.scheduled_end_at,
+      now: input.now,
+      reason: HELD_DELIVERY_SKIP_REASON,
+    });
+
+    return { emailDigestCreated, pushDigestCreated };
+  }
+
+  /** Recreates missing deliveries for durable digest rows from recent runs. */
+  async function recoverMissingDigestDeliveries(
+    now: Date,
+    limit: number,
+  ): Promise<number> {
+    return await database.transaction().execute(async (transaction) => {
+      const locked = await quietHoursRepository.tryLockQuietHoursFinalizer(
+        transaction,
+        QUIET_HOURS_FINALIZER_LOCK_KEY,
+      );
+      if (!locked) return 0;
+      const since = new Date(now.getTime() - DIGEST_RECOVERY_LOOKBACK_MS);
+      let recovered = 0;
+
+      const missingEmail =
+        await quietHoursRepository.listRecentEmailDigestsMissingDelivery(
+          transaction,
+          { since, limit },
+        );
+      if (missingEmail.length > 0) {
+        const candidates = missingEmail
+          .map((row) => ({
+            row,
+            destination: (row.recipient_email ?? "").trim(),
+          }))
+          .filter((entry) => entry.destination.length > 0);
+        if (candidates.length > 0) {
+          const suppressed = await listSuppressedEmails(
+            transaction,
+            candidates.map((entry) => entry.destination),
+          );
+          for (const { row, destination } of candidates) {
+            if (suppressed.has(destination.toLowerCase())) continue;
+            const inserted =
+              await quietHoursRepository.insertDigestEmailDelivery(
+                transaction,
+                { digestId: row.id, destination, payload: row.payload },
+              );
+            if (inserted) recovered += 1;
+          }
+        }
+      }
+
+      if (pushEnabled) {
+        const missingPush =
+          await quietHoursRepository.listRecentPushDigestsMissingDelivery(
+            transaction,
+            { since, limit },
+          );
+        for (const row of missingPush) {
+          const inserted = await quietHoursRepository.insertDigestPushDelivery(
+            transaction,
+            {
+              userId: row.user_id,
+              digestId: row.id,
+              dedupeKey: `notification-digest:${row.id}`,
+              payload: row.payload,
+              expiresAt: new Date(
+                row.created_at.getTime() +
+                  NOTIFICATION_DIGEST_PUSH_TTL_SECONDS * 1000,
+              ),
+            },
+          );
+          if (inserted) recovered += 1;
+        }
+      }
+      return recovered;
+    });
+  }
+
+  /**
+   * The worker pass, run before email/push claims every cycle:
+   *
+   * 1. Open windows now in force (idempotent per user + local day).
+   * 2. Finalize windows whose scheduled end passed (digest + held skips).
+   * 3. Clean up long-expired override rows.
+   * 4. Recreate missing digest deliveries.
+   */
+  async function processQuietHours(
+    input: { limit?: number } = {},
+  ): Promise<NotificationQuietHoursProcessingResult> {
+    const now = new Date();
+    const limit = Math.max(1, Math.min(Math.floor(input.limit ?? 50), 500));
+    const result: NotificationQuietHoursProcessingResult = {
+      opened: 0,
+      finalized: 0,
+      emailDigests: 0,
+      pushDigests: 0,
+      recovered: 0,
+      overridesExpired: 0,
+    };
+
+    const windows = await quietHoursRepository.listWindowsToOpen(database, {
+      now,
+      limit,
+    });
+    for (const window of windows) {
+      const { created } = await quietHoursRepository.openOccurrence(database, {
+        userId: window.user_id,
+        localDate: window.local_date,
+        scheduledStartAt: window.scheduled_start_at,
+        scheduledEndAt: window.scheduled_end_at,
+        now,
+      });
+      if (created) result.opened += 1;
+    }
+
+    // Clean up overrides that expired beyond the retention window.
+    const olderThan = new Date(now.getTime() - OVERRIDE_RETENTION_MS);
+    result.overridesExpired = await quietHoursRepository.deleteExpiredOverrides(
+      database,
+      {
+        olderThan,
+        now,
+      },
+    );
+
+    for (let processed = 0; processed < limit; processed += 1) {
+      const outcome = await database
+        .transaction()
+        .execute(async (transaction) => {
+          const locked = await quietHoursRepository.tryLockQuietHoursFinalizer(
+            transaction,
+            QUIET_HOURS_FINALIZER_LOCK_KEY,
+          );
+          if (!locked) return { kind: "busy" as const };
+          const due = await quietHoursRepository.claimDueOccurrences(
+            transaction,
+            { now, limit: 1 },
+          );
+          const occurrence = due[0];
+          if (!occurrence) return { kind: "idle" as const };
+          const outcome = await finalizeOccurrence(transaction, occurrence, {
+            endedAt: occurrence.scheduled_end_at,
+            now,
+          });
+          return { kind: "finalized" as const, outcome };
+        });
+      if (outcome.kind !== "finalized") break;
+      result.finalized += 1;
+      if (outcome.outcome.emailDigestCreated) result.emailDigests += 1;
+      if (outcome.outcome.pushDigestCreated) result.pushDigests += 1;
+    }
+
+    result.recovered = await recoverMissingDigestDeliveries(now, limit);
+    return result;
+  }
+
   async function processChatMessageEvent(
     event: ClaimedOutboxEvent,
     message: ChatMessagePush | null,
@@ -716,6 +1409,12 @@ export function createNotificationService({
     archive,
     getPreferences,
     updatePreferences,
+    getQuietHoursState,
+    upsertQuietHoursSchedule,
+    disableQuietHours,
+    setQuietHoursOverride,
+    removeQuietHoursOverride,
+    processQuietHours,
     unsubscribeByToken,
     processClaimedEvent,
     processChatMessageEvent,

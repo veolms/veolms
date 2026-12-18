@@ -141,6 +141,10 @@ import type {
 import type {
   NotificationTable,
   NotificationDeliveryTable,
+  NotificationQuietHoursScheduleTable,
+  NotificationQuietHoursOverrideTable,
+  NotificationQuietHoursOccurrenceTable,
+  NotificationDigestTable,
   NotificationPreferenceTable,
   EmailSuppressionTable,
   PushDeviceTable,
@@ -352,6 +356,10 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  notification_quiet_hours_schedules: NotificationQuietHoursScheduleTable;
+  notification_quiet_hours_overrides: NotificationQuietHoursOverrideTable;
+  notification_quiet_hours_occurrences: NotificationQuietHoursOccurrenceTable;
+  notification_digests: NotificationDigestTable;
   email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;

@@ -375,6 +375,7 @@ export async function createDelivery(
     .values({
       id: crypto.randomUUID(),
       notification_id: input.notificationId,
+      digest_id: null,
       channel: input.channel,
       status: input.status,
       lane: input.lane ?? "transactional",
@@ -433,6 +434,36 @@ export async function claimEmailDeliveries(
         .selectAll()
         .where("channel", "=", "email")
         .where("lane", "=", lane)
+        // Held original notification deliveries wait out the user's quiet
+        // hours and are skipped when the window ends; digest emails are not
+        // held. Notifications created while a temporary override was active
+        // are released at claim time too. The filter leaves held rows
+        // untouched (no attempt burned, lease kept) so the finalizer sees
+        // them exactly as they were queued.
+        .where(
+          sql<boolean>`(
+            notification_deliveries.digest_id is not null
+            or not exists (
+              select 1
+              from notifications n
+              where n.id = notification_deliveries.notification_id
+                and exists (
+                  select 1
+                  from notification_quiet_hours_occurrences o
+                  where o.user_id = n.recipient_user_id
+                    and o.status = 'open'
+                    and n.created_at <= o.scheduled_end_at
+                    and not exists (
+                      select 1
+                      from notification_quiet_hours_overrides ov
+                      where ov.user_id = n.recipient_user_id
+                        and ov.starts_at <= n.created_at
+                        and n.created_at < ov.expires_at
+                    )
+                )
+            )
+          )`,
+        )
         .where((expression) =>
           expression.or([
             expression.and([

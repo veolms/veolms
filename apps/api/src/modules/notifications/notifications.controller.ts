@@ -1,7 +1,9 @@
 import type {
   EmailUnsubscribeParams,
   NotificationListQuery,
+  NotificationQuietHoursOverride,
   UpdateNotificationPreferences,
+  UpsertNotificationQuietHours,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -74,6 +76,33 @@ export function createNotificationController({
     return await service.updatePreferences(request.user!.id, request.body);
   }
 
+  async function getQuietHoursState(request: FastifyRequest) {
+    return await service.getQuietHoursState(request.user!.id);
+  }
+
+  async function upsertQuietHoursSchedule(
+    request: FastifyRequest<{ Body: UpsertNotificationQuietHours }>,
+  ) {
+    return await service.upsertQuietHoursSchedule(
+      request.user!.id,
+      request.body,
+    );
+  }
+
+  async function disableQuietHours(request: FastifyRequest) {
+    return await service.disableQuietHours(request.user!.id);
+  }
+
+  async function setQuietHoursOverride(
+    request: FastifyRequest<{ Body: NotificationQuietHoursOverride }>,
+  ) {
+    return await service.setQuietHoursOverride(request.user!.id, request.body);
+  }
+
+  async function removeQuietHoursOverride(request: FastifyRequest) {
+    return await service.removeQuietHoursOverride(request.user!.id);
+  }
+
   function settingsUrl(): string {
     return new URL("/settings/notifications", config.WEB_URL).toString();
   }
@@ -129,6 +158,11 @@ export function createNotificationController({
     archive,
     getPreferences,
     updatePreferences,
+    getQuietHoursState,
+    upsertQuietHoursSchedule,
+    disableQuietHours,
+    setQuietHoursOverride,
+    removeQuietHoursOverride,
     showUnsubscribePage,
     unsubscribe,
   };

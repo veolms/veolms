@@ -1,0 +1,520 @@
+/**
+ * Recurring daily notification quiet hours, through the real API and worker:
+ * a learner sets a daily window in their timezone; email and app pushes
+ * queued inside it are held at claim time; when the window ends, one digest
+ * per channel (email and push) is built from the unread held originals, the
+ * originals are skipped, and a second finalizer pass never duplicates the
+ * digest; "skip today" and timed overrides release the rest of the window;
+ * turning the schedule off finalizes it immediately; chat pushes (never
+ * suppressed) and in-app notifications (always delivered) are unaffected.
+ */
+// First: the environment, before the API's config is read below.
+import { fakeFcm, FLOW_PHONE_APP_ID } from "./setup/fake-phone-push.ts";
+import "./setup/flow-env.ts";
+
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { test } from "node:test";
+
+import { sql } from "kysely";
+
+import { config } from "../../src/config.ts";
+import { createOutboxService } from "../../src/events/outbox.service.ts";
+import { createAuthService } from "../../src/modules/auth/index.ts";
+import { createSessionService } from "../../src/modules/auth/index.ts";
+import {
+  createNotificationProcessor,
+  createPushPipeline,
+} from "../../src/modules/notifications/index.ts";
+import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
+
+const flow = await startFlowApp();
+const quiet = {
+  level: "silent",
+  fatal() {},
+  error() {},
+  warn() {},
+  info() {},
+  debug() {},
+  trace() {},
+  silent() {},
+  child() {
+    return quiet;
+  },
+} as never;
+
+function makeWorker() {
+  const auth = createAuthService({ database: flow.database });
+  return createNotificationProcessor({
+    database: flow.database,
+    email: flow.email,
+    logger: quiet,
+    config,
+    push: createPushPipeline({
+      database: flow.database,
+      logger: quiet,
+      config,
+      sessions: createSessionService({ database: flow.database }),
+      fcm: fakeFcm,
+    }),
+    handlers: { listActiveCourseRecipientUserIds: async () => [] },
+    recipients: {
+      findRecipient: async (userId) => {
+        const user = await auth.findUserByIdForNotification(userId);
+        return user
+          ? { id: user.id, email: user.email, isDeleted: user.is_deleted }
+          : undefined;
+      },
+      findRecipients: (userIds) =>
+        auth.listNotificationRecipientsByIds(userIds),
+    },
+  });
+}
+
+/** Runs worker cycles until nothing is left to do (bounded). */
+async function runUntilIdle(processor = makeWorker()) {
+  for (let round = 0; round < 50; round += 1) {
+    const result = await processor.process();
+    const busy =
+      result.outbox.processed +
+      result.outbox.retried +
+      result.outbox.failed +
+      result.email.sent +
+      result.email.retried +
+      result.email.failed +
+      (result.push?.sent ?? 0) +
+      result.quietHours.opened +
+      result.quietHours.finalized +
+      result.quietHours.recovered;
+    if (busy === 0) return result;
+  }
+  assert.fail("the worker never went idle");
+}
+
+/** Queues a learning.reminder email for the learner (bulk lane) via outbox. */
+const outbox = createOutboxService();
+async function queueEmail(userId: string) {
+  await flow.database.transaction().execute(async (trx) => {
+    await outbox.publish(trx, {
+      type: "learning.reminder",
+      version: 1,
+      dedupeKey: `learning.reminder:${userId}:${crypto.randomUUID()}`,
+      occurredAt: new Date(),
+      payload: {
+        recipientUserId: userId,
+        dailyGoalMinutes: 20,
+        streakDays: 3,
+        localDate: "2026-12-18",
+      },
+    });
+  });
+}
+
+interface QuietHoursState {
+  schedule: {
+    enabled: boolean;
+    timezone: string;
+    startTime: string;
+    endTime: string;
+  } | null;
+  active: boolean;
+  windowEndsAt: string | null;
+  override: {
+    kind: string;
+    startsAt: string;
+    expiresAt: string;
+    localDate: string | null;
+  } | null;
+}
+
+await test("a quiet-hours window holds queued email and push, then digests them once at its end", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "quiet");
+  const phoneFid = `qphone${crypto.randomBytes(8).toString("hex")}`;
+  await client.put("/v1/me/push-devices", {
+    fid: phoneFid,
+    applicationId: FLOW_PHONE_APP_ID,
+    platform: "android",
+    pushAllowed: true,
+  });
+
+  // The learner sets quiet hours 22:00–06:30 in Asia/Kolkata. The real
+  // clock is not inside that window, so set up a schedule and then test
+  // suppression deterministically by directly opening the occurrence the
+  // worker would open.
+  const put = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "22:00",
+      endTime: "06:30",
+      enabled: true,
+    },
+  );
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  assert.equal(put.body.data?.schedule?.enabled, true);
+  assert.equal(put.body.data?.schedule?.startTime, "22:00");
+
+  const state = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.equal(state.status, 200);
+
+  // Queue two notifications while "inside" a window: open the occurrence by
+  // hand exactly as the worker would (the window is overnight, so the
+  // scheduled_end is the next morning).
+  const now = new Date();
+  const start = new Date(now.getTime() - 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, '2026-12-18', ${start}, ${end},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+
+  await queueEmail(userId);
+  await queueEmail(userId);
+  await runUntilIdle();
+
+  // The emails are queued but not sent: held.
+  const emailRows = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["d.status", "d.last_error", "n.type"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .execute();
+  assert.equal(emailRows.length, 2);
+  assert.ok(
+    emailRows.every((row) => row.status === "pending"),
+    "email held",
+  );
+  // The learner got sign-up codes before this; no reminder email was sent.
+  const reminderMail = flow.email.sent.filter(
+    (mail) =>
+      mail.to === learner.email.toLowerCase() &&
+      /reminder/iu.test(mail.subject),
+  );
+  assert.equal(
+    reminderMail.length,
+    0,
+    "no reminder email sent inside quiet hours",
+  );
+
+  // Now the window's scheduled end arrives: finalize (digest + skips). The
+  // notifications were created just now, inside the window; backdate them
+  // so they sit between the window's start and its scheduled end, exactly
+  // as notifications queued mid-window would.
+  await flow.database
+    .updateTable("notifications")
+    .set({ created_at: new Date(now.getTime() - 60 * 1000) })
+    .where("recipient_user_id", "=", userId)
+    .where("created_at", ">", new Date(now.getTime() - 60 * 1000))
+    .execute();
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+
+  const after = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["d.status", "d.last_error", "n.type"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .execute();
+  assert.ok(
+    after.every((row) => row.status === "skipped"),
+    "originals skipped",
+  );
+
+  const digests = await flow.database
+    .selectFrom("notification_digests as dg")
+    .innerJoin(
+      "notification_quiet_hours_occurrences as o",
+      "o.id",
+      "dg.occurrence_id",
+    )
+    .select(["dg.channel", "dg.notification_count"])
+    .where("o.user_id", "=", userId)
+    .execute();
+  assert.equal(digests.length, 2, "one digest per channel");
+  const emailDigest = digests.find((d) => d.channel === "email");
+  const pushDigest = digests.find((d) => d.channel === "push");
+  assert.equal(emailDigest?.notification_count, 2);
+  assert.equal(pushDigest?.notification_count, 2);
+
+  // The digest email is queued and sent (it is not held by quiet hours).
+  await runUntilIdle();
+  const digestMail = flow.email.sent.find((m) => /digest/iu.test(m.subject));
+  assert.ok(digestMail, "the digest email was sent");
+  assert.match(digestMail!.subject, /2 notifications/);
+
+  // The digest push reached the phone.
+  const phonePush = fakeFcm
+    .pushesFor(phoneFid)
+    .find((p) => p.data?.type === "notification.digest");
+  assert.ok(phonePush, "the digest push reached the phone");
+
+  // A second, concurrent-looking finalize pass does not duplicate digests.
+  await runUntilIdle();
+  const digestsAgain = await flow.database
+    .selectFrom("notification_digests as dg")
+    .innerJoin(
+      "notification_quiet_hours_occurrences as o",
+      "o.id",
+      "dg.occurrence_id",
+    )
+    .select(["dg.channel"])
+    .where("o.user_id", "=", userId)
+    .execute();
+  assert.equal(digestsAgain.length, 2, "digests are not duplicated");
+});
+
+await test("a timed override releases the rest of the window; removing it resumes holding", async () => {
+  const { client, userId } = await signedUpLearner(flow, "override");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+
+  const now = new Date();
+  const start = new Date(now.getTime() - 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, '2026-12-18', ${start}, ${end},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+
+  // Skip quiet hours for the next 2 hours.
+  const ov = await client.post<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+    { kind: "duration", durationMinutes: 120 },
+  );
+  assert.equal(ov.status, 200, JSON.stringify(ov.body));
+  assert.equal(ov.body.data?.override?.kind, "duration");
+
+  // A notification created after the override starts is not held.
+  await queueEmail(userId);
+  await runUntilIdle();
+  const rows = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["d.status", "n.created_at"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .execute();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.status, "sent", "override released the email");
+
+  // Extending an active override never shrinks it.
+  const extended = await client.post<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+    { kind: "duration", durationMinutes: 240 },
+  );
+  assert.equal(extended.status, 200);
+  assert.ok(
+    new Date(extended.body.data!.override!.expiresAt).getTime() >=
+      new Date(ov.body.data!.override!.expiresAt).getTime(),
+    "extension never shrinks the override",
+  );
+
+  // Removing the override resumes holding for the rest of the window.
+  const removed = await client.delete<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+  );
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.data?.override, null);
+  await queueEmail(userId);
+  await runUntilIdle();
+  const held = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["d.status", "n.created_at"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .orderBy("n.created_at", "asc")
+    .execute();
+  const second = held.find((row) => row.status === "pending");
+  assert.ok(second, "the new email is held again once the override is gone");
+});
+
+await test("skip today covers the whole local day and idempotently; disable finalizes the window", async () => {
+  const { client, userId } = await signedUpLearner(flow, "today");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+
+  const today = await client.post<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+    { kind: "today" },
+  );
+  assert.equal(today.status, 200, JSON.stringify(today.body));
+  assert.equal(today.body.data?.override?.kind, "today");
+  assert.match(
+    today.body.data!.override!.localDate ?? "",
+    /^\d{4}-\d{2}-\d{2}$/,
+  );
+
+  // Tapping again is idempotent: still one "today" row.
+  await client.post<QuietHoursState>("/v1/notification-quiet-hours/override", {
+    kind: "today",
+  });
+  const rows = await flow.database
+    .selectFrom("notification_quiet_hours_overrides")
+    .select("id")
+    .where("user_id", "=", userId)
+    .where("kind", "=", "today")
+    .execute();
+  assert.equal(rows.length, 1, "one skip-today row per user per day");
+
+  // A notification created under the override is not held even inside a
+  // window that started yesterday.
+  const now = new Date();
+  const start = new Date(now.getTime() - 20 * 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 4 * 60 * 60 * 1000);
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, '2026-12-17', ${start}, ${end},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+  await queueEmail(userId);
+  await runUntilIdle();
+  const emailRows = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select("d.status")
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .execute();
+  assert.equal(emailRows[0]?.status, "sent", "the override released it");
+
+  // Disabling the schedule finalizes the open window (digest up to now) and
+  // keeps the saved times.
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() + 60 * 60 * 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await queueEmail(userId);
+  await runUntilIdle();
+  const off = await client.delete<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal(off.body.data?.schedule?.enabled, false);
+  assert.equal(off.body.data?.schedule?.startTime, "22:00", "times kept");
+
+  const openAfterDisable = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select("status")
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  assert.equal(openAfterDisable.length, 0, "the window was finalized");
+
+  // Re-enabling restores the schedule.
+  const on = await client.put<QuietHoursState>("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  assert.equal(on.status, 200);
+  assert.equal(on.body.data?.schedule?.enabled, true);
+});
+
+await test("chat pushes are never suppressed by quiet hours", async () => {
+  const { client, userId } = await signedUpLearner(flow, "chatqh");
+  const phoneFid = `cphone${crypto.randomBytes(8).toString("hex")}`;
+  await client.put("/v1/me/push-devices", {
+    fid: phoneFid,
+    applicationId: FLOW_PHONE_APP_ID,
+    platform: "android",
+    pushAllowed: true,
+  });
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  // An open window is in force.
+  const now = new Date();
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, '2026-12-18',
+      ${new Date(now.getTime() - 60 * 60 * 1000)},
+      ${new Date(now.getTime() + 8 * 60 * 60 * 1000)},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+
+  // Queue a chat push directly (as the chat module would).
+  await flow.database.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("push_deliveries")
+      .values({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        source: "chat",
+        notification_id: null,
+        dedupe_key: `chat:${crypto.randomUUID()}`,
+        payload: {
+          v: 1,
+          kind: "chat_message",
+          title: "A message",
+          body: "hello",
+          androidChannelId: "chat",
+          importance: "DEFAULT",
+          collapseKey: null,
+          threadId: "chat:room",
+          androidDataOnly: true,
+          data: {
+            roomId: "room",
+            roomKind: "group",
+            roomTitle: "Room",
+            messageId: crypto.randomUUID(),
+            seq: "1",
+            senderId: "someone",
+            senderName: "Someone",
+            text: "hello",
+          },
+        },
+        status: "pending",
+        pending_device_ids: null,
+        locked_until: null,
+        last_error: null,
+        sent_at: null,
+        expires_at: new Date(now.getTime() + 60 * 60 * 1000),
+      })
+      .execute();
+  });
+  await runUntilIdle();
+  const chatPush = fakeFcm
+    .pushesFor(phoneFid)
+    .find((p) => p.data?.kind === "chat_message");
+  assert.ok(chatPush, "the chat push was delivered during quiet hours");
+});
+
+await flow.close();

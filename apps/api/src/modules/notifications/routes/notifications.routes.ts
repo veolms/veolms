@@ -7,9 +7,12 @@ import {
   emailUnsubscribeParamsSchema,
   emailUnsubscribeResponseSchema,
   notificationPreferencesResponseSchema,
+  notificationQuietHoursOverrideSchema,
+  notificationQuietHoursStateSchema,
   notificationReadStateSchema,
   notificationSummarySchema,
   updateNotificationPreferencesSchema,
+  upsertNotificationQuietHoursSchema,
 } from "@veolms/contracts";
 
 import { withPrimary } from "@veolms/database";
@@ -17,6 +20,7 @@ import { z } from "zod";
 
 import { errorResponse } from "../../../lib/errors.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
+import { perAccount } from "../../../lib/rate-limits.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import {
   createAuthMiddleware,
@@ -263,6 +267,131 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.updatePreferences,
+  );
+
+  // Recurring daily notification quiet hours: the schedule, temporary
+  // overrides ("skip today", "skip for a while") and the current effective
+  // state. Mutations are per-account rate-limited so a learner cannot
+  // repeatedly flip quiet hours on and off to hold their own mail back.
+  app.get(
+    "/notification-quiet-hours",
+    {
+      preHandler: requireAuthenticated,
+      schema: {
+        operationId: "getMyNotificationQuietHours",
+        tags: ["Notification Quiet Hours"],
+        summary: "Get quiet hours and the current effective state",
+        response: {
+          200: jsonResponse(
+            "Recurring quiet-hours schedule and effective state",
+            notificationQuietHoursStateSchema,
+          ),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.getQuietHoursState,
+  );
+
+  app.put(
+    "/notification-quiet-hours",
+    {
+      preHandler: requireAuthenticated,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "upsertMyNotificationQuietHours",
+        tags: ["Notification Quiet Hours"],
+        summary: "Create or update the recurring quiet-hours schedule",
+        description:
+          "One schedule per student; updating never creates a second. " +
+          "Editing while a window is open re-times that window from its " +
+          "own local day.",
+        body: upsertNotificationQuietHoursSchema,
+        response: {
+          200: jsonResponse(
+            "Quiet-hours schedule and effective state",
+            notificationQuietHoursStateSchema,
+          ),
+          400: errorResponse("Invalid timezone or time"),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.upsertQuietHoursSchedule,
+  );
+
+  app.delete(
+    "/notification-quiet-hours",
+    {
+      preHandler: requireAuthenticated,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "disableMyNotificationQuietHours",
+        tags: ["Notification Quiet Hours"],
+        summary: "Turn quiet hours off, keeping the saved schedule",
+        description:
+          "The window in force, if any, is finalized (its digest is sent) " +
+          "and the schedule is disabled; re-enabling restores the saved " +
+          "times and timezone.",
+        response: {
+          200: jsonResponse(
+            "Quiet hours disabled",
+            notificationQuietHoursStateSchema,
+          ),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.disableQuietHours,
+  );
+
+  app.post(
+    "/notification-quiet-hours/override",
+    {
+      preHandler: requireAuthenticated,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "setMyNotificationQuietHoursOverride",
+        tags: ["Notification Quiet Hours"],
+        summary: "Skip quiet hours today, or for a while",
+        description:
+          "`today` covers the whole local calendar day (even a window that " +
+          "started yesterday); `duration` skips for 30/60/120/240 minutes " +
+          "and extends an active timed override without shrinking it.",
+        body: notificationQuietHoursOverrideSchema,
+        response: {
+          200: jsonResponse(
+            "Override applied; quiet hours state",
+            notificationQuietHoursStateSchema,
+          ),
+          400: errorResponse("Invalid override"),
+          401: errorResponse("Authentication required"),
+          409: errorResponse("Quiet hours are not set up"),
+        },
+      },
+    },
+    controller.setQuietHoursOverride,
+  );
+
+  app.delete(
+    "/notification-quiet-hours/override",
+    {
+      preHandler: requireAuthenticated,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "removeMyNotificationQuietHoursOverride",
+        tags: ["Notification Quiet Hours"],
+        summary: "Remove the temporary override; quiet hours resume",
+        response: {
+          200: jsonResponse(
+            "Override removed; quiet hours state",
+            notificationQuietHoursStateSchema,
+          ),
+          401: errorResponse("Authentication required"),
+        },
+      },
+    },
+    controller.removeQuietHoursOverride,
   );
 
   // One-click unsubscribe (RFC 8058). Mail clients POST to the address in
