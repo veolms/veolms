@@ -84,7 +84,11 @@ export function checkoutSecondsLeft(
 
 /** What a set of line items would give the buyer. */
 export interface Coverage {
-  /** `type:id` of each line, for comparing item sets. */
+  /**
+   * `type:id` of each line, for comparing item sets. An add-on line adds
+   * `:bump:<offer version>`, so ticking the add-on, or taking another
+   * version of it, is another purchase.
+   */
   itemKeys: ReadonlySet<string>;
   /** Courses bought directly or inside a bundle. */
   courseIds: ReadonlySet<string>;
@@ -97,7 +101,12 @@ export interface Coverage {
  * what an unpaid order's bundle will grant is only recorded when it is paid.
  */
 export function coverageOf(
-  items: ReadonlyArray<{ itemType: string; itemId: string | null | undefined }>,
+  items: ReadonlyArray<{
+    itemType: string;
+    itemId: string | null | undefined;
+    lineRole?: string | null;
+    bumpOfferVersionId?: string | null;
+  }>,
   bundleCourses: ReadonlyArray<{ bundle_id: string; course_id: string }>,
 ): Coverage {
   const itemKeys = new Set<string>();
@@ -105,7 +114,12 @@ export function coverageOf(
   const quizPricingIds = new Set<string>();
   const workshopIds = new Set<string>();
   for (const item of items) {
-    itemKeys.add(`${item.itemType}:${item.itemId ?? ""}`);
+    const key = `${item.itemType}:${item.itemId ?? ""}`;
+    itemKeys.add(
+      item.lineRole === "bump"
+        ? `${key}:bump:${item.bumpOfferVersionId ?? ""}`
+        : key,
+    );
     if (!item.itemId) continue;
     if (item.itemType === "course") courseIds.add(item.itemId);
     else if (item.itemType === "quiz") quizPricingIds.add(item.itemId);

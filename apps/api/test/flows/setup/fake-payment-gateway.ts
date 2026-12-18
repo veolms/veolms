@@ -18,6 +18,8 @@ interface FakeOrder {
   gatewayOrderId: string;
   amount: number;
   currency: string;
+  /** What the order was said to be for. */
+  description?: string;
   payments: GatewayPaymentDetails[];
 }
 
@@ -107,12 +109,17 @@ export class FakePaymentGateway implements PaymentGateway {
     return order;
   }
 
-  async createOrder(input: { amount: number; currency: string }) {
+  async createOrder(input: {
+    amount: number;
+    currency: string;
+    description?: string;
+  }) {
     const gatewayOrderId = `order_flow_${this.#run}_${++this.#next}`;
     this.#orders.set(gatewayOrderId, {
       gatewayOrderId,
       amount: input.amount,
       currency: input.currency,
+      description: input.description,
       payments: [],
     });
     return {

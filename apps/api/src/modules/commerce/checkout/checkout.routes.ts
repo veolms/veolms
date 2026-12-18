@@ -32,6 +32,7 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
       serverSecret: config.SESSION_SECRET,
     }),
     logger: app.log,
+    storage: options.services.storage,
   });
   const controller = createCheckoutController({
     service,
@@ -78,7 +79,9 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
           ),
           400: errorResponse("Invalid items or coupon"),
           404: errorResponse("Item not found"),
-          409: errorResponse("Item already owned"),
+          409: errorResponse(
+            "Item already owned, or the add-on changed or is no longer available",
+          ),
           403: errorResponse("MFA step-up required."),
           429: errorResponse("Too many coupon attempts."),
         },
@@ -131,7 +134,9 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
             "A verified mobile number is needed first (PHONE_VERIFICATION_REQUIRED)",
           ),
           404: errorResponse("Item not found"),
-          409: errorResponse("Item already owned or payment in progress"),
+          409: errorResponse(
+            "Item already owned, payment in progress, or the add-on changed or is no longer available",
+          ),
         },
       },
     },

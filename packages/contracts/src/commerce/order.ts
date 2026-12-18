@@ -138,6 +138,11 @@ export const cartItemInputSchema = z
         message: "Maximum voluntary amount is 500000",
       })
       .optional(),
+    /**
+     * The add-on the buyer ticked, by the offer version they were shown.
+     * Only on a checkout of a single course or bundle.
+     */
+    bump: z.strictObject({ offerVersionId: z.uuid() }).optional(),
   })
   .refine(
     (data) =>
@@ -385,6 +390,10 @@ export const pricingItemCalculationSchema = z.strictObject({
   discountAmount: z.number().int().nonnegative().default(0),
   taxAmount: z.number().int().nonnegative().default(0),
   finalAmount: z.number().int().nonnegative(),
+  /** "bump" for the add-on line; absent for every other line. */
+  lineRole: z.enum(["primary", "bump"]).optional(),
+  /** The offer version an add-on line was sold under. */
+  bumpOfferVersionId: z.uuid().optional(),
 });
 export type PricingItemCalculation = z.infer<
   typeof pricingItemCalculationSchema
@@ -807,6 +816,38 @@ export const checkoutPreviewResponseSchema = z.strictObject({
       message: z.string().optional(),
     })
     .optional(),
+  /**
+   * The add-on offered with this checkout; null when none is. `selected`
+   * says the request ticked it (it is then in the totals and `lines`).
+   * Prices are in the unit of `pricing.amountUnit`.
+   */
+  bump: z
+    .strictObject({
+      offered: z
+        .strictObject({
+          versionId: z.uuid(),
+          headline: z.string(),
+          description: z.string(),
+          imageUrl: z.string().nullable(),
+          price: z.number().int().positive(),
+          currency: z.string().length(3),
+          amountUnit: pricingAmountUnitSchema,
+        })
+        .nullable(),
+      selected: z.boolean(),
+    })
+    .nullable()
+    .optional(),
+  /** Each line's amount after discounts, in the unit of `pricing.amountUnit`. */
+  lines: z
+    .array(
+      z.strictObject({
+        role: z.enum(["primary", "bump"]),
+        title: z.string(),
+        amount: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
 });
 export type CheckoutPreviewResponse = z.infer<
   typeof checkoutPreviewResponseSchema
@@ -816,6 +857,11 @@ export const createCheckoutOrderRequestSchema = z.strictObject({
   items: z.array(cartItemInputSchema).min(1).max(MAX_CHECKOUT_ITEMS),
   couponCode: z.string().max(50).toUpperCase().optional(),
   idempotencyKey: z.string().max(255).optional(),
+  /**
+   * The add-on version the preview showed, ticked or not; recorded on the
+   * order when it is still the one on offer.
+   */
+  bumpOfferedVersionId: z.uuid().optional(),
 });
 export type CreateCheckoutOrderRequest = z.infer<
   typeof createCheckoutOrderRequestSchema

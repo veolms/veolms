@@ -1,0 +1,454 @@
+/**
+ * Order bump at checkout: the preview offers the add-on, the order carries
+ * it as a second line, coupons never touch it, and a stale or withdrawn
+ * offer is refused instead of silently changing the price.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { sql } from "kysely";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+import type { FlowClient } from "./setup/flow-app.ts";
+import { courseAccess, createCourse } from "./setup/flow-courses.ts";
+import type { FlowCourse } from "./setup/flow-courses.ts";
+import { enableOrderBumps, publishBump } from "./setup/flow-order-bumps.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+await enableOrderBumps(flow);
+
+const DAY = 24 * 60 * 60 * 1000;
+
+interface Preview {
+  pricing: {
+    amountUnit?: "major" | "minor";
+    subtotalAmount?: number;
+    discountAmount: number;
+    totalAmount: number;
+    currency: string;
+  };
+  bump: {
+    offered: {
+      versionId: string;
+      headline: string;
+      price: number;
+      currency: string;
+      amountUnit: string;
+    } | null;
+    selected: boolean;
+  } | null;
+  lines: { role: "primary" | "bump"; title: string; amount: number }[];
+}
+
+interface CheckoutOrder {
+  order: { id: string; status: string };
+  gateway: { gatewayOrderId: string; amount: number; currency: string } | null;
+}
+
+type Item = Record<string, unknown>;
+
+const courseItem = (course: FlowCourse, bumpVersionId?: string): Item => ({
+  itemType: "course",
+  courseId: course.id,
+  ...(bumpVersionId ? { bump: { offerVersionId: bumpVersionId } } : {}),
+});
+
+function preview(
+  client: FlowClient,
+  items: Item[],
+  extra: Record<string, unknown> = {},
+  headers: Record<string, string> = {},
+) {
+  return client.request<Preview>(
+    "POST",
+    "/v1/checkout/preview",
+    { items, ...extra },
+    headers,
+  );
+}
+
+function createOrder(
+  client: FlowClient,
+  items: Item[],
+  extra: Record<string, unknown> = {},
+) {
+  return client.post<CheckoutOrder>("/v1/checkout/orders", {
+    items,
+    ...extra,
+  });
+}
+
+async function payFor(client: FlowClient, checkout: CheckoutOrder) {
+  const paid = flow.gateway.pay(checkout.gateway!.gatewayOrderId);
+  const verified = await client.post<{ orderStatus: string }>(
+    "/v1/payments/verify",
+    {
+      orderId: checkout.order.id,
+      gatewayOrderId: checkout.gateway!.gatewayOrderId,
+      ...paid,
+    },
+  );
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  assert.equal(verified.body.data?.orderStatus, "paid");
+}
+
+/** A ₹2,999 course offering a ₹499 add-on (a course listed at ₹999). */
+async function courseWithBump() {
+  const parent = await createCourse(flow, { pricing: "paid", price: 2_999 });
+  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  const { offerId, versionId } = await publishBump(admin, {
+    parentType: "course",
+    parentId: parent.id,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 499,
+  });
+  return { parent, addOn, offerId, versionId };
+}
+
+async function ordersOf(userId: string) {
+  return await flow.database
+    .selectFrom("orders")
+    .select(["id", "offered_bump_version_id", "total_amount"])
+    .where("user_id", "=", userId)
+    .execute();
+}
+
+let couponCounter = 0;
+async function percentCoupon(percent: number): Promise<string> {
+  const response = await admin.post<{ code: string }>("/v1/coupons", {
+    code: `BUMP${process.pid}X${++couponCounter}`,
+    discountType: "percentage",
+    discountValue: percent,
+    startsAt: new Date(Date.now() - DAY).toISOString(),
+    expiresAt: new Date(Date.now() + 30 * DAY).toISOString(),
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return response.body.data!.code;
+}
+
+await test("preview offers the bump, unticked, and prices it when ticked", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+
+  const unticked = await preview(client, [courseItem(parent)]);
+  assert.equal(unticked.status, 200, JSON.stringify(unticked.body));
+  const offered = unticked.body.data!.bump!.offered!;
+  assert.equal(offered.versionId, versionId);
+  assert.equal(offered.headline, "Add this");
+  assert.equal(offered.price, 499);
+  assert.equal(offered.currency, "INR");
+  assert.equal(offered.amountUnit, "major");
+  assert.equal(unticked.body.data!.bump!.selected, false);
+  assert.equal(unticked.body.data!.pricing.totalAmount, 2_999);
+  assert.deepEqual(
+    unticked.body.data!.lines.map((line) => [line.role, line.amount]),
+    [["primary", 2_999]],
+  );
+
+  const ticked = await preview(client, [courseItem(parent, versionId)]);
+  assert.equal(ticked.status, 200, JSON.stringify(ticked.body));
+  assert.equal(ticked.body.data!.bump!.selected, true);
+  assert.equal(ticked.body.data!.pricing.totalAmount, 3_498);
+  assert.equal(ticked.body.data!.pricing.subtotalAmount, 3_498);
+  assert.deepEqual(
+    ticked.body.data!.lines.map((line) => [line.role, line.amount]),
+    [
+      ["primary", 2_999],
+      ["bump", 499],
+    ],
+  );
+  assert.equal(ticked.body.data!.lines[1]!.title, "Add this");
+});
+
+await test("paying with the bump buys both lines in one payment", async () => {
+  const { parent, addOn, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+
+  const created = await createOrder(client, [courseItem(parent, versionId)], {
+    bumpOfferedVersionId: versionId,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data!.gateway!.amount, 349_800);
+  const gatewayOrder = flow.gateway.orders.find(
+    (order) =>
+      order.gatewayOrderId === created.body.data!.gateway!.gatewayOrderId,
+  );
+  assert.equal(gatewayOrder?.description, `${parent.title} + Add this`);
+
+  await payFor(client, created.body.data!);
+  assert.equal((await courseAccess(client, parent)).access?.enrolled, true);
+  assert.equal((await courseAccess(client, addOn)).access?.enrolled, true);
+
+  const lines = await flow.database
+    .selectFrom("order_items")
+    .select([
+      "id",
+      "line_role",
+      "parent_item_id",
+      "bump_offer_version_id",
+      "course_id",
+      "final_amount",
+      "discount_amount",
+    ])
+    .where("order_id", "=", created.body.data!.order.id)
+    .execute();
+  const primary = lines.find((line) => line.line_role === "primary")!;
+  const bump = lines.filter((line) => line.line_role === "bump");
+  assert.equal(lines.length, 2);
+  assert.equal(primary.course_id, parent.id);
+  assert.equal(primary.final_amount, 299_900);
+  assert.equal(bump.length, 1);
+  assert.equal(bump[0]!.course_id, addOn.id);
+  assert.equal(bump[0]!.parent_item_id, primary.id);
+  assert.equal(bump[0]!.bump_offer_version_id, versionId);
+  assert.equal(bump[0]!.final_amount, 49_900);
+  assert.equal(bump[0]!.discount_amount, 0);
+
+  const [order] = await ordersOf(userId);
+  assert.equal(order!.offered_bump_version_id, versionId);
+  assert.equal(order!.total_amount, 349_800);
+});
+
+await test("an offer seen but not ticked is recorded on the order", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+
+  const created = await createOrder(client, [courseItem(parent)], {
+    bumpOfferedVersionId: versionId,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data!.gateway!.amount, 299_900);
+  const [order] = await ordersOf(userId);
+  assert.equal(order!.offered_bump_version_id, versionId);
+});
+
+await test("an old version is refused", async () => {
+  const { parent, addOn, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  const seen = await preview(client, [courseItem(parent)]);
+  assert.equal(seen.body.data!.bump!.offered!.versionId, versionId);
+
+  const { versionId: v2 } = await publishBump(admin, {
+    parentType: "course",
+    parentId: parent.id,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 599,
+  });
+  assert.notEqual(v2, versionId);
+
+  const refused = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "BUMP_OFFER_CHANGED");
+  assert.equal(
+    refused.body.error?.message,
+    "The add-on changed. Please review your total.",
+  );
+  assert.equal((await ordersOf(userId)).length, 0);
+});
+
+await test("a paused offer is refused, and the course alone still sells", async () => {
+  const { parent, offerId, versionId } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+  const paused = await admin.post(`/v1/order-bumps/${offerId}/pause`);
+  assert.equal(paused.status, 200, JSON.stringify(paused.body));
+
+  const quiet = await preview(client, [courseItem(parent)]);
+  assert.equal(quiet.body.data!.bump, null);
+
+  const refused = await createOrder(client, [courseItem(parent, versionId)]);
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "BUMP_UNAVAILABLE");
+  assert.equal(
+    refused.body.error?.message,
+    "The add-on is no longer available.",
+  );
+
+  const alone = await createOrder(client, [courseItem(parent)]);
+  assert.equal(alone.status, 200, JSON.stringify(alone.body));
+  assert.equal(alone.body.data!.gateway!.amount, 299_900);
+});
+
+await test("the coupon never touches the bump", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+
+  const full = await percentCoupon(100);
+  const freePrimary = await preview(client, [courseItem(parent, versionId)], {
+    couponCode: full,
+  });
+  assert.equal(freePrimary.status, 200, JSON.stringify(freePrimary.body));
+  assert.equal(freePrimary.body.data!.pricing.totalAmount, 499);
+  const created = await createOrder(client, [courseItem(parent, versionId)], {
+    couponCode: full,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data!.gateway!.amount, 49_900);
+  const fullLines = await flow.database
+    .selectFrom("order_items")
+    .select(["line_role", "discount_amount", "final_amount"])
+    .where("order_id", "=", created.body.data!.order.id)
+    .execute();
+  const fullBump = fullLines.find((line) => line.line_role === "bump")!;
+  assert.equal(fullBump.discount_amount, 0);
+  assert.equal(fullBump.final_amount, 49_900);
+  assert.equal(
+    fullLines.find((line) => line.line_role === "primary")!.final_amount,
+    0,
+  );
+
+  const { client: other } = await signedUpLearner(flow);
+  const fifth = await percentCoupon(20);
+  const discounted = await preview(other, [courseItem(parent, versionId)], {
+    couponCode: fifth,
+  });
+  assert.equal(discounted.status, 200, JSON.stringify(discounted.body));
+  const primaryFinal = 2_999 - discounted.body.data!.pricing.discountAmount;
+  assert.ok(primaryFinal < 2_999);
+  assert.equal(discounted.body.data!.pricing.totalAmount, primaryFinal + 499);
+  assert.deepEqual(
+    discounted.body.data!.lines.map((line) => [line.role, line.amount]),
+    [
+      ["primary", primaryFinal],
+      ["bump", 499],
+    ],
+  );
+});
+
+await test("the bump product alone is sold at its normal price", async () => {
+  const { addOn } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+
+  const alone = await preview(client, [courseItem(addOn)]);
+  assert.equal(alone.status, 200, JSON.stringify(alone.body));
+  assert.equal(alone.body.data!.pricing.totalAmount, 999);
+  assert.equal(alone.body.data!.bump, null);
+
+  const created = await createOrder(client, [courseItem(addOn)]);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data!.gateway!.amount, 99_900);
+});
+
+await test("toggling after the payment window opened does not mix orders", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+
+  const first = await createOrder(client, [courseItem(parent)], {
+    idempotencyKey: `bump-toggle-a-${userId}`,
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.ok(
+    flow.gateway.orders.some(
+      (order) =>
+        order.gatewayOrderId === first.body.data!.gateway!.gatewayOrderId,
+    ),
+  );
+
+  const toggled = await createOrder(client, [courseItem(parent, versionId)], {
+    idempotencyKey: `bump-toggle-b-${userId}`,
+  });
+  assert.equal(toggled.status, 409, JSON.stringify(toggled.body));
+  assert.equal(toggled.body.error?.code, "CHECKOUT_IN_PROGRESS");
+  assert.equal((await ordersOf(userId)).length, 1);
+});
+
+await test("owned add-on, international buyer and a bump with more than one item", async () => {
+  // The learner already owns the add-on: it is not offered.
+  const { parent, addOn } = await courseWithBump();
+  const { client } = await signedUpLearner(flow);
+  const bought = await createOrder(client, [courseItem(addOn)]);
+  assert.equal(bought.status, 200, JSON.stringify(bought.body));
+  await payFor(client, bought.body.data!);
+  const owned = await preview(client, [courseItem(parent)]);
+  assert.equal(owned.status, 200, JSON.stringify(owned.body));
+  assert.equal(owned.body.data!.bump, null);
+
+  // A buyer abroad pays the course's dollar price; the offer has none.
+  const abroad = await createCourse(flow, { pricing: "paid", price: 2_999 });
+  const priced = await admin.request(
+    "PUT",
+    `/v1/courses/${abroad.id}/pricing`,
+    {
+      price: 2_999,
+      salePrice: 2_999,
+      currency: "INR",
+      international: {
+        currency: "USD",
+        priceMinor: 4_999,
+        salePriceMinor: 3_999,
+      },
+    },
+  );
+  assert.equal(priced.status, 200, JSON.stringify(priced.body));
+  const otherAddOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  await publishBump(admin, {
+    parentType: "course",
+    parentId: abroad.id,
+    bumpType: "course",
+    bumpId: otherAddOn.id,
+    price: 499,
+  });
+  const { client: foreign } = await signedUpLearner(flow);
+  const atHome = await preview(
+    foreign,
+    [courseItem(abroad)],
+    {},
+    {
+      "cf-ipcountry": "IN",
+    },
+  );
+  assert.ok(atHome.body.data!.bump?.offered, JSON.stringify(atHome.body));
+  const fromJapan = await preview(
+    foreign,
+    [courseItem(abroad)],
+    {},
+    {
+      "cf-ipcountry": "JP",
+    },
+  );
+  assert.equal(fromJapan.status, 200, JSON.stringify(fromJapan.body));
+  assert.equal(fromJapan.body.data!.pricing.currency, "USD");
+  assert.equal(fromJapan.body.data!.bump, null);
+
+  // Two items, one asking for the bump.
+  const { parent: second, versionId: secondVersion } = await courseWithBump();
+  const { client: buyer } = await signedUpLearner(flow);
+  const two = [courseItem(second, secondVersion), courseItem(abroad)];
+  const twoPreview = await preview(buyer, two);
+  assert.equal(twoPreview.status, 400, JSON.stringify(twoPreview.body));
+  assert.equal(twoPreview.body.error?.code, "BUMP_SINGLE_ITEM_ONLY");
+  const twoOrder = await createOrder(buyer, two);
+  assert.equal(twoOrder.status, 400, JSON.stringify(twoOrder.body));
+  assert.equal(twoOrder.body.error?.code, "BUMP_SINGLE_ITEM_ONLY");
+});
+
+await test("the switch off hides the bump", async () => {
+  const { parent, versionId } = await courseWithBump();
+  const { client, userId } = await signedUpLearner(flow);
+  await sql`update features set enabled = false where feature_key = 'order_bump'`.execute(
+    flow.database,
+  );
+  try {
+    const { invalidateCache, cacheTags } = await import("@veolms/api-core");
+    invalidateCache([cacheTags.rbac]);
+
+    const quiet = await preview(client, [courseItem(parent)]);
+    assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+    assert.equal(quiet.body.data!.bump, null);
+
+    const refused = await createOrder(client, [courseItem(parent, versionId)]);
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(refused.body.error?.code, "BUMP_UNAVAILABLE");
+    assert.equal((await ordersOf(userId)).length, 0);
+  } finally {
+    await enableOrderBumps(flow);
+  }
+});
+
+await flow.close();

@@ -819,6 +819,8 @@ export async function listOrderItems(database: Executor, orderId: string) {
     .selectAll()
     .where("order_id", "=", orderId)
     .orderBy("created_at", "asc")
+    // An add-on line is written with its primary line: primary first.
+    .orderBy("line_role", "desc")
     .execute();
 }
 
@@ -843,6 +845,7 @@ export async function listOrderItemsByOrderIds(
     .selectAll()
     .where("order_id", "in", orderIds)
     .orderBy("created_at", "asc")
+    .orderBy("line_role", "desc")
     .execute();
 }
 
@@ -961,6 +964,8 @@ export async function insertOrder(
     after_commission_amount?: number | null;
     coupon_id?: string | null;
     idempotency_key?: string | null;
+    /** The add-on version the buyer was shown at checkout, if any. */
+    offered_bump_version_id?: string | null;
     expires_at: Date;
     paid_at?: Date | null;
     created_at?: Date;
@@ -989,6 +994,10 @@ export async function insertOrderItems(
     discount_amount?: number;
     tax_amount?: number;
     final_amount: number;
+    /** An add-on line names its primary line and its offer version. */
+    line_role?: "primary" | "bump";
+    parent_item_id?: string | null;
+    bump_offer_version_id?: string | null;
     created_at?: Date;
   }>,
 ) {

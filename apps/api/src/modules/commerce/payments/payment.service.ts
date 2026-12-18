@@ -301,7 +301,10 @@ export function createPaymentService({
         currency: order.currency,
         receipt: order.order_number,
         customer,
-        description: items.map((item) => item.title_snapshot).join(", "),
+        // "Course + Add-on headline" for an order with an add-on line.
+        description: items
+          .map((item) => item.title_snapshot)
+          .join(items.some((item) => item.line_role === "bump") ? " + " : ", "),
         notes: {
           orderId: order.id,
           userId: order.user_id,

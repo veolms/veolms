@@ -289,6 +289,20 @@ export const CommerceErrors = {
       "IDEMPOTENCY_KEY_CONFLICT",
       "Idempotency key has already been used by another account.",
     ),
+  BUMP_SINGLE_ITEM_ONLY: () =>
+    new AppError(
+      400,
+      "BUMP_SINGLE_ITEM_ONLY",
+      "An add-on can only be taken with a single course or bundle.",
+    ),
+  BUMP_UNAVAILABLE: () =>
+    new AppError(409, "BUMP_UNAVAILABLE", "The add-on is no longer available."),
+  BUMP_OFFER_CHANGED: () =>
+    new AppError(
+      409,
+      "BUMP_OFFER_CHANGED",
+      "The add-on changed. Please review your total.",
+    ),
 };
 
 /**

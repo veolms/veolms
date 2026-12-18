@@ -103,6 +103,27 @@ await test("a bundle covers the courses it holds now", () => {
   assert.deepEqual([...cover(course("x"), quiz("q")).quizPricingIds], ["q"]);
 });
 
+await test("an add-on line is another purchase than the same course alone, or another version", () => {
+  const addOn = (version: string) => ({
+    itemType: "course",
+    itemId: "k",
+    lineRole: "bump",
+    bumpOfferVersionId: version,
+  });
+  const withV1 = coverageOf([course("x"), addOn("v1")], bundleCourses);
+  assert.deepEqual([...withV1.itemKeys], ["course:x", "course:k:bump:v1"]);
+  assert.deepEqual([...withV1.courseIds].sort(), ["k", "x"]);
+  assert.equal(
+    sameItems(withV1, coverageOf([course("x"), addOn("v1")], bundleCourses)),
+    true,
+  );
+  assert.equal(
+    sameItems(withV1, coverageOf([course("x"), addOn("v2")], bundleCourses)),
+    false,
+  );
+  assert.equal(sameItems(withV1, cover(course("x"), course("k"))), false);
+});
+
 await test("a course overlaps a bundle that holds it, either way round", () => {
   assert.equal(coverageOverlaps(cover(course("x")), cover(bundle("b1"))), true);
   assert.equal(coverageOverlaps(cover(bundle("b1")), cover(course("x"))), true);

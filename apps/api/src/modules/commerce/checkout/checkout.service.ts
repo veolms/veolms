@@ -55,6 +55,8 @@ import { courseSaleState } from "../pricing/purchasable.ts";
 import { pricingAmountToMinorUnits } from "../shared/currency.ts";
 import { pricingRegionForCountry } from "../shared/pricing-region.ts";
 import { toPaymentProvider } from "../payments/payment.mapper.ts";
+import * as orderBump from "../order-bumps/order-bump-checkout.ts";
+import type { ResolveBumpInput } from "../order-bumps/order-bump-resolver.ts";
 import {
   createPaymentReconciliationService,
   type PaymentReconciliationService,
@@ -127,6 +129,8 @@ export interface CheckoutServiceOptions {
   >;
   /** Where a failed attribution is reported (the order goes ahead). */
   logger?: Pick<FastifyBaseLogger, "error">;
+  /** Gives an add-on offer's picture its public URL. */
+  storage?: ResolveBumpInput["storage"];
 }
 
 export function createCheckoutService({
@@ -136,6 +140,7 @@ export function createCheckoutService({
   manualPaymentBlockDays = config.MANUAL_PAYMENT_BLOCK_DAYS,
   affiliateAttribution,
   logger,
+  storage,
   pricingService = createPricingService({ database }),
   paymentService = createPaymentService({
     database,
@@ -160,7 +165,8 @@ export function createCheckoutService({
     request: CheckoutPreviewRequest,
     context: CheckoutContext = {},
   ): Promise<CheckoutPreviewResponse> {
-    const { pricing, couponValidation } = await pricingService
+    orderBump.assertBumpOnSingleItem(request.items);
+    const priced = await pricingService
       .calculatePricing({
         userId,
         items: request.items,
@@ -184,6 +190,16 @@ export function createCheckoutService({
         }
         throw error;
       });
+    const bump = await orderBump.applyRequestedBump(database, {
+      request,
+      userId,
+      storage,
+      now: new Date(),
+      pricing: priced.pricing,
+      gateway: paymentGateways.forCountry(context.country),
+    });
+    const { pricing } = bump;
+    const { couponValidation } = priced;
 
     // The wire shape is what the checkout UI shows; the per-item breakdown
     // and the coupon's id are for order creation and stay here.
@@ -207,6 +223,7 @@ export function createCheckoutService({
         discountValue: couponValidation.discountValue,
         message: couponValidation.message,
       },
+      ...orderBump.previewBumpFields(bump),
     };
   }
 
@@ -633,6 +650,8 @@ export function createCheckoutService({
           openItems
             .filter((it) => it.order_id === openOrder.id)
             .map((it) => ({
+              lineRole: it.line_role,
+              bumpOfferVersionId: it.bump_offer_version_id,
               itemType: it.item_type,
               itemId:
                 it.course_id ??
@@ -780,8 +799,10 @@ export function createCheckoutService({
       }
     }
 
-    // 2. Authoritatively recalculate pricing from database
-    const { pricing } = await pricingService.calculatePricing({
+    // 2. Authoritatively recalculate pricing from database, then add the
+    // add-on the buyer ticked (refused if it is not the one on offer).
+    orderBump.assertBumpOnSingleItem(items);
+    const priced = await pricingService.calculatePricing({
       userId: user.id,
       items,
       couponCode,
@@ -789,6 +810,15 @@ export function createCheckoutService({
     });
 
     const now = new Date();
+    const bump = await orderBump.applyRequestedBump(database, {
+      request,
+      userId: user.id,
+      storage,
+      now,
+      pricing: priced.pricing,
+      gateway: paymentGateways.forCountry(context.country),
+    });
+    const { pricing } = bump;
 
     // A coupon use is held by an unpaid order from the moment it is created
     // (see the reservation check in step 3). So that a buyer who closed the
@@ -938,14 +968,21 @@ export function createCheckoutService({
             pricing.amountUnit,
           ),
           coupon_id: pricing.couponId ?? null,
+          offered_bump_version_id: orderBump.offeredBumpVersionId(
+            bump,
+            request.bumpOfferedVersionId,
+          ),
           idempotency_key: idempotencyKey ?? null,
           expires_at: expiresAt,
           created_at: now,
           updated_at: now,
         });
 
-        const orderItemRows = pricing.items.map((it) => ({
-          id: crypto.randomUUID(),
+        // The primary line comes first; an add-on line points at it.
+        const primaryRowId = crypto.randomUUID();
+        const orderItemRows = pricing.items.map((it, index) => ({
+          id: index === 0 ? primaryRowId : crypto.randomUUID(),
+          ...orderBump.bumpLineColumns(it, primaryRowId),
           order_id: orderId,
           item_type: it.itemType,
           course_id: it.itemType === "course" ? it.itemId : null,
