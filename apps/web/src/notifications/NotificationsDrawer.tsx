@@ -1,13 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { SlideOverFrame } from "../components/SlideOverPanel";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import type { NavigateTo } from "../routing/navigation";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { markReopenNotificationsOnBack } from "./reopenOnBack";
 
 export interface NotificationsDrawerProps {
   open: boolean;
   onClose: () => void;
-  onNavigate: (destination: string) => void;
+  onNavigate: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
@@ -22,14 +24,28 @@ export function NotificationsDrawer({
   setNotice,
 }: NotificationsDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const dismissThen = useBackDismiss({ open, onDismiss: onClose });
-  // Close first (its Back step is taken), then mark this page and go:
-  // Back from there returns here with the drawer open.
-  const openLink = (destination: string) =>
-    dismissThen(() => {
-      markReopenNotificationsOnBack();
+  useBackDismiss({ open, onDismiss: onClose });
+  // The link takes the drawer's own history step, and the drawer stays up
+  // until the new page is in: closing first stepped Back to the page under
+  // it, which then showed for a moment (navigation waits for saves to end).
+  const { pathname } = useLocation();
+  // The page a tapped link left; only then does a new page close the drawer
+  // (reopened by Back, it can mount just before the router reaches Home).
+  const [leaving, setLeaving] = useState<string | null>(null);
+  useEffect(() => {
+    if (open && leaving !== null && pathname !== leaving) onClose();
+  }, [open, pathname, leaving, onClose]);
+  const openLink = (destination: string) => {
+    // A link to this same page changes no address: just close.
+    if (destination.split(/[?#]/u, 1)[0] === pathname) {
       onNavigate(destination);
-    });
+      onClose();
+      return;
+    }
+    markReopenNotificationsOnBack();
+    setLeaving(pathname);
+    onNavigate(destination, { replace: true });
+  };
 
   useEffect(() => {
     if (!open) return undefined;

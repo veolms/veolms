@@ -31,6 +31,7 @@ import {
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
 import { LessonUploadDropzone } from "../LessonUploadDropzone";
 import { LessonVideoPlayer } from "../../learning/player";
+import { VideoProcessingStage } from "../../learning/player/VideoProcessingNotice";
 import {
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
@@ -97,7 +98,7 @@ function FileActionButton({
     <Button
       variant="helper"
       motion="static"
-      className={`h-8.5! gap-1.5! px-3.5! text-[calc(0.8125rem*var(--le-scale,1))]! ${className}`}
+      className={`h-8.5! gap-1.5! px-3.5! text-[calc(0.8125rem*var(--le-scale,1))]! max-sm:h-12! max-sm:min-w-0 max-sm:flex-1 max-sm:rounded-xl! ${className}`}
       {...props}
     />
   ) : (
@@ -168,6 +169,8 @@ export interface LessonMediaWorkspaceProps {
    * lesson's saved one, so there is no lesson playback for it).
    */
   videoPreviewUnavailableText?: string | null;
+  /** The lesson's video is being processed: the preview shows the gears. */
+  videoProcessing?: { secondsLeft: number | null } | null;
 }
 
 export function LessonMediaWorkspace({
@@ -196,6 +199,7 @@ export function LessonMediaWorkspace({
   hasReadingText = false,
   documentPreview,
   videoPreviewUnavailableText = null,
+  videoProcessing = null,
 }: LessonMediaWorkspaceProps) {
   const onLessonPage = useInLessonEditorDepth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -619,6 +623,9 @@ export function LessonMediaWorkspace({
             : "rounded-[14px] shadow-(--card-shadow)"
         }`}
       >
+        {videoProcessing && !previewFile ? (
+          <VideoProcessingStage secondsLeft={videoProcessing.secondsLeft} />
+        ) : null}
         {videoPreviewUnavailableText && !previewFile && hasMediaAttached ? (
           <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
             {thumbnailUrl ? (
@@ -1006,7 +1013,7 @@ export function LessonMediaWorkspace({
                       type="button"
                       disabled={disabled}
                       onClick={() => setConfirmingRemove(false)}
-                      className="inline-flex h-8.5 items-center justify-center rounded-[9px] px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-(--muted) hover:text-(--text) cursor-pointer"
+                      className={`inline-flex h-8.5 ${onLessonPage ? "max-sm:h-11" : ""} items-center justify-center rounded-[9px] px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-(--muted) hover:text-(--text) cursor-pointer`}
                     >
                       Keep
                     </button>
@@ -1017,7 +1024,7 @@ export function LessonMediaWorkspace({
                         setConfirmingRemove(false);
                         void onRemoveMedia?.();
                       }}
-                      className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-[9px] bg-red-500/12 px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-red-500 hover:bg-red-500/20 cursor-pointer"
+                      className={`inline-flex h-8.5 ${onLessonPage ? "max-sm:h-11" : ""} items-center justify-center gap-1.5 rounded-[9px] bg-red-500/12 px-3 text-[calc(0.76rem*var(--le-scale,1))] font-semibold text-red-500 hover:bg-red-500/20 cursor-pointer`}
                     >
                       <Trash size={14} weight="bold" />
                       Remove
@@ -1025,7 +1032,9 @@ export function LessonMediaWorkspace({
                   </div>
                 ) : (
                   hasMediaAttached && (
-                    <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <div
+                      className={`ml-auto flex shrink-0 items-center gap-1.5 ${onLessonPage ? "max-sm:ml-0 max-sm:w-full max-sm:gap-2" : ""}`}
+                    >
                       {onRemoveMedia && contentType !== "video" ? (
                         <button
                           type="button"
@@ -1033,7 +1042,7 @@ export function LessonMediaWorkspace({
                           onClick={() => setConfirmingRemove(true)}
                           aria-label={`Remove ${contentType === "document" ? "document" : contentType} from lesson`}
                           title="Remove from lesson (stays in your library)"
-                          className="flex h-8.5 w-8.5 items-center justify-center rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] text-(--muted) transition-colors hover:border-red-500/40 hover:text-red-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                          className={`flex h-8.5 w-8.5 items-center justify-center rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] text-(--muted) transition-colors ${onLessonPage ? "max-sm:size-12 max-sm:rounded-xl" : ""} hover:border-red-500/40 hover:text-red-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50`}
                         >
                           <Trash size={15} weight="bold" />
                         </button>
@@ -1163,7 +1172,9 @@ export function LessonMediaWorkspace({
               </div>
 
               {onUploadThumbnail ? (
-                <div className="flex shrink-0 items-center gap-2">
+                <div
+                  className={`flex shrink-0 items-center gap-2 ${onLessonPage ? "max-sm:w-full" : ""}`}
+                >
                   {hasCustomThumbnail && onRemoveThumbnail ? (
                     <FileActionButton
                       onLessonPage={onLessonPage}

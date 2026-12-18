@@ -162,6 +162,18 @@ export function LessonCardActionsMenu({
   portalContainer,
 }: LessonCardActionsMenuProps) {
   const [openedOnce, setOpenedOnce] = useState(false);
+  // Plugin buttons that drew no words and no icon: their rows are not drawn.
+  const [emptyButtons, setEmptyButtons] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setButtonEmpty = (id: string, empty: boolean) =>
+    setEmptyButtons((current) => {
+      if (current.has(id) === empty) return current;
+      const next = new Set(current);
+      if (empty) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const { statuses, downloadingAll, download, downloadAll } =
     useLessonResourceDownloads({
       courseKey: resources?.courseKey ?? "",
@@ -173,11 +185,20 @@ export function LessonCardActionsMenu({
   );
 
   const hasResources = rows.length > 0;
-  const buttonRows = pluginButtons?.components ?? [];
-  const hasLearnerRows = Boolean(
-    practice || hasResources || pluginItems.length || buttonRows.length,
+  const buttonRows = (pluginButtons?.components ?? []).filter(
+    ({ id }) => !emptyButtons.has(id),
   );
-  if (!editLesson && !hasLearnerRows) {
+  // A row with no label and no icon says nothing: it is not drawn.
+  const shownItems = pluginItems.filter(
+    ({ item }) => item.label?.trim() || item.icon,
+  );
+  const hasLearnerRows = Boolean(
+    practice || hasResources || shownItems.length || buttonRows.length,
+  );
+  const nothingToShow = !editLesson && !hasLearnerRows;
+  // Plugin buttons only know they are empty once drawn, so the menu stays in
+  // the page (its button put away) while there are some; they may fill in.
+  if (nothingToShow && !pluginButtons?.components.length) {
     return null;
   }
 
@@ -207,7 +228,7 @@ export function LessonCardActionsMenu({
         }}
       >
         <DropdownMenuTrigger
-          className={TRIGGER_CLASS}
+          className={nothingToShow ? "hidden" : TRIGGER_CLASS}
           aria-label={`More for ${lessonTitle}`}
           aria-pressed={anyActive ? true : undefined}
           title="More"
@@ -226,7 +247,7 @@ export function LessonCardActionsMenu({
           aria-label={`More for ${lessonTitle}`}
           className="w-max min-w-44"
           portalContainer={portalContainer}
-          keepMounted={openedOnce && buttonRows.length > 0}
+          keepMounted={openedOnce && Boolean(pluginButtons?.components.length)}
         >
           {editLesson ? (
             <>
@@ -235,7 +256,7 @@ export function LessonCardActionsMenu({
               </OpenerItem>
               {practice ||
               hasResources ||
-              pluginItems.length ||
+              shownItems.length ||
               buttonRows.length ? (
                 <DropdownMenuSeparator />
               ) : null}
@@ -302,17 +323,18 @@ export function LessonCardActionsMenu({
               </DropdownMenuContent>
             </DropdownMenuSub>
           ) : null}
-          {pluginItems.map(({ id, item }) => (
+          {shownItems.map(({ id, item }) => (
             <OpenerItem key={id} onOpen={item.onSelect} Icon={item.icon}>
               {item.label}
             </OpenerItem>
           ))}
           {pluginButtons
-            ? buttonRows.map(({ id, component }) => (
+            ? pluginButtons.components.map(({ id, component }) => (
                 <LessonCardPluginButtonItem
                   key={id}
                   Action={component}
                   actionProps={pluginButtons.props}
+                  onEmptyChange={(empty) => setButtonEmpty(id, empty)}
                 />
               ))
             : null}

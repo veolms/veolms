@@ -15,7 +15,7 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-import type { Permission } from "@veolms/contracts";
+import { RESTORE_REFUSALS, type Permission } from "@veolms/contracts";
 import { ADMIN_ROLE } from "../../auth/index.ts";
 import { createAccessService } from "../../access/index.ts";
 import { canActOnCourse } from "../../authorization/index.ts";
@@ -67,6 +67,41 @@ export async function getCourseAndVerifyOwner(
     !(await mayManageCourse(database, course, userId, userRoles, permission))
   ) {
     throw new AppError(403, "FORBIDDEN", "Unauthorized course access.");
+  }
+  return course;
+}
+
+/**
+ * As `getCourseAndVerifyOwner`, for a Restore: a deleted course is found too
+ * and refused with 409 `PARENT_DELETED`, but only after the permission check,
+ * so someone without rights still gets 403 and learns nothing.
+ */
+export async function getCourseForRestore(
+  database: Kysely<Database>,
+  courseId: string,
+  userId: string,
+  userRoles: readonly string[] | undefined,
+  permission: Permission,
+) {
+  const course = await database
+    .selectFrom("courses")
+    .selectAll()
+    .where("id", "=", courseId)
+    .executeTakeFirst();
+  if (!course) {
+    throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
+  }
+  if (
+    !(await mayManageCourse(database, course, userId, userRoles, permission))
+  ) {
+    throw new AppError(403, "FORBIDDEN", "Unauthorized course access.");
+  }
+  if (course.deleted_at) {
+    throw new AppError(
+      409,
+      RESTORE_REFUSALS.parentDeleted,
+      "This course was deleted, so nothing in it can be restored.",
+    );
   }
   return course;
 }

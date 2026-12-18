@@ -56,6 +56,7 @@ import type {
   ReorderLessonsRequest,
   ReorderSectionsRequest,
   RestoreCourseResponse,
+  RestoreResult,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
   UpdateCourseIncludeOptionRequest,
@@ -64,6 +65,8 @@ import type {
   UpdateCoursePricingRequest,
   UpdateCourseSectionRequest,
   UpdateCourseSettingsRequest,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 
 /** The most courses the API returns in one catalogue request. */
@@ -208,6 +211,16 @@ export const coursesService = {
   getValidation: (courseId: string): Promise<CourseValidationResponse> => {
     return api.get<CourseValidationResponse>(`/courses/${courseId}/validation`);
   },
+
+  /** What uses a quiz, lab, section, lesson or question, for its delete question. */
+  getThingUses: (
+    courseId: string,
+    kind: ThingUsesKind,
+    id: string,
+  ): Promise<ThingUses> =>
+    api.get<ThingUses>(`/courses/${encodeURIComponent(courseId)}/uses`, {
+      params: { kind, id },
+    }),
 
   /** `notifyLearners`: the admin ticked "Send notification" (off: nobody is told). */
   publishCourse: (
@@ -412,6 +425,16 @@ export const coursesService = {
   ): Promise<{ success: boolean }> => {
     return api.delete<{ success: boolean }>(
       `/courses/${courseId}/resources/${resourceId}`,
+    );
+  },
+
+  restoreLessonResource: (
+    courseId: string,
+    resourceId: string,
+  ): Promise<RestoreResult> => {
+    return api.post<RestoreResult>(
+      `/courses/${courseId}/resources/${resourceId}/restore`,
+      {},
     );
   },
 

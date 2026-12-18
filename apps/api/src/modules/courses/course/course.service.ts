@@ -8,7 +8,7 @@ import {
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 import type {
   CreateCourseRequest,
   UpdateCourseBasicsRequest,
@@ -2118,14 +2118,22 @@ export function createCourseService({
     );
   }
 
-  async function findLessonById(courseId: string, lessonId: string) {
-    return curriculumService.findLessonById(lessonId, courseId);
+  /** `executor`: the caller's transaction, when it is inside one. */
+  async function findLessonById(
+    courseId: string,
+    lessonId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return curriculumService.findLessonById(lessonId, courseId, executor);
   }
 
   /** Read-only course lookup for trusted module services that already perform
    * their own actor authorization (for example platform-admin analytics). */
-  async function findCourseById(courseId: string) {
-    return courseRepo.findCourseById(database, courseId);
+  async function findCourseById(
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return courseRepo.findCourseById(executor, courseId);
   }
 
   /** The same lookup by slug, for the same trusted callers. */

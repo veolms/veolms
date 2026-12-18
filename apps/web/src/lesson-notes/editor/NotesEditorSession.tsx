@@ -367,6 +367,18 @@ export function NotesEditorSession({
                 actions={noteActions}
                 notices={notices}
                 preview={previewNote}
+                phoneTools={
+                  <NotesToolbar
+                    editor={editor}
+                    nowrap
+                    onChooseSvg={() => svgInputRef.current?.click()}
+                    lessonTools={{
+                      courseId,
+                      lessonId,
+                      onMessage: setMessage,
+                    }}
+                  />
+                }
                 tools={
                   <NotesToolbar
                     editor={editor}

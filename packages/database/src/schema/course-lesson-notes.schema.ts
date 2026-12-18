@@ -23,4 +23,6 @@ export interface CourseLessonNoteTable {
   created_at: Generated<Date>;
   updated_at: ColumnType<Date, Date | undefined, Date>;
   published_at: Date | null;
+  /** Set when the owner removed the notes; Restore clears it. */
+  deleted_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
 }

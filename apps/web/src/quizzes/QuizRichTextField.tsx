@@ -14,6 +14,11 @@ interface Props {
   documentId: string;
   minHeight?: string;
   onChange: (value: string) => void;
+  /**
+   * For a finger (the phone's quiz editor): 16px text, and the writing
+   * tools always shown in one scrolling row of 44px buttons.
+   */
+  touch?: boolean;
 }
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -35,6 +40,7 @@ export function QuizRichTextField({
   documentId,
   minHeight = "min-h-28",
   onChange,
+  touch = false,
 }: Props) {
   const [controller, setController] =
     useState<DiscussionEditorController | null>(null);
@@ -50,7 +56,7 @@ export function QuizRichTextField({
         label={label}
         placeholderText={placeholder}
         autoGrow
-        className={`${minHeight} px-2.5 sm:px-3.5 py-2 sm:py-3 text-xs sm:text-sm text-(--text)`}
+        className={`${minHeight} px-2.5 sm:px-3.5 py-2 sm:py-3 ${touch ? "text-base" : "text-xs sm:text-sm"} text-(--text)`}
         onChange={(next) => onChange(next.markdown)}
         onControllerChange={setController}
         onFormattingStateChange={setFormattingState}
@@ -61,6 +67,9 @@ export function QuizRichTextField({
             editor={controller}
             formattingState={formattingState}
             attachmentsEnabled={false}
+            touch={touch}
+            toolsAlwaysOpen={touch}
+            leadingDivider={!touch}
           />
         ) : null}
       </div>

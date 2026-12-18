@@ -212,6 +212,10 @@ export function LessonContentPart({
 }: LessonContentPartProps) {
   const { title, contentType, isPublished, isPreview } = draft;
   const [previewFile, setPreviewFile] = useState<File | null>(null);
+  // Set while the lesson's video is processed: its preview shows the gears.
+  const [videoProcessing, setVideoProcessing] = useState<{
+    secondsLeft: number | null;
+  } | null>(null);
   // A text file dropped on the document's upload area, for the reading.
   const [pendingReadingFile, setPendingReadingFile] = useState<File | null>(
     null,
@@ -349,6 +353,7 @@ export function LessonContentPart({
           mediaInfo={workspaceMediaInfo}
           playbackRevision={playbackRevision}
           previewFile={previewFile}
+          videoProcessing={videoProcessing}
           // Without a way to attach what is uploaded, nothing is offered.
           disabled={
             isSaving ||
@@ -372,6 +377,7 @@ export function LessonContentPart({
                 mediaAssetId={mediaInfo?.id}
                 disabled={isSaving}
                 onPreviewFile={setPreviewFile}
+                onProcessingChange={setVideoProcessing}
                 onMediaAttached={onMediaAttached}
                 youtubeImport={youtubeImport}
                 onActiveChange={onVideoUploadActiveChange}

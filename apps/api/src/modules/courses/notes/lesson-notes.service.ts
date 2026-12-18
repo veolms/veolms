@@ -2,6 +2,7 @@ import { cacheTags, invalidateCache } from "@veolms/api-core";
 import {
   isLessonContentMimeType,
   LESSON_NOTE_MAX_BYTES,
+  RESTORE_REFUSALS,
   type ImportNotionImageRequest,
   type ImportNotionImageResponse,
   type LearnerLessonNote,
@@ -40,7 +41,10 @@ import {
   noteQuizProblem,
 } from "../../quizzes/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
-import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
+import {
+  getCourseAndVerifyOwner,
+  getCourseForRestore,
+} from "../shared/courses.utils.ts";
 import { importNotionImage } from "./lesson-notes.image-import.ts";
 import * as notesRepo from "./lesson-notes.repository.ts";
 
@@ -392,16 +396,89 @@ export function createLessonNotesService({
     };
   }
 
-  /** Removes the notes, draft and published copy. Succeeds when there are none. */
+  /**
+   * Removes the notes, draft and published copy, so Restore can bring them
+   * back. `deletedAt` is when (null when there were none).
+   */
   async function deleteNotes(
     courseId: string,
     lessonId: string,
     userId: string,
     userRoles?: readonly string[],
-  ): Promise<{ success: boolean }> {
+  ): Promise<{ success: true; deletedAt: string | null }> {
     await ownedLesson(courseId, lessonId, userId, userRoles);
-    const { wasPublished } = await notesRepo.deleteNote(database, lessonId);
+    const { deletedAt, wasPublished } = await notesRepo.deleteNote(
+      database,
+      lessonId,
+      new Date(),
+    );
     if (wasPublished) invalidateCache([cacheTags.course(courseId)]);
+    return { success: true, deletedAt: deletedAt?.toISOString() ?? null };
+  }
+
+  /**
+   * Brings back the notes removed at `deletedAt`. Notes written since are
+   * new notes: they are not restored over (409 `CHANGED_SINCE`).
+   */
+  async function restoreNotes(
+    courseId: string,
+    lessonId: string,
+    deletedAt: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<{ success: true }> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      userId,
+      userRoles,
+      "lesson.content.update",
+    );
+    const parent = await database
+      .selectFrom("course_lessons as lesson")
+      .innerJoin(
+        "course_sections as section",
+        "section.id",
+        "lesson.section_id",
+      )
+      .select([
+        "lesson.deleted_at as lessonDeletedAt",
+        "section.deleted_at as sectionDeletedAt",
+      ])
+      .where("lesson.id", "=", lessonId)
+      .where("lesson.course_id", "=", courseId)
+      .executeTakeFirst();
+    if (!parent) {
+      throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+    }
+    if (parent.lessonDeletedAt || parent.sectionDeletedAt) {
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This lesson was deleted, so its notes cannot be restored.",
+      );
+    }
+    const restored = await notesRepo.restoreNote(
+      database,
+      lessonId,
+      new Date(deletedAt),
+    );
+    if (!restored) {
+      const row = await notesRepo.findRemovedNote(database, lessonId);
+      if (!row) {
+        throw new AppError(
+          404,
+          "NOTES_NOT_FOUND",
+          "This lesson has no notes to restore.",
+        );
+      }
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.changedSince,
+        "These notes were changed since they were removed.",
+      );
+    }
+    if (restored.wasPublished) invalidateCache([cacheTags.course(courseId)]);
     return { success: true };
   }
 
@@ -492,6 +569,7 @@ export function createLessonNotesService({
     linkOptions,
     links,
     deleteNotes,
+    restoreNotes,
     importImage,
     findPublishedNote,
     publishedLinkRefs,

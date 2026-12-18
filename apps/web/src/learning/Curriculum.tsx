@@ -43,6 +43,7 @@ import { useContinuousLessonNumbering } from "./useContinuousLessonNumbering";
 import { useLearningPreferenceValue } from "./useLearningPreferenceValue";
 import { useStuckSectionHeadings } from "./useStuckSectionHeadings";
 import { useCurriculumSectionScrollAnchor } from "./useCurriculumSectionScrollAnchor";
+import { useAuthStore, useRememberedAccount } from "../store/auth.store";
 import {
   formatCourseProgress,
   roundCourseProgress,
@@ -403,6 +404,10 @@ export const Curriculum = memo(function Curriculum({
   lessonNotes,
   editLessonOf,
 }: CurriculumProps) {
+  // Signed out, a lesson card has no More menu (same test as the lessons' lock).
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const rememberedAccount = useRememberedAccount();
+  const viewerSignedIn = isAuthenticated || rememberedAccount !== null;
   const sectionIds = sections.map(({ id }) => id);
   const isExpandedControlled = controlledExpandedSectionIds !== undefined;
   const [uncontrolledExpandedSectionIds, setUncontrolledExpandedSectionIds] =
@@ -1768,6 +1773,7 @@ export const Curriculum = memo(function Curriculum({
                               lessonPractice={lessonPractice}
                               lessonNotes={lessonNotes}
                               editLessonOf={editLessonOf}
+                              viewerSignedIn={viewerSignedIn}
                               portalContainer={contextMenuPortalHostRef}
                             />
                           </DeferredSectionLessons>
