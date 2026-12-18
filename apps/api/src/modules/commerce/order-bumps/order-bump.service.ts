@@ -3,119 +3,25 @@ import type {
   OrderBumpDraftInput,
   OrderBumpOfferView,
   OrderBumpParentType,
-  OrderBumpStats,
-  OrderBumpVersionView,
-  OrderBumpWarning,
   ValidationIssue,
 } from "@veolms/contracts";
-import type {
-  Database,
-  OrderBumpAuditAction,
-  OrderBumpOfferVersionTable,
-} from "@veolms/database";
-import type { Kysely, Selectable } from "kysely";
+import type { Database, OrderBumpAuditAction } from "@veolms/database";
+import type { Kysely } from "kysely";
 import { httpError } from "../../../lib/errors.ts";
 import type { AppServices } from "../../../services/index.ts";
-import {
-  courseSaleState,
-  resolveCoursePricing,
-  resolveInternationalCharge,
-} from "../pricing/purchasable.ts";
 import { minimumCardPayment, minorUnitsPerMajor } from "../shared/currency.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import * as repo from "./order-bump.repository.ts";
-
-type Version = Selectable<OrderBumpOfferVersionTable>;
-type Offer = NonNullable<Awaited<ReturnType<typeof repo.findOfferById>>>;
-
-/** What a parent sells in: its domestic currency and the international one. */
-interface ParentFacts {
-  currency: string;
-  intlCurrency: string | null;
-  courseIds: string[];
-}
-
-/** A product that may be the add-on: title, price, whether it is on sale. */
-interface ProductFacts {
-  title: string;
-  currency: string;
-  normalPrice: number;
-  onSale: boolean;
-  courseIds: string[];
-}
-
-const invalid = (issues: ValidationIssue[], message = "Invalid offer.") =>
-  httpError(400, "ORDER_BUMP_INVALID", message, issues);
-
-const notFound = () =>
-  httpError(404, "ORDER_BUMP_NOT_FOUND", "This offer does not exist.");
-
-const parentOf = (offer: Offer) => ({
-  type: offer.parent_type,
-  id: (offer.parent_course_id ?? offer.parent_bundle_id) as string,
-});
-
-async function loadParent(
-  database: Executor,
-  type: OrderBumpParentType,
-  id: string,
-): Promise<ParentFacts | null> {
-  if (type === "course") {
-    const course = await repo.findParentCourse(database, id);
-    if (!course) return null;
-    return {
-      currency: course.currency ?? "INR",
-      intlCurrency: resolveInternationalCharge(course)?.currency ?? null,
-      courseIds: [course.id],
-    };
-  }
-  const bundle = await repo.findParentBundle(database, id);
-  if (!bundle) return null;
-  return {
-    currency: bundle.currency,
-    intlCurrency: null,
-    courseIds: await repo.listBundleCourseIds(database, id),
-  };
-}
-
-async function loadProduct(
-  database: Executor,
-  type: OrderBumpParentType,
-  id: string,
-): Promise<ProductFacts | null> {
-  if (type === "course") {
-    const course = await repo.findParentCourse(database, id);
-    if (!course) return null;
-    return {
-      title: course.title,
-      currency: course.currency ?? "INR",
-      normalPrice: resolveCoursePricing(
-        course.pricing_type === null
-          ? null
-          : {
-              pricing_type: course.pricing_type,
-              price: course.price ?? 0,
-              sale_price: course.sale_price,
-            },
-      ).catalogPrice,
-      onSale: courseSaleState(course.status) === "on_sale",
-      courseIds: [course.id],
-    };
-  }
-  const bundle = await repo.findParentBundle(database, id);
-  if (!bundle) return null;
-  return {
-    title: bundle.title,
-    currency: bundle.currency,
-    normalPrice: bundle.price,
-    onSale: bundle.status === "published",
-    courseIds: await repo.listBundleCourseIds(database, id),
-  };
-}
-
-const bumpIdOf = (
-  version: Pick<Version, "bump_course_id" | "bump_bundle_id">,
-) => (version.bump_course_id ?? version.bump_bundle_id) as string;
+import {
+  bumpIdOf,
+  createOrderBumpViews,
+  invalid,
+  loadParent,
+  loadProduct,
+  notFound,
+  parentOf,
+  type Offer,
+} from "./order-bump-views.ts";
 
 export interface OrderBumpServiceOptions {
   database: Kysely<Database>;
@@ -124,112 +30,7 @@ export interface OrderBumpServiceOptions {
 
 export function createOrderBumpService(options: OrderBumpServiceOptions) {
   const { database, services } = options;
-
-  function imageUrlFor(storageKey: string | null): string | null {
-    if (!storageKey || !services.storage.isCdnPublicKey(storageKey)) {
-      return null;
-    }
-    return services.storage.getPublicObjectUrl(storageKey) ?? null;
-  }
-
-  async function versionView(
-    executor: Executor,
-    version: Version,
-  ): Promise<OrderBumpVersionView> {
-    const product = await loadProduct(
-      executor,
-      version.bump_type,
-      bumpIdOf(version),
-    );
-    const storageKey = version.image_media_id
-      ? await repo.findMediaStorageKey(executor, version.image_media_id)
-      : null;
-    return {
-      id: version.id,
-      version: version.version,
-      bumpType: version.bump_type,
-      bumpId: bumpIdOf(version),
-      headline: version.headline,
-      description: version.description,
-      imageMediaId: version.image_media_id,
-      imageUrl: imageUrlFor(storageKey),
-      bumpTitle: product?.title ?? "",
-      price: version.price_amount,
-      currency: version.currency,
-      intlPrice: version.intl_price_amount,
-      intlCurrency: version.intl_currency,
-      startsAt: version.starts_at?.toISOString() ?? null,
-      endsAt: version.ends_at?.toISOString() ?? null,
-    };
-  }
-
-  async function warningsFor(
-    executor: Executor,
-    offer: Offer,
-    version: Version,
-  ): Promise<OrderBumpWarning[]> {
-    const warnings: OrderBumpWarning[] = [];
-    const product = await loadProduct(
-      executor,
-      version.bump_type,
-      bumpIdOf(version),
-    );
-    if (!product?.onSale) warnings.push("bump_unavailable");
-    if (
-      product &&
-      product.currency === version.currency &&
-      version.price_amount >=
-        product.normalPrice * minorUnitsPerMajor(product.currency)
-    ) {
-      warnings.push("price_not_below_normal");
-    }
-    const { type, id } = parentOf(offer);
-    const parent = await loadParent(executor, type, id);
-    if (parent && parent.currency !== version.currency) {
-      warnings.push("currency_mismatch");
-    }
-    return warnings;
-  }
-
-  async function statsFor(
-    executor: Executor,
-    offerId: string,
-  ): Promise<OrderBumpStats> {
-    const report = await repo.loadOfferStats(executor, offerId);
-    const accepted = report.revenue.reduce((sum, row) => sum + row.accepted, 0);
-    return {
-      offered: report.offered,
-      accepted,
-      takeRatePercent:
-        report.offered === 0
-          ? null
-          : Math.round((accepted / report.offered) * 1000) / 10,
-      revenue: report.revenue.map(({ currency, amount, refunded }) => ({
-        currency,
-        amount,
-        refunded,
-      })),
-    };
-  }
-
-  async function offerView(
-    executor: Executor,
-    offer: Offer,
-  ): Promise<OrderBumpOfferView> {
-    const current = offer.current_version_id
-      ? await repo.findVersionById(executor, offer.current_version_id)
-      : undefined;
-    const draft = await repo.findDraftVersion(executor, offer.id);
-    const shown = draft ?? current;
-    return {
-      id: offer.id,
-      status: offer.status,
-      published: current ? await versionView(executor, current) : null,
-      draft: draft ? await versionView(executor, draft) : null,
-      warnings: shown ? await warningsFor(executor, offer, shown) : [],
-      stats: await statsFor(executor, offer.id),
-    };
-  }
+  const { offerView } = createOrderBumpViews(services);
 
   /** The rules an offer must meet to be saved or published. */
   async function validate(
@@ -339,8 +140,12 @@ export function createOrderBumpService(options: OrderBumpServiceOptions) {
     invalidateCache([repo.orderBumpTag(type, id)]);
   };
 
-  async function requireOffer(executor: Executor, offerId: string) {
-    const offer = await repo.findOfferById(executor, offerId);
+  async function requireOffer(
+    executor: Executor,
+    offerId: string,
+    lock = false,
+  ) {
+    const offer = await repo.findOfferById(executor, offerId, lock);
     if (!offer) throw notFound();
     return offer;
   }
@@ -375,10 +180,14 @@ export function createOrderBumpService(options: OrderBumpServiceOptions) {
             startsAt: input.startsAt ? new Date(input.startsAt) : null,
             endsAt: input.endsAt ? new Date(input.endsAt) : null,
           });
+          // One writer per parent: the first save creates the offer, a
+          // concurrent one waits and then edits it.
+          await repo.lockParent(trx, parentType, parentId);
           let existing = await repo.findLiveOfferByParent(
             trx,
             parentType,
             parentId,
+            true,
           );
           if (!existing) {
             existing = await repo.insertOffer(trx, {
@@ -415,7 +224,7 @@ export function createOrderBumpService(options: OrderBumpServiceOptions) {
       actorUserId: string | null,
     ): Promise<OrderBumpOfferView> {
       const offer = await database.transaction().execute(async (trx) => {
-        const found = await requireOffer(trx, offerId);
+        const found = await requireOffer(trx, offerId, true);
         if (found.status === "archived") {
           throw invalid([], "An archived offer cannot be published.");
         }
@@ -440,7 +249,8 @@ export function createOrderBumpService(options: OrderBumpServiceOptions) {
           actorUserId,
         );
         await repo.updateOffer(trx, offerId, {
-          status: "published",
+          // A paused offer stays paused: resuming is its own step.
+          status: found.status === "paused" ? "paused" : "published",
           current_version_id: version.id,
         });
         await repo.insertAudit(trx, {
@@ -461,7 +271,7 @@ export function createOrderBumpService(options: OrderBumpServiceOptions) {
       actorUserId: string | null,
     ): Promise<OrderBumpOfferView> {
       const offer = await database.transaction().execute(async (trx) => {
-        const found = await requireOffer(trx, offerId);
+        const found = await requireOffer(trx, offerId, true);
         const allowed =
           action === "pause"
             ? found.status === "published"

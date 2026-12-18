@@ -3,6 +3,7 @@
  * publish an add-on offer, make a bundle.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 import { cacheTags, invalidateCache } from "@veolms/api-core";
 import { sql } from "kysely";
@@ -67,7 +68,7 @@ export function makeBundle(
   input: { title: string; price: number; courseIds: string[] },
 ) {
   return admin.post<{ id: string }>("/v1/bundles", {
-    slug: `flow-bundle-${crypto.randomUUID().slice(0, 8)}`,
+    slug: `flow-bundle-${randomUUID().slice(0, 8)}`,
     title: input.title,
     status: "published",
     price: input.price,

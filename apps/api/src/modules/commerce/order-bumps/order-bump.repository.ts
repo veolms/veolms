@@ -4,8 +4,9 @@ import type {
   OrderBumpParentType,
 } from "@veolms/database";
 import { sql } from "kysely";
+import { httpError } from "../../../lib/errors.ts";
 import type { Executor } from "../shared/repository.types.ts";
-import { SURPLUS_CAPTURE_ERROR_CODE } from "../payments/surplus-payment.ts";
+import { countedRefunds } from "../refunds/refund.repository.ts";
 
 /** The cache tag of the offer on one parent: cleared on every change to it. */
 export function orderBumpTag(
@@ -14,6 +15,13 @@ export function orderBumpTag(
 ): string {
   return `order-bump:${parentType}:${parentId}`;
 }
+
+const versionConflict = () =>
+  httpError(
+    409,
+    "CONFLICT",
+    "The offer was changed by someone else. Reload and try again.",
+  );
 
 export interface VersionValues {
   bump_type: OrderBumpParentType;
@@ -30,12 +38,33 @@ export interface VersionValues {
   ends_at: Date | null;
 }
 
-export async function findOfferById(database: Executor, offerId: string) {
-  return await database
+/** `lock` takes the row for the rest of the transaction. */
+export async function findOfferById(
+  database: Executor,
+  offerId: string,
+  lock = false,
+) {
+  const query = database
     .selectFrom("order_bump_offers")
     .selectAll()
-    .where("id", "=", offerId)
-    .executeTakeFirst();
+    .where("id", "=", offerId);
+  return await (lock ? query.forUpdate() : query).executeTakeFirst();
+}
+
+/** Serialises writers of one parent's offer (the first save creates it). */
+export async function lockParent(
+  database: Executor,
+  parentType: OrderBumpParentType,
+  parentId: string,
+) {
+  const query =
+    parentType === "course"
+      ? database.selectFrom("courses").select("id").where("id", "=", parentId)
+      : database
+          .selectFrom("course_bundles")
+          .select("id")
+          .where("id", "=", parentId);
+  await query.forNoKeyUpdate().execute();
 }
 
 /** The offer on a parent that is not archived (at most one exists). */
@@ -43,8 +72,9 @@ export async function findLiveOfferByParent(
   database: Executor,
   parentType: OrderBumpParentType,
   parentId: string,
+  lock = false,
 ) {
-  return await database
+  const query = database
     .selectFrom("order_bump_offers")
     .selectAll()
     .where("status", "<>", "archived")
@@ -52,8 +82,8 @@ export async function findLiveOfferByParent(
       parentType === "course" ? "parent_course_id" : "parent_bundle_id",
       "=",
       parentId,
-    )
-    .executeTakeFirst();
+    );
+  return await (lock ? query.forUpdate() : query).executeTakeFirst();
 }
 
 export async function insertOffer(
@@ -127,12 +157,16 @@ export async function upsertDraftVersion(
 ) {
   const draft = await findDraftVersion(database, offerId);
   if (draft) {
-    return await database
+    // Never rewrite a version that was published: orders point at it.
+    const updated = await database
       .updateTable("order_bump_offer_versions")
       .set(values)
       .where("id", "=", draft.id)
+      .where("published_at", "is", null)
       .returningAll()
-      .executeTakeFirstOrThrow();
+      .executeTakeFirst();
+    if (!updated) throw versionConflict();
+    return updated;
   }
   return await database
     .insertInto("order_bump_offer_versions")
@@ -152,7 +186,7 @@ export async function publishVersion(
   offerId: string,
   publishedBy: string | null,
 ) {
-  return await database
+  const published = await database
     .updateTable("order_bump_offer_versions")
     .set({
       version: (await maxVersion(database, offerId)) + 1,
@@ -160,8 +194,11 @@ export async function publishVersion(
       published_by: publishedBy,
     })
     .where("id", "=", draftId)
+    .where("published_at", "is", null)
     .returningAll()
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
+  if (!published) throw versionConflict();
+  return published;
 }
 
 export async function insertAudit(
@@ -180,6 +217,8 @@ export async function insertAudit(
       version_id: values.versionId,
       actor_user_id: values.actorUserId,
       action: values.action,
+      // Rows of one transaction must still sort in the order they were made.
+      created_at: sql<Date>`clock_timestamp()`,
     })
     .execute();
 }
@@ -269,44 +308,49 @@ export async function loadOfferStats(database: Executor, offerId: string) {
     .where("status", "in", [...PAID_STATUSES])
     .executeTakeFirstOrThrow();
 
-  const lines = await sql<{
-    currency: string;
-    accepted: string;
-    amount: string;
-    refunded: string;
-  }>`
-    select
-      o.currency as currency,
-      count(*) as accepted,
-      coalesce(sum(oi.final_amount), 0) as amount,
-      coalesce(sum((
-        select coalesce(sum(r.amount), 0)
-        from refunds r
-        where r.order_item_id = oi.id
-          and r.status in ('processed', 'pending')
-          and not exists (
-            select 1 from payments p
-            where p.id = r.payment_id and p.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-          )
-      )), 0) as refunded
-    from order_items oi
-    join orders o on o.id = oi.order_id
-    where oi.line_role = 'bump'
-      and oi.bump_offer_version_id in (
-        select id from order_bump_offer_versions where offer_id = ${offerId}::uuid
-      )
-      and o.status in ('paid', 'partially_refunded')
-    group by o.currency
-    order by o.currency
-  `.execute(database);
+  const bumpVersionIds = database
+    .selectFrom("order_bump_offer_versions")
+    .select("id")
+    .where("offer_id", "=", offerId);
+
+  const lines = await database
+    .selectFrom("order_items as oi")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .select((eb) => [
+      "o.currency",
+      eb.fn.countAll<string>().as("accepted"),
+      eb.fn.sum<string>("oi.final_amount").as("amount"),
+    ])
+    .where("oi.line_role", "=", "bump")
+    .where("oi.bump_offer_version_id", "in", bumpVersionIds)
+    .where("o.status", "in", [...PAID_STATUSES])
+    .groupBy("o.currency")
+    .orderBy("o.currency")
+    .execute();
+
+  const refunds = await countedRefunds(database)
+    .innerJoin("order_items as oi", "oi.id", "r.order_item_id")
+    .innerJoin("orders as o", "o.id", "oi.order_id")
+    .select((eb) => [
+      "o.currency",
+      eb.fn.sum<string>("r.amount").as("refunded"),
+    ])
+    .where("oi.line_role", "=", "bump")
+    .where("oi.bump_offer_version_id", "in", bumpVersionIds)
+    .where("o.status", "in", [...PAID_STATUSES])
+    .groupBy("o.currency")
+    .execute();
+  const refundedBy = new Map(
+    refunds.map((row) => [row.currency, Number(row.refunded)]),
+  );
 
   return {
     offered: Number(offered.count),
-    revenue: lines.rows.map((row) => ({
+    revenue: lines.map((row) => ({
       currency: row.currency,
       accepted: Number(row.accepted),
       amount: Number(row.amount),
-      refunded: Number(row.refunded),
+      refunded: refundedBy.get(row.currency) ?? 0,
     })),
   };
 }

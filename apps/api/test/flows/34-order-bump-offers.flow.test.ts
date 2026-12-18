@@ -13,10 +13,19 @@ import {
   startFlowApp,
 } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
-import { enableOrderBumps, makeBundle } from "./setup/flow-order-bumps.ts";
+import {
+  enableOrderBumps,
+  makeBundle,
+  publishBump,
+} from "./setup/flow-order-bumps.ts";
 
 const flow = await startFlowApp();
 after(() => flow.close());
+
+// The switch is left on by the flows that ran before (or by an earlier run).
+await sql`update features set enabled = false where feature_key = 'order_bump'`.execute(
+  flow.database,
+);
 
 test("order bump schema: one bump per order, the bump link is enforced, permissions reach admin", async () => {
   const db = flow.database;
@@ -99,6 +108,16 @@ const draftBody = (bumpId: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const auditOf = async (offerId: string) =>
+  (
+    await flow.database
+      .selectFrom("order_bump_audit")
+      .select("action")
+      .where("offer_id", "=", offerId)
+      .orderBy("created_at", "asc")
+      .execute()
+  ).map((row) => row.action);
+
 const byParent = (type: string, id: string) =>
   `/v1/order-bumps/by-parent/${type}/${id}`;
 
@@ -140,19 +159,13 @@ test("owner drafts, publishes and edits an offer; each publish is a new version"
   assert.equal(second.body.data?.published?.price, 39_900);
   assert.equal(second.body.data?.draft, null);
 
-  const audit = await flow.database
-    .selectFrom("order_bump_audit")
-    .select("action")
-    .where("offer_id", "=", offerId)
-    .orderBy("created_at", "asc")
-    .orderBy("id", "asc")
-    .execute();
-  // Rows written in one transaction share a timestamp only if inserted in
-  // one statement; these are separate statements, so the order is stable.
-  assert.deepEqual(
-    audit.map((row) => row.action).sort(),
-    ["create", "edit", "edit", "publish", "publish"].sort(),
-  );
+  assert.deepEqual(await auditOf(offerId), [
+    "create",
+    "edit",
+    "publish",
+    "edit",
+    "publish",
+  ]);
 
   const paused = await admin.post<OfferView>(
     `/v1/order-bumps/${offerId}/pause`,
@@ -166,42 +179,333 @@ test("owner drafts, publishes and edits an offer; each publish is a new version"
     `/v1/order-bumps/${offerId}/archive`,
   );
   assert.equal(archived.body.data?.status, "archived");
+  assert.deepEqual(await auditOf(offerId), [
+    "create",
+    "edit",
+    "publish",
+    "edit",
+    "publish",
+    "pause",
+    "resume",
+    "archive",
+  ]);
   const gone = await admin.get<OfferView | null>(byParent("course", parent.id));
   assert.equal(gone.body.data, null);
 });
 
-test("invalid offers are refused", async () => {
+interface Issue {
+  path: string;
+  message: string;
+}
+
+/** Saves a draft and expects ORDER_BUMP_INVALID naming exactly these fields. */
+async function refusedWith(
+  admin: Awaited<ReturnType<typeof signedInAdmin>>,
+  parentType: string,
+  parentId: string,
+  body: Record<string, unknown>,
+  paths: string[],
+) {
+  const response = await admin.put(
+    `${byParent(parentType, parentId)}/draft`,
+    body,
+  );
+  assert.equal(response.status, 400, JSON.stringify(response.body));
+  assert.equal(response.body.error?.code, "ORDER_BUMP_INVALID");
+  const issues = (response.body.error as { issues?: Issue[] }).issues ?? [];
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), paths.sort());
+}
+
+const paid = (price: number) => createCourse(flow, { pricing: "paid", price });
+
+test("invalid offers are refused, each naming its field", async () => {
   await enableOrderBumps(flow);
   const admin = await signedInAdmin(flow);
-  const parent = await createCourse(flow, { pricing: "paid", price: 2_000 });
-  const inside = await createCourse(flow, { pricing: "paid", price: 999 });
-  const other = await createCourse(flow, { pricing: "paid", price: 999 });
+  const parent = await paid(2_000);
+  const inside = await paid(999);
+  const other = await paid(999);
   const bundle = await makeBundle(admin, {
     title: "Parent bundle",
     price: 1_500,
     courseIds: [inside.id, other.id],
   });
   assert.equal(bundle.status, 200, JSON.stringify(bundle.body));
-  const addOn = await createCourse(flow, { pricing: "paid", price: 999 });
+  const addOn = await paid(999);
 
-  const refused = async (
-    parentType: string,
-    parentId: string,
-    body: Record<string, unknown>,
-  ) => {
-    const response = await admin.put(
-      `${byParent(parentType, parentId)}/draft`,
-      body,
-    );
-    assert.equal(response.status, 400, JSON.stringify(response.body));
-    assert.equal(response.body.error?.code, "ORDER_BUMP_INVALID");
-  };
+  await refusedWith(admin, "course", parent.id, draftBody(parent.id), [
+    "/bumpId",
+  ]);
+  await refusedWith(
+    admin,
+    "bundle",
+    bundle.body.data!.id,
+    draftBody(inside.id),
+    ["/bumpId"],
+  );
+  // Rupees have no minimum card payment, so 50 paise fails the whole-rupee rule only.
+  await refusedWith(
+    admin,
+    "course",
+    parent.id,
+    draftBody(addOn.id, { price: 50 }),
+    ["/price"],
+  );
+  await refusedWith(
+    admin,
+    "course",
+    parent.id,
+    draftBody(addOn.id, { price: 49_950 }),
+    ["/price"],
+  );
+  await refusedWith(
+    admin,
+    "course",
+    parent.id,
+    draftBody(addOn.id, { currency: "USD" }),
+    ["/currency"],
+  );
+  await refusedWith(
+    admin,
+    "course",
+    parent.id,
+    draftBody(addOn.id, {
+      startsAt: "2027-01-02T00:00:00.000Z",
+      endsAt: "2027-01-02T00:00:00.000Z",
+    }),
+    ["/endsAt"],
+  );
+});
 
-  await refused("course", parent.id, draftBody(parent.id));
-  await refused("bundle", bundle.body.data!.id, draftBody(inside.id));
-  await refused("course", parent.id, draftBody(addOn.id, { price: 50 }));
-  await refused("course", parent.id, draftBody(addOn.id, { price: 49_950 }));
-  await refused("course", parent.id, draftBody(addOn.id, { currency: "USD" }));
+test("a parent course inside the bump bundle, and two bundles sharing a course, are refused", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const [a, b, c] = [await paid(900), await paid(900), await paid(900)];
+  const first = await makeBundle(admin, {
+    title: "First",
+    price: 1_500,
+    courseIds: [a.id, b.id],
+  });
+  const second = await makeBundle(admin, {
+    title: "Second",
+    price: 1_500,
+    courseIds: [b.id, c.id],
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+
+  await refusedWith(
+    admin,
+    "course",
+    a.id,
+    draftBody(first.body.data!.id, { bumpType: "bundle" }),
+    ["/bumpId"],
+  );
+  await refusedWith(
+    admin,
+    "bundle",
+    first.body.data!.id,
+    draftBody(second.body.data!.id, { bumpType: "bundle" }),
+    ["/bumpId"],
+  );
+});
+
+test("the international price follows the parent: same currency, and only when it has one", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const withIntl = await paid(2_000);
+  const withoutIntl = await paid(2_000);
+  const addOn = await paid(999);
+  await flow.database
+    .updateTable("course_pricing")
+    .set({
+      international_currency: "USD",
+      international_price_minor: 2_500,
+      international_sale_price_minor: 2_500,
+    })
+    .where("course_id", "=", withIntl.id)
+    .execute();
+
+  await refusedWith(
+    admin,
+    "course",
+    withIntl.id,
+    draftBody(addOn.id, { intlPrice: 500, intlCurrency: "EUR" }),
+    ["/intlCurrency"],
+  );
+  await refusedWith(
+    admin,
+    "course",
+    withIntl.id,
+    draftBody(addOn.id, { intlPrice: 500, intlCurrency: null }),
+    ["/intlPrice"],
+  );
+  await refusedWith(
+    admin,
+    "course",
+    withoutIntl.id,
+    draftBody(addOn.id, { intlPrice: 500, intlCurrency: "USD" }),
+    ["/intlPrice"],
+  );
+  const ok = await admin.put(
+    `${byParent("course", withIntl.id)}/draft`,
+    draftBody(addOn.id, { intlPrice: 500, intlCurrency: "USD" }),
+  );
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+});
+
+test("a missing parent or offer answers ORDER_BUMP_NOT_FOUND", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const addOn = await paid(999);
+  const missing = randomUUID();
+
+  const get = await admin.get(byParent("course", missing));
+  assert.equal(get.status, 404);
+  assert.equal(get.body.error?.code, "ORDER_BUMP_NOT_FOUND");
+  const put = await admin.put(
+    `${byParent("course", missing)}/draft`,
+    draftBody(addOn.id),
+  );
+  assert.equal(put.status, 404);
+  assert.equal(put.body.error?.code, "ORDER_BUMP_NOT_FOUND");
+  for (const action of ["publish", "pause", "resume", "archive"]) {
+    const response = await admin.post(`/v1/order-bumps/${missing}/${action}`);
+    assert.equal(response.status, 404, action);
+    assert.equal(response.body.error?.code, "ORDER_BUMP_NOT_FOUND");
+  }
+});
+
+test("publishing checks the offer again against what the parent is now", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const addOn = await paid(999);
+
+  // The parent changes currency after the draft was saved.
+  const priced = await paid(2_000);
+  const saved = await admin.put<OfferView>(
+    `${byParent("course", priced.id)}/draft`,
+    draftBody(addOn.id),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  await flow.database
+    .updateTable("course_pricing")
+    .set({ currency: "USD" })
+    .where("course_id", "=", priced.id)
+    .execute();
+  const stale = await admin.post(
+    `/v1/order-bumps/${saved.body.data!.id}/publish`,
+  );
+  assert.equal(stale.status, 400, JSON.stringify(stale.body));
+  assert.equal(stale.body.error?.code, "ORDER_BUMP_INVALID");
+  assert.deepEqual(
+    ((stale.body.error as { issues?: Issue[] }).issues ?? []).map(
+      (i) => i.path,
+    ),
+    ["/currency"],
+  );
+
+  // The parent loses its international price after the draft was saved.
+  const intl = await paid(2_000);
+  await flow.database
+    .updateTable("course_pricing")
+    .set({
+      international_currency: "USD",
+      international_price_minor: 2_500,
+      international_sale_price_minor: 2_500,
+    })
+    .where("course_id", "=", intl.id)
+    .execute();
+  const saved2 = await admin.put<OfferView>(
+    `${byParent("course", intl.id)}/draft`,
+    draftBody(addOn.id, { intlPrice: 500, intlCurrency: "USD" }),
+  );
+  assert.equal(saved2.status, 200, JSON.stringify(saved2.body));
+  await flow.database
+    .updateTable("course_pricing")
+    .set({
+      international_currency: null,
+      international_price_minor: null,
+      international_sale_price_minor: null,
+    })
+    .where("course_id", "=", intl.id)
+    .execute();
+  const stale2 = await admin.post(
+    `/v1/order-bumps/${saved2.body.data!.id}/publish`,
+  );
+  assert.equal(stale2.status, 400, JSON.stringify(stale2.body));
+  assert.deepEqual(
+    ((stale2.body.error as { issues?: Issue[] }).issues ?? []).map(
+      (i) => i.path,
+    ),
+    ["/intlPrice"],
+  );
+});
+
+test("publishing a paused offer keeps it paused", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const parent = await paid(2_000);
+  const addOn = await paid(999);
+  const { offerId } = await publishBump(admin, {
+    parentType: "course",
+    parentId: parent.id,
+    bumpType: "course",
+    bumpId: addOn.id,
+    price: 499,
+  });
+  await admin.post(`/v1/order-bumps/${offerId}/pause`);
+  await admin.put(
+    `${byParent("course", parent.id)}/draft`,
+    draftBody(addOn.id, { price: 39_900 }),
+  );
+  const published = await admin.post<OfferView>(
+    `/v1/order-bumps/${offerId}/publish`,
+  );
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+  assert.equal(published.body.data?.status, "paused");
+  assert.equal(published.body.data?.published?.version, 2);
+});
+
+test("concurrent writers cannot double-create, double-publish or rewrite a published version", async () => {
+  await enableOrderBumps(flow);
+  const admin = await signedInAdmin(flow);
+  const parent = await paid(2_000);
+  const addOn = await paid(999);
+  const url = `${byParent("course", parent.id)}/draft`;
+
+  const saves = await Promise.all([
+    admin.put<OfferView>(url, draftBody(addOn.id)),
+    admin.put<OfferView>(url, draftBody(addOn.id, { price: 39_900 })),
+  ]);
+  assert.deepEqual(
+    saves.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(saves[0]!.body.data!.id, saves[1]!.body.data!.id);
+  const offerId = saves[0]!.body.data!.id;
+
+  const publishes = await Promise.all([
+    admin.post(`/v1/order-bumps/${offerId}/publish`),
+    admin.post(`/v1/order-bumps/${offerId}/publish`),
+  ]);
+  assert.deepEqual(publishes.map((r) => r.status).sort(), [200, 400]);
+  assert.equal(
+    publishes.find((r) => r.status === 400)?.body.error?.code,
+    "ORDER_BUMP_INVALID",
+  );
+  const actions = await auditOf(offerId);
+  assert.equal(actions.filter((action) => action === "publish").length, 1);
+  assert.equal(actions.filter((action) => action === "create").length, 1);
+
+  // Editing after publish starts a new draft; the published row is untouched.
+  const before = await admin.get<OfferView>(byParent("course", parent.id));
+  const publishedPrice = before.body.data!.published!.price;
+  const edit = await admin.put<OfferView>(
+    url,
+    draftBody(addOn.id, { price: 29_900 }),
+  );
+  assert.equal(edit.body.data?.published?.price, publishedPrice);
+  assert.equal(edit.body.data?.draft?.price, 29_900);
 });
 
 test("offer routes respect the permission and the switch", async () => {

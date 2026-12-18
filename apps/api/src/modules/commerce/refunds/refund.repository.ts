@@ -237,18 +237,13 @@ export async function sumOtherCountedRefunds(
 }
 
 /**
- * Sums the refunds aimed at one order line that count toward what has been
- * given back for it (`processed` and `pending`), with the same
- * surplus-payment exclusion as `sumOtherCountedRefunds`.
+ * The refunds that count toward what has been given back (`processed` and
+ * `pending`, not those of a surplus payment), as the alias `r`. The one
+ * definition of "refunded" for a line: per-line sums and reports build on it.
  */
-export async function sumCountedRefundsForItem(
-  database: Executor,
-  orderItemId: string,
-): Promise<number> {
-  const rows = await database
+export function countedRefunds(database: Executor) {
+  return database
     .selectFrom("refunds as r")
-    .select(["r.amount"])
-    .where("r.order_item_id", "=", orderItemId)
     .where("r.status", "in", ["processed", "pending"])
     .where((eb) =>
       eb.not(
@@ -260,7 +255,20 @@ export async function sumCountedRefundsForItem(
             .where("p.error_code", "=", SURPLUS_CAPTURE_ERROR_CODE),
         ),
       ),
-    )
+    );
+}
+
+/**
+ * Sums the refunds aimed at one order line that count toward what has been
+ * given back for it (see `countedRefunds`).
+ */
+export async function sumCountedRefundsForItem(
+  database: Executor,
+  orderItemId: string,
+): Promise<number> {
+  const rows = await countedRefunds(database)
+    .select(["r.amount"])
+    .where("r.order_item_id", "=", orderItemId)
     .execute();
   return rows.reduce((sum, r) => sum + r.amount, 0);
 }
