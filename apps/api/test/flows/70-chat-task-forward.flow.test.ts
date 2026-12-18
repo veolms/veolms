@@ -86,7 +86,7 @@ await test("the assignee forwards a task: it moves, keeps its number, and has a 
   const taskId = await newTask(admin, group, ann.userId);
 
   const moved = ok<{ taskId: string; roomId: string; seq: number }>(
-    await ann.post(`/v1/chat/tasks/${taskId}/forward`, {
+    await ann.client.post(`/v1/chat/tasks/${taskId}/forward`, {
       assigneeId: bob.userId,
     }),
   );
@@ -95,13 +95,13 @@ await test("the assignee forwards a task: it moves, keeps its number, and has a 
 
   // Bob sees it in his chat with Ann; the old message lost its chip.
   const bobs = ok<{ messages: Msg[] }>(
-    await bob.get(`/v1/chat/rooms/${moved.roomId}/tasks?status=todo`),
+    await bob.client.get(`/v1/chat/rooms/${moved.roomId}/tasks?status=todo`),
   ).messages;
   assert.equal(bobs.length, 1);
   assert.equal(bobs[0]!.task?.id, taskId);
   assert.equal(bobs[0]!.task?.assignee?.id, bob.userId);
   const oldTasks = ok<{ messages: Msg[] }>(
-    await ann.get(`/v1/chat/rooms/${group}/tasks?status=todo`),
+    await ann.client.get(`/v1/chat/rooms/${group}/tasks?status=todo`),
   ).messages;
   assert.equal(oldTasks.length, 0);
 
@@ -109,7 +109,7 @@ await test("the assignee forwards a task: it moves, keeps its number, and has a 
     task: Summary;
     events: Array<{ kind: string }>;
     canForward: boolean;
-  }>(await bob.get(`/v1/chat/tasks/${taskId}`));
+  }>(await bob.client.get(`/v1/chat/tasks/${taskId}`));
   assert.deepEqual(
     detail.events.map((event) => event.kind),
     ["created", "assigned", "forwarded"],
@@ -121,10 +121,10 @@ await test("the assignee forwards a task: it moves, keeps its number, and has a 
 
 await test("someone with no part in a task can neither read nor forward it", async () => {
   const taskId = await newTask(admin, group, ann.userId);
-  assert.equal((await eve.get(`/v1/chat/tasks/${taskId}`)).status, 403);
+  assert.equal((await eve.client.get(`/v1/chat/tasks/${taskId}`)).status, 403);
   assert.equal(
     (
-      await eve.post(`/v1/chat/tasks/${taskId}/forward`, {
+      await eve.client.post(`/v1/chat/tasks/${taskId}/forward`, {
         assigneeId: bob.userId,
       })
     ).status,
@@ -133,7 +133,7 @@ await test("someone with no part in a task can neither read nor forward it", asy
   // Not to yourself either.
   assert.equal(
     (
-      await ann.post(`/v1/chat/tasks/${taskId}/forward`, {
+      await ann.client.post(`/v1/chat/tasks/${taskId}/forward`, {
         assigneeId: ann.userId,
       })
     ).status,
@@ -165,11 +165,11 @@ await test("a task admin sees every task, outside its chat too; others only what
 
   // Not an admin: no team view, but "given" lists what Ann passed on.
   assert.equal(
-    (await ann.get("/v1/chat/tasks/overview?view=team")).status,
+    (await ann.client.get("/v1/chat/tasks/overview?view=team")).status,
     403,
   );
   const given = ok<{ items: Summary[] }>(
-    await ann.get("/v1/chat/tasks/overview?view=given&status=doing"),
+    await ann.client.get("/v1/chat/tasks/overview?view=given&status=doing"),
   ).items;
   assert.ok(given.some((item) => item.id === forwarded!.id));
 });
@@ -182,7 +182,7 @@ await test("an admin may forward any task, and it lands in the admin's chat with
     }),
   );
   const eves = ok<{ messages: Msg[] }>(
-    await eve.get(`/v1/chat/rooms/${moved.roomId}/tasks?status=todo`),
+    await eve.client.get(`/v1/chat/rooms/${moved.roomId}/tasks?status=todo`),
   ).messages;
   assert.equal(eves[0]?.task?.id, taskId);
 });

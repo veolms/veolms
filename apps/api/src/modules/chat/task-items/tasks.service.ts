@@ -394,7 +394,7 @@ export function createTasksService(runtime: ChatRuntime) {
     const person = (id: string | null) =>
       id ? (people.get(id) ?? null) : null;
     return {
-      id: row.id,
+      id: String(row.id),
       title: row.title,
       status: row.status,
       dueOn: row.due_on,
@@ -526,7 +526,12 @@ export function createTasksService(runtime: ChatRuntime) {
       if (!(await access.isTeamMember(database, assigneeId))) {
         throw ChatErrors.taskForwardTarget();
       }
-      const opened = await direct.start(userId, assigneeId);
+      if (!(await access.isTeamMember(database, userId))) {
+        throw ChatErrors.taskForwardDenied();
+      }
+      const opened = await direct.start(userId, assigneeId, undefined, {
+        teamToTeam: true,
+      });
       const toRoomId = opened.room.id;
       const [destination] = await repository.getPeople(database, [assigneeId]);
       if (
@@ -556,7 +561,7 @@ export function createTasksService(runtime: ChatRuntime) {
           body: row.body || row.title,
           ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
         },
-        { forwarded: row.sender_id !== userId },
+        { forwarded: row.sender_id !== userId, teamToTeam: true },
       );
       const newSeq = sent.message.seq;
       const previousName = row.assignee_id
@@ -638,7 +643,7 @@ export function createTasksService(runtime: ChatRuntime) {
         body: row.body,
         attachmentCount: row.viewer_member_id ? row.attachment_count : 0,
         events: events.map((event) => ({
-          id: event.id,
+          id: String(event.id),
           kind: event.kind,
           actor: event.actor_id ? (people.get(event.actor_id) ?? null) : null,
           from: event.from_value,
