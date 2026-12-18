@@ -1,4 +1,5 @@
 import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
   CHAT_UPLOAD_LEARNER_MAX_BYTES,
   CHAT_UPLOAD_MIME_TYPES,
   type ChatUploadKind,
@@ -182,6 +183,11 @@ export async function prepareFile(
   maxBytes: number = CHAT_UPLOAD_LEARNER_MAX_BYTES,
 ): Promise<OutgoingFile> {
   file = await readNow(file);
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  // Code and markup go as a plain download, whatever type the browser gives.
+  if ((CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(extension)) {
+    file = new File([file], file.name, { type: "application/octet-stream" });
+  }
   const detected = kindFor(file.type);
   const kind: ChatUploadKind | null = asDocument
     ? (CHAT_UPLOAD_MIME_TYPES.file as readonly string[]).includes(file.type)
