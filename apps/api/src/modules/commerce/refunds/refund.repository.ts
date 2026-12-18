@@ -237,6 +237,35 @@ export async function sumOtherCountedRefunds(
 }
 
 /**
+ * Sums the refunds aimed at one order line that count toward what has been
+ * given back for it (`processed` and `pending`), with the same
+ * surplus-payment exclusion as `sumOtherCountedRefunds`.
+ */
+export async function sumCountedRefundsForItem(
+  database: Executor,
+  orderItemId: string,
+): Promise<number> {
+  const rows = await database
+    .selectFrom("refunds as r")
+    .select(["r.amount"])
+    .where("r.order_item_id", "=", orderItemId)
+    .where("r.status", "in", ["processed", "pending"])
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("payments as p")
+            .select("p.id")
+            .whereRef("p.id", "=", "r.payment_id")
+            .where("p.error_code", "=", SURPLUS_CAPTURE_ERROR_CODE),
+        ),
+      ),
+    )
+    .execute();
+  return rows.reduce((sum, r) => sum + r.amount, 0);
+}
+
+/**
  * Gives a gateway refund id to the admin's unconfirmed reservation for the
  * same refund, if there is one.
  *

@@ -217,6 +217,7 @@ export function createOrderController({
 
     const refund = await refundService.processRefund(user.id, {
       orderId: request.params.orderId,
+      orderItemId: request.body.orderItemId,
       amount: request.body.amount,
       reason: request.body.reason,
       preserveAccess: request.body.preserveAccess ?? false,

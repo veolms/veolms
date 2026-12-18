@@ -8,7 +8,7 @@ import type {
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
-import { AppError } from "../../../lib/errors.ts";
+import { AppError, httpError } from "../../../lib/errors.ts";
 import {
   CommerceErrors,
   toClientGatewayError,
@@ -292,13 +292,47 @@ export function createRefundService({
         );
       }
 
-      // If orderItemId was provided without an explicit amount, default to
-      // the target item's final amount (minor units, like the payment and
-      // refund amounts it is compared with).
+      // A line refund is capped by what is left on that line, so one line
+      // cannot be refunded twice or take the money of another line.
+      let lineRemaining: number | null = null;
+      if (targetItem) {
+        lineRemaining =
+          targetItem.final_amount -
+          (await refundRepo.sumCountedRefundsForItem(trx, targetItem.id));
+        if (lineRemaining <= 0) {
+          throw CommerceErrors.REFUND_NOT_ALLOWED(
+            "This line has already been fully refunded.",
+          );
+        }
+        if (amount !== undefined && amount > lineRemaining) {
+          throw CommerceErrors.REFUND_NOT_ALLOWED(
+            `Requested refund amount (${amount}) exceeds the remaining refundable amount for this line (${lineRemaining}).`,
+          );
+        }
+      } else if (amount !== undefined && amount < maxRefundable) {
+        // A partial refund on an order with an add-on must say which line
+        // it is for; a whole remaining refund needs no line.
+        const bumpLine = await trx
+          .selectFrom("order_items")
+          .select("id")
+          .where("order_id", "=", orderId)
+          .where("line_role", "=", "bump")
+          .executeTakeFirst();
+        if (bumpLine) {
+          throw httpError(
+            400,
+            "REFUND_LINE_REQUIRED",
+            "Choose which line to refund: the course or the add-on.",
+          );
+        }
+      }
+
+      // Without an amount, default to what is left on the target line
+      // (minor units, like the payment and refund amounts), else the order.
       const requestedAmount =
         amount ??
-        (targetItem
-          ? Math.min(targetItem.final_amount, maxRefundable)
+        (lineRemaining !== null
+          ? Math.min(lineRemaining, maxRefundable)
           : maxRefundable);
       if (requestedAmount > maxRefundable) {
         throw CommerceErrors.REFUND_NOT_ALLOWED(

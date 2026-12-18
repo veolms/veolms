@@ -1000,6 +1000,8 @@ export const orderStatsResponseSchema = z.strictObject({
 export type OrderStatsResponse = z.infer<typeof orderStatsResponseSchema>;
 
 export const orderDirectRefundRequestSchema = z.strictObject({
+  /** Refund one line of the order; omit to refund the order as a whole. */
+  orderItemId: z.string().uuid().optional(),
   amount: z.number().int().positive().optional(),
   reason: z.string().max(500).optional(),
   preserveAccess: z.boolean().default(false),
