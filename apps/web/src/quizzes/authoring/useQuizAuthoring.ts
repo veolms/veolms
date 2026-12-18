@@ -2948,18 +2948,23 @@ export function useQuizAuthoring({
         const updatedQuiz = await quizzesService.updateQuestion(
           quizId,
           currentId,
-          questionSavePayload({
-            questionType: pendingQ.questionType,
-            prompt: pendingQ.prompt,
-            points:
-              Number.isFinite(pendingQ.points) && pendingQ.points > 0
-                ? pendingQ.points
-                : 1,
-            explanation: pendingQ.explanation,
-            category: pendingQ.category,
-            answerLimits: pendingQ.answerLimits,
-            options: pendingQ.options,
-          }),
+          {
+            ...questionSavePayload({
+              questionType: pendingQ.questionType,
+              prompt: pendingQ.prompt,
+              points:
+                Number.isFinite(pendingQ.points) && pendingQ.points > 0
+                  ? pendingQ.points
+                  : 1,
+              explanation: pendingQ.explanation,
+              importance: null,
+              category: pendingQ.category,
+              answerLimits: pendingQ.answerLimits,
+              options: pendingQ.options,
+            }),
+            // The page edits no stars: left out, the question keeps its own.
+            importance: undefined,
+          },
         );
         const nextQuestions = updatedQuiz.editableVersion?.questions ?? [];
         remapAfterClone(beforeQuestions, nextQuestions);
