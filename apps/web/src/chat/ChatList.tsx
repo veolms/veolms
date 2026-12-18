@@ -194,7 +194,12 @@ export function ChatList({
   // A group its admins turned off goes with the archived chats too.
   const isArchived = (room: ChatRoomSummary) =>
     room.me.archived || room.status === "archived";
-  const archivedCount = rooms?.filter(isArchived).length ?? 0;
+  // Counted the way the list shows them: an empty private chat is not listed.
+  const archivedCount =
+    rooms?.filter(
+      (room) =>
+        isArchived(room) && !(room.kind === "direct" && room.lastSeq === 0),
+    ).length ?? 0;
   const listedRoomIds = new Set((rooms ?? []).map((room) => room.id));
   const term = search.trim();
   const visible = (rooms ?? []).filter((room) => {
