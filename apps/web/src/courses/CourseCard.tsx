@@ -21,7 +21,12 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode } from "react";
+import {
+  Fragment,
+  type ElementType,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { courseOverviewBody } from "../routing/prerenderedBodies";
 import { prefetchCoursePage } from "../services/courses";
 import { getCourseRouteKey, hasBegunCourse } from "./catalogue";
@@ -278,6 +283,10 @@ export function CourseCard({
     },
     role === "student" && course.enrolled ? playIntent.handlers : undefined,
   );
+  // A learner who does not hold the course gets a link to its page (Enroll
+  // Now): it opens in a new tab, and its address can be copied.
+  const mainActionIsLink = role !== "creator" && !course.enrolled;
+  const MainAction: ElementType = mainActionIsLink ? "a" : "button";
   const absoluteCourseUrl =
     typeof window === "undefined"
       ? overviewPath
@@ -817,14 +826,17 @@ export function CourseCard({
           (role === "creator" &&
             (isBin || course.deletedAt) &&
             (!onRestoreRequested || !canRestore)) ? null : (
-            <button
-              type="button"
-              disabled={
-                isDeleting ||
-                (role === "creator" &&
-                  Boolean(isBin || course.deletedAt) &&
-                  (!onRestoreRequested || !canRestore))
-              }
+            <MainAction
+              {...(mainActionIsLink
+                ? { href: overviewPath, "aria-disabled": isDeleting }
+                : {
+                    type: "button" as const,
+                    disabled:
+                      isDeleting ||
+                      (role === "creator" &&
+                        Boolean(isBin || course.deletedAt) &&
+                        (!onRestoreRequested || !canRestore)),
+                  })}
               className={`${COURSE_CARD_BUTTON_CLASSES} ${
                 role === "creator"
                   ? "flex justify-center gap-2 hover:bg-(--accent-hover)"
@@ -832,7 +844,19 @@ export function CourseCard({
               }`}
               data-control-radius-action
               {...mainButtonIntent}
-              onClick={() => {
+              onClick={(event: MouseEvent<HTMLElement>) => {
+                if (mainActionIsLink) {
+                  // A modified click opens the link the browser's way.
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return;
+                  event.preventDefault();
+                }
                 if (isDeleting) return;
                 if (role === "creator") {
                   if (isBin || course.deletedAt) {
@@ -895,7 +919,7 @@ export function CourseCard({
                   continueLabel={enrolledActionLabel}
                 />
               )}
-            </button>
+            </MainAction>
           )}
         </div>
       </div>
