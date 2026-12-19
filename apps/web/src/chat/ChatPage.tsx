@@ -129,6 +129,11 @@ export function ChatPage() {
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusComposer, setFocusComposer] = useState(0);
+  const [pendingDropFiles, setPendingDropFiles] = useState<{
+    roomId: string;
+    files: File[];
+    token: number;
+  } | null>(null);
   // "Go to this message" from search, a report, a starred message or a link
   // (a notification's ?seq=): that chat opens at it, blinking.
   const [jump, setJump] = useState<{
@@ -454,6 +459,15 @@ export function ChatPage() {
           jumpIn(id, seq);
           open(id);
         }}
+        onDropFiles={(targetRoomId, files) => {
+          if (files.length === 0) return;
+          setPendingDropFiles((prev) => ({
+            roomId: targetRoomId,
+            files,
+            token: (prev?.token ?? 0) + 1,
+          }));
+          open(targetRoomId);
+        }}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onToast={setToast}
       />
@@ -463,6 +477,24 @@ export function ChatPage() {
     <ChatIconTheme>
       <div
         ref={areaRef}
+        onDragOver={(event) => {
+          if (!current || !current.me.canPost) return;
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={(event) => {
+          if (!current || !current.me.canPost) return;
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          const files = [...event.dataTransfer.files];
+          if (files.length === 0) return;
+          setPendingDropFiles((prev) => ({
+            roomId: current.id,
+            files,
+            token: (prev?.token ?? 0) + 1,
+          }));
+        }}
         className={cn(
           CHAT_THEME,
           "@container/chat relative flex overflow-hidden bg-(--chat-panel) text-(--text)",
@@ -552,6 +584,12 @@ export function ChatPage() {
               onMessagePerson={messagePerson}
               onToast={setToast}
               focusComposerToken={focusComposer}
+              pendingDropFiles={
+                pendingDropFiles?.roomId === current.id
+                  ? pendingDropFiles
+                  : null
+              }
+              onConsumePendingDropFiles={() => setPendingDropFiles(null)}
             />
           ) : draftUserId ? (
             <DraftConversation
