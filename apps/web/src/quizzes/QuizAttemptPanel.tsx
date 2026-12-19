@@ -323,6 +323,11 @@ export function QuizAttemptPanel({
         }),
   });
   const answersUnsaved = isAutosaveUnsaved(autosync.status);
+  // The saved-state check clears the "couldn't save" notice once autosave
+  // catches up on its own.
+  useEffect(() => {
+    if (autosync.status === "saved") setSaveFailed(false);
+  }, [autosync.status]);
   const autosyncValue = autosync.value;
   const autosyncIsRestoring = autosync.isRestoring;
   const flushAutosync = autosync.flush;
@@ -731,7 +736,8 @@ export function QuizAttemptPanel({
         lastTry.answers[item.id],
       ),
     );
-  const setSelected = (optionId: string) =>
+  const setSelected = (optionId: string) => {
+    setSaveFailed(false);
     autosync.update((current) => {
       const existing = current.answers[question.id]?.selectedOptionIds ?? [];
       const next =
@@ -748,7 +754,9 @@ export function QuizAttemptPanel({
         },
       };
     });
-  const setTextResponse = (value: string) =>
+  };
+  const setTextResponse = (value: string) => {
+    setSaveFailed(false);
     autosync.update((current) => ({
       ...current,
       answers: {
@@ -756,6 +764,7 @@ export function QuizAttemptPanel({
         [question.id]: { selectedOptionIds: [], textResponse: value },
       },
     }));
+  };
   const goTo = (index: number) => {
     const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
     if (target !== currentIndex) {
@@ -895,17 +904,19 @@ export function QuizAttemptPanel({
         onSelect={goTo}
         disabled={timeExpired}
       />
-      {answersCarried ? (
+      {answersCarried || toFixCount > 0 ? (
         <p
           className={`${QUIZ_GUTTER} flex flex-col-reverse gap-0.5 pt-2 text-[0.8125rem] text-(--muted) min-[480px]:flex-row min-[480px]:justify-between min-[480px]:gap-3`}
         >
-          <span>
-            Your last answers are filled in.
-            <span className="max-[479px]:hidden">
-              {" "}
-              Change what you want, then submit.
+          {answersCarried ? (
+            <span>
+              Your last answers are filled in.
+              <span className="max-[479px]:hidden">
+                {" "}
+                Change what you want, then submit.
+              </span>
             </span>
-          </span>
+          ) : null}
           {toFixCount > 0 ? (
             <b className="font-bold text-(--text-secondary)">
               {toFixCount} to look at again

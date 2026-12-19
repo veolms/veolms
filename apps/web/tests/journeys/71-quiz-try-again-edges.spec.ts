@@ -5,7 +5,7 @@
  * out the "you haven't changed any answer" warning; and "your last answers
  * are filled in" is only said when something was carried over.
  */
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import {
   expect,
@@ -121,13 +121,12 @@ test("a save that fails when handing in a retry is said, and nothing is handed i
   await expect(answer).toHaveValue("Hoisting moves declarations to the top");
 
   // From here no answer can be saved.
-  await page.route(
-    (url) => isAnswerSave(url.toString()),
-    (route) =>
-      route.request().method() === "PUT"
-        ? route.abort("failed")
-        : route.fallback(),
-  );
+  const failSaves = (route: Route) =>
+    route.request().method() === "PUT"
+      ? route.abort("failed")
+      : route.fallback();
+  const answerSaves = (url: URL) => isAnswerSave(url.toString());
+  await page.route(answerSaves, failSaves);
   await answer.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" again.");
@@ -144,6 +143,17 @@ test("a save that fails when handing in a retry is said, and nothing is handed i
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: /You need|You passed/u }),
+  ).toHaveCount(0);
+
+  // The connection is back and the learner changes the answer: the notice goes.
+  await page.unroute(answerSaves, failSaves);
+  await answer.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" more.");
+  await expect(
+    page.getByText(
+      "We couldn't save your answers. Check your connection and try again.",
+    ),
   ).toHaveCount(0);
 });
 
@@ -218,6 +228,11 @@ test("a retry after a blank try does not say answers are filled in", async ({
     page.getByRole("heading", { name: "Question 1 of 2" }),
   ).toBeVisible();
   await expect(page.getByText("Your last answers are filled in.")).toHaveCount(
+    0,
+  );
+  // Nothing was carried over, but every question is still marked to look at.
+  await expect(page.getByText(/^\d+ to look at again$/u)).toBeVisible();
+  await expect(page.getByText(/Your last answers are filled in/u)).toHaveCount(
     0,
   );
 
