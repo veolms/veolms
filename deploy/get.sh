@@ -150,7 +150,14 @@ main() {
   esac
 
   # The installer for this release, also used by the AI.
-  install_cmd="cd $(quote "$DIR") && bash ./install.sh --image $(quote "$IMAGE")"
+  # sudo drops the environment, so the ports and address the person set must be
+  # handed on by name, or install.sh falls back to 80/443.
+  pass_env=""
+  for v in HTTP_PORT HTTPS_PORT PUBLIC_URL; do
+    eval "val=\${$v:-}"
+    [ -n "$val" ] && pass_env="$pass_env $v=$(quote "$val")"
+  done
+  install_cmd="cd $(quote "$DIR") && env$pass_env bash ./install.sh --image $(quote "$IMAGE")"
 
   case "$MODE" in
     manual)
@@ -173,7 +180,7 @@ main() {
       # The output is kept in install.log (only root can read it): with AI
       # set-up, it is how the AI sees what went wrong.
       status_file="$work/status"
-      ( set +e; run_tty "$SUDO bash ./install.sh --image $(quote "$IMAGE")$PASS"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
+      ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
       $SUDO chmod 600 "$DIR/install.log" 2>/dev/null || true
       if [ "$(cat "$status_file" 2>/dev/null || echo 1)" != "0" ]; then
         if [ -z "$YES" ] && [ "$TTY" != none ]; then
