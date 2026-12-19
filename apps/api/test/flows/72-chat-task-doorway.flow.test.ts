@@ -139,24 +139,73 @@ await test("a forward re-assigns the one task and leaves a card in the new perso
   assert.equal(forwarded.task.assignee?.id, cy.userId);
   assert.equal((await chipOf(said.seq))?.assignee?.id, cy.userId);
 
-  // Bob forwarded it: the card is in the chat between Bob and Cy.
+  // Bob forwarded it: the card is in the chat between Bob and Cy, and counts
+  // toward that chat's open tasks.
   const { rooms } = ok<{
-    rooms: Array<{ id: string; kind: string; lastMessage?: { body?: string } }>;
+    rooms: Array<{
+      id: string;
+      kind: string;
+      openTaskCount?: number;
+      lastMessage?: { body?: string };
+    }>;
   }>(await cy.client.get("/v1/chat/rooms"));
   const directs = rooms.filter((item) => item.kind === "direct");
-  let found = false;
+  let bobCyRoomId: string | null = null;
   for (const direct of directs) {
     const { messages } = ok<{ messages: ChatMessage[] }>(
       await cy.client.get(`/v1/chat/rooms/${direct.id}/messages`),
     );
-    found ||= messages.some(
+    const hasCard = messages.some(
       (message) =>
         message.sender?.id === bob.userId &&
         message.body.includes(`Task #${made.task.id} forwarded to you`) &&
         message.body.includes(`/tasks/${made.task.id}`),
     );
+    if (hasCard) {
+      bobCyRoomId = direct.id;
+      assert.equal(
+        direct.openTaskCount,
+        1,
+        "forwarded task counts in Bob-Cy chat",
+      );
+    }
   }
-  assert.ok(found, "Cy has the card");
+  assert.ok(bobCyRoomId, "Cy has the card");
+
+  // Also add an open task created directly in Bob-Cy's chat: total should be 2.
+  const directMsg = ok<{ message: ChatMessage }>(
+    await bob.client.post(`/v1/chat/rooms/${bobCyRoomId}/messages`, {
+      body: "Fix the thumbnail",
+    }),
+    201,
+  );
+  const second = ok<TaskDetailResponse>(
+    await bob.client.post("/v1/tasks/from-message", {
+      roomId: bobCyRoomId,
+      seq: directMsg.message.seq,
+      assigneeId: cy.userId,
+    }),
+    201,
+  );
+  const countInBobCy = async () => {
+    const list = ok<{
+      rooms: Array<{ id: string; openTaskCount?: number }>;
+    }>(await bob.client.get("/v1/chat/rooms"));
+    return (
+      list.rooms.find((item) => item.id === bobCyRoomId)?.openTaskCount ?? 0
+    );
+  };
+  assert.equal(await countInBobCy(), 2, "1 existing + 1 forwarded = 2");
+
+  const roomTasks = ok<{ tasks: Array<{ id: string }> }>(
+    await ann.client.get(`/v1/tasks?scope=team&roomId=${bobCyRoomId}`),
+  );
+  assert.ok(roomTasks.tasks.some((t) => t.id === made.task.id));
+  assert.ok(roomTasks.tasks.some((t) => t.id === second.task.id));
+
+  // Finishing the forwarded task brings Bob-Cy's count back to 1.
+  ok(await cy.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
+  assert.equal(await countInBobCy(), 1);
 });
 
 await test("deleting a task takes its chip off the message", async () => {

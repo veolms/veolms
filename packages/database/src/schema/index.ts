@@ -220,6 +220,7 @@ import type {
   TaskAttachmentTable,
   TaskCommentTable,
   TaskEventTable,
+  TaskForwardCardTable,
   TaskReminderRunTable,
   TaskTable,
 } from "./tasks.schema.ts";
@@ -418,6 +419,7 @@ export interface Database {
   task_comments: TaskCommentTable;
   task_attachments: TaskAttachmentTable;
   task_reminder_runs: TaskReminderRunTable;
+  task_forward_cards: TaskForwardCardTable;
 
   // Assistants (chat members backed by an outside agent)
   assistant_conversations: AssistantConversationTable;
