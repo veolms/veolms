@@ -1,3 +1,4 @@
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
@@ -69,6 +70,9 @@ export function MediaViewer({
   useBackDismiss({ open: true, onDismiss: onClose });
   const item = items[index];
   const phone = usePhoneLayout();
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const tapTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(tapTimerRef.current), []);
   // The viewer itself: its keys, and where its bar's menus open (above it).
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -90,6 +94,7 @@ export function MediaViewer({
     canNext: index < items.length - 1,
     onPrevious: () => onIndex(index - 1),
     onNext: () => onIndex(index + 1),
+    onDismiss: phone && item?.kind !== "file" ? onClose : undefined,
     isZoomed: zoom.isZoomed,
   });
 
@@ -170,6 +175,24 @@ export function MediaViewer({
       : null;
 
   const caption = item.message?.body.trim() ? item.message.body : null;
+  const overlayPhoneImageChrome = phone && item.kind === "image";
+
+  const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!phone) return;
+    event.stopPropagation();
+    if (item.kind !== "image") return;
+    // Defer single-tap toggle briefly so a double-tap zoom doesn't flash the bars.
+    if (event.detail >= 2) {
+      window.clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = undefined;
+      return;
+    }
+    window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = undefined;
+      setChromeVisible((visible) => !visible);
+    }, 220);
+  };
 
   return createPortal(
     <ChatIconTheme>
@@ -179,13 +202,30 @@ export function MediaViewer({
         aria-modal="true"
         aria-label={item.name}
         tabIndex={-1}
-        className={cn("z-240 bg-black/92 outline-none", CHAT_THEME)}
-        onClick={onClose}
+        className={cn("z-240 bg-black outline-none", CHAT_THEME)}
+        onClick={phone ? undefined : onClose}
       >
         <div
-          className="flex items-center gap-2 py-2 pr-2 pl-3 text-white sm:gap-3 sm:py-3 sm:pr-3 sm:pl-4"
+          className={cn(
+            "flex items-center gap-2 py-2 pr-2 pl-2 text-white sm:gap-3 sm:py-3 sm:pr-3 sm:pl-4",
+            overlayPhoneImageChrome &&
+              "absolute inset-x-0 top-(--app-inset-top) z-20 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-200",
+            overlayPhoneImageChrome &&
+              (chromeVisible ? "opacity-100" : "pointer-events-none opacity-0"),
+          )}
           onClick={(e) => e.stopPropagation()}
         >
+          {phone ? (
+            <button
+              type="button"
+              aria-label="Back"
+              title="Back"
+              onClick={onClose}
+              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+            >
+              <ArrowLeft size={24} />
+            </button>
+          ) : null}
           {sender ? (
             <ChatAvatar
               name={item.senderAvatarName ?? sender}
@@ -217,17 +257,21 @@ export function MediaViewer({
         </div>
         <div
           ref={stageRef}
+          onClick={handleStageClick}
           className={cn(
             "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
-            // The photo takes pinches and drags itself: the browser must not
-            // zoom or scroll the page under it. A document scrolls as usual.
-            item.kind === "image" ? "touch-none" : "",
-            // Up and down stay the page's (a document scrolls); sideways is
-            // the swipe to the next file.
-            item.kind !== "image" ? "touch-pan-y" : "",
+            // The photo takes pinches and drags itself (and on a phone,
+            // photos/videos take downward swipe-to-dismiss): the browser must
+            // not zoom or scroll the page under it. Documents scroll as usual.
+            item.kind === "image" || (phone && item.kind !== "file")
+              ? "touch-none"
+              : "touch-pan-y",
             // A phone's photo or video takes the whole width (WhatsApp); a
-            // wider screen leaves a margin round it.
+            // wider screen leaves a margin round it. Give a phone video with
+            // no caption a touch of bottom clearance so its scrubber dot at
+            // 0:00 is not clipped by overflow-hidden.
             item.kind !== "file" && !phone ? "p-4" : "",
+            phone && item.kind === "video" && !caption ? "pb-2.5" : "",
           )}
         >
           {index > 0 && !phone ? (
@@ -252,10 +296,12 @@ export function MediaViewer({
                 ref={photoRef}
                 key={item.url}
                 className="flex size-full items-center justify-center"
-                // The photo's own clicks stay here; one on the space around it
-                // closes the viewer, as before.
+                // On desktop, clicks on the photo stay here and clicks on the
+                // space around it close the viewer; on phones, taps anywhere
+                // on the stage toggle the chrome bars.
                 onClick={(e) => {
-                  if (e.target !== e.currentTarget) e.stopPropagation();
+                  if (!phone && e.target !== e.currentTarget)
+                    e.stopPropagation();
                 }}
               >
                 <ChatImage
@@ -306,7 +352,15 @@ export function MediaViewer({
         {caption ? (
           // The message's text under the file, as WhatsApp shows a caption.
           <div
-            className="max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]"
+            className={cn(
+              "max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]",
+              overlayPhoneImageChrome &&
+                "absolute inset-x-0 bottom-(--app-inset-bottom) z-20 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-6 transition-opacity duration-200",
+              overlayPhoneImageChrome &&
+                (chromeVisible
+                  ? "opacity-100"
+                  : "pointer-events-none opacity-0"),
+            )}
             onClick={(e) => e.stopPropagation()}
           >
             <MessageText
