@@ -29,6 +29,15 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
         </div>
       ) : null}
 
+      {authoring.nameNotice ? (
+        <p
+          role="alert"
+          className="m-0 text-[0.8rem] font-medium text-(--danger)"
+        >
+          {authoring.nameNotice}
+        </p>
+      ) : null}
+
       {authoring.errorMessage ? (
         <div
           role="alert"
@@ -114,6 +123,7 @@ function DialogError({ message }: { message: string }) {
 }
 
 export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
+  if (authoring.saveMode === "page") return null;
   const taken = authoring.learnerAttemptCount;
   const unknown = taken === null;
   const unknownLine = unknownCountLine(authoring.quiz.isError);

@@ -1,11 +1,14 @@
+import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ToastType } from "../../ToastNotification";
 import type { CourseLesson, LessonContentKind } from "@veolms/contracts";
-import { clearVideoPlaybackBootstrapCache } from "../../learning/videoPlaybackBootstrap";
+import { useChangeGroup } from "../../editing/save";
 import { getApiError } from "../../lib/api-error";
-import { useSetLessonContent } from "../../services/courses/courses.mutations";
 import { coursesService } from "../../services/courses/courses.service";
-import { useLessonThumbnail } from "../course-editor/hooks/useLessonThumbnail";
+import { mediaService } from "../../services/media";
+import { waitForCourseThumbnailCdnUrl } from "../courseMedia";
+import { getThumbnailUploadErrorMessage } from "../course-editor/basicsState";
+import { lessonThumbnailFileProblem } from "../course-editor/hooks/useLessonThumbnail";
 import { lessonPictureUrl } from "../lessonPicture";
 import {
   findLessonContent,
@@ -20,6 +23,14 @@ import { getYoutubeImportTarget } from "../lesson-video-upload/youtube-import-ta
 import { LessonDocumentPreview } from "./lessonDocumentPreview";
 import { LessonContentPart } from "./parts/LessonContentPart";
 import type { LessonPageFields } from "./useLessonEditDraft";
+
+const UPLOAD_WORDS: Record<LessonContentKind | "thumbnail", string> = {
+  video: "Video",
+  audio: "Audio file",
+  image: "Image file",
+  document: "Document file",
+  thumbnail: "Thumbnail",
+};
 
 /**
  * The kind the Content part edits for a lesson's content type: a lesson
@@ -51,12 +62,17 @@ export interface LessonEditContentPartProps {
     isPreview: boolean;
     readingBody: string;
   };
+  thumbnailMediaId: string | null;
+  onThumbnailChange: (mediaId: string | null) => void;
+  contentMediaByKind: Readonly<Record<LessonContentKind, string | null>>;
+  savedContentMediaByKind: Readonly<Record<LessonContentKind, string | null>>;
+  onKindMediaChange: (kind: LessonContentKind, mediaId: string | null) => void;
   onChange: (patch: Partial<LessonPageFields>) => void;
   isSaving: boolean;
   canEditDetails: boolean;
   canEditContent: boolean;
   canPublish: boolean;
-  /** lesson.video.update: files may be uploaded and attached. */
+  /** lesson.video.update: files may be uploaded. */
   uploadsMedia: boolean;
   importsFromYoutube: boolean;
   /** lesson.thumbnail.update: a custom lesson picture may be set or removed. */
@@ -73,10 +89,9 @@ export interface LessonEditContentPartProps {
 }
 
 /**
- * The Content part on the page: the shared content part, with its files
- * saved as soon as they are uploaded (as on the card). The kind, Published
- * and Free preview sit in the "Content settings" panel and wait for Save
- * lesson.
+ * The Content part on the page: uploads send the file only, holding thumbnail
+ * and per-kind attachment changes (`lesson.thumbnail`, `lesson.content:<kind>`)
+ * until the page's Save sends them.
  */
 export function LessonEditContentPart({
   courseId,
@@ -86,6 +101,11 @@ export function LessonEditContentPart({
   playbackLessonNumber,
   fields,
   saved,
+  thumbnailMediaId,
+  onThumbnailChange,
+  contentMediaByKind,
+  savedContentMediaByKind,
+  onKindMediaChange,
   onChange,
   isSaving,
   canEditDetails,
@@ -98,50 +118,172 @@ export function LessonEditContentPart({
   onNotice,
   settingsContainer,
 }: LessonEditContentPartProps) {
-  const setContent = useSetLessonContent();
-  const lessonThumbnail = useLessonThumbnail(courseId);
-  const thumbnailMediaId = lessonThumbnail.thumbnailIdOf(lesson);
+  const [isThumbnailBusy, setIsThumbnailBusy] = useState(false);
+  const [thumbnailError, setThumbnailError] = useState<string | null>(null);
+  // Files on their way up, and a video still processing that is not the
+  // lesson's yet (a replacement): nothing to save, but not saved either.
+  const [uploadingKinds, setUploadingKinds] = useState<
+    ReadonlySet<LessonContentKind>
+  >(() => new Set());
+  const [videoWork, setVideoWork] = useState<"uploading" | "processing" | null>(
+    null,
+  );
+  // Two files of one kind can be on their way at once: the kind is still
+  // uploading until the last of them is done.
+  const uploadCountsRef = useRef(new Map<LessonContentKind, number>());
+  const markUploading = useCallback((kind: LessonContentKind, on: boolean) => {
+    const counts = uploadCountsRef.current;
+    const count = Math.max(0, (counts.get(kind) ?? 0) + (on ? 1 : -1));
+    counts.set(kind, count);
+    const busy = count > 0;
+    setUploadingKinds((previous) => {
+      if (previous.has(kind) === busy) return previous;
+      const next = new Set(previous);
+      if (busy) next.add(kind);
+      else next.delete(kind);
+      return next;
+    });
+  }, []);
+  const uploadedMetaRef = useRef(
+    new Map<string, { name: string; sizeBytes: number; mimeType?: string }>(),
+  );
+
   const customThumbnailUrl = thumbnailMediaId
     ? lessonPictureUrl({ thumbnailMediaId })
     : null;
   const kind = lessonContentKindOf(fields.contentType);
-  // The course data is asked again after each change; until then the
-  // workspace shows what the server last said.
-  const mediaLesson = {
+  const currentKindMediaId = contentMediaByKind[kind];
+  const savedKindMediaId = savedContentMediaByKind[kind];
+  const kindChanged = currentKindMediaId !== savedKindMediaId;
+
+  const baseMediaInfo = getLessonMediaInfo({
     contentMediaId: saved.contentMediaId,
     contentType: kind,
     durationSeconds: lesson.durationSeconds,
     contents: lesson.contents,
     initialState: saved,
-  };
+  });
 
-  const attach = async (mediaId: string): Promise<boolean> => {
+  const mediaInfo = (() => {
+    if (!currentKindMediaId) return null;
+    if (!kindChanged && baseMediaInfo?.id === currentKindMediaId) {
+      return baseMediaInfo;
+    }
+    const meta = uploadedMetaRef.current.get(currentKindMediaId);
+    const savedContent = findLessonContent(lesson, kind);
+    const matchesSaved = savedContent?.mediaId === currentKindMediaId;
+    return {
+      id: currentKindMediaId,
+      name:
+        meta?.name ??
+        (matchesSaved ? savedContent?.media?.originalFilename : undefined),
+      sizeBytes:
+        meta?.sizeBytes ??
+        (matchesSaved ? savedContent?.media?.sizeBytes : undefined),
+      mimeType:
+        meta?.mimeType ??
+        (matchesSaved ? savedContent?.media?.mimeType : undefined),
+      durationSeconds: matchesSaved
+        ? (savedContent?.media?.durationSeconds ?? lesson.durationSeconds)
+        : undefined,
+      thumbnailUrl:
+        kind === "video"
+          ? mediaService.getVideoThumbnailUrl(currentKindMediaId)
+          : undefined,
+    };
+  })();
+
+  const effectiveContents = (
+    ["video", "audio", "image", "document"] as const
+  ).flatMap((entryKind) => {
+    const existing = findLessonContent(lesson, entryKind);
+    const mediaId = contentMediaByKind[entryKind];
+    if (!mediaId && !(entryKind === "document" && existing?.body?.trim())) {
+      return [];
+    }
+    if (existing) {
+      return [{ ...existing, mediaId }];
+    }
+    return [
+      {
+        contentType: entryKind,
+        mediaId,
+        body: null,
+        media: null,
+      },
+    ];
+  });
+
+  const pdfId = contentMediaByKind.document;
+  const pdfPending =
+    contentMediaByKind.document !== savedContentMediaByKind.document;
+
+  const uploadThumbnail = async (file: File) => {
+    if (isThumbnailBusy) return;
+    setIsThumbnailBusy(true);
+    setThumbnailError(null);
     try {
-      await setContent.mutateAsync({
-        courseId,
-        lessonId: lesson.id,
-        contentType: kind,
-        payload: { mediaId },
+      const problem = lessonThumbnailFileProblem(file);
+      if (problem) throw new Error(problem);
+      const presigned = await mediaService.presignMediaUpload({
+        filename: file.name,
+        contentType: file.type,
+        fileSize: file.size,
+        type: "image",
+        visibility: "public",
       });
-      // The kind learners see changed its file: its playback starts over.
-      if (kind === saved.contentType) clearVideoPlaybackBootstrapCache();
-      return true;
-    } catch (error) {
-      onNotice(
-        getApiError(error).message ||
-          `The ${kind} could not be attached to this lesson.`,
-        "error",
-      );
-      return false;
+      await mediaService.uploadFileToPresignedUrl(presigned.uploadUrl, file);
+      await mediaService.confirmUpload(presigned.mediaAssetId);
+      await waitForCourseThumbnailCdnUrl(presigned.mediaAssetId);
+      onThumbnailChange(presigned.mediaAssetId);
+    } catch (caught) {
+      setThumbnailError(getThumbnailUploadErrorMessage(caught));
+    } finally {
+      setIsThumbnailBusy(false);
     }
   };
 
-  const pdfId = findLessonContent(lesson, "document")?.mediaId;
+  const running: { path: string; line: string }[] = [];
+  if (videoWork) {
+    running.push({
+      path: "lesson.upload:video",
+      line: `Video still ${videoWork}`,
+    });
+  }
+  for (const uploading of uploadingKinds) {
+    running.push({
+      path: `lesson.upload:${uploading}`,
+      line: `${UPLOAD_WORDS[uploading]} still uploading`,
+    });
+  }
+  if (isThumbnailBusy) {
+    running.push({
+      path: "lesson.upload:thumbnail",
+      line: `${UPLOAD_WORDS.thumbnail} still uploading`,
+    });
+  }
+  // A running upload counts as unsaved: the header doesn't say "Saved",
+  // Save names it, and leaving asks (leaving stops it).
+  useChangeGroup({
+    id: "lesson-uploads",
+    label: "Uploads",
+    part: "content",
+    order: 11,
+    unsaved: running.map((upload) => upload.path),
+    problem:
+      running.length === 0
+        ? null
+        : running.length === 1
+          ? (running[0]?.line ?? null)
+          : "Uploads still running",
+    save: async () => ({ ok: true }),
+  });
 
   return (
     <LessonContentPart
       layout="page"
       lessonId={lesson.id}
+      courseId={courseId}
       draft={{
         title: fields.title,
         // The Content part has no quiz kind: a quiz lesson opens on Video.
@@ -154,9 +296,9 @@ export function LessonEditContentPart({
       playbackLessonNumber={playbackLessonNumber}
       courseSlug={courseSlug}
       courseTitle={courseTitle}
-      mediaInfo={getLessonMediaInfo(mediaLesson)}
+      mediaInfo={mediaInfo}
       filledContentTypes={getFilledContentTypes({
-        contents: lesson.contents,
+        contents: effectiveContents,
         readingBody: fields.readingBody,
       })}
       savedContentType={saved.contentType}
@@ -164,65 +306,54 @@ export function LessonEditContentPart({
       canEditDetails={canEditDetails}
       canEditContent={canEditContent}
       canPublish={canPublish}
-      onMediaAttached={uploadsMedia ? attach : undefined}
+      onMediaReady={
+        uploadsMedia
+          ? (mediaId) => onKindMediaChange("video", mediaId)
+          : undefined
+      }
+      onVideoWorkChange={setVideoWork}
+      pendingVideoMediaId={
+        contentMediaByKind.video !== savedContentMediaByKind.video
+          ? contentMediaByKind.video
+          : null
+      }
       onUploadMedia={
         uploadsMedia
           ? async (file) => {
+              const targetKind = lessonUploadKind(fields.contentType);
+              markUploading(targetKind, true);
               try {
-                const mediaId = await uploadLessonContentFile(
-                  lessonUploadKind(fields.contentType),
-                  file,
-                );
-                if (await attach(mediaId)) {
-                  onNotice("File uploaded and attached.", "success");
-                }
+                const mediaId = await uploadLessonContentFile(targetKind, file);
+                uploadedMetaRef.current.set(mediaId, {
+                  name: file.name,
+                  sizeBytes: file.size,
+                  mimeType: file.type || undefined,
+                });
+                onKindMediaChange(targetKind, mediaId);
               } catch (error) {
                 onNotice(
-                  error instanceof Error
-                    ? error.message
-                    : "Media upload failed.",
+                  getApiError(error).message || "Media upload failed.",
                   "error",
                 );
+              } finally {
+                markUploading(targetKind, false);
               }
             }
           : undefined
       }
       onRemoveMedia={
-        uploadsMedia
-          ? async () => {
-              try {
-                await setContent.mutateAsync({
-                  courseId,
-                  lessonId: lesson.id,
-                  contentType: kind,
-                  // A document's text is edited here; only its file goes.
-                  payload: kind === "document" ? { mediaId: null } : null,
-                });
-                clearVideoPlaybackBootstrapCache();
-              } catch (error) {
-                onNotice(
-                  getApiError(error).message ||
-                    "The file could not be removed from this lesson.",
-                  "error",
-                );
-              }
-            }
-          : undefined
+        uploadsMedia ? () => onKindMediaChange(kind, null) : undefined
       }
       youtubeImport={
         importsFromYoutube ? getYoutubeImportTarget(courseId, lesson.id) : null
       }
-      onUploadThumbnail={
-        changesThumbnails
-          ? (file) => lessonThumbnail.upload(lesson.id, file)
-          : undefined
-      }
+      onUploadThumbnail={changesThumbnails ? uploadThumbnail : undefined}
       onRemoveThumbnail={
-        changesThumbnails ? () => lessonThumbnail.remove(lesson.id) : undefined
+        changesThumbnails ? () => onThumbnailChange(null) : undefined
       }
       customThumbnailUrl={customThumbnailUrl}
-      isThumbnailBusy={lessonThumbnail.busyLessonId === lesson.id}
-      thumbnailError={lessonThumbnail.errorOf(lesson.id)}
+      isThumbnailBusy={isThumbnailBusy}
+      thumbnailError={thumbnailError}
       onProcessingComplete={onProcessingComplete}
       onNotice={(message) => onNotice(message, "warning")}
       readingBody={fields.readingBody}
@@ -233,17 +364,25 @@ export function LessonEditContentPart({
             courseId={courseId}
             lessonId={lesson.id}
             fileKey={pdfId}
+            isPending={pdfPending}
           />
         ) : undefined
       }
       renderSettings={(settings) =>
         settingsContainer ? createPortal(settings, settingsContainer) : null
       }
-      loadFileLink={(contentType) =>
-        coursesService
-          .getLessonContentLink(courseId, lesson.id, contentType)
-          .then((link) => link.url)
-      }
+      loadFileLink={(requestedKind) => {
+        const requestedMediaId = contentMediaByKind[requestedKind];
+        const savedId = savedContentMediaByKind[requestedKind];
+        if (requestedMediaId && requestedMediaId !== savedId) {
+          return mediaService
+            .getMediaDelivery(requestedMediaId)
+            .then((res) => res.url);
+        }
+        return coursesService
+          .getLessonContentLink(courseId, lesson.id, requestedKind)
+          .then((link) => link.url);
+      }}
     />
   );
 }

@@ -10,7 +10,6 @@ import {
   type NoteActionsModel,
 } from "./NotePanel";
 import { NOTES_PAGE_BODY, type NotesPageChrome } from "./NotesPageFrame";
-import { NotesUndoRedo } from "./NotesToolbar";
 import type { NotesSettingsPanelProps } from "./settings/NotesSettingsPanel";
 
 /** Under the page's top bars: what the tool rail may take of the height. */
@@ -23,7 +22,7 @@ const SIDE_HEIGHT = "max-h-[calc(100dvh-10rem)]";
  * state and actions, then the chosen block's settings or the outline.
  * The part header always shows the note's state and "Publish note" beside
  * the panel's button, all one height, so they stay in reach while the
- * panel is closed. Undo and redo sit above the note.
+ * panel is closed.
  */
 export function NotesPageLayout({
   chrome,
@@ -102,9 +101,6 @@ export function NotesPageLayout({
           </div>
 
           <div className="flex min-w-0 flex-col gap-3">
-            <div className="sticky top-0 z-10 -mt-1 flex min-h-10 items-center gap-0.5 bg-(--main-surface) py-1 max-sm:hidden">
-              {previewing ? null : <NotesUndoRedo editor={editor} />}
-            </div>
             {phone && !previewing ? (
               <div
                 data-touch-tools
@@ -116,6 +112,7 @@ export function NotesPageLayout({
             {notices}
             <div
               hidden={previewing}
+              data-edit-path="notes.doc"
               aria-busy={importing ? true : undefined}
               className={`mx-auto w-full max-w-[40rem] pb-16 ${importing ? "opacity-60" : ""}`}
             >

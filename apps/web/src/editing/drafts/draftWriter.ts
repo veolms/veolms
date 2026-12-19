@@ -147,8 +147,16 @@ function askToPersist() {
   void navigator.storage?.persist?.().catch(() => false);
 }
 
-/** Keeps a record: written within a tenth of a second. */
+/**
+ * Keeps a record: written within a tenth of a second. A record of nothing
+ * (`value` undefined) forgets the key instead: kept, it would come back as
+ * a restore notice for work that was saved or cleared on purpose.
+ */
 export function stage(record: KeptRecord): void {
+  if (record.value === undefined) {
+    remove(record.key);
+    return;
+  }
   listen();
   askToPersist();
   waiting.set(record.key, record);

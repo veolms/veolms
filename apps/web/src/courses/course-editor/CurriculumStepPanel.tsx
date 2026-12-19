@@ -648,6 +648,7 @@ export function CurriculumStepPanel({
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value!,
     );
+  const savedCourseId = isSavedId(currentCourseId) ? currentCourseId : null;
   // A lesson's own picture, saved on the lesson as soon as it is uploaded.
   const changesLessonThumbnails = may("lesson.thumbnail.update");
   const lessonThumbnail = useLessonThumbnail(
@@ -702,6 +703,7 @@ export function CurriculumStepPanel({
           <div className="course-wizard-curriculum-panel flex flex-col gap-4 w-full flex-1 min-h-0">
             <LessonStudioEditor
               lessonId={activeLesson.id}
+              courseId={savedCourseId}
               sectionNumber={secIdx + 1}
               sectionTitle={activeSection.title}
               lessonNumber={lesIdx + 1}
@@ -1998,6 +2000,7 @@ export function CurriculumStepPanel({
                                                   les.isPendingCreation,
                                                 ) : null}
                                                 lessonId={les.id}
+                                                courseId={savedCourseId}
                                                 onVideoUploadActiveChange={(active) =>
                                                   setLessonVideoUploadActive(les.id, active)
                                                 }
@@ -2363,6 +2366,7 @@ export function CurriculumStepPanel({
                                                           <LessonVideoUpload
                                                             uploadKey={les.id}
                                                             uploadTitle={les.title}
+                                                            courseId={savedCourseId}
                                                             attachWhileProcessing
                                                             mediaAssetId={
                                                               les.contentMediaId

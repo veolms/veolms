@@ -116,7 +116,16 @@ function followPosition(editor: Editor, at: number | null) {
   };
 }
 
+const LOCKED_MESSAGE =
+  "These notes wait to be deleted, so it was not added. Bring them back first.";
+
 export interface UseNoteEditorOptions {
+  /**
+   * True while the note may not change (notes waiting to be deleted): a
+   * picture or a paste that finishes then is not put in, and a paste does
+   * not make the editor editable again.
+   */
+  isLocked?: () => boolean;
   placeholder: string;
   ariaLabel: string;
   initialDoc: LessonNoteDoc | null;
@@ -326,6 +335,10 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
         "node" in picture ? [picture.node] : [],
       );
       if (!nodes.length) return;
+      if (options.isLocked?.()) {
+        setMessage(LOCKED_MESSAGE);
+        return;
+      }
       insertBlocks(editor, nodes, place.now());
     })().finally(place.stop);
   };
@@ -377,6 +390,10 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
           setMessage(PASTE_RUNNING_MESSAGE);
           return;
         }
+        if (options.isLocked?.()) {
+          setMessage(LOCKED_MESSAGE);
+          return;
+        }
         insertBlocks(editor, nodes, place.now());
       } finally {
         place.stop();
@@ -403,6 +420,10 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
     )
       .then(({ doc, report }) => {
         if (!open()) return;
+        if (options.isLocked?.()) {
+          setMessage(LOCKED_MESSAGE);
+          return;
+        }
         editor.setEditable(true);
         const fresh = withFreshHeadingIds(doc, headingIdsOf(editor));
         const json = fromDoc(fresh);
@@ -421,7 +442,7 @@ export function useNoteEditor(options: UseNoteEditorOptions): NoteEditorState {
       })
       .catch(() => {
         if (!open()) return;
-        editor.setEditable(true);
+        if (!options.isLocked?.()) editor.setEditable(true);
         setMessage("The paste could not be finished. Try pasting again.");
       })
       .finally(() => {

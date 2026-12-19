@@ -1,5 +1,6 @@
 export {
   EditorDraftsProvider,
+  slotOf,
   useEditorDrafts,
   type EditorDraftsProviderProps,
 } from "./EditorDraftsProvider";
@@ -17,7 +18,7 @@ export {
   newSitting,
   type EarlyTrail,
 } from "./earlyKept";
-export { sameValue } from "./restoreDecision";
+export { extendTrail, sameValue } from "./restoreDecision";
 export {
   flush as flushKeptWork,
   remove as forgetKept,

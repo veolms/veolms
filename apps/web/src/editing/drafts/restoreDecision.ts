@@ -62,6 +62,9 @@ export function decideRestore(
   server: unknown,
   stamp: unknown,
 ): RestoreOutcome {
+  // A record of nothing (written before "forget" removed records) has
+  // nothing to put back: forget it as saved.
+  if (record.value === undefined) return "saved";
   if (sameValue(server, record.value)) return "saved";
   if (sameValue(stamp, record.base)) return "clean";
   if (record.trail?.some((earlier) => sameValue(earlier, server))) return "own";

@@ -9,6 +9,7 @@ import {
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
 import { isAllowedNoteLink } from "@veolms/contracts";
+import { MAX_HISTORY_STEPS } from "../../../editing/history/pageHistory";
 import {
   NOTE_DIVIDER_CLASS,
   NOTE_LINK_CLASS,
@@ -64,7 +65,15 @@ export function noteEditorExtensions(
 ): Extensions {
   return [
     StarterKit.configure({
-      ...(linkBlocks ? { document: false as const } : {}),
+      // A lesson's own notes undo through the page history, one page step
+      // per ProseMirror event (`useNotesHistoryBridge`): the editor keeps as
+      // many events as the page keeps steps, or older steps lose theirs.
+      ...(linkBlocks
+        ? {
+            document: false as const,
+            undoRedo: { depth: MAX_HISTORY_STEPS },
+          }
+        : {}),
       code: false,
       codeBlock: false,
       heading: { levels: [1, 2, 3] },

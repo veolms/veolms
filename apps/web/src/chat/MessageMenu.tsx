@@ -60,6 +60,7 @@ export type MessageAction =
   | "task-doing"
   | "task-done"
   | "task-edit"
+  | "task-forward"
   | "report"
   | "delete"
   | "restore"

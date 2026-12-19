@@ -821,16 +821,6 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#strain.reset(performance.now());
   }
 
-  /** Emits a `playbackstrain` warning directly when adaptation options have exhausted. */
-  protected emitPlaybackStrain(
-    report: Omit<VideoEngineEventMap["playbackstrain"], "playbackRate">,
-  ): void {
-    this.#events.emit("playbackstrain", {
-      playbackRate: this.#snapshot.playbackRate,
-      ...report,
-    });
-  }
-
   /**
    * Given a fatal media failure (the element could not decode what it was
    * handed, the media source broke) before it is shown. True when the
@@ -1161,6 +1151,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.#desiredPlaybackRate === media.playbackRate
     ) {
       return;
+    }
+    // A speed set on the element itself (a speed extension) is the learner's
+    // too: kept, or the next buffering pause or codec switch put the old one back.
+    if (!this.#snapshot.bufferingHold) {
+      this.#desiredPlaybackRate = media.playbackRate;
+      this.#hasDesiredPlaybackRate = true;
     }
     this.updateSnapshot({ playbackRate: media.playbackRate });
     this.#events.emit("ratechange", { playbackRate: media.playbackRate });

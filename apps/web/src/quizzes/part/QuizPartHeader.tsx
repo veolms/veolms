@@ -22,10 +22,12 @@ const PREVIEW_LINK = buttonClassName({
  */
 export function QuizPartHeader({
   title,
+  titleEditPath,
   titlePlaceholder,
   titleEditable,
   onTitleChange,
   onTitleBlur,
+  onTitleEscape,
   published,
   draftLabel = "Draft",
   questionCount,
@@ -39,10 +41,13 @@ export function QuizPartHeader({
   primaryAction,
 }: {
   title: string;
+  titleEditPath?: string;
   titlePlaceholder: string;
   titleEditable: boolean;
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
+  /** Escape in the title: puts the saved name back. */
+  onTitleEscape?: () => void;
   published: boolean;
   /** What a draft is called: "Draft" until it is attached to a lesson. */
   draftLabel?: string;
@@ -66,6 +71,7 @@ export function QuizPartHeader({
       <div className="min-w-0 flex-1">
         <input
           value={title}
+          data-edit-path={titleEditPath}
           aria-label="Quiz title"
           placeholder={titlePlaceholder}
           readOnly={!titleEditable}
@@ -77,6 +83,7 @@ export function QuizPartHeader({
               event.preventDefault();
               event.currentTarget.blur();
             }
+            if (event.key === "Escape") onTitleEscape?.();
           }}
           className="-mx-2 -mt-0.5 block w-[calc(100%+1rem)] max-w-180 truncate rounded-lg border-0 bg-transparent px-2 py-0.5 text-[1.1875rem] leading-snug font-bold text-(--text) outline-none placeholder:text-(--muted) read-only:cursor-default enabled:hover:bg-(--track) focus-visible:bg-(--track) focus-visible:outline-2 focus-visible:outline-(--accent)"
         />

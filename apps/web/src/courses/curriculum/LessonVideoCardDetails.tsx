@@ -3,6 +3,7 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { useState } from "react";
 import { Button } from "../../components/Button";
+import { useInLessonEditorDepth } from "../../components/lesson-editor/LessonEditorDepthContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +40,8 @@ export function LessonVideoCardDetails({
   onRemove,
 }: LessonVideoCardDetailsProps) {
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // On Edit lesson a removal waits for Save and can be undone: no question.
+  const onLessonPage = useInLessonEditorDepth();
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -110,8 +113,13 @@ export function LessonVideoCardDetails({
                 <DotsThreeVertical size={20} weight="bold" aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56 min-w-0">
-                <DropdownMenuItem onClick={() => setConfirmingRemove(true)}>
-                  <Trash size={16} aria-hidden="true" /> Remove video…
+                <DropdownMenuItem
+                  onClick={() =>
+                    onLessonPage ? void onRemove?.() : setConfirmingRemove(true)
+                  }
+                >
+                  <Trash size={16} aria-hidden="true" />{" "}
+                  {onLessonPage ? "Remove video" : "Remove video…"}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

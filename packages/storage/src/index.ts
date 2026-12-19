@@ -300,8 +300,17 @@ export class S3StorageService {
     );
   }
 
-  /** Creates a Worker-compatible compact 40-character HMAC token scoped to a key or key prefix. */
-  createCdnAccessToken(key: string, expiresAt?: number): string | null {
+  /**
+   * Creates a Worker-compatible compact 40-character HMAC token scoped to a
+   * key or key prefix. With `viewer` (the forensic watermark's viewer id) the
+   * signature also covers it and the token becomes
+   * `<40 hex>.<base64url(viewer)>`, so the viewer cannot be swapped.
+   */
+  createCdnAccessToken(
+    key: string,
+    expiresAt?: number,
+    viewer?: string,
+  ): string | null {
     if (!this.cdnSigningSecret) return null;
     const normalizedKey = key.replace(/^\/+|\/+$/g, "");
     if (!normalizedKey) return null;
@@ -310,9 +319,13 @@ export class S3StorageService {
     const expiryHex = Math.floor(expiry).toString(16).padStart(8, "0");
     const signatureHex = createFastHmacSignatureHex(
       this.cdnSigningSecret,
-      `${normalizedKey}:${expiryHex}`,
+      viewer
+        ? `${normalizedKey}:${expiryHex}:${viewer}`
+        : `${normalizedKey}:${expiryHex}`,
     );
-    return `${expiryHex}${signatureHex}`;
+    return viewer
+      ? `${expiryHex}${signatureHex}.${Buffer.from(viewer, "utf8").toString("base64url")}`
+      : `${expiryHex}${signatureHex}`;
   }
 
   /** Creates a legacy JSON-based veo_token for backwards compatibility. */

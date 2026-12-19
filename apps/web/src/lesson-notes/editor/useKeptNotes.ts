@@ -34,11 +34,14 @@ export function useKeptNotes({
   editor,
   saved,
   dirty,
+  queued = false,
   revert,
 }: {
   editor: Editor | null;
   saved: LessonNoteDraftResponse | null;
   dirty: boolean;
+  /** The notes wait for deletion: the editor is cleared, so it is not read. */
+  queued?: boolean;
   /** Puts the saved note back and marks it clean. */
   revert: () => void;
 }) {
@@ -51,6 +54,8 @@ export function useKeptNotes({
   // render follows an unmount, so `useKeptValue` cannot stage it then.
   const dirtyNow = useRef(dirty);
   dirtyNow.current = dirty;
+  const queuedNow = useRef(queued);
+  queuedNow.current = queued;
   const drafts = useEditorDrafts();
   const draftsNow = useRef(drafts);
   draftsNow.current = drafts;
@@ -80,7 +85,8 @@ export function useKeptNotes({
       timer = null;
       const read = () => {
         idle = null;
-        if (!editor.isDestroyed) setCaptured(editor.getJSON());
+        if (!editor.isDestroyed && !queuedNow.current)
+          setCaptured(editor.getJSON());
       };
       if (typeof window.requestIdleCallback === "function") {
         idle = window.requestIdleCallback(read, { timeout: 700 });
@@ -105,7 +111,7 @@ export function useKeptNotes({
       const unread = draftsNow.current?.ready === false && dirtyNow.current;
       if (!waiting && !unread) return;
       cancel();
-      if (editor.isDestroyed) return;
+      if (editor.isDestroyed || queuedNow.current) return;
       const note = editor.getJSON();
       if (waiting) flushSync(() => setCaptured(note));
       if (unread) keepFinal.current(note);
@@ -124,7 +130,12 @@ export function useKeptNotes({
       const waiting =
         timer !== null || idle !== null || draftsNow.current?.ready === false;
       cancel();
-      if (waiting && dirtyNow.current && !editor.isDestroyed) {
+      if (
+        waiting &&
+        dirtyNow.current &&
+        !editor.isDestroyed &&
+        !queuedNow.current
+      ) {
         keepFinal.current(editor.getJSON());
         void flushKeptWork(true);
       }
@@ -156,10 +167,13 @@ export function useKeptNotes({
         setCaptured(null);
         return;
       }
-      // A real edit: the note is "Not saved" until Save.
-      editor.commands.setContent(
-        json as Parameters<Editor["commands"]["setContent"]>[0],
-      );
+      // A real edit: the note is "Not saved" until Save. Put back, not
+      // typed: not an undo step.
+      editor
+        .chain()
+        .setMeta("addToHistory", false)
+        .setContent(json as Parameters<Editor["commands"]["setContent"]>[0])
+        .run();
       setCaptured(json);
     },
   });

@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatTaskStatus } from "@veolms/contracts";
 
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { TimeAgo } from "../components/TimeAgo";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
@@ -26,6 +27,7 @@ export function TaskRow({
   busy,
   onMove,
   onJump,
+  onDetails,
 }: {
   message: ChatMessage;
   chatName?: string | undefined;
@@ -33,6 +35,8 @@ export function TaskRow({
   busy: boolean;
   onMove: (status: ChatTaskStatus) => void;
   onJump: () => void;
+  /** Opens the task's page (its timeline, forwarding). */
+  onDetails?: (() => void) | undefined;
 }) {
   const task = message.task;
   if (!task) return null;
@@ -93,6 +97,16 @@ export function TaskRow({
           </span>
         </span>
       </button>
+      {onDetails ? (
+        <button
+          type="button"
+          onClick={onDetails}
+          aria-label={`Open task: ${task.title}`}
+          className="mt-2 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover)"
+        >
+          <CaretRight size={18} aria-hidden="true" />
+        </button>
+      ) : null}
     </li>
   );
 }

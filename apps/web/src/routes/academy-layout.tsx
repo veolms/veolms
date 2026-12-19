@@ -157,6 +157,7 @@ import {
   endLessonOpening,
 } from "../learning/lessonOpeningState";
 import { LessonOpeningOverlay } from "../learning/LessonOpeningOverlay";
+import { TabHistoryProvider } from "../editing/history";
 import {
   getDestinationPath,
   getMatchedRouteDescriptor,
@@ -2085,109 +2086,111 @@ export default function AcademyLayout() {
   return (
     <AcademyRouteGuard>
       <ProfileNavigationProvider value={navigateTo}>
-        <CoursesPage
-          cataloguePathname={location.pathname}
-          routeCatalogueEnrollmentFilter={getStudentCatalogueEnrollmentFilterFromPath(
-            learningBackground?.pathname ?? location.pathname,
-          )}
-          initialPublishedCoursePage={
-            staticCourseRouteData?.publishedCoursePage
-          }
-          initialPublishedCoursePageNeedsRefresh={
-            staticCourseRouteData?.publishedCoursePageNeedsRefresh
-          }
-          initialCourseCurriculum={staticCourseRouteData?.courseCurriculum}
-          initialGuestHomePage={staticCourseRouteData?.guestHomePage}
-          initialGuestHomeCopy={staticCourseRouteData?.guestHomeCopy}
-          page={route.page}
-          section={activeRouteSection}
-          settingsTab={route.settingsTab}
-          platformTab={route.platformTab}
-          analyticsTab={route.analyticsTab}
-          showPageBackButton={showRouteBackButton}
-          discussionTab={route.discussionTab}
-          courseSlug={courseSlug}
-          quizId={quizId}
-          assignmentId={assignmentId}
-          username={username}
-          couponId={couponId}
-          workshopId={workshopId}
-          workshopSlug={workshopSlug}
-          miniPlayerCourseId={resolveMiniPlayerCourseId({
-            presentation: playerPresentation,
-            persistentCourseRouteKey: persistentPlayer?.courseRouteKey,
-            persistentCourseSlug: persistentPlayer?.courseSlug,
-            persistentLessonPath: persistentPlayer?.lessonPath,
-            miniPlayerCourseSlug: learningMiniPlayer?.courseSlug,
-            miniPlayerLessonPath: learningMiniPlayer?.lessonPath,
-          })}
-          learningBackground={learningBackground}
-          learningOriginSection={learningOriginSection}
-          learningMotionStageRef={learningMotionStageRef}
-          onNavigatePage={navigateTo}
-          onNavigateBack={navigateBackToOrigin}
-          navigateBackSection={
-            lessonReturnPath
-              ? LESSON_RETURN_LABEL
-              : hasValidNavigationOrigin
-                ? (originSectionValue as string)
-                : undefined
-          }
-          onExitSettings={exitSettings}
-          onOpenCourse={openCourse}
-          renderMain={
-            route.kind === "learning"
-              ? ({ mobileBottomNavigation }) => (
-                  <Outlet
-                    context={
-                      {
-                        mobileBottomNavigation,
-                        navigateTo,
-                        onLearningPlayerMinimizeGestureChange:
-                          handleLearningPlayerMinimizeGestureChange,
-                        onMiniPlayerRestoreReady: closeLearningMiniPlayer,
-                        openLearningMiniPlayer,
-                        openCourseToUnlock,
-                        persistentPlayerMounted: Boolean(persistentPlayer),
-                        registerPersistentPlayer,
-                      } satisfies AcademyOutletContext
-                    }
-                  />
-                )
-              : null
-          }
-        />
-        {persistentPlayer ? (
-          <Suspense fallback={null}>
-            <PersistentLearningPlayerHost
-              player={persistentPlayer}
-              presentation={playerPresentation}
-              onClose={closeLearningMiniPlayer}
-              onRestore={restoreLearningMiniPlayer}
-              onSelectMiniPlayerLesson={selectPersistentMiniPlayerLesson}
-              onRetryMiniPlayerPlayback={retryPersistentMiniPlayerPlayback}
-              onOpenCourseOverview={openPersistentPlayerCourseOverview}
-            />
-          </Suspense>
-        ) : learningMiniPlayer ? (
-          <Suspense fallback={null}>
-            <LearningMiniPlayer
-              session={learningMiniPlayer}
-              onClose={closeLearningMiniPlayer}
-              onRestore={restoreLearningMiniPlayer}
-              onOpenCourseOverview={openStandaloneMiniPlayerCourseOverview}
-            />
-          </Suspense>
-        ) : null}
-        <LessonOpeningOverlay
-          suppressed={
-            onLearningRoute ||
-            Boolean(persistentPlayer) ||
-            Boolean(learningMiniPlayer)
-          }
-        />
-        <LoginDialogHost />
-        <ProfilePreviewHost />
+        <TabHistoryProvider>
+          <CoursesPage
+            cataloguePathname={location.pathname}
+            routeCatalogueEnrollmentFilter={getStudentCatalogueEnrollmentFilterFromPath(
+              learningBackground?.pathname ?? location.pathname,
+            )}
+            initialPublishedCoursePage={
+              staticCourseRouteData?.publishedCoursePage
+            }
+            initialPublishedCoursePageNeedsRefresh={
+              staticCourseRouteData?.publishedCoursePageNeedsRefresh
+            }
+            initialCourseCurriculum={staticCourseRouteData?.courseCurriculum}
+            initialGuestHomePage={staticCourseRouteData?.guestHomePage}
+            initialGuestHomeCopy={staticCourseRouteData?.guestHomeCopy}
+            page={route.page}
+            section={activeRouteSection}
+            settingsTab={route.settingsTab}
+            platformTab={route.platformTab}
+            analyticsTab={route.analyticsTab}
+            showPageBackButton={showRouteBackButton}
+            discussionTab={route.discussionTab}
+            courseSlug={courseSlug}
+            quizId={quizId}
+            assignmentId={assignmentId}
+            username={username}
+            couponId={couponId}
+            workshopId={workshopId}
+            workshopSlug={workshopSlug}
+            miniPlayerCourseId={resolveMiniPlayerCourseId({
+              presentation: playerPresentation,
+              persistentCourseRouteKey: persistentPlayer?.courseRouteKey,
+              persistentCourseSlug: persistentPlayer?.courseSlug,
+              persistentLessonPath: persistentPlayer?.lessonPath,
+              miniPlayerCourseSlug: learningMiniPlayer?.courseSlug,
+              miniPlayerLessonPath: learningMiniPlayer?.lessonPath,
+            })}
+            learningBackground={learningBackground}
+            learningOriginSection={learningOriginSection}
+            learningMotionStageRef={learningMotionStageRef}
+            onNavigatePage={navigateTo}
+            onNavigateBack={navigateBackToOrigin}
+            navigateBackSection={
+              lessonReturnPath
+                ? LESSON_RETURN_LABEL
+                : hasValidNavigationOrigin
+                  ? (originSectionValue as string)
+                  : undefined
+            }
+            onExitSettings={exitSettings}
+            onOpenCourse={openCourse}
+            renderMain={
+              route.kind === "learning"
+                ? ({ mobileBottomNavigation }) => (
+                    <Outlet
+                      context={
+                        {
+                          mobileBottomNavigation,
+                          navigateTo,
+                          onLearningPlayerMinimizeGestureChange:
+                            handleLearningPlayerMinimizeGestureChange,
+                          onMiniPlayerRestoreReady: closeLearningMiniPlayer,
+                          openLearningMiniPlayer,
+                          openCourseToUnlock,
+                          persistentPlayerMounted: Boolean(persistentPlayer),
+                          registerPersistentPlayer,
+                        } satisfies AcademyOutletContext
+                      }
+                    />
+                  )
+                : null
+            }
+          />
+          {persistentPlayer ? (
+            <Suspense fallback={null}>
+              <PersistentLearningPlayerHost
+                player={persistentPlayer}
+                presentation={playerPresentation}
+                onClose={closeLearningMiniPlayer}
+                onRestore={restoreLearningMiniPlayer}
+                onSelectMiniPlayerLesson={selectPersistentMiniPlayerLesson}
+                onRetryMiniPlayerPlayback={retryPersistentMiniPlayerPlayback}
+                onOpenCourseOverview={openPersistentPlayerCourseOverview}
+              />
+            </Suspense>
+          ) : learningMiniPlayer ? (
+            <Suspense fallback={null}>
+              <LearningMiniPlayer
+                session={learningMiniPlayer}
+                onClose={closeLearningMiniPlayer}
+                onRestore={restoreLearningMiniPlayer}
+                onOpenCourseOverview={openStandaloneMiniPlayerCourseOverview}
+              />
+            </Suspense>
+          ) : null}
+          <LessonOpeningOverlay
+            suppressed={
+              onLearningRoute ||
+              Boolean(persistentPlayer) ||
+              Boolean(learningMiniPlayer)
+            }
+          />
+          <LoginDialogHost />
+          <ProfilePreviewHost />
+        </TabHistoryProvider>
       </ProfileNavigationProvider>
     </AcademyRouteGuard>
   );

@@ -64,6 +64,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
           <KeptWorkNotice thing="quiz" />
           <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
             <QuizAuthoringPanel
+              saveMode="self"
               initialQuizId={quizId}
               onBack={() => onNavigatePage?.("/quizzes")}
             />

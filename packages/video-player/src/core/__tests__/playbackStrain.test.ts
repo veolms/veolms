@@ -72,6 +72,14 @@ const twoStops: [number, number][] = [
 ];
 
 describe("a fast video that keeps standing still", () => {
+  it("is reported at 1.5x too", () => {
+    const detector = new PlaybackStrainDetector();
+    assert.equal(
+      play(detector, { seconds: 20, stills: twoStops, rate: 1.5 }).length,
+      1,
+    );
+  });
+
   it("is reported at the second stop within 30 s", () => {
     const detector = new PlaybackStrainDetector();
     const said = play(detector, { seconds: 20, stills: twoStops });
@@ -164,8 +172,8 @@ describe("what is not reported", () => {
     );
   });
 
-  it("stops at normal speeds", () => {
-    for (const rate of [1, 1.5, 2]) {
+  it("stops at normal speed or slower", () => {
+    for (const rate of [1, 0.75]) {
       for (const ahead of [300, 1]) {
         const detector = new PlaybackStrainDetector();
         assert.deepEqual(

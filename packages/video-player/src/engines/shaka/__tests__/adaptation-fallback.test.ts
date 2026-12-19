@@ -260,7 +260,46 @@ describe("AutoQualityPressureController", () => {
     assert.equal(action.type, "switch-codec-h264");
   });
 
-  it("emits exhausted-strain once at >1x only after cooldown and all adaptations finish", () => {
+  it("switches software AV1 to H.264 before giving up any height, then steps H.264 down", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+
+    let now = ADAPTATION_GRACE_MS;
+    let totalFrames = 0;
+    let droppedFrames = 0;
+    const tick = (overrides: Partial<AdaptationSample> = {}) => {
+      now += 1_000;
+      totalFrames += 30;
+      droppedFrames += 15;
+      return controller.evaluateTick(
+        makeSample({
+          now,
+          currentTime: (now / 1000) * 1.5,
+          totalVideoFrames: totalFrames,
+          droppedVideoFrames: droppedFrames,
+          videoLagSeconds: 0.4,
+          av1Software: true,
+          ...overrides,
+        }),
+      );
+    };
+
+    tick(); // baseline
+    tick(); // severe #1
+    assert.equal(tick().type, "switch-codec-h264"); // at 1080, not 720
+
+    now += ADAPTATION_COOLDOWN_MS;
+    const h264 = { isAv1Active: false, canSwitchToH264: false };
+    tick(h264);
+    tick(h264);
+    assert.deepEqual(tick(h264), {
+      type: "step-down",
+      toHeight: 720,
+      reason: "av-lag+frame-drops",
+    });
+  });
+
+  it("never stops the learner itself when nothing is left to lower (drops and lag alone)", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);
     controller.markCodecFallbackApplied(1_000, false);
@@ -269,16 +308,16 @@ describe("AutoQualityPressureController", () => {
     let now = 1_000 + ADAPTATION_COOLDOWN_MS;
     let totalFrames = 0;
     let droppedFrames = 0;
-    const tickExhausted = (bufferedAhead = 12) => {
+    for (let i = 0; i < 10; i += 1) {
       now += 1_000;
       totalFrames += 30;
       droppedFrames += 15;
-      return controller.evaluateTick(
+      const action = controller.evaluateTick(
         makeSample({
           now,
           currentTime: now / 1000,
           playbackRate: 1.5,
-          bufferedAhead,
+          bufferedAhead: 12,
           currentHeight: 360,
           availableHeights: [1080, 720, 480, 360],
           isAv1Active: false,
@@ -288,15 +327,7 @@ describe("AutoQualityPressureController", () => {
           videoLagSeconds: 0.45,
         }),
       );
-    };
-
-    assert.equal(tickExhausted().type, "none");
-    assert.equal(tickExhausted().type, "none");
-    assert.deepEqual(tickExhausted(12), {
-      type: "exhausted-strain",
-      cause: "device",
-    });
-    // Does not spam exhausted-strain repeatedly once emitted.
-    assert.equal(tickExhausted(12).type, "none");
+      assert.equal(action.type, "none");
+    }
   });
 });

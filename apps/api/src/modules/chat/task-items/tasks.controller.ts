@@ -1,6 +1,9 @@
 import type {
   ChatAllTasksQuery,
   ChatTaskCreateRequest,
+  ChatTaskForwardRequest,
+  ChatTaskOverviewQuery,
+  ChatTaskPatchRequest,
   ChatTaskStatus,
   ChatTaskUpdateRequest,
 } from "@veolms/contracts";
@@ -61,6 +64,42 @@ export function createTasksController({ service }: { service: TasksService }) {
 
     async listAll(request: FastifyRequest<{ Querystring: ChatAllTasksQuery }>) {
       return service.listAll(request.user!.id, request.query);
+    },
+
+    async overview(
+      request: FastifyRequest<{ Querystring: ChatTaskOverviewQuery }>,
+    ) {
+      return service.overview(request.user!.id, request.query);
+    },
+
+    async detail(request: FastifyRequest<{ Params: { taskId: string } }>) {
+      return service.detail(request.user!.id, request.params.taskId);
+    },
+
+    async patch(
+      request: FastifyRequest<{
+        Params: { taskId: string };
+        Body: ChatTaskPatchRequest;
+      }>,
+    ) {
+      return service.patch(
+        request.user!.id,
+        request.params.taskId,
+        request.body,
+      );
+    },
+
+    async forward(
+      request: FastifyRequest<{
+        Params: { taskId: string };
+        Body: ChatTaskForwardRequest;
+      }>,
+    ) {
+      return service.forward(
+        request.user!.id,
+        request.params.taskId,
+        request.body.assigneeId,
+      );
     },
   };
 }
