@@ -15,7 +15,7 @@ import {
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
-import type { Database } from "@veolms/database";
+import type { Database, SupportTicketPriority } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
@@ -34,6 +34,8 @@ import {
   isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import * as staffRepository from "./support-staff.repository.ts";
+import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { createSupportStaffService } from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
@@ -179,10 +181,23 @@ export function createSupportService({
     return { ticket, isStaff };
   }
 
+  /**
+   * `options` is for the VeoLMS Agent only (it is no part of the HTTP
+   * body): it sets the priority and has the ticket routed to a support
+   * person by its category, logged as `actorId`'s doing.
+   */
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-  ): Promise<{ id: string; number: number }> {
+    options: {
+      priority?: SupportTicketPriority | null;
+      route?: { actorId: string };
+    } = {},
+  ): Promise<{
+    id: string;
+    number: number;
+    assignment: { assigneeId: string; reason: string } | null;
+  }> {
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
@@ -226,6 +241,50 @@ export function createSupportService({
           "One of the files is no longer available. Remove it and add it again.",
         );
       }
+      const routed = options.route
+        ? await routeTicket(trx, body.category)
+        : null;
+      if (options.route && (routed || options.priority)) {
+        const now = new Date();
+        await staffRepository.updateTicketFields(trx, id, {
+          ...(options.priority ? { priority: options.priority } : {}),
+          ...(routed
+            ? {
+                assignee: { id: routed.id, by: options.route.actorId, at: now },
+              }
+            : {}),
+        });
+        if (options.priority) {
+          await staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: options.route.actorId,
+            type: "priority_changed",
+            data: { from: null, to: options.priority, auto: true },
+          });
+        }
+        if (routed) {
+          await staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: options.route.actorId,
+            type: "assigned",
+            data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+          });
+          await outbox.publish(trx, {
+            type: "support.assigned",
+            version: 1,
+            dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
+            occurredAt: now,
+            payload: {
+              recipientUserId: routed.id,
+              ticketId: id,
+              ticketNumber: Number(ticket.number),
+              ticketKind: kind,
+              ticketTitle: title.slice(0, 200),
+              assignedByName: "VeoLMS Agent",
+            },
+          });
+        }
+      }
       const recipientUserIds = await listPlatformPermissionHolders(
         trx,
         "support.manage",
@@ -246,9 +305,67 @@ export function createSupportService({
           },
         });
       }
-      return ticket;
+      return { ticket, routed };
     });
-    return { id: created.id, number: Number(created.number) };
+    return {
+      id: created.ticket.id,
+      number: Number(created.ticket.number),
+      assignment: created.routed
+        ? { assigneeId: created.routed.id, reason: created.routed.reason }
+        : null,
+    };
+  }
+
+  /**
+   * The sender takes back a ticket made a moment ago (the agent's Undo): it
+   * must be theirs, still unanswered, and is closed as resolved, with its
+   * Activity saying so. Nothing is deleted.
+   */
+  async function withdrawTicket(
+    userId: string,
+    ticketId: string,
+  ): Promise<void> {
+    await database.transaction().execute(async (trx) => {
+      const ticket = await staffRepository.lockTicket(trx, ticketId);
+      const owner = await trx
+        .selectFrom("support_tickets")
+        .select(["user_id"])
+        .where("id", "=", ticketId)
+        .executeTakeFirst();
+      if (!ticket || owner?.user_id !== userId) {
+        throw httpError(
+          404,
+          "SUPPORT_TICKET_NOT_FOUND",
+          "We couldn't find this.",
+        );
+      }
+      const answered = await trx
+        .selectFrom("support_messages")
+        .select("id")
+        .where("ticket_id", "=", ticketId)
+        .where("author_role", "=", "staff")
+        .limit(1)
+        .executeTakeFirst();
+      if (answered) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_ANSWERED",
+          "The team has already answered this, so it can't be taken back.",
+        );
+      }
+      const finished = ticket.kind === "problem" ? "resolved" : "planned";
+      if (ticket.status === finished) return;
+      await staffRepository.updateTicketFields(trx, ticketId, {
+        status: finished,
+        resolvedAt: new Date(),
+      });
+      await staffRepository.insertEvent(trx, {
+        ticketId,
+        actorId: userId,
+        type: "status_changed",
+        data: { from: ticket.status, to: finished, withdrawn: true },
+      });
+    });
   }
 
   async function listMine(userId: string): Promise<SupportTicketListResponse> {
@@ -807,6 +924,7 @@ export function createSupportService({
 
   return {
     createTicket,
+    withdrawTicket,
     listMine,
     unreadCount,
     getTicket,
