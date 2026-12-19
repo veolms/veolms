@@ -1101,7 +1101,10 @@ export function createAiService(options: AiServiceOptions) {
       ? requireModel(catalogue, request.model)
       : request.provider
         ? catalogue
-            .filter((entry) => entry.provider === request.provider)
+            .filter(
+              (entry) =>
+                entry.provider === request.provider && kindOf(entry) === "text",
+            )
             .sort((a, b) => a.outputUsdPerMillion - b.outputUsdPerMillion)[0]
         : defaultModel(state, catalogue);
     if (!model)
@@ -1122,6 +1125,24 @@ export function createAiService(options: AiServiceOptions) {
     const started = Date.now();
     try {
       const provider = makeProvider(model.provider, credentials);
+      if (kindOf(model) === "decision" && provider.decide) {
+        const decided = await provider.decide({
+          model: model.id,
+          input: [{ kind: "text", text: "The answer is: 4." }],
+          questions: {
+            right: {
+              type: "noul",
+              instructions: "Is the answer to 2 + 2 right?",
+            },
+          },
+        });
+        return {
+          ok: true,
+          model: decided.model,
+          message: "Connected.",
+          ms: Date.now() - started,
+        };
+      }
       if (kindOf(model) === "score" && provider.score) {
         const scored = await provider.score({
           model: model.id,
