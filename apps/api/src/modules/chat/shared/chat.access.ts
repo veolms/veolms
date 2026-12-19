@@ -224,6 +224,8 @@ export function createChatAccess(repository: ChatRepository) {
     a: string,
     b: string,
   ): Promise<boolean> {
+    // The VeoLMS Agent is open to everyone, whatever the private-chat policy.
+    if (a === VEO_AGENT_USER_ID || b === VEO_AGENT_USER_ID) return true;
     const [aStaff, bStaff] = await Promise.all([
       isPlatformModerator(db, a),
       isPlatformModerator(db, b),
