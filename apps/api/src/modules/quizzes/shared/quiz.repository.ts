@@ -1406,6 +1406,17 @@ export async function upsertAnswers(
     .execute();
 }
 
+/** Removes every saved answer of an attempt (a copied try that expired). */
+export async function deleteAnswersForAttempt(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  await database
+    .deleteFrom("quiz_attempt_answers")
+    .where("attempt_id", "=", attemptId)
+    .execute();
+}
+
 /**
  * Writes an earlier AI verdict onto answers whose text did not change.
  * `upsertAnswers` never touches the ai_* columns, so this follows it.

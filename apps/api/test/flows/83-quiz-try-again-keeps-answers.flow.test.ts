@@ -1153,6 +1153,117 @@ await test("a rewritten written question is graded again, not given its old scor
   await aiOff();
 });
 
+/** A quiz with a one-minute limit, for the cases where time runs out. */
+async function timedAssignment(label: string) {
+  const course = await quizCourse();
+  const { versionId } = await publishedQuiz(`Try again timed quiz ${label}`);
+  const assigned = await admin.post<QuizAssignment>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/quiz-assignment`,
+    {
+      quizVersionId: versionId,
+      maxAttempts: 4,
+      feedbackMode: "after_submit",
+      timeLimitSeconds: 60,
+    },
+  );
+  assert.equal(assigned.status, 201, failure(assigned));
+  const signedUp = await signedUpLearner(flow, label);
+  const enrolled = await enrollForFree(signedUp.client, course);
+  assert.equal(enrolled.status, 200, failure(enrolled));
+  return {
+    assignmentId: assigned.body.data!.id,
+    learner: signedUp.client,
+    userId: signedUp.userId,
+  };
+}
+
+/** Moves an open try's clock back so its time is over. */
+async function runOutOfTime(attemptId: string) {
+  const back = new Date(Date.now() - 2 * 60_000);
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({ started_at: back, expires_at: new Date(back.getTime() + 60_000) })
+    .where("id", "=", attemptId)
+    .execute();
+}
+
+const savedAnswerCount = async (attemptId: string) =>
+  (
+    await flow.database
+      .selectFrom("quiz_attempt_answers")
+      .select("id")
+      .where("attempt_id", "=", attemptId)
+      .execute()
+  ).length;
+
+await test("an untouched retry that times out on submit leaves no answers behind", async () => {
+  const { assignmentId, learner, userId } = await timedAssignment("tryagain20");
+  await takeQuiz(learner, assignmentId, FIRST_TRY);
+  const second = await startAttempt(learner, assignmentId);
+  assert.equal(await savedAnswerCount(second.id), 3, "opened filled in");
+  await runOutOfTime(second.id);
+
+  const submitted = await submitAttempt(learner, second.id);
+  assert.equal(submitted.status, "expired");
+  assert.deepEqual(submitted.answers ?? [], [], "the submit shows no review");
+  assert.equal(await savedAnswerCount(second.id), 0, "copied rows are gone");
+
+  const read = await learner.get<QuizResult>(
+    `/v1/quiz-attempts/${second.id}/result`,
+  );
+  assert.equal(read.status, 200, failure(read));
+  assert.equal(read.body.data!.status, "expired");
+  assert.deepEqual(read.body.data!.answers ?? [], [], "reopening shows none");
+
+  const staff = await admin.get<{
+    attempt: {
+      status: string;
+      answeredCount: number;
+      correctCount: number | null;
+      questions: {
+        answered: boolean;
+        isCorrect: boolean | null;
+        pointsAwarded: number | null;
+        textResponse: string | null;
+        options: { selected: boolean }[];
+      }[];
+    };
+  }>(
+    `/v1/quiz-assignments/${assignmentId}/students/${userId}/submission?attemptId=${second.id}`,
+  );
+  assert.equal(staff.status, 200, failure(staff));
+  const seen = staff.body.data!.attempt;
+  assert.equal(seen.status, "expired");
+  assert.equal(seen.answeredCount, 0);
+  assert.equal(seen.correctCount, 0);
+  for (const question of seen.questions) {
+    // As a blank expired try reads: nothing answered, no mark.
+    assert.equal(question.answered, false);
+    assert.equal(question.isCorrect, false);
+    assert.equal(question.pointsAwarded, 0);
+    assert.equal(question.textResponse, null);
+    assert.ok(question.options.every((option) => !option.selected));
+  }
+});
+
+await test("an untouched retry closed by the next start leaves no answers behind", async () => {
+  const { assignmentId, learner } = await timedAssignment("tryagain21");
+  await takeQuiz(learner, assignmentId, FIRST_TRY);
+  const second = await startAttempt(learner, assignmentId);
+  await runOutOfTime(second.id);
+
+  const third = await startAttempt(learner, assignmentId); // closes try 2 first
+  assert.equal(await savedAnswerCount(second.id), 0);
+  const row = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["status", "score_obtained"])
+    .where("id", "=", second.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row, { status: "expired", score_obtained: null });
+  assert.equal(third.lastTry?.attemptNumber, 1, "still filled from try 1");
+  assert.equal(await savedAnswerCount(third.id), 3);
+});
+
 await aiOff();
 
 await flow.close();

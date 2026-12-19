@@ -252,6 +252,9 @@ export async function gradeLockedAttempt(
     );
   }
   if (decision.kind === "expire") {
+    // Rows copied from the last try are not this learner's work: an expired
+    // try shows no review and no marks, like a blank one.
+    await repo.deleteAnswersForAttempt(trx, attempt.id);
     const closed = await repo.updateAttempt(trx, attempt.id, {
       status: "expired",
     });
@@ -261,7 +264,7 @@ export async function gradeLockedAttempt(
       scope,
       questions,
       options,
-      answers,
+      answers: [],
     };
   }
 
