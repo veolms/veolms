@@ -255,6 +255,12 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
     const zoomGestures = usePlayerZoomGestures(controller);
+    // Zoom is panned in pixels of the size the player had. A player that stops
+    // taking zoom (the lesson minimized into the mini player) must not keep it:
+    // the small picture was left scaled and shifted out of its frame.
+    useEffect(() => {
+      if (!zoomEnabled) controller.resetZoom();
+    }, [controller, zoomEnabled]);
     usePlayerSystemBrightness(controller, systemBrightness);
     const controlsHiddenAtPointerDownRef = useRef(false);
     const lifecycleVersionRef = useRef(0);
