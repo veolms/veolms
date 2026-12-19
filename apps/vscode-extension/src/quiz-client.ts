@@ -14,6 +14,7 @@ import { ApiError, WrongAccountError, type Api } from "./api.ts";
 import {
   move,
   pick,
+  questionFile,
   resultLines,
   saveBody,
   splitPrompt,
@@ -30,7 +31,7 @@ export interface QuizDeps {
   who(site: string): Promise<string | undefined>;
   render(model: QuizStripModel): void;
   terminal: { write(lines: string[]): void };
-  /** Runs the code under this file name (the glue picks the folder). */
+  /** Runs the code under this file name, `Question 1.js` (the glue picks the folder). */
   runCode(code: QuestionCode, file: string): Promise<void>;
   openWebsite(url: string): void;
 }
@@ -447,7 +448,7 @@ export function createQuizController(deps: QuizDeps) {
           if (!session || !q || !code?.runnable) return;
           return await deps.runCode(
             code,
-            `${st.args.assignmentId}-${q.id}${code.ext}`,
+            questionFile(session.index, code.ext),
           );
         }
         case "website":

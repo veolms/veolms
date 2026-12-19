@@ -1,21 +1,17 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import * as vscode from "vscode";
 
 import type { Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
-import { checkNode } from "./lab-run.ts";
 import { lessonPagePath } from "./panel.ts";
 import { createQuizController } from "./quiz-client.ts";
 import { questionDoc, type QuestionCode } from "./quiz-model.ts";
+import { runQuizCode } from "./quiz-run.ts";
 import {
   parseQuizStripMessage,
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
-import { PROGRAM_MS, freePort } from "./run-check.ts";
 import { lockMessage, type OpenArgs, type TreeModel } from "./tree-model.ts";
 
 /** Serves a question's code (or its prompt) as a read-only document. */
@@ -43,6 +39,7 @@ export interface QuizViewDeps {
 /** A lesson quiz in focus mode: the code in a read-only editor, the choices in the strip. */
 export function createQuizView(deps: QuizViewDeps) {
   const docs = new Map<string, string>(); // document path -> text
+  const changed = new vscode.EventEmitter<vscode.Uri>();
   let active:
     | { site: string; account: string | undefined; assignmentId: string }
     | undefined;
@@ -72,47 +69,43 @@ export function createQuizView(deps: QuizViewDeps) {
     if (model.kind !== "question" || !active) return;
     const q = model.session.questions[model.session.index];
     if (!q) return;
-    const doc = questionDoc(active.assignmentId, q);
+    const doc = questionDoc(active.assignmentId, q, model.session.index);
+    const uri = vscode.Uri.from({ scheme: QUIZ_SCHEME, path: doc.path });
+    const before = docs.get(doc.path);
     docs.set(doc.path, doc.text);
+    // A new try can put other code under the same name: an open tab shows it.
+    if (before !== undefined && before !== doc.text) changed.fire(uri);
     if (doc.path === shown) return;
     shown = doc.path;
-    await vscode.window.showTextDocument(
-      vscode.Uri.from({ scheme: QUIZ_SCHEME, path: doc.path }),
-      { preview: false },
-    );
+    await vscode.window.showTextDocument(uri, { preview: false });
     await closeOldTabs();
   }
 
   /** Never throws: the quiz controller would take a failure for a quiz that cannot open. */
   async function runCode(code: QuestionCode, file: string): Promise<void> {
+    if (!active) return;
     try {
-      // The names come from the server: only a plain one is written.
-      if (!/^[\w-]+\.\w+$/.test(file)) return;
-      const folder = join(deps.storageRoot, "quiz-run");
-      await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, file), code.code, "utf8");
-      const node = await checkNode({ exec: deps.nodeVersion }, file);
-      if (!node.ok) {
-        const choice = await vscode.window.showErrorMessage(
-          node.message,
-          ...(node.link ? ["Download Node.js"] : []),
-        );
-        if (choice && node.link)
-          await vscode.env.openExternal(vscode.Uri.parse(node.link));
-        return;
-      }
       running?.abort();
       const mine = (running = new AbortController());
-      deps.terminal.show();
-      deps.terminal.clear();
-      await deps.terminal.runProgram({
-        node: "node",
-        folder,
-        entry: file,
-        port: await freePort(),
-        waitMs: PROGRAM_MS,
-        signal: mine.signal,
-      });
+      await runQuizCode(
+        {
+          terminal: deps.terminal,
+          storageRoot: deps.storageRoot,
+          nodeVersion: deps.nodeVersion,
+          nodeProblem: async (node) => {
+            const choice = await vscode.window.showErrorMessage(
+              node.message,
+              ...(node.link ? ["Download Node.js"] : []),
+            );
+            if (choice && node.link)
+              await vscode.env.openExternal(vscode.Uri.parse(node.link));
+          },
+        },
+        active.assignmentId,
+        code,
+        file,
+        mine.signal,
+      );
     } catch (error) {
       deps.log(`quiz: could not run the code — ${String(error)}`);
       deps.showError("This code could not be run.");
@@ -139,15 +132,16 @@ export function createQuizView(deps: QuizViewDeps) {
     openWebsite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
   });
 
-  /** The session is over: strip back to the lab, keys off, quiz tabs closed. */
-  function end(): void {
-    if (!active) return;
+  /** The session is over: strip back to the lab, keys off, quiz tabs closed. True when one was open. */
+  function end(): boolean {
+    if (!active) return false;
     active = last = shown = undefined;
     controller.close();
     running?.abort();
     deps.strip.endQuiz();
     void setContext(false);
     void closeOldTabs();
+    return true;
   }
 
   async function openQuiz(args: OpenArgs): Promise<void> {
@@ -173,6 +167,8 @@ export function createQuizView(deps: QuizViewDeps) {
     if (!assignmentId) return deps.showInfo("This lesson has no quiz.");
     docs.clear();
     shown = undefined;
+    // Another quiz's question must not stay in the editor behind this one's message or result.
+    await closeOldTabs();
     active = {
       site: args.site,
       account: await deps.who(args.site),
@@ -188,6 +184,15 @@ export function createQuizView(deps: QuizViewDeps) {
       deps.log(`quiz: could not enter focus — ${String(error)}`);
       end();
       return deps.showError("The quiz could not be opened.");
+    }
+    try {
+      // Its own panel tab: shown even when focus mode was already on with another tab up.
+      await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
+      await vscode.commands.executeCommand(
+        "workbench.action.focusActiveEditorGroup",
+      );
+    } catch (error) {
+      deps.log(`quiz: could not show the quiz tab — ${String(error)}`);
     }
     await controller.open({
       site: args.site,
@@ -215,9 +220,13 @@ export function createQuizView(deps: QuizViewDeps) {
       if (active === mine && now !== mine.account) end();
     },
     register(): vscode.Disposable {
-      return vscode.workspace.registerTextDocumentContentProvider(QUIZ_SCHEME, {
-        provideTextDocumentContent: (uri) => docs.get(uri.path) ?? "",
-      });
+      return vscode.Disposable.from(
+        changed,
+        vscode.workspace.registerTextDocumentContentProvider(QUIZ_SCHEME, {
+          onDidChange: changed.event,
+          provideTextDocumentContent: (uri) => docs.get(uri.path) ?? "",
+        }),
+      );
     },
   };
 }

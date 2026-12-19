@@ -712,14 +712,14 @@ describe("quiz controller: answering", () => {
     assert.equal(t.calls.length, calls);
   });
 
-  it("current() is the open question's code, and runs it under a file name", async () => {
+  it("current() is the open question's code, and runs it under the name Question 1.js", async () => {
     const t = setup();
     assert.equal(t.controller.current(), null);
     await t.open();
     assert.equal(t.controller.current()?.code, "console.log(1)");
     await t.controller.handle({ type: "run" });
     assert.equal(t.ran.length, 1);
-    assert.equal(t.ran[0]!.file, `${ASSIGNMENT}-${Q1}.js`);
+    assert.equal(t.ran[0]!.file, "Question 1.js");
     await t.controller.handle({ type: "next" });
     assert.equal(t.controller.current(), null);
     t.controller.close();

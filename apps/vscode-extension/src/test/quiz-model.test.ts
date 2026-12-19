@@ -7,6 +7,7 @@ import {
   move,
   pick,
   questionDoc,
+  questionFile,
   resultLines,
   saveBody,
   splitPrompt,
@@ -136,24 +137,34 @@ test("resultLines shows marks when revealed, nothing when hidden", () => {
   assert.equal(resultLines(result({ feedbackMode: "never" })).length, 1);
 });
 
-test("questionDoc puts the code in a file of its own type, or the prompt in Markdown", () => {
+test("questionDoc names the file Question N, in a folder of its own quiz", () => {
   const FENCE = "```";
   const withCode = (language: string) => ({
     ...question(1, "single_choice"),
     prompt: `What prints?\n${FENCE}${language}\nconsole.log(1)\n${FENCE}`,
   });
-  assert.deepEqual(questionDoc("A", withCode("js")), {
-    path: `/A/${uid(1)}.js`,
+  assert.deepEqual(questionDoc("A", withCode("js"), 0), {
+    path: "/A/Question 1.js",
     text: "console.log(1)",
   });
-  assert.equal(questionDoc("A", withCode("ts")).path, `/A/${uid(1)}.ts`);
-  assert.equal(questionDoc("A", withCode("")).path, `/A/${uid(1)}.txt`);
+  assert.equal(questionDoc("A", withCode("ts"), 2).path, "/A/Question 3.ts");
+  assert.equal(questionDoc("A", withCode(""), 0).path, "/A/Question 1.txt");
   const plain = {
     ...question(2, "true_false"),
     prompt: "Is 1 odd?\nYes or no.",
   };
-  assert.deepEqual(questionDoc("A", plain), {
-    path: `/A/${uid(2)}.md`,
+  assert.deepEqual(questionDoc("A", plain, 1), {
+    path: "/A/Question 2.md",
     text: "Is 1 odd?\nYes or no.",
   });
+  // Two quizzes never share a name; one quiz's questions never do either.
+  assert.notEqual(
+    questionDoc("A", plain, 0).path,
+    questionDoc("B", plain, 0).path,
+  );
+});
+
+test("questionFile is the name a learner sees for a question's code", () => {
+  assert.equal(questionFile(0, ".js"), "Question 1.js");
+  assert.equal(questionFile(11, ".md"), "Question 12.md");
 });
