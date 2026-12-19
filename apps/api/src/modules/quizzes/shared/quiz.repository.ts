@@ -1406,6 +1406,31 @@ export async function upsertAnswers(
     .execute();
 }
 
+/**
+ * Writes an earlier AI verdict onto answers whose text did not change.
+ * `upsertAnswers` never touches the ai_* columns, so this follows it.
+ */
+export async function keepEarlierGrades(
+  database: DatabaseExecutor,
+  attemptId: string,
+  rows: readonly {
+    questionId: string;
+    ai_score: number | null;
+    ai_confidence: number | null;
+    ai_feedback: string | null;
+    ai_unsure: boolean;
+  }[],
+) {
+  for (const { questionId, ...ai } of rows) {
+    await database
+      .updateTable("quiz_attempt_answers")
+      .set(ai)
+      .where("attempt_id", "=", attemptId)
+      .where("question_id", "=", questionId)
+      .execute();
+  }
+}
+
 /** One written answer's score, as the AI (or the old rule) gave it. */
 export interface AnswerGradeRow {
   questionId: string;

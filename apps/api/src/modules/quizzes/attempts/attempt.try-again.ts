@@ -129,7 +129,9 @@ export function keptWrittenGrade(input: {
       : 0;
   return {
     pointsAwarded,
-    isCorrect: pointsAwarded >= points,
+    // The same text got the same verdict; a mostly right answer is correct
+    // without full marks, and a 0-point question is never judged by marks.
+    isCorrect: earlier.is_correct === true,
     gradeSource: "ai",
     ai: {
       ai_score: earlier.ai_score,

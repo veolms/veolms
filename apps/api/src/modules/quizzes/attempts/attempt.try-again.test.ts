@@ -194,6 +194,28 @@ await test("a kept grade scales to the question's new points", () => {
   assert.equal(kept?.pointsAwarded, 2.5);
 });
 
+await test("a kept grade keeps the earlier right-or-wrong verdict", () => {
+  const input = { currentText: "a", earlierPoints: 5, points: 5 };
+  // Mostly right: correct without full marks.
+  assert.equal(
+    keptWrittenGrade({
+      ...input,
+      earlier: earlier({ points_awarded: 3.75, is_correct: true }),
+    })?.isCorrect,
+    true,
+  );
+  // A 0-point question that was wrong stays wrong, not "full marks of 0".
+  assert.equal(
+    keptWrittenGrade({
+      ...input,
+      earlierPoints: 0,
+      points: 0,
+      earlier: earlier({ points_awarded: 0, is_correct: false }),
+    })?.isCorrect,
+    false,
+  );
+});
+
 await test("an edited answer, no earlier score or a rule grade is not kept", () => {
   const base = { currentText: "a", earlierPoints: 5, points: 5 };
   assert.equal(

@@ -20,6 +20,10 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+import {
+  setAiProviderForTests,
+  type AiProvider,
+} from "../../src/modules/ai/index.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -392,5 +396,354 @@ await test("a try on a newer quiz version keeps the answers that still fit", asy
   );
   assert.deepEqual(second.lastTry?.wrongQuestionIds, [newQ1]);
 });
+
+// ---- Written answers: an unchanged one keeps its earlier AI score --------
+
+/** Jev's next verdicts (score 0-4 and confidence); the default is full marks. */
+let jevReplies: { score: number; confidence: number }[] = [];
+const jevCalls: string[] = [];
+
+setAiProviderForTests((): AiProvider => ({
+  async generateJson() {
+    throw new Error("the chat model should not be asked in this flow");
+  },
+  async score(request) {
+    jevCalls.push(request.state);
+    const next = jevReplies.shift() ?? { score: 4, confidence: 0.95 };
+    return {
+      ...next,
+      model: request.model,
+      usage: {
+        inputTokens: 600,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    };
+  },
+}));
+
+let aiIsOn = false;
+
+/** AI on with Jev scoring written answers (as flow 51 sets it up). */
+async function aiOn() {
+  jevReplies = [];
+  if (aiIsOn) return;
+  const saved = await admin.patch("/v1/platform/ai-settings", {
+    enabled: true,
+    apiKey: "sk-ant-flow-test-key-000000008383",
+    monthlyBudgetUsd: null,
+  });
+  assert.equal(saved.status, 200, failure(saved));
+  const jev = await admin.put("/v1/platform/ai-providers/typesafe", {
+    apiKey: "ts-flow-test-key-00000000000008383",
+  });
+  assert.equal(jev.status, 200, failure(jev));
+  const model = await admin.patch("/v1/platform/ai-settings", {
+    gradingModel: "jev-1.14.0",
+  });
+  assert.equal(model.status, 200, failure(model));
+  aiIsOn = true;
+}
+
+async function aiOff() {
+  aiIsOn = false;
+  const saved = await admin.patch("/v1/platform/ai-settings", {
+    enabled: false,
+  });
+  assert.equal(saved.status, 200, failure(saved));
+}
+
+interface WrittenResult {
+  status: string;
+  score: number;
+  answers?: {
+    questionId: string;
+    pointsAwarded: number;
+    isCorrect: boolean;
+    writtenGrade?: { score: number; label: string; source: string } | null;
+  }[];
+}
+
+const POINTS = { written: 4, choice: 5 } as const;
+
+/** One written question (4 points) and one single choice (5 points). */
+async function writtenAssignment(
+  label: string,
+  options: { timeLimitSeconds?: number; extraWritten?: boolean } = {},
+) {
+  const course = await quizCourse();
+  const created = await admin.post<Quiz>("/v1/quizzes/complete", {
+    title: `Try again written quiz ${label}`,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "Which runs first?",
+        points: POINTS.choice,
+        options: [
+          { text: "Synchronous code", isCorrect: true },
+          { text: "Timers", isCorrect: false },
+        ],
+      },
+      {
+        questionType: "short_answer",
+        prompt: "How do you wait for async work?",
+        points: POINTS.written,
+        options: [],
+      },
+      ...(options.extraWritten
+        ? [
+            {
+              questionType: "short_answer",
+              prompt: "How do you catch an error?",
+              points: 2,
+              options: [],
+            },
+          ]
+        : []),
+    ],
+  });
+  assert.equal(created.status, 201, failure(created));
+  const published = await admin.post<Quiz>(
+    `/v1/quizzes/${created.body.data!.id}/publish`,
+    {},
+  );
+  assert.equal(published.status, 200, failure(published));
+  const versionId = published.body
+    .data!.versions.filter((v) => v.publishedAt)
+    .sort((a, b) => b.versionNumber - a.versionNumber)[0]!.id;
+  const assigned = await admin.post<QuizAssignment>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[1]!.id}/quiz-assignment`,
+    {
+      quizVersionId: versionId,
+      maxAttempts: 3,
+      feedbackMode: "after_submit",
+      ...(options.timeLimitSeconds
+        ? { timeLimitSeconds: options.timeLimitSeconds }
+        : {}),
+    },
+  );
+  assert.equal(assigned.status, 201, failure(assigned));
+  const signedUp = await signedUpLearner(flow, label);
+  const enrolled = await enrollForFree(signedUp.client, course);
+  assert.equal(enrolled.status, 200, failure(enrolled));
+  return { assignmentId: assigned.body.data!.id, learner: signedUp.client };
+}
+
+/** Saves the picks and written texts (by prompt) on an attempt and submits it. */
+async function answerWritten(
+  learner: FlowClient,
+  attempt: LearnerQuizAttempt,
+  input: { choice: string; written: Record<string, string> },
+) {
+  const choice = attempt.questions.find(
+    (q) => q.prompt === "Which runs first?",
+  )!;
+  const answers = [
+    {
+      questionId: choice.id,
+      responseValue: {
+        selectedOptionIds: [
+          choice.options.find((o) => o.text === input.choice)!.id,
+        ],
+      },
+    },
+    ...Object.entries(input.written).map(([prompt, textResponse]) => ({
+      questionId: attempt.questions.find((q) => q.prompt === prompt)!.id,
+      responseValue: { selectedOptionIds: [], textResponse },
+    })),
+  ];
+  const saved = await learner.put(`/v1/quiz-attempts/${attempt.id}/answers`, {
+    answers,
+  });
+  assert.equal(saved.status, 200, failure(saved));
+  const submitted = await learner.post<WrittenResult>(
+    `/v1/quiz-attempts/${attempt.id}/submit`,
+    {},
+  );
+  assert.equal(submitted.status, 200, failure(submitted));
+  return submitted.body.data!;
+}
+
+const WAIT = "How do you wait for async work?";
+const CATCH = "How do you catch an error?";
+const writtenIn = (
+  result: WrittenResult,
+  attempt: LearnerQuizAttempt,
+  prompt: string,
+) =>
+  result.answers!.find(
+    (a) =>
+      a.questionId === attempt.questions.find((q) => q.prompt === prompt)!.id,
+  )!;
+
+await test("an unchanged written answer keeps its score without asking the AI again", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain8");
+  jevReplies = [{ score: 2, confidence: 0.9 }]; // 50%
+  const first = await startAttempt(learner, assignmentId);
+  const one = await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise" },
+  });
+  assert.equal(one.status, "graded");
+  assert.equal(writtenIn(one, first, WAIT).pointsAwarded, 2);
+  const callsBefore = jevCalls.length;
+
+  // Try 2 opens filled in; the learner changes only the choice.
+  const second = await startAttempt(learner, assignmentId);
+  const two = await answerWritten(learner, second, {
+    choice: "Timers",
+    written: { [WAIT]: "Use a Promise" },
+  });
+  assert.equal(jevCalls.length, callsBefore, "the AI was not asked again");
+  assert.equal(two.status, "graded");
+  const written = writtenIn(two, second, WAIT);
+  assert.equal(written.pointsAwarded, 2);
+  assert.equal(written.isCorrect, false);
+  assert.deepEqual(
+    written.writtenGrade,
+    writtenIn(one, first, WAIT).writtenGrade,
+  );
+  assert.equal(two.score, 2, "the wrong choice earns 0, the kept answer 2");
+
+  const row = async (attemptId: string) =>
+    await flow.database
+      .selectFrom("quiz_attempt_answers as a")
+      .innerJoin("quiz_questions as q", "q.id", "a.question_id")
+      .select([
+        "a.grade_source",
+        "a.ai_score",
+        "a.ai_confidence",
+        "a.ai_unsure",
+      ])
+      .where("a.attempt_id", "=", attemptId)
+      .where("q.question_type", "=", "short_answer")
+      .executeTakeFirstOrThrow();
+  assert.deepEqual(await row(second.id), await row(first.id));
+  assert.equal((await row(second.id)).grade_source, "ai");
+});
+
+await test("an edited written answer is scored again", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain9");
+  jevReplies = [{ score: 2, confidence: 0.9 }];
+  const first = await startAttempt(learner, assignmentId);
+  await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise" },
+  });
+  const callsBefore = jevCalls.length;
+
+  jevReplies = [{ score: 4, confidence: 0.95 }];
+  const second = await startAttempt(learner, assignmentId);
+  const two = await answerWritten(learner, second, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise and await it inside an async function" },
+  });
+  assert.equal(jevCalls.length, callsBefore + 1, "the new text was scored");
+  assert.equal(writtenIn(two, second, WAIT).pointsAwarded, POINTS.written);
+  assert.equal(two.score, POINTS.choice + POINTS.written);
+});
+
+await test("with two written answers only the edited one is scored again", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain10", {
+    extraWritten: true,
+  });
+  jevReplies = [
+    { score: 2, confidence: 0.9 },
+    { score: 2, confidence: 0.9 },
+  ];
+  const first = await startAttempt(learner, assignmentId);
+  await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise", [CATCH]: "try and catch" },
+  });
+  const callsBefore = jevCalls.length;
+
+  jevReplies = [{ score: 4, confidence: 0.95 }];
+  const second = await startAttempt(learner, assignmentId);
+  const two = await answerWritten(learner, second, {
+    choice: "Synchronous code",
+    written: {
+      [WAIT]: "Use a Promise",
+      [CATCH]: "wrap it in try and catch, then rethrow",
+    },
+  });
+  assert.equal(jevCalls.length, callsBefore + 1, "one answer was scored");
+  assert.equal(two.status, "graded");
+  assert.equal(writtenIn(two, second, WAIT).pointsAwarded, 2, "kept");
+  assert.equal(writtenIn(two, second, CATCH).pointsAwarded, 2, "scored anew");
+  assert.equal(two.score, POINTS.choice + 2 + 2);
+});
+
+await test("an untouched retry that runs out of time expires", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain11", {
+    timeLimitSeconds: 60,
+  });
+  jevReplies = [{ score: 2, confidence: 0.9 }];
+  const first = await startAttempt(learner, assignmentId);
+  await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise" },
+  });
+
+  // Try 2 opens filled in and is left alone until its time is over.
+  const second = await startAttempt(learner, assignmentId);
+  assert.ok(Object.keys(second.answers).length > 0);
+  const callsBefore = jevCalls.length;
+  const back = new Date(Date.now() - 2 * 60_000);
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({ started_at: back, expires_at: new Date(back.getTime() + 60_000) })
+    .where("id", "=", second.id)
+    .execute();
+
+  const third = await startAttempt(learner, assignmentId); // closes try 2 first
+  const row2 = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["status", "score_obtained"])
+    .where("id", "=", second.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row2, { status: "expired", score_obtained: null });
+  assert.equal(jevCalls.length, callsBefore, "no AI call for a copy");
+  assert.equal(third.lastTry?.attemptNumber, 1, "filled from try 1, not try 2");
+});
+
+await test("a retry with a changed answer that runs out of time is still graded", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain12", {
+    timeLimitSeconds: 60,
+  });
+  jevReplies = [{ score: 2, confidence: 0.9 }];
+  const first = await startAttempt(learner, assignmentId);
+  await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise" },
+  });
+
+  const second = await startAttempt(learner, assignmentId);
+  const choice = choose(second, { "Which runs first?": ["Timers"] });
+  await saveAnswers(learner, second.id, choice);
+  const back = new Date(Date.now() - 2 * 60_000);
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({ started_at: back, expires_at: new Date(back.getTime() + 60_000) })
+    .where("id", "=", second.id)
+    .execute();
+
+  await startAttempt(learner, assignmentId); // closes try 2 first
+  const row2 = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["status"])
+    .where("id", "=", second.id)
+    .executeTakeFirstOrThrow();
+  assert.notEqual(row2.status, "expired");
+  assert.notEqual(row2.status, "in_progress");
+});
+
+await aiOff();
 
 await flow.close();

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   answerLimitStatus,
+  isSameQuizAnswer,
   LEGACY_ANSWER_LIMITS,
   type QuizResponseValue,
 } from "@veolms/contracts";
-import type { Database } from "@veolms/database";
+import type { Database, QuizGradeSource } from "@veolms/database";
 import type { Kysely, Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
@@ -17,11 +18,13 @@ import {
   totalsFor,
 } from "./attempt.finish.ts";
 import { resultScope } from "./attempt.result.ts";
+import { loadLastTry } from "./attempt.last-try.ts";
 import {
   answerIssues,
   blankAnswersToRecord,
   classifyGradedItems,
 } from "./attempt.rules.ts";
+import { keptWrittenGrade } from "./attempt.try-again.ts";
 
 type AttemptRow = NonNullable<Awaited<ReturnType<typeof repo.findAttempt>>>;
 
@@ -132,6 +135,18 @@ export async function gradeLockedAttempt(
     { feedback: scope.includeFeedback && scope.revealAnswers },
   );
   const answers = await repo.listAnswers(trx, attempt.id);
+  // A try filled in from the last one: what it was filled with, so an
+  // unchanged written answer keeps its score and an untouched try can expire.
+  const filledFrom = attempt.prefilled_from_attempt_id
+    ? await repo.findAttempt(trx, attempt.prefilled_from_attempt_id)
+    : undefined;
+  const lastTry =
+    filledFrom && (input.aiScoring === true || !requireComplete)
+      ? await loadLastTry(trx, {
+          versionId: attempt.quiz_version_id,
+          source: filledFrom,
+        })
+      : null;
   const graded = questions.map((question) => {
     const answer = answers.find((item) => item.question_id === question.id);
     const response = answer
@@ -163,28 +178,61 @@ export async function gradeLockedAttempt(
     // The AI judges a short answer itself: the minimum is not applied.
     const limitStatus =
       input.aiScoring === true && measured === "too_short" ? "ok" : measured;
+    // Left for the AI: a written answer within its limits.
+    const waitsForAi =
+      written && input.aiScoring === true && limitStatus === "ok";
+    // The same text as the try it was filled from: its AI score stands.
+    const earlier = lastTry?.earlier.get(question.id);
+    const kept =
+      waitsForAi && earlier
+        ? keptWrittenGrade({
+            currentText: textResponse ?? "",
+            earlier: earlier.answer,
+            earlierPoints: earlier.points,
+            points: Number(question.points),
+          })
+        : null;
     return {
       question,
       answer,
       answered: hasQuizAnswer(response),
       limitStatus,
-      // Left for the AI: a written answer within its limits.
-      pending: written && input.aiScoring === true && limitStatus === "ok",
-      source: (written && limitStatus === "ok" ? "rule" : "key") as
-        "rule" | "key",
+      pending: waitsForAi && !kept,
+      source: (written && limitStatus === "ok"
+        ? "rule"
+        : "key") as QuizGradeSource,
       ...score,
+      ...(kept && {
+        pointsAwarded: kept.pointsAwarded,
+        isCorrect: kept.isCorrect,
+        source: kept.gradeSource,
+      }),
+      kept: kept?.ai ?? null,
     };
   });
 
-  const decision = classifyGradedItems(
-    graded.map((item) => ({
-      questionId: item.question.id,
-      answered: item.answered,
-      limitStatus: item.limitStatus,
-    })),
-    requireComplete,
-    { allowIncomplete: input.allowIncomplete },
-  );
+  // Time ran out on a try nobody changed since it was filled in: it is not
+  // graded as a copy of the last try, it expires like a blank one.
+  const untouched =
+    !requireComplete &&
+    lastTry !== null &&
+    answers.every((saved) =>
+      isSameQuizAnswer(
+        saved.response_value as QuizResponseValue,
+        lastTry.answers[saved.question_id],
+      ),
+    );
+  const decision = untouched
+    ? ({ kind: "expire" } as const)
+    : classifyGradedItems(
+        graded.map((item) => ({
+          questionId: item.question.id,
+          answered: item.answered,
+          limitStatus: item.limitStatus,
+        })),
+        requireComplete,
+        { allowIncomplete: input.allowIncomplete },
+      );
   if (decision.kind === "refuse") {
     const { code, questionIds } = decision;
     // A blank question names no ids, as before; a written answer outside
@@ -249,7 +297,13 @@ export async function gradeLockedAttempt(
     item.pointsAwarded = 0;
     item.pending = false;
     item.source = "key";
+    item.kept = null;
   }
+
+  /** The earlier AI verdicts of unchanged written answers, to write back. */
+  const keptRows = graded.flatMap((item) =>
+    item.kept ? [{ questionId: item.question.id, ...item.kept }] : [],
+  );
 
   // Written answers the AI will score: the attempt is being checked.
   if (graded.some((item) => item.pending)) {
@@ -271,6 +325,7 @@ export async function gradeLockedAttempt(
           updated_at: now,
         })),
     );
+    await repo.keepEarlierGrades(trx, attempt.id, keptRows);
     const closed = await repo.updateAttempt(trx, attempt.id, {
       status: "submitted",
       submitted_at: input.submittedAt,
@@ -318,6 +373,7 @@ export async function gradeLockedAttempt(
         updated_at: now,
       })),
   );
+  await repo.keepEarlierGrades(trx, attempt.id, keptRows);
   const closed = await repo.updateAttempt(trx, attempt.id, {
     status: "graded",
     submitted_at: input.submittedAt,
@@ -360,6 +416,7 @@ export async function gradeLockedAttempt(
               is_correct: item.isCorrect,
               points_awarded: item.pointsAwarded,
               grade_source: item.source,
+              ...item.kept,
             },
           ]
         : [],
