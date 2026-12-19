@@ -322,7 +322,8 @@ export const creatorRegisterRequestSchema = z.object({
 });
 
 export const academyRequestSchema = z.object({
-  name: z.string().min(1).max(255).meta({ example: "Acme Academy" }),
+  // Left out, the academy takes the name the installer was given (ACADEMY_NAME).
+  name: z.string().min(1).max(255).optional().meta({ example: "Acme Academy" }),
   logoUrl: z
     .url()
     .meta({ example: "https://cdn.example.com/logo.png" })
