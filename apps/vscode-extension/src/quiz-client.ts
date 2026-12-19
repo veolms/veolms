@@ -50,6 +50,7 @@ const historySchema = z.array(
   quizHistoryEntrySchema.extend({ assignmentId: z.string().optional() }),
 );
 
+const NOT_SAVED = "Not saved yet. Check your internet.";
 const OFFLINE =
   "Quizzes need the internet. Your saved answers are kept on ProCodrr.";
 const message = (
@@ -77,6 +78,8 @@ type State = {
   confirming: boolean;
   saving: number;
   notice?: string;
+  /** Questions whose last save failed; submit saves them again first. */
+  unsaved: Set<string>;
   /** Saves and submits go out one after the other, so the last pick wins. */
   queue: Promise<unknown>;
 };
@@ -162,6 +165,7 @@ export function createQuizController(deps: QuizDeps) {
     st.screen = "question";
     st.confirming = false;
     st.notice = undefined;
+    st.unsaved.clear(); // a new attempt owes nothing from the last one
   };
 
   const startAttempt = async (st: State) =>
@@ -223,9 +227,8 @@ export function createQuizController(deps: QuizDeps) {
     return next;
   };
 
-  async function save(st: State, questionId: string) {
-    st.saving++;
-    await paint(st); // the pick is on screen before the save starts
+  /** True when saved; a failed save is remembered until one succeeds. */
+  async function putAnswer(st: State, questionId: string) {
     try {
       await enqueue(st, () =>
         deps.api.put(
@@ -236,10 +239,22 @@ export function createQuizController(deps: QuizDeps) {
           st.account,
         ),
       );
-      st.notice = undefined;
+      st.unsaved.delete(questionId);
     } catch (e) {
-      if (e instanceof WrongAccountError) return;
-      st.notice = "Not saved yet. Check your internet.";
+      if (e instanceof WrongAccountError) throw e;
+      st.unsaved.add(questionId);
+    }
+    st.notice = st.unsaved.size ? NOT_SAVED : undefined;
+    return !st.unsaved.has(questionId);
+  }
+
+  async function save(st: State, questionId: string) {
+    st.saving++;
+    await paint(st); // the pick is on screen before the save starts
+    try {
+      await putAnswer(st, questionId);
+    } catch {
+      return; // wrong account: nothing to show
     } finally {
       st.saving--;
     }
@@ -248,6 +263,15 @@ export function createQuizController(deps: QuizDeps) {
 
   async function submit(st: State) {
     const session = st.session!;
+    for (const id of [...st.unsaved]) {
+      let saved = false;
+      try {
+        saved = await putAnswer(st, id);
+      } catch {
+        return;
+      }
+      if (!saved) return await paint(st); // never grade an answer we lack
+    }
     const gaps = unanswered(session);
     if (gaps > 0 && !st.confirming) {
       st.confirming = true;
@@ -289,6 +313,7 @@ export function createQuizController(deps: QuizDeps) {
       screen: "message",
       confirming: false,
       saving: 0,
+      unsaved: new Set(),
       queue: Promise.resolve(),
     };
     s = st;
@@ -370,7 +395,7 @@ export function createQuizController(deps: QuizDeps) {
               : typeAnswer(session, m.value);
           if (!q || st.session === session) return;
           st.confirming = false;
-          st.notice = undefined;
+          st.notice = st.unsaved.size ? NOT_SAVED : undefined;
           return await save(st, q.id);
         }
         case "next":

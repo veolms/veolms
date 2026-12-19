@@ -431,6 +431,52 @@ describe("quiz controller: answering", () => {
     assert.deepEqual(m.session.answers[Q1]?.selectedOptionIds, [OPT(1, 1)]);
   });
 
+  it("tries a failed save again on submit and does not submit while it still fails", async () => {
+    const t = setup();
+    await t.open();
+    const PUT = `PUT /quiz-attempts/${ATTEMPT}/answers`;
+    const SUBMIT = `POST /quiz-attempts/${ATTEMPT}/submit`;
+    t.table.set(PUT, () => {
+      throw new ApiError(0, "Could not reach");
+    });
+    await t.controller.handle({ type: "pick", n: 1 }); // Q1: fails
+    t.table.set(PUT, { saved: true });
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "pick", n: 1 }); // Q2: saves
+    assert.equal(
+      t.lastQuestion().notice,
+      "Not saved yet. Check your internet.",
+    );
+    // Still offline for Q1 at submit: nothing is submitted.
+    t.table.set(PUT, () => {
+      throw new ApiError(0, "Could not reach");
+    });
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.calls.filter((c) => c.key === SUBMIT).length, 0);
+    assert.equal(
+      t.lastQuestion().notice,
+      "Not saved yet. Check your internet.",
+    );
+    // Back online: submit saves Q1 first, then submits.
+    t.table.set(PUT, { saved: true });
+    const before = t.calls.length;
+    await t.controller.handle({ type: "submit" });
+    const after = t.calls.slice(before, before + 2); // then the history reloads
+    assert.deepEqual(
+      after.map((c) => c.key),
+      [PUT, SUBMIT],
+    );
+    assert.deepEqual(after[0]!.body, {
+      answers: [
+        {
+          questionId: Q1,
+          responseValue: { selectedOptionIds: [OPT(1, 1)] },
+        },
+      ],
+    });
+    assert.equal(t.last().kind, "result");
+  });
+
   it("drops the save's answer when the account changed meanwhile", async () => {
     const t = setup();
     await t.open();
