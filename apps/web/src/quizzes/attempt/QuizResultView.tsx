@@ -1,9 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import { MinusCircleIcon as MinusCircle } from "@phosphor-icons/react/MinusCircle";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import {
   QUIZ_QUESTION_CATEGORY_LABELS,
+  compareWithLastTry,
+  percentNeededToPass,
+  tryComparisonText,
   type QuizQuestionCategory,
   type QuizResult,
 } from "@veolms/contracts";
@@ -14,12 +21,10 @@ import {
   QUESTION_CATEGORIES,
   categoryRank,
 } from "../QuestionCategory";
-import { formatMarksOutOf } from "../quizMarks";
 import { WRITTEN_BY_AI_NOTE, WRITTEN_GRADE_LABEL } from "../writtenGrade";
 import { QuizFormattedText } from "./QuizFormattedText";
-import { QuizScoreRing } from "./QuizScoreRing";
+import { QuizScoreLine } from "./QuizScoreLine";
 import {
-  QUIZ_EYEBROW,
   QUIZ_HAIRLINE,
   QUIZ_PRIMARY_ACTION,
   QUIZ_RAISED_SURFACE,
@@ -27,7 +32,6 @@ import {
   QuizStage,
   QuizStageBar,
   QuizStageBody,
-  QuizStat,
   quizToneText,
 } from "./QuizStage";
 
@@ -68,6 +72,9 @@ export function reviewOrder(
 
 interface QuizResultViewProps {
   result: QuizResult;
+  quizTitle?: string;
+  /** After a retry: how many of the questions wrong last time are now right. */
+  fixed?: { fixed: number; of: number } | null;
   maxAttempts?: number;
   lessonBadge?: string;
   onBackToVideo?: () => void;
@@ -77,6 +84,8 @@ interface QuizResultViewProps {
 
 export function QuizResultView({
   result,
+  quizTitle,
+  fixed = null,
   maxAttempts = 1,
   lessonBadge,
   onBackToVideo,
@@ -87,26 +96,33 @@ export function QuizResultView({
   // The AI is still scoring the written answers: no score yet.
   const checking = result.beingChecked === true;
   const tone = checking ? "neutral" : result.passed ? "positive" : "negative";
+  const triesLeft = Math.max(0, maxAttempts - result.attemptNumber);
   const headline = checking
     ? "Checking your answers"
     : result.passed
       ? "You passed"
-      : onRetry
-        ? "Not passed yet"
-        : "Not passed";
-  const summary = checking
-    ? "Your written answers are being scored. This page updates by itself in a few seconds."
-    : expired
-      ? "The time limit was reached before any answers were saved."
-      : result.passed
-        ? "Nicely done. This lesson's quiz is complete."
-        : onRetry
-          ? "You can go over the lesson and take another attempt."
-          : "You have used every attempt for this quiz.";
+      : `You need ${percentNeededToPass(result.percentage, result.passPercentage)}% more to pass`;
   const answers =
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
       : null;
+  // Answers the learner got wrong: what a retry asks them to fix.
+  const wrongCount = answers?.filter((answer) => !answer.isCorrect).length ?? 0;
+  const lede = checking
+    ? "Your written answers are being scored. This page updates by itself in a few seconds."
+    : expired
+      ? "The time limit was reached before any answers were saved."
+      : fixed
+        ? `You fixed ${fixed.fixed} of the ${fixed.of} questions.`
+        : !result.passed && onRetry
+          ? `Your answers stay filled in.${wrongCount >= 1 ? ` On your next try you only fix the ${wrongCount} that were wrong.` : ""}`
+          : result.passed
+            ? "Nicely done. This lesson's quiz is complete."
+            : "You have used every attempt for this quiz.";
+  const comparison = result.previousAttempt
+    ? compareWithLastTry(result, result.previousAttempt)
+    : null;
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const [categoryFilter, setCategoryFilter] =
     useState<QuizQuestionCategory | null>(null);
   const reviewRows = answers ? reviewOrder(answers) : [];
@@ -121,9 +137,11 @@ export function QuizResultView({
   const shownRows = reviewRows.filter(
     ({ answer }) => !activeFilter || answer.category === activeFilter,
   );
-  // The step that moves the learner forward gets the filled button: on to
-  // the next lesson once passed, another attempt while one is left.
-  const continueIsPrimary = result.passed || !onRetry;
+  const actionsShown =
+    !checking &&
+    (onRetry ||
+      onBackToVideo ||
+      (result.passed && (onContinueCourse || answers)));
   const scoredByAi = Boolean(
     answers?.some((answer) => answer.writtenGrade?.source === "ai") ||
     (checking &&
@@ -134,77 +152,122 @@ export function QuizResultView({
     <QuizStage label="Quiz result">
       <QuizStageBar onBackToVideo={onBackToVideo} context={lessonBadge} />
       <QuizStageBody className="pt-4 pb-6 sm:pt-7 sm:pb-9">
-        <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:gap-8 sm:text-left">
-          <QuizScoreRing percentage={result.percentage} tone={tone} />
-          <div className="min-w-0 flex-1">
-            <p className={QUIZ_EYEBROW}>
-              {expired ? "Time ran out" : "Quiz completed"}
+        <div className="mt-2 flex items-center justify-between gap-3 sm:mt-0">
+          <div className="min-w-0">
+            <p className="truncate text-[1.0625rem] leading-tight font-bold text-(--text)">
+              {quizTitle ?? "Quiz"}
             </p>
-            {checking ? (
-              <span className="mt-2 inline-flex text-(--muted)" aria-hidden>
-                <LoadingSpinnerIcon size={18} />
+            <p className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-0.5 text-[0.84375rem] text-(--muted)">
+              <span>
+                Try {result.attemptNumber}
+                {maxAttempts > 1 ? ` of ${maxAttempts}` : ""}
               </span>
-            ) : null}
-            <h1
-              className={`mt-1.5 text-2xl font-bold tracking-tight sm:text-[1.75rem] ${quizToneText(tone)}`}
-            >
-              {headline}
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-(--text-secondary)">
-              {summary}
+              {checking ? null : (
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${quizToneText(tone)}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-2 rounded-full bg-current"
+                  />
+                  {expired
+                    ? "Time ran out"
+                    : result.passed
+                      ? "Passed"
+                      : "Not passed"}
+                </span>
+              )}
             </p>
-            <dl className="mt-4 grid grid-cols-2 gap-2.5 text-left sm:max-w-sm">
-              <QuizStat
-                label="Marks"
-                value={
-                  checking
-                    ? "Being checked"
-                    : formatMarksOutOf(result.score, result.maxScore)
-                }
-              />
-              <QuizStat
-                label="Attempt"
-                value={`${result.attemptNumber}${maxAttempts > 1 ? ` of ${maxAttempts}` : ""}`}
-              />
-            </dl>
           </div>
+          {checking ? (
+            <span className="inline-flex text-(--muted)" aria-hidden>
+              <LoadingSpinnerIcon size={18} />
+            </span>
+          ) : null}
+        </div>
+        <div className={`mt-5 border-t pt-5 ${QUIZ_HAIRLINE}`}>
+          <h1
+            className={`text-[1.625rem] leading-tight font-extrabold tracking-tight text-balance sm:text-3xl ${quizToneText(tone)}`}
+          >
+            {headline}
+          </h1>
+          <p className="mt-1.5 max-w-[54ch] text-[0.9375rem] leading-relaxed text-(--text-secondary)">
+            {lede}
+          </p>
+          {checking ? null : (
+            <QuizScoreLine
+              percentage={result.percentage}
+              score={result.score}
+              maxScore={result.maxScore}
+              passPercentage={result.passPercentage}
+              previousPercentage={
+                comparison?.direction === "more"
+                  ? result.previousAttempt!.scorePercentage
+                  : null
+              }
+              comparison={comparison ? tryComparisonText(comparison) : null}
+            />
+          )}
         </div>
 
-        {onRetry || onContinueCourse ? (
-          <div className="mt-6 flex flex-col gap-2.5 sm:mt-7 sm:flex-row">
-            {onContinueCourse && continueIsPrimary ? (
+        {actionsShown ? (
+          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+            {!result.passed && onRetry ? (
+              <Button onClick={onRetry} className={QUIZ_PRIMARY_ACTION}>
+                <ArrowClockwise size={18} weight="bold" aria-hidden="true" />
+                Try again
+              </Button>
+            ) : null}
+            {result.passed && onContinueCourse ? (
               <Button
                 onClick={onContinueCourse}
                 className={QUIZ_PRIMARY_ACTION}
               >
-                Continue course
+                Next lesson
+                <ArrowRight size={18} weight="bold" aria-hidden="true" />
               </Button>
             ) : null}
-            {onRetry ? (
-              <Button
-                motion={
-                  continueIsPrimary && onContinueCourse ? "static" : "lift"
-                }
-                onClick={onRetry}
-                className={
-                  continueIsPrimary && onContinueCourse
-                    ? QUIZ_SECONDARY_ACTION
-                    : QUIZ_PRIMARY_ACTION
-                }
-              >
-                Try another attempt
-              </Button>
-            ) : null}
-            {onContinueCourse && !continueIsPrimary ? (
+            {!result.passed && onBackToVideo ? (
               <Button
                 motion="static"
-                onClick={onContinueCourse}
+                onClick={onBackToVideo}
                 className={QUIZ_SECONDARY_ACTION}
               >
-                Continue course
+                <ArrowLeft size={18} weight="bold" aria-hidden="true" />
+                Back to lesson
+              </Button>
+            ) : null}
+            {result.passed && answers ? (
+              <Button
+                motion="static"
+                onClick={() =>
+                  reviewHeadingRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  })
+                }
+                className={QUIZ_SECONDARY_ACTION}
+              >
+                <ListBullets size={18} weight="bold" aria-hidden="true" />
+                See your answers
+              </Button>
+            ) : null}
+            {result.passed && onRetry ? (
+              <Button
+                motion="static"
+                onClick={onRetry}
+                className={QUIZ_SECONDARY_ACTION}
+              >
+                <ArrowClockwise size={18} weight="bold" aria-hidden="true" />
+                Try again
               </Button>
             ) : null}
           </div>
+        ) : null}
+        {triesLeft >= 1 && !checking ? (
+          <p className="mt-3.5 text-[0.8125rem] leading-relaxed text-(--muted)">
+            {triesLeft === 1 ? "1 try left." : `${triesLeft} tries left.`}
+          </p>
         ) : null}
 
         {answers ? (
@@ -212,7 +275,10 @@ export function QuizResultView({
             className={`mt-7 border-t pt-6 sm:mt-9 sm:pt-7 ${QUIZ_HAIRLINE}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <h2 className="text-base font-bold text-(--text)">
+              <h2
+                ref={reviewHeadingRef}
+                className="scroll-mt-4 text-base font-bold text-(--text)"
+              >
                 Answer review
               </h2>
               {/* The filter is only offered when there is something to

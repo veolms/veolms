@@ -497,9 +497,28 @@ export function QuizAttemptPanel({
   }
 
   if (shownResult) {
+    // After a retry: how many of the questions that were wrong last time are
+    // right now. Read from the attempt just submitted, so not known after a
+    // reload (the attempt is no longer held here).
+    const wrongBefore =
+      attempt?.id === shownResult.attemptId
+        ? attempt.lastTry?.wrongQuestionIds
+        : null;
+    const reviewed = shownResult.answers;
+    const fixed =
+      wrongBefore?.length && reviewed
+        ? {
+            of: wrongBefore.length,
+            fixed: wrongBefore.filter((id) =>
+              reviewed.some((a) => a.questionId === id && a.isCorrect),
+            ).length,
+          }
+        : null;
     return (
       <QuizResultView
         result={shownResult}
+        quizTitle={resolvedQuizTitle}
+        fixed={fixed}
         maxAttempts={maxAttempts}
         lessonBadge={lessonBadge}
         onBackToVideo={onBackToVideo}
