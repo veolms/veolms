@@ -46,7 +46,9 @@ export function toTaskAttachmentItems(
       ? "image"
       : attachment.mimeType.startsWith("video/")
         ? "video"
-        : "document",
+        : attachment.mimeType.startsWith("audio/")
+          ? "audio"
+          : "document",
   }));
 }
 
