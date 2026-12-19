@@ -59,6 +59,7 @@ import { useChatDraft } from "../store/chatDrafts.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
 import { AssistantStartRow } from "./assistant/AssistantStartRow";
+import { VeoAgentStartRow } from "./veo-agent/VeoAgentStartRow";
 import { ChatAvatar } from "./ChatAvatar";
 import { ClearChatDialog, MuteChatDialog } from "./ChatDialogs";
 import { roomAvatarUrl } from "./chatIcon";
@@ -355,11 +356,18 @@ export function ChatList({
             </div>
           ) : null}
           {!archivedView && filter === "all" && !term ? (
-            <AssistantStartRow
-              listedRoomIds={listedRoomIds}
-              onOpen={onSelect}
-              onError={onToast}
-            />
+            <>
+              <AssistantStartRow
+                listedRoomIds={listedRoomIds}
+                onOpen={onSelect}
+                onError={onToast}
+              />
+              <VeoAgentStartRow
+                listedRoomIds={listedRoomIds}
+                onOpen={onSelect}
+                onError={onToast}
+              />
+            </>
           ) : null}
           {!archivedView && archivedCount > 0 && filter === "all" && !term ? (
             <button

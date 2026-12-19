@@ -257,6 +257,8 @@ export function MessageList({
     knownPerson: (id: string) => liveRef.current.ctx.knownPerson?.(id) ?? null,
     onAssistantError: (message: string) =>
       liveRef.current.ctx.onAssistantError?.(message),
+    onAgentError: (message: string) =>
+      liveRef.current.ctx.onAgentError?.(message),
   }));
   const bubbleCtx: BubbleContext = {
     ...ctx,
@@ -264,6 +266,7 @@ export function MessageList({
     onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
     knownPerson: ctx.knownPerson && calls.knownPerson,
     onAssistantError: ctx.onAssistantError && calls.onAssistantError,
+    onAgentError: ctx.onAgentError && calls.onAgentError,
   };
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
