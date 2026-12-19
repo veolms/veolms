@@ -1,5 +1,5 @@
 import { Button } from "../../components/Button";
-import { QuizScoreRing } from "./QuizScoreRing";
+import { QuizScoreLine } from "./QuizScoreLine";
 import {
   QUIZ_EYEBROW,
   QUIZ_PRIMARY_ACTION,
@@ -15,6 +15,8 @@ interface QuizPreviousAttemptsViewProps {
   attemptCount: number;
   maxAttempts: number;
   bestScore: number | null;
+  /** The score that passes, as a percentage. */
+  passPercentage: number;
   latestPassed: boolean | null;
   lessonBadge?: string;
   onBackToVideo?: () => void;
@@ -32,6 +34,7 @@ export function QuizPreviousAttemptsView({
   attemptCount,
   maxAttempts,
   bestScore,
+  passPercentage,
   latestPassed,
   lessonBadge,
   onBackToVideo,
@@ -46,33 +49,32 @@ export function QuizPreviousAttemptsView({
     <QuizStage label="Quiz summary">
       <QuizStageBar onBackToVideo={onBackToVideo} context={lessonBadge} />
       <QuizStageBody className="pt-4 pb-6 sm:pt-7 sm:pb-9">
-        <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:gap-8 sm:text-left">
-          <QuizScoreRing
-            percentage={bestScore}
-            tone={latestPassed ? "positive" : "neutral"}
-            caption="Best"
-          />
-          <div className="min-w-0 flex-1">
-            <p className={QUIZ_EYEBROW}>
-              {latestPassed ? "Quiz passed" : "Quiz attempted"}
-            </p>
-            <h1 className="mt-1.5 text-2xl font-bold tracking-tight wrap-break-word text-(--text) sm:text-[1.75rem]">
-              {quizTitle}
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-(--text-secondary)">
-              {onStart
-                ? "A new attempt starts as soon as you choose it."
-                : "You have used all attempts for this quiz."}
-            </p>
-            <dl className="mt-4 grid grid-cols-2 gap-2.5 text-left sm:max-w-sm">
-              {/* The ring already shows the best score. */}
-              <QuizStat
-                label="Attempts used"
-                value={`${attemptCount} of ${maxAttempts}`}
-              />
-              <QuizStat label="Attempts left" value={String(attemptsLeft)} />
-            </dl>
-          </div>
+        <div className="text-center sm:text-left">
+          <p className={QUIZ_EYEBROW}>
+            {latestPassed ? "Quiz passed" : "Quiz attempted"}
+          </p>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight wrap-break-word text-(--text) sm:text-[1.75rem]">
+            {quizTitle}
+          </h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-(--text-secondary)">
+            {onStart
+              ? "A new attempt starts as soon as you choose it."
+              : "You have used all attempts for this quiz."}
+          </p>
+          {bestScore !== null ? (
+            <QuizScoreLine
+              percentage={bestScore}
+              passPercentage={passPercentage}
+            />
+          ) : null}
+          <dl className="mt-4 grid grid-cols-2 gap-2.5 text-left sm:max-w-sm">
+            {/* The score line already shows the best score. */}
+            <QuizStat
+              label="Attempts used"
+              value={`${attemptCount} of ${maxAttempts}`}
+            />
+            <QuizStat label="Attempts left" value={String(attemptsLeft)} />
+          </dl>
         </div>
 
         {onStart || onContinueCourse ? (

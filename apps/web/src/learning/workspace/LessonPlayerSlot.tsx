@@ -185,6 +185,7 @@ export function LessonPlayerSlot({
                 maxAttempts={currentQuizAssignment.maxAttempts}
                 attemptCount={currentQuizAssignment.attemptCount}
                 bestScore={currentQuizAssignment.bestScore}
+                passPercentage={currentQuizAssignment.passPercentage}
                 latestPassed={currentQuizAssignment.latestPassed}
                 onBackToVideo={
                   isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback

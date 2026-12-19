@@ -103,6 +103,8 @@ interface QuizAttemptPanelProps {
   attemptCount?: number;
   /** Best graded score so far, as a percentage. */
   bestScore?: number | null;
+  /** The score that passes, as a percentage. */
+  passPercentage: number;
   latestPassed?: boolean | null;
   onContinueCourse?: () => void;
   onBackToVideo?: () => void;
@@ -124,6 +126,7 @@ export function QuizAttemptPanel({
   maxAttempts = 1,
   attemptCount = 0,
   bestScore = null,
+  passPercentage,
   latestPassed = null,
   onContinueCourse,
   onBackToVideo,
@@ -569,6 +572,7 @@ export function QuizAttemptPanel({
         attemptCount={attemptCount}
         maxAttempts={maxAttempts}
         bestScore={bestScore}
+        passPercentage={passPercentage}
         latestPassed={latestPassed}
         lessonBadge={lessonBadge}
         onBackToVideo={onBackToVideo}
