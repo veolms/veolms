@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { fromDecisionsResponse, toDecisionsBody } from "./gemini.decisions.ts";
 
-test("the request carries text, files and every question type", () => {
+void test("the request carries text, files and every question type", () => {
   const body = toDecisionsBody({
     model: "gemini-decision-2",
     input: [
@@ -46,7 +46,7 @@ test("the request carries text, files and every question type", () => {
   assert.deepEqual(body.questions["priority"]?.["criteria"], ["low", "high"]);
 });
 
-test("answers are read by type; unknown or broken ones are dropped", () => {
+void test("answers are read by type; unknown or broken ones are dropped", () => {
   const result = fromDecisionsResponse("gemini-decision-2", {
     answers: {
       urgent: { type: "noul", noul: 0.9, confidence: 0.9 },
