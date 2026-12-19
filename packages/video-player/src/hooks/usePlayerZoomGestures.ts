@@ -41,6 +41,8 @@ const MOUSE_DRAG_START_WINDOW_MS = 450;
 const CONTROL_WHEEL_ZOOM_PER_PX = 0.01;
 /** One notch of a mouse wheel counts as no more than this many pixels. */
 const CONTROL_WHEEL_MAX_STEP_PX = 40;
+/** A trackpad pinch reports small steps; they count this many times over. */
+const PINCH_WHEEL_BOOST = 2.5;
 /** The gesture is over once the wheel has been still for this long. */
 const CONTROL_WHEEL_IDLE_MS = 220;
 /** Dragging this far from the pressed point doubles the zoom. */
@@ -435,22 +437,65 @@ export function usePlayerZoomGestures(
       end();
     };
     const handleWheel = (event: WheelEvent) => {
-      if (!controlHeld || !event.ctrlKey) return;
       const target = event.target;
       const surface =
         target instanceof Element
           ? target.closest<HTMLElement>("[data-player-zoom-surface]")
           : null;
       if (!surface) return;
-      // Ours: the page is not to zoom or scroll under it.
-      event.preventDefault();
-      const step =
-        event.deltaY *
-        (event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      // Where the player has its zoom switched off (the small window), the
+      // wheel is the page's.
+      if (
+        surface
+          .closest("[data-video-player-root]")
+          ?.getAttribute("data-player-zoom-enabled") === "false"
+      ) {
+        return;
+      }
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? 16
           : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
             ? 120
-            : 1);
+            : 1;
+      // No Control: two fingers moved over a zoomed picture pan it, as in a
+      // map or an image viewer. Only while it is zoomed, so over a picture
+      // that is not, the page scrolls as ever.
+      if (!event.ctrlKey) {
+        const current = controller.getSnapshot().ui.zoom;
+        if (current.scale <= 1.001) return;
+        event.preventDefault();
+        const panGeometry = getGeometry(surface);
+        const moved = clampPlayerPan(
+          {
+            x: current.panX - event.deltaX * unit,
+            y: current.panY - event.deltaY * unit,
+          },
+          current.scale,
+          panGeometry,
+        );
+        if (!active) {
+          active = true;
+          beginVisualFeedback();
+        }
+        controller.setZoomState({
+          feedbackVisible: true,
+          gestureActive: true,
+          panX: moved.x,
+          panY: moved.y,
+          transitioning: false,
+        });
+        if (idleTimer !== null) clearTimeout(idleTimer);
+        idleTimer = setTimeout(end, CONTROL_WHEEL_IDLE_MS);
+        return;
+      }
+      // A pinch on a trackpad arrives as a wheel with Control marked though
+      // no key is held; with the key held it is the turn of a wheel or a
+      // pinch alike. Either zooms the picture, and the page is not to zoom
+      // or scroll under it.
+      const pinch = !controlHeld;
+      event.preventDefault();
+      const step = event.deltaY * unit * (pinch ? PINCH_WHEEL_BOOST : 1);
       const distance = Math.max(
         -CONTROL_WHEEL_MAX_STEP_PX,
         Math.min(CONTROL_WHEEL_MAX_STEP_PX, step),
@@ -496,33 +541,96 @@ export function usePlayerZoomGestures(
     window.addEventListener("keydown", handleKey);
     window.addEventListener("keyup", handleKey);
     window.addEventListener("blur", handleBlur);
-    window.addEventListener("wheel", handleWheel, { passive: false });
+    // Capturing, so it is first: a page that forwards the wheel to its own
+    // scroller (the lesson page does) sees it already taken.
+    window.addEventListener("wheel", handleWheel, {
+      capture: true,
+      passive: false,
+    });
     return () => {
       if (idleTimer !== null) clearTimeout(idleTimer);
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("keyup", handleKey);
       window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("wheel", handleWheel, { capture: true });
     };
   }, [beginVisualFeedback, controller, finishGesture]);
+
+  // Escape on a zoomed picture puts the picture back to its size, and is
+  // not the player's to leave full screen with: it takes the key first
+  // (window, capturing). A menu or a field that has the key keeps it. A
+  // browser's own full screen takes Escape before the page hears of it, so
+  // while the picture is zoomed in one the key is asked for with the
+  // keyboard lock (Chromium; Escape held two seconds still leaves).
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const zoom = controller.getSnapshot().ui.zoom;
+      if (zoom.scale <= 1.001 && zoom.panX === 0 && zoom.panY === 0) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          '[role="menu"], [role="dialog"], input, textarea, select, [contenteditable="true"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.resetZoom();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+
+    type KeyboardLock = {
+      lock?: (codes?: string[]) => Promise<void>;
+      unlock?: () => void;
+    };
+    const keyboard = (navigator as Navigator & { keyboard?: KeyboardLock })
+      .keyboard;
+    let locked = false;
+    const syncLock = () => {
+      const wanted =
+        controller.getSnapshot().ui.zoom.scale > 1.001 &&
+        document.fullscreenElement !== null;
+      if (wanted === locked || !keyboard?.lock) return;
+      locked = wanted;
+      if (wanted) keyboard.lock(["Escape"]).catch(() => {});
+      else keyboard.unlock?.();
+    };
+    const unsubscribe = controller.subscribe(syncLock);
+    document.addEventListener("fullscreenchange", syncLock);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      document.removeEventListener("fullscreenchange", syncLock);
+      unsubscribe();
+      if (locked) keyboard?.unlock?.();
+    };
+  }, [controller]);
 
   // Shift over the picture offers the pan: an open hand, closed from the
   // moment the picture is pressed until it is let go. Set on the surface
   // itself, and as important, because host pages give buttons a cursor of
   // their own that a value inherited from the player would lose to.
-  const syncPanCursor = useCallback((shiftKey: boolean) => {
-    const surface = hoveredRootRef.current?.querySelector<HTMLElement>(
-      "[data-player-zoom-surface]",
-    );
-    if (!surface) return;
-    if (mouseDragRef.current?.mode === "pan") {
-      surface.style.setProperty("cursor", "grabbing", "important");
-    } else if (shiftKey) {
-      surface.style.setProperty("cursor", "grab", "important");
-    } else {
-      surface.style.removeProperty("cursor");
-    }
-  }, []);
+  const syncPanCursor = useCallback(
+    (shiftKey: boolean) => {
+      const surface = hoveredRootRef.current?.querySelector<HTMLElement>(
+        "[data-player-zoom-surface]",
+      );
+      if (!surface) return;
+      if (mouseDragRef.current?.mode === "pan") {
+        surface.style.setProperty("cursor", "grabbing", "important");
+      } else if (shiftKey || controller.getSnapshot().ui.zoom.scale > 1.001) {
+        surface.style.setProperty("cursor", "grab", "important");
+      } else {
+        surface.style.removeProperty("cursor");
+      }
+    },
+    [controller],
+  );
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -590,8 +698,12 @@ export function usePlayerZoomGestures(
     const onSurface =
       event.target instanceof Element &&
       event.target.closest("[data-player-zoom-surface]") !== null;
-    // Only the pan is a drag now; without Shift a press is a click.
-    if (event.button !== 0 || !onSurface || !event.shiftKey) return false;
+    // Only the pan is a drag: with Shift, or on a picture that is zoomed in.
+    // Otherwise a press is a click.
+    const zoomedIn = controller.getSnapshot().ui.zoom.scale > 1.001;
+    if (event.button !== 0 || !onSurface || !(event.shiftKey || zoomedIn)) {
+      return false;
+    }
     const press = {
       pointerId: event.pointerId,
       pressedAt: Date.now(),
@@ -612,7 +724,7 @@ export function usePlayerZoomGestures(
       geometry,
       localX: local.x,
       localY: local.y,
-      mode: event.shiftKey ? "pan" : "zoom",
+      mode: "pan",
       startPanX: zoom.panX,
       startPanY: zoom.panY,
       startScale: zoom.scale,
