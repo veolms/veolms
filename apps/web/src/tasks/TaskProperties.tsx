@@ -6,6 +6,7 @@ import type {
 } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 
+import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { useUpdateTask, useTaskTeam } from "../services/tasks";
 import { useAuthStore } from "../store/auth.store";
 import {
@@ -162,22 +163,25 @@ export function TaskProperties({
         </Row>
         <Row label="Due">
           <div className="flex min-h-9 items-center gap-2 px-2">
-            <input
-              type="date"
-              aria-label="Due date"
-              value={task.dueOn ?? ""}
-              min={dayFromToday()}
-              disabled={!canChange || update.isPending}
-              onChange={(event) =>
-                update.mutate({ dueOn: event.target.value || null })
-              }
-              className="h-8 rounded-lg border-0 bg-transparent px-1 text-sm font-semibold text-(--text) outline-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-70"
-            />
-            {task.dueOn ? (
+            <div className="w-52 shrink-0">
+              <ThemedDateTimePicker
+                dateOnly
+                ariaLabel="Due date"
+                placeholder="No due date"
+                value={task.dueOn ?? ""}
+                min={dayFromToday()}
+                disabled={!canChange || update.isPending}
+                onChange={(dueOn) => update.mutate({ dueOn: dueOn || null })}
+                triggerClassName="min-h-8 border-transparent bg-transparent text-sm font-semibold hover:bg-(--hover)"
+              />
+            </div>
+            {/* The picker already says the day: only what it does not is added. */}
+            {task.dueOn &&
+            (task.overdue || dueLabel(task.dueOn) === "Today") ? (
               <span
-                className={`text-xs ${task.overdue ? `font-semibold ${TASK_OVERDUE_TONE}` : "text-(--muted)"}`}
+                className={`text-xs whitespace-nowrap ${task.overdue ? `font-semibold ${TASK_OVERDUE_TONE}` : "text-(--muted)"}`}
               >
-                {task.overdue ? "Overdue" : dueLabel(task.dueOn)}
+                {task.overdue ? "Overdue" : "Today"}
               </span>
             ) : null}
           </div>
