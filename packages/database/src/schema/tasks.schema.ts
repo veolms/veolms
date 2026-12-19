@@ -6,6 +6,16 @@ type BigIntColumn = ColumnType<string, number | string, number | string>;
 
 export type TaskStatus = "todo" | "doing" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
+/** What kind of work a task is (null: not sorted yet). */
+export type TaskCategory =
+  | "course"
+  | "video"
+  | "content"
+  | "bug"
+  | "payments"
+  | "marketing"
+  | "operations"
+  | "other";
 /** `chat`: made from a chat message; `manual`: made in the Tasks module. */
 export type TaskSourceKind = "manual" | "chat";
 
@@ -30,6 +40,11 @@ export interface TaskTable {
   plain_text: Generated<string>;
   status: Generated<TaskStatus>;
   priority: Generated<TaskPriority>;
+  category: ColumnType<
+    TaskCategory | null,
+    TaskCategory | null | undefined,
+    TaskCategory | null
+  >;
   /** `yyyy-mm-dd`. */
   due_on: string | null;
   assignee_id: string | null;

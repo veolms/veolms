@@ -35,6 +35,7 @@ export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
+export * from "./veo-agent.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
 export * from "./user-themes.schema.ts";
@@ -176,6 +177,12 @@ import type {
   WhatsAppMessageTable,
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
+import type {
+  SupportRouteTable,
+  VeoAgentAuditTable,
+  VeoAgentConversationTable,
+  VeoAgentProposalTable,
+} from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
   AssistantConversationTable,
@@ -419,6 +426,12 @@ export interface Database {
   assistant_conversations: AssistantConversationTable;
   assistant_cards: AssistantCardTable;
   assistant_heartbeats: AssistantHeartbeatTable;
+
+  // The VeoLMS Agent (tasks and tickets in plain words)
+  veo_agent_conversations: VeoAgentConversationTable;
+  veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_audit: VeoAgentAuditTable;
+  support_routes: SupportRouteTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;
