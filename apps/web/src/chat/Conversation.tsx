@@ -155,6 +155,8 @@ export function Conversation({
   onMessagePerson,
   onToast,
   focusComposerToken,
+  pendingDropFiles,
+  onConsumePendingDropFiles,
 }: {
   room: ChatRoomDetail;
   viewerId: string | null;
@@ -171,6 +173,8 @@ export function Conversation({
   onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
+  pendingDropFiles?: { files: File[]; token: number } | null;
+  onConsumePendingDropFiles?: () => void;
 }) {
   const client = useQueryClient();
   const thread = useChatThread(room.id);
@@ -427,6 +431,20 @@ export function Conversation({
   useEffect(() => {
     if (focusComposerToken > 0) composerRef.current?.focus();
   }, [focusComposerToken]);
+
+  const handledDropTokenRef = useRef(0);
+  useEffect(() => {
+    if (
+      !pendingDropFiles ||
+      pendingDropFiles.token === handledDropTokenRef.current
+    )
+      return;
+    handledDropTokenRef.current = pendingDropFiles.token;
+    if (room.me.canPost && pendingDropFiles.files.length > 0) {
+      composerRef.current?.addFiles(pendingDropFiles.files);
+    }
+    onConsumePendingDropFiles?.();
+  }, [onConsumePendingDropFiles, pendingDropFiles, room.me.canPost]);
 
   // A search result, a report or a link (notification) asked to show this
   // message: once the chat's messages are in.
@@ -813,6 +831,7 @@ export function Conversation({
           }}
           onDrop={(event) => {
             event.preventDefault();
+            event.stopPropagation();
             setDragging(false);
             const files = [...event.dataTransfer.files];
             if (files.length > 0) composerRef.current?.addFiles(files);

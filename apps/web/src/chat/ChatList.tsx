@@ -105,6 +105,7 @@ export function ChatList({
   onOpenInfo,
   onStartDirect,
   onJumpToMessage,
+  onDropFiles,
   onShowShortcuts,
   onToast,
 }: {
@@ -120,6 +121,7 @@ export function ChatList({
   onOpenInfo: (roomId: string) => void;
   onStartDirect: (person: DraftChatPerson) => void;
   onJumpToMessage: (roomId: string, seq: number) => void;
+  onDropFiles?: (roomId: string, files: File[]) => void;
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
 }) {
@@ -401,6 +403,7 @@ export function ChatList({
                 viewerId={viewerId}
                 onSelect={onSelect}
                 onOpenInfo={onOpenInfo}
+                onDropFiles={onDropFiles}
               />
             ))}
           </ul>
@@ -511,12 +514,14 @@ function ChatRow({
   viewerId,
   onSelect,
   onOpenInfo,
+  onDropFiles,
 }: {
   room: ChatRoomSummary;
   selected: boolean;
   viewerId: string | null;
   onSelect: (roomId: string) => void;
   onOpenInfo: (roomId: string) => void;
+  onDropFiles?: (roomId: string, files: File[]) => void;
 }) {
   const client = useQueryClient();
   const assistantRoomId = useAssistantRoomId();
@@ -541,14 +546,8 @@ function ChatRow({
   // WhatsApp: a finger held on a chat opens its actions (a short buzz), and
   // the lift does not also open the chat; a scroll is not a hold.
   const longPress = useTouchLongPress(openMenu);
-  // Files held over a chat for a moment open it, ready for the drop.
-  const dragOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const stopDragOpen = () => {
-    if (dragOpenTimer.current) clearTimeout(dragOpenTimer.current);
-    dragOpenTimer.current = null;
-    setDragOver(false);
-  };
+  const canDropFiles = room.me.canPost !== false;
   const last = room.lastMessage;
   const mine = Boolean(last && viewerId && last.senderId === viewerId);
   const unread = room.unreadCount > 0;
@@ -621,27 +620,34 @@ function ChatRow({
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
-        setDragOver(true);
-        if (selected || dragOpenTimer.current) return;
-        dragOpenTimer.current = setTimeout(() => {
-          dragOpenTimer.current = null;
-          onSelect(room.id);
-        }, 500);
+        if (canDropFiles) {
+          setDragOver(true);
+          prefetchChat(client, room.id);
+        }
       }}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
-        // Dropped on the row itself: nothing to do with it (no new tab).
         event.preventDefault();
-        event.dataTransfer.dropEffect = "none";
+        event.stopPropagation();
+        if (!canDropFiles) {
+          event.dataTransfer.dropEffect = "none";
+          return;
+        }
+        event.dataTransfer.dropEffect = "copy";
+        if (!dragOver) setDragOver(true);
       }}
       onDragLeave={(event) => {
         const to = event.relatedTarget as Node | null;
-        if (!to || !event.currentTarget.contains(to)) stopDragOpen();
+        if (!to || !event.currentTarget.contains(to)) setDragOver(false);
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
-        stopDragOpen();
+        event.stopPropagation();
+        setDragOver(false);
+        if (!canDropFiles) return;
+        const files = [...event.dataTransfer.files];
+        if (files.length > 0) onDropFiles?.(room.id, files);
       }}
     >
       {/* The picture opens the profile photo (WhatsApp), not the chat. */}
