@@ -38,3 +38,45 @@ export function isPlaybackStalled(
   if (media.bufferingHold && !media.paused) return true;
   return media.buffering && !isCurrentPositionBuffered(media);
 }
+
+/**
+ * A seek to a place not yet fetched: the picture there is still to come.
+ * The play button in the middle steps aside for it at once; the loader
+ * follows only if the seek is still going after its usual delay (Task #82).
+ */
+export function isSeekAwaitingData(
+  media: Pick<
+    VideoEngineSnapshot,
+    "buffered" | "currentTime" | "ended" | "seeking"
+  >,
+): boolean {
+  return media.seeking && !media.ended && !isCurrentPositionBuffered(media);
+}
+
+/**
+ * Whether the loader is (or is about to be) up, so the play and lesson
+ * buttons in the middle must not be: never both at once. A play asked for
+ * and not begun counts too. Only an unbuffered playhead counts as stalled
+ * (see isPlaybackStalled).
+ */
+export function isLoaderUp(
+  media: Pick<
+    VideoEngineSnapshot,
+    | "buffered"
+    | "buffering"
+    | "bufferingHold"
+    | "currentTime"
+    | "ended"
+    | "lifecycle"
+    | "paused"
+    | "playing"
+    | "seeking"
+  >,
+): boolean {
+  return (
+    media.lifecycle !== "ready" ||
+    isPlaybackStalled(media) ||
+    isSeekAwaitingData(media) ||
+    (!media.paused && !media.playing && !media.ended)
+  );
+}

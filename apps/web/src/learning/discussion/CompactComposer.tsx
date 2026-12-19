@@ -45,11 +45,14 @@ interface CompactComposerProps {
 // Rounded like the description card it sits under.
 const COMPACT_COMPOSER_SURFACE = `${DESCRIPTION_SURFACE_BASE} rounded-xl transition-[background-color,box-shadow] hover:bg-[color-mix(in_srgb,var(--surface)_96%,var(--hover))]`;
 
-// Slim: 4px above and below the box (the box itself is slim too).
+// Slim: 4px above and below the box (the box itself is slim too). The layer
+// runs 1px under the bottom navigation (see the offset below) and the
+// surface pads that 1px back, so no sub-pixel seam shows between them on
+// iPhone and the box stays where it was.
 const MOBILE_COMPOSER_SURFACE_BASE =
-  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1 pb-[max(4px,var(--app-safe-area-bottom))]";
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1 pb-[calc(max(4px,var(--app-safe-area-bottom))+1px)]";
 const MOBILE_BOTTOM_ACTION_OFFSET_CLASS =
-  "bottom-[calc(58px+var(--app-viewport-safe-area-bottom))]";
+  "bottom-[calc(58px+var(--app-viewport-safe-area-bottom)-1px)]";
 
 interface MobileCompactComposerPortalProps {
   draft: DiscussionDraft;
@@ -123,7 +126,7 @@ export function PrerenderedMobileCommentComposer() {
     <div
       data-learning-mobile-composer-prerender
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(58px+var(--app-viewport-safe-area-bottom))] z-130 box-border hidden min-w-0 max-w-full overflow-x-clip [[data-navigation-layout=compact]_&]:block [[data-learning-mobile-composer-ready=true]_&]:hidden!"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(58px+var(--app-viewport-safe-area-bottom)-1px)] z-130 box-border hidden min-w-0 max-w-full overflow-x-clip [[data-navigation-layout=compact]_&]:block [[data-learning-mobile-composer-ready=true]_&]:hidden!"
     >
       <div
         className={`relative box-border min-w-0 max-w-full overflow-x-clip ${MOBILE_COMPOSER_SURFACE_BASE}`}

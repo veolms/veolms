@@ -76,10 +76,18 @@ function startHold(): void {
 }
 
 function isVideoSurface(element: Element): boolean {
-  return (
-    element instanceof HTMLVideoElement ||
-    element.querySelector("video") !== null
-  );
+  if (element instanceof HTMLVideoElement) return true;
+  // The whole page put full screen (the Fullscreen button in the profile
+  // sheet) holds a video too, but it is the app itself: holding its layout
+  // hid the lesson behind the video and left a blank screen.
+  if (
+    element === document.documentElement ||
+    element === document.body ||
+    element.contains(document.querySelector(".courses-app"))
+  ) {
+    return false;
+  }
+  return element.querySelector("video") !== null;
 }
 
 function clearLeaving(): void {

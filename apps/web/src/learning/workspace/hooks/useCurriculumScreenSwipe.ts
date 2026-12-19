@@ -6,8 +6,7 @@ import {
 } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import {
-  getLearningPlayerSwipeSplitX,
-  isFullLearningPlayerSwipeTarget,
+  isLessonVideoTarget,
   isVideoTimelineSwipeZone,
 } from "../../../gestures/pointerGestureOwnership";
 import {
@@ -114,6 +113,9 @@ export function useCurriculumScreenSwipe({
       event.clientX < (event.splitX ?? window.innerWidth / 2) ||
       curriculumResizeRef.current ||
       curriculumScreenSwipeRef.current ||
+      // Not from the video: its own gestures (zoom, seek, minimise) keep a
+      // sideways swipe there.
+      isLessonVideoTarget(event.target) ||
       isVideoTimelineSwipeZone(event.target, event) ||
       isCurriculumSwipeExcludedTarget(
         event.target,
@@ -285,35 +287,12 @@ export function useCurriculumScreenSwipe({
   curriculumScreenSwipeFinishRef.current = endCurriculumScreenSwipe;
 
   useEffect(() => {
-    const startSwipeFromHostedPlayer = (event: PointerEvent) => {
-      const workspace = workspaceRef.current;
-      const playerAnchor = playerWrapRef.current;
-      if (
-        !workspace ||
-        !playerAnchor ||
-        !isFullLearningPlayerSwipeTarget(event.target, event, playerAnchor)
-      )
-        return;
-
-      curriculumScreenSwipeStartRef.current?.({
-        pointerId: event.pointerId,
-        pointerType: event.pointerType,
-        isPrimary: event.isPrimary,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        timeStamp: event.timeStamp,
-        target: event.target,
-        handle: workspace,
-        splitX: getLearningPlayerSwipeSplitX(playerAnchor),
-      });
-    };
     const continueSwipe = (event: PointerEvent) =>
       curriculumScreenSwipeMoveRef.current?.(event);
     const finishSwipe = (event: PointerEvent) =>
       curriculumScreenSwipeFinishRef.current?.(event);
     const cancelSwipe = (event: PointerEvent) =>
       curriculumScreenSwipeFinishRef.current?.(event, true);
-    window.addEventListener("pointerdown", startSwipeFromHostedPlayer, true);
     window.addEventListener("pointermove", continueSwipe, {
       capture: true,
       passive: false,
@@ -321,11 +300,6 @@ export function useCurriculumScreenSwipe({
     window.addEventListener("pointerup", finishSwipe, true);
     window.addEventListener("pointercancel", cancelSwipe, true);
     return () => {
-      window.removeEventListener(
-        "pointerdown",
-        startSwipeFromHostedPlayer,
-        true,
-      );
       window.removeEventListener("pointermove", continueSwipe, true);
       window.removeEventListener("pointerup", finishSwipe, true);
       window.removeEventListener("pointercancel", cancelSwipe, true);
