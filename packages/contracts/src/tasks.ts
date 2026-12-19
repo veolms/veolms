@@ -15,6 +15,23 @@ export const taskPriorities = ["low", "medium", "high", "urgent"] as const;
 export const taskPrioritySchema = z.enum(taskPriorities);
 export type TaskPriority = z.infer<typeof taskPrioritySchema>;
 
+/**
+ * What kind of work a task is. The VeoLMS Agent sorts new tasks into one;
+ * lists filter by it. Null: not sorted.
+ */
+export const taskCategories = [
+  "course",
+  "video",
+  "content",
+  "bug",
+  "payments",
+  "marketing",
+  "operations",
+  "other",
+] as const;
+export const taskCategorySchema = z.enum(taskCategories);
+export type TaskCategory = z.infer<typeof taskCategorySchema>;
+
 /** `chat`: made from a chat message; `manual`: made in the Tasks module. */
 export const taskSourceKindSchema = z.enum(["manual", "chat"]);
 export type TaskSourceKind = z.infer<typeof taskSourceKindSchema>;
@@ -82,6 +99,7 @@ export const taskSummarySchema = z.object({
   title: z.string(),
   status: taskStatusSchema,
   priority: taskPrioritySchema,
+  category: taskCategorySchema.nullable(),
   dueOn: taskDaySchema.nullable(),
   statusChangedAt: z.string(),
   lastActivityAt: z.string(),
@@ -160,6 +178,7 @@ export const taskCreateRequestSchema = z.strictObject({
   assigneeId: z.uuid().nullable().optional(),
   dueOn: taskDaySchema.nullable().optional(),
   priority: taskPrioritySchema.optional(),
+  category: taskCategorySchema.nullable().optional(),
   /** Files uploaded first (POST /tasks/attachments), claimed by this task. */
   attachmentIds: z.array(z.uuid()).max(TASK_ATTACHMENTS_PER_MESSAGE).optional(),
 });
@@ -175,6 +194,7 @@ export const taskFromMessageRequestSchema = z.strictObject({
   assigneeId: z.uuid().nullable().optional(),
   dueOn: taskDaySchema.nullable().optional(),
   priority: taskPrioritySchema.optional(),
+  category: taskCategorySchema.nullable().optional(),
 });
 export type TaskFromMessageRequest = z.infer<
   typeof taskFromMessageRequestSchema
@@ -188,6 +208,7 @@ export const taskUpdateRequestSchema = z
     description: z.string().max(TASK_DESCRIPTION_MAX_LENGTH).optional(),
     dueOn: taskDaySchema.nullable().optional(),
     priority: taskPrioritySchema.optional(),
+    category: taskCategorySchema.nullable().optional(),
     /** Task managers only; everyone else forwards. */
     assigneeId: z.uuid().nullable().optional(),
   })
@@ -228,6 +249,7 @@ export const taskListQuerySchema = z.strictObject({
   assignee: z.union([z.literal("me"), z.literal("none"), z.uuid()]).optional(),
   creator: z.uuid().optional(),
   priority: taskPrioritySchema.optional(),
+  category: taskCategorySchema.optional(),
   /** Only tasks made from this chat. */
   roomId: z.uuid().optional(),
   /** "1": only open tasks past their day. */

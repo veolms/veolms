@@ -1,5 +1,6 @@
 import type {
   DatabaseExecutor,
+  TaskCategory,
   TaskEventKind,
   TaskPriority,
   TaskStatus,
@@ -23,6 +24,7 @@ export interface TaskFilters {
   assignee?: string;
   creatorId?: string;
   priority?: TaskPriority;
+  category?: TaskCategory;
   roomId?: string;
   /** India's today: open tasks due before it are overdue. */
   overdueBefore?: string;
@@ -67,6 +69,7 @@ function filterExpression(
   else if (f.assignee) all.push(eb("tasks.assignee_id", "=", f.assignee));
   if (f.creatorId) all.push(eb("tasks.created_by", "=", f.creatorId));
   if (f.priority) all.push(eb("tasks.priority", "=", f.priority));
+  if (f.category) all.push(eb("tasks.category", "=", f.category));
   if (f.roomId) all.push(eb("tasks.source_room_id", "=", f.roomId));
   if (f.overdueBefore) {
     all.push(
@@ -240,6 +243,7 @@ export async function insertTask(
     description: string;
     plainText: string;
     priority: TaskPriority;
+    category?: TaskCategory | null;
     dueOn: string | null;
     assigneeId: string | null;
     createdBy: string;
@@ -255,6 +259,7 @@ export async function insertTask(
       description: values.description,
       plain_text: values.plainText,
       priority: values.priority,
+      category: values.category ?? null,
       due_on: values.dueOn,
       assignee_id: values.assigneeId,
       created_by: values.createdBy,
@@ -276,6 +281,7 @@ export interface TaskPatch {
   plainText?: string;
   status?: TaskStatus;
   priority?: TaskPriority;
+  category?: TaskCategory | null;
   dueOn?: string | null;
   assignee?: { id: string | null; by: string };
   forward?: { to: string; by: string };
@@ -307,6 +313,7 @@ export async function updateTask(
           }
         : {}),
       ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+      ...(patch.category !== undefined ? { category: patch.category } : {}),
       ...(patch.dueOn !== undefined ? { due_on: patch.dueOn } : {}),
       ...(patch.assignee
         ? {

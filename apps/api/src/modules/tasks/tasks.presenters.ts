@@ -71,6 +71,7 @@ export function presentSummary(
     title: row.title,
     status: row.status,
     priority: row.priority,
+    category: row.category,
     dueOn,
     statusChangedAt: row.status_changed_at.toISOString(),
     lastActivityAt: row.last_activity_at.toISOString(),
