@@ -15,6 +15,7 @@ import {
   type QuizResult,
 } from "@veolms/contracts";
 import { Button } from "../../components/Button";
+import { prefersReducedMotion } from "../../components/likeFeedback";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
   CategoryChip,
@@ -113,7 +114,7 @@ export function QuizResultView({
     : expired
       ? "The time limit was reached before any answers were saved."
       : fixed
-        ? `You fixed ${fixed.fixed} of the ${fixed.of} questions.`
+        ? `You fixed ${fixed.fixed} of the ${fixed.of} questions.${!result.passed && onRetry ? " Your answers stay filled in." : ""}`
         : !result.passed && onRetry
           ? `Your answers stay filled in.${wrongCount >= 1 ? ` On your next try you only fix the ${wrongCount} that were wrong.` : ""}`
           : result.passed
@@ -242,7 +243,7 @@ export function QuizResultView({
                 motion="static"
                 onClick={() =>
                   reviewHeadingRef.current?.scrollIntoView({
-                    behavior: "smooth",
+                    behavior: prefersReducedMotion() ? "auto" : "smooth",
                     block: "start",
                   })
                 }

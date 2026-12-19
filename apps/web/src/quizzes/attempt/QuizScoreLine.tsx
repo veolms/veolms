@@ -1,3 +1,11 @@
+import { useContext, useEffect, useState } from "react";
+import {
+  MotionConfigContext,
+  animate,
+  motion,
+  useMotionValue,
+  useTransform,
+} from "motion/react";
 import { formatMarks } from "../quizMarks";
 import { QUIZ_RAISED_SURFACE } from "./QuizStage";
 
@@ -34,6 +42,26 @@ export function QuizScoreLine({
   const at = share(percentage);
   const pass = share(passPercentage);
   const gained = previousPercentage !== null && previousPercentage < percentage;
+  // The timing comes from the quiz's MotionConfig, and has no length at all
+  // under reduced motion: then everything is drawn at its final value.
+  const { transition } = useContext(MotionConfigContext);
+  const instant = transition?.duration === 0;
+  // The gap and the gain are drawn once the line has filled.
+  const [filled, setFilled] = useState(instant);
+  const count = useMotionValue(
+    instant ? percentage : gained ? share(previousPercentage) : 0,
+  );
+  const counted = useTransform(count, (value) => `${Math.round(value)}%`);
+  useEffect(() => {
+    const controls = animate(count, percentage, transition);
+    return () => controls.stop();
+    // The number counts when the score changes, not when the timing object does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count, percentage]);
+  const draw = {
+    initial: instant ? false : { clipPath: "inset(0 100% 0 0)" },
+    animate: { clipPath: `inset(0 ${filled ? 0 : 100}% 0 0)` },
+  } as const;
   const marks =
     score !== undefined && maxScore !== undefined
       ? `${formatMarks(score)} of ${formatMarks(maxScore)} marks`
@@ -65,18 +93,23 @@ export function QuizScoreLine({
           className={`${STRIP} right-0 rounded-r-[3px] bg-[color-mix(in_srgb,var(--quiz-positive)_18%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--quiz-positive)_45%,transparent)] ring-inset`}
           style={{ left: `${pass}%` }}
         />
-        <div
-          className={`${STRIP} left-0 rounded-l-[3px] bg-(--muted)`}
+        <motion.div
+          className={`${STRIP} origin-left rounded-l-[3px] bg-(--muted)`}
           style={{ width: `${gained ? share(previousPercentage) : at}%` }}
+          initial={instant ? false : { scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          onAnimationComplete={() => setFilled(true)}
         />
         {at < pass ? (
-          <div
+          <motion.div
+            {...draw}
             className={`${STRIP} bg-[repeating-linear-gradient(135deg,var(--quiz-negative)_0_2px,transparent_2px_6px)]`}
             style={{ left: `${at}%`, width: `${pass - at}%` }}
           />
         ) : null}
         {gained ? (
-          <div
+          <motion.div
+            {...draw}
             className={`${STRIP} bg-(--quiz-positive)`}
             style={{
               left: `${share(previousPercentage)}%`,
@@ -111,9 +144,9 @@ export function QuizScoreLine({
           // Kept inside the track, so a score near either end is not cut off.
           style={{ left: `clamp(70px, ${at}%, calc(100% - 70px))` }}
         >
-          <b className="block font-mono text-[1.3125rem] leading-[1.15] font-semibold text-(--text) tabular-nums">
-            {Math.round(percentage)}%
-          </b>
+          <motion.b className="block font-mono text-[1.3125rem] leading-[1.15] font-semibold text-(--text) tabular-nums">
+            {counted}
+          </motion.b>
           {marks}
           {comparison ? (
             <>
