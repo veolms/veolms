@@ -46,6 +46,11 @@ void test("a typo still finds one person, and says it was a typo", () => {
 void test("a name nobody has is unknown, not a near match", () => {
   const found = searchNames("assign this to Zorbo please", directory, "me");
   assert.deepEqual(found, { kind: "unknown", name: "Zorbo" });
+  assert.equal(
+    searchNames("fix the login for Safari users", directory, "me").kind,
+    "none",
+  );
+  assert.equal(searchNames("task for later", directory, "me").kind, "none");
   // Short or common words are never taken for names.
   assert.equal(searchNames("tell me to rest", directory, "me").kind, "none");
 });

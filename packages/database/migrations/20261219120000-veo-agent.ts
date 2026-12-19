@@ -83,6 +83,24 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       on veo_agent_audit (user_id, at desc)
   `.execute(database);
 
+  // Append only: a line, once written, is never changed or removed.
+  await sql`
+    create or replace function veo_agent_audit_append_only() returns trigger
+    language plpgsql as $$
+    begin
+      raise exception 'veo_agent_audit is append only';
+    end;
+    $$
+  `.execute(database);
+  await sql`drop trigger if exists veo_agent_audit_append_only on veo_agent_audit`.execute(
+    database,
+  );
+  await sql`
+    create trigger veo_agent_audit_append_only
+      before update or delete on veo_agent_audit
+      for each row execute function veo_agent_audit_append_only()
+  `.execute(database);
+
   await sql`
     alter table tasks add column if not exists category text
       check (category in ('course', 'video', 'content', 'bug', 'payments', 'marketing', 'operations', 'other'))
@@ -108,6 +126,9 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   await sql`drop index if exists tasks_category_idx`.execute(database);
   await sql`alter table tasks drop column if exists category`.execute(database);
   await sql`drop table if exists veo_agent_audit`.execute(database);
+  await sql`drop function if exists veo_agent_audit_append_only()`.execute(
+    database,
+  );
   await sql`drop table if exists veo_agent_proposals`.execute(database);
   await sql`drop table if exists veo_agent_conversations`.execute(database);
   await sql`delete from users where id = '00000000-0000-4000-a000-000000000002'`.execute(
