@@ -65,6 +65,34 @@ export async function claimPushDeliveries(
     const rows = await transaction
       .selectFrom("push_deliveries")
       .selectAll()
+      // Held original notification pushes wait out the user's quiet hours;
+      // chat and digest pushes are never suppressed and their rows stay
+      // untouched. Notifications created during a temporary override are
+      // released at claim time.
+      .where(
+        sql<boolean>`(
+          push_deliveries.source <> 'notification'
+          or not exists (
+            select 1
+            from notifications n
+            where n.id = push_deliveries.notification_id
+              and exists (
+                select 1
+                from notification_quiet_hours_occurrences o
+                where o.user_id = n.recipient_user_id
+                  and o.status = 'open'
+                  and n.created_at <= o.scheduled_end_at
+                  and not exists (
+                    select 1
+                    from notification_quiet_hours_overrides ov
+                    where ov.user_id = n.recipient_user_id
+                      and ov.starts_at <= n.created_at
+                      and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+                  )
+              )
+          )
+        )`,
+      )
       .where((eb) =>
         eb.or([
           eb.and([

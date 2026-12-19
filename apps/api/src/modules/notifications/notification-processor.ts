@@ -23,7 +23,10 @@ import {
   type NotificationCalendarInviteBuilder,
 } from "./notifications.types.ts";
 import type { PushSender, PushSendResult } from "./push/push-sender.ts";
-import { createNotificationService } from "./notifications.service.ts";
+import {
+  createNotificationService,
+  type NotificationQuietHoursProcessingResult,
+} from "./notifications.service.ts";
 
 const emailDeliveryPayloadSchema = z.strictObject({
   subject: z.string().min(1),
@@ -65,11 +68,25 @@ export interface NotificationProcessorResult {
   email: { sent: number; retried: number; failed: number };
   /** Null while push is off. */
   push: PushSendResult | null;
+  /** Quiet-hours worker pass (windows opened/finalized, digests, recovery). */
+  quietHours: NotificationQuietHoursProcessingResult;
   cleanedUp: number;
 }
 
 export interface NotificationProcessor {
   process(): Promise<NotificationProcessorResult>;
+}
+
+/** The quiet-hours pass's "nothing happened" result, for failure fallback. */
+function emptyQuietHoursResult(): NotificationQuietHoursProcessingResult {
+  return {
+    opened: 0,
+    finalized: 0,
+    emailDigests: 0,
+    pushDigests: 0,
+    recovered: 0,
+    overridesExpired: 0,
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -144,6 +161,22 @@ export function createNotificationProcessor({
     database,
     pushEnabled: Boolean(push),
     webPushEnabled: push?.sendsToBrowsers ?? false,
+    recipients: {
+      listRecipientsByIds: async (userIds) => {
+        if (recipients.findRecipients) {
+          return await recipients.findRecipients(userIds);
+        }
+        const found = [];
+        for (const userId of userIds) {
+          const recipient = await recipients.findRecipient(userId);
+          if (recipient) found.push(recipient);
+        }
+        return found;
+      },
+    },
+    logger: {
+      warn: (object, message) => log.warn(object, message),
+    },
   });
   const log = logger.child({ job: "notification-worker" });
 
@@ -517,6 +550,21 @@ export function createNotificationProcessor({
 
   async function process(): Promise<NotificationProcessorResult> {
     const outbox = await processOutbox();
+    // Quiet hours run before any email/push claim, so a window that just
+    // opened starts holding queued deliveries in the same cycle, and a
+    // window that just ended is finalized (digests + held skips) before its
+    // deliveries would be claimed. A quiet-hours failure is logged and the
+    // cycle continues: one learner's unresolvable window must never stop
+    // unrelated transactional email or chat push.
+    const quietHours = await service
+      .processQuietHours()
+      .catch((error: unknown) => {
+        log.error(
+          { err: error },
+          "Quiet-hours pass failed; delivery continues",
+        );
+        return emptyQuietHoursResult();
+      });
     const emailResult = await processEmail();
     const pushResult = push ? await push.process() : null;
     if (push) {
@@ -534,7 +582,13 @@ export function createNotificationProcessor({
       database,
       olderThan,
     );
-    return { outbox, email: emailResult, push: pushResult, cleanedUp };
+    return {
+      outbox,
+      email: emailResult,
+      push: pushResult,
+      quietHours,
+      cleanedUp,
+    };
   }
 
   return { process };
