@@ -14,11 +14,11 @@ const directory = [
   person("me", "Bhupesh Kumar"),
 ];
 
-test("no name means nobody is named", () => {
+void test("no name means nobody is named", () => {
   assert.equal(searchNames("fix the video page", directory, "me").kind, "none");
 });
 
-test("a whole name or a username is exact and unique", () => {
+void test("a whole name or a username is exact and unique", () => {
   const found = searchNames("ask Anurag Mehta to call", directory, "me");
   assert.equal(found.kind, "one");
   assert.equal(found.kind === "one" && found.person.id, "2");
@@ -26,7 +26,7 @@ test("a whole name or a username is exact and unique", () => {
   assert.equal(byUsername.kind === "one" && byUsername.person.id, "2");
 });
 
-test("a first name two people share is ambiguous, never guessed", () => {
+void test("a first name two people share is ambiguous, never guessed", () => {
   const found = searchNames("Task for Anurag: fix login", directory, "me");
   assert.equal(found.kind, "ambiguous");
   assert.deepEqual(
@@ -35,7 +35,7 @@ test("a first name two people share is ambiguous, never guessed", () => {
   );
 });
 
-test("a typo still finds one person, and says it was a typo", () => {
+void test("a typo still finds one person, and says it was a typo", () => {
   const found = searchNames("assign to Priyanka Roa", directory, "me");
   assert.equal(found.kind, "one");
   assert.equal(found.kind === "one" && found.mention.fuzzy, true);
@@ -43,14 +43,14 @@ test("a typo still finds one person, and says it was a typo", () => {
   assert.equal(first.kind === "one" && first.person.id, "4");
 });
 
-test("a name nobody has is unknown, not a near match", () => {
+void test("a name nobody has is unknown, not a near match", () => {
   const found = searchNames("assign this to Zorbo please", directory, "me");
   assert.deepEqual(found, { kind: "unknown", name: "Zorbo" });
   // Short or common words are never taken for names.
   assert.equal(searchNames("tell me to rest", directory, "me").kind, "none");
 });
 
-test("naming yourself is no one else; two different names are several", () => {
+void test("naming yourself is no one else; two different names are several", () => {
   assert.equal(
     searchNames("Bhupesh should fix it", directory, "me").kind,
     "none",

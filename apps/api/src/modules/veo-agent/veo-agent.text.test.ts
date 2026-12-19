@@ -12,7 +12,7 @@ import {
 // 2026-12-19 is a Saturday.
 const TODAY = "2026-12-19";
 
-test("a list of two or more bullets is several items; one is not", () => {
+void test("a list of two or more bullets is several items; one is not", () => {
   const many = splitItems(
     "Tasks for Rahul:\n- fix login\n- update docs\n3. check mail",
     5,
@@ -26,7 +26,7 @@ test("a list of two or more bullets is several items; one is not", () => {
   assert.equal(capped.truncated, true);
 });
 
-test("the command words and the name come off the title", () => {
+void test("the command words and the name come off the title", () => {
   const text = "Please create a task for Rahul to fix the login page";
   assert.equal(withoutCommand(text), "Rahul to fix the login page");
   assert.equal(
@@ -38,7 +38,7 @@ test("the command words and the name come off the title", () => {
   assert.ok(long.length <= 91 && long.endsWith("…"));
 });
 
-test("due days: words, weekdays, dates", () => {
+void test("due days: words, weekdays, dates", () => {
   assert.equal(findDueDate("do it tomorrow", TODAY), "2026-12-20");
   assert.equal(findDueDate("by Monday please", TODAY), "2026-12-21");
   assert.equal(findDueDate("this saturday", TODAY), "2026-12-19");

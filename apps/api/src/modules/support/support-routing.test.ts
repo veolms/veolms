@@ -5,11 +5,11 @@ import { chooseAssignee } from "./support-routing.ts";
 
 const day = (n: number) => new Date(Date.UTC(2026, 11, n));
 
-test("nobody to give it to", () => {
+void test("nobody to give it to", () => {
   assert.equal(chooseAssignee([]), null);
 });
 
-test("the person with the fewest open tickets takes it", () => {
+void test("the person with the fewest open tickets takes it", () => {
   const choice = chooseAssignee([
     { id: "a", openCount: 4, lastAssignedAt: day(1) },
     { id: "b", openCount: 1, lastAssignedAt: day(9) },
@@ -19,7 +19,7 @@ test("the person with the fewest open tickets takes it", () => {
   assert.match(choice!.reason, /fewest open tickets \(1\)/);
 });
 
-test("a tie goes to whoever was given a ticket longest ago, never first", () => {
+void test("a tie goes to whoever was given a ticket longest ago, never first", () => {
   const choice = chooseAssignee([
     { id: "a", openCount: 2, lastAssignedAt: day(5) },
     { id: "b", openCount: 2, lastAssignedAt: day(2) },
