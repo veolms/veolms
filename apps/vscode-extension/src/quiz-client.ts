@@ -3,12 +3,13 @@ import {
   learnerQuizAttemptSchema,
   myQuizAssignmentsResponseSchema,
   quizAnswerSyncResponseSchema,
-  quizHistoryEntrySchema,
+  quizHistoryResponseSchema,
   quizResultSchema,
   type LearnerQuizAttempt,
+  type MyQuizAssignment,
+  type QuizHistoryEntry,
   type QuizResult,
 } from "@veolms/contracts";
-import { z } from "zod";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
 import {
@@ -44,24 +45,37 @@ export interface QuizOpenArgs {
   pageUrl?: string;
 }
 
-// shortcut: the server's history entries carry no assignmentId, so the past-attempts
-// list is empty against today's server (showing all quizzes' attempts would be wrong).
-// Upgrade when the contract and API add `assignmentId` (owner decision, covered quiz feature).
-const historySchema = z.array(
-  quizHistoryEntrySchema.extend({ assignmentId: z.string().optional() }),
-);
-
 const NOT_SAVED = "Not saved yet. Check your internet.";
 const OFFLINE =
   "Quizzes need the internet. Your saved answers are kept on ProCodrr.";
+type Message = Extract<QuizStripModel, { kind: "message" }>;
 const message = (
   text: string,
-  more: { website?: true } = {},
-): QuizStripModel => ({
+  more: { website?: true; retry?: true } = {},
+): Message => ({
   kind: "message",
   text,
   ...more,
 });
+
+/** Opening a quiz that was already taken does not spend another attempt: the learner chooses. */
+const taken = (entry: MyQuizAssignment, maxAttempts: number): Message => {
+  const left = entry.attemptCount < maxAttempts;
+  const best =
+    entry.bestScore === null
+      ? ""
+      : ` Your best score is ${Math.round(entry.bestScore)}%.`;
+  const last =
+    entry.latestPassed === null
+      ? ""
+      : entry.latestPassed
+        ? " Your last try passed."
+        : " Your last try did not pass.";
+  return message(
+    `${left ? "You have already taken this quiz." : "You have used all your attempts for this quiz."}${best}${last}`,
+    left ? { retry: true } : {},
+  );
+};
 
 type State = {
   args: QuizOpenArgs;
@@ -75,7 +89,7 @@ type State = {
   history: { attemptId: string; label: string }[];
   screen: "question" | "result" | "message";
   result?: QuizResult;
-  text?: QuizStripModel;
+  text?: Message;
   confirming: boolean;
   saving: number;
   notice?: string;
@@ -85,7 +99,7 @@ type State = {
   queue: Promise<unknown>;
 };
 
-const label = (h: z.infer<typeof historySchema>[number]) =>
+const label = (h: QuizHistoryEntry) =>
   h.status === "in_progress"
     ? `Attempt ${h.attemptNumber}: in progress`
     : `Attempt ${h.attemptNumber}: ${Math.round(h.score)}%, ${h.passed ? "passed" : "not passed"}`;
@@ -127,7 +141,7 @@ export function createQuizController(deps: QuizDeps) {
     if (await fresh(st)) deps.render(model);
   }
 
-  function failure(e: unknown): QuizStripModel | null {
+  function failure(e: unknown): Message | null {
     if (e instanceof WrongAccountError) return null;
     if (e instanceof ApiError) {
       if (e.status === 0) return message(OFFLINE);
@@ -186,7 +200,7 @@ export function createQuizController(deps: QuizDeps) {
       const all = await deps.api.get(
         st.args.site,
         "/me/quizzes/history",
-        historySchema,
+        quizHistoryResponseSchema,
         st.account,
       );
       st.history = all
@@ -251,11 +265,14 @@ export function createQuizController(deps: QuizDeps) {
 
   async function save(st: State, questionId: string) {
     st.saving++;
-    await paint(st); // the pick is on screen before the save starts
+    // Queued before the first await: a submit right behind it must go out after it.
+    const saved = putAnswer(st, questionId);
     try {
-      await putAnswer(st, questionId);
-    } catch {
-      return; // wrong account: nothing to show
+      await paint(st); // the pick is on screen before the save ends
+      await saved;
+    } catch (e) {
+      if (e instanceof WrongAccountError) return; // nothing to show
+      throw e;
     } finally {
       st.saving--;
     }
@@ -369,8 +386,10 @@ export function createQuizController(deps: QuizDeps) {
               account,
             ),
           );
+        else if (entry && entry.attemptCount > 0)
+          st.text = taken(entry, st.maxAttempts);
         else await startAttempt(st);
-        await loadHistory(st);
+        if (!st.text) await loadHistory(st);
       }
     } catch (e) {
       st.text = failure(e) ?? undefined;
@@ -427,7 +446,14 @@ export function createQuizController(deps: QuizDeps) {
           return await paint(st);
         }
         case "retry":
-          if (st.screen !== "result" || st.used >= st.maxAttempts) return;
+          if (
+            !(
+              st.screen === "result" ||
+              (st.screen === "message" && st.text?.retry)
+            ) ||
+            st.used >= st.maxAttempts
+          )
+            return;
           await startAttempt(st);
           await loadHistory(st);
           return await paint(st);

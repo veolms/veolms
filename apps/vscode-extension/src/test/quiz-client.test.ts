@@ -159,14 +159,18 @@ function setup(routes: Record<string, Reply> = {}) {
       account?: string,
     ) => run(`PUT ${path}`, schema, body, account),
   };
-  const state = { account: "asha" as string | undefined };
+  const state = { account: "asha" as string | undefined, slowWho: false };
   const rendered: QuizStripModel[] = [];
   const written: string[][] = [];
   const ran: { code: QuestionCode; file: string }[] = [];
   const opened: string[] = [];
   const controller = createQuizController({
     api: api as never,
-    who: async () => state.account,
+    who: async () => {
+      // A real account check takes a moment (the secret store).
+      if (state.slowWho) await new Promise((r) => setImmediate(r));
+      return state.account;
+    },
     render: (m) => void rendered.push(m),
     terminal: { write: (lines) => void written.push(lines) },
     runCode: async (code, file) => void ran.push({ code, file }),
@@ -228,6 +232,55 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.equal(t.count(START), 1);
     assert.equal(t.lastQuestion().session.attemptId, ATTEMPT);
+  });
+
+  it("does not spend an attempt just because a quiz that was already taken is opened", async () => {
+    const t = setup({
+      "GET /me/quizzes": mine({
+        attemptCount: 1,
+        latestAttemptStatus: "graded",
+        bestScore: 66.6,
+        latestPassed: true,
+      }),
+    });
+    await t.open();
+    assert.equal(t.count(START), 0);
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "You have already taken this quiz. Your best score is 67%. Your last try passed.",
+      retry: true,
+    });
+  });
+
+  it("Try again on that message starts the next attempt", async () => {
+    const t = setup({
+      "GET /me/quizzes": mine({ attemptCount: 1, latestPassed: false }),
+    });
+    await t.open();
+    assert.equal(t.count(START), 0);
+    await t.controller.handle({ type: "retry" });
+    assert.equal(t.count(START), 1);
+    assert.equal(t.lastQuestion().session.attemptId, ATTEMPT);
+    await t.controller.handle({ type: "retry" }); // a question is on screen now
+    assert.equal(t.count(START), 1);
+  });
+
+  it("offers no Try again, and starts nothing, when the attempts are used up", async () => {
+    const t = setup({
+      "GET /me/quizzes": mine({
+        attemptCount: 2,
+        latestAttemptStatus: "graded",
+        bestScore: 20,
+        latestPassed: false,
+      }),
+    });
+    await t.open();
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "You have used all your attempts for this quiz. Your best score is 20%. Your last try did not pass.",
+    });
+    await t.controller.handle({ type: "retry" });
+    assert.equal(t.count(START), 0);
   });
 
   it("every call is made for the account that opened it", async () => {
@@ -359,8 +412,6 @@ describe("quiz controller: opening", () => {
           passed: false,
         }),
         historyEntry({ id: uid(44), assignmentId: uid(99) }),
-        // An answer from a server that does not say which quiz: not shown.
-        { ...historyEntry({ id: uid(45) }), assignmentId: undefined },
       ],
     });
     await t.open();
@@ -369,6 +420,13 @@ describe("quiz controller: opening", () => {
       { attemptId: uid(42), label: "Attempt 2: 20%, not passed" },
       { attemptId: uid(43), label: "Attempt 3: in progress" },
     ]);
+  });
+
+  it("shows no past attempts from a server that does not say which quiz", async () => {
+    const { assignmentId: _gone, ...unnamed } = historyEntry({ id: uid(41) });
+    const t = setup({ "GET /me/quizzes/history": [unnamed] });
+    await t.open();
+    assert.deepEqual(t.lastQuestion().history, []);
   });
 
   it("still opens when the past attempts cannot be read", async () => {
@@ -477,6 +535,20 @@ describe("quiz controller: answering", () => {
     assert.equal(t.last().kind, "result");
   });
 
+  it("a submit right behind a pick goes out after that pick's save, even when the account check is slow", async () => {
+    const t = setup({ [START]: attempt({ questions: [question(Q1, 1)] }) });
+    await t.open();
+    t.state.slowWho = true;
+    await Promise.all([
+      t.controller.handle({ type: "pick", n: 2 }),
+      t.controller.handle({ type: "submit" }),
+    ]);
+    assert.deepEqual(
+      t.calls.map((c) => c.key).filter((k) => k === PUT || k === SUBMIT),
+      [PUT, SUBMIT],
+    );
+  });
+
   it("drops the save's answer when the account changed meanwhile", async () => {
     const t = setup();
     await t.open();
@@ -488,9 +560,12 @@ describe("quiz controller: answering", () => {
     });
     await t.controller.handle({ type: "pick", n: 1 });
     assert.ok(paintedAtSwitch > 0);
-    assert.equal(t.rendered.length, paintedAtSwitch);
+    // The pick was drawn while the account was still right (the save is queued
+    // before that check ends); the repaint after the save is dropped.
+    assert.equal(t.lastQuestion().saving, true);
+    const drawn = t.rendered.length;
     await t.controller.handle({ type: "next" });
-    assert.equal(t.rendered.length, paintedAtSwitch);
+    assert.equal(t.rendered.length, drawn);
   });
 
   it("drops a failed save's notice when the account changed meanwhile", async () => {

@@ -224,6 +224,9 @@ describe("quizStripHtml: result and message", () => {
     const again = html({ kind: "message", text: "Wait.", refresh: true });
     assert.ok(again.includes("Look again"));
     assert.ok(again.includes('data-type="refresh"'));
+    const retry = html({ kind: "message", text: "Taken.", retry: true });
+    assert.ok(retry.includes("Try again"));
+    assert.ok(retry.includes('data-type="retry"'));
   });
 });
 
@@ -250,6 +253,59 @@ describe("page script", () => {
   it("keys 1 to 4 pick when no text box is focused", () => {
     assert.deepEqual(run(undefined, "3"), [{ type: "pick", n: 3 }]);
     assert.deepEqual(run("BODY", "1"), [{ type: "pick", n: 1 }]);
+  });
+
+  /** A page with a written question, and its handlers by event name. */
+  const written = () => {
+    const posted: unknown[] = [];
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const q = question(1, "short_answer");
+    q.options = [];
+    const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
+      html(asked(session([q, question(2)]))),
+    )![1]!;
+    const box = { id: "answer", value: "my idea" };
+    runInNewContext(script, {
+      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      document: {
+        addEventListener: (name: string, fn: (e: unknown) => void) => {
+          handlers[name] = fn;
+        },
+        getElementById: (id: string) => (id === "answer" ? box : null),
+        activeElement: null,
+      },
+    });
+    const button = (type: string) => ({
+      target: { closest: () => ({ dataset: { type } }) },
+    });
+    const sent = () => JSON.parse(JSON.stringify(posted)) as unknown[];
+    return { handlers, button, box, sent };
+  };
+
+  it("a written answer is sent when the box loses focus", () => {
+    const p = written();
+    p.handlers.change?.({ target: p.box });
+    assert.deepEqual(p.sent(), [{ type: "text", value: "my idea" }]);
+  });
+
+  it("pressing a button sends the written answer first, once, so the press is not lost to a redraw", () => {
+    const p = written();
+    p.handlers.mousedown?.(p.button("next")); // focus leaves the box now
+    p.handlers.change?.({ target: p.box }); // ...which must not redraw the page
+    assert.deepEqual(p.sent(), []);
+    p.handlers.click?.(p.button("next"));
+    assert.deepEqual(p.sent(), [
+      { type: "text", value: "my idea" },
+      { type: "next" },
+    ]);
+  });
+
+  it("a press that ends outside a button does not hold back the next written answer", () => {
+    const p = written();
+    p.handlers.mousedown?.(p.button("next"));
+    p.handlers.click?.({ target: { closest: () => null } });
+    p.handlers.change?.({ target: p.box });
+    assert.deepEqual(p.sent(), [{ type: "text", value: "my idea" }]);
   });
 
   it("keys do nothing while typing, or with a modifier, or outside 1 to 4", () => {
@@ -332,6 +388,10 @@ describe("parseQuizStripMessage", () => {
     });
     assert.deepEqual(parse({ type: "refresh" }, { ...msg, refresh: true }), {
       type: "refresh",
+    });
+    assert.equal(parse({ type: "retry" }, msg), null);
+    assert.deepEqual(parse({ type: "retry" }, { ...msg, retry: true }), {
+      type: "retry",
     });
   });
 

@@ -23,7 +23,14 @@ export type QuizStripModel =
       history: History;
       canRetry: boolean;
     }
-  | { kind: "message"; text: string; website?: boolean; refresh?: boolean };
+  | {
+      kind: "message";
+      text: string;
+      website?: boolean;
+      refresh?: boolean;
+      /** A quiz already taken, with attempts left: Try again starts the next one. */
+      retry?: boolean;
+    };
 
 /** `n` is the number on the button and the key (1 to 4), not a list position. */
 export type QuizStripMessage =
@@ -50,9 +57,12 @@ label{color:var(--vscode-descriptionForeground);font-size:12px}
 .nav .ghost,.nav .big{flex:1}
 `;
 
-const SCRIPT = `const vs=acquireVsCodeApi();
-document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
-document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer")vs.postMessage({type:"text",value:t.value})});
+// A written answer goes out when the box loses focus. Pressing a button also takes the focus, and the page redraws
+// when the answer arrives, which would eat the press: so a press sends the answer itself, just before its own message.
+const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false;
+document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
+document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const a=document.getElementById("answer");if(a)vs.postMessage({type:"text",value:a.value});const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)vs.postMessage({type:"text",value:t.value})});
 document.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
 
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
@@ -132,7 +142,8 @@ export function quizStripHtml(
         ? resultBody(model)
         : `<div class="task" role="status">${esc(model.text)}</div>
 ${model.website ? '<button class="big" data-type="website">Open on the website</button>' : ""}
-${model.refresh ? '<button class="big" data-type="refresh">Look again</button>' : ""}`;
+${model.refresh ? '<button class="big" data-type="refresh">Look again</button>' : ""}
+${model.retry ? '<button class="big" data-type="retry">Try again</button>' : ""}`;
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -154,6 +165,7 @@ export function parseQuizStripMessage(
   if (model.kind === "message") {
     if (type === "website" && model.website) return { type };
     if (type === "refresh" && model.refresh) return { type };
+    if (type === "retry" && model.retry) return { type };
     return null;
   }
   const history = model.history;
