@@ -279,6 +279,7 @@ export function createTasksService({
         description,
         plainText: markdownToPlainText(description),
         priority: body.priority ?? "medium",
+        category: body.category ?? null,
         dueOn: body.dueOn ?? null,
         assigneeId,
         createdBy: userId,
@@ -333,6 +334,7 @@ export function createTasksService({
         assignee: query.assignee === "me" ? userId : query.assignee,
         creatorId: query.creator,
         priority: query.priority,
+        category: query.category,
         roomId: query.roomId,
         overdueBefore: query.overdue ? indiaClock(now).date : undefined,
         stuckBefore: query.stuck ? stuckBefore(now) : undefined,
@@ -456,6 +458,9 @@ export function createTasksService({
           patch.dueOn = body.dueOn;
           log("due", was, body.dueOn);
         }
+      }
+      if (body.category !== undefined && body.category !== task.category) {
+        patch.category = body.category;
       }
       if (body.priority !== undefined && body.priority !== task.priority) {
         patch.priority = body.priority;
@@ -713,6 +718,7 @@ export function createTasksService({
         description,
         plainText: markdownToPlainText(description),
         priority: body.priority ?? "medium",
+        category: body.category ?? null,
         dueOn: body.dueOn ?? null,
         assigneeId,
         createdBy: userId,
