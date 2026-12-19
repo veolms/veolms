@@ -799,6 +799,243 @@ await test("a retry with a changed answer that runs out of time is still graded"
   assert.notEqual(row2.status, "in_progress");
 });
 
+await test("try 1 is unchanged after try 2 is submitted", async () => {
+  const { assignmentId, learner } = await freshAssignment("tryagain14", 3);
+  const first = await takeQuiz(learner, assignmentId, FIRST_TRY);
+  const snapshot = async () => ({
+    attempt: await flow.database
+      .selectFrom("quiz_attempts")
+      .select(["score_obtained", "is_passed", "submitted_at"])
+      .where("id", "=", first.attempt.id)
+      .executeTakeFirstOrThrow(),
+    answers: await flow.database
+      .selectFrom("quiz_attempt_answers")
+      .select([
+        "question_id",
+        "response_value",
+        "is_correct",
+        "points_awarded",
+        "grade_source",
+      ])
+      .where("attempt_id", "=", first.attempt.id)
+      .orderBy("question_id")
+      .execute(),
+  });
+  const before = await snapshot();
+  assert.equal(before.answers.length, 3);
+
+  const second = await startAttempt(learner, assignmentId);
+  await saveAnswers(
+    learner,
+    second.id,
+    choose(second, { "Which runs first?": ["Synchronous code"] }),
+  );
+  await submitAttempt(learner, second.id);
+
+  assert.deepEqual(await snapshot(), before);
+});
+
+await test("starting after the last try gives 409 MAX_ATTEMPTS_REACHED", async () => {
+  const { assignmentId, learner } = await freshAssignment("tryagain15", 2);
+  await takeQuiz(learner, assignmentId, FIRST_TRY);
+  await takeQuiz(learner, assignmentId, FIRST_TRY);
+  const third = await learner.post<unknown>(
+    `/v1/quiz-assignments/${assignmentId}/attempts`,
+    {},
+  );
+  assert.equal(third.status, 409, failure(third));
+  assert.equal(third.body.error?.code, "MAX_ATTEMPTS_REACHED");
+});
+
+await test("a new quiz version copies only matched questions and options", async () => {
+  await aiOn();
+  jevReplies = [{ score: 2, confidence: 0.9 }]; // "Use a Promise": 2 of 4
+  const NEW = "A brand new question.";
+  const course = await quizCourse();
+  const created = await admin.post<Quiz>("/v1/quizzes/complete", {
+    title: "Try again versions quiz",
+    questions: [
+      {
+        ...QUESTIONS[0]!,
+        options: [
+          { text: "Synchronous code", isCorrect: true },
+          { text: "setTimeout", isCorrect: false },
+        ],
+      },
+      QUESTIONS[1]!,
+      QUESTIONS[2]!,
+      { questionType: "short_answer", prompt: WAIT, points: 4, options: [] },
+    ],
+  });
+  assert.equal(created.status, 201, failure(created));
+  const quizId = created.body.data!.id;
+  const newestVersion = async () => {
+    const published = await admin.post<Quiz>(
+      `/v1/quizzes/${quizId}/publish`,
+      {},
+    );
+    assert.equal(published.status, 200, failure(published));
+    return published.body
+      .data!.versions.filter((v) => v.publishedAt)
+      .sort((a, b) => b.versionNumber - a.versionNumber)[0]!.id;
+  };
+  const assignmentId = await assignQuiz(
+    course,
+    await newestVersion(),
+    3,
+    "after_submit",
+  );
+  const signedUp = await signedUpLearner(flow, "tryagain16");
+  const enrolled = await enrollForFree(signedUp.client, course);
+  assert.equal(enrolled.status, 200, failure(enrolled));
+  const learner = signedUp.client;
+  const moveTo = async (versionId: string) => {
+    const moved = await admin.patch(`/v1/quiz-assignments/${assignmentId}`, {
+      quizVersionId: versionId,
+    });
+    assert.equal(moved.status, 200, failure(moved));
+  };
+  const submitWith = (attemptId: string) =>
+    learner.post<WrittenResult & Pick<QuizResult, "previousAttempt">>(
+      `/v1/quiz-attempts/${attemptId}/submit`,
+      {},
+    );
+
+  // Try 1 on version 1: the first two wrong, the true/false right, w written.
+  const first = await startAttempt(learner, assignmentId);
+  const picked = choose(first, {
+    "Which runs first?": ["setTimeout"],
+    "Which are even?": ["2", "7"],
+    "Water is wet.": ["True"],
+  });
+  const saved = await learner.put(`/v1/quiz-attempts/${first.id}/answers`, {
+    answers: [
+      ...Object.entries(picked).map(([id, selectedOptionIds]) => ({
+        questionId: id,
+        responseValue: { selectedOptionIds },
+      })),
+      {
+        questionId: questionId(first, WAIT),
+        responseValue: { selectedOptionIds: [], textResponse: "Use a Promise" },
+      },
+    ],
+  });
+  assert.equal(saved.status, 200, failure(saved));
+  const one = await submitWith(first.id);
+  assert.equal(one.status, 200, failure(one));
+  assert.equal(one.body.data!.status, "graded");
+  const callsBefore = jevCalls.length;
+
+  // Version 2: q1's wrong option is reworded, q2's options all read "Yes",
+  // and a question is added. q3 and w are untouched.
+  const q1Edit = await admin.patch(
+    `/v1/quizzes/${quizId}/questions/${questionId(first, "Which runs first?")}`,
+    {
+      options: [
+        { text: "Synchronous code", isCorrect: true },
+        { text: "setTimeout(fn, 0)", isCorrect: false },
+      ],
+    },
+  );
+  assert.equal(q1Edit.status, 200, failure(q1Edit));
+  const q2Edit = await admin.patch(
+    `/v1/quizzes/${quizId}/questions/${questionId(first, "Which are even?")}`,
+    {
+      options: [
+        { text: "Yes", isCorrect: true },
+        { text: "Yes", isCorrect: false },
+      ],
+    },
+  );
+  assert.equal(q2Edit.status, 200, failure(q2Edit));
+  const added = await admin.post(`/v1/quizzes/${quizId}/questions`, {
+    questionType: "true_false",
+    prompt: NEW,
+    points: 5,
+    options: [
+      { text: "True", isCorrect: true },
+      { text: "False", isCorrect: false },
+    ],
+  });
+  assert.equal(added.status, 200, failure(added));
+  await moveTo(await newestVersion());
+
+  const second = await startAttempt(learner, assignmentId);
+  assert.equal(second.attemptNumber, 2);
+  const v2q1 = questionId(second, "Which runs first?");
+  const v2q2 = questionId(second, "Which are even?");
+  const v2q3 = questionId(second, "Water is wet.");
+  const v2q4 = questionId(second, NEW);
+  const v2w = questionId(second, WAIT);
+  assert.equal(
+    second.answers[v2q1],
+    undefined,
+    "the picked option was reworded",
+  );
+  assert.deepEqual(second.answers[v2q3], {
+    selectedOptionIds: choose(second, { "Water is wet.": ["True"] })[v2q3],
+  });
+  assert.equal(second.answers[v2q2], undefined, "two options read the same");
+  assert.equal(second.answers[v2q4], undefined, "a new question");
+  assert.deepEqual(second.answers[v2w], {
+    selectedOptionIds: [],
+    textResponse: "Use a Promise",
+  });
+  const wrong = second.lastTry!.wrongQuestionIds!;
+  assert.ok(
+    wrong.includes(v2q1) && wrong.includes(v2q2),
+    "listed though blank",
+  );
+  assert.ok(!wrong.includes(v2q4));
+
+  // The learner fills the blanks and leaves w as it was.
+  const firstOptionOf = (attempt: LearnerQuizAttempt, id: string) =>
+    attempt.questions.find((q) => q.id === id)!.options[0]!.id;
+  await saveAnswers(learner, second.id, {
+    ...choose(second, {
+      "Which runs first?": ["Synchronous code"],
+      [NEW]: ["True"],
+    }),
+    [v2q2]: [firstOptionOf(second, v2q2)],
+  });
+  const two = await submitWith(second.id);
+  assert.equal(two.status, 200, failure(two));
+  assert.equal(two.body.data!.status, "graded", "never stuck at submitted");
+  assert.equal(
+    writtenIn(two.body.data!, second, WAIT).pointsAwarded,
+    2,
+    "kept through the lineage",
+  );
+  assert.equal(jevCalls.length, callsBefore, "no new AI call");
+  assert.equal(two.body.data!.previousAttempt?.sameQuizVersion, false);
+
+  // Version 3: w's maximum is shorter than the answer it already holds.
+  const limited = await admin.patch(`/v1/quizzes/${quizId}/questions/${v2w}`, {
+    answerLimits: { minLength: 0, maxLength: 5 },
+  });
+  assert.equal(limited.status, 200, failure(limited));
+  await moveTo(await newestVersion());
+  const third = await startAttempt(learner, assignmentId); // start succeeds
+  assert.equal(third.attemptNumber, 3);
+  const v3w = questionId(third, WAIT);
+  assert.equal(third.answers[v3w]?.textResponse, "Use a Promise");
+  const v3q2 = questionId(third, "Which are even?");
+  await saveAnswers(learner, third.id, {
+    [v3q2]: [firstOptionOf(third, v3q2)],
+  });
+  const refused = await submitWith(third.id);
+  assert.equal(refused.status, 400, failure(refused));
+  assert.equal(refused.body.error?.code, "ANSWER_TOO_LONG");
+  const issues = (
+    refused.body.error as { issues?: { path: string }[] } | undefined
+  )?.issues;
+  assert.deepEqual(
+    issues?.map((issue) => issue.path),
+    [`/questions/${v3w}`],
+  );
+  await aiOff();
+});
+
 await aiOff();
 
 await flow.close();
