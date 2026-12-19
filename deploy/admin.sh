@@ -119,7 +119,9 @@ if [ "$(printf '%s' "$result" | tail -1)" != "OK" ]; then
   exit 0
 fi
 ok "Admin account created for $ADMIN_EMAIL"
-printf '\n  Sign in at:\n\n    %s%s%s\n\n' "$bold" "$SITE" "$reset"
-printf '  Email is not set up yet, so your first sign-in code is shown here:\n\n    %s' "$bold"
-bash ./veolms login "$ADMIN_EMAIL" || true
-printf '%s\n  Enter it on the sign-in page. Need another? Run %s./veolms login %s%s\n' "$reset" "$bold" "$ADMIN_EMAIL" "$reset"
+# The first code is made when the owner asks for it on the sign-in page, so it
+# is fresh then (it lasts 10 minutes). The installer shows it at the end.
+umask 077
+printf '%s\n' "$ADMIN_EMAIL" > .first-login
+printf '\n  Sign in at %s%s%s with %s. Your first sign-in code is shown at the end of setup.\n' "$bold" "$SITE" "$reset" "$ADMIN_EMAIL"
+printf '  Or any time: %s./veolms login %s%s\n' "$bold" "$ADMIN_EMAIL" "$reset"

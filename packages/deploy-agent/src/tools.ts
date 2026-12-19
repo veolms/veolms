@@ -7,6 +7,8 @@ import {
   FEATURES,
   newWebhookSecret,
   publicSummary,
+  EMAIL_FEATURES,
+  restoreSettings,
   saveSettings,
   testFeature,
   type Feature,
@@ -550,6 +552,9 @@ const configureFeature = defineTool({
       `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
     if (test) lines.push(`Test: ${test}`);
+    // Email that cannot log in would stop sign-in codes arriving: put the old settings back.
+    if (EMAIL_FEATURES.includes(feature) && test?.includes("could not log in"))
+      return `${definition.title} was NOT kept: the server refused the login, so the earlier settings were put back (${await restoreSettings(ssh)}). Check the user name and password and try again.\n${lines.join("\n")}`;
     if (webhookSecret) {
       const webhook = [
         "In Razorpay: Account & Settings → Webhooks → Add New Webhook.",

@@ -202,6 +202,9 @@ main() {
       run_tty "$SUDO bash ./admin.sh$ADMIN_PASS${YES:+ --yes}" || true
       # Then how learners sign in: Google and email (each can be skipped).
       if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras --with google_sign_in,email || true; fi
+      # The first sign-in code (made when the owner asks for it), then a thank-you.
+      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_tty "$SUDO bash ./veolms first-login" || true; fi
+      run_tty "$SUDO bash ./veolms done" || true
       ;;
   esac
 }
