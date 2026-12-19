@@ -143,7 +143,7 @@ export function createDirectService(
     async card(userId: string, peerId: string) {
       if (
         isAssistantUserId(peerId) &&
-        !(await access.canUseAssistant(database, userId))
+        !(await access.canUseAssistant(database, userId, peerId))
       ) {
         throw ChatErrors.userNotFound();
       }

@@ -1,6 +1,8 @@
 import { createCache } from "@veolms/api-core";
 import type { ChatSenderRole } from "@veolms/contracts";
 import {
+  CLAUDE_ASSISTANT_USER_ID,
+  VEO_AGENT_USER_ID,
   isAssistantUserId,
   type DatabaseExecutor as Executor,
 } from "@veolms/database";
@@ -386,8 +388,15 @@ export function createChatAccess(repository: ChatRepository) {
      * they hold an allowed platform role, and (during a test phase) they
      * are on the exact list of allowed people. Never the assistant itself.
      */
-    async canUseAssistant(db: Executor, userId: string): Promise<boolean> {
-      if (!config.ASSISTANT_ENABLED || isAssistantUserId(userId)) return false;
+    async canUseAssistant(
+      db: Executor,
+      userId: string,
+      assistantId: string = CLAUDE_ASSISTANT_USER_ID,
+    ): Promise<boolean> {
+      if (isAssistantUserId(userId)) return false;
+      // The VeoLMS Agent is for everyone who is signed in.
+      if (assistantId === VEO_AGENT_USER_ID) return config.VEO_AGENT_ENABLED;
+      if (!config.ASSISTANT_ENABLED) return false;
       return assistantAccessCache.fetch(userId, async () => {
         const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
         if (

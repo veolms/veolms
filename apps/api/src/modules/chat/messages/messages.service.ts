@@ -190,7 +190,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (isSystemNoticesUserId(userId)) return { peerId: peer.user_id };
       if (isSystemNoticesUserId(peer.user_id)) throw ChatErrors.noticesOnly();
       if (isAssistantUserId(peer.user_id)) {
-        if (!(await access.canUseAssistant(database, userId))) {
+        if (!(await access.canUseAssistant(database, userId, peer.user_id))) {
           throw ChatErrors.assistantNotAllowed();
         }
         return { peerId: peer.user_id };
@@ -806,6 +806,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (result.outcome === "sent") {
         await options.beforePublish?.();
         await publishMessage("message", message);
+        for (const listener of runtime.messageSentListeners) {
+          try {
+            listener({ roomId, seq, senderId: userId });
+          } catch (error) {
+            runtime.logger.warn({ err: error }, "message listener failed");
+          }
+        }
         // Phone pushes: the notification worker decides who gets one.
         await queueMessagePush({
           roomId,
