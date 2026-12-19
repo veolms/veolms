@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  carryAnswer,
+  keptWrittenGrade,
+  matchAcrossVersions,
+  normaliseOptionText,
+  wrongLastTime,
+} from "./attempt.try-again.ts";
+
+const opts = (...texts: string[]) =>
+  texts.map((t, i) => ({ id: `o${i}`, text: t }));
+const withIds = (pairs: [string, string][]) =>
+  pairs.map(([id, text]) => ({ id, text }));
+
+await test("normaliseOptionText trims and collapses whitespace", () => {
+  assert.equal(normaliseOptionText("  a   b\n c "), "a b c");
+});
+
+await test("an option carries over by its text, case kept", () => {
+  const oldOptions = withIds([["old1", "Promise"]]);
+  const base = {
+    questionType: "single_choice",
+    sameVersion: false,
+    old: { selectedOptionIds: ["old1"] },
+    oldOptions,
+  };
+  assert.deepEqual(
+    carryAnswer({ ...base, newOptions: withIds([["new1", " Promise "]]) }),
+    { selectedOptionIds: ["new1"] },
+  );
+  assert.equal(
+    carryAnswer({ ...base, newOptions: withIds([["new1", "promise"]]) }),
+    null,
+  );
+});
+
+await test("duplicate texts among the new options leave the question blank", () => {
+  assert.equal(
+    carryAnswer({
+      questionType: "single_choice",
+      sameVersion: false,
+      old: { selectedOptionIds: ["old1"] },
+      oldOptions: withIds([["old1", "Yes"]]),
+      newOptions: withIds([
+        ["n1", "Yes"],
+        ["n2", "Yes "],
+      ]),
+    }),
+    null,
+  );
+});
+
+await test("a partly matched multiple choice is left blank", () => {
+  assert.equal(
+    carryAnswer({
+      questionType: "multiple_choice",
+      sameVersion: false,
+      old: { selectedOptionIds: ["old1", "old2"] },
+      oldOptions: withIds([
+        ["old1", "A"],
+        ["old2", "B"],
+      ]),
+      newOptions: withIds([["n1", "A"]]),
+    }),
+    null,
+  );
+});
+
+await test("the same version copies ids as they are, even with duplicate texts", () => {
+  const options = withIds([
+    ["o1", "Yes"],
+    ["o2", "Yes"],
+  ]);
+  assert.deepEqual(
+    carryAnswer({
+      questionType: "single_choice",
+      sameVersion: true,
+      old: { selectedOptionIds: ["o2"] },
+      oldOptions: options,
+      newOptions: options,
+    }),
+    { selectedOptionIds: ["o2"] },
+  );
+});
+
+await test("a written answer is copied unchanged, even over the new limit", () => {
+  const old = { selectedOptionIds: [], textResponse: "x".repeat(5000) };
+  assert.deepEqual(
+    carryAnswer({
+      questionType: "short_answer",
+      sameVersion: false,
+      old,
+      oldOptions: [],
+      newOptions: [],
+    }),
+    old,
+  );
+});
+
+await test("a blank old answer copies nothing", () => {
+  assert.equal(
+    carryAnswer({
+      questionType: "short_answer",
+      sameVersion: true,
+      old: { selectedOptionIds: [], textResponse: "  " },
+      oldOptions: opts(),
+      newOptions: opts(),
+    }),
+    null,
+  );
+});
+
+await test("a question is followed back through its lineage", () => {
+  const lineage = [
+    { question_id: "q3", ancestor_id: "q3" },
+    { question_id: "q3", ancestor_id: "q2" },
+    { question_id: "q3", ancestor_id: "q1" },
+    { question_id: "q9", ancestor_id: "q9" },
+  ];
+  assert.deepEqual(
+    [...matchAcrossVersions(["q3", "q9"], lineage, new Set(["q1"]))],
+    [["q3", "q1"]],
+  );
+});
+
+await test("wrongLastTime lists partly right, wrong and missing rows", () => {
+  const matched = new Map([
+    ["newA", "a"],
+    ["newB", "b"],
+    ["newC", "c"],
+    ["newD", "d"],
+    ["newE", "e"],
+  ]);
+  const oldPoints = new Map([
+    ["a", 5],
+    ["b", 5],
+    ["c", 0],
+    ["d", 5],
+    ["e", 5],
+  ]);
+  assert.deepEqual(
+    wrongLastTime({
+      matched,
+      oldPoints,
+      oldAnswers: [
+        { question_id: "a", points_awarded: 2.5 },
+        { question_id: "b", points_awarded: 5 },
+        { question_id: "c", points_awarded: 0 },
+        { question_id: "d", points_awarded: null },
+      ],
+    }),
+    ["newA", "newE"],
+  );
+  assert.deepEqual(wrongLastTime({ matched, oldPoints, oldAnswers: [] }), []);
+});
+
+const earlier = (over: Record<string, unknown> = {}) => ({
+  response_value: { selectedOptionIds: [], textResponse: "a" },
+  points_awarded: 2.5 as number | null,
+  is_correct: false as boolean | null,
+  grade_source: "ai" as "ai" | "rule" | "key" | null,
+  ai_score: 50 as number | null,
+  ai_confidence: 0.9 as number | null,
+  ai_feedback: "ok" as string | null,
+  ai_unsure: false,
+  ...over,
+});
+
+await test("an unchanged AI grade is kept", () => {
+  const kept = keptWrittenGrade({
+    currentText: "a",
+    earlier: earlier(),
+    earlierPoints: 5,
+    points: 5,
+  });
+  assert.equal(kept?.pointsAwarded, 2.5);
+  assert.equal(kept?.gradeSource, "ai");
+  assert.deepEqual(kept?.ai, {
+    ai_score: 50,
+    ai_confidence: 0.9,
+    ai_feedback: "ok",
+    ai_unsure: false,
+  });
+});
+
+await test("a kept grade scales to the question's new points", () => {
+  const kept = keptWrittenGrade({
+    currentText: "a",
+    earlier: earlier({ points_awarded: 2 }),
+    earlierPoints: 4,
+    points: 5,
+  });
+  assert.equal(kept?.pointsAwarded, 2.5);
+});
+
+await test("an edited answer, no earlier score or a rule grade is not kept", () => {
+  const base = { currentText: "a", earlierPoints: 5, points: 5 };
+  assert.equal(
+    keptWrittenGrade({ ...base, currentText: "b", earlier: earlier() }),
+    null,
+  );
+  assert.equal(
+    keptWrittenGrade({ ...base, earlier: earlier({ points_awarded: null }) }),
+    null,
+  );
+  assert.equal(
+    keptWrittenGrade({ ...base, earlier: earlier({ grade_source: "rule" }) }),
+    null,
+  );
+});
+
+await test("the text is cleaned before it is compared", () => {
+  assert.notEqual(
+    keptWrittenGrade({
+      currentText: "a  \r\n",
+      earlier: earlier(),
+      earlierPoints: 5,
+      points: 5,
+    }),
+    null,
+  );
+});

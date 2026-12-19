@@ -1,0 +1,141 @@
+import { cleanQuizTextAnswer, type QuizResponseValue } from "@veolms/contracts";
+import type { QuizGradeSource } from "@veolms/database";
+import { hasQuizAnswer } from "../shared/quiz.grading.ts";
+
+/**
+ * The rules for filling a new try with the last one's answers, kept free of
+ * the database so they can be tested on their own.
+ */
+
+export const normaliseOptionText = (text: string) =>
+  text.trim().replace(/\s+/gu, " ");
+
+/** New question id -> the old question it came from, through the lineage. */
+export function matchAcrossVersions(
+  newQuestionIds: readonly string[],
+  lineage: readonly { question_id: string; ancestor_id: string }[],
+  oldQuestionIds: ReadonlySet<string>,
+): Map<string, string> {
+  const matched = new Map<string, string>();
+  for (const id of newQuestionIds) {
+    const ancestor = lineage.find(
+      (row) => row.question_id === id && oldQuestionIds.has(row.ancestor_id),
+    );
+    if (ancestor) matched.set(id, ancestor.ancestor_id);
+  }
+  return matched;
+}
+
+/**
+ * The answer to put in the new try, or null to leave the question blank.
+ * Options of another quiz version match by text; anything unclear stays blank.
+ */
+export function carryAnswer(input: {
+  questionType: string;
+  sameVersion: boolean;
+  old: QuizResponseValue;
+  oldOptions: readonly { id: string; text: string }[];
+  newOptions: readonly { id: string; text: string }[];
+}): QuizResponseValue | null {
+  const { old } = input;
+  if (!hasQuizAnswer(old)) return null;
+  if (input.questionType === "short_answer" || input.sameVersion) return old;
+
+  const newIdByText = new Map<string, string>();
+  for (const option of input.newOptions) {
+    const text = normaliseOptionText(option.text);
+    if (newIdByText.has(text)) return null; // two options read the same
+    newIdByText.set(text, option.id);
+  }
+  const selectedOptionIds: string[] = [];
+  for (const id of old.selectedOptionIds) {
+    const oldOption = input.oldOptions.find((option) => option.id === id);
+    const newId =
+      oldOption && newIdByText.get(normaliseOptionText(oldOption.text));
+    if (!newId) return null;
+    selectedOptionIds.push(newId);
+  }
+  return { selectedOptionIds };
+}
+
+/**
+ * New question ids that did not earn full marks last time. With no answer
+ * rows at all (an imported try) nothing is marked; otherwise a missing row
+ * counts as 0 marks.
+ */
+export function wrongLastTime(input: {
+  matched: ReadonlyMap<string, string>;
+  oldPoints: ReadonlyMap<string, number>;
+  oldAnswers: readonly { question_id: string; points_awarded: number | null }[];
+}): string[] {
+  if (input.oldAnswers.length === 0) return [];
+  const awarded = new Map(
+    input.oldAnswers.map((row) => [row.question_id, row.points_awarded]),
+  );
+  return [...input.matched]
+    .filter(([, oldId]) => {
+      const marks = awarded.has(oldId) ? awarded.get(oldId) : 0;
+      return marks !== null && (marks ?? 0) < (input.oldPoints.get(oldId) ?? 0);
+    })
+    .map(([newId]) => newId);
+}
+
+/**
+ * An earlier AI mark for the same written text, scaled to the question's
+ * points now, so the AI is not asked again. Rule and key grades are cheap
+ * and simply graded again.
+ */
+export function keptWrittenGrade(input: {
+  currentText: string;
+  earlier: {
+    response_value: unknown;
+    points_awarded: number | null;
+    is_correct: boolean | null;
+    grade_source: QuizGradeSource | null;
+    ai_score: number | null;
+    ai_confidence: number | null;
+    ai_feedback: string | null;
+    ai_unsure: boolean;
+  };
+  earlierPoints: number;
+  points: number;
+}): {
+  pointsAwarded: number;
+  isCorrect: boolean;
+  gradeSource: QuizGradeSource;
+  ai: {
+    ai_score: number | null;
+    ai_confidence: number | null;
+    ai_feedback: string | null;
+    ai_unsure: boolean;
+  };
+} | null {
+  const { earlier, points } = input;
+  if (earlier.points_awarded === null || earlier.grade_source !== "ai") {
+    return null;
+  }
+  const before = (earlier.response_value as QuizResponseValue | null)
+    ?.textResponse;
+  if (
+    cleanQuizTextAnswer(input.currentText) !== cleanQuizTextAnswer(before ?? "")
+  ) {
+    return null;
+  }
+  const pointsAwarded =
+    input.earlierPoints > 0
+      ? Math.round(
+          ((earlier.points_awarded * points) / input.earlierPoints) * 100,
+        ) / 100
+      : 0;
+  return {
+    pointsAwarded,
+    isCorrect: pointsAwarded >= points,
+    gradeSource: "ai",
+    ai: {
+      ai_score: earlier.ai_score,
+      ai_confidence: earlier.ai_confidence,
+      ai_feedback: earlier.ai_feedback,
+      ai_unsure: earlier.ai_unsure,
+    },
+  };
+}

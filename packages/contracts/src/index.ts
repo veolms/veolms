@@ -35,6 +35,7 @@ export * from "./error.ts";
 export * from "./quiz.ts";
 export * from "./quiz-answer-rules.ts";
 export * from "./quiz-answer-text.ts";
+export * from "./quiz-try-again.ts";
 export * from "./coding-practice.ts";
 export * from "./question-ai.ts";
 export * from "./ai.ts";
