@@ -431,6 +431,35 @@ export function publicSummary(
 }
 
 /** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
+const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
+
+/** Email that does not log in would stop sign-in codes arriving, so it is not kept. */
+export const EMAIL_FEATURES: FeatureId[] = [
+  "email",
+  "email_ses",
+  "email_resend",
+];
+
+/** Puts back the settings from just before the last save, and restarts. */
+export async function restoreSettings(ssh: Shell): Promise<string> {
+  const script = [
+    "set -e",
+    `cd ${VEOLMS_DIR}`,
+    "[ -f .env.before-settings ] || { echo NO_BACKUP; exit 0; }",
+    "cp -p .env.before-settings .env",
+    "docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1",
+    "set +e",
+    `for i in $(seq 1 40); do if ${API_READY_CHECK}; then echo READY; exit 0; fi; sleep 3; done`,
+    "echo NOT_READY",
+  ].join("\n");
+  const result = await ssh.execRoot(script, { timeoutMs: 240_000 });
+  if (result.output.includes("NO_BACKUP"))
+    return "There was nothing to put back.";
+  return result.output.includes("READY") && !result.output.includes("NOT_READY")
+    ? "The earlier settings are back and the academy is answering."
+    : "Could not confirm the academy came back: check ./veolms status.";
+}
+
 export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
@@ -443,7 +472,7 @@ export async function saveSettings(
     `{ k=$0; sub(/=.*/,"",k); if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
     `END { for (j=1;j<=n;j++) if (!(o[j] in d)) print o[j] "=" q v[o[j]] q }`,
   ].join("\n");
-  const ready = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
+  const ready = API_READY_CHECK;
   const script = [
     "set -e",
     `cd ${VEOLMS_DIR} 2>/dev/null || { echo NOT_INSTALLED; exit 0; }`,
