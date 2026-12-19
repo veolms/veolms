@@ -295,7 +295,12 @@ fi
 if [ -n "$admin_done" ]; then
   ok "Admin account created for $ADMIN_EMAIL"
   printf '\n  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
-  printf '  Until you set up email, your sign-in code appears here: %s./veolms codes%s\n' "$bold" "$reset"
+  # Email is not set up yet, so a code can't be emailed. Show the first one here;
+  # it proves you control this server, and Platform settings sets up email later.
+  printf '  Email is not set up yet, so your first sign-in code is shown here:\n\n    %s' "$bold"
+  bash ./veolms login "$ADMIN_EMAIL" || true
+  printf '%s\n  Enter it on the sign-in page. Need another? Run %s./veolms login %s%s\n' "$reset" "$bold" "$ADMIN_EMAIL" "$reset"
+  printf '  After you set up email in Platform settings, codes are emailed as usual.\n'
 elif [ "$setup_status" = "403" ]; then
   printf '  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
 else
