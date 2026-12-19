@@ -1010,42 +1010,28 @@ export default function AcademyLayout() {
   useLayoutEffect(() => {
     navigateToRef.current = navigateTo;
   }, [navigateTo]);
+  const originSectionPath = workspaceNavigationItems.find(
+    ([label]) => label === originSectionValue,
+  )?.[2]?.routeLink;
+  const originBackPath =
+    hasValidNavigationOrigin &&
+    route.kind === "course-overview" &&
+    isLearningRoutePath(originPathValue as string)
+      ? (originSectionPath ??
+        getFallbackNavigationPath(location.pathname, workspaceNavigationItems))
+      : (originPathValue as string);
+  const navigateBackPath =
+    lessonReturnPath ??
+    (hasValidNavigationOrigin
+      ? originBackPath
+      : getFallbackNavigationPath(location.pathname, workspaceNavigationItems));
+
   const navigateBackToOrigin = useCallback(() => {
     // A lesson opened straight from its address is recorded as its own
     // origin. Going "back" from a course's page to it is what the reader
     // left, so the origin's menu section is gone to instead.
-    const originSectionPath = workspaceNavigationItems.find(
-      ([label]) => label === originSectionValue,
-    )?.[2]?.routeLink;
-    const originPath =
-      hasValidNavigationOrigin &&
-      route.kind === "course-overview" &&
-      isLearningRoutePath(originPathValue as string)
-        ? (originSectionPath ??
-          getFallbackNavigationPath(
-            location.pathname,
-            workspaceNavigationItems,
-          ))
-        : (originPathValue as string);
-    const targetPath =
-      lessonReturnPath ??
-      (hasValidNavigationOrigin
-        ? originPath
-        : getFallbackNavigationPath(
-            location.pathname,
-            workspaceNavigationItems,
-          ));
-    navigateTo(targetPath, { replace: true });
-  }, [
-    hasValidNavigationOrigin,
-    lessonReturnPath,
-    location.pathname,
-    navigateTo,
-    originPathValue,
-    originSectionValue,
-    route.kind,
-    workspaceNavigationItems,
-  ]);
+    navigateTo(navigateBackPath, { replace: true });
+  }, [navigateBackPath, navigateTo]);
   const exitSettings = useCallback(() => {
     const destination = settingsReturnLocationRef.current;
     const sourcePath = locationPathRef.current;
@@ -2110,6 +2096,7 @@ export default function AcademyLayout() {
             learningMotionStageRef={learningMotionStageRef}
             onNavigatePage={navigateTo}
             onNavigateBack={navigateBackToOrigin}
+            navigateBackPath={navigateBackPath}
             navigateBackSection={
               lessonReturnPath
                 ? LESSON_RETURN_LABEL

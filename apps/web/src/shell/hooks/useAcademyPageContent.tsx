@@ -103,6 +103,7 @@ export interface UseAcademyPageContentArgs {
   initialGuestHomePage: GuestHomePageResponse | undefined;
   initialPublishedCoursePage:
     { courses: CourseSummary[]; nextCursor?: string | undefined } | undefined;
+  navigateBackPath?: string;
   navigateBackSection: string | undefined;
   onExitSettings: (() => void) | undefined;
   onNavigateBack: (() => void) | undefined;
@@ -238,6 +239,7 @@ export function useAcademyPageContent({
   initialGuestHomeCopy,
   initialGuestHomePage,
   initialPublishedCoursePage,
+  navigateBackPath,
   navigateBackSection,
   onExitSettings,
   onNavigateBack,
@@ -600,6 +602,7 @@ export function useAcademyPageContent({
             onNavigateCourses={
               onNavigateBack ?? (() => onNavigatePage("/courses"))
             }
+            backHref={onNavigateBack ? navigateBackPath : "/courses"}
             backSection={onNavigateBack ? navigateBackSection : "Courses"}
             onNavigatePage={onNavigatePage}
             role={role}
