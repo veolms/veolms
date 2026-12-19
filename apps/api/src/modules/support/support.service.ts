@@ -922,9 +922,26 @@ export function createSupportService({
     return removed.map((row) => row.id);
   }
 
+  /** An unfinished ticket of this person that looks like this text. */
+  async function similarOpenTicket(userId: string, content: string) {
+    const title = titleFrom(
+      markdownToPlainText(content.trim()),
+      "Problem report",
+    );
+    const found = await supportRepository.findSimilarOpenTicket(
+      database,
+      userId,
+      title,
+    );
+    return found
+      ? { id: found.id, number: Number(found.number), title: found.title }
+      : null;
+  }
+
   return {
     createTicket,
     withdrawTicket,
+    similarOpenTicket,
     listMine,
     unreadCount,
     getTicket,

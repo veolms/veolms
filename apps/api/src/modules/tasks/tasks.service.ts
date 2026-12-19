@@ -933,9 +933,26 @@ export function createTasksService({
     };
   }
 
+  /** An open task of the assignee that looks like `title` (the agent's duplicate check). */
+  async function similarOpen(
+    userId: string,
+    assigneeId: string | null,
+    title: string,
+  ): Promise<{ id: string; title: string } | null> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    return await repository.findSimilarOpen(database, assigneeId, title);
+  }
+
+  /** Whether this person is on the team (may make and be given tasks). */
+  async function isTeamMember(userId: string): Promise<boolean> {
+    return await access.isTeamMember(userId);
+  }
+
   return {
     create,
     createFromMessage,
+    similarOpen,
+    isTeamMember,
     uploadAttachment,
     openAttachment,
     list,
