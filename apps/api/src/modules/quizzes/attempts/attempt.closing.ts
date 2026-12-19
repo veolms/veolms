@@ -239,6 +239,7 @@ export async function gradeLockedAttempt(
       points_awarded: 0,
       grade_source: "key",
       ai_score: null,
+      ai_confidence: null,
       ai_feedback: null,
       ai_unsure: false,
       time_spent_seconds: null,
