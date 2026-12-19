@@ -177,7 +177,8 @@ test("storage recommends VeoLMS Media first and offers an own bucket instead", (
   const media = FEATURES.storage;
   assert.match(media.title, /VeoLMS Media/);
   assert.match(media.title, /recommended/);
-  assert.equal(media.alternative?.id, "storage_own");
+  assert.ok(media.menu?.options.some((o) => o.id === "storage_own"));
+  assert.equal(media.menu?.default, 1);
   const keys = (id: "storage" | "storage_own") =>
     FEATURES[id].fields.map((field) => field.key);
   // VeoLMS Media also needs its encoding endpoint; an own bucket has none.
@@ -191,4 +192,30 @@ test("storage recommends VeoLMS Media first and offers an own bucket instead", (
   // Both ways save into the same settings, so one test proves either.
   for (const key of keys("storage_own"))
     assert.ok(keys("storage").includes(key));
+});
+
+test("each choice defaults to something that works today; VeoLMS-run options wait", () => {
+  for (const id of ["email", "google_sign_in", "storage"] as const) {
+    const menu = FEATURES[id].menu!;
+    const chosen = menu.options[menu.default - 1];
+    assert.ok(chosen, `${id} has a default`);
+    assert.ok(!chosen.soon, `${id} does not default to something unavailable`);
+  }
+  assert.ok(FEATURES.email.menu!.options[0]!.soon);
+  assert.ok(FEATURES.google_sign_in.menu!.options[0]!.soon);
+  assert.ok(!FEATURES.storage.menu!.options.some((o) => o.soon));
+});
+
+test("Amazon SES and Resend are two ways to fill in the same email settings", () => {
+  const ses = FEATURES.email_ses;
+  const resend = FEATURES.email_resend;
+  assert.equal(ses.fixed?.EMAIL_TRANSPORT, "smtp");
+  assert.equal(resend.fixed?.EMAIL_TRANSPORT, "smtp");
+  // Resend's server and login are fixed, so only its key is asked.
+  assert.equal(resend.fixed?.SMTP_HOST, "smtp.resend.com");
+  assert.equal(resend.fixed?.SMTP_USER, "resend");
+  assert.ok(resend.fields.some((f) => f.key === "SMTP_PASS" && f.secret));
+  assert.ok(ses.fields.some((f) => f.key === "SMTP_HOST"));
+  assert.match(checkValue(resend.fields[0]!, "sk_nope") ?? "", /re_/);
+  assert.equal(checkValue(resend.fields[0]!, "re_abc123"), null);
 });

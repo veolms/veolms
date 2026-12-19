@@ -4,6 +4,8 @@ import {
   authMessageResponseSchema,
   creatorRegisterRequestSchema,
   loginResponseSchema,
+  setupGoogleCallbackQuerySchema,
+  setupGoogleStartResponseSchema,
   setupTokenRequestSchema,
 } from "@veolms/contracts";
 
@@ -123,6 +125,52 @@ const setupRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.finish,
+  );
+
+  app.post(
+    "/auth/setup/google/start",
+    {
+      config: { rateLimit: perAddress(5, "1 minute") },
+      schema: {
+        operationId: "startGoogleSetup",
+        tags: ["Auth"],
+        summary: "Start the first administrator's Google sign-in",
+        description:
+          "With the setup token, returns the link to sign in with Google through the VeoLMS sign-in service.",
+        body: setupTokenRequestSchema,
+        response: {
+          200: jsonResponse(
+            "The sign-in link.",
+            setupGoogleStartResponseSchema,
+          ),
+          401: errorResponse("Invalid setup token."),
+          403: errorResponse("Setup already completed."),
+          503: errorResponse("Sign in with Google is not available."),
+        },
+      },
+    },
+    controller.googleStart,
+  );
+
+  app.get(
+    "/auth/setup/google/callback",
+    {
+      config: { rateLimit: perAddress(10, "1 minute") },
+      schema: {
+        operationId: "finishGoogleSetup",
+        tags: ["Auth"],
+        summary: "Finish the first administrator's Google sign-in",
+        description:
+          "The browser returns here from the VeoLMS sign-in service. Creates the owner, signs them in, locks setup and redirects (302) to the academy.",
+        querystring: setupGoogleCallbackQuerySchema,
+        response: {
+          401: errorResponse("The link expired or Google sign-in was refused."),
+          403: errorResponse("Setup already completed."),
+          503: errorResponse("Sign in with Google is not available."),
+        },
+      },
+    },
+    controller.googleCallback,
   );
 };
 

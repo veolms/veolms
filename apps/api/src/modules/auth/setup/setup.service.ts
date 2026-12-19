@@ -18,6 +18,15 @@ import type { SessionLocation } from "../shared/request-location.ts";
 
 const setupSessionSchema = z.object({ exp: z.number() });
 
+const GOOGLE_STATE_TTL_MS = 15 * 60_000;
+
+/** What the VeoLMS sign-in service says about the Google account. */
+const googleIdentitySchema = z.object({
+  email: z.email(),
+  name: z.string().optional(),
+  emailVerified: z.literal(true),
+});
+
 /**
  * A normalised international number: "+", country code, subscriber number,
  * 8 to 15 digits in total. This is the form sign-in looks numbers up by, so
@@ -211,6 +220,117 @@ export function createSetupService({
     forgetAcademy();
   }
 
+  // Sign in with Google through the VeoLMS sign-in service ----------------
+  // The installer asks for a link; the browser signs in with Google at the
+  // VeoLMS service, which sends it back here with a one-time ticket. The ticket
+  // is checked with the service from this server, so the browser can't forge it.
+  function signGoogleState(): string {
+    const body = Buffer.from(
+      JSON.stringify({
+        exp: Date.now() + GOOGLE_STATE_TTL_MS,
+        n: crypto.randomBytes(12).toString("hex"),
+      }),
+    ).toString("base64url");
+    const mac = crypto
+      .createHmac("sha256", config.SETUP_TOKEN)
+      .update(body)
+      .digest("base64url");
+    return `${body}.${mac}`;
+  }
+
+  function assertValidGoogleState(state: string): void {
+    const [body = "", mac = ""] = state.split(".");
+    const expected = crypto
+      .createHmac("sha256", config.SETUP_TOKEN)
+      .update(body)
+      .digest("base64url");
+    let exp = 0;
+    try {
+      const parsed = setupSessionSchema.safeParse(
+        JSON.parse(Buffer.from(body, "base64url").toString()),
+      );
+      if (parsed.success) exp = parsed.data.exp;
+    } catch {
+      // Not a state we made: exp stays 0 and it is refused below.
+    }
+    if (!mac || !secureCompare(mac, expected) || exp < Date.now()) {
+      throw new AppError(
+        401,
+        "GOOGLE_SETUP_STATE_INVALID",
+        "This sign-in link has expired. Run the setup again to get a new one.",
+      );
+    }
+  }
+
+  function requireIdService(): string {
+    if (!config.VEOLMS_ID_URL) {
+      throw new AppError(
+        503,
+        "GOOGLE_SETUP_UNAVAILABLE",
+        "Sign in with Google is not available on this server.",
+      );
+    }
+    return config.VEOLMS_ID_URL;
+  }
+
+  async function startGoogleSetup(token: string): Promise<{ url: string }> {
+    await verifySetupToken(token);
+    const idService = requireIdService();
+    const url = new URL("/v1/self-host/google", idService);
+    url.searchParams.set(
+      "return",
+      new URL("/v1/auth/setup/google/callback", config.WEB_URL).toString(),
+    );
+    url.searchParams.set("state", signGoogleState());
+    return { url: url.toString() };
+  }
+
+  async function completeGoogleSetup(
+    input: { state: string; ticket: string },
+    request: {
+      ip: string;
+      userAgent: string | null;
+      location?: SessionLocation | null;
+    },
+  ) {
+    await assertSetupOpen();
+    assertValidGoogleState(input.state);
+    const idService = requireIdService();
+
+    const response = await fetch(new URL("/v1/self-host/verify", idService), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ticket: input.ticket,
+        state: input.state,
+        domain: new URL(config.WEB_URL).host,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    const identity = googleIdentitySchema.safeParse(
+      response?.ok ? await response.json().catch(() => null) : null,
+    );
+    if (!identity.success) {
+      throw new AppError(
+        401,
+        "GOOGLE_SETUP_REJECTED",
+        "Google sign-in could not be confirmed. Run the setup again.",
+      );
+    }
+
+    const email = identity.data.email.toLowerCase();
+    const result = await registerCreator(
+      {
+        name: identity.data.name?.trim() || email.split("@")[0] || "Admin",
+        email,
+      },
+      request,
+    );
+    await configureAcademy({});
+    await finalizeSetup();
+    return result;
+  }
+
   return {
     getAcademy,
     assertSetupOpen,
@@ -219,6 +339,8 @@ export function createSetupService({
     registerCreator,
     configureAcademy,
     finalizeSetup,
+    startGoogleSetup,
+    completeGoogleSetup,
   };
 }
 
