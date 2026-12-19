@@ -3,7 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { isSameQuizAnswer, type QuizResult } from "@veolms/contracts";
+import {
+  fellShortOfFullMarks,
+  isSameQuizAnswer,
+  type QuizResult,
+} from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
@@ -179,6 +183,8 @@ export function QuizAttemptPanel({
     }
   }, [assignmentId, activeAttemptId, attemptId, result]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The answers could not be saved when the learner handed the quiz in.
+  const [saveFailed, setSaveFailed] = useState(false);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
   const expiryRefreshRef = useRef<string | null>(null);
   // Which way the learner last moved between questions: 1 forward, -1 back.
@@ -349,15 +355,23 @@ export function QuizAttemptPanel({
     startAttempt,
   ]);
 
+  // Saved once, when the last question gets its answer. Not on every edit
+  // after that: a retry opens with every question answered, and a save per key
+  // typed would run into the limit on saves. Edits go through the pause.
+  const everyQuestionAnswered =
+    Boolean(attempt) &&
+    !autosyncIsRestoring &&
+    hasAnsweredEveryQuestion(attempt!, autosyncValue);
+  const savedWhenAnsweredRef = useRef(false);
   useEffect(() => {
-    if (
-      !attempt ||
-      autosyncIsRestoring ||
-      !hasAnsweredEveryQuestion(attempt, autosyncValue)
-    )
+    if (!everyQuestionAnswered) {
+      savedWhenAnsweredRef.current = false;
       return;
+    }
+    if (savedWhenAnsweredRef.current) return;
+    savedWhenAnsweredRef.current = true;
     void flushAutosync().catch(() => undefined);
-  }, [attempt, autosyncIsRestoring, autosyncValue, flushAutosync]);
+  }, [everyQuestionAnswered, flushAutosync]);
 
   const refetchAttempt = attemptQuery.refetch;
 
@@ -517,7 +531,11 @@ export function QuizAttemptPanel({
         ? {
             of: wrongBefore.length,
             fixed: wrongBefore.filter((id) =>
-              reviewed.some((a) => a.questionId === id && a.isCorrect),
+              reviewed.some(
+                (a) =>
+                  a.questionId === id &&
+                  !fellShortOfFullMarks(a.pointsAwarded, a.pointsPossible),
+              ),
             ).length,
           }
         : null;
@@ -700,8 +718,13 @@ export function QuizAttemptPanel({
     }
     return null;
   })();
+  // Nothing is filled in when the last try left no answers to carry over
+  // (a blank try, or one that only has a score).
+  const answersCarried =
+    lastTry !== null && Object.keys(lastTry.answers).length > 0;
   const unchangedSinceLastTry =
     lastTry !== null &&
+    answersCarried &&
     attempt.questions.every((item) =>
       isSameQuizAnswer(
         autosync.value.answers[item.id],
@@ -779,8 +802,16 @@ export function QuizAttemptPanel({
       return;
     }
     setIsSubmitting(true);
+    setSaveFailed(false);
     try {
-      await autosync.flush();
+      try {
+        await autosync.flush();
+      } catch {
+        // Handing in now would grade what was saved last. The draft stays,
+        // so the learner can try again.
+        setSaveFailed(true);
+        return;
+      }
       const next = await submit.mutateAsync({ attemptId, allowIncomplete });
       setResult(next);
       autosync.discard();
@@ -864,7 +895,7 @@ export function QuizAttemptPanel({
         onSelect={goTo}
         disabled={timeExpired}
       />
-      {lastTry ? (
+      {answersCarried ? (
         <p
           className={`${QUIZ_GUTTER} flex flex-col-reverse gap-0.5 pt-2 text-[0.8125rem] text-(--muted) min-[480px]:flex-row min-[480px]:justify-between min-[480px]:gap-3`}
         >
@@ -946,6 +977,18 @@ export function QuizAttemptPanel({
             >
               Time is up. This attempt can no longer be changed, and the answers
               saved so far are being submitted.
+            </QuizNotice>
+          ) : null}
+          {saveFailed ? (
+            <QuizNotice
+              tone="negative"
+              role="alert"
+              icon={
+                <WarningCircle size={17} weight="bold" aria-hidden="true" />
+              }
+            >
+              We couldn&apos;t save your answers. Check your connection and try
+              again.
             </QuizNotice>
           ) : null}
           {submit.error ? (

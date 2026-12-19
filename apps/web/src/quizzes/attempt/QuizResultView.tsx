@@ -9,6 +9,7 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import {
   QUIZ_QUESTION_CATEGORY_LABELS,
   compareWithLastTry,
+  fellShortOfFullMarks,
   percentNeededToPass,
   tryComparisonText,
   type QuizQuestionCategory,
@@ -109,16 +110,19 @@ export function QuizResultView({
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
       : null;
-  // Answers the learner got wrong: what a retry asks them to fix.
-  const wrongCount = answers?.filter((answer) => !answer.isCorrect).length ?? 0;
+  // Answers below full marks: what a retry marks "Wrong last time".
+  const wrongCount =
+    answers?.filter((answer) =>
+      fellShortOfFullMarks(answer.pointsAwarded, answer.pointsPossible),
+    ).length ?? 0;
   const lede = checking
     ? "Your written answers are being scored. This page updates by itself in a few seconds."
     : expired
       ? "The time limit was reached before you submitted."
       : fixed
-        ? `You fixed ${fixed.fixed} of the ${fixed.of} questions.${!result.passed && onRetry ? " Your answers stay filled in." : ""}`
+        ? `You fixed ${fixed.fixed} of the ${fixed.of} question${fixed.of === 1 ? "" : "s"}.${!result.passed && onRetry ? " Your answers stay filled in." : ""}`
         : !result.passed && onRetry
-          ? `Your answers stay filled in.${wrongCount >= 1 ? ` On your next try you only fix the ${wrongCount} that were wrong.` : ""}`
+          ? `Your answers stay filled in.${wrongCount >= 1 ? ` On your next try you only fix the ${wrongCount} that ${wrongCount === 1 ? "was" : "were"} wrong.` : ""}`
           : result.passed
             ? "Nicely done. This lesson's quiz is complete."
             : "You have used every attempt for this quiz.";
@@ -146,7 +150,8 @@ export function QuizResultView({
     !checking &&
     (onRetry ||
       onBackToVideo ||
-      (result.passed && (onContinueCourse || answers)));
+      onContinueCourse ||
+      (result.passed && answers));
   const scoredByAi = Boolean(
     answers?.some((answer) => answer.writtenGrade?.source === "ai") ||
     (checking &&
@@ -229,6 +234,16 @@ export function QuizResultView({
                 className={QUIZ_PRIMARY_ACTION}
               >
                 Next lesson
+                <ArrowRight size={18} weight="bold" aria-hidden="true" />
+              </Button>
+            ) : null}
+            {/* No try left and not passed: the learner still has a way on. */}
+            {!result.passed && !onRetry && onContinueCourse ? (
+              <Button
+                onClick={onContinueCourse}
+                className={QUIZ_PRIMARY_ACTION}
+              >
+                Continue course
                 <ArrowRight size={18} weight="bold" aria-hidden="true" />
               </Button>
             ) : null}

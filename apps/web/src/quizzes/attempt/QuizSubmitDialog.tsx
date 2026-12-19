@@ -70,7 +70,7 @@ export function QuizSubmitDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="submit-quiz-title"
-        aria-describedby="submit-quiz-description"
+        aria-describedby={`submit-quiz-description${unchangedSinceLastTry ? " submit-quiz-unchanged" : ""}`}
         // Never taller than the screen: a long list of missing answers
         // scrolls inside, and the buttons stay in reach on a phone.
         className="flex max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
@@ -127,7 +127,10 @@ export function QuizSubmitDialog({
           </p>
         )}
         {unchangedSinceLastTry ? (
-          <p className="mt-3 shrink-0 text-sm leading-relaxed font-semibold text-(--text)">
+          <p
+            id="submit-quiz-unchanged"
+            className="mt-3 shrink-0 text-sm leading-relaxed font-semibold text-(--text)"
+          >
             You haven&apos;t changed any answer since your last try.
           </p>
         ) : null}
