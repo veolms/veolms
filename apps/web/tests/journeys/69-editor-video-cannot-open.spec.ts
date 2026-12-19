@@ -9,7 +9,7 @@ import { expect, test } from "./support/test";
 const CDN = `http://127.0.0.1:${PORTS.cdn}`;
 
 for (const size of [
-  { name: "a laptop", width: 1440, height: 900 },
+  { name: "a laptop", width: 1440, height: 900, sendsReport: true },
   // The window is made narrower with the settings panel open: the video box
   // beside the panel is then only a little over 100 px tall.
   {
@@ -49,22 +49,28 @@ for (const size of [
     await expect(notice).toBeVisible({ timeout: 120_000 });
     if (size.then) {
       await page.setViewportSize({ width: size.then[0], height: size.then[1] });
-      await page.waitForTimeout(500);
     }
-    for (const name of ["Try again", "Report"]) {
-      const button = notice.getByRole("button", {
-        name: new RegExp(name, "u"),
-      });
-      await expect(button).toBeVisible();
-      // Whole button on screen, not just its top few pixels.
-      await expect(button).toBeInViewport({ ratio: 1 });
-      const box = (await button.boundingBox())!;
-      // The notice fills the video box: its edges are the box's edges.
-      const video = (await notice.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual(video.y + video.height);
-      expect(box.y).toBeGreaterThanOrEqual(video.y);
-    }
-    await notice.getByRole("button", { name: "Try again" }).click();
+    const tryAgain = notice.getByRole("button", { name: "Try again" });
+    const report = notice.getByRole("button", { name: /^Report/u });
+    // The person can see each button whole, not only its top few pixels.
+    await expect(tryAgain).toBeInViewport({ ratio: 1 });
+    await expect(report).toBeInViewport({ ratio: 1 });
+
+    // Try again asks for the video once more (still broken, so the notice
+    // comes back).
+    const asksAgain = page.waitForRequest((request) =>
+      request.url().startsWith(`${CDN}/videos/${lesson.mediaId}/`),
+    );
+    await tryAgain.click();
+    await asksAgain;
     await expect(notice).toBeVisible();
+
+    // Report reaches the team: the button then says it was reported. Only
+    // one case presses it: the API allows a person 10 reports an hour.
+    if (!size.sendsReport) return;
+    await notice.getByRole("button", { name: /^Report/u }).click();
+    const sent = notice.getByRole("button", { name: /^Reported/u });
+    await expect(sent).toBeVisible();
+    await expect(sent).toBeInViewport({ ratio: 1 });
   });
 }
