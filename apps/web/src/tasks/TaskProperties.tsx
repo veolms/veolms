@@ -135,10 +135,11 @@ export function TaskProperties({
               <button
                 type="button"
                 onClick={onForward}
-                className={`${taskQuietClasses} h-8 px-2.5 text-xs`}
+                aria-label="Forward"
+                title="Forward"
+                className={`${taskQuietClasses} h-8! w-8 justify-center px-0!`}
               >
                 <ShareFat size={14} weight="bold" aria-hidden="true" />
-                Forward
               </button>
             ) : null}
           </div>
