@@ -29,6 +29,23 @@ function href(url: string, own = false): string | null {
   return `<${url.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>`;
 }
 
+/**
+ * Note pictures are drawn for a light page (dark text, no background of their own).
+ * The reading view can be dark, so the picture brings a light background; its own
+ * `style` comes after ours and wins.
+ */
+function onLightSurface(svg: string): string {
+  return svg.replace(
+    /<svg\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/i,
+    (_tag, attrs: string) => {
+      const own = /(\sstyle\s*=\s*["'])/i;
+      return own.test(attrs)
+        ? `<svg${attrs.replace(own, "$1background:#fff;")}>`
+        : `<svg${attrs.replace(/\/?$/, (end) => ` style="background:#fff"${end}`)}>`;
+    },
+  );
+}
+
 /** A fence longer than any backtick run inside, so the code cannot close it early. */
 function fenced(code: string, language: string): string {
   const longest = Math.max(
@@ -194,7 +211,7 @@ function renderer(links: NoteMarkdownLinks) {
       case "image": {
         const alt = escapeText(b.alt.replace(/\n/g, " ").trim());
         const picture = b.svg
-          ? `![${alt}](data:image/svg+xml;base64,${Buffer.from(b.svg, "utf8").toString("base64")})`
+          ? `![${alt}](data:image/svg+xml;base64,${Buffer.from(onLightSurface(b.svg), "utf8").toString("base64")})`
           : `*Picture${alt ? `: ${alt}` : ""}. Open the notes on the website to see it.*`;
         return [picture, inlines(b.caption)];
       }

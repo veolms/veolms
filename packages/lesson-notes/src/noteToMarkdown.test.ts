@@ -233,11 +233,61 @@ test("pictures: svg inline, protected media as a line", () => {
       align: "center",
     },
   ]);
-  const b64 = Buffer.from(svg).toString("base64");
-  assert.ok(out.includes(`![A box](data:image/svg+xml;base64,${b64})\n\nCap`));
+  assert.ok(
+    out.includes(
+      `![A box](data:image/svg+xml;base64,${b64(
+        '<svg xmlns="http://www.w3.org/2000/svg" style="background:#fff"></svg>',
+      )})\n\nCap`,
+    ),
+  );
   assert.ok(
     out.includes("*Picture: Hero. Open the notes on the website to see it.*"),
   );
+});
+
+const b64 = (svg: string) => Buffer.from(svg, "utf8").toString("base64");
+/** The picture the reading view would draw, from the one image in the Markdown. */
+function drawn(svg: string): string {
+  const out = md([
+    {
+      type: "image",
+      svg,
+      alt: "",
+      caption: [],
+      width: 1,
+      align: "center",
+    },
+  ]);
+  const found = /data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/.exec(out);
+  assert.ok(found, out);
+  return Buffer.from(found[1]!, "base64").toString("utf8");
+}
+
+test("an svg picture sits on a light surface, so dark text stays readable on a dark editor", () => {
+  const rest = '<rect width="4" height="4"/><text>an array</text></svg>';
+  assert.equal(
+    drawn(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4">${rest}`),
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4" style="background:#fff">${rest}`,
+  );
+});
+
+test("a picture's own style wins over the light surface, in either kind of quote", () => {
+  assert.equal(
+    drawn('<svg style="background:#111;color:red"></svg>'),
+    '<svg style="background:#fff;background:#111;color:red"></svg>',
+  );
+  assert.equal(
+    drawn("<svg style='background:#111'></svg>"),
+    "<svg style='background:#fff;background:#111'></svg>",
+  );
+});
+
+test("the light surface goes on the picture's own svg tag, whatever comes before or inside it", () => {
+  assert.equal(
+    drawn('<?xml version="1.0"?>\n<svg data-note="a>b" width="4"><svg/></svg>'),
+    '<?xml version="1.0"?>\n<svg data-note="a>b" width="4" style="background:#fff"><svg/></svg>',
+  );
+  assert.equal(drawn("<svg/>"), '<svg style="background:#fff"/>');
 });
 
 test("table, columns, math, divider, toc", () => {
