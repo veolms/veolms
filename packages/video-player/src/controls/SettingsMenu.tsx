@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -126,6 +127,8 @@ export interface SettingsMenuProps {
   forceSheet?: boolean;
   mobileSheetPanelClassName?: string;
   mobileSheetPortalTarget?: HTMLElement | null;
+  /** The sheet can be pulled up to fill the screen. */
+  mobileSheetExpandable?: boolean;
   /** Inline styles for the sheet, such as where a forced one sits. */
   mobileSheetStyle?: CSSProperties;
   /** Application-specific settings appended to the main settings view. */
@@ -165,6 +168,7 @@ export function SettingsMenu({
   mobilePresentation = "popover",
   mobileSheetPanelClassName,
   mobileSheetPortalTarget,
+  mobileSheetExpandable,
   mobileSheetStyle,
   triggerClassName,
   side = "top",
@@ -175,6 +179,8 @@ export function SettingsMenu({
 }: SettingsMenuProps = {}) {
   const controller = usePlayerController();
   const mobileInteraction = usePlayerMobileInteraction();
+  const mobileSheet =
+    mobilePresentation === "sheet" && (mobileInteraction || forceSheet);
   const theme = usePlayerTheme();
   const themes = usePlayerThemes();
   const ThemeIcon = theme.icons.theme ?? DefaultThemeIcon;
@@ -240,7 +246,12 @@ export function SettingsMenu({
   const captionsLabel =
     activeTextTrack?.label || activeTextTrack?.language || "Off";
 
-  const openView = (next: typeof view) => controller.setSettingsView(next);
+  // Going back to the main list slides it in from the other side.
+  const [viewGoingBack, setViewGoingBack] = useState(false);
+  const openView = (next: typeof view) => {
+    setViewGoingBack(next === "main" && view !== "closed" && view !== "main");
+    controller.setSettingsView(next);
+  };
   const settingsOpen = view !== "closed";
 
   const themeOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -674,6 +685,7 @@ export function SettingsMenu({
       <SettingsSubmenuHeader
         backIcon={<BackIcon size={16} />}
         menu={menu}
+        sheet={mobileSheet}
         title={submenuTitle}
         value={submenuValue}
         onBack={() => openView("main")}
@@ -759,8 +771,15 @@ export function SettingsMenu({
       menuLabel="Video settings"
       mobilePresentation={mobilePresentation}
       forceSheet={forceSheet}
-      mobileSheetPanelClassName={mobileSheetPanelClassName}
+      // The speed view is taller than the lists, and shown whole.
+      mobileSheetPanelClassName={classNames(
+        mobileSheetPanelClassName,
+        view === "playback-rate" && "!max-h-[min(94dvh,46rem)]",
+      )}
       mobileSheetPortalTarget={mobileSheetPortalTarget}
+      mobileSheetExpandable={mobileSheetExpandable}
+      // The speed view is tall: the popover may grow to show all of it.
+      popoverMaxHeight={view === "playback-rate" ? 36 * 16 : undefined}
       mobileSheetStyle={mobileSheetStyle}
       align="end"
       side={side}
@@ -774,6 +793,8 @@ export function SettingsMenu({
       sheetTitle={
         designed && menu.title ? <SettingsTitle menu={menu} /> : undefined
       }
+      // A submenu's own header (back arrow and its name) is the sheet's title.
+      sheetTitleHidden={mobileSheet && view !== "main" && view !== "closed"}
       panelClassName={
         view === "theme"
           ? mobileInteraction || forceSheet
@@ -793,8 +814,15 @@ export function SettingsMenu({
                 !mobileInteraction &&
                 !forceSheet &&
                 "!w-[min(22rem,calc(100vw-1.5rem))] !p-2",
+              // The speed view is as wide as the theme view, a little wider
+              // than the list it opened from.
+              view === "playback-rate" &&
+                !mobileInteraction &&
+                !forceSheet &&
+                "!w-[min(22rem,calc(100vw-1.5rem))]",
               designed &&
                 view !== "advanced" &&
+                view !== "playback-rate" &&
                 !mobileInteraction &&
                 !forceSheet &&
                 (layout === "chips"
@@ -835,289 +863,300 @@ export function SettingsMenu({
         </span>
       }
     >
-      {({ sheet }) =>
-        view === "theme" ? (
-          // One look and one size in every theme, so moving through them
-          // with the keys never moves the grid under the pointer.
-          <div data-settings-layout="theme" className="p-0.5">
-            <SettingsSubmenuHeader
-              backIcon={<BackIcon size={16} />}
-              menu={{}}
-              title="Player theme"
-              value={theme.label}
-              onBack={() => openView("main")}
-            />
-            {themeGrid}
-          </div>
-        ) : view === "advanced" ? (
-          // One look in every theme, as the theme view; the switches are
-          // drawn the theme's way.
-          <div data-settings-layout="advanced" className="p-0.5">
-            <SettingsSubmenuHeader
-              backIcon={<BackIcon size={16} />}
-              menu={{}}
-              title="Advanced"
-              onBack={() => openView("main")}
-            />
-            {advanced.map((section) => (
-              <div
-                key={section.id}
-                role="group"
-                aria-label={section.label}
-                data-settings-section={section.id}
-              >
+      {({ sheet }) => (
+        // A submenu slides in from the right; going back, the main list from the
+        // left. The main list opens at once, with no motion.
+        <div
+          key={view}
+          data-settings-view-motion={
+            view !== "main" ? "forward" : viewGoingBack ? "back" : undefined
+          }
+        >
+          {view === "theme" ? (
+            // One look and one size in every theme, so moving through them
+            // with the keys never moves the grid under the pointer.
+            <div data-settings-layout="theme" className="p-0.5">
+              <SettingsSubmenuHeader
+                backIcon={<BackIcon size={16} />}
+                menu={{}}
+                sheet={sheet}
+                title="Player theme"
+                value={theme.label}
+                onBack={() => openView("main")}
+              />
+              {themeGrid}
+            </div>
+          ) : view === "advanced" ? (
+            // One look in every theme, as the theme view; the switches are
+            // drawn the theme's way.
+            <div data-settings-layout="advanced" className="p-0.5">
+              <SettingsSubmenuHeader
+                backIcon={<BackIcon size={16} />}
+                menu={{}}
+                sheet={sheet}
+                title="Advanced"
+                onBack={() => openView("main")}
+              />
+              {advanced.map((section) => (
                 <div
-                  data-settings-section-label=""
-                  className="px-2.5 pt-2.5 pb-1 text-[0.6875rem] font-semibold tracking-[0.08em] text-(--video-player-menu-text-muted) uppercase"
+                  key={section.id}
+                  role="group"
+                  aria-label={section.label}
+                  data-settings-section={section.id}
                 >
-                  {section.label}
+                  <div
+                    data-settings-section-label=""
+                    className="px-2.5 pt-2.5 pb-1 text-[0.6875rem] font-semibold tracking-[0.08em] text-(--video-player-menu-text-muted) uppercase"
+                  >
+                    {section.label}
+                  </div>
+                  <SettingsRows
+                    disclosureIcon={disclosureIcon}
+                    entries={section.toggles.map((toggle) => ({
+                      kind: "toggle",
+                      ...toggle,
+                    }))}
+                    menu={{ switchStyle: menu.switchStyle }}
+                  />
                 </div>
-                <SettingsRows
-                  disclosureIcon={disclosureIcon}
-                  entries={section.toggles.map((toggle) => ({
-                    kind: "toggle",
-                    ...toggle,
-                  }))}
-                  menu={{ switchStyle: menu.switchStyle }}
-                />
-              </div>
-            ))}
-          </div>
-        ) : designed ? (
-          <div
-            data-settings-layout={layout}
-            className={classNames(
-              "p-0.5",
-              layout === "chips" && !sheet && "min-w-[28rem]",
-            )}
-          >
-            {view === "main" ? designedMain(sheet) : designedSubmenu}
-          </div>
-        ) : (
-          <div
-            className={`[&_button]:min-h-11 sm:[&_button]:min-h-10 ${
-              mobileInteraction ? "[&_button]:!min-h-11" : ""
-            } ${view === "playback-rate" ? "min-w-72" : "min-w-60"}`}
-          >
-            {view !== "main" ? (
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                data-menu-keep-open=""
-                data-video-player-settings-back=""
-                className={`-mx-2 mb-1 flex min-h-10 w-[calc(100%+1rem)] items-center gap-2 rounded-none border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] px-5 pb-2 text-left text-sm font-semibold text-(--video-player-menu-text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--video-player-menu-text) sm:-mx-1.5 sm:w-[calc(100%+0.75rem)] sm:px-4.5 ${
-                  mobileInteraction ? "!-mx-2 !w-[calc(100%+1rem)] !px-5" : ""
-                }`}
-                onClick={() => openView("main")}
-              >
-                <BackIcon size={18} />
-                {view === "playback-rate"
-                  ? "Playback speed"
-                  : view === "quality"
-                    ? "Quality"
-                    : view === "captions"
-                      ? "Captions"
-                      : "Audio"}
-              </button>
-            ) : null}
-
-            {view === "main" ? (
-              <>
-                <PlayerMenuItem
+              ))}
+            </div>
+          ) : designed ? (
+            <div
+              data-settings-layout={layout}
+              className={classNames(
+                "p-0.5",
+                layout === "chips" && !sheet && "min-w-[28rem]",
+              )}
+            >
+              {view === "main" ? designedMain(sheet) : designedSubmenu}
+            </div>
+          ) : (
+            <div
+              className={`[&_button]:min-h-11 sm:[&_button]:min-h-10 ${
+                mobileInteraction ? "[&_button]:!min-h-11" : ""
+              } ${view === "playback-rate" ? "min-w-72" : "min-w-60"}`}
+            >
+              {view !== "main" ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
                   data-menu-keep-open=""
-                  label="Quality"
-                  description={qualityLabel}
-                  leading={<QualityIcon size={19} />}
-                  trailing={<DisclosureIcon size={17} />}
-                  onClick={() => openView("quality")}
-                />
-                <PlayerMenuItem
-                  data-menu-keep-open=""
-                  label="Playback speed"
-                  description={formatPlaybackRate(media.playbackRate)}
-                  leading={<PlaybackRateIcon size={19} />}
-                  trailing={<DisclosureIcon size={17} />}
-                  onClick={() => openView("playback-rate")}
-                />
-                {media.textTracks.length > 0 ? (
-                  <PlayerMenuItem
-                    data-menu-keep-open=""
-                    aria-label={`Captions ${captionsLabel}`}
-                    label="Captions"
-                    description={captionsLabel}
-                    leading={
-                      <CaptionsIcon
-                        data-caption-icon-state={
-                          activeTextTrack ? "filled" : "outline"
-                        }
-                        size={19}
-                        active={Boolean(activeTextTrack)}
-                      />
-                    }
-                    trailing={<DisclosureIcon size={17} />}
-                    onClick={() => openView("captions")}
-                  />
-                ) : null}
-                {media.audioTracks.length > 1 ? (
-                  <PlayerMenuItem
-                    data-menu-keep-open=""
-                    label="Audio"
-                    description={audioLabel}
-                    leading={<AudioIcon size={19} />}
-                    trailing={<DisclosureIcon size={17} />}
-                    onClick={() => openView("audio")}
-                  />
-                ) : null}
-                {onThemeChange && themes.length > 1 ? (
-                  <PlayerMenuItem
-                    data-menu-keep-open=""
-                    label="Theme"
-                    description={theme.label}
-                    leading={<ThemeIcon size={19} />}
-                    trailing={<DisclosureIcon size={17} />}
-                    onClick={() => openView("theme")}
-                  />
-                ) : null}
-                {includePictureInPicture && pictureInPictureAvailable ? (
-                  <PlayerMenuItem
-                    label={
-                      pictureInPictureActive
-                        ? "Exit picture in picture"
-                        : "Picture in picture"
-                    }
-                    description={
-                      pictureInPictureActive
-                        ? "Playing above other apps"
-                        : "Play above other apps"
-                    }
-                    leading={
-                      <PictureInPictureIcon
-                        size={19}
-                        active={pictureInPictureActive}
-                      />
-                    }
-                    onClick={() => {
-                      void controller.togglePictureInPicture();
-                    }}
-                  />
-                ) : null}
-                {toggles.map((toggle) => (
-                  <PlayerMenuItem
-                    key={toggle.id}
-                    data-menu-keep-open=""
-                    label={toggle.label}
-                    checked={toggle.checked}
-                    highlightChecked={false}
-                    leading={toggle.icon}
-                    trailing={
-                      <SettingsSwitch checked={toggle.checked} menu={{}} />
-                    }
-                    onClick={() => toggle.onCheckedChange(!toggle.checked)}
-                  />
-                ))}
-                {extraMainItems}
-                {advanced.length > 0 ? (
-                  <PlayerMenuItem
-                    data-menu-keep-open=""
-                    label="Advanced"
-                    leading={<AdvancedIcon size={19} />}
-                    trailing={<DisclosureIcon size={17} />}
-                    onClick={() => openView("advanced")}
-                  />
-                ) : null}
-              </>
-            ) : null}
+                  data-video-player-settings-back=""
+                  className={`-mx-2 mb-1 flex min-h-10 w-[calc(100%+1rem)] items-center gap-2 !rounded-none border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] px-5 pb-2 text-left ${sheet ? "text-base" : "text-sm"} font-semibold text-(--video-player-menu-text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--video-player-menu-text) sm:-mx-1.5 sm:w-[calc(100%+0.75rem)] sm:px-4.5 ${
+                    mobileInteraction ? "!-mx-2 !w-[calc(100%+1rem)] !px-5" : ""
+                  }`}
+                  onClick={() => openView("main")}
+                >
+                  <BackIcon size={18} />
+                  {view === "playback-rate"
+                    ? "Playback speed"
+                    : view === "quality"
+                      ? "Quality"
+                      : view === "captions"
+                        ? "Captions"
+                        : "Audio"}
+                </button>
+              ) : null}
 
-            {view === "quality" ? (
-              <>
-                <PlayerMenuItem
-                  label={media.autoQuality ? autoQualityLabel : "Auto"}
-                  selected={media.autoQuality}
-                  onClick={() => {
-                    controller.selectQuality(null);
-                    onQualityChange?.(null);
-                  }}
-                />
-                {media.qualities
-                  .filter(
-                    (quality, index, qualities) =>
-                      qualities.findIndex(
-                        (candidate) => candidate.label === quality.label,
-                      ) === index,
-                  )
-                  .sort(
-                    (left, right) => (right.height ?? 0) - (left.height ?? 0),
-                  )
-                  .map((quality) => (
+              {view === "main" ? (
+                <>
+                  <PlayerMenuItem
+                    data-menu-keep-open=""
+                    label="Quality"
+                    description={qualityLabel}
+                    leading={<QualityIcon size={19} />}
+                    trailing={<DisclosureIcon size={17} />}
+                    onClick={() => openView("quality")}
+                  />
+                  <PlayerMenuItem
+                    data-menu-keep-open=""
+                    label="Playback speed"
+                    description={formatPlaybackRate(media.playbackRate)}
+                    leading={<PlaybackRateIcon size={19} />}
+                    trailing={<DisclosureIcon size={17} />}
+                    onClick={() => openView("playback-rate")}
+                  />
+                  {media.textTracks.length > 0 ? (
                     <PlayerMenuItem
-                      key={quality.id}
-                      label={<QualityName quality={quality} />}
-                      selected={
-                        !media.autoQuality &&
-                        (quality.id === media.selectedQualityId ||
-                          quality.label === selectedQuality?.label)
+                      data-menu-keep-open=""
+                      aria-label={`Captions ${captionsLabel}`}
+                      label="Captions"
+                      description={captionsLabel}
+                      leading={
+                        <CaptionsIcon
+                          data-caption-icon-state={
+                            activeTextTrack ? "filled" : "outline"
+                          }
+                          size={19}
+                          active={Boolean(activeTextTrack)}
+                        />
+                      }
+                      trailing={<DisclosureIcon size={17} />}
+                      onClick={() => openView("captions")}
+                    />
+                  ) : null}
+                  {media.audioTracks.length > 1 ? (
+                    <PlayerMenuItem
+                      data-menu-keep-open=""
+                      label="Audio"
+                      description={audioLabel}
+                      leading={<AudioIcon size={19} />}
+                      trailing={<DisclosureIcon size={17} />}
+                      onClick={() => openView("audio")}
+                    />
+                  ) : null}
+                  {onThemeChange && themes.length > 1 ? (
+                    <PlayerMenuItem
+                      data-menu-keep-open=""
+                      label="Theme"
+                      description={theme.label}
+                      leading={<ThemeIcon size={19} />}
+                      trailing={<DisclosureIcon size={17} />}
+                      onClick={() => openView("theme")}
+                    />
+                  ) : null}
+                  {includePictureInPicture && pictureInPictureAvailable ? (
+                    <PlayerMenuItem
+                      label={
+                        pictureInPictureActive
+                          ? "Exit picture in picture"
+                          : "Picture in picture"
+                      }
+                      description={
+                        pictureInPictureActive
+                          ? "Playing above other apps"
+                          : "Play above other apps"
+                      }
+                      leading={
+                        <PictureInPictureIcon
+                          size={19}
+                          active={pictureInPictureActive}
+                        />
                       }
                       onClick={() => {
-                        controller.selectQuality(quality.id);
-                        onQualityChange?.(quality);
+                        void controller.togglePictureInPicture();
+                      }}
+                    />
+                  ) : null}
+                  {toggles.map((toggle) => (
+                    <PlayerMenuItem
+                      key={toggle.id}
+                      data-menu-keep-open=""
+                      label={toggle.label}
+                      checked={toggle.checked}
+                      highlightChecked={false}
+                      leading={toggle.icon}
+                      trailing={
+                        <SettingsSwitch checked={toggle.checked} menu={{}} />
+                      }
+                      onClick={() => toggle.onCheckedChange(!toggle.checked)}
+                    />
+                  ))}
+                  {extraMainItems}
+                  {advanced.length > 0 ? (
+                    <PlayerMenuItem
+                      data-menu-keep-open=""
+                      label="Advanced"
+                      leading={<AdvancedIcon size={19} />}
+                      trailing={<DisclosureIcon size={17} />}
+                      onClick={() => openView("advanced")}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+
+              {view === "quality" ? (
+                <>
+                  <PlayerMenuItem
+                    label={media.autoQuality ? autoQualityLabel : "Auto"}
+                    selected={media.autoQuality}
+                    onClick={() => {
+                      controller.selectQuality(null);
+                      onQualityChange?.(null);
+                    }}
+                  />
+                  {media.qualities
+                    .filter(
+                      (quality, index, qualities) =>
+                        qualities.findIndex(
+                          (candidate) => candidate.label === quality.label,
+                        ) === index,
+                    )
+                    .sort(
+                      (left, right) => (right.height ?? 0) - (left.height ?? 0),
+                    )
+                    .map((quality) => (
+                      <PlayerMenuItem
+                        key={quality.id}
+                        label={<QualityName quality={quality} />}
+                        selected={
+                          !media.autoQuality &&
+                          (quality.id === media.selectedQualityId ||
+                            quality.label === selectedQuality?.label)
+                        }
+                        onClick={() => {
+                          controller.selectQuality(quality.id);
+                          onQualityChange?.(quality);
+                        }}
+                      />
+                    ))}
+                </>
+              ) : null}
+
+              {view === "playback-rate" ? (
+                <PlaybackRateSlider
+                  playbackRate={media.playbackRate}
+                  onRateChange={(rate) => controller.setPlaybackRate(rate)}
+                />
+              ) : null}
+
+              {view === "captions" ? (
+                <>
+                  <PlayerMenuItem
+                    label="Off"
+                    selected={!activeTextTrack}
+                    onClick={() => {
+                      controller.selectTextTrack(null);
+                    }}
+                  />
+                  {media.textTracks.map((track) => (
+                    <PlayerMenuItem
+                      key={track.id}
+                      aria-label={
+                        track.language
+                          ? `${track.label || "Caption track"} ${track.language}`
+                          : track.label || "Caption track"
+                      }
+                      label={track.label || track.language || "Caption track"}
+                      description={track.language || undefined}
+                      selected={track.id === activeTextTrack?.id}
+                      onClick={() => {
+                        controller.selectTextTrack(track.id);
                       }}
                     />
                   ))}
-              </>
-            ) : null}
+                </>
+              ) : null}
 
-            {view === "playback-rate" ? (
-              <PlaybackRateSlider
-                playbackRate={media.playbackRate}
-                onRateChange={(rate) => controller.setPlaybackRate(rate)}
-              />
-            ) : null}
-
-            {view === "captions" ? (
-              <>
-                <PlayerMenuItem
-                  label="Off"
-                  selected={!activeTextTrack}
-                  onClick={() => {
-                    controller.selectTextTrack(null);
-                  }}
-                />
-                {media.textTracks.map((track) => (
-                  <PlayerMenuItem
-                    key={track.id}
-                    aria-label={
-                      track.language
-                        ? `${track.label || "Caption track"} ${track.language}`
-                        : track.label || "Caption track"
-                    }
-                    label={track.label || track.language || "Caption track"}
-                    description={track.language || undefined}
-                    selected={track.id === activeTextTrack?.id}
-                    onClick={() => {
-                      controller.selectTextTrack(track.id);
-                    }}
-                  />
-                ))}
-              </>
-            ) : null}
-
-            {view === "audio"
-              ? media.audioTracks.map((track) => (
-                  <PlayerMenuItem
-                    key={track.id}
-                    label={track.label || track.language}
-                    description={track.language}
-                    selected={track.id === media.selectedAudioTrackId}
-                    onClick={() => {
-                      controller.selectAudioTrack(track.id);
-                    }}
-                  />
-                ))
-              : null}
-          </div>
-        )
-      }
+              {view === "audio"
+                ? media.audioTracks.map((track) => (
+                    <PlayerMenuItem
+                      key={track.id}
+                      label={track.label || track.language}
+                      description={track.language}
+                      selected={track.id === media.selectedAudioTrackId}
+                      onClick={() => {
+                        controller.selectAudioTrack(track.id);
+                      }}
+                    />
+                  ))
+                : null}
+            </div>
+          )}
+        </div>
+      )}
     </PopoverMenu>
   );
 }

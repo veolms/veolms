@@ -62,14 +62,14 @@
   );
 }
 
-[data-lesson-theme="frost"] {
+[data-lesson-theme="veo-player"] {
   --lesson-sheet-edge: transparent;
   --lesson-sheet-light:
     inset 0 1px 3px rgb(255 255 255 / 0.18),
     inset 0 0 28px rgb(255 255 255 / 0.05);
 }
 
-:root[data-theme="light"] [data-lesson-theme="frost"] {
+:root[data-theme="light"] [data-lesson-theme="veo-player"] {
   --lesson-sheet-light:
     inset 0 1px 3px rgb(255 255 255 / 0.95),
     inset 0 0 28px rgb(255 255 255 / 0.35);
@@ -220,11 +220,11 @@
 }
 
 /* ================================================================
- * Veo Player (data-lesson-theme="frost"): liquid glass tiles, no outlines. Smoked glass with white light
+ * Veo Player (data-lesson-theme="veo-player"): liquid glass tiles, no outlines. Smoked glass with white light
  * in dark; clear glass over a soft blue morning in light.
  * ================================================================ */
 
-[data-lesson-theme="frost"] {
+[data-lesson-theme="veo-player"] {
   --canvas: #0b1018;
   --surface: #111824;
   --surface-strong: #172130;
@@ -269,7 +269,7 @@
     radial-gradient(90% 50% at 100% 100%, var(--lesson-glow-b), transparent 70%);
 }
 
-:root[data-theme="light"] [data-lesson-theme="frost"] {
+:root[data-theme="light"] [data-lesson-theme="veo-player"] {
   --canvas: #e9eef6;
   --surface: #eef2f8;
   --surface-strong: #e4eaf4;
@@ -313,7 +313,7 @@
 
 /* Sections are panes of glass: light caught along the top, a soft shadow
    under, no border. */
-[data-lesson-theme="frost"] .learning-curriculum__section-toggle {
+[data-lesson-theme="veo-player"] .learning-curriculum__section-toggle {
   border-color: transparent !important;
   background-color: var(--lesson-section-bg);
   background-image: linear-gradient(
@@ -326,7 +326,7 @@
     0 8px 22px var(--lesson-drop);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   .learning-curriculum__section[data-expanded="true"]
   > .learning-curriculum__section-toggle {
   /* Opaque: an open section's heading holds over its lessons as they
@@ -335,12 +335,13 @@
 }
 
 /* Lessons are smaller, clearer tiles of the same glass. */
-[data-lesson-theme="frost"] [data-curriculum-lesson-card]:not([data-active]) {
+[data-lesson-theme="veo-player"]
+  [data-curriculum-lesson-card]:not([data-active]) {
   background-color: var(--lesson-row-bg);
   box-shadow: inset 0 1px 1px var(--lesson-row-rim);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   [data-curriculum-lesson-card]:not([data-active]):not(
     [data-unavailable]
   ):hover {
@@ -348,7 +349,7 @@
 }
 
 /* The playing one is lit from inside. */
-[data-lesson-theme="frost"] [data-curriculum-lesson-card][data-active] {
+[data-lesson-theme="veo-player"] [data-curriculum-lesson-card][data-active] {
   box-shadow:
     inset 0 1px 2px var(--lesson-active-rim),
     inset 0 0 18px var(--lesson-active-halo),
@@ -356,17 +357,17 @@
     0 8px 20px var(--lesson-drop) !important;
 }
 
-[data-lesson-theme="frost"] [data-curriculum-lesson-card] svg {
+[data-lesson-theme="veo-player"] [data-curriculum-lesson-card] svg {
   filter: var(--lesson-icon-glow);
 }
 
-[data-lesson-theme="frost"] [data-lesson-card-actions] :is(button, a) {
+[data-lesson-theme="veo-player"] [data-lesson-card-actions] :is(button, a) {
   background: var(--lesson-action-bg) !important;
   color: var(--lesson-action-fg) !important;
   box-shadow: inset 0 1px 1px var(--lesson-row-rim);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   [data-lesson-card-actions]
   :is(button, a):is(
     :hover,

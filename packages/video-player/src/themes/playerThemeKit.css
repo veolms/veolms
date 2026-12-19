@@ -574,7 +574,7 @@
 
 /* With no blur behind it, Frost's menu inside the video sits on a dark
    overlay so its text stays readable over the picture. */
-[data-player-theme="frost"]:not(
+[data-player-theme="veo-player"]:not(
     [data-player-theme="youtube"]
   )[data-video-player-menu-panel]:not([data-video-player-mobile-sheet]) {
   background: rgb(10 15 24 / 0.88) !important;
@@ -790,7 +790,7 @@
    not a white one: a white tint lit up a face behind it (the user's call,
    after the phone's notification cards, which darken what they cover).
    Doubled attribute: beats the play key's own surface in the kit. */
-[data-player-theme="frost"]:not([data-player-theme="youtube"])
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
   [data-player-control-cluster="mobile-play"][data-player-control-cluster][class] {
   background: var(--video-player-control-surface) !important;
   color: #fff !important;
@@ -802,7 +802,7 @@
    white icon and the soft light along its edge, instead of the flat dark
    disc the other themes use. Its size and animation stay as they are.
    Doubled attribute and !important: beat the flash's own utility classes. */
-[data-player-theme="frost"]:not([data-player-theme="youtube"])
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
   [data-playback-feedback-bezel][data-playback-feedback-surface] {
   background: var(--video-player-control-surface) !important;
   color: #fff !important;
@@ -827,17 +827,17 @@
   initial-value: 1;
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
     [data-player-bottom-corner-controls-layer]
   ),
-[data-player-theme="frost"] [data-mobile-player-corner] {
+[data-player-theme="veo-player"] [data-mobile-player-corner] {
   opacity: 1 !important;
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -848,14 +848,14 @@
 
 /* The phone's corner keys step aside while a preview is dragged. */
 @media (max-width: 39.999rem) {
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
     [data-mobile-player-corner][data-preview-obscured="true"] {
     --video-player-corner-fade: 0;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
     :is(
       [data-lesson-player-controls],
       [data-lesson-central-controls],
@@ -864,12 +864,12 @@
     transition-property: --video-player-layer-fade, visibility;
   }
 
-  [data-player-theme="frost"] [data-mobile-player-corner] {
+  [data-player-theme="veo-player"] [data-mobile-player-corner] {
     transition-property: --video-player-corner-fade;
   }
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -887,7 +887,7 @@
     [class*="before:bg-(--video-player-control-surface)"] > *,
     [data-mobile-player-vignette]
   ),
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -900,7 +900,7 @@
 }
 
 /* A key that is off stays dimmed. */
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -915,19 +915,19 @@
 
 /* The phone's top shade follows its layer, and still clears for a
    preview (no fade of its own: it would lag behind the layer's). */
-[data-player-theme="frost"] [data-mobile-player-vignette] {
+[data-player-theme="veo-player"] [data-mobile-player-vignette] {
   transition: none;
 }
 
 .video-shell:has([data-video-player-preview-bar][data-shown="true"])
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
   [data-mobile-player-vignette] {
   opacity: 0;
 }
 
 /* A key under the pointer glows softly round its glass, as the control
    panel's tiles do (the glass's own shadow, so every key takes it). */
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-player-control-cluster],
     [data-player-control-hit-area],
@@ -941,7 +941,7 @@
 
 /* Every icon gives off a little light, as the control panel's do; the
    white play key glows round its disc instead (its icon is dark). */
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-player-control],
     [data-player-control-hit-area],
@@ -951,11 +951,11 @@
   filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.4));
 }
 
-[data-player-theme="frost"] [data-player-control-cluster="playback"] svg {
+[data-player-theme="veo-player"] [data-player-control-cluster="playback"] svg {
   filter: none;
 }
 
-[data-player-theme="frost"]:not([data-player-theme="youtube"])
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
   [data-player-control-cluster="playback"][data-player-control-cluster][class] {
   box-shadow:
     inset 0 -1px 2px rgb(11 22 34 / 0.14),
@@ -965,16 +965,16 @@
 
 /* A switch that is on glows white (Frost's accent is plain white). */
 :root[data-player-autoplay="on"]
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
   [data-autoplay-track],
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   [data-settings-switch="switch"][data-settings-switch-state="on"] {
   box-shadow: 0 0 14px rgb(255 255 255 / 0.45);
 }
 
 /* The menu's glass is clearest at its edges, where the picture's colours
    come through strongest, and a little deeper behind the words. */
-[data-player-theme="frost"]:not(
+[data-player-theme="veo-player"]:not(
     [data-player-theme="youtube"]
   )[data-video-player-menu-panel] {
   background-image: radial-gradient(
@@ -986,7 +986,7 @@
 
 /* Its rows are glass tiles of their own, a little apart, as the control
    panel's are: no lines between them. */
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group] {
   display: grid;
   gap: 0.25rem;
@@ -995,7 +995,7 @@
   background: transparent;
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group]
   > * {
   border-radius: 0.875rem;
@@ -1005,25 +1005,26 @@
     inset 0 0 12px rgb(255 255 255 / 0.03);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group]
   > :is(:hover, :focus-visible) {
   background-color: var(--video-player-menu-row-active);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel] [data-settings-icon] {
+[data-player-theme="veo-player"][data-video-player-menu-panel]
+  [data-settings-icon] {
   color: var(--video-player-menu-text);
   filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.45));
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-close] {
   border-radius: 999px;
   background-color: rgb(255 255 255 / 0.1);
   box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.14);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-close]:is(:hover, :focus-visible) {
   background-color: rgb(255 255 255 / 0.18);
 }
@@ -1032,7 +1033,7 @@
    lesson panel beside the video: opaque, a hairline along the top and a
    faint shadow. The title strip has no layer of its own, so nothing stacks
    into a lighter top. */
-[data-player-theme="frost"]:not(
+[data-player-theme="veo-player"]:not(
     [data-player-theme="youtube"]
   )[data-video-player-menu-panel][data-video-player-mobile-sheet] {
   --frost-sheet-surface: var(--surface, rgb(17 24 36));
@@ -1050,14 +1051,14 @@
   box-shadow: var(--frost-sheet-shadow) !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   > [data-video-player-mobile-sheet-drag-handle] {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   > [data-video-player-mobile-sheet-drag-handle]::after {
   display: none;
 }
@@ -1065,7 +1066,7 @@
 /* The switches in the sheet: Frost's accent is white, which vanishes on the
    sheet's surface. An "on" switch is the text colour with a knob in the
    surface colour; an "off" one is a faint track with a firm knob. */
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   [data-settings-switch="switch"] {
   box-shadow: none !important;
   background: color-mix(
@@ -1075,12 +1076,12 @@
   ) !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   [data-settings-switch="switch"][data-settings-switch-state="on"] {
   background: var(--video-player-menu-text) !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   [data-settings-switch="switch"]
   [data-settings-switch-knob] {
   background: color-mix(
@@ -1090,7 +1091,7 @@
   ) !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   [data-settings-switch="switch"][data-settings-switch-state="on"]
   [data-settings-switch-knob] {
   background: var(--frost-sheet-surface) !important;
@@ -1099,21 +1100,30 @@
 /* In the app's light mode it takes the light Frost surface of the lesson
    panel, with dark text. */
 :root[data-theme="light"]
-  [data-player-theme="frost"][data-video-player-menu-panel][data-video-player-mobile-sheet] {
+  [data-player-theme="veo-player"][data-video-player-menu-panel][data-video-player-mobile-sheet] {
   --frost-sheet-surface: var(--surface, rgb(238 242 248));
   --frost-sheet-line: var(--border, rgb(16 24 40 / 0.08));
   --frost-sheet-shadow: 0 -4px 14px rgb(40 60 100 / 0.1);
   --video-player-menu-row-active: rgb(16 24 40 / 0.06) !important;
 }
 
-[data-player-theme="frost"] [data-timeline-thumb] {
+[data-player-theme="veo-player"] [data-timeline-thumb] {
   scale: 1 !important;
 }
 
-[data-player-theme="frost"]
-  :is(.group\/timeline:hover, .group\/timeline[data-scrubbing="true"])
+/* Hover only where there is a real hover: on a touch screen it stays after
+   the finger is lifted and left the thumb magnified. */
+[data-player-theme="veo-player"]
+  :is(.group\/timeline[data-scrubbing="true"])
   [data-timeline-thumb] {
   scale: 1.15 1.25 !important;
+}
+@media (hover: hover) {
+  [data-player-theme="veo-player"]
+    .group\/timeline:hover
+    [data-timeline-thumb] {
+    scale: 1.15 1.25 !important;
+  }
 }
 
 /* ================================================================

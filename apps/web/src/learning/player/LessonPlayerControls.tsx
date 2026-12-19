@@ -1605,8 +1605,8 @@ export function LessonPlayerControls({
 
   const mobileSheetPanelClassName = mobileLandscapeFullscreen
     ? fullscreenCoursePanelVisible
-      ? "[&&]:!rounded-b-none !inset-x-auto !right-auto !left-[calc(var(--learning-fullscreen-video-offset-x)+var(--learning-fullscreen-video-width)/2)] !w-[min(var(--player-screen-height,100dvh),var(--learning-fullscreen-video-width))] !-translate-x-1/2"
-      : "[&&]:!rounded-b-none mx-auto max-w-[var(--player-screen-height,100dvh)]"
+      ? "[&&]:!rounded-b-none !inset-x-auto !right-auto !left-[calc(var(--learning-fullscreen-video-offset-x)+var(--learning-fullscreen-video-width)/2)] !w-[min(calc(var(--player-screen-height,100dvh)*1.2),var(--learning-fullscreen-video-width))] !-translate-x-1/2"
+      : "[&&]:!rounded-b-none mx-auto max-w-[calc(var(--player-screen-height,100dvh)*1.2)]"
     : sheetPanelClassName;
   const mobileSheetPortalTarget = mobileLandscapeFullscreen
     ? mobileSettingsSheetHost
@@ -1698,9 +1698,22 @@ export function LessonPlayerControls({
         {volumeKeyShown ? (
           <VolumeControl
             collapsible
-            className={`${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!h-8.5`}
+            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!h-8.5`}
             muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
           />
+        ) : null}
+        {volumeKeyShown ? (
+          // A touch screen wider than a phone (a tablet): the speaker sits
+          // where the desktop one does, but a tap opens the slider, as on a
+          // phone, instead of muting.
+          <span
+            className={`${PLAYER_SURFACE_CLASS} relative isolate hidden h-10.5 w-10.5 shrink-0 items-center overflow-hidden rounded-full p-1 transition-[width] duration-200 ease-out [@media(pointer:coarse)]:inline-flex [&:has([data-volume-pill=open])]:!w-31.5 [&_[data-volume-pill=open]]:!bg-transparent [&_[data-volume-pill=open]]:!shadow-none`}
+            data-tablet-volume-control=""
+          >
+            <LessonVolumePill
+              buttonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
+            />
+          </span>
         ) : null}
         <LessonTimeControl />
       </div>
@@ -1828,6 +1841,9 @@ export function LessonPlayerControls({
         forceSheet={desktopSettingsAsSheet}
         mobileSheetPanelClassName={mobileSheetPanelClassName}
         mobileSheetPortalTarget={mobileSheetPortalTarget}
+        // In full screen on a phone the sheet can be pulled up to fill the
+        // screen, so a long list can be shown in full.
+        mobileSheetExpandable={mobileFullscreen}
         mobileSheetStyle={
           desktopSettingsSheet && !mobileInteraction
             ? {
@@ -2147,14 +2163,16 @@ export function LessonPlayerControls({
             />
           ) : null}
 
+          {/* The zoom the picture is at, when it is zoomed: always at the top
+              in the middle of the video, whatever else is up there. */}
+          <div className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2">
+            <ZoomLevelIndicator />
+          </div>
+
           <div
             className={`pointer-events-auto absolute right-2 top-2 flex items-center gap-2 ${mobileFullscreen ? "!left-auto !right-3 sm:!left-auto sm:!right-3" : ""}`}
             data-player-fullscreen-swipe-top-zone=""
           >
-            {/* The zoom the picture is at, when it is zoomed: always in the
-                video's top right corner, and first in the row when other
-                controls are up there with it. */}
-            <ZoomLevelIndicator />
             {chaptersKeyShown && !mobileInteraction ? (
               <LessonChaptersToggleButton
                 open={chaptersOpen}

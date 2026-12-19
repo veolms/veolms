@@ -372,7 +372,7 @@ const coneIcons: PlayerThemeIcons = {
   disclosure: themedIcon(CaretRight, "regular"),
 };
 
-/** Veo Player (id `frost`, kept so saved choices still work): light strokes that sit quietly on glass. */
+/** Veo Player (id `veo-player`): light strokes that sit quietly on glass. */
 const frostIcons: PlayerThemeIcons = {
   play: themedIcon(Play, "fill"),
   pause: themedIcon(Pause, "fill"),
@@ -551,8 +551,8 @@ export const BUILT_IN_PLAYER_THEMES: Record<
       volumePercent: true,
     },
   },
-  frost: {
-    id: "frost",
+  "veo-player": {
+    id: "veo-player",
     label: "Veo Player",
     description: "Liquid glass that floats over the picture, with no edges.",
     // First in every picker (the academy's default theme), ahead of YouTube (0).

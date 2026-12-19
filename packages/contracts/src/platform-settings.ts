@@ -37,7 +37,7 @@ export const platformAppearanceSettingsSchema = z.strictObject({
     .string()
     .regex(PLAYER_THEME_ID_PATTERN, "Choose one of the player themes")
     .default(DEFAULT_PLATFORM_APPEARANCE_SETTINGS.defaultVideoPlayerTheme)
-    .meta({ example: "frost" }),
+    .meta({ example: "veo-player" }),
 }) satisfies z.ZodType<PlatformAppearanceSettings>;
 
 export const platformSecuritySettingsSchema = z.strictObject({
