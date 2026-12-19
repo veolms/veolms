@@ -1,6 +1,6 @@
 /**
  * The VeoLMS Agent, through the real API: anyone chats with it, it reads
- * what they write with Gemini's Decisions API (a fake here: no network, no
+ * what they write with Jev (TypeSafe) (a fake here: no network, no
  * cost), shows a card, and makes nothing until Confirm. Team members get
  * tasks and support tickets; a learner only support tickets, for
  * themselves. It acts as the person (permissions hold), finds people by
@@ -72,24 +72,16 @@ const asked: Array<{
   userId: string;
   text: string;
   questions: string[];
-  files: number;
 }> = [];
 let down = false;
 
-/** A stand-in for the Decisions API that answers from keywords. */
+/** A stand-in for Jev that answers from keywords. */
 function answer(
   id: string,
   question: AiDecisionQuestion,
   text: string,
 ): AiDecisionAnswer {
   const has = (pattern: RegExp) => pattern.test(text);
-  if (question.type === "noul") {
-    return {
-      type: "noul",
-      probability: has(/^\W*$/) ? 0.1 : 0.9,
-      confidence: 1,
-    };
-  }
   if (question.type === "score") {
     return {
       type: "score",
@@ -110,6 +102,7 @@ function answer(
       ]),
     ),
   });
+  if (id === "complete") return pick(has(/^\W*$/) ? "vague" : "clear");
   if (id === "intent") {
     if (has(/^(hi|hello|thanks)\b/i)) return pick("chat");
     if (has(/maybe|whatever/i)) {
@@ -146,17 +139,13 @@ setAiProviderForTests(() => ({
     throw new Error("the agent never asks for text");
   },
   async decide(request) {
-    const text = request.input
-      .filter((part) => part.kind === "text")
-      .map((part) => (part as { text: string }).text)
-      .join("\n");
+    const text = request.input.map((part) => part.text).join("\n");
     asked.push({
       userId: "",
       text,
       questions: Object.keys(request.questions),
-      files: request.input.filter((part) => part.kind === "media").length,
     });
-    if (down) throw new Error("the Decisions API is down");
+    if (down) throw new Error("Jev is down");
     return {
       model: request.model,
       usage: {
@@ -281,8 +270,8 @@ const auditActions = async (userId: string) =>
 // ------------------------------------------------------- AI switched on
 
 await flow.database.deleteFrom("ai_usage").execute();
-const connected = await admin.put("/v1/platform/ai-providers/gemini", {
-  apiKey: "AIza-flow-test-gemini-key-0000000001",
+const connected = await admin.put("/v1/platform/ai-providers/typesafe", {
+  apiKey: "ts-flow-test-key-0000000000000083",
 });
 assert.equal(connected.status, 200, JSON.stringify(connected.body));
 const enabled = await admin.patch("/v1/platform/ai-settings", {
@@ -504,6 +493,65 @@ await test("casual chat makes no card", async () => {
     ).length,
     0,
   );
+});
+
+/** A message with one attached image (the upload is faked storage). */
+async function writeWithImage(
+  client: FlowClient,
+  roomId: string,
+  body: string,
+) {
+  const started = ok<{ uploadId: string; uploadUrl: string }>(
+    await client.post(`/v1/chat/rooms/${roomId}/uploads`, {
+      kind: "image",
+      name: "screen.png",
+      mimeType: "image/png",
+      size: 10,
+    }),
+  );
+  flow.storage.upload(started.uploadUrl);
+  await client.post(`/v1/chat/uploads/${started.uploadId}/complete`);
+  const sent = await client.post<{ message: { seq: number } }>(
+    `/v1/chat/rooms/${roomId}/messages`,
+    { clientId: crypto.randomUUID(), body, attachmentIds: [started.uploadId] },
+  );
+  return ok(sent, 201).message.seq;
+}
+
+await test("a photo with no caption is not read: the agent asks for words, no AI call, no card", async () => {
+  const before = asked.length;
+  const seq = await writeWithImage(ann.client, annRoom, "");
+  let said = false;
+  for (let wait = 0; wait < 100 && !said; wait += 1) {
+    const messages = ok<{
+      messages: Array<{ body: string; sender: { id: string } }>;
+    }>(await ann.client.get(`/v1/chat/rooms/${annRoom}/messages`)).messages;
+    said = messages.some(
+      (m) => m.sender.id === VEO_AGENT_USER_ID && /caption/.test(m.body),
+    );
+    if (!said) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(said, "the agent did not ask for a caption");
+  assert.equal(asked.length, before, "Jev must not be called");
+  assert.equal(
+    (await cardsOf(ann.client, annRoom)).filter((c) => c.sourceSeq === seq)
+      .length,
+    0,
+  );
+  assert.ok((await auditActions(ann.userId)).includes("needs_caption"));
+});
+
+await test("a photo with a caption: the caption is read, the photo comes along", async () => {
+  const seq = await writeWithImage(
+    ann.client,
+    annRoom,
+    "Task for Rahul: the video thumbnail is blurry, see the screenshot",
+  );
+  const [card] = await waitFor(ann.client, annRoom, seq);
+  assert.equal(card!.kind, "task");
+  assert.equal(card!.draft?.attachmentCount, 1);
+  const call = asked.at(-1)!;
+  assert.match(call.text, /thumbnail is blurry/);
 });
 
 await test("an unclear message gets a question, not a guess", async () => {
