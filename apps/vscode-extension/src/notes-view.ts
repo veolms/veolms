@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 
 import { FLAVOUR } from "./flavour.ts";
 import { OpenFileError } from "./local-fs.ts";
-import type { Notes } from "./notes.ts";
+import { enterReading, type Notes } from "./notes.ts";
 import type { OpenArgs } from "./tree-model.ts";
 import type { TryLink } from "./try-link.ts";
 
@@ -12,6 +12,8 @@ export const NOTES_SCHEME = `${FLAVOUR.name}-notes`;
 export interface NotesViewDeps {
   notes: Pick<Notes, "open" | "tryIt">;
   focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
+  /** A quiz on screen ends when a note is read: the strip and the reading view are not shared. */
+  endQuiz(): void;
   /** A folder of code examples was made: Run works for its files. */
   registerExamples(folder: string): void;
   showInfo(message: string): void;
@@ -37,7 +39,7 @@ export function createNotesView(deps: NotesViewDeps) {
       docs.set(uri.path, out.markdown);
       // A preview that is already open shows the new text.
       changed.fire(uri);
-      await deps.focus.enter({ folder: "", files: [] });
+      await enterReading(deps);
       await vscode.commands.executeCommand("markdown.showPreview", uri);
     } catch (error) {
       deps.log(`notes: could not open — ${String(error)}`);

@@ -15,7 +15,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { ApiError, WrongAccountError } from "../api.ts";
 import { sha256 } from "../local-fs.ts";
 import { collectCodeBlocks } from "../quiz-examples.ts";
-import { createNotes, SAVED_COPY_LINE } from "../notes.ts";
+import { createNotes, enterReading, SAVED_COPY_LINE } from "../notes.ts";
 import { parseTryLink } from "../try-link.ts";
 import { lessonNoteDocSchema } from "@veolms/contracts";
 import { noteToMarkdown } from "@veolms/lesson-notes";
@@ -465,5 +465,32 @@ describe("Try it", () => {
       message: "Sign in to read these notes.",
     });
     assert.deepEqual(await readdir(dir), []);
+  });
+});
+
+describe("entering the reading view", () => {
+  it("ends a quiz session before it takes focus mode, as a lab does", async () => {
+    const calls: string[] = [];
+    await enterReading({
+      endQuiz: () => calls.push("endQuiz"),
+      focus: {
+        enter: async (lab) => {
+          calls.push(`enter ${JSON.stringify(lab)}`);
+        },
+      },
+    });
+    assert.deepEqual(calls, ["endQuiz", 'enter {"folder":"","files":[]}']);
+  });
+
+  it("still ended the quiz when focus mode could not be entered", async () => {
+    const calls: string[] = [];
+    await assert.rejects(
+      enterReading({
+        endQuiz: () => calls.push("endQuiz"),
+        focus: { enter: () => Promise.reject(new Error("no")) },
+      }),
+      /no/,
+    );
+    assert.deepEqual(calls, ["endQuiz"]);
   });
 });

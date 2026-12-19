@@ -574,6 +574,7 @@ export async function activate(
       log: (line) => output.appendLine(line),
     }),
     focus,
+    endQuiz: () => quiz.end(),
     registerExamples: (folder) => labs.registerExamples(folder),
     showInfo,
     showError,

@@ -200,3 +200,12 @@ export function createNotes(deps: NotesDeps) {
 }
 
 export type Notes = ReturnType<typeof createNotes>;
+
+/** Reading a note takes focus mode from a quiz, so the quiz ends first (as when a lab does). */
+export async function enterReading(deps: {
+  endQuiz(): void;
+  focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
+}): Promise<void> {
+  deps.endQuiz();
+  await deps.focus.enter({ folder: "", files: [] });
+}
