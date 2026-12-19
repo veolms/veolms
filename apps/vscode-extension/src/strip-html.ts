@@ -75,7 +75,7 @@ const PLAY = icon("M4 2.5v11l9-5.5z");
 const CHECK = icon("M6.5 11.5 3 8l1-1 2.5 2.5L12 4l1 1z");
 const WARN = icon("M8 1.5 15 14H1zM7.4 6v4h1.2V6zm0 5v1.2h1.2V11z");
 
-const CSS = `
+export const CSS = `
 body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-height:100vh;box-sizing:border-box;color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family)}
 .kind{color:var(--vscode-descriptionForeground);font-size:12px}
 .title{font-size:17px;font-weight:600;margin:-8px 0 0;color:var(--vscode-foreground)}

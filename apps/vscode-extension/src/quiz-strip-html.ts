@@ -1,0 +1,192 @@
+import { escapeHtml as esc } from "./panel-chrome.ts";
+import { splitPrompt, unanswered, type QuizSession } from "./quiz-model.ts";
+import { CSS } from "./strip-html.ts";
+import type { QuizResult } from "@veolms/contracts";
+
+type History = { attemptId: string; label: string }[];
+
+export type QuizStripModel =
+  | {
+      kind: "question";
+      session: QuizSession;
+      saving: boolean;
+      canRun: boolean;
+      /** The learner pressed Submit with gaps: ask once more. */
+      confirming: boolean;
+      history: History;
+    }
+  | {
+      kind: "result";
+      result: QuizResult;
+      history: History;
+      canRetry: boolean;
+    }
+  | { kind: "message"; text: string; website?: boolean; refresh?: boolean };
+
+/** `n` is the number on the button and the key (1 to 4), not a list position. */
+export type QuizStripMessage =
+  | { type: "pick"; n: number }
+  | { type: "text"; value: string }
+  | {
+      type:
+        "next" | "back" | "submit" | "run" | "retry" | "website" | "refresh";
+    }
+  | { type: "view"; attemptId: string };
+
+const QUIZ_CSS = `
+.prompt{white-space:pre-wrap;margin:0}
+.prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
+.opts{display:flex;flex-direction:column;gap:8px;border:0;margin:0;padding:0}
+.opts legend{color:var(--vscode-descriptionForeground);font-size:12px;padding:0;margin-bottom:6px}
+.opt{min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--vscode-button-secondaryBackground);border-radius:4px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);font:inherit;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 10px;cursor:pointer}
+.opt:hover{background:var(--vscode-button-secondaryHoverBackground)}
+.opt[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-focusBorder)}
+.opt kbd{font:12px var(--vscode-font-family);border:1px solid currentColor;border-radius:3px;padding:0 6px;opacity:.85}
+textarea{width:100%;box-sizing:border-box;min-height:90px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);border-radius:4px;padding:6px;font:inherit}
+label{color:var(--vscode-descriptionForeground);font-size:12px}
+.nav{display:flex;gap:8px}
+.nav .ghost,.nav .big{flex:1}
+`;
+
+const SCRIPT = `const vs=acquireVsCodeApi();
+document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer")vs.postMessage({type:"text",value:t.value})});
+document.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+
+const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
+
+/** Prompt text is plain; only `code` spans become code. */
+const promptHtml = (text: string) =>
+  esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>");
+
+const historySelect = (history: History) =>
+  history.length
+    ? `<select id="history" aria-label="Your past attempts"><option value="" selected disabled>Past attempts</option>${history
+        .map(
+          (h) => `<option value="${esc(h.attemptId)}">${esc(h.label)}</option>`,
+        )
+        .join("")}</select>`
+    : "";
+
+function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
+  const { session } = m;
+  const q = session.questions[session.index]!;
+  const last = session.index === session.questions.length - 1;
+  const answer = session.answers[q.id];
+  const gaps = unanswered(session);
+
+  const input =
+    q.questionType === "short_answer"
+      ? `<label for="answer">Your answer</label>
+<textarea id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
+      : `<fieldset class="opts"><legend>${q.questionType === "multiple_choice" ? "Pick all that apply" : "Pick one"}</legend>${q.options
+          .map(
+            (o, i) =>
+              `<button class="opt" data-type="pick" data-n="${i + 1}" aria-pressed="${answer?.selectedOptionIds.includes(o.id) ?? false}"><kbd>${i + 1}</kbd><span>${esc(o.text)}</span></button>`,
+          )
+          .join("")}</fieldset>`;
+
+  const submit = !last
+    ? ""
+    : m.confirming
+      ? `<div class="sent wait">Submit with ${gaps} not answered?</div>
+<button class="big" data-type="submit">Submit anyway</button>`
+      : `${gaps ? `<div class="sent wait">${plural(gaps)} not answered</div>` : ""}
+<button class="big" data-type="submit">Submit quiz</button>`;
+
+  return `<div class="kind">Question ${session.index + 1} of ${session.questions.length}</div>
+<p class="prompt">${promptHtml(splitPrompt(q.prompt).text)}</p>
+${m.canRun ? '<button class="ghost" data-type="run">Run this code</button>' : ""}
+${input}
+${m.saving ? '<div class="sent" role="status">Saving…</div>' : ""}
+<div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
+${submit}
+${historySelect(m.history)}`;
+}
+
+function resultBody(m: Extract<QuizStripModel, { kind: "result" }>) {
+  const r = m.result;
+  const segs = (r.answers ?? [])
+    .map((a) => `<i class="seg ${a.isCorrect ? "ok" : "x"}"></i>`)
+    .join("");
+  return `<div class="kind">Attempt ${r.attemptNumber}</div>
+<div class="score"><b>${r.score} of ${r.maxScore}</b><span>${Math.round(r.percentage)}%</span></div>
+${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ""}
+<div class="sent ${r.passed ? "good" : "wait"}">${r.passed ? "Passed" : "Not passed yet"}</div>
+${m.canRetry ? '<button class="big" data-type="retry">Try again</button>' : ""}
+${historySelect(m.history)}`;
+}
+
+export function quizStripHtml(
+  model: QuizStripModel,
+  nonce: string,
+  cspSource: string,
+): string {
+  const body =
+    model.kind === "question"
+      ? questionBody(model)
+      : model.kind === "result"
+        ? resultBody(model)
+        : `<div class="task" role="status">${esc(model.text)}</div>
+${model.website ? '<button class="big" data-type="website">Open on the website</button>' : ""}
+${model.refresh ? '<button class="big" data-type="refresh">Look again</button>' : ""}`;
+  const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<style nonce="${nonce}">${CSS}${QUIZ_CSS}</style></head>
+<body>
+${body}
+<script nonce="${nonce}">${SCRIPT}</script>
+</body></html>`;
+}
+
+/** A message from the strip, or null when it is not one we sent or makes no sense for what is on screen. */
+export function parseQuizStripMessage(
+  raw: unknown,
+  model: QuizStripModel,
+): QuizStripMessage | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { type, n, value, attemptId } = raw as Record<string, unknown>;
+  if (model.kind === "message") {
+    if (type === "website" && model.website) return { type };
+    if (type === "refresh" && model.refresh) return { type };
+    return null;
+  }
+  const history = model.history;
+  if (type === "view")
+    return typeof attemptId === "string" &&
+      history.some((h) => h.attemptId === attemptId)
+      ? { type, attemptId }
+      : null;
+  if (model.kind === "result")
+    return type === "retry" && model.canRetry ? { type } : null;
+
+  const { session } = model;
+  const q = session.questions[session.index];
+  if (!q) return null;
+  const last = session.index === session.questions.length - 1;
+  switch (type) {
+    case "pick":
+      return q.questionType !== "short_answer" &&
+        Number.isInteger(n) &&
+        (n as number) >= 1 &&
+        (n as number) <= q.options.length
+        ? { type, n: n as number }
+        : null;
+    case "text":
+      return q.questionType === "short_answer" && typeof value === "string"
+        ? { type, value }
+        : null;
+    case "next":
+      return last ? null : { type };
+    case "back":
+      return session.index > 0 ? { type } : null;
+    case "submit":
+      return last ? { type } : null;
+    case "run":
+      return model.canRun ? { type } : null;
+    default:
+      return null;
+  }
+}
