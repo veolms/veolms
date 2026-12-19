@@ -60,6 +60,12 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import {
+  useVeoAgentCards,
+  useVeoAgentInfo,
+  veoAgentKeys,
+} from "../services/veo-agent";
 import { chatKeys } from "../services/chat/chat.keys";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
@@ -172,6 +178,24 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
+  // The VeoLMS Agent's own chat: its cards and welcome.
+  const agent = useVeoAgentInfo(room.kind === "direct");
+  const isAgentRoom =
+    Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
+  const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  // Its messages are written and edited as a card changes: load the cards
+  // again when any of them does.
+  const agentSignature = useMemo(() => {
+    if (!isAgentRoom) return "";
+    return (thread.data?.messages ?? [])
+      .filter((message) => message.sender?.id !== viewerId)
+      .map((message) => `${message.seq}:${message.editedAt ?? ""}`)
+      .join(",");
+  }, [isAgentRoom, thread.data, viewerId]);
+  useEffect(() => {
+    if (!agentSignature) return;
+    void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+  }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
     let oldest: number | undefined;
@@ -485,6 +509,9 @@ export function Conversation({
         return next.size > 0 ? next : null;
       }),
     knownPerson,
+    ...(isAgentRoom
+      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      : {}),
     ...(isAssistantRoom
       ? {
           assistantCards: assistantCards.bySeq,
@@ -1088,10 +1115,21 @@ export function Conversation({
         className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]"
       >
         <div className="chat-wallpaper" aria-hidden="true" />
-        {isAssistantRoom &&
+        {isAgentRoom &&
+        agent.data &&
         thread.data &&
         thread.data.messages.length === 0 &&
         outgoing.length === 0 ? (
+          <div className="relative flex min-h-0 flex-1 overflow-y-auto">
+            <VeoAgentWelcome
+              info={agent.data}
+              onPick={(text) => composerRef.current?.startWith(text)}
+            />
+          </div>
+        ) : isAssistantRoom &&
+          thread.data &&
+          thread.data.messages.length === 0 &&
+          outgoing.length === 0 ? (
           <div className="relative flex min-h-0 flex-1 overflow-y-auto">
             <AssistantWelcome
               name={assistant.data?.assistant?.name ?? room.title}
