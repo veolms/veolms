@@ -44,7 +44,7 @@ export function QuestionTypeSheet({
           }}
           className="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
         >
-          <IconTile colour="violet" icon={icon} size="md" />
+          <IconTile colour="yellow" icon={icon} size="md" />
           <span className="grid min-w-0 flex-1">
             <span className="text-base font-semibold text-(--text)">
               {QUESTION_TYPE_LABELS[type]}

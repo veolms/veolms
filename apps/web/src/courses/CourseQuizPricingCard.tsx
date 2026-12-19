@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import {
   useCourseQuizPricing,
@@ -207,8 +207,8 @@ export function CourseQuizPricingCard({
 
   return (
     <CourseEditSection
-      colour="indigo"
-      icon={ListChecks}
+      colour="yellow"
+      icon={Lightbulb}
       title="Course quiz pricing"
       purpose="Whether the course quizzes cost extra"
     >

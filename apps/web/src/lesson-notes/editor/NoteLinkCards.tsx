@@ -1,6 +1,6 @@
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CodeIcon as Code } from "@phosphor-icons/react/Code";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { WarningCircleIcon as Warning } from "@phosphor-icons/react/WarningCircle";
 import type { ReactNode } from "react";
@@ -94,7 +94,7 @@ function CardFrame({
   actions?: ReactNode;
 }) {
   const onPage = useInLessonEditorDepth();
-  const Icon = icon === "quiz" ? ListChecks : Code;
+  const Icon = icon === "quiz" ? Lightbulb : Code;
   if (onPage) {
     const tone = PAGE_CARD[icon];
     return (
@@ -102,7 +102,7 @@ function CardFrame({
         className={`my-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.25 max-sm:grid-cols-[auto_minmax(0,1fr)] rounded-[13px] px-3.5 py-3 ring-1 ring-inset ${tone.frame}`}
       >
         <IconTile
-          colour={icon === "quiz" ? "violet" : "green"}
+          colour={icon === "quiz" ? "yellow" : "green"}
           icon={Icon}
           size="md"
         />

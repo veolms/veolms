@@ -9,7 +9,7 @@ import { CodeBlockIcon as CodeBlock } from "@phosphor-icons/react/CodeBlock";
 import { ColumnsIcon as Columns } from "@phosphor-icons/react/Columns";
 import { FrameCornersIcon as FrameCorners } from "@phosphor-icons/react/FrameCorners";
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
-import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
+import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
@@ -471,7 +471,7 @@ export function NotesToolbar({
             }
           }}
         >
-          <Lightbulb size={17} />
+          <Info size={17} />
         </NotesToolButton>
         <NotesToolButton
           label="Toggle"
