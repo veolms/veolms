@@ -85,16 +85,29 @@ export function createTasksController({ service }: { service: TasksService }) {
     const file = await service.openAttachment(
       request.user!.id,
       request.params.attachmentId,
+      request.headers.range,
     );
     reply.header("X-Content-Type-Options", "nosniff");
     if (file.kind === "redirect") {
       reply.header("Cache-Control", `private, max-age=${file.maxAge}`);
       return reply.redirect(file.url, 302);
     }
+    if (file.range) {
+      reply
+        .status(206)
+        .header(
+          "Content-Range",
+          `bytes ${file.range.start}-${file.range.end}/${file.size}`,
+        );
+    }
     return (
       reply
+        .header("Accept-Ranges", "bytes")
         .header("Content-Type", file.mimeType)
-        .header("Content-Length", file.size)
+        .header(
+          "Content-Length",
+          file.range ? file.range.end - file.range.start + 1 : file.size,
+        )
         .header("Content-Disposition", file.disposition)
         // Access is checked on every request.
         .header("Cache-Control", "private, no-store")

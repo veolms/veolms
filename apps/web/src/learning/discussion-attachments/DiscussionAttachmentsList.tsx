@@ -252,6 +252,7 @@ function ActivatedVideo({
       autoPlay={attemptPlayback}
       downloadUrl={downloadable ? src : null}
       onError={onError}
+      fillFrame
     />
   );
 }

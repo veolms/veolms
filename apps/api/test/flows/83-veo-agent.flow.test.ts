@@ -303,6 +303,16 @@ await test("everyone may chat with the agent; it is hidden from search and says 
   }>(await ann.client.get(`/v1/chat/rooms/${annRoom}/messages`)).messages;
   assert.equal(messages.length, 1);
   assert.equal(messages[0]!.sender.id, VEO_AGENT_USER_ID);
+  assert.match(messages[0]!.body, /task/i, "a team member hears about tasks");
+
+  // A learner's welcome never mentions tasks.
+  const learnerRoom = await openChat(learner.client);
+  const hello = ok<{ messages: Array<{ body: string }> }>(
+    await learner.client.get(`/v1/chat/rooms/${learnerRoom}/messages`),
+  ).messages;
+  assert.equal(hello.length, 1);
+  assert.doesNotMatch(hello[0]!.body, /task/i);
+  assert.match(hello[0]!.body, /support/i);
 });
 
 await test("a message becomes a card; nothing is made until Confirm", async () => {
