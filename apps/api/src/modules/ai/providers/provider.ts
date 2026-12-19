@@ -109,22 +109,17 @@ export interface AiScoreResult {
   usage: AiUsageCounts;
 }
 
-/** One piece of what a decision is about: text, or a file the model reads. */
-export type AiDecisionPart =
-  | { kind: "text"; text: string }
-  | {
-      kind: "media";
-      type: "image" | "audio" | "video" | "document";
-      mimeType: string;
-      data: Uint8Array;
-    };
+/** What a decision is about. Jev reads text only: files come as words. */
+export interface AiDecisionPart {
+  kind: "text";
+  text: string;
+}
 
 /**
- * A closed-set question about the input. The model answers with a
- * probability, never with text (Gemini Decisions API).
+ * A closed-set question about the input. The model answers with a pick or
+ * a level and how sure it is, never with text (Jev).
  */
 export type AiDecisionQuestion =
-  | { type: "noul"; instructions: string }
   | {
       type: "choice";
       instructions: string;
@@ -139,7 +134,6 @@ export type AiDecisionQuestion =
     };
 
 export type AiDecisionAnswer =
-  | { type: "noul"; probability: number; confidence: number }
   | {
       type: "choice";
       choice: string;
@@ -166,6 +160,6 @@ export interface AiProvider {
   generateJson(request: AiJsonRequest): Promise<AiJsonResult>;
   /** Only scoring providers (TypeSafe's Jev) have it. */
   score?(request: AiScoreRequest): Promise<AiScoreResult>;
-  /** Only Gemini's Decisions API has it. */
+  /** Only scoring providers (Jev) have it: text in, closed answers out. */
   decide?(request: AiDecideRequest): Promise<AiDecideResult>;
 }

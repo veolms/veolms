@@ -352,7 +352,7 @@ export function createAiService(options: AiServiceOptions) {
     );
   }
 
-  /** The model behind the agent's decisions (Gemini Decisions unless changed). */
+  /** The model behind the agent's decisions (Jev unless changed). */
   function decisionSlotModel(state: AiState, catalogue: AiModelInfo[]) {
     const chosen = state.row?.tier_models?.["decisions"];
     return (
@@ -519,12 +519,6 @@ export function createAiService(options: AiServiceOptions) {
     if (request.gradingModel !== undefined) {
       // Any model may score: Jev, or a text model that also writes a reason.
       const model = requireModel(catalogue, request.gradingModel);
-      if (kindOf(model) === "decision")
-        throw new AppError(
-          400,
-          "AI_MODEL_CANNOT_SCORE",
-          `${model.label} makes the VeoLMS Agent's decisions; it cannot score written answers.`,
-        );
       values.tier_models = {
         ...(values.tier_models ?? state.row?.tier_models ?? {}),
         grading: model.id,
@@ -919,9 +913,8 @@ export function createAiService(options: AiServiceOptions) {
       gradingSlotModel(state, catalogue),
       tierModel(state, catalogue, "economy"),
     ]) {
-      const kind = kindOf(model);
-      if (kind !== "decision" && connected(state, model.provider))
-        return { kind, model: model.id };
+      if (connected(state, model.provider))
+        return { kind: kindOf(model), model: model.id };
     }
     return null;
   }
@@ -975,7 +968,7 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   /**
-   * Whether decisions can run now: AI is on and the Gemini key is set.
+   * Whether decisions can run now: AI is on and the Jev (TypeSafe) key is set.
    * The agent says so instead of failing when it is not.
    */
   async function decisionsReady(): Promise<boolean> {
@@ -992,12 +985,6 @@ export function createAiService(options: AiServiceOptions) {
   async function decide(request: AiDecideRunRequest): Promise<AiDecideResult> {
     const state = await readState();
     const model = decisionSlotModel(state, catalogueOf(state.custom));
-    if (kindOf(model) !== "decision")
-      throw new AppError(
-        400,
-        "AI_MODEL_CANNOT_DECIDE",
-        `${model.label} does not answer decision questions.`,
-      );
     await admit(state, model, request);
     const provider = makeProvider(
       model.provider,
@@ -1125,24 +1112,6 @@ export function createAiService(options: AiServiceOptions) {
     const started = Date.now();
     try {
       const provider = makeProvider(model.provider, credentials);
-      if (kindOf(model) === "decision" && provider.decide) {
-        const decided = await provider.decide({
-          model: model.id,
-          input: [{ kind: "text", text: "The answer is: 4." }],
-          questions: {
-            right: {
-              type: "noul",
-              instructions: "Is the answer to 2 + 2 right?",
-            },
-          },
-        });
-        return {
-          ok: true,
-          model: decided.model,
-          message: "Connected.",
-          ms: Date.now() - started,
-        };
-      }
       if (kindOf(model) === "score" && provider.score) {
         const scored = await provider.score({
           model: model.id,

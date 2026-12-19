@@ -134,11 +134,8 @@ export interface AiModelInfo {
   kind?: AiModelKind;
 }
 
-/**
- * What a model can do: write text (JSON), only score (Jev), or only answer
- * closed-set questions with probabilities (Gemini Decisions API).
- */
-export const aiModelKindSchema = z.enum(["text", "score", "decision"]);
+/** What a model can do: write text (JSON), or only score and decide (Jev). */
+export const aiModelKindSchema = z.enum(["text", "score"]);
 export type AiModelKind = z.infer<typeof aiModelKindSchema>;
 
 /**
@@ -280,28 +277,6 @@ export const AI_MODELS = [
     effort: false,
   },
   {
-    id: "gemini-decision-2",
-    provider: "gemini",
-    label: "Gemini Decision 2",
-    note: "Answers yes/no, pick-one and rubric questions with probabilities. Writes no text; output is free. Used by the VeoLMS Agent.",
-    inputUsdPerMillion: 0.1,
-    outputUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0,
-    effort: false,
-    kind: "decision",
-  },
-  {
-    id: "gemini-decision-1",
-    provider: "gemini",
-    label: "Gemini Decision 1",
-    note: "The first Decisions model. Same use, a little less calibrated.",
-    inputUsdPerMillion: 0.1,
-    outputUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0,
-    effort: false,
-    kind: "decision",
-  },
-  {
     id: "jev-1.14.0",
     provider: "typesafe",
     label: "Jev 1.14",
@@ -340,10 +315,10 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
 export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
 /**
  * The model behind the VeoLMS Agent's decisions (category, priority, who):
- * Gemini's Decisions API, which answers closed-set questions with
- * probabilities and writes no text. Uses the Gemini key.
+ * Jev, which answers closed questions about a text and writes none. Uses
+ * the same TypeSafe key as Written answers.
  */
-export const DEFAULT_DECISION_MODEL = "gemini-decision-2";
+export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
