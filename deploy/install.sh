@@ -79,7 +79,9 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 NAME="${NAME:-${ACADEMY_NAME:-My Academy}}"
 
 if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
-  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}')
+  # "|| true": a domain with no A record yet makes getent fail, and under
+  # set -e + pipefail that would end the install here without a word.
+  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}' || true)
   my_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
   if [ -z "$dns_ip" ]; then
     warn "$DOMAIN does not point anywhere yet. Add an A record for it to this server's IP${my_ip:+ ($my_ip)} first."
