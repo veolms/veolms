@@ -16,6 +16,8 @@ export interface TaskChange {
   seq: number | null;
   /** For a forward: the person it went to. */
   assigneeId?: string;
+  /** For a delete: chat rooms that held a forward card before cascade delete. */
+  forwardRoomIds?: string[];
 }
 
 /**
@@ -51,9 +53,39 @@ export function createTaskChatSync(runtime: ChatRuntime) {
     ]);
   }
 
+  async function refreshForwardRooms(
+    taskId: string,
+    excludeRoomIds: ReadonlySet<string>,
+    explicitRoomIds?: readonly string[],
+  ) {
+    const roomIds =
+      explicitRoomIds ??
+      (
+        await database
+          .selectFrom("task_forward_cards")
+          .select("room_id")
+          .where("task_id", "=", taskId)
+          .execute()
+      ).map((row) => row.room_id);
+    const targets = [...new Set(roomIds)].filter(
+      (id) => !excludeRoomIds.has(id),
+    );
+    if (targets.length === 0) return;
+    await repository.publish(
+      database,
+      targets.flatMap((roomId) =>
+        encodeChatEvent({
+          type: "room",
+          roomId,
+          eventSeq: 0,
+        }),
+      ),
+    );
+  }
+
   /** "Bhupesh forwarded you a task", in their private chat, with a link. */
-  async function forwardCard(change: TaskChange) {
-    if (!change.assigneeId) return;
+  async function forwardCard(change: TaskChange): Promise<string | null> {
+    if (!change.assigneeId) return null;
     const opened = await direct.start(
       change.actorId,
       change.assigneeId,
@@ -77,33 +109,63 @@ export function createTaskChatSync(runtime: ChatRuntime) {
       exemptLimits: true,
       maxBeforeAccept: null,
     });
-    if (result.outcome !== "sent" || result.message_seq === null) return;
+    if (result.outcome !== "sent" || result.message_seq === null) return null;
+    await database
+      .insertInto("task_forward_cards")
+      .values({
+        task_id: change.taskId,
+        room_id: roomId,
+        message_seq: String(result.message_seq),
+      })
+      .onConflict((oc) =>
+        oc.columns(["task_id", "room_id"]).doUpdateSet({
+          message_seq: String(result.message_seq),
+        }),
+      )
+      .execute();
     const row = await repository.findMessage(
       database,
       roomId,
       Number(result.message_seq),
     );
-    if (!row) return;
+    if (!row) return roomId;
     const card = presentMessage(row);
-    await repository.publish(
-      database,
-      encodeChatEvent({
+    await repository.publish(database, [
+      ...encodeChatEvent({
         type: "message",
         roomId,
         seq: card.seq,
         eventSeq: card.eventSeq,
         json: JSON.stringify(card),
       }),
-    );
+      ...encodeChatEvent({
+        type: "room",
+        roomId,
+        eventSeq: card.eventSeq,
+      }),
+    ]);
+    return roomId;
   }
 
   return {
     async changed(change: TaskChange): Promise<void> {
       try {
+        const refreshed = new Set<string>();
         if (change.roomId && change.seq !== null) {
           await touch(change.roomId, change.seq);
+          refreshed.add(change.roomId);
         }
-        if (change.kind === "forwarded") await forwardCard(change);
+        if (change.kind === "forwarded") {
+          const forwardedRoomId = await forwardCard(change);
+          if (forwardedRoomId) refreshed.add(forwardedRoomId);
+        }
+        if (change.kind === "updated" || change.kind === "deleted") {
+          await refreshForwardRooms(
+            change.taskId,
+            refreshed,
+            change.forwardRoomIds,
+          );
+        }
       } catch (error) {
         runtime.logger.warn(
           { err: error, taskId: change.taskId },

@@ -114,3 +114,11 @@ export interface TaskReminderRunTable {
   run_date: string;
   ran_at: Generated<Date>;
 }
+
+/** Forward cards posted in chat so a chat's open tasks include forwarded ones. */
+export interface TaskForwardCardTable {
+  task_id: BigIntColumn;
+  room_id: string;
+  message_seq: BigIntColumn;
+  created_at: Generated<Date>;
+}

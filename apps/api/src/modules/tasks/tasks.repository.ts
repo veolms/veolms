@@ -70,7 +70,26 @@ function filterExpression(
   if (f.creatorId) all.push(eb("tasks.created_by", "=", f.creatorId));
   if (f.priority) all.push(eb("tasks.priority", "=", f.priority));
   if (f.category) all.push(eb("tasks.category", "=", f.category));
-  if (f.roomId) all.push(eb("tasks.source_room_id", "=", f.roomId));
+  if (f.roomId) {
+    all.push(
+      eb.or([
+        eb("tasks.source_room_id", "=", f.roomId),
+        eb.exists(
+          eb
+            .selectFrom("task_forward_cards as tfc")
+            .innerJoin("chat_messages as m", (join) =>
+              join
+                .onRef("m.room_id", "=", "tfc.room_id")
+                .onRef("m.seq", "=", "tfc.message_seq"),
+            )
+            .select("tfc.task_id")
+            .whereRef("tfc.task_id", "=", "tasks.id")
+            .where("tfc.room_id", "=", f.roomId)
+            .where("m.deleted_at", "is", null),
+        ),
+      ]),
+    );
+  }
   if (f.overdueBefore) {
     all.push(
       eb("tasks.status", "<>", "done"),
@@ -747,6 +766,18 @@ export async function findTaskBySource(
     .where("source_room_id", "=", roomId)
     .where("source_message_seq", "=", String(seq))
     .executeTakeFirst();
+}
+
+export async function listForwardCardRooms(
+  database: DatabaseExecutor,
+  taskId: string,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("task_forward_cards")
+    .select("room_id")
+    .where("task_id", "=", taskId)
+    .execute();
+  return rows.map((row) => row.room_id);
 }
 
 /** The files a chat message holds, to be pointed at by a task. */
