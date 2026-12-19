@@ -320,6 +320,18 @@ async function pickExtras(
   );
 }
 
+async function pickStorage(): Promise<FeatureId[]> {
+  if (!process.stdin.isTTY) return [];
+  console.log(
+    `\n  ${bold("Video and file storage")}  Your course videos and files need a home. ${bold("VeoLMS Media")} is recommended: it stores, encodes, protects and streams your videos.`,
+  );
+  const yes = await confirm(
+    "Connect it now? (You can instead use your own bucket in the next step)",
+    true,
+  );
+  return yes ? ["storage"] : [];
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -579,10 +591,13 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
 
   if (command === "extras") {
     if (!domainNow) throw new Error("VeoLMS is not installed here yet.");
-    const extras = await pickExtras(
-      values.with,
-      "Set up more now? You are asked only for the keys, and each one is tested.",
-    );
+    // Only video and file storage is asked right after the install, with
+    // VeoLMS Media as the recommended default. Email, Google and payments
+    // wait for later (./veolms settings).
+    const extras =
+      values.with !== undefined
+        ? await pickExtras(values.with)
+        : await pickStorage();
     for (const id of extras) {
       const result = await runTool(context, "configure_feature", {
         feature: id,
