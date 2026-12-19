@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
 import { LightningIcon } from "@phosphor-icons/react/Lightning";
-import { ListChecksIcon } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
 import { LockKeyIcon } from "@phosphor-icons/react/LockKey";
 import { TargetIcon } from "@phosphor-icons/react/Target";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
@@ -100,7 +100,7 @@ export function QuizSummaryStrip({
       }`}
     >
       <SummaryCard
-        icon={ListChecksIcon}
+        icon={LightbulbIcon}
         label="Questions"
         value={String(questions)}
         colour="var(--accent)"

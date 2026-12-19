@@ -406,7 +406,7 @@ function PickerDialog({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <IconTile
-                  colour={kind === "quiz" ? "violet" : "green"}
+                  colour={kind === "quiz" ? "yellow" : "green"}
                   icon={PART_ICONS[kind === "quiz" ? "quiz" : "practice"]}
                   size="md"
                 />

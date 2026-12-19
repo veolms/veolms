@@ -362,7 +362,7 @@ export function LessonContentPart({
           data-edit-path={isPage ? "lesson.isPreview" : undefined}
           className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5"
         >
-          <Gift size={16} aria-hidden="true" className="text-(--part-notes)" />
+          <Gift size={16} aria-hidden="true" className="text-(--tile-amber)" />
           <span className="text-[calc(0.8125rem*var(--le-scale,1))] font-bold text-(--text)">
             Free preview
           </span>
