@@ -243,3 +243,58 @@ await test("the text is cleaned before it is compared", () => {
     null,
   );
 });
+
+await test("a choice answer is not copied into a written question", () => {
+  const options = withIds([["o1", "A"]]);
+  assert.equal(
+    carryAnswer({
+      questionType: "short_answer",
+      sameVersion: true,
+      old: { selectedOptionIds: ["o1"] },
+      oldOptions: options,
+      newOptions: [],
+    }),
+    null,
+  );
+});
+
+await test("two picks are not copied into a one-answer question", () => {
+  const oldOptions = withIds([
+    ["old1", "A"],
+    ["old2", "B"],
+  ]);
+  const newOptions = withIds([
+    ["n1", "A"],
+    ["n2", "B"],
+  ]);
+  for (const questionType of ["single_choice", "true_false"]) {
+    for (const sameVersion of [true, false]) {
+      assert.equal(
+        carryAnswer({
+          questionType,
+          sameVersion,
+          old: { selectedOptionIds: ["old1", "old2"] },
+          oldOptions,
+          newOptions: sameVersion ? oldOptions : newOptions,
+        }),
+        null,
+      );
+    }
+  }
+});
+
+await test("a written-only answer leaves a choice question blank", () => {
+  const options = withIds([["o1", "A"]]);
+  for (const sameVersion of [true, false]) {
+    assert.equal(
+      carryAnswer({
+        questionType: "single_choice",
+        sameVersion,
+        old: { selectedOptionIds: [], textResponse: "my words" },
+        oldOptions: [],
+        newOptions: options,
+      }),
+      null,
+    );
+  }
+});

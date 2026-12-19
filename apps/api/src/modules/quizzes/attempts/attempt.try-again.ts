@@ -39,7 +39,14 @@ export function carryAnswer(input: {
 }): QuizResponseValue | null {
   const { old } = input;
   if (!hasQuizAnswer(old)) return null;
-  if (input.questionType === "short_answer" || input.sameVersion) return old;
+  // The question's type may have changed between versions: copy only an answer of its kind.
+  if (input.questionType === "short_answer") {
+    return old.textResponse?.trim() ? old : null;
+  }
+  const picks = old.selectedOptionIds;
+  if (picks.length === 0) return null;
+  if (picks.length > 1 && input.questionType !== "multiple_choice") return null;
+  if (input.sameVersion) return old;
 
   const newIdByText = new Map<string, string>();
   for (const option of input.newOptions) {
@@ -48,7 +55,7 @@ export function carryAnswer(input: {
     newIdByText.set(text, option.id);
   }
   const selectedOptionIds: string[] = [];
-  for (const id of old.selectedOptionIds) {
+  for (const id of picks) {
     const oldOption = input.oldOptions.find((option) => option.id === id);
     const newId =
       oldOption && newIdByText.get(normaliseOptionText(oldOption.text));
