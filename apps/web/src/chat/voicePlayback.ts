@@ -11,6 +11,8 @@ interface ActiveVoice {
   visible: boolean;
   /** Its length when the file does not say (a WebM recording). */
   fallbackSeconds: number;
+  /** Where its message is, so the bar can take you back to it. */
+  where: { roomId: string; seq: number } | null;
 }
 
 let active: ActiveVoice | null = null;
@@ -21,8 +23,12 @@ function set(next: ActiveVoice | null) {
   for (const listener of listeners) listener();
 }
 
-export function setActiveVoice(audio: HTMLAudioElement, fallbackSeconds = 0) {
-  set({ audio, visible: true, fallbackSeconds });
+export function setActiveVoice(
+  audio: HTMLAudioElement,
+  fallbackSeconds = 0,
+  where: ActiveVoice["where"] = null,
+) {
+  set({ audio, visible: true, fallbackSeconds, where });
 }
 
 export function setActiveVoiceVisible(
