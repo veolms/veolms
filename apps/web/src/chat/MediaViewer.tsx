@@ -28,6 +28,7 @@ import type { BubbleContext } from "./MessageBubble";
 import { MediaViewerBar, type ViewerAction } from "./MediaViewerBar";
 import { MessageText } from "./MessageText";
 import { usePhoneLayout } from "./usePhoneLayout";
+import { usePlatform } from "../native-bridge";
 import { usePhotoZoom } from "../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
@@ -70,6 +71,7 @@ export function MediaViewer({
   useBackDismiss({ open: true, onDismiss: onClose });
   const item = items[index];
   const phone = usePhoneLayout();
+  const platform = usePlatform();
   const [chromeVisible, setChromeVisible] = useState(true);
   const tapTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(tapTimerRef.current), []);
@@ -80,6 +82,34 @@ export function MediaViewer({
     rootRef.current = node;
     setRoot(node);
   }, []);
+
+  const exitViewerFullscreen = useCallback(() => {
+    if (
+      typeof document !== "undefined" &&
+      document.fullscreenElement === rootRef.current
+    ) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const closeViewer = useCallback(() => {
+    exitViewerFullscreen();
+    onClose();
+  }, [exitViewerFullscreen, onClose]);
+
+  useEffect(() => {
+    if (!phone || platform.data) return;
+    const onFullscreenChange = () => {
+      if (document.fullscreenElement !== rootRef.current) {
+        setChromeVisible(true);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      exitViewerFullscreen();
+    };
+  }, [exitViewerFullscreen, phone, platform.data]);
   const stageRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLDivElement>(null);
   const zoom = usePhotoZoom(
@@ -94,7 +124,7 @@ export function MediaViewer({
     canNext: index < items.length - 1,
     onPrevious: () => onIndex(index - 1),
     onNext: () => onIndex(index + 1),
-    onDismiss: phone && item?.kind !== "file" ? onClose : undefined,
+    onDismiss: phone && item?.kind !== "file" ? closeViewer : undefined,
     isZoomed: zoom.isZoomed,
   });
 
@@ -190,7 +220,21 @@ export function MediaViewer({
     window.clearTimeout(tapTimerRef.current);
     tapTimerRef.current = window.setTimeout(() => {
       tapTimerRef.current = undefined;
-      setChromeVisible((visible) => !visible);
+      setChromeVisible((visible) => {
+        const next = !visible;
+        // In a mobile browser / WebAPK, full-preview mode hides the OS status
+        // bar like WhatsApp; native builds already draw under --app-inset-top.
+        if (!platform.data) {
+          if (!next) {
+            void rootRef.current
+              ?.requestFullscreen?.({ navigationUI: "hide" })
+              .catch(() => {});
+          } else {
+            exitViewerFullscreen();
+          }
+        }
+        return next;
+      });
     }, 220);
   };
 
@@ -202,14 +246,17 @@ export function MediaViewer({
         aria-modal="true"
         aria-label={item.name}
         tabIndex={-1}
+        // Let photos and videos extend edge-to-edge behind the status bar and
+        // home indicator; the header and caption clear the insets themselves.
+        insets="sides"
         className={cn("z-240 bg-black outline-none", CHAT_THEME)}
-        onClick={phone ? undefined : onClose}
+        onClick={phone ? undefined : closeViewer}
       >
         <div
           className={cn(
-            "flex items-center gap-2 py-2 pr-2 pl-2 text-white sm:gap-3 sm:py-3 sm:pr-3 sm:pl-4",
+            "flex items-center gap-2 pt-[max(0.5rem,var(--app-inset-top))] pr-2 pb-2 pl-2 text-white sm:gap-3 sm:pt-[max(0.75rem,var(--app-inset-top))] sm:pr-3 sm:pb-3 sm:pl-4",
             overlayPhoneImageChrome &&
-              "absolute inset-x-0 top-(--app-inset-top) z-20 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-200",
+              "absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-200",
             overlayPhoneImageChrome &&
               (chromeVisible ? "opacity-100" : "pointer-events-none opacity-0"),
           )}
@@ -220,7 +267,7 @@ export function MediaViewer({
               type="button"
               aria-label="Back"
               title="Back"
-              onClick={onClose}
+              onClick={closeViewer}
               className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
             >
               <ArrowLeft size={24} />
@@ -254,7 +301,7 @@ export function MediaViewer({
             zoom={item.kind === "image" ? zoom : null}
             menuContainer={root}
             onAction={(action) => onAction?.(action, item)}
-            onClose={onClose}
+            onClose={closeViewer}
           />
         </div>
         <div
@@ -273,7 +320,12 @@ export function MediaViewer({
             // clearance so its scrubber dot (translated half-height below the
             // video box) is never clipped by overflow-hidden.
             item.kind !== "file" && !phone ? "p-4" : "",
-            phone && item.kind === "video" ? "pb-3" : "",
+            phone && item.kind === "video"
+              ? caption
+                ? "pb-3"
+                : "pb-[max(0.75rem,var(--app-inset-bottom))]"
+              : "",
+            phone && item.kind === "file" ? "pb-(--app-inset-bottom)" : "",
           )}
         >
           {index > 0 && !phone ? (
@@ -355,9 +407,9 @@ export function MediaViewer({
           // The message's text under the file, as WhatsApp shows a caption.
           <div
             className={cn(
-              "max-h-24 shrink-0 overflow-y-auto px-4 pb-3 text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]",
+              "max-h-24 shrink-0 overflow-y-auto px-4 pb-[max(0.75rem,var(--app-inset-bottom))] text-center text-[0.92rem] leading-snug break-words whitespace-pre-wrap text-white/90 [scrollbar-width:thin]",
               overlayPhoneImageChrome &&
-                "absolute inset-x-0 bottom-(--app-inset-bottom) z-20 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-6 transition-opacity duration-200",
+                "absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-6 transition-opacity duration-200",
               overlayPhoneImageChrome &&
                 (chromeVisible
                   ? "opacity-100"
@@ -375,12 +427,14 @@ export function MediaViewer({
           </div>
         ) : null}
         {!phone && (items.length > 1 || onNearStart) ? (
-          <MediaStrip
-            items={items}
-            index={index}
-            onIndex={onIndex}
-            onNearStart={onNearStart}
-          />
+          <div className="pb-(--app-inset-bottom)">
+            <MediaStrip
+              items={items}
+              index={index}
+              onIndex={onIndex}
+              onNearStart={onNearStart}
+            />
+          </div>
         ) : null}
       </FullScreenLayer>
     </ChatIconTheme>,
