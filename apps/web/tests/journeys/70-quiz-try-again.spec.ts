@@ -102,6 +102,13 @@ test("a learner tries a quiz again with their answers kept", async ({
   // Opening the quiz again shows where the learner stands: the score line
   // is captioned as their best try.
   await page.goto(`/learn/${course.slug}/lecture-2?view=quiz`);
+  // The quiz panel loads its assignment after the page render, so wait for
+  // the summary instead of assuming it is already in the DOM.
+  await expect(
+    page
+      .getByText("Quiz passed", { exact: true })
+      .or(page.getByText("Quiz attempted", { exact: true })),
+  ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Quiz passed", { exact: true })).toBeVisible();
   await expect(page.getByText("Best try", { exact: true })).toBeVisible();
 });
