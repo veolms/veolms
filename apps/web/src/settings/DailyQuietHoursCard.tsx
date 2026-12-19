@@ -85,6 +85,9 @@ export interface DailyQuietHoursCardProps {
   schedule: QuietHoursSchedule;
   override: QuietHoursOverride;
   timeZone: string;
+  /** The API's effective state right now; null/undefined falls back locally. */
+  active?: boolean;
+  windowEndsAt?: number | null;
   hasSavedSchedule: boolean;
   saveStatus: QuietHoursSaveStatus;
   saveError: string | null;
@@ -96,9 +99,12 @@ export interface DailyQuietHoursCardProps {
   onSetOverride: (
     override: NotificationQuietHoursOverride,
   ) => Promise<QuietHoursOverride>;
-  onRemoveOverride: () => Promise<void>;
-  onOverrideExpired: () => void;
+  /** Returns whether the API confirms quiet hours are active again. */
+  onRemoveOverride: () => Promise<boolean>;
+  /** Returns whether the API confirms the override ended. */
+  onOverrideExpired: () => Promise<boolean>;
   onRetrySave?: () => void;
+  onRefreshState?: () => void;
   onValidationChange?: (invalid: boolean) => void;
 }
 
@@ -178,6 +184,11 @@ function formatTime(
 /** The length of the daily window (crosses midnight when end < start). */
 function durationBetween(start: number, end: number): number {
   return (((end - start) % DAY) + DAY) % DAY;
+}
+
+/** Equal times are an empty window; any nonempty window needs 10+ minutes. */
+function validDraftPair(start: number, end: number): boolean {
+  return start === end || durationBetween(start, end) >= 10;
 }
 
 function formatDuration(minutes: number, short = false): string {
@@ -634,6 +645,8 @@ export default function DailyQuietHoursCard({
   schedule,
   override,
   timeZone,
+  active,
+  windowEndsAt = null,
   hasSavedSchedule,
   saveStatus,
   saveError,
@@ -646,6 +659,7 @@ export default function DailyQuietHoursCard({
   onRemoveOverride,
   onOverrideExpired,
   onRetrySave,
+  onRefreshState,
   onValidationChange,
 }: DailyQuietHoursCardProps) {
   const accountId = useAuthStore((state) => state.user?.id ?? null);
@@ -664,6 +678,7 @@ export default function DailyQuietHoursCard({
   const [endDraftMinutes, setEndDraftMinutes] = useState<number | null>(null);
   const [startInvalid, setStartInvalid] = useState(false);
   const [endInvalid, setEndInvalid] = useState(false);
+  const [durationInvalid, setDurationInvalid] = useState(false);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [isTodayDialogOpen, setIsTodayDialogOpen] = useState(false);
   const [overrideBusy, setOverrideBusy] = useState(false);
@@ -673,6 +688,11 @@ export default function DailyQuietHoursCard({
   const endInputId = useId();
   const startErrorId = useId();
   const endErrorId = useId();
+  const durationErrorId = useId();
+  const expiryTimerRef = useRef<number | null>(null);
+  const expiryInFlightRef = useRef(false);
+  const expiryAttemptRef = useRef(0);
+  const [expiryRefreshTick, setExpiryRefreshTick] = useState(0);
 
   function commitSchedule(start: number, end: number) {
     if (disabled) return;
@@ -683,11 +703,12 @@ export default function DailyQuietHoursCard({
     if (editing) {
       setStartDraft(formatTime(start, timeFormat));
       setEndDraft(formatTime(end, timeFormat));
-      setStartDraftMinutes(start);
-      setEndDraftMinutes(end);
-      setStartInvalid(false);
-      setEndInvalid(false);
     }
+    setStartDraftMinutes(start);
+    setEndDraftMinutes(end);
+    setStartInvalid(false);
+    setEndInvalid(false);
+    setDurationInvalid(false);
     commitSchedule(start, end);
   }
 
@@ -704,6 +725,13 @@ export default function DailyQuietHoursCard({
     setEndDraftMinutes(null);
     setStartInvalid(false);
     setEndInvalid(false);
+    setDurationInvalid(false);
+    if (expiryTimerRef.current !== null) {
+      window.clearTimeout(expiryTimerRef.current);
+      expiryTimerRef.current = null;
+    }
+    expiryAttemptRef.current = 0;
+    expiryInFlightRef.current = false;
     setIsInfoOpen(false);
     setIsTodayDialogOpen(false);
     setOverrideBusy(false);
@@ -733,10 +761,26 @@ export default function DailyQuietHoursCard({
     lastSaveErrorRef.current = null;
   }, [saveStatus, saveError]);
 
-  const quietNow = schedule.enabled && isQuietAt(now, schedule, timeZone);
+  const wallClockQuiet = schedule.enabled && isQuietAt(now, schedule, timeZone);
   const currentMinute = nowMinutes(now, timeZone);
   const hasOverride = override !== null;
-  const hasInvalidDraft = editing && (startInvalid || endInvalid);
+  // Prefer the API's effective state when it is available; the local clock
+  // check remains the preview for the schedule card and overrides.
+  const quietNow =
+    schedule.enabled && !hasOverride && (active ?? wallClockQuiet);
+  const hasInvalidDraft =
+    editing && (startInvalid || endInvalid || durationInvalid);
+  const startDescribedBy =
+    [
+      startInvalid ? startErrorId : null,
+      durationInvalid ? durationErrorId : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const endDescribedBy =
+    [endInvalid ? endErrorId : null, durationInvalid ? durationErrorId : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const overnight = schedule.start > schedule.end;
   const duration = durationBetween(schedule.start, schedule.end);
   const draftDuration =
@@ -757,17 +801,83 @@ export default function DailyQuietHoursCard({
         ? Math.max(0, override.resumeAt - now.getTime())
         : 0;
 
-  // Auto-expire an override when its time is up.
+  // Refresh the effective state at schedule boundaries (both wall-clock
+  // edges and the API's absolute window end, including DST fall-back).
+  const wallClockQuietRef = useRef(wallClockQuiet);
   useEffect(() => {
-    if (override && remainingMs === 0) {
-      onOverrideExpired();
-      setNotice({
-        title: "Quiet hours resumed",
-        message: "Your recurring daily schedule is effective again.",
-        type: "info",
-      });
+    if (wallClockQuietRef.current === wallClockQuiet) return;
+    wallClockQuietRef.current = wallClockQuiet;
+    if (schedule.enabled && !override) onRefreshState?.();
+  }, [wallClockQuiet, schedule.enabled, override, onRefreshState]);
+
+  const refreshedWindowEndRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!schedule.enabled || override || active !== true) return;
+    if (windowEndsAt === null || now.getTime() < windowEndsAt) return;
+    if (refreshedWindowEndRef.current === windowEndsAt) return;
+    refreshedWindowEndRef.current = windowEndsAt;
+    onRefreshState?.();
+  }, [now, schedule.enabled, override, active, windowEndsAt, onRefreshState]);
+
+  useEffect(
+    () => () => {
+      if (expiryTimerRef.current !== null) {
+        window.clearTimeout(expiryTimerRef.current);
+        expiryTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // When an override ends, ask the API to confirm before announcing it and
+  // retry with bounded backoff until confirmed.
+  useEffect(() => {
+    if (!override || remainingMs > 0) {
+      if (!override) {
+        if (expiryTimerRef.current !== null) {
+          window.clearTimeout(expiryTimerRef.current);
+          expiryTimerRef.current = null;
+        }
+        expiryAttemptRef.current = 0;
+      }
+      return;
     }
-  }, [override, remainingMs, onOverrideExpired]);
+    if (expiryInFlightRef.current) return;
+    const requestAccountId = accountIdRef.current;
+    expiryInFlightRef.current = true;
+    const scheduleRetry = () => {
+      expiryAttemptRef.current = Math.min(expiryAttemptRef.current + 1, 12);
+      const delay = Math.min(5000 * expiryAttemptRef.current, 60_000);
+      if (expiryTimerRef.current !== null) {
+        window.clearTimeout(expiryTimerRef.current);
+      }
+      expiryTimerRef.current = window.setTimeout(() => {
+        expiryTimerRef.current = null;
+        setExpiryRefreshTick((tick) => tick + 1);
+      }, delay);
+    };
+    void onOverrideExpired()
+      .then((confirmed) => {
+        if (accountIdRef.current !== requestAccountId) return;
+        if (confirmed) {
+          expiryAttemptRef.current = 0;
+          setNotice({
+            title: "Quiet hours resumed",
+            message: "Your recurring daily schedule is effective again.",
+            type: "info",
+          });
+        } else {
+          scheduleRetry();
+        }
+      })
+      .catch(() => {
+        if (accountIdRef.current !== requestAccountId) return;
+        scheduleRetry();
+      })
+      .finally(() => {
+        expiryInFlightRef.current = false;
+      });
+  }, [override, remainingMs, expiryRefreshTick, onOverrideExpired]);
 
   // == Actions == //
 
@@ -783,6 +893,7 @@ export default function DailyQuietHoursCard({
     setEndDraftMinutes(schedule.end);
     setStartInvalid(false);
     setEndInvalid(false);
+    setDurationInvalid(false);
     setEditing(true);
   }
 
@@ -798,12 +909,13 @@ export default function DailyQuietHoursCard({
     }
   }
 
-  /** Edits a draft field and, when the draft is valid, commits it at once. */
+  /** Edits a draft field and, when the pair is valid, commits it at once. */
   function updateStart(value: string) {
     setStartDraft(value);
     const start = parseEditedTime(value, timeFormat);
     if (Number.isNaN(start)) {
       setStartInvalid(true);
+      setDurationInvalid(false);
       return;
     }
     setStartDraftMinutes(start);
@@ -811,7 +923,11 @@ export default function DailyQuietHoursCard({
     const end = parseEditedTime(endDraft, timeFormat);
     if (!Number.isNaN(end)) {
       setEndDraftMinutes(end);
-      commitSchedule(start, end);
+      const valid = validDraftPair(start, end);
+      setDurationInvalid(!valid);
+      if (valid) commitSchedule(start, end);
+    } else {
+      setDurationInvalid(false);
     }
   }
 
@@ -820,6 +936,7 @@ export default function DailyQuietHoursCard({
     const end = parseEditedTime(value, timeFormat);
     if (Number.isNaN(end)) {
       setEndInvalid(true);
+      setDurationInvalid(false);
       return;
     }
     setEndDraftMinutes(end);
@@ -827,7 +944,11 @@ export default function DailyQuietHoursCard({
     const start = parseEditedTime(startDraft, timeFormat);
     if (!Number.isNaN(start)) {
       setStartDraftMinutes(start);
-      commitSchedule(start, end);
+      const valid = validDraftPair(start, end);
+      setDurationInvalid(!valid);
+      if (valid) commitSchedule(start, end);
+    } else {
+      setDurationInvalid(false);
     }
   }
 
@@ -841,6 +962,12 @@ export default function DailyQuietHoursCard({
     setStartDraftMinutes(start);
     setStartInvalid(false);
     setStartDraft(formatTime(start, timeFormat));
+    const end = parseEditedTime(endDraft, timeFormat);
+    if (!Number.isNaN(end)) {
+      const valid = validDraftPair(start, end);
+      setDurationInvalid(!valid);
+      if (valid) commitSchedule(start, end);
+    }
   }
 
   function normalizeEndDraft() {
@@ -852,6 +979,12 @@ export default function DailyQuietHoursCard({
     setEndDraftMinutes(end);
     setEndInvalid(false);
     setEndDraft(formatTime(end, timeFormat));
+    const start = parseEditedTime(startDraft, timeFormat);
+    if (!Number.isNaN(start)) {
+      const valid = validDraftPair(start, end);
+      setDurationInvalid(!valid);
+      if (valid) commitSchedule(start, end);
+    }
   }
 
   function applyScheduleDuration(totalMinutes: number) {
@@ -867,6 +1000,7 @@ export default function DailyQuietHoursCard({
     setEndDraftMinutes(end);
     setStartInvalid(false);
     setEndInvalid(false);
+    setDurationInvalid(false);
     commitSchedule(start, end);
   }
 
@@ -961,11 +1095,11 @@ export default function DailyQuietHoursCard({
     const requestAccountId = accountIdRef.current;
     setOverrideBusy(true);
     try {
-      await onRemoveOverride();
+      const activeNow = await onRemoveOverride();
       if (accountIdRef.current !== requestAccountId) return;
       setNotice({
         title: "Quiet hours resumed",
-        message: isQuietAt(new Date(), schedule, timeZone)
+        message: activeNow
           ? "Your saved daily quiet-hours window is active now."
           : "Your saved daily schedule will begin at its usual time.",
         type: "info",
@@ -1145,6 +1279,35 @@ export default function DailyQuietHoursCard({
             onClick={() => toggleEnabled(true)}
           >
             <Power size={15} aria-hidden="true" /> Enable schedule
+          </button>
+        </div>
+      ) : null}
+
+      {saveStatus === "error" && onRetrySave ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--danger)_9%,var(--surface-strong))] p-3.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--danger)_26%,transparent)]"
+        >
+          <WarningCircle
+            size={18}
+            weight="bold"
+            className="size-4.5 shrink-0 text-red-400"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <strong className="block text-(--text) text-[0.84rem] font-bold">
+              Couldn’t save quiet hours
+            </strong>
+            <p className="mt-0.5 text-(--muted) text-[0.76rem]">
+              {saveError ?? "Check your connection and try again."}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="settings-action"
+            onClick={onRetrySave}
+          >
+            Retry
           </button>
         </div>
       ) : null}
@@ -1361,8 +1524,8 @@ export default function DailyQuietHoursCard({
                   placeholder={timeFormat === "24h" ? "22:00" : "10:00 PM"}
                   value={startDraft}
                   disabled={disabled}
-                  aria-invalid={startInvalid}
-                  aria-describedby={startInvalid ? startErrorId : undefined}
+                  aria-invalid={startInvalid || durationInvalid}
+                  aria-describedby={startDescribedBy}
                   onChange={(event) => updateStart(event.target.value)}
                   onBlur={normalizeStartDraft}
                 />
@@ -1396,8 +1559,8 @@ export default function DailyQuietHoursCard({
                   placeholder={timeFormat === "24h" ? "07:00" : "7:00 AM"}
                   value={endDraft}
                   disabled={disabled}
-                  aria-invalid={endInvalid}
-                  aria-describedby={endInvalid ? endErrorId : undefined}
+                  aria-invalid={endInvalid || durationInvalid}
+                  aria-describedby={endDescribedBy}
                   onChange={(event) => updateEnd(event.target.value)}
                   onBlur={normalizeEndDraft}
                 />
@@ -1412,6 +1575,16 @@ export default function DailyQuietHoursCard({
                   </p>
                 ) : null}
               </div>
+              {durationInvalid ? (
+                <p
+                  id={durationErrorId}
+                  role="alert"
+                  className="text-red-400 text-[0.7rem] sm:col-span-2"
+                >
+                  Quiet hours must last at least 10 minutes, or start and end at
+                  the same time.
+                </p>
+              ) : null}
             </div>
             <div className="grid gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -1478,7 +1651,7 @@ export default function DailyQuietHoursCard({
                     className="text-red-400"
                     aria-hidden="true"
                   />
-                  <span className="text-red-400">Check the time</span>
+                  <span className="text-red-400">Check the times</span>
                 </>
               ) : saveStatus === "saving" ? (
                 <>
@@ -1783,6 +1956,22 @@ function QuietHoursTimeline({
   const duration = durationBetween(start, end);
   const minute = nowMinutes(now, timeZone);
   const displayMinute = Math.floor(minute);
+  const previousMinuteRef = useRef(minute);
+  const [discontinuous, setDiscontinuous] = useState(false);
+  useEffect(() => {
+    const previous = previousMinuteRef.current;
+    previousMinuteRef.current = minute;
+    const jumpedAcrossMidnight =
+      Math.abs(minute - previous) > 1 &&
+      (previous > DAY - 5 || minute < 5 || previous < 5 || minute > DAY - 5);
+    if (!jumpedAcrossMidnight) {
+      setDiscontinuous(false);
+      return;
+    }
+    setDiscontinuous(true);
+    const timer = window.setTimeout(() => setDiscontinuous(false), 750);
+    return () => window.clearTimeout(timer);
+  }, [minute]);
 
   // The always-visible "now" readout above the track. Its width varies with
   // the chosen format, so it is measured and the tooltip is kept centred on
@@ -1909,6 +2098,14 @@ function QuietHoursTimeline({
         ? { start: latest.start, end }
         : { start, end: latest.end };
     setDrag(null);
+    // Validate the full pair against the refreshed props edge before commit;
+    // reject an invalid window and keep the refreshed schedule.
+    if (
+      committed.start === committed.end ||
+      durationBetween(committed.start, committed.end) < 30
+    ) {
+      return;
+    }
     onResize?.(committed.start, committed.end);
   };
 
@@ -1991,12 +2188,14 @@ function QuietHoursTimeline({
         </div>
         <span
           className="qht-now"
+          data-discontinuity={discontinuous ? "true" : undefined}
           style={{ left: `${markerPct}%` }}
           aria-hidden="true"
         />
         <span
           className="qht-now__tip"
           id={nowTipId}
+          data-discontinuity={discontinuous ? "true" : undefined}
           role="tooltip"
           style={{ left: `${clampedTipPct}%` }}
         >
@@ -2058,15 +2257,61 @@ function ConfirmTodayDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const close = useCallback(() => onClose(), [onClose]);
   const dismiss = useBackDismiss({ open, onDismiss: close });
 
-  // Escape closes the dialog.
+  useEffect(() => {
+    if (!open) return;
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const frame = window.requestAnimationFrame(() => {
+      dialogRef.current
+        ?.querySelector<HTMLButtonElement>('[data-autofocus="true"]')
+        ?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      const opener = restoreFocusRef.current;
+      restoreFocusRef.current = null;
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [open]);
+
+  // Escape closes the dialog; Tab stays inside it.
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (event.key === "Escape") {
         event.preventDefault();
         dismiss(() => undefined);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => !element.hasAttribute("hidden"));
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const current = document.activeElement;
+      if (event.shiftKey) {
+        if (current === first || !dialog.contains(current)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (current === last || !dialog.contains(current)) {
+        event.preventDefault();
+        first.focus();
       }
     },
     [dismiss],
@@ -2081,6 +2326,7 @@ function ConfirmTodayDialog({
       onKeyDown={onKeyDown}
     >
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -2126,6 +2372,7 @@ function ConfirmTodayDialog({
             type="button"
             className="settings-action settings-action--quiet"
             disabled={busy}
+            data-autofocus="true"
             onClick={() => dismiss(() => undefined)}
           >
             Keep quiet hours

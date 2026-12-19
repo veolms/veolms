@@ -199,6 +199,12 @@
   transition: left 1s linear;
 }
 
+/* A clock discontinuity (midnight wrap) must jump, not slide backwards. */
+.qht-now[data-discontinuity="true"],
+.qht-now__tip[data-discontinuity="true"] {
+  transition: none !important;
+}
+
 /* The centre dot at the exact midpoint of the line, with a surface ring so
    it stays visible whether it crosses the quiet segment or the usual zone. */
 .qht-now::before {

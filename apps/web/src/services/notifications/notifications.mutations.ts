@@ -9,6 +9,7 @@ import type { ApiError } from "../../lib/api-error";
 import { authStore, useAuthStore } from "../../store/auth.store";
 
 import { notificationKeys } from "./notifications.keys";
+import { noteNotificationQuietHoursWrite } from "./notifications.queries";
 import { notificationsService } from "./notifications.service";
 
 function useRefreshNotifications() {
@@ -42,6 +43,7 @@ function publishQuietHours(
   if (!accountId || (authStore.getState().user?.id ?? null) !== accountId) {
     return;
   }
+  noteNotificationQuietHoursWrite(accountId);
   queryClient.setQueryData(notificationKeys.quietHours(accountId), data);
 }
 

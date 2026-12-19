@@ -32,6 +32,7 @@ import { settledChecksSince } from "../../coding-practice/check/settled-checks.t
 import { createNotificationStreamHub } from "../notification-stream.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
+import { isPushConfigured } from "../push/push-pipeline.ts";
 
 const notificationRoutes: RoutePlugin = async (app, options) => {
   const sessionService = createSessionService({ database: options.database });
@@ -47,6 +48,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   const streamAuth = [middleware.authenticate, middleware.requireUserOrEditor];
   const service = createNotificationService({
     database: options.database,
+    // Match the worker's push capability, so a route that finalizes a window
+    // handles push digests too instead of leaving them pending.
+    pushEnabled: isPushConfigured(config),
     recipients: {
       listRecipientsByIds: (userIds) =>
         authService.listNotificationRecipientsByIds(userIds),
@@ -345,9 +349,10 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         tags: ["Notification Quiet Hours"],
         summary: "Turn quiet hours off, keeping the saved schedule",
         description:
-          "The window in force, if any, is finalized (its digest is sent) " +
-          "and the schedule is disabled; re-enabling restores the saved " +
-          "times and timezone.",
+          "The window in force, if any, is finalized: eligible email items " +
+          "queue a pending digest delivery for the worker, and the schedule " +
+          "is disabled. No digest is created when there are no eligible " +
+          "email items. Re-enabling restores the saved times and timezone.",
         response: {
           200: jsonResponse(
             "Quiet hours disabled",

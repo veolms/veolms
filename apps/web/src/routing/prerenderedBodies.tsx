@@ -219,7 +219,8 @@ export function preloadPrerenderedBodies(): Promise<unknown> | null {
     (window.location.pathname === "/settings" ||
       window.location.pathname.startsWith("/settings/"));
   if (isDevelopmentSettingsPage) {
-    pending.push(settingsPageBody.preload());
+    // Start loading the page without delaying hydration on it.
+    void settingsPageBody.preload();
   }
   return pending.length ? Promise.all(pending) : null;
 }

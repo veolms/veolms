@@ -22,6 +22,7 @@ import type {
   NotificationQuietHoursOverride,
   NotificationQuietHoursState,
 } from "@veolms/contracts";
+import type { Json } from "@veolms/database";
 import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 
 import { config } from "../../src/config.ts";
@@ -32,6 +33,11 @@ import {
   createNotificationProcessor,
   createPushPipeline,
 } from "../../src/modules/notifications/index.ts";
+import {
+  currentWindowForSchedule,
+  listHeldEmailNotifications,
+  skipHeldEmailDeliveries,
+} from "../../src/modules/notifications/notification-quiet-hours.repository.ts";
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 
 const flow = await startFlowApp();
@@ -114,6 +120,75 @@ async function queueEmail(userId: string) {
       },
     });
   });
+}
+
+async function insertPendingEmail(
+  userId: string,
+  options: {
+    notificationId?: string;
+    type?: string;
+    title?: string;
+    subject?: string;
+    destination?: string | null;
+    lane?: "bulk" | "transactional";
+    payload?: Record<string, unknown>;
+    createdAt?: Date;
+    nextAttemptAt?: Date;
+  } = {},
+): Promise<{ notificationId: string; deliveryId: string }> {
+  const notificationId = options.notificationId ?? crypto.randomUUID();
+  const deliveryId = crypto.randomUUID();
+  await flow.database.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("notifications")
+      .values({
+        id: notificationId,
+        source_event_id: crypto.randomUUID(),
+        recipient_user_id: userId,
+        type: options.type ?? "learning.reminder",
+        category: "learning",
+        title: options.title ?? "Notice",
+        body: "Body",
+        deep_link: null,
+      })
+      .execute();
+    await trx
+      .insertInto("notification_deliveries")
+      .values({
+        id: deliveryId,
+        notification_id: notificationId,
+        digest_id: null,
+        channel: "email",
+        status: "pending",
+        lane: options.lane ?? "bulk",
+        destination: options.destination ?? null,
+        payload: (options.payload ?? {
+          subject: options.subject ?? "Notice",
+          text: `Body for ${options.subject ?? "Notice"}`,
+          html: "<p>Body</p>",
+        }) as Json,
+        locked_until: null,
+        provider_message_id: null,
+        last_error: null,
+        sent_at: null,
+      })
+      .execute();
+    if (options.createdAt) {
+      await trx
+        .updateTable("notifications")
+        .set({ created_at: options.createdAt })
+        .where("id", "=", notificationId)
+        .execute();
+    }
+    if (options.nextAttemptAt) {
+      await trx
+        .updateTable("notification_deliveries")
+        .set({ next_attempt_at: options.nextAttemptAt })
+        .where("id", "=", deliveryId)
+        .execute();
+    }
+  });
+  return { notificationId, deliveryId };
 }
 
 interface QuietHoursState extends NotificationQuietHoursState {}
@@ -269,6 +344,30 @@ await test("a quiet-hours window holds queued email and push, then digests them 
   const pushDigest = digests.find((d) => d.channel === "push");
   assert.equal(emailDigest?.notification_count, 2);
   assert.equal(pushDigest?.notification_count, 2);
+  const skippedOriginals = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["replaced_by_digest_id"])
+    .where("channel", "=", "email")
+    .where("status", "=", "skipped")
+    .where("notification_id", "is not", null)
+    .where(
+      "notification_id",
+      "in",
+      await flow.database
+        .selectFrom("notifications")
+        .select("id")
+        .where("recipient_user_id", "=", userId)
+        .execute()
+        .then((rows) => rows.map((row) => row.id)),
+    )
+    .execute();
+  assert.equal(skippedOriginals.length, 2);
+  assert.ok(
+    skippedOriginals.every(
+      (row) => row.replaced_by_digest_id === emailDigest?.id,
+    ),
+    "skipped originals point at the digest that replaced them",
+  );
 
   // The digest email is queued and sent (it is not held by quiet hours).
   await runUntilIdle();
@@ -382,6 +481,18 @@ await test("a timed override releases the rest of the window; removing it resume
   );
   assert.equal(removed.status, 200);
   assert.equal(removed.body.data?.override, null);
+  const cancelledOverride = await flow.database
+    .selectFrom("notification_quiet_hours_overrides")
+    .select(["starts_at", "ended_at"])
+    .where("user_id", "=", userId)
+    .where("kind", "=", "duration")
+    .executeTakeFirstOrThrow();
+  assert.ok(cancelledOverride.ended_at);
+  assert.ok(
+    cancelledOverride.ended_at.getTime() >=
+      cancelledOverride.starts_at.getTime(),
+    "cancellation never ends before the override starts",
+  );
   await queueEmail(userId);
   await runUntilIdle();
   const held = await flow.database
@@ -604,57 +715,47 @@ await test("invoice and calendar originals are never replaced by the digest", as
     )
   `.execute(flow.database);
 
-  // Queue an ordinary reminder (consolidated) and an invoice carrying an
-  // attachment (payment.completed → order-invoice attachment), directly as
-  // notification deliveries with their real payloads.
+  // Queue an ordinary reminder (consolidated), an invoice carrying an
+  // attachment (payment.completed → order-invoice attachment) and a calendar
+  // invite, directly as notification deliveries with their real payloads.
   await queueEmail(userId);
-  const invoiceNotificationId = crypto.randomUUID();
-  await flow.database.transaction().execute(async (trx) => {
-    await trx
-      .insertInto("notifications")
-      .values({
-        id: invoiceNotificationId,
-        source_event_id: crypto.randomUUID(),
-        recipient_user_id: userId,
-        type: "payment.completed",
-        category: "transactional",
-        title: "Your payment",
-        body: "Paid",
-        deep_link: null,
-      })
-      .execute();
-    await trx
-      .insertInto("notification_deliveries")
-      .values({
-        id: crypto.randomUUID(),
-        notification_id: invoiceNotificationId,
-        digest_id: null,
-        channel: "email",
-        status: "pending",
-        lane: "transactional",
-        destination: learner.email,
-        payload: {
-          subject: "Your payment",
-          text: "Receipt",
-          html: "<p>Receipt</p>",
-          attachments: [
-            { kind: "order-invoice", orderId: crypto.randomUUID() },
-          ],
-        },
-        locked_until: null,
-        provider_message_id: null,
-        last_error: null,
-        sent_at: null,
-      })
-      .execute();
+  const invoice = await insertPendingEmail(userId, {
+    type: "payment.completed",
+    title: "Your payment",
+    subject: "Your payment",
+    destination: learner.email,
+    lane: "transactional",
+    payload: {
+      subject: "Your payment",
+      text: "Receipt body",
+      html: "<p>Receipt</p>",
+      attachments: [{ kind: "order-invoice", orderId: crypto.randomUUID() }],
+    },
+  });
+  const calendar = await insertPendingEmail(userId, {
+    type: "workshop.updated",
+    title: "Workshop time changed",
+    subject: "Calendar update",
+    destination: learner.email,
+    lane: "transactional",
+    payload: {
+      subject: "Calendar update",
+      text: "Calendar update body",
+      html: "<p>Calendar update</p>",
+      calendar: {
+        kind: "workshop-invite",
+        workshopId: crypto.randomUUID(),
+        method: "REQUEST",
+      },
+    },
   });
   // Process the outbox once so the reminder notification is created while
-  // the window is still open (and held); the invoice delivery already
-  // exists, so both are in place before the window ends.
+  // the window is still open (and held); the invoice and calendar deliveries
+  // already exist, so all three are in place before the window ends.
   await runUntilIdle();
 
-  // End the window: the reminder is digested and skipped; the invoice is
-  // left pending on its own delivery path.
+  // End the window: the reminder is digested and skipped; invoice and
+  // calendar originals stay on their own delivery paths.
   await flow.database
     .updateTable("notifications")
     .set({ created_at: new Date(now.getTime() - 60 * 1000) })
@@ -672,21 +773,58 @@ await test("invoice and calendar originals are never replaced by the digest", as
   const rows = await flow.database
     .selectFrom("notification_deliveries as d")
     .innerJoin("notifications as n", "n.id", "d.notification_id")
-    .select(["d.status", "d.last_error", "n.type"])
+    .select(["d.id", "d.status", "d.last_error", "n.type"])
     .where("n.recipient_user_id", "=", userId)
     .where("d.channel", "=", "email")
     .execute();
   const reminderRow = rows.find((r) => r.type === "learning.reminder");
   const invoiceRow = rows.find((r) => r.type === "payment.completed");
+  const calendarRow = rows.find((r) => r.type === "workshop.updated");
   assert.equal(reminderRow?.status, "skipped", "reminder consolidated");
-  // The invoice original is never consolidated: it goes out on its own
-  // delivery path (sent here, since the test worker sends all pending mail).
-  assert.notEqual(
-    invoiceRow?.status,
-    "skipped",
-    "the invoice original is not replaced by the digest",
+  // The invoice and calendar originals are never consolidated: they go out
+  // on their own delivery paths (sent here, since the test worker sends all
+  // pending mail).
+  assert.equal(invoiceRow?.status, "sent", "invoice original delivered");
+  assert.equal(calendarRow?.status, "sent", "calendar original delivered");
+  assert.notEqual(invoiceRow?.id, calendarRow?.id);
+  const invoicePayload = await flow.database
+    .selectFrom("notification_deliveries")
+    .select("payload")
+    .where("id", "=", invoice.deliveryId)
+    .executeTakeFirstOrThrow();
+  assert.ok(
+    Array.isArray(
+      (invoicePayload.payload as { attachments?: unknown[] }).attachments,
+    ),
+    "invoice delivery keeps its attachment payload",
   );
-  assert.notEqual(invoiceRow?.status, undefined, "invoice delivery exists");
+  const calendarPayload = await flow.database
+    .selectFrom("notification_deliveries")
+    .select("payload")
+    .where("id", "=", calendar.deliveryId)
+    .executeTakeFirstOrThrow();
+  assert.ok(
+    (calendarPayload.payload as { calendar?: unknown }).calendar,
+    "calendar delivery keeps its invite payload",
+  );
+  const invoiceMail = flow.email.sent.find(
+    (mail) =>
+      mail.to === learner.email.toLowerCase() &&
+      mail.subject === "Your payment",
+  );
+  const calendarMail = flow.email.sent.find(
+    (mail) =>
+      mail.to === learner.email.toLowerCase() &&
+      mail.subject === "Calendar update",
+  );
+  assert.match(invoiceMail?.text ?? "", /Receipt body/);
+  assert.match(calendarMail?.text ?? "", /Calendar update body/);
+  assert.ok(
+    !/Calendar update body|Receipt body/u.test(
+      flow.email.sent.find((mail) => /digest/iu.test(mail.subject))?.text ?? "",
+    ),
+    "the digest carries neither attachment original",
+  );
 });
 
 await test("the schedule round-trips for settings: disabled, empty interval, refused override and invalid timezone", async () => {
@@ -829,7 +967,14 @@ await test("the schedule round-trips for settings: disabled, empty interval, ref
   const overnightBack = await client.get<QuietHoursState>(
     "/v1/notification-quiet-hours",
   );
-  assert.deepEqual(overnightBack.body.data, overnight.body.data);
+  // Compare the saved schedule, then check the effective state separately:
+  // the live window can change with the real clock between the two reads.
+  assert.deepEqual(
+    overnightBack.body.data?.schedule,
+    overnight.body.data?.schedule,
+  );
+  assert.equal(overnightBack.body.data?.override, null);
+  assert.equal(typeof overnightBack.body.data?.active, "boolean");
 
   // Restore the empty interval so the account-boundary checks below read a
   // known state again.
@@ -957,6 +1102,491 @@ await test("the schedule round-trips for settings: disabled, empty interval, ref
   );
   assert.equal(disableWithHeader.status, 200);
   assert.equal(disableWithHeader.body.data?.schedule?.enabled, false);
+});
+
+await test("digest uses the stored destination and recovery never follows an email change", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "dest");
+  const originalEmail = learner.email.toLowerCase();
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  const now = new Date();
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)},
+      ${new Date(now.getTime() - 60 * 60 * 1000)},
+      ${new Date(now.getTime() + 8 * 60 * 60 * 1000)},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+  await queueEmail(userId);
+  await runUntilIdle();
+
+  const movedEmail = `moved-${crypto.randomBytes(6).toString("hex")}@example.com`;
+  await flow.database
+    .updateTable("users")
+    .set({ email: movedEmail })
+    .where("id", "=", userId)
+    .execute();
+  await flow.database
+    .updateTable("notifications")
+    .set({ created_at: new Date(now.getTime() - 60 * 1000) })
+    .where("recipient_user_id", "=", userId)
+    .where("created_at", ">", new Date(now.getTime() - 60 * 1000))
+    .execute();
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+
+  const digest = await flow.database
+    .selectFrom("notification_digests as dg")
+    .innerJoin(
+      "notification_quiet_hours_occurrences as o",
+      "o.id",
+      "dg.occurrence_id",
+    )
+    .select(["dg.id", "dg.channel", "dg.destination"])
+    .where("o.user_id", "=", userId)
+    .where("dg.channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(digest.destination?.toLowerCase(), originalEmail);
+  const delivery = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["destination"])
+    .where("digest_id", "=", digest.id)
+    .where("channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(delivery.destination?.toLowerCase(), originalEmail);
+  assert.ok(
+    flow.email.sent.some(
+      (mail) => mail.to === originalEmail && /digest/iu.test(mail.subject),
+    ),
+    "the digest went to the stored address, not the new one",
+  );
+  assert.ok(
+    !flow.email.sent.some(
+      (mail) => mail.to === movedEmail && /digest/iu.test(mail.subject),
+    ),
+    "the new address never received the old digest",
+  );
+
+  // Crash recovery recreates the missing delivery from the stored digest
+  // destination even after another address change.
+  await flow.database
+    .deleteFrom("notification_deliveries")
+    .where("digest_id", "=", digest.id)
+    .execute();
+  const newerEmail = `newer-${crypto.randomBytes(6).toString("hex")}@example.com`;
+  await flow.database
+    .updateTable("users")
+    .set({ email: newerEmail })
+    .where("id", "=", userId)
+    .execute();
+  await runUntilIdle();
+  const recovered = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["destination"])
+    .where("digest_id", "=", digest.id)
+    .where("channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(recovered.destination?.toLowerCase(), originalEmail);
+  assert.ok(
+    !flow.email.sent.some((mail) => mail.to === newerEmail),
+    "recovery did not redirect the digest to the newer address",
+  );
+});
+
+await test("mixed stored destinations are not consolidated into one digest", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "mixed");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  const now = new Date();
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)},
+      ${new Date(now.getTime() - 60 * 60 * 1000)},
+      ${new Date(now.getTime() + 8 * 60 * 60 * 1000)},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+  const otherEmail = `other-${crypto.randomBytes(6).toString("hex")}@example.com`;
+  const createdAt = new Date(now.getTime() - 60 * 1000);
+  const first = await insertPendingEmail(userId, {
+    subject: "First original",
+    destination: learner.email,
+    lane: "bulk",
+    createdAt,
+  });
+  const second = await insertPendingEmail(userId, {
+    subject: "Second original",
+    destination: otherEmail,
+    lane: "bulk",
+    createdAt,
+  });
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+
+  const digests = await flow.database
+    .selectFrom("notification_digests as dg")
+    .innerJoin(
+      "notification_quiet_hours_occurrences as o",
+      "o.id",
+      "dg.occurrence_id",
+    )
+    .select("dg.id")
+    .where("o.user_id", "=", userId)
+    .execute();
+  assert.equal(digests.length, 0, "mixed destinations make no digest");
+  const rows = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["id", "status", "destination"])
+    .where("id", "in", [first.deliveryId, second.deliveryId])
+    .execute();
+  assert.ok(rows.every((row) => row.status !== "skipped"));
+  assert.equal(
+    rows.find((row) => row.id === first.deliveryId)?.destination,
+    learner.email,
+  );
+  assert.equal(
+    rows.find((row) => row.id === second.deliveryId)?.destination,
+    otherEmail,
+  );
+  const sent = flow.email.sent;
+  assert.ok(
+    sent.some(
+      (mail) =>
+        mail.to === learner.email.toLowerCase() &&
+        /First original/u.test(mail.text),
+    ),
+    "first destination got its own original",
+  );
+  assert.ok(
+    sent.some(
+      (mail) => mail.to === otherEmail && /Second original/u.test(mail.text),
+    ),
+    "second destination got its own original",
+  );
+});
+
+await test("a disabled preference does not change a bulk digest lane", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "lane");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  await flow.database
+    .insertInto("notification_preferences")
+    .values({
+      user_id: userId,
+      notification_type: "learning.reminder",
+      channel: "email",
+      enabled: false,
+    })
+    .execute();
+  const now = new Date();
+  await sql`
+    insert into notification_quiet_hours_occurrences (
+      id, user_id, local_date, scheduled_start_at, scheduled_end_at, status, updated_at
+    ) values (
+      ${crypto.randomUUID()}, ${userId}, ${fixtureWindowLocalDate(now)},
+      ${new Date(now.getTime() - 60 * 60 * 1000)},
+      ${new Date(now.getTime() + 8 * 60 * 60 * 1000)},
+      'open', ${now}
+    )
+  `.execute(flow.database);
+  const createdAt = new Date(now.getTime() - 60 * 1000);
+  const disabled = await insertPendingEmail(userId, {
+    type: "learning.reminder",
+    subject: "Disabled bulk",
+    destination: learner.email,
+    lane: "bulk",
+    createdAt,
+  });
+  const enabled = await insertPendingEmail(userId, {
+    type: "learning.streak",
+    subject: "Enabled bulk",
+    destination: learner.email,
+    lane: "bulk",
+    createdAt,
+  });
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+
+  const digest = await flow.database
+    .selectFrom("notification_digests as dg")
+    .innerJoin(
+      "notification_quiet_hours_occurrences as o",
+      "o.id",
+      "dg.occurrence_id",
+    )
+    .select(["dg.id", "dg.lane", "dg.notification_count"])
+    .where("o.user_id", "=", userId)
+    .where("dg.channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(digest.lane, "bulk", "only eligible items decide the lane");
+  assert.equal(digest.notification_count, 1);
+  const rows = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["id", "status", "replaced_by_digest_id"])
+    .where("id", "in", [disabled.deliveryId, enabled.deliveryId])
+    .execute();
+  assert.equal(
+    rows.find((row) => row.id === disabled.deliveryId)?.status,
+    "skipped",
+  );
+  assert.equal(
+    rows.find((row) => row.id === disabled.deliveryId)?.replaced_by_digest_id,
+    null,
+    "a preference-skipped original is not linked to the digest",
+  );
+  assert.equal(
+    rows.find((row) => row.id === enabled.deliveryId)?.replaced_by_digest_id,
+    digest.id,
+  );
+});
+
+await test("held scans use UTC cursor tokens under a non-UTC session timezone", async () => {
+  const { userId } = await signedUpLearner(flow, "utc");
+  const idPrefix = crypto.randomUUID().slice(0, -2);
+  const firstId = `${idPrefix}01`;
+  const secondId = `${idPrefix}02`;
+  await insertPendingEmail(userId, {
+    notificationId: firstId,
+    destination: "utc@example.com",
+    subject: "First",
+  });
+  await insertPendingEmail(userId, {
+    notificationId: secondId,
+    destination: "utc@example.com",
+    subject: "Second",
+  });
+  await sql`
+    update notifications
+    set created_at = '2026-12-18 12:34:56.123456+00'::timestamptz
+    where id in (${firstId}, ${secondId})
+  `.execute(flow.database);
+  const effectiveEnd = new Date("2026-12-18T13:00:00Z");
+  const now = new Date("2026-12-18T13:00:00Z");
+  const { page1, page2 } = await flow.database
+    .transaction()
+    .execute(async (trx) => {
+      await sql`set local time zone 'Asia/Kolkata'`.execute(trx);
+      const firstPage = await listHeldEmailNotifications(trx, {
+        userId,
+        effectiveEnd,
+        now,
+        limit: 1,
+      });
+      const secondPage = await listHeldEmailNotifications(trx, {
+        userId,
+        effectiveEnd,
+        now,
+        limit: 1,
+        after: {
+          createdAtToken: firstPage[0]!.created_at_token,
+          id: firstPage[0]!.id,
+        },
+      });
+      return { page1: firstPage, page2: secondPage };
+    });
+  assert.equal(page1[0]?.id, firstId);
+  assert.equal(page1[0]?.created_at_token, "2026-12-18T12:34:56.123456Z");
+  assert.equal(page2[0]?.id, secondId);
+});
+
+await test("skip updates only the exact collected delivery IDs", async () => {
+  const { userId } = await signedUpLearner(flow, "skipids");
+  const first = await insertPendingEmail(userId, {
+    destination: "first@example.com",
+    subject: "First",
+  });
+  const second = await insertPendingEmail(userId, {
+    destination: "second@example.com",
+    subject: "Second",
+  });
+  const updated = await skipHeldEmailDeliveries(flow.database, {
+    deliveryIds: [first.deliveryId],
+    now: new Date(),
+    reason: "Suppressed during notification quiet hours",
+  });
+  assert.equal(updated, 1);
+  const rows = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["id", "status"])
+    .where("id", "in", [first.deliveryId, second.deliveryId])
+    .execute();
+  assert.equal(
+    rows.find((row) => row.id === first.deliveryId)?.status,
+    "skipped",
+  );
+  assert.equal(
+    rows.find((row) => row.id === second.deliveryId)?.status,
+    "pending",
+    "work not collected stays untouched",
+  );
+});
+
+await test("saving an in-force schedule opens the occurrence and defers held deliveries", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "saveopen");
+  const now = new Date();
+  const pending = await insertPendingEmail(userId, {
+    destination: learner.email,
+    subject: "Held before save",
+    nextAttemptAt: new Date(now.getTime() + 60_000),
+  });
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const localMinutes =
+    Number(parts.find((part) => part.type === "hour")?.value ?? 0) * 60 +
+    Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  const formatMinutes = (value: number) => {
+    const wrapped = ((value % 1440) + 1440) % 1440;
+    return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
+  };
+  const saved = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: formatMinutes(localMinutes - 60),
+      endTime: formatMinutes(localMinutes + 60),
+      enabled: true,
+    },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.data?.active, true);
+  assert.ok(saved.body.data?.windowEndsAt);
+  const open = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select(["id", "scheduled_end_at"])
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .executeTakeFirstOrThrow();
+  assert.equal(
+    new Date(saved.body.data!.windowEndsAt!).getTime(),
+    open.scheduled_end_at.getTime(),
+  );
+  const deferred = await flow.database
+    .selectFrom("notification_deliveries")
+    .select("next_attempt_at")
+    .where("id", "=", pending.deliveryId)
+    .executeTakeFirstOrThrow();
+  assert.ok(
+    deferred.next_attempt_at.getTime() >=
+      open.scheduled_end_at.getTime() - 1000,
+    "opening the occurrence defers already queued originals",
+  );
+  const insertedWhileOpen = await insertPendingEmail(userId, {
+    destination: learner.email,
+    subject: "Inserted while open",
+  });
+  const triggered = await flow.database
+    .selectFrom("notification_deliveries")
+    .select("next_attempt_at")
+    .where("id", "=", insertedWhileOpen.deliveryId)
+    .executeTakeFirstOrThrow();
+  assert.ok(
+    triggered.next_attempt_at.getTime() >=
+      open.scheduled_end_at.getTime() - 1000,
+    "the trigger defers deliveries inserted while the occurrence is open",
+  );
+});
+
+await test("an expired skip-today row can be replaced", async () => {
+  const { client, userId } = await signedUpLearner(flow, "expired");
+  await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    enabled: true,
+  });
+  const first = await client.post<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+    { kind: "today" },
+  );
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const oldRow = await flow.database
+    .selectFrom("notification_quiet_hours_overrides")
+    .select(["id"])
+    .where("user_id", "=", userId)
+    .where("kind", "=", "today")
+    .where("ended_at", "is", null)
+    .executeTakeFirstOrThrow();
+  const now = new Date();
+  await flow.database
+    .updateTable("notification_quiet_hours_overrides")
+    .set({
+      starts_at: new Date(now.getTime() - 2 * 60 * 60 * 1000),
+      expires_at: new Date(now.getTime() - 60 * 60 * 1000),
+    })
+    .where("id", "=", oldRow.id)
+    .execute();
+  const second = await client.post<QuietHoursState>(
+    "/v1/notification-quiet-hours/override",
+    { kind: "today" },
+  );
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.data?.override?.kind, "today");
+  assert.ok(
+    new Date(second.body.data!.override!.expiresAt).getTime() > now.getTime(),
+  );
+  const rows = await flow.database
+    .selectFrom("notification_quiet_hours_overrides")
+    .select(["id", "ended_at", "expires_at"])
+    .where("user_id", "=", userId)
+    .where("kind", "=", "today")
+    .orderBy("starts_at", "asc")
+    .execute();
+  const stale = rows.find((row) => row.id === oldRow.id);
+  assert.ok(stale?.ended_at, "the expired row was closed before insert");
+  assert.equal(stale?.ended_at?.getTime(), stale?.expires_at.getTime());
+  const live = rows.filter((row) => row.ended_at === null);
+  assert.equal(live.length, 1);
+  assert.notEqual(live[0]?.id, oldRow.id);
+});
+
+await test("DST fall-back uses the window's absolute end", async () => {
+  const window = await currentWindowForSchedule(flow.database, {
+    timezone: "America/New_York",
+    startTime: "01:00",
+    endTime: "02:00",
+    now: new Date("2026-11-01T06:30:00Z"),
+  });
+  assert.ok(window, "the repeated hour is inside the window");
+  assert.equal(
+    window!.scheduled_end_at.toISOString(),
+    "2026-11-01T07:00:00.000Z",
+  );
 });
 
 await flow.close();

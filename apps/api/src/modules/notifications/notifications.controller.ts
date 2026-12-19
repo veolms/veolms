@@ -6,6 +6,7 @@ import type {
   UpsertNotificationQuietHours,
 } from "@veolms/contracts";
 import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
+import { withPrimary } from "@veolms/database";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import {
@@ -102,7 +103,11 @@ export function createNotificationController({
 
   async function getQuietHoursState(request: FastifyRequest) {
     assertQuietHoursAccount(request);
-    return await service.getQuietHoursState(request.user!.id);
+    // Read-after-write: a settings save must be visible immediately even if
+    // a healthy read replica has not replayed it yet.
+    return await withPrimary(() =>
+      service.getQuietHoursState(request.user!.id),
+    );
   }
 
   async function upsertQuietHoursSchedule(

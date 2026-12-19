@@ -77,6 +77,20 @@ export function useNotificationPreferences(options?: { enabled?: boolean }) {
   });
 }
 
+const quietHoursWriteVersions = new Map<string, number>();
+
+/** Marks a successful quiet-hours save for one account. */
+export function noteNotificationQuietHoursWrite(
+  accountId: string | null,
+): void {
+  const key = accountId ?? "guest";
+  quietHoursWriteVersions.set(key, (quietHoursWriteVersions.get(key) ?? 0) + 1);
+}
+
+function quietHoursWriteVersion(userId: string | null | undefined): number {
+  return quietHoursWriteVersions.get(userId ?? "guest") ?? 0;
+}
+
 export function useNotificationQuietHours(options?: { enabled?: boolean }) {
   const userId = useAuthStore((state) => state.user?.id);
   const queryClient = useQueryClient();
@@ -95,11 +109,10 @@ export function useNotificationQuietHours(options?: { enabled?: boolean }) {
         };
         throw stale;
       }
-      // What the cache held when this read started, so a save that lands
-      // while the read is in flight can be told apart from the read's own
-      // (possibly older) answer.
-      const startedWith =
-        queryClient.getQueryData<NotificationQuietHoursState>(key);
+      // Track successful writes by version, not by cache object identity:
+      // TanStack Query keeps the same reference when a save response equals
+      // the cached value, and a delayed older GET must still not overwrite it.
+      const writeVersion = quietHoursWriteVersion(userId);
       return notificationsService.getQuietHours(userId).then((response) => {
         // A sign-in, sign-out or account switch while the request was in
         // flight makes its answer old: never publish another account's (or
@@ -117,9 +130,11 @@ export function useNotificationQuietHours(options?: { enabled?: boolean }) {
         // success). The read's own snapshot is older than that write, so
         // keep the write: publishing the older answer would restore state
         // the server has already moved past.
-        const nowCached =
-          queryClient.getQueryData<NotificationQuietHoursState>(key);
-        if (nowCached && nowCached !== startedWith) return nowCached;
+        if (quietHoursWriteVersion(userId) !== writeVersion) {
+          const cached =
+            queryClient.getQueryData<NotificationQuietHoursState>(key);
+          if (cached) return cached;
+        }
         return response;
       });
     },

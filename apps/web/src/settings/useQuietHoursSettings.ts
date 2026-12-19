@@ -30,6 +30,30 @@ const DEFAULT_SCHEDULE: QuietHoursSchedule = {
 };
 const SAVE_DEBOUNCE_MS = 600;
 
+// One serialized save queue per account survives Settings remounts, so a
+// debounced PUT flushed by a departing hook instance always completes before
+// any save from the next instance for that account.
+const quietHoursSaveQueues = new Map<string, Promise<void>>();
+
+function enqueueQuietHoursSave<T>(
+  accountId: string | null,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const key = accountId ?? "guest";
+  const previous = quietHoursSaveQueues.get(key) ?? Promise.resolve();
+  const task = previous.then(operation);
+  const tail = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  quietHoursSaveQueues.set(key, tail);
+  void tail.finally(() => {
+    if (quietHoursSaveQueues.get(key) === tail)
+      quietHoursSaveQueues.delete(key);
+  });
+  return task;
+}
+
 function parseApiTime(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
   return (hours ?? 0) * 60 + (minutes ?? 0);
@@ -109,7 +133,6 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
 
   const editVersionRef = useRef(0);
   const timerRef = useRef<number | null>(null);
-  const chainRef = useRef<Promise<void>>(Promise.resolve());
   const disablePendingRef = useRef(false);
   const accountIdRef = useRef(userId);
 
@@ -142,15 +165,6 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     setSaveStatus("saved");
     setSaveError(null);
   }, [userId, clearTimer]);
-
-  const enqueue = useCallback(<T>(operation: () => Promise<T>): Promise<T> => {
-    const task = chainRef.current.then(operation);
-    chainRef.current = task.then(
-      () => undefined,
-      () => undefined,
-    );
-    return task;
-  }, []);
 
   /**
    * Sends the latest pending schedule and keeps the chain serialized. A
@@ -211,8 +225,8 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
   const flushSchedule = useCallback((): Promise<void> => {
     clearTimer();
     const accountId = accountIdRef.current;
-    return enqueue(() => drainSchedule(accountId));
-  }, [clearTimer, drainSchedule, enqueue]);
+    return enqueueQuietHoursSave(accountId, () => drainSchedule(accountId));
+  }, [clearTimer, drainSchedule]);
 
   const setSchedule = useCallback(
     (next: QuietHoursSchedule) => {
@@ -240,18 +254,10 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
         // A pure turn-off uses the single disable operation; if another
         // schedule edit is already pending, the PUT below carries both the
         // new times and disabled state (and clears the override atomically).
+        // Keep the confirmed override in the cache until the server accepts
+        // the disable, so a rejected request still shows its countdown and
+        // Resume control.
         disablePendingRef.current = !wasPending;
-        if (currentState.override) {
-          queryClient.setQueryData<NotificationQuietHoursState>(
-            quietHoursKeyRef.current,
-            {
-              ...currentState,
-              override: null,
-              active: false,
-              windowEndsAt: null,
-            },
-          );
-        }
       } else if (next.enabled) {
         disablePendingRef.current = false;
       } else if (!unchanged) {
@@ -266,12 +272,12 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         const flushAccountId = accountIdRef.current;
-        void enqueue(() => drainSchedule(flushAccountId)).catch(
-          () => undefined,
-        );
+        void enqueueQuietHoursSave(flushAccountId, () =>
+          drainSchedule(flushAccountId),
+        ).catch(() => undefined);
       }, SAVE_DEBOUNCE_MS);
     },
-    [clearTimer, drainSchedule, enqueue, queryClient],
+    [clearTimer, drainSchedule, queryClient],
   );
 
   const setOverride = useCallback(
@@ -280,7 +286,7 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     ): Promise<QuietHoursOverride> => {
       clearTimer();
       const accountId = accountIdRef.current;
-      return await enqueue(async () => {
+      return await enqueueQuietHoursSave(accountId, async () => {
         if (accountIdRef.current !== accountId) {
           const stale: ApiError = {
             status: 401,
@@ -297,28 +303,32 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
         return overrideFromState(nextState);
       });
     },
-    [clearTimer, drainSchedule, enqueue],
+    [clearTimer, drainSchedule],
   );
 
-  const removeOverride = useCallback(async (): Promise<void> => {
+  const removeOverride = useCallback(async (): Promise<boolean> => {
     clearTimer();
     const accountId = accountIdRef.current;
-    await enqueue(async () => {
-      if (accountIdRef.current !== accountId) return;
+    return await enqueueQuietHoursSave(accountId, async () => {
+      if (accountIdRef.current !== accountId) return false;
       await drainSchedule(accountId);
-      await removeOverrideAsyncRef.current({ accountId });
+      const nextState = await removeOverrideAsyncRef.current({ accountId });
+      return Boolean(nextState?.active);
     });
-  }, [clearTimer, drainSchedule, enqueue]);
+  }, [clearTimer, drainSchedule]);
 
-  const overrideExpired = useCallback(() => {
-    queryClient.setQueryData<NotificationQuietHoursState>(
-      quietHoursKeyRef.current,
-      (current) => (current ? { ...current, override: null } : current),
-    );
-    void queryClient.invalidateQueries({
-      queryKey: quietHoursKeyRef.current,
-    });
-  }, [queryClient]);
+  const refetchQuietHours = query.refetch;
+  const overrideExpired = useCallback(async (): Promise<boolean> => {
+    const expectedAccountId = accountIdRef.current;
+    try {
+      const result = await refetchQuietHours();
+      if (accountIdRef.current !== expectedAccountId) return false;
+      if (result.error) return false;
+      return !result.data?.override;
+    } catch {
+      return false;
+    }
+  }, [refetchQuietHours]);
 
   // Leaving the page while an edit is still debounced must not drop it.
   useEffect(
@@ -333,7 +343,6 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     [clearTimer, flushSchedule],
   );
 
-  const refetchQuietHours = query.refetch;
   const retry = useCallback(() => {
     void refetchQuietHours();
   }, [refetchQuietHours]);
@@ -349,12 +358,15 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     schedule,
     override,
     timeZone,
+    active: Boolean(state?.active),
+    windowEndsAt: state?.windowEndsAt ? Date.parse(state.windowEndsAt) : null,
     hasSavedSchedule: Boolean(state?.schedule),
     saveStatus,
     saveError,
     isLoading: looksSignedIn && query.isPending,
     isError: query.isError,
     retry,
+    refresh: retry,
     retrySave: flushSchedule,
     setSchedule,
     setOverride,

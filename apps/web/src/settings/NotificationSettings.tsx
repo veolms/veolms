@@ -161,6 +161,8 @@ export function NotificationSettings({
           schedule={quietHours.schedule}
           override={quietHours.override}
           timeZone={quietHours.timeZone}
+          active={quietHours.active}
+          windowEndsAt={quietHours.windowEndsAt}
           hasSavedSchedule={quietHours.hasSavedSchedule}
           saveStatus={quietHours.saveStatus}
           saveError={quietHours.saveError}
@@ -172,7 +174,10 @@ export function NotificationSettings({
           onSetOverride={quietHours.setOverride}
           onRemoveOverride={quietHours.removeOverride}
           onOverrideExpired={quietHours.overrideExpired}
-          onRetrySave={() => void quietHours.retrySave()}
+          onRetrySave={() => {
+            void quietHours.retrySave().catch(() => undefined);
+          }}
+          onRefreshState={quietHours.refresh}
           onValidationChange={setQuietHoursInvalid}
         />
       </section>

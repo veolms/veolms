@@ -64,7 +64,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       constraint notification_quiet_hours_overrides_expiry_after_start
         check (expires_at > starts_at),
       constraint notification_quiet_hours_overrides_end_after_start
-        check (ended_at is null or ended_at > starts_at)
+        check (ended_at is null or ended_at >= starts_at)
     )
   `.execute(database);
   // One active "skip today" per user and local day: tapping it again keeps
@@ -108,12 +108,13 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         check ((status = 'open') = (ended_at is null))
     )
   `.execute(database);
-  // One open (or digesting) window per user and local day: two workers can
-  // race to open tonight's window, and only one may win. A finished window
-  // leaves the slot so the next day's window can take it.
+  // At most one open window per user: two workers can race to open tonight's
+  // window, and only one may win; a prior day's overdue window also blocks
+  // opening the next one until it is finalized. A finished window frees the
+  // slot for the next window.
   await sql`
     create unique index if not exists notification_quiet_hours_occurrence_slot_unique
-      on notification_quiet_hours_occurrences (user_id, local_date)
+      on notification_quiet_hours_occurrences (user_id)
       where status = 'open'
   `.execute(database);
   // The worker's open-window scan and its due-window finalization scan.
@@ -138,6 +139,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       channel text not null,
       notification_count integer not null,
       lane text not null default 'transactional',
+      destination text,
       payload jsonb not null,
       created_at timestamptz not null default current_timestamp,
       constraint notification_digests_channel_valid
@@ -161,6 +163,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     alter table notification_deliveries
       add column if not exists digest_id uuid
         references notification_digests (id) on delete cascade,
+      add column if not exists replaced_by_digest_id uuid
+        references notification_digests (id) on delete set null,
       alter column notification_id drop not null
   `.execute(database);
   await sql`
@@ -190,9 +194,137 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       add constraint push_deliveries_source_valid
       check (source in ('notification', 'chat', 'digest'))
   `.execute(database);
+
+  // Defer held original deliveries in the database too, so a worker running
+  // the previous version cannot claim and send them while a quiet window is
+  // open. The previous claim query honors `next_attempt_at`; moving it to the
+  // window end keeps them out of its reach until the head finalizer skips or
+  // releases them.
+  await sql`
+    create or replace function notification_deliveries_defer_quiet_hours()
+    returns trigger
+    language plpgsql
+    as $$
+    declare
+      held_until timestamptz;
+    begin
+      if NEW.notification_id is null
+        or NEW.digest_id is not null
+        or NEW.channel <> 'email'
+        or not (
+          NEW.status = 'pending'
+          or (
+            NEW.status = 'processing'
+            and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
+          )
+        )
+      then
+        return NEW;
+      end if;
+
+      select max(o.scheduled_end_at)
+      into held_until
+      from notifications n
+      join notification_quiet_hours_occurrences o
+        on o.user_id = n.recipient_user_id
+       and o.status = 'open'
+      where n.id = NEW.notification_id
+        and n.created_at <= o.scheduled_end_at
+        and not exists (
+          select 1
+          from notification_quiet_hours_overrides ov
+          where ov.user_id = n.recipient_user_id
+            and ov.starts_at <= n.created_at
+            and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+        );
+
+      if held_until is not null then
+        NEW.next_attempt_at := greatest(NEW.next_attempt_at, held_until);
+        if NEW.status = 'processing' then
+          NEW.status := 'pending';
+          NEW.locked_until := null;
+        end if;
+      end if;
+      return NEW;
+    end;
+    $$;
+  `.execute(database);
+  await sql`
+    create trigger notification_deliveries_defer_quiet_hours
+      before insert or update on notification_deliveries
+      for each row
+      execute function notification_deliveries_defer_quiet_hours()
+  `.execute(database);
+
+  await sql`
+    create or replace function push_deliveries_defer_quiet_hours()
+    returns trigger
+    language plpgsql
+    as $$
+    declare
+      held_until timestamptz;
+    begin
+      if NEW.source <> 'notification'
+        or NEW.notification_id is null
+        or not (
+          NEW.status = 'pending'
+          or (
+            NEW.status = 'processing'
+            and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
+          )
+        )
+      then
+        return NEW;
+      end if;
+
+      select max(o.scheduled_end_at)
+      into held_until
+      from notifications n
+      join notification_quiet_hours_occurrences o
+        on o.user_id = n.recipient_user_id
+       and o.status = 'open'
+      where n.id = NEW.notification_id
+        and n.created_at <= o.scheduled_end_at
+        and not exists (
+          select 1
+          from notification_quiet_hours_overrides ov
+          where ov.user_id = n.recipient_user_id
+            and ov.starts_at <= n.created_at
+            and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+        );
+
+      if held_until is not null then
+        NEW.next_attempt_at := greatest(NEW.next_attempt_at, held_until);
+        if NEW.status = 'processing' then
+          NEW.status := 'pending';
+          NEW.locked_until := null;
+        end if;
+      end if;
+      return NEW;
+    end;
+    $$;
+  `.execute(database);
+  await sql`
+    create trigger push_deliveries_defer_quiet_hours
+      before insert or update on push_deliveries
+      for each row
+      execute function push_deliveries_defer_quiet_hours()
+  `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  await sql`drop trigger if exists push_deliveries_defer_quiet_hours on push_deliveries`.execute(
+    database,
+  );
+  await sql`drop trigger if exists notification_deliveries_defer_quiet_hours on notification_deliveries`.execute(
+    database,
+  );
+  await sql`drop function if exists push_deliveries_defer_quiet_hours()`.execute(
+    database,
+  );
+  await sql`drop function if exists notification_deliveries_defer_quiet_hours()`.execute(
+    database,
+  );
   // Rollback must not lose pending delivery work: before the digest rows are
   // dropped, hand the originals that an unsent digest replaced back to the
   // email queue. Digests that were already sent stay skipped (the learner
@@ -202,17 +334,13 @@ export async function down(database: Kysely<unknown>): Promise<void> {
     set status = 'pending',
         last_error = null,
         locked_until = null,
+        replaced_by_digest_id = null,
         updated_at = current_timestamp
-    from notifications n,
-         notification_digests dg,
-         notification_quiet_hours_occurrences o
-    where d.notification_id = n.id
+    from notification_digests dg
+    where d.replaced_by_digest_id = dg.id
       and d.channel = 'email'
       and d.status = 'skipped'
       and d.last_error = 'Suppressed during notification quiet hours'
-      and n.recipient_user_id = o.user_id
-      and dg.occurrence_id = o.id
-      and n.created_at <= o.scheduled_end_at
       and not exists (
         select 1
         from notification_deliveries dd
@@ -244,7 +372,9 @@ export async function down(database: Kysely<unknown>): Promise<void> {
     drop index if exists notification_deliveries_digest_channel_unique
   `.execute(database);
   await sql`
-    alter table notification_deliveries drop column if exists digest_id
+    alter table notification_deliveries
+      drop column if exists replaced_by_digest_id,
+      drop column if exists digest_id
   `.execute(database);
   await sql`
     alter table notification_deliveries alter column notification_id set not null

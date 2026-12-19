@@ -32,6 +32,11 @@ export interface NotificationDeliveryTable {
   /** Null for a digest delivery; the delivery targets one or the other. */
   notification_id: string | null;
   digest_id: string | null;
+  /**
+   * The digest that replaced this skipped original delivery, so a rollback
+   * handback can requeue only originals belonging to an unsent digest.
+   */
+  replaced_by_digest_id: Generated<string | null>;
   channel: NotificationChannel;
   status: NotificationDeliveryStatus;
   lane: Generated<NotificationDeliveryLane>;
@@ -150,6 +155,13 @@ export interface NotificationDigestTable {
   /** "bulk" when every held email item was bulk-lane mail; else
    * "transactional". Kept so a recreated delivery honors the lane policy. */
   lane: Generated<"transactional" | "bulk">;
+  /**
+   * The stored address of the original email deliveries this digest replaces.
+   * Digest delivery and crash recovery use this address, never a fresh Auth
+   * lookup, so content queued for one address is not redirected to a newly
+   * entered address. Null for push digests.
+   */
+  destination: string | null;
   payload: Json;
   created_at: Generated<Date>;
 }

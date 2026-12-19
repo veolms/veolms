@@ -28,12 +28,16 @@ export interface HeldEmailNotification {
   body: string;
   deep_link: string | null;
   created_at: Date;
+  read_at: Date | null;
+  archived_at: Date | null;
   /** The exact PostgreSQL timestamp (microsecond precision), for paging. */
   created_at_token: string;
   /** The delivery's lane: "transactional" or "bulk". */
   lane: string;
   delivery_id: string;
   destination: string | null;
+  /** True when the payload has no attachment or calendar invite to keep. */
+  can_consolidate: boolean;
 }
 
 export interface HeldPushNotification {
@@ -44,9 +48,16 @@ export interface HeldPushNotification {
   body: string;
   deep_link: string | null;
   created_at: Date;
+  read_at: Date | null;
+  archived_at: Date | null;
   /** The exact PostgreSQL timestamp (microsecond precision), for paging. */
   created_at_token: string;
   delivery_id: string;
+}
+
+export interface QuietHoursSnapshot {
+  schedule: NotificationQuietHoursScheduleRow | undefined;
+  overrides: NotificationQuietHoursOverrideRow[];
 }
 
 export interface RecentEmailDigestMissingDelivery extends NotificationDigestRow {
@@ -65,6 +76,8 @@ export interface NewDigestInput {
   payload: Json;
   /** "bulk" when every held item was bulk-lane mail; else "transactional". */
   lane?: "transactional" | "bulk";
+  /** Stored destination of the originals; null for push digests. */
+  destination?: string | null;
 }
 
 export interface NewDigestEmailDeliveryInput {
@@ -166,6 +179,66 @@ export async function findSchedule(
 }
 
 /**
+ * Reads the schedule and active overrides in one statement, so both always
+ * come from the same database snapshot.
+ */
+export async function findQuietHoursSnapshot(
+  database: DatabaseExecutor,
+  userId: string,
+  now: Date,
+): Promise<QuietHoursSnapshot> {
+  const result = await sql<{ schedule: unknown; overrides: unknown }>`
+    select
+      (
+        select to_jsonb(s)
+        from notification_quiet_hours_schedules s
+        where s.user_id = ${userId}
+      ) as schedule,
+      coalesce(
+        (
+          select jsonb_agg(to_jsonb(o) order by o.expires_at desc)
+          from notification_quiet_hours_overrides o
+          where o.user_id = ${userId}
+            and o.ended_at is null
+            and o.expires_at > ${now}
+        ),
+        '[]'::jsonb
+      ) as overrides
+  `.execute(database);
+  const raw = result.rows[0];
+  const scheduleJson = raw?.schedule as
+    Record<string, unknown> | null | undefined;
+  const overridesJson = Array.isArray(raw?.overrides)
+    ? (raw.overrides as Record<string, unknown>[])
+    : [];
+  const parseDate = (value: unknown): Date => new Date(String(value));
+  const schedule = scheduleJson
+    ? ({
+        ...scheduleJson,
+        created_at: parseDate(scheduleJson.created_at),
+        updated_at: parseDate(scheduleJson.updated_at),
+      } as unknown as NotificationQuietHoursScheduleRow)
+    : undefined;
+  const overrides = overridesJson.map((row) => {
+    let localDate: Date | null = null;
+    if (typeof row.local_date === "string") {
+      const [year, month, day] = row.local_date.split("-").map(Number);
+      localDate = new Date(year!, month! - 1, day!);
+    }
+    return {
+      ...row,
+      local_date: localDate,
+      starts_at: parseDate(row.starts_at),
+      expires_at: parseDate(row.expires_at),
+      ended_at: row.ended_at ? parseDate(row.ended_at) : null,
+      created_at: parseDate(row.created_at),
+      updated_at: parseDate(row.updated_at),
+    } as unknown as NotificationQuietHoursOverrideRow;
+  });
+  return { schedule, overrides };
+}
+
+/**
  * Creates or updates the one-per-user schedule. `enabled` omitted keeps the
  * current on/off state; the times and timezone are always replaced.
  */
@@ -259,47 +332,37 @@ export async function currentWindowForSchedule(
     ),
     w as (
       select
-        (${input.now}::timestamptz at time zone s.timezone)::date as today,
-        (${input.now}::timestamptz at time zone s.timezone)::time as local_time
+        (${input.now}::timestamptz at time zone s.timezone)::date as today
       from s
     ),
-    bounds as (
+    candidates as (
       select
         s.timezone,
-        case
-          when s.start_time <= s.end_time then to_char(w.today, 'YYYY-MM-DD')
-          when w.local_time >= s.start_time then to_char(w.today, 'YYYY-MM-DD')
-          else to_char(w.today - 1, 'YYYY-MM-DD')
-        end as local_date,
+        c.local_date,
+        (c.local_date + s.start_time) at time zone s.timezone
+          as scheduled_start_at,
         case
           when s.start_time <= s.end_time
-            then (w.today + s.start_time) at time zone s.timezone
-          when w.local_time >= s.start_time
-            then (w.today + s.start_time) at time zone s.timezone
-          else ((w.today - 1) + s.start_time) at time zone s.timezone
-        end as scheduled_start_at,
-        case
-          when s.start_time <= s.end_time
-            then (w.today + s.end_time) at time zone s.timezone
-          when w.local_time >= s.start_time
-            then ((w.today + 1) + s.end_time) at time zone s.timezone
-          else (w.today + s.end_time) at time zone s.timezone
+            then (c.local_date + s.end_time) at time zone s.timezone
+          else ((c.local_date + 1) + s.end_time) at time zone s.timezone
         end as scheduled_end_at
       from w, s
-      where
-        (
-          s.start_time < s.end_time
-          and w.local_time >= s.start_time
-          and w.local_time < s.end_time
-        )
-        or (
-          s.start_time > s.end_time
-          and (w.local_time >= s.start_time or w.local_time < s.end_time)
-        )
+      cross join lateral (
+        values (w.today - 1), (w.today), (w.today + 1)
+      ) as c(local_date)
+      where s.start_time <> s.end_time
     )
-    select b.*
-    from bounds b
-    where b.scheduled_end_at > b.scheduled_start_at
+    select
+      c.timezone,
+      to_char(c.local_date, 'YYYY-MM-DD') as local_date,
+      c.scheduled_start_at,
+      c.scheduled_end_at
+    from candidates c
+    where c.scheduled_end_at > c.scheduled_start_at
+      and ${input.now}::timestamptz >= c.scheduled_start_at
+      and ${input.now}::timestamptz < c.scheduled_end_at
+    order by c.scheduled_start_at desc
+    limit 1
   `.execute(database);
   return result.rows[0];
 }
@@ -319,53 +382,7 @@ export async function resolveWindowBounds(
     now: Date;
   },
 ): Promise<ActiveWindowRow | undefined> {
-  const result = await sql<ActiveWindowRow>`
-    with s as (
-      select
-        ${input.timezone}::text as timezone,
-        ${input.startTime}::time as start_time,
-        ${input.endTime}::time as end_time
-    ),
-    w as (
-      select
-        (${input.now}::timestamptz at time zone s.timezone)::date as today,
-        (${input.now}::timestamptz at time zone s.timezone)::time as local_time
-      from s
-    )
-    select
-      s.timezone,
-      case
-        when s.start_time <= s.end_time then to_char(w.today, 'YYYY-MM-DD')
-        when w.local_time >= s.start_time then to_char(w.today, 'YYYY-MM-DD')
-        else to_char(w.today - 1, 'YYYY-MM-DD')
-      end as local_date,
-      case
-        when s.start_time <= s.end_time
-          then (w.today + s.start_time) at time zone s.timezone
-        when w.local_time >= s.start_time
-          then (w.today + s.start_time) at time zone s.timezone
-        else ((w.today - 1) + s.start_time) at time zone s.timezone
-      end as scheduled_start_at,
-      case
-        when s.start_time <= s.end_time
-          then (w.today + s.end_time) at time zone s.timezone
-        when w.local_time >= s.start_time
-          then ((w.today + 1) + s.end_time) at time zone s.timezone
-        else (w.today + s.end_time) at time zone s.timezone
-      end as scheduled_end_at
-    from w, s
-    where
-      (
-        s.start_time < s.end_time
-        and w.local_time >= s.start_time
-        and w.local_time < s.end_time
-      )
-      or (
-        s.start_time > s.end_time
-        and (w.local_time >= s.start_time or w.local_time < s.end_time)
-      )
-  `.execute(database);
-  return result.rows[0];
+  return await currentWindowForSchedule(database, input);
 }
 
 /**
@@ -445,7 +462,6 @@ export async function listWindowsToOpen(
         from notification_quiet_hours_occurrences o
         where o.user_id = b.user_id
           and o.status = 'open'
-          and o.local_date = b.local_date::date
       )
     order by b.user_id
     limit ${input.limit}
@@ -453,10 +469,74 @@ export async function listWindowsToOpen(
   return result.rows;
 }
 
+/** Defers held original deliveries so even an older worker cannot claim them. */
+async function deferHeldDeliveriesForOccurrence(
+  database: DatabaseExecutor,
+  input: {
+    userId: string;
+    scheduledEndAt: Date;
+    now: Date;
+  },
+): Promise<void> {
+  await sql`
+    update notification_deliveries d
+    set next_attempt_at = greatest(d.next_attempt_at, ${input.scheduledEndAt}),
+        status = case when d.status = 'processing' then 'pending' else d.status end,
+        locked_until = case when d.status = 'processing' then null else d.locked_until end,
+        updated_at = ${input.now}
+    from notifications n
+    where d.notification_id = n.id
+      and n.recipient_user_id = ${input.userId}
+      and d.channel = 'email'
+      and d.digest_id is null
+      and n.created_at <= ${input.scheduledEndAt}
+      and not exists (
+        select 1
+        from notification_quiet_hours_overrides ov
+        where ov.user_id = n.recipient_user_id
+          and ov.starts_at <= n.created_at
+          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+      )
+      and (
+        d.status = 'pending'
+        or (
+          d.status = 'processing'
+          and (d.locked_until is null or d.locked_until < ${input.now})
+        )
+      )
+  `.execute(database);
+  await sql`
+    update push_deliveries p
+    set next_attempt_at = greatest(p.next_attempt_at, ${input.scheduledEndAt}),
+        status = case when p.status = 'processing' then 'pending' else p.status end,
+        locked_until = case when p.status = 'processing' then null else p.locked_until end,
+        updated_at = ${input.now}
+    from notifications n
+    where p.notification_id = n.id
+      and n.recipient_user_id = ${input.userId}
+      and p.source = 'notification'
+      and n.created_at <= ${input.scheduledEndAt}
+      and not exists (
+        select 1
+        from notification_quiet_hours_overrides ov
+        where ov.user_id = n.recipient_user_id
+          and ov.starts_at <= n.created_at
+          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+      )
+      and (
+        p.status = 'pending'
+        or (
+          p.status = 'processing'
+          and (p.locked_until is null or p.locked_until < ${input.now})
+        )
+      )
+  `.execute(database);
+}
+
 /**
  * Opens a window as a durable occurrence. The partial unique index on
- * (user_id, local_date) where status = 'open' makes this idempotent across
- * concurrent workers and across retries; a second opener gets no row.
+ * (user_id) where status = 'open' makes this idempotent across concurrent
+ * workers and across retries; a second opener gets no row.
  */
 export async function openOccurrence(
   database: DatabaseExecutor,
@@ -478,9 +558,16 @@ export async function openOccurrence(
       ${input.scheduledStartAt}, ${input.scheduledEndAt},
       'open', null, ${input.now}
     )
-    on conflict (user_id, local_date) where status = 'open' do nothing
+    on conflict (user_id) where status = 'open' do nothing
     returning id
   `.execute(database);
+  if (result.rows.length > 0) {
+    await deferHeldDeliveriesForOccurrence(database, {
+      userId: input.userId,
+      scheduledEndAt: input.scheduledEndAt,
+      now: input.now,
+    });
+  }
   return { created: result.rows.length > 0 };
 }
 
@@ -496,6 +583,19 @@ export async function findOpenOccurrence(
     .orderBy("scheduled_start_at", "asc")
     .limit(1)
     .executeTakeFirst();
+}
+
+export async function findOpenOccurrences(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<NotificationQuietHoursOccurrenceRow[]> {
+  return await database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .orderBy("scheduled_start_at", "asc")
+    .execute();
 }
 
 /**
@@ -700,6 +800,18 @@ export async function insertTodayOverride(
     now: Date;
   },
 ): Promise<{ override: NotificationQuietHoursOverrideRow; created: boolean }> {
+  // An expired "today" row still occupies the day's partial unique slot
+  // because its ended_at is null; close its historical interval before
+  // creating fresh coverage for the new request.
+  await sql`
+    update notification_quiet_hours_overrides
+    set ended_at = expires_at, updated_at = ${input.now}
+    where user_id = ${input.userId}
+      and kind = 'today'
+      and local_date = ${input.localDate}::date
+      and ended_at is null
+      and expires_at <= ${input.now}
+  `.execute(database);
   const inserted = await database
     .insertInto("notification_quiet_hours_overrides")
     .values({
@@ -797,14 +909,18 @@ export async function cancelActiveOverrides(
   userId: string,
   now: Date,
 ): Promise<number> {
-  const result = await database
-    .updateTable("notification_quiet_hours_overrides")
-    .set({ ended_at: now, updated_at: now })
-    .where("user_id", "=", userId)
-    .where("ended_at", "is", null)
-    .where("expires_at", ">", now)
-    .executeTakeFirst();
-  return Number(result.numUpdatedRows ?? 0n);
+  // greatest(now, starts_at) keeps cancellation at the same millisecond as
+  // creation valid and gives that row an empty interval (no future notice
+  // is exempted).
+  const result = await sql`
+    update notification_quiet_hours_overrides
+    set ended_at = greatest(${now}::timestamptz, starts_at),
+        updated_at = ${now}
+    where user_id = ${userId}
+      and ended_at is null
+      and expires_at > ${now}
+  `.execute(database);
+  return Number(result.numAffectedRows ?? 0n);
 }
 
 /**
@@ -821,6 +937,15 @@ export async function deleteExpiredOverrides(
   const result = await database
     .deleteFrom("notification_quiet_hours_overrides")
     .where("expires_at", "<", input.olderThan)
+    .where(
+      sql<boolean>`not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = notification_quiet_hours_overrides.user_id
+          and o.status = 'open'
+          and o.scheduled_end_at >= notification_quiet_hours_overrides.starts_at
+      )`,
+    )
     .executeTakeFirst();
   return Number(result.numDeletedRows ?? 0n);
 }
@@ -853,16 +978,23 @@ export async function listHeldEmailNotifications(
       "n.body",
       "n.deep_link",
       "n.created_at",
-      sql<string>`to_char(n.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+      "n.read_at",
+      "n.archived_at",
+      sql<string>`to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
         "created_at_token",
       ),
       "d.lane",
       "d.id as delivery_id",
       "d.destination",
+      sql<boolean>`(
+        d.payload is null
+        or (
+          (d.payload->>'attachments') is null
+          and (d.payload->>'calendar') is null
+        )
+      )`.as("can_consolidate"),
     ])
     .where("n.recipient_user_id", "=", input.userId)
-    .where("n.read_at", "is", null)
-    .where("n.archived_at", "is", null)
     .where("n.created_at", "<=", input.effectiveEnd)
     .where(
       sql<boolean>`not exists (
@@ -871,18 +1003,6 @@ export async function listHeldEmailNotifications(
         where ov.user_id = n.recipient_user_id
           and ov.starts_at <= n.created_at
           and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-      )`,
-    )
-    // Invoice attachments and calendar updates cannot be carried by a
-    // digest; their originals are never consolidated, so they are not
-    // "held" for digest purposes.
-    .where(
-      sql<boolean>`(
-        d.payload is null
-        or (
-          (d.payload->>'attachments') is null
-          and (d.payload->>'calendar') is null
-        )
       )`,
     )
     .where((eb) =>
@@ -939,14 +1059,14 @@ export async function listHeldPushNotifications(
       "n.body",
       "n.deep_link",
       "n.created_at",
-      sql<string>`to_char(n.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+      "n.read_at",
+      "n.archived_at",
+      sql<string>`to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
         "created_at_token",
       ),
       "p.id as delivery_id",
     ])
     .where("n.recipient_user_id", "=", input.userId)
-    .where("n.read_at", "is", null)
-    .where("n.archived_at", "is", null)
     .where("n.created_at", "<=", input.effectiveEnd)
     .where(
       sql<boolean>`not exists (
@@ -1020,6 +1140,7 @@ export async function insertDigest(
       channel: input.channel,
       notification_count: input.notificationCount,
       lane: input.lane ?? "transactional",
+      destination: input.destination ?? null,
       payload: input.payload,
     })
     .onConflict((conflict) =>
@@ -1092,28 +1213,112 @@ export async function insertDigestPushDelivery(
 }
 
 /**
- * Marks held original email deliveries skipped when their window ends, up to
- * the window's scheduled end. They are never sent individually; eligible
- * unread ones are in the digest instead. Notifications created during an
- * override are outside this scope (they were released at creation), and so
- * are deliveries carrying an invoice attachment or calendar update (their
- * originals were never consolidated).
+ * Marks the exact original email delivery IDs the finalizer collected as
+ * skipped. Updating by ID (not by recipient and timestamp) ensures work that
+ * committed after the candidate read is never retired without being in the
+ * digest. The status guard leaves a row claimed by another worker alone.
  */
 export async function skipHeldEmailDeliveries(
   database: DatabaseExecutor,
   input: {
-    userId: string;
-    /** Only notifications created at or before the window ended are held. */
-    effectiveEnd: Date;
+    deliveryIds: readonly string[];
+    now: Date;
+    reason: string;
+    digestId?: string;
+    /** Exactly the deliveries consolidated into `digestId`, for provenance. */
+    consolidatedDeliveryIds?: readonly string[];
+  },
+): Promise<number> {
+  if (input.deliveryIds.length === 0) return 0;
+  const result = await database
+    .updateTable("notification_deliveries")
+    .set({
+      status: "skipped",
+      last_error: input.reason,
+      locked_until: null,
+      updated_at: input.now,
+    })
+    .where("id", "in", [...input.deliveryIds])
+    .where("channel", "=", "email")
+    .where("digest_id", "is", null)
+    .where((eb) =>
+      eb.or([
+        eb("status", "=", "pending"),
+        eb.and([
+          eb("status", "=", "processing"),
+          eb.or([
+            eb("locked_until", "is", null),
+            eb("locked_until", "<", input.now),
+          ]),
+        ]),
+      ]),
+    )
+    .executeTakeFirst();
+  if (
+    input.digestId &&
+    input.consolidatedDeliveryIds &&
+    input.consolidatedDeliveryIds.length > 0
+  ) {
+    await database
+      .updateTable("notification_deliveries")
+      .set({ replaced_by_digest_id: input.digestId })
+      .where("id", "in", [...input.consolidatedDeliveryIds])
+      .where("channel", "=", "email")
+      .where("digest_id", "is", null)
+      .where("status", "=", "skipped")
+      .execute();
+  }
+  return Number(result.numUpdatedRows ?? 0n);
+}
+
+export async function skipHeldPushDeliveries(
+  database: DatabaseExecutor,
+  input: {
+    deliveryIds: readonly string[];
     now: Date;
     reason: string;
   },
 ): Promise<number> {
-  const result = await sql`
+  if (input.deliveryIds.length === 0) return 0;
+  const result = await database
+    .updateTable("push_deliveries")
+    .set({
+      status: "skipped",
+      last_error: input.reason,
+      locked_until: null,
+      updated_at: input.now,
+    })
+    .where("id", "in", [...input.deliveryIds])
+    .where("source", "=", "notification")
+    .where((eb) =>
+      eb.or([
+        eb("status", "=", "pending"),
+        eb.and([
+          eb("status", "=", "processing"),
+          eb.or([
+            eb("locked_until", "is", null),
+            eb("locked_until", "<", input.now),
+          ]),
+        ]),
+      ]),
+    )
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows ?? 0n);
+}
+
+/**
+ * Releases pending originals that were deferred during a window but are not
+ * being skipped by this finalizer (attachment/calendar originals, mixed
+ * destinations, or channels this finalizer does not handle), so they return
+ * to their normal delivery path once the occurrence is closed.
+ */
+export async function releaseDeferredHeldDeliveries(
+  database: DatabaseExecutor,
+  input: { userId: string; effectiveEnd: Date; now: Date },
+): Promise<void> {
+  await sql`
     update notification_deliveries d
-    set status = 'skipped',
-        last_error = ${input.reason},
-        locked_until = null,
+    set next_attempt_at = least(d.next_attempt_at, ${input.now}),
         updated_at = ${input.now}
     from notifications n
     where d.notification_id = n.id
@@ -1121,69 +1326,21 @@ export async function skipHeldEmailDeliveries(
       and n.created_at <= ${input.effectiveEnd}
       and d.channel = 'email'
       and d.digest_id is null
-      and not exists (
-        select 1
-        from notification_quiet_hours_overrides ov
-        where ov.user_id = n.recipient_user_id
-          and ov.starts_at <= n.created_at
-          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-      )
-      and (
-        d.payload is null
-        or (
-          (d.payload->>'attachments') is null
-          and (d.payload->>'calendar') is null
-        )
-      )
-      and (
-        d.status = 'pending'
-        or (
-          d.status = 'processing'
-          and (d.locked_until is null or d.locked_until < ${input.now})
-        )
-      )
+      and d.status = 'pending'
+      and d.next_attempt_at > ${input.now}
   `.execute(database);
-  return Number(result.numAffectedRows ?? 0n);
-}
-
-export async function skipHeldPushDeliveries(
-  database: DatabaseExecutor,
-  input: {
-    userId: string;
-    /** Only notifications created at or before the window ended are held. */
-    effectiveEnd: Date;
-    now: Date;
-    reason: string;
-  },
-): Promise<number> {
-  const result = await sql`
+  await sql`
     update push_deliveries p
-    set status = 'skipped',
-        last_error = ${input.reason},
-        locked_until = null,
+    set next_attempt_at = least(p.next_attempt_at, ${input.now}),
         updated_at = ${input.now}
     from notifications n
     where p.notification_id = n.id
       and n.recipient_user_id = ${input.userId}
       and n.created_at <= ${input.effectiveEnd}
       and p.source = 'notification'
-      and p.notification_id is not null
-      and not exists (
-        select 1
-        from notification_quiet_hours_overrides ov
-        where ov.user_id = n.recipient_user_id
-          and ov.starts_at <= n.created_at
-          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-      )
-      and (
-        p.status = 'pending'
-        or (
-          p.status = 'processing'
-          and (p.locked_until is null or p.locked_until < ${input.now})
-        )
-      )
+      and p.status = 'pending'
+      and p.next_attempt_at > ${input.now}
   `.execute(database);
-  return Number(result.numAffectedRows ?? 0n);
 }
 
 /** Recent email digests whose delivery is missing (a crash recovery pass). */
