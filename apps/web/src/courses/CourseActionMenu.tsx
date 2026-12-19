@@ -12,9 +12,11 @@ import {
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent,
   ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { isModifiedLinkClick } from "../components/PageBackButton";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { readAppInsets } from "../shell/readAppInsets";
 
@@ -39,6 +41,8 @@ export interface MenuActionProps {
   label: string;
   /** A quieter second line under the label. */
   description?: string;
+  /** When set (and not disabled), renders as `<a href>` so middle-click and copy-link work. */
+  href?: string;
   onClick: () => void;
   onIntent?: () => void;
   destructive?: boolean;
@@ -58,6 +62,7 @@ export function MenuAction({
   icon,
   label,
   description,
+  href,
   onClick,
   onIntent,
   destructive,
@@ -70,37 +75,16 @@ export function MenuAction({
   // act on a menu that is already shut.
   useEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
 
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[0.78rem] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${
-        disabled
-          ? "cursor-not-allowed text-(--muted) opacity-60"
-          : destructive
-            ? "text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
-            : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
-      }`}
-      aria-disabled={disabled ? "true" : undefined}
-      disabled={disabled}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (stayOpenMs !== undefined) {
-          onClick();
-          window.clearTimeout(closeTimerRef.current);
-          closeTimerRef.current = window.setTimeout(
-            () => dismissThen?.(() => undefined),
-            stayOpenMs,
-          );
-          return;
-        }
-        if (dismissThen) dismissThen(onClick);
-        else onClick();
-      }}
-    >
+  const classes = `flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[0.78rem] no-underline transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${
+    disabled
+      ? "cursor-not-allowed text-(--muted) opacity-60"
+      : destructive
+        ? "text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+        : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
+  }`;
+
+  const content = (
+    <>
       {icon ??
         (Icon ? <Icon size={17} weight="regular" aria-hidden="true" /> : null)}
       {description ? (
@@ -111,6 +95,59 @@ export function MenuAction({
       ) : (
         <span>{label}</span>
       )}
+    </>
+  );
+
+  const handleActionClick = (event: MouseEvent<HTMLElement>) => {
+    event.stopPropagation();
+    if (href && !disabled && isModifiedLinkClick(event)) {
+      return;
+    }
+    if (href) {
+      event.preventDefault();
+    }
+    if (stayOpenMs !== undefined) {
+      onClick();
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(
+        () => dismissThen?.(() => undefined),
+        stayOpenMs,
+      );
+      return;
+    }
+    if (dismissThen) dismissThen(onClick);
+    else onClick();
+  };
+
+  if (href && !disabled) {
+    return (
+      <a
+        href={href}
+        role="menuitem"
+        tabIndex={-1}
+        className={classes}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
+        onClick={handleActionClick}
+      >
+        {content}
+      </a>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className={classes}
+      aria-disabled={disabled ? "true" : undefined}
+      disabled={disabled}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
+      onClick={handleActionClick}
+    >
+      {content}
     </button>
   );
 }
