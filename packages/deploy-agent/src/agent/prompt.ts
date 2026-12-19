@@ -38,6 +38,8 @@ const EXTRA_NAMES: Record<FeatureId, string> = {
   google_sign_in: "google_sign_in",
   storage: "storage",
   storage_own: "storage_own",
+  email_ses: "email_ses",
+  email_resend: "email_resend",
   payments: "payments",
   cloudflare_dns: "cloudflare_dns",
 };
