@@ -38,6 +38,8 @@ x-api-env: &api-env
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?run install.sh first}
   CDN_SIGNING_SECRET: ${CDN_SIGNING_SECRET:?run install.sh first}
   SETUP_TOKEN: ${SETUP_TOKEN:?run install.sh first}
+  # Sign in with Google for the first administrator goes through this service.
+  VEOLMS_ID_URL: ${VEOLMS_ID_URL:-https://id.veolms.org}
   # Payments are added later, in the admin panel or .env.
   PAYMENTS_REQUIRED: ${PAYMENTS_REQUIRED:-false}
   RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}

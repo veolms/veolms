@@ -1,6 +1,7 @@
 import type {
   AcademyRequest,
   CreatorRegisterRequest,
+  SetupGoogleCallbackQuery,
   SetupTokenRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -66,7 +67,35 @@ export function createSetupController(context: AuthContext) {
     return { message: "Academy setup finalized successfully." };
   }
 
-  return { verifyToken, registerCreator, academy, finish };
+  async function googleStart(
+    request: FastifyRequest<{ Body: SetupTokenRequest }>,
+  ) {
+    return setupService.startGoogleSetup(request.body.token);
+  }
+
+  // The browser lands here after Google: the owner is made, signed in, and
+  // sent to the academy.
+  async function googleCallback(
+    request: FastifyRequest<{ Querystring: SetupGoogleCallbackQuery }>,
+    reply: FastifyReply,
+  ) {
+    const result = await setupService.completeGoogleSetup(request.query, {
+      ip: request.ip,
+      userAgent: request.headers["user-agent"] ?? null,
+      location: requestLocation(request.headers),
+    });
+    setSessionCookie(reply, result.session.token);
+    return reply.redirect("/", 302);
+  }
+
+  return {
+    verifyToken,
+    registerCreator,
+    academy,
+    finish,
+    googleStart,
+    googleCallback,
+  };
 }
 
 export type SetupController = ReturnType<typeof createSetupController>;
