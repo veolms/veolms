@@ -1,0 +1,688 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { z } from "zod";
+
+import { ApiError } from "../api.ts";
+import { createQuizController } from "../quiz-client.ts";
+import type { QuestionCode } from "../quiz-model.ts";
+import type { QuizStripModel } from "../quiz-strip-html.ts";
+
+const SITE = "https://a.example.com";
+const uid = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ASSIGNMENT = uid(1);
+const COURSE = uid(2);
+const LESSON = uid(3);
+const ATTEMPT = uid(4);
+const Q1 = uid(11);
+const Q2 = uid(12);
+const OPT = (q: number, o: number) => uid(q * 100 + o);
+
+const assignment = (over: Record<string, unknown> = {}) => ({
+  id: ASSIGNMENT,
+  quizId: uid(5),
+  quizVersionId: uid(6),
+  courseId: COURSE,
+  lessonId: LESSON,
+  required: false,
+  passPercentage: 50,
+  maxAttempts: 2,
+  timeLimitSeconds: null,
+  shuffleQuestions: false,
+  shuffleOptions: false,
+  feedbackMode: "after_submit",
+  availableFrom: null,
+  availableUntil: null,
+  quizTitle: "Quiz",
+  ...over,
+});
+const mine = (over: Record<string, unknown> = {}) => ({
+  assignments: [
+    {
+      id: ASSIGNMENT,
+      courseId: COURSE,
+      lessonId: LESSON,
+      quizTitle: "Quiz",
+      lessonTitle: "Lesson",
+      courseTitle: "Course",
+      maxAttempts: 2,
+      availableFrom: null,
+      availableUntil: null,
+      activeAttemptId: null,
+      attemptCount: 0,
+      latestAttemptStatus: null,
+      bestScore: null,
+      latestPassed: null,
+      ...over,
+    },
+  ],
+});
+const question = (id: string, n: number, prompt = `Q${n}`) => ({
+  id,
+  questionType: "single_choice",
+  prompt,
+  points: 1,
+  importance: 1,
+  options: [1, 2].map((o) => ({ id: OPT(n, o), text: `opt${o}` })),
+});
+const attempt = (over: Record<string, unknown> = {}) => ({
+  id: ATTEMPT,
+  attemptNumber: 1,
+  status: "in_progress",
+  expiresAt: null,
+  serverNow: "2026-12-19T00:00:00.000Z",
+  questions: [
+    question(Q1, 1, "What?\n```js\nconsole.log(1)\n```"),
+    question(Q2, 2),
+  ],
+  answers: {},
+  ...over,
+});
+const result = (over: Record<string, unknown> = {}) => ({
+  attemptId: ATTEMPT,
+  attemptNumber: 1,
+  score: 1,
+  maxScore: 2,
+  percentage: 50,
+  passed: true,
+  status: "graded",
+  feedbackMode: "after_submit",
+  answers: [
+    {
+      questionId: Q1,
+      prompt: "What?",
+      selectedOptionTexts: ["opt1"],
+      correctOptionTexts: ["opt1"],
+      isCorrect: true,
+      pointsAwarded: 1,
+      explanation: null,
+      pickedOptionFeedback: [],
+      importance: 1,
+    },
+  ],
+  ...over,
+});
+const historyEntry = (over: Record<string, unknown> = {}) => ({
+  id: uid(40),
+  assignmentId: ASSIGNMENT,
+  attemptNumber: 1,
+  status: "graded",
+  score: 66.6,
+  passed: true,
+  submittedAt: "2026-12-18T00:00:00.000Z",
+  ...over,
+});
+
+type Reply = unknown | (() => unknown | Promise<unknown>);
+
+function setup(routes: Record<string, Reply> = {}) {
+  const table = new Map<string, Reply>(
+    Object.entries({
+      [`GET /courses/${COURSE}/quiz-assignments`]: [assignment()],
+      "GET /me/quizzes": mine(),
+      "GET /me/quizzes/history": [],
+      [`POST /quiz-assignments/${ASSIGNMENT}/attempts`]: attempt(),
+      [`PUT /quiz-attempts/${ATTEMPT}/answers`]: { saved: true },
+      [`POST /quiz-attempts/${ATTEMPT}/submit`]: result(),
+      ...routes,
+    }),
+  );
+  const calls: { key: string; body?: unknown; account?: string }[] = [];
+  const run = async (
+    key: string,
+    schema: z.ZodType,
+    body: unknown,
+    account: string | undefined,
+  ) => {
+    calls.push({ key, body, account });
+    if (!table.has(key)) throw new ApiError(404, `no route ${key}`);
+    const reply = table.get(key);
+    const value = typeof reply === "function" ? await reply() : reply;
+    return schema.parse(value);
+  };
+  const api = {
+    get: (_s: string, path: string, schema: z.ZodType, account?: string) =>
+      run(`GET ${path}`, schema, undefined, account),
+    post: (
+      _s: string,
+      path: string,
+      schema: z.ZodType,
+      body?: unknown,
+      account?: string,
+    ) => run(`POST ${path}`, schema, body, account),
+    put: (
+      _s: string,
+      path: string,
+      body: unknown,
+      schema: z.ZodType,
+      account?: string,
+    ) => run(`PUT ${path}`, schema, body, account),
+  };
+  const state = { account: "asha" as string | undefined };
+  const rendered: QuizStripModel[] = [];
+  const written: string[][] = [];
+  const ran: { code: QuestionCode; file: string }[] = [];
+  const opened: string[] = [];
+  const controller = createQuizController({
+    api: api as never,
+    who: async () => state.account,
+    render: (m) => void rendered.push(m),
+    terminal: { write: (lines) => void written.push(lines) },
+    runCode: async (code, file) => void ran.push({ code, file }),
+    openWebsite: (url) => void opened.push(url),
+  });
+  const open = () =>
+    controller.open({
+      site: SITE,
+      courseId: COURSE,
+      lessonId: LESSON,
+      assignmentId: ASSIGNMENT,
+    });
+  const last = () => rendered[rendered.length - 1]!;
+  const lastQuestion = () => {
+    const m = last();
+    assert.equal(m.kind, "question");
+    return m as Extract<QuizStripModel, { kind: "question" }>;
+  };
+  const count = (key: string) => calls.filter((c) => c.key === key).length;
+  return {
+    table,
+    calls,
+    state,
+    rendered,
+    written,
+    ran,
+    opened,
+    controller,
+    open,
+    last,
+    lastQuestion,
+    count,
+  };
+}
+
+const START = `POST /quiz-assignments/${ASSIGNMENT}/attempts`;
+const PUT = `PUT /quiz-attempts/${ATTEMPT}/answers`;
+const SUBMIT = `POST /quiz-attempts/${ATTEMPT}/submit`;
+const RESULT = `GET /quiz-attempts/${ATTEMPT}/result`;
+
+describe("quiz controller: opening", () => {
+  it("resumes the attempt in progress with its saved answers and never starts another", async () => {
+    const t = setup({
+      "GET /me/quizzes": mine({ activeAttemptId: ATTEMPT, attemptCount: 1 }),
+      [`GET /quiz-attempts/${ATTEMPT}`]: attempt({
+        answers: { [Q1]: { selectedOptionIds: [OPT(1, 2)] } },
+      }),
+    });
+    await t.open();
+    assert.equal(t.count(START), 0);
+    const m = t.lastQuestion();
+    assert.equal(m.session.attemptId, ATTEMPT);
+    assert.deepEqual(m.session.answers[Q1]?.selectedOptionIds, [OPT(1, 2)]);
+    assert.equal(m.canRun, true);
+  });
+
+  it("starts an attempt once when none is in progress", async () => {
+    const t = setup();
+    await t.open();
+    assert.equal(t.count(START), 1);
+    assert.equal(t.lastQuestion().session.attemptId, ATTEMPT);
+  });
+
+  it("every call is made for the account that opened it", async () => {
+    const t = setup();
+    await t.open();
+    assert.ok(t.calls.length >= 4);
+    assert.ok(t.calls.every((c) => c.account === "asha"));
+  });
+
+  it("says plainly when all attempts are used", async () => {
+    const t = setup({
+      [START]: () => {
+        throw new ApiError(409, "x", "MAX_ATTEMPTS_REACHED");
+      },
+    });
+    await t.open();
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "You have used all your attempts for this quiz.",
+    });
+  });
+
+  it("says plainly when the quiz is not open", async () => {
+    const t = setup({
+      [START]: () => {
+        throw new ApiError(403, "x", "QUIZ_NOT_AVAILABLE");
+      },
+    });
+    await t.open();
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "This quiz is not open right now.",
+    });
+  });
+
+  it("explains that a quiz needs the internet when there is no network", async () => {
+    const t = setup({
+      "GET /me/quizzes": () => {
+        throw new ApiError(0, "Could not reach");
+      },
+    });
+    await t.open();
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "Quizzes need the internet. Your saved answers are kept on ProCodrr.",
+    });
+  });
+
+  it("sends a timed quiz to the website and starts nothing", async () => {
+    const t = setup({
+      [`GET /courses/${COURSE}/quiz-assignments`]: [
+        assignment({ timeLimitSeconds: 600 }),
+      ],
+    });
+    await t.open();
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "This quiz is timed. Open it on the website.",
+      website: true,
+    });
+    assert.equal(t.count(START), 0);
+    await t.controller.handle({ type: "website" });
+    assert.deepEqual(t.opened, [SITE]);
+  });
+
+  it("opens the page it was given when the quiz must go to the website", async () => {
+    const t = setup({
+      [`GET /courses/${COURSE}/quiz-assignments`]: [
+        assignment({ timeLimitSeconds: 600 }),
+      ],
+    });
+    await t.controller.open({
+      site: SITE,
+      courseId: COURSE,
+      lessonId: LESSON,
+      assignmentId: ASSIGNMENT,
+      pageUrl: `${SITE}/learn/c/lecture-1?view=quiz`,
+    });
+    await t.controller.handle({ type: "website" });
+    assert.deepEqual(t.opened, [`${SITE}/learn/c/lecture-1?view=quiz`]);
+  });
+
+  it("sends a quiz outside its open dates to the website", async () => {
+    const t = setup({
+      [`GET /courses/${COURSE}/quiz-assignments`]: [
+        assignment({ availableUntil: "2020-01-01T00:00:00.000Z" }),
+      ],
+    });
+    await t.open();
+    const m = t.last();
+    assert.equal(m.kind, "message");
+    assert.equal((m as { website?: boolean }).website, true);
+    assert.equal(t.count(START), 0);
+  });
+
+  it("renders nothing when the account changes while the quiz is opening", async () => {
+    const t = setup();
+    t.table.set("GET /me/quizzes", () => {
+      t.state.account = "binu";
+      return mine();
+    });
+    await t.open();
+    assert.equal(t.rendered.length, 0);
+  });
+
+  it("asks to sign in when nobody is signed in", async () => {
+    const t = setup();
+    t.state.account = undefined;
+    await t.open();
+    assert.equal(t.last().kind, "message");
+    assert.equal(t.calls.length, 0);
+  });
+
+  it("lists this quiz's past attempts in plain words, and ignores other quizzes", async () => {
+    const t = setup({
+      "GET /me/quizzes/history": [
+        historyEntry({ id: uid(41), attemptNumber: 1, score: 66.6 }),
+        historyEntry({
+          id: uid(42),
+          attemptNumber: 2,
+          score: 20,
+          passed: false,
+        }),
+        historyEntry({
+          id: uid(43),
+          attemptNumber: 3,
+          status: "in_progress",
+          score: 0,
+          passed: false,
+        }),
+        historyEntry({ id: uid(44), assignmentId: uid(99) }),
+        // An answer from a server that does not say which quiz: not shown.
+        { ...historyEntry({ id: uid(45) }), assignmentId: undefined },
+      ],
+    });
+    await t.open();
+    assert.deepEqual(t.lastQuestion().history, [
+      { attemptId: uid(41), label: "Attempt 1: 67%, passed" },
+      { attemptId: uid(42), label: "Attempt 2: 20%, not passed" },
+      { attemptId: uid(43), label: "Attempt 3: in progress" },
+    ]);
+  });
+
+  it("still opens when the past attempts cannot be read", async () => {
+    const t = setup({
+      "GET /me/quizzes/history": () => {
+        throw new ApiError(500, "boom");
+      },
+    });
+    await t.open();
+    assert.deepEqual(t.lastQuestion().history, []);
+  });
+});
+
+describe("quiz controller: answering", () => {
+  it("shows a pick at once, then saves that question", async () => {
+    const t = setup();
+    await t.open();
+    let release!: () => void;
+    t.table.set(
+      PUT,
+      () =>
+        new Promise((r) => {
+          release = () => r({ saved: true });
+        }),
+    );
+    const before = t.rendered.length;
+    const done = t.controller.handle({ type: "pick", n: 2 });
+    await new Promise((r) => setImmediate(r));
+    const painted = t.lastQuestion();
+    assert.ok(t.rendered.length > before);
+    assert.deepEqual(painted.session.answers[Q1]?.selectedOptionIds, [
+      OPT(1, 2),
+    ]);
+    assert.equal(painted.saving, true);
+    release();
+    await done;
+    assert.equal(t.lastQuestion().saving, false);
+    const put = t.calls.find((c) => c.key === PUT)!;
+    assert.equal(put.account, "asha");
+    assert.deepEqual(put.body, {
+      answers: [
+        {
+          questionId: Q1,
+          responseValue: { selectedOptionIds: [OPT(1, 2)] },
+        },
+      ],
+    });
+  });
+
+  it("keeps the pick and says so when the save fails", async () => {
+    const t = setup();
+    await t.open();
+    t.table.set(PUT, () => {
+      throw new ApiError(0, "Could not reach");
+    });
+    await t.controller.handle({ type: "pick", n: 1 });
+    const m = t.lastQuestion();
+    assert.equal(m.notice, "Not saved yet. Check your internet.");
+    assert.equal(m.saving, false);
+    assert.deepEqual(m.session.answers[Q1]?.selectedOptionIds, [OPT(1, 1)]);
+  });
+
+  it("drops the save's answer when the account changed meanwhile", async () => {
+    const t = setup();
+    await t.open();
+    let paintedAtSwitch = -1;
+    t.table.set(PUT, () => {
+      t.state.account = "binu";
+      paintedAtSwitch = t.rendered.length;
+      return { saved: true };
+    });
+    await t.controller.handle({ type: "pick", n: 1 });
+    assert.ok(paintedAtSwitch > 0);
+    assert.equal(t.rendered.length, paintedAtSwitch);
+    await t.controller.handle({ type: "next" });
+    assert.equal(t.rendered.length, paintedAtSwitch);
+  });
+
+  it("drops a failed save's notice when the account changed meanwhile", async () => {
+    const t = setup();
+    await t.open();
+    t.table.set(PUT, () => {
+      t.state.account = "binu";
+      throw new ApiError(0, "Could not reach");
+    });
+    await t.controller.handle({ type: "pick", n: 1 });
+    assert.ok(
+      t.rendered.every((m) => m.kind !== "question" || m.notice === undefined),
+    );
+  });
+
+  it("saves typed text for a written question", async () => {
+    const t = setup({
+      "GET /me/quizzes": mine({ activeAttemptId: ATTEMPT }),
+      [`GET /quiz-attempts/${ATTEMPT}`]: attempt({
+        questions: [
+          { ...question(Q1, 1), questionType: "short_answer", options: [] },
+        ],
+      }),
+    });
+    await t.open();
+    await t.controller.handle({ type: "text", value: "my idea" });
+    assert.equal(t.lastQuestion().session.answers[Q1]?.textResponse, "my idea");
+    assert.deepEqual(t.calls.find((c) => c.key === PUT)!.body, {
+      answers: [
+        {
+          questionId: Q1,
+          responseValue: { selectedOptionIds: [], textResponse: "my idea" },
+        },
+      ],
+    });
+  });
+
+  it("moves between questions without calling the server", async () => {
+    const t = setup();
+    await t.open();
+    const calls = t.calls.length;
+    await t.controller.handle({ type: "next" });
+    assert.equal(t.lastQuestion().session.index, 1);
+    await t.controller.handle({ type: "back" });
+    assert.equal(t.lastQuestion().session.index, 0);
+    assert.equal(t.calls.length, calls);
+  });
+
+  it("current() is the open question's code, and runs it under a file name", async () => {
+    const t = setup();
+    assert.equal(t.controller.current(), null);
+    await t.open();
+    assert.equal(t.controller.current()?.code, "console.log(1)");
+    await t.controller.handle({ type: "run" });
+    assert.equal(t.ran.length, 1);
+    assert.equal(t.ran[0]!.file, `${ASSIGNMENT}-${Q1}.js`);
+    await t.controller.handle({ type: "next" });
+    assert.equal(t.controller.current(), null);
+    t.controller.close();
+    assert.equal(t.controller.current(), null);
+  });
+});
+
+describe("quiz controller: submitting", () => {
+  it("asks once before submitting with gaps, then submits with allowIncomplete", async () => {
+    const t = setup();
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.lastQuestion().confirming, true);
+    assert.equal(t.count(SUBMIT), 0);
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.count(SUBMIT), 1);
+    assert.deepEqual(t.calls.find((c) => c.key === SUBMIT)!.body, {
+      allowIncomplete: true,
+    });
+    assert.equal(t.last().kind, "result");
+  });
+
+  it("a pick, a move or typing cancels the confirmation", async () => {
+    const t = setup();
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "pick", n: 1 });
+    assert.equal(t.lastQuestion().confirming, false);
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.lastQuestion().confirming, true);
+    await t.controller.handle({ type: "back" });
+    assert.equal(t.lastQuestion().confirming, false);
+    assert.equal(t.count(SUBMIT), 0);
+  });
+
+  it("submits straight away, with no extra flag, when everything is answered", async () => {
+    const t = setup();
+    await t.open();
+    await t.controller.handle({ type: "pick", n: 1 });
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "pick", n: 2 });
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.count(SUBMIT), 1);
+    assert.equal(t.calls.find((c) => c.key === SUBMIT)!.body, undefined);
+  });
+
+  it("shows the result and writes its lines to the terminal", async () => {
+    const t = setup();
+    await t.open();
+    await t.controller.handle({ type: "pick", n: 1 });
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "pick", n: 1 });
+    await t.controller.handle({ type: "submit" });
+    const m = t.last();
+    assert.equal(m.kind, "result");
+    assert.equal((m as { canRetry: boolean }).canRetry, true);
+    assert.equal(t.written.length, 1);
+    assert.match(t.written[0]![0]!, /^Score: 1 \/ 2 \(50%\) - Passed$/);
+  });
+
+  it("offers no retry when the attempts are used up", async () => {
+    const t = setup({
+      [SUBMIT]: result({ attemptNumber: 2 }),
+    });
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "submit" });
+    assert.equal((t.last() as { canRetry: boolean }).canRetry, false);
+  });
+
+  it("keeps the answers and says so when the submit does not go through", async () => {
+    const t = setup({
+      [SUBMIT]: () => {
+        throw new ApiError(0, "Could not reach");
+      },
+    });
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "submit" });
+    const m = t.lastQuestion();
+    assert.equal(m.notice, "Not submitted yet. Check your internet.");
+    assert.equal(t.written.length, 0);
+  });
+
+  it("drops a submit's result when the account changed meanwhile", async () => {
+    const t = setup({
+      [SUBMIT]: () => {
+        t.state.account = "binu";
+        return result();
+      },
+    });
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    const painted = t.rendered.length;
+    await t.controller.handle({ type: "submit" });
+    assert.equal(t.rendered.length, painted);
+    assert.equal(t.written.length, 0);
+  });
+
+  it("while the written answers are checked, says so and looks again on request", async () => {
+    const t = setup({
+      [SUBMIT]: result({ beingChecked: true, answers: undefined }),
+    });
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "submit" });
+    assert.deepEqual(t.last(), {
+      kind: "message",
+      text: "Your written answers are being checked. Look again in a minute.",
+      refresh: true,
+    });
+    t.table.set(RESULT, result());
+    await t.controller.handle({ type: "refresh" });
+    assert.equal(t.last().kind, "result");
+    assert.equal(t.written.length, 1);
+  });
+
+  it("starts a new attempt from a result when attempts remain", async () => {
+    const t = setup();
+    await t.open();
+    await t.controller.handle({ type: "next" });
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "submit" });
+    t.table.set(START, attempt({ id: uid(5), attemptNumber: 2 }));
+    await t.controller.handle({ type: "retry" });
+    assert.equal(t.count(START), 2);
+    const m = t.lastQuestion();
+    assert.equal(m.session.attemptId, uid(5));
+    assert.equal(m.session.index, 0);
+    assert.deepEqual(m.session.answers, {});
+  });
+
+  it("looks at a past attempt, and goes back to the one in progress", async () => {
+    const t = setup({
+      "GET /me/quizzes/history": [
+        historyEntry({ id: uid(41), attemptNumber: 1 }),
+        historyEntry({
+          id: ATTEMPT,
+          attemptNumber: 2,
+          status: "in_progress",
+        }),
+      ],
+      [`GET /quiz-attempts/${uid(41)}/result`]: result({
+        attemptId: uid(41),
+      }),
+    });
+    await t.open();
+    await t.controller.handle({ type: "view", attemptId: uid(41) });
+    assert.equal(t.last().kind, "result");
+    await t.controller.handle({ type: "view", attemptId: ATTEMPT });
+    assert.equal(t.last().kind, "question");
+  });
+});
+
+describe("quiz controller: closing", () => {
+  it("drops replies that arrive after close", async () => {
+    const t = setup();
+    let release!: () => void;
+    t.table.set(
+      "GET /me/quizzes",
+      () =>
+        new Promise((r) => {
+          release = () => r(mine());
+        }),
+    );
+    const opening = t.open();
+    await new Promise((r) => setImmediate(r));
+    t.controller.close();
+    release();
+    await opening;
+    assert.equal(t.rendered.length, 0);
+  });
+
+  it("ignores messages when no quiz is open", async () => {
+    const t = setup();
+    await t.controller.handle({ type: "next" });
+    assert.equal(t.rendered.length, 0);
+  });
+});

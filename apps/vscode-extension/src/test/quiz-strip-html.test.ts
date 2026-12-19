@@ -170,6 +170,13 @@ describe("quizStripHtml: question", () => {
     assert.ok(html(asked(s)).includes("Question 1 of 2"));
   });
 
+  it("shows a notice when a save did not go through", () => {
+    const s = session([question(1)]);
+    assert.ok(!html(asked(s)).includes('role="alert"'));
+    const page = html(asked(s, { notice: "Not saved <yet>." }));
+    assert.match(page, /role="alert">Not saved &lt;yet&gt;\.</);
+  });
+
   it("lists past attempts only when there are some", () => {
     const s = session([question(1)]);
     assert.ok(!html(asked(s)).includes('id="history"'));

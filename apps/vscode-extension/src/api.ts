@@ -171,14 +171,22 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     body: unknown,
     schema: S,
+    /** Send only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
     return read(
       site,
-      await authed(site, path, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      await authed(
+        site,
+        path,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        undefined,
+        account,
+      ),
       schema,
     );
   }

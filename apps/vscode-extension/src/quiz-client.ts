@@ -1,0 +1,449 @@
+import {
+  courseQuizAssignmentsResponseSchema,
+  learnerQuizAttemptSchema,
+  myQuizAssignmentsResponseSchema,
+  quizAnswerSyncResponseSchema,
+  quizHistoryEntrySchema,
+  quizResultSchema,
+  type LearnerQuizAttempt,
+  type QuizResult,
+} from "@veolms/contracts";
+import { z } from "zod";
+
+import { ApiError, WrongAccountError, type Api } from "./api.ts";
+import {
+  move,
+  pick,
+  resultLines,
+  saveBody,
+  splitPrompt,
+  typeAnswer,
+  unanswered,
+  type QuestionCode,
+  type QuizSession,
+} from "./quiz-model.ts";
+import type { QuizStripMessage, QuizStripModel } from "./quiz-strip-html.ts";
+
+export interface QuizDeps {
+  api: Pick<Api, "get" | "post" | "put">;
+  /** The account the site is signed in as now, if any. */
+  who(site: string): Promise<string | undefined>;
+  render(model: QuizStripModel): void;
+  terminal: { write(lines: string[]): void };
+  /** Runs the code under this file name (the glue picks the folder). */
+  runCode(code: QuestionCode, file: string): Promise<void>;
+  openWebsite(url: string): void;
+}
+
+export interface QuizOpenArgs {
+  site: string;
+  courseId: string;
+  lessonId: string;
+  assignmentId: string;
+  /** Where "Open on the website" goes; the site itself when not given. */
+  pageUrl?: string;
+}
+
+// The server's history does not yet say which quiz an attempt belongs to. When
+// it does (`assignmentId`) we show this quiz's attempts; until then, none.
+const historySchema = z.array(
+  quizHistoryEntrySchema.extend({ assignmentId: z.string().optional() }),
+);
+
+const OFFLINE =
+  "Quizzes need the internet. Your saved answers are kept on ProCodrr.";
+const message = (
+  text: string,
+  more: { website?: true } = {},
+): QuizStripModel => ({
+  kind: "message",
+  text,
+  ...more,
+});
+
+type State = {
+  args: QuizOpenArgs;
+  account: string;
+  maxAttempts: number;
+  /** The highest attempt number the learner has used. */
+  used: number;
+  /** The attempt in progress, until it is submitted. */
+  activeId?: string;
+  session?: QuizSession;
+  history: { attemptId: string; label: string }[];
+  screen: "question" | "result" | "message";
+  result?: QuizResult;
+  text?: QuizStripModel;
+  confirming: boolean;
+  saving: number;
+  notice?: string;
+  /** Saves and submits go out one after the other, so the last pick wins. */
+  queue: Promise<unknown>;
+};
+
+const label = (h: z.infer<typeof historySchema>[number]) =>
+  h.status === "in_progress"
+    ? `Attempt ${h.attemptNumber}: in progress`
+    : `Attempt ${h.attemptNumber}: ${Math.round(h.score)}%, ${h.passed ? "passed" : "not passed"}`;
+
+export function createQuizController(deps: QuizDeps) {
+  let s: State | undefined;
+
+  /** Still the same quiz, for the same account, as when the call began. */
+  const fresh = async (st: State) =>
+    s === st && (await deps.who(st.args.site)) === st.account;
+
+  const modelOf = (st: State): QuizStripModel => {
+    if (st.screen === "message") return st.text!;
+    if (st.screen === "result")
+      return {
+        kind: "result",
+        result: st.result!,
+        history: st.history,
+        canRetry: st.used < st.maxAttempts,
+      };
+    const session = st.session!;
+    const code = splitPrompt(
+      session.questions[session.index]?.prompt ?? "",
+    ).code;
+    return {
+      kind: "question",
+      session,
+      saving: st.saving > 0,
+      canRun: code?.runnable ?? false,
+      confirming: st.confirming,
+      history: st.history,
+      ...(st.notice ? { notice: st.notice } : {}),
+    };
+  };
+
+  /** Paints only if nothing changed since the call began. */
+  async function paint(st: State) {
+    const model = modelOf(st); // as it is now, not after the account check
+    if (await fresh(st)) deps.render(model);
+  }
+
+  function failure(e: unknown): QuizStripModel | null {
+    if (e instanceof WrongAccountError) return null;
+    if (e instanceof ApiError) {
+      if (e.status === 0) return message(OFFLINE);
+      if (e.status === 409 && e.code === "MAX_ATTEMPTS_REACHED")
+        return message("You have used all your attempts for this quiz.");
+      if (e.status === 403 && e.code === "QUIZ_NOT_AVAILABLE")
+        return message("This quiz is not open right now.");
+      if (e.status === 409 && e.code === "QUIZ_ATTEMPT_BEING_CHECKED")
+        return message(
+          "Your last answers are still being checked. Open the quiz again in a minute.",
+        );
+      if (e.status === 401) return message("Sign in to see this quiz.");
+    }
+    return message("This quiz could not be opened. Try again in a minute.");
+  }
+
+  const begin = (st: State, attempt: LearnerQuizAttempt) => {
+    st.session = {
+      attemptId: attempt.id,
+      questions: attempt.questions,
+      index: 0,
+      answers: Object.fromEntries(
+        Object.entries(attempt.answers).map(([id, a]) => [
+          id,
+          {
+            selectedOptionIds: a.selectedOptionIds,
+            ...(a.textResponse !== undefined
+              ? { textResponse: a.textResponse }
+              : {}),
+          },
+        ]),
+      ),
+    };
+    st.activeId = attempt.id;
+    st.used = Math.max(st.used, attempt.attemptNumber);
+    st.screen = "question";
+    st.confirming = false;
+    st.notice = undefined;
+  };
+
+  const startAttempt = async (st: State) =>
+    begin(
+      st,
+      await deps.api.post(
+        st.args.site,
+        `/quiz-assignments/${st.args.assignmentId}/attempts`,
+        learnerQuizAttemptSchema,
+        undefined,
+        st.account,
+      ),
+    );
+
+  async function loadHistory(st: State) {
+    try {
+      const all = await deps.api.get(
+        st.args.site,
+        "/me/quizzes/history",
+        historySchema,
+        st.account,
+      );
+      st.history = all
+        .filter((h) => h.assignmentId === st.args.assignmentId)
+        .map((h) => ({ attemptId: h.id, label: label(h) }));
+    } catch {
+      st.history = [];
+    }
+  }
+
+  function showResult(st: State, result: QuizResult) {
+    st.used = Math.max(st.used, result.attemptNumber);
+    st.result = result;
+    if (result.beingChecked) {
+      st.screen = "message";
+      st.text = {
+        kind: "message",
+        text: "Your written answers are being checked. Look again in a minute.",
+        refresh: true,
+      };
+    } else {
+      st.screen = "result";
+      deps.terminal.write(resultLines(result));
+    }
+  }
+
+  const readResult = (st: State, attemptId: string) =>
+    deps.api.get(
+      st.args.site,
+      `/quiz-attempts/${attemptId}/result`,
+      quizResultSchema,
+      st.account,
+    );
+
+  /** Runs `work` after the saves already on their way. */
+  const enqueue = <T>(st: State, work: () => Promise<T>): Promise<T> => {
+    const next = st.queue.then(work, work);
+    st.queue = next.catch(() => undefined);
+    return next;
+  };
+
+  async function save(st: State, questionId: string) {
+    st.saving++;
+    await paint(st); // the pick is on screen before the save starts
+    try {
+      await enqueue(st, () =>
+        deps.api.put(
+          st.args.site,
+          `/quiz-attempts/${st.session!.attemptId}/answers`,
+          saveBody(st.session!, questionId),
+          quizAnswerSyncResponseSchema,
+          st.account,
+        ),
+      );
+      st.notice = undefined;
+    } catch (e) {
+      if (e instanceof WrongAccountError) return;
+      st.notice = "Not saved yet. Check your internet.";
+    } finally {
+      st.saving--;
+    }
+    await paint(st);
+  }
+
+  async function submit(st: State) {
+    const session = st.session!;
+    const gaps = unanswered(session);
+    if (gaps > 0 && !st.confirming) {
+      st.confirming = true;
+      return paint(st);
+    }
+    try {
+      const result = await enqueue(st, () =>
+        deps.api.post(
+          st.args.site,
+          `/quiz-attempts/${session.attemptId}/submit`,
+          quizResultSchema,
+          gaps > 0 ? { allowIncomplete: true } : undefined,
+          st.account,
+        ),
+      );
+      if (!(await fresh(st))) return;
+      st.activeId = undefined;
+      st.confirming = false;
+      st.notice = undefined;
+      showResult(st, result);
+      await loadHistory(st);
+    } catch (e) {
+      if (e instanceof WrongAccountError || !(await fresh(st))) return;
+      st.notice =
+        e instanceof ApiError && e.status === 0
+          ? "Not submitted yet. Check your internet."
+          : "This quiz could not be submitted. Check your answers and try again.";
+    }
+    await paint(st);
+  }
+
+  async function open(args: QuizOpenArgs) {
+    const st: State = {
+      args,
+      account: "",
+      maxAttempts: 1,
+      used: 0,
+      history: [],
+      screen: "message",
+      confirming: false,
+      saving: 0,
+      queue: Promise.resolve(),
+    };
+    s = st;
+    const account = await deps.who(args.site);
+    if (s !== st) return;
+    if (!account) {
+      deps.render(message("Sign in to see this quiz."));
+      return;
+    }
+    st.account = account;
+    try {
+      const assignments = await deps.api.get(
+        args.site,
+        `/courses/${args.courseId}/quiz-assignments`,
+        courseQuizAssignmentsResponseSchema,
+        account,
+      );
+      const a = assignments.find((x) => x.id === args.assignmentId);
+      if (!a) {
+        st.text = message("This quiz is not open right now.");
+      } else {
+        st.maxAttempts = a.maxAttempts;
+        const now = Date.now();
+        const outside =
+          (a.availableFrom && Date.parse(a.availableFrom) > now) ||
+          (a.availableUntil && Date.parse(a.availableUntil) < now);
+        if (a.timeLimitSeconds)
+          st.text = message("This quiz is timed. Open it on the website.", {
+            website: true,
+          });
+        else if (outside)
+          st.text = message("This quiz is not open right now.", {
+            website: true,
+          });
+      }
+      if (!st.text) {
+        const mine = await deps.api.get(
+          args.site,
+          "/me/quizzes",
+          myQuizAssignmentsResponseSchema,
+          account,
+        );
+        const entry = mine.assignments.find((x) => x.id === args.assignmentId);
+        st.used = entry?.attemptCount ?? 0;
+        if (entry?.activeAttemptId)
+          begin(
+            st,
+            await deps.api.get(
+              args.site,
+              `/quiz-attempts/${entry.activeAttemptId}`,
+              learnerQuizAttemptSchema,
+              account,
+            ),
+          );
+        else await startAttempt(st);
+        await loadHistory(st);
+      }
+    } catch (e) {
+      st.text = failure(e) ?? undefined;
+      if (!st.text) return;
+    }
+    if (st.text) st.screen = "message";
+    await paint(st);
+  }
+
+  async function handle(m: QuizStripMessage) {
+    const st = s;
+    if (!st || !(await fresh(st))) return;
+    const session = st.session;
+    try {
+      switch (m.type) {
+        case "pick":
+        case "text": {
+          if (st.screen !== "question" || !session) return;
+          const q = session.questions[session.index];
+          st.session =
+            m.type === "pick"
+              ? pick(session, m.n - 1)
+              : typeAnswer(session, m.value);
+          if (!q || st.session === session) return;
+          st.confirming = false;
+          st.notice = undefined;
+          return await save(st, q.id);
+        }
+        case "next":
+        case "back":
+          if (st.screen !== "question" || !session) return;
+          st.session = move(session, m.type === "next" ? 1 : -1);
+          st.confirming = false;
+          return await paint(st);
+        case "submit":
+          if (st.screen !== "question" || !session) return;
+          return await submit(st);
+        case "run": {
+          const q = session?.questions[session.index];
+          const code = q && splitPrompt(q.prompt).code;
+          if (!session || !q || !code?.runnable) return;
+          return await deps.runCode(
+            code,
+            `${st.args.assignmentId}-${q.id}${code.ext}`,
+          );
+        }
+        case "website":
+          return deps.openWebsite(st.args.pageUrl ?? st.args.site);
+        case "refresh": {
+          if (!st.result) return;
+          const result = await readResult(st, st.result.attemptId);
+          if (!(await fresh(st))) return;
+          showResult(st, result);
+          return await paint(st);
+        }
+        case "retry":
+          if (st.screen !== "result" || st.used >= st.maxAttempts) return;
+          await startAttempt(st);
+          await loadHistory(st);
+          return await paint(st);
+        case "view": {
+          if (m.attemptId === st.activeId && st.session) {
+            st.screen = "question";
+            return await paint(st);
+          }
+          const result = await readResult(st, m.attemptId);
+          if (!(await fresh(st))) return;
+          if (result.beingChecked) showResult(st, result);
+          else {
+            st.used = Math.max(st.used, result.attemptNumber);
+            st.result = result;
+            st.screen = "result";
+          }
+          return await paint(st);
+        }
+      }
+    } catch (e) {
+      if (e instanceof WrongAccountError || !(await fresh(st))) return;
+      const text = failure(e);
+      if (text) {
+        st.text = text;
+        st.screen = "message";
+        await paint(st);
+      }
+    }
+  }
+
+  return {
+    open,
+    handle,
+    close() {
+      s = undefined;
+    },
+    /** The open question's code, for the read-only editor. */
+    current(): QuestionCode | null {
+      const q = s?.session?.questions[s.session.index];
+      return s?.screen === "question" && q ? splitPrompt(q.prompt).code : null;
+    },
+  };
+}
+
+export type QuizController = ReturnType<typeof createQuizController>;

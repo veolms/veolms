@@ -14,6 +14,8 @@ export type QuizStripModel =
       /** The learner pressed Submit with gaps: ask once more. */
       confirming: boolean;
       history: History;
+      /** The last save or submit did not go through; the pick is kept. */
+      notice?: string;
     }
   | {
       kind: "result";
@@ -99,6 +101,7 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
 ${m.canRun ? '<button class="ghost" data-type="run">Run this code</button>' : ""}
 ${input}
 ${m.saving ? '<div class="sent" role="status">Saving…</div>' : ""}
+${m.notice ? `<div class="sent wait" role="alert">${esc(m.notice)}</div>` : ""}
 <div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
 ${submit}
 ${historySelect(m.history)}`;
