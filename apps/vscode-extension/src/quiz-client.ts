@@ -44,8 +44,9 @@ export interface QuizOpenArgs {
   pageUrl?: string;
 }
 
-// The server's history does not yet say which quiz an attempt belongs to. When
-// it does (`assignmentId`) we show this quiz's attempts; until then, none.
+// shortcut: the server's history entries carry no assignmentId, so the past-attempts
+// list is empty against today's server (showing all quizzes' attempts would be wrong).
+// Upgrade when the contract and API add `assignmentId` (owner decision, covered quiz feature).
 const historySchema = z.array(
   quizHistoryEntrySchema.extend({ assignmentId: z.string().optional() }),
 );
