@@ -3,10 +3,10 @@ import { FileCodeIcon as FileCode } from "@phosphor-icons/react/FileCode";
 import { FilePdfIcon as FilePdf } from "@phosphor-icons/react/FilePdf";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
-import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { useRef, useState } from "react";
+import { VideoThumb } from "../../chat/VideoThumb";
+import { VoiceMessage } from "../../chat/VoiceMessage";
 import { ThumbnailPlaceholderBackground } from "../../components/ui/ThumbnailPlaceholderBackground";
-import { FileVideoPlayer } from "../../components/video";
 import { AttachmentViewerDialog } from "./AttachmentViewerDialog";
 import {
   type DiscussionAttachmentItem,
@@ -27,15 +27,12 @@ export function DiscussionAttachmentsList({
 }: DiscussionAttachmentsListProps) {
   const [viewerAttachment, setViewerAttachment] =
     useState<DiscussionAttachmentItem | null>(null);
-  const [activatedVideoIds, setActivatedVideoIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [loadedImageIds, setLoadedImageIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [failedVideoIds, setFailedVideoIds] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [measuredVideoDims, setMeasuredVideoDims] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
   const viewerTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   if (!attachments || attachments.length === 0) return null;
@@ -114,95 +111,99 @@ export function DiscussionAttachmentsList({
             }
 
             if (category === "video") {
-              const isLocalVideo = Boolean(attachment.localPreviewUrl);
-              const isActivated =
-                isLocalVideo || activatedVideoIds.has(attachmentId);
-              const hasFailed = failedVideoIds.has(attachmentId);
+              const measured = measuredVideoDims[attachmentId];
+              const videoGeometry = getAttachmentAspectRatioStyle(
+                attachment.width && attachment.height
+                  ? attachment
+                  : (measured ?? attachment),
+              );
 
               return (
                 <div
                   key={attachment.clientId ?? attachment.id}
                   data-testid="discussion-attachment-item"
                   data-attachment-type="video"
-                  className="relative flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] shadow-xs"
+                  className="relative flex max-w-full flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] shadow-xs transition-shadow hover:shadow-md"
                   style={{
-                    width: geometryStyle.width,
+                    width: videoGeometry.width,
                   }}
                 >
-                  <div
-                    className="relative flex max-h-80 w-full items-center justify-center bg-black"
-                    style={{ aspectRatio: geometryStyle.aspectRatio }}
+                  <button
+                    type="button"
+                    disabled={!visualUrl}
+                    onClick={(event) => {
+                      viewerTriggerRef.current = event.currentTarget;
+                      setViewerAttachment(
+                        measured && (!attachment.width || !attachment.height)
+                          ? { ...attachment, ...measured }
+                          : attachment,
+                      );
+                    }}
+                    onLoadedMetadataCapture={(event) => {
+                      const video = event.target as HTMLVideoElement;
+                      if (video.videoWidth > 0 && video.videoHeight > 0) {
+                        setMeasuredVideoDims((current) => {
+                          const prev = current[attachmentId];
+                          if (
+                            prev?.width === video.videoWidth &&
+                            prev?.height === video.videoHeight
+                          ) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            [attachmentId]: {
+                              width: video.videoWidth,
+                              height: video.videoHeight,
+                            },
+                          };
+                        });
+                      }
+                    }}
+                    className="relative flex max-h-96 w-full cursor-pointer items-center justify-center overflow-hidden bg-black text-(--text) disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-(--accent)"
+                    style={{ aspectRatio: videoGeometry.aspectRatio }}
+                    aria-label={`Play video ${attachment.fileName}`}
                   >
-                    {isActivated && visualUrl && !hasFailed ? (
-                      <ActivatedVideo
+                    {visualUrl ? (
+                      <VideoThumb
                         src={visualUrl}
-                        fileName={attachment.fileName}
-                        mimeType={attachment.mimeType}
-                        downloadable={
-                          !isLocalVideo &&
-                          attachment.uploadState !== "uploading"
-                        }
-                        attemptPlayback={!isLocalVideo}
-                        onError={() =>
-                          setFailedVideoIds((current) =>
-                            new Set(current).add(attachmentId),
-                          )
-                        }
+                        className="size-full object-cover"
                       />
                     ) : (
-                      <>
-                        <ThumbnailPlaceholderBackground />
-                        <button
-                          type="button"
-                          className="relative z-10 flex w-full flex-col items-center justify-center gap-2.5 px-4 text-(--text) focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-(--accent)"
-                          aria-label={`${hasFailed ? "Retry" : "Play"} video ${attachment.fileName}`}
-                          onClick={() => {
-                            setFailedVideoIds((current) => {
-                              const next = new Set(current);
-                              next.delete(attachmentId);
-                              return next;
-                            });
-                            setActivatedVideoIds((current) =>
-                              new Set(current).add(attachmentId),
-                            );
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key !== "Enter" && event.key !== " ")
-                              return;
-                            event.preventDefault();
-                            setFailedVideoIds((current) => {
-                              const next = new Set(current);
-                              next.delete(attachmentId);
-                              return next;
-                            });
-                            setActivatedVideoIds((current) =>
-                              new Set(current).add(attachmentId),
-                            );
-                          }}
-                        >
-                          {hasFailed ? (
-                            <>
-                              <VideoCamera size={28} weight="duotone" />
-                              <span className="text-sm">
-                                Unable to load video. Retry
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="grid size-14 place-items-center rounded-full border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_65%,transparent)] shadow-sm backdrop-blur-xs">
-                                <Play size={28} weight="fill" />
-                              </span>
-                              <span className="text-sm font-semibold">
-                                Play video
-                              </span>
-                            </>
-                          )}
-                        </button>
-                      </>
+                      <ThumbnailPlaceholderBackground />
                     )}
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="grid size-14 place-items-center rounded-full border border-white/15 bg-black/55 text-white shadow-sm backdrop-blur-xs">
+                        <Play size={28} weight="fill" />
+                      </span>
+                    </span>
                     <AttachmentUploadTreatment attachment={attachment} />
-                  </div>
+                  </button>
                   <AttachmentMetadata attachment={attachment} />
+                </div>
+              );
+            }
+
+            if (category === "audio" && visualUrl) {
+              return (
+                <div
+                  key={attachment.clientId ?? attachment.id}
+                  data-testid="discussion-attachment-item"
+                  data-attachment-type="audio"
+                  className="relative flex w-full max-w-sm flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] px-3 py-2 shadow-xs"
+                >
+                  <VoiceMessage
+                    src={visualUrl}
+                    durationMs={null}
+                    waveform={null}
+                    outgoing={false}
+                    readBlob={() =>
+                      fetch(visualUrl, { credentials: "include" }).then((r) =>
+                        r.blob(),
+                      )
+                    }
+                  />
+                  <AttachmentUploadTreatment attachment={attachment} />
                 </div>
               );
             }
@@ -222,38 +223,6 @@ export function DiscussionAttachmentsList({
         onClose={handleViewerClose}
       />
     </>
-  );
-}
-
-/**
- * A video played in the app's player once it is asked for (a file still on
- * this device starts paused). The browser reads it in ranges as it plays.
- */
-function ActivatedVideo({
-  src,
-  fileName,
-  mimeType,
-  downloadable,
-  attemptPlayback,
-  onError,
-}: {
-  src: string;
-  fileName: string;
-  mimeType: string;
-  downloadable: boolean;
-  attemptPlayback: boolean;
-  onError: () => void;
-}) {
-  return (
-    <FileVideoPlayer
-      src={src}
-      mimeType={mimeType}
-      title={fileName}
-      autoPlay={attemptPlayback}
-      downloadUrl={downloadable ? src : null}
-      onError={onError}
-      fillFrame
-    />
   );
 }
 
