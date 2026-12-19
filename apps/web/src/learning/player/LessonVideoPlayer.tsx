@@ -9,6 +9,8 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { resolveLearningBackgroundSurface } from "../learningPagePreview";
+import { getLearningReturnLocation } from "../learningReturnLocation";
 import {
   VideoProcessingGears,
   describeTimeLeft,
@@ -1610,8 +1612,15 @@ export function LessonVideoPlayer({
         return;
       }
     }
+    // The shrink reveals the page behind the video. A page with no preview
+    // (the chat) is black there: the video shrank over nothing and the page
+    // came a second later, after it had been built. Go straight to it.
+    if (!resolveLearningBackgroundSurface(getLearningReturnLocation().path)) {
+      minimizePlayer();
+      return;
+    }
     minimizeGesture.animateMinimize();
-  }, [minimizeGesture, onMinimize]);
+  }, [minimizeGesture, minimizePlayer, onMinimize]);
 
   // A reading lesson stands where the video would, on the surface of a
   // lesson with no video, and goes full screen on its own.

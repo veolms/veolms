@@ -17,6 +17,24 @@ import type { OutgoingFile } from "../services/chat";
 
 export class ChatFileError extends Error {}
 
+const AUDIO_MIME_ALIASES: Record<string, string> = {
+  "audio/x-m4a": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+  "audio/mp3": "audio/mpeg",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+};
+
+const AUDIO_EXTENSION_MIMES: Record<string, string> = {
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  weba: "audio/webm",
+};
+
 export function kindFor(mimeType: string): ChatUploadKind | null {
   const type = mimeType.split(";")[0]!.toLowerCase();
   for (const kind of ["image", "video", "audio", "file"] as const) {
@@ -187,6 +205,16 @@ export async function prepareFile(
   // Code and markup go as a plain download, whatever type the browser gives.
   if ((CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(extension)) {
     file = new File([file], file.name, { type: "application/octet-stream" });
+  } else {
+    // Browsers often tag .m4a as audio/x-m4a or leave audio types empty;
+    // normalize to the canonical MIME type so playback and API checks match.
+    const rawType = file.type.split(";")[0]!.toLowerCase();
+    const canonicalAudio =
+      AUDIO_MIME_ALIASES[rawType] ??
+      (!rawType ? AUDIO_EXTENSION_MIMES[extension] : undefined);
+    if (canonicalAudio && canonicalAudio !== file.type) {
+      file = new File([file], file.name, { type: canonicalAudio });
+    }
   }
   const detected = kindFor(file.type);
   const kind: ChatUploadKind | null = asDocument
