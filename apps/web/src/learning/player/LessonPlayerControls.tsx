@@ -2230,6 +2230,14 @@ export interface LessonCentralControlsProps {
   onGoPrevious: () => void;
 }
 
+/**
+ * The buttons and the loader share the middle of the picture, so they never
+ * show together. The loader's wait (play asked for, first frame, a stall)
+ * is wider than `loading` below, and it shows or hides on its own timer.
+ */
+const SPINNER_SHOWN_HIDES_CLASS =
+  "in-[:has(>[data-video-player-buffering-visible=true])]:invisible in-[:has(>[data-video-player-buffering-visible=true])]:opacity-0 in-[:has(>[data-video-player-buffering-visible=true])]:transition-none";
+
 export function LessonCentralControls({
   canGoNext,
   canGoPrevious,
@@ -2276,7 +2284,7 @@ export function LessonCentralControls({
   // the controls up: the play button in the middle is the one in reach.
   return (
     <div
-      className={`pointer-events-none absolute inset-0 z-20 hidden place-items-center transition-[opacity,visibility] duration-200 ease-in-out max-sm:grid [@media(any-pointer:coarse)]:grid ${EXPAND_MOTION_HIDDEN_CLASS} ${mobileInteraction ? "sm:!grid" : ""} ${
+      className={`pointer-events-none absolute inset-0 z-20 hidden place-items-center transition-[opacity,visibility] duration-200 ease-in-out max-sm:grid [@media(any-pointer:coarse)]:grid ${EXPAND_MOTION_HIDDEN_CLASS} ${mobileInteraction ? "sm:!grid" : ""} ${SPINNER_SHOWN_HIDES_CLASS} ${
         visible
           ? "visible opacity-100"
           : `invisible opacity-0 [&_*]:!pointer-events-none ${
