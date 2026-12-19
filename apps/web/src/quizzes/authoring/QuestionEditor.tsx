@@ -2,7 +2,7 @@ import { QUIZ_TEXT_RESPONSE_MAX_LENGTH } from "@veolms/contracts";
 import { Check } from "@phosphor-icons/react/Check";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
-import { ListChecksIcon } from "@phosphor-icons/react/ListChecks";
+import { ChatCenteredTextIcon } from "@phosphor-icons/react/ChatCenteredText";
 import { Plus } from "@phosphor-icons/react/Plus";
 import { Trash } from "@phosphor-icons/react/Trash";
 import { X } from "@phosphor-icons/react/X";
@@ -134,7 +134,7 @@ export function QuestionEditor({
         className="space-y-4 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
       >
         <div className="flex items-center gap-3">
-          <IconTile colour="violet" icon={ListChecksIcon} size="md" />
+          <IconTile colour="yellow" icon={LightbulbIcon} size="md" />
           <h3 className="m-0 text-[0.9375rem] font-bold text-(--text)">
             Question details
           </h3>
@@ -191,7 +191,7 @@ export function QuestionEditor({
           className="space-y-3 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center gap-3">
-            <IconTile colour="amber" icon={LightbulbIcon} size="md" />
+            <IconTile colour="amber" icon={ChatCenteredTextIcon} size="md" />
             <h3 className="m-0 text-[0.9375rem] font-bold text-(--text)">
               Explanation
             </h3>

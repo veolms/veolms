@@ -15,7 +15,7 @@ import { CodeIcon } from "@phosphor-icons/react/Code";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { FunctionIcon } from "@phosphor-icons/react/Function";
 import { KeyIcon } from "@phosphor-icons/react/Key";
-import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
+import { SignpostIcon } from "@phosphor-icons/react/Signpost";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { RocketIcon as Rocket } from "@phosphor-icons/react/Rocket";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
@@ -75,7 +75,7 @@ const TAB_TILES: Record<EditorTab, { colour: TileColour; icon: Icon }> = {
   starter: { colour: "teal", icon: CodeIcon },
   answer: { colour: "green", icon: KeyIcon },
   tests: { colour: "violet", icon: TestTubeIcon },
-  hints: { colour: "amber", icon: LightbulbIcon },
+  hints: { colour: "teal", icon: SignpostIcon },
   editorial: { colour: "indigo", icon: BookOpenTextIcon },
   details: { colour: "slate", icon: SlidersHorizontalIcon },
 };

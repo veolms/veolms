@@ -320,7 +320,7 @@ export function LessonQuizPart({
           }}
           open={panelOpen}
           sheetOnPhone
-          tile={{ colour: "violet", icon: Sliders }}
+          tile={{ colour: "yellow", icon: Sliders }}
         >
           {active ? null : (
             <p className="m-0 px-4.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--muted)">

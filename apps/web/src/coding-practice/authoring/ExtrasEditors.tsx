@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
+import { SignpostIcon } from "@phosphor-icons/react/Signpost";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { CodingHint, CodingMockRoute } from "@veolms/contracts";
@@ -55,7 +55,7 @@ export function HintsEditor({
   if (hints.length === 0) {
     return (
       <div className="grid justify-items-center gap-3 rounded-xl border border-dashed border-(--le-field-line) px-4 py-8 text-center">
-        <IconTile colour="amber" icon={LightbulbIcon} size="lg" />
+        <IconTile colour="teal" icon={SignpostIcon} size="lg" />
         <p className="text-sm text-(--le-text-2)">
           No hints yet. Learners open them one at a time when they are stuck.
         </p>

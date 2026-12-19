@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import {
@@ -93,7 +93,7 @@ function ItemRow({
       </span>
       {item.quiz ? (
         <span className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)">
-          <ListChecks size={14} weight="bold" aria-hidden="true" />
+          <Lightbulb size={14} weight="bold" aria-hidden="true" />
           {item.quiz.questionCount} questions
           <Chip tone={item.quiz.status === "published" ? "live" : "draft"}>
             {item.quiz.status === "published" ? "Published" : "Draft"}

@@ -2376,6 +2376,8 @@ export function LessonVideoPlayer({
             // is in the middle, so its room starts a little above their
             // lower edge.
             contentClassName="z-40 top-9! bottom-20!"
+            // Nothing of the full player's is in the room's top corners.
+            fullWidth
             // The drawing takes whatever height the title and the action
             // leave in that room (`cqh` is the room's own height), so it is
             // as large as the player allows at every size: 5rem to 10rem
