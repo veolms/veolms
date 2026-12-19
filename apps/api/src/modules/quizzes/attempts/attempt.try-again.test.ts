@@ -5,6 +5,7 @@ import {
   keptWrittenGrade,
   matchAcrossVersions,
   normaliseOptionText,
+  questionTextUnchanged,
   wrongLastTime,
 } from "./attempt.try-again.ts";
 
@@ -297,4 +298,70 @@ await test("a written-only answer leaves a choice question blank", () => {
       null,
     );
   }
+});
+
+await test("two old picks that land on one new option leave the question blank", () => {
+  assert.equal(
+    carryAnswer({
+      questionType: "multiple_choice",
+      sameVersion: false,
+      old: { selectedOptionIds: ["old1", "old2"] },
+      oldOptions: withIds([
+        ["old1", "Yes"],
+        ["old2", "Yes "],
+      ]),
+      newOptions: withIds([["n1", "Yes"]]),
+    }),
+    null,
+  );
+});
+
+await test("a score is kept across versions only when the question text is unchanged", () => {
+  const input = {
+    currentText: "a",
+    earlier: earlier(),
+    earlierPoints: 5,
+    points: 5,
+  };
+  assert.notEqual(
+    keptWrittenGrade({ ...input, questionUnchanged: true }),
+    null,
+  );
+  assert.equal(keptWrittenGrade({ ...input, questionUnchanged: false }), null);
+  // The same version never passes the flag: its question cannot have changed.
+  assert.notEqual(keptWrittenGrade(input), null);
+});
+
+await test("questionTextUnchanged compares prompt and explanation, whitespace and null aside", () => {
+  const q = { prompt: "How  do you wait?", explanation: null };
+  const same = { sameVersion: false, old: q };
+  assert.equal(
+    questionTextUnchanged({
+      ...same,
+      current: { prompt: " How do you wait? ", explanation: "" },
+    }),
+    true,
+  );
+  assert.equal(
+    questionTextUnchanged({
+      ...same,
+      current: { prompt: "How do you wait for it?", explanation: null },
+    }),
+    false,
+  );
+  assert.equal(
+    questionTextUnchanged({
+      ...same,
+      current: { prompt: "How do you wait?", explanation: "Use await." },
+    }),
+    false,
+  );
+  assert.equal(
+    questionTextUnchanged({
+      sameVersion: true,
+      old: q,
+      current: { prompt: "Something else", explanation: "x" },
+    }),
+    true,
+  );
 });

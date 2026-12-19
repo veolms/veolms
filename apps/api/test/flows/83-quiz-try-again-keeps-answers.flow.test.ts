@@ -1036,6 +1036,123 @@ await test("a new quiz version copies only matched questions and options", async
   await aiOff();
 });
 
+await test("a rewritten written question is graded again, not given its old score", async () => {
+  await aiOn();
+  const REWRITTEN = "How do you wait for a promise to finish?";
+  const TEXT = "Use a Promise";
+  const course = await quizCourse();
+  const created = await admin.post<Quiz>("/v1/quizzes/complete", {
+    title: "Try again rewritten written quiz",
+    questions: [
+      {
+        questionType: "short_answer",
+        prompt: WAIT,
+        explanation: "Use await.",
+        points: 4,
+        options: [],
+      },
+    ],
+  });
+  assert.equal(created.status, 201, failure(created));
+  const quizId = created.body.data!.id;
+  const newestVersion = async () => {
+    const published = await admin.post<Quiz>(
+      `/v1/quizzes/${quizId}/publish`,
+      {},
+    );
+    assert.equal(published.status, 200, failure(published));
+    return published.body
+      .data!.versions.filter((v) => v.publishedAt)
+      .sort((a, b) => b.versionNumber - a.versionNumber)[0]!.id;
+  };
+  const assignmentId = await assignQuiz(
+    course,
+    await newestVersion(),
+    3,
+    "after_submit",
+  );
+  const signedUp = await signedUpLearner(flow, "tryagain17");
+  const enrolled = await enrollForFree(signedUp.client, course);
+  assert.equal(enrolled.status, 200, failure(enrolled));
+  const learner = signedUp.client;
+  const moveTo = async (versionId: string) => {
+    const moved = await admin.patch(`/v1/quiz-assignments/${assignmentId}`, {
+      quizVersionId: versionId,
+    });
+    assert.equal(moved.status, 200, failure(moved));
+  };
+  /** Hands in the try with the written text as it is (or as given). */
+  const submitWritten = async (
+    attempt: LearnerQuizAttempt,
+    prompt: string,
+    text?: string,
+  ) => {
+    if (text !== undefined) {
+      const saved = await learner.put(
+        `/v1/quiz-attempts/${attempt.id}/answers`,
+        {
+          answers: [
+            {
+              questionId: questionId(attempt, prompt),
+              responseValue: { selectedOptionIds: [], textResponse: text },
+            },
+          ],
+        },
+      );
+      assert.equal(saved.status, 200, failure(saved));
+    }
+    const done = await learner.post<WrittenResult>(
+      `/v1/quiz-attempts/${attempt.id}/submit`,
+      {},
+    );
+    assert.equal(done.status, 200, failure(done));
+    return writtenIn(done.body.data!, attempt, prompt);
+  };
+
+  // Try 1 on version 1: the AI gives 2 of 4.
+  jevReplies = [{ score: 2, confidence: 0.9 }];
+  const first = await startAttempt(learner, assignmentId);
+  assert.equal((await submitWritten(first, WAIT, TEXT)).pointsAwarded, 2);
+
+  // Version 2: the teacher rewrites the prompt. The text is copied in, but
+  // the old score belongs to another question: the AI is asked again.
+  const promptEdit = await admin.patch(
+    `/v1/quizzes/${quizId}/questions/${questionId(first, WAIT)}`,
+    { prompt: REWRITTEN },
+  );
+  assert.equal(promptEdit.status, 200, failure(promptEdit));
+  await moveTo(await newestVersion());
+  const second = await startAttempt(learner, assignmentId);
+  assert.equal(
+    second.answers[questionId(second, REWRITTEN)]?.textResponse,
+    TEXT,
+  );
+  let callsBefore = jevCalls.length;
+  jevReplies = [{ score: 4, confidence: 0.95 }];
+  const two = await submitWritten(second, REWRITTEN);
+  assert.equal(jevCalls.length, callsBefore + 1, "the AI was asked again");
+  assert.equal(two.pointsAwarded, 4, "the new AI reply, not the old kept one");
+
+  // Version 3: only the explanation (the AI's reference answer) changes.
+  const explanationEdit = await admin.patch(
+    `/v1/quizzes/${quizId}/questions/${questionId(second, REWRITTEN)}`,
+    { explanation: "Use await inside an async function." },
+  );
+  assert.equal(explanationEdit.status, 200, failure(explanationEdit));
+  await moveTo(await newestVersion());
+  const third = await startAttempt(learner, assignmentId);
+  callsBefore = jevCalls.length;
+  jevReplies = [{ score: 1, confidence: 0.9 }];
+  const three = await submitWritten(third, REWRITTEN);
+  assert.equal(
+    jevCalls.length,
+    callsBefore + 1,
+    "asked again for a new explanation",
+  );
+  assert.equal(three.pointsAwarded, 1);
+  await aiOff();
+});
+
 await aiOff();
 
 await flow.close();

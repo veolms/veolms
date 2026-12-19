@@ -62,6 +62,8 @@ export function carryAnswer(input: {
     if (!newId) return null;
     selectedOptionIds.push(newId);
   }
+  // Two old picks that read the same must not become one option twice.
+  if (new Set(selectedOptionIds).size !== selectedOptionIds.length) return null;
   return { selectedOptionIds };
 }
 
@@ -88,9 +90,30 @@ export function wrongLastTime(input: {
 }
 
 /**
+ * Whether a matched question still asks the same thing. The prompt and the
+ * explanation (the AI's reference answer) decide what a written answer is
+ * worth, so an earlier AI mark may cross to a new quiz version only when both
+ * read the same. In the same version the question cannot have changed.
+ */
+export function questionTextUnchanged(input: {
+  sameVersion: boolean;
+  old: { prompt?: string | null; explanation?: string | null };
+  current: { prompt?: string | null; explanation?: string | null };
+}): boolean {
+  if (input.sameVersion) return true;
+  const same = (a?: string | null, b?: string | null) =>
+    normaliseOptionText(a ?? "") === normaliseOptionText(b ?? "");
+  return (
+    same(input.old.prompt, input.current.prompt) &&
+    same(input.old.explanation, input.current.explanation)
+  );
+}
+
+/**
  * An earlier AI mark for the same written text, scaled to the question's
  * points now, so the AI is not asked again. Rule and key grades are cheap
- * and simply graded again.
+ * and simply graded again. Across quiz versions it stands only while the
+ * question is unchanged (`questionUnchanged`, true when left out).
  */
 export function keptWrittenGrade(input: {
   currentText: string;
@@ -106,6 +129,7 @@ export function keptWrittenGrade(input: {
   };
   earlierPoints: number;
   points: number;
+  questionUnchanged?: boolean;
 }): {
   pointsAwarded: number;
   isCorrect: boolean;
@@ -118,7 +142,11 @@ export function keptWrittenGrade(input: {
   };
 } | null {
   const { earlier, points } = input;
-  if (earlier.points_awarded === null || earlier.grade_source !== "ai") {
+  if (
+    input.questionUnchanged === false ||
+    earlier.points_awarded === null ||
+    earlier.grade_source !== "ai"
+  ) {
     return null;
   }
   const before = (earlier.response_value as QuizResponseValue | null)

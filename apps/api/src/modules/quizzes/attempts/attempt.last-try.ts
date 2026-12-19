@@ -4,6 +4,7 @@ import * as repo from "../shared/quiz.repository.ts";
 import {
   carryAnswer,
   matchAcrossVersions,
+  questionTextUnchanged,
   wrongLastTime,
 } from "./attempt.try-again.ts";
 
@@ -22,11 +23,18 @@ export async function loadLastTry(
   answers: Record<string, QuizResponseValue>;
   /** Questions that did not earn full marks last time. */
   wrongQuestionIds: string[];
-  /** The matched earlier answer and its question's points, for regrading. */
-  earlier: Map<string, { answer: AnswerRow; points: number }>;
+  /**
+   * The matched earlier answer and its question's points, for regrading.
+   * `questionUnchanged` is false when a newer quiz version rewrote the
+   * question, so its earlier mark must not be reused.
+   */
+  earlier: Map<
+    string,
+    { answer: AnswerRow; points: number; questionUnchanged: boolean }
+  >;
 }> {
   const { versionId, source } = input;
-  const include = { prompt: false, explanation: false };
+  const include = { prompt: true, explanation: true };
   const [newQuestions, oldQuestions, oldAnswers] = await Promise.all([
     repo.listGradingQuestions(database, versionId, include),
     repo.listGradingQuestions(database, source.quiz_version_id, include),
@@ -54,15 +62,30 @@ export async function loadLastTry(
     oldQuestions.map((question) => [question.id, Number(question.points)]),
   );
   const answers: Record<string, QuizResponseValue> = {};
-  const earlier = new Map<string, { answer: AnswerRow; points: number }>();
+  const oldById = new Map(
+    oldQuestions.map((question) => [question.id, question]),
+  );
+  const sameVersion = source.quiz_version_id === versionId;
+  const earlier = new Map<
+    string,
+    { answer: AnswerRow; points: number; questionUnchanged: boolean }
+  >();
   for (const question of newQuestions) {
     const oldId = matched.get(question.id);
     const answer = oldAnswers.find((row) => row.question_id === oldId);
     if (!oldId || !answer) continue;
-    earlier.set(question.id, { answer, points: oldPoints.get(oldId) ?? 0 });
+    earlier.set(question.id, {
+      answer,
+      points: oldPoints.get(oldId) ?? 0,
+      questionUnchanged: questionTextUnchanged({
+        sameVersion,
+        old: oldById.get(oldId) ?? {},
+        current: question,
+      }),
+    });
     const carried = carryAnswer({
       questionType: question.question_type,
-      sameVersion: source.quiz_version_id === versionId,
+      sameVersion,
       old: answer.response_value as QuizResponseValue,
       oldOptions: oldOptions
         .filter((option) => option.question_id === oldId)

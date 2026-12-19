@@ -181,7 +181,8 @@ export async function gradeLockedAttempt(
     // Left for the AI: a written answer within its limits.
     const waitsForAi =
       written && input.aiScoring === true && limitStatus === "ok";
-    // The same text as the try it was filled from: its AI score stands.
+    // The same text as the try it was filled from, for a question that still
+    // reads the same: its AI score stands.
     const earlier = lastTry?.earlier.get(question.id);
     const kept =
       waitsForAi && earlier
@@ -190,6 +191,7 @@ export async function gradeLockedAttempt(
             earlier: earlier.answer,
             earlierPoints: earlier.points,
             points: Number(question.points),
+            questionUnchanged: earlier.questionUnchanged,
           })
         : null;
     return {
