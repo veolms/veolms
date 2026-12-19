@@ -32,8 +32,8 @@ export interface StoredTask {
   duplicate: VeoAgentDuplicate | null;
   /** Whether the chat message's own files come along (the first item). */
   withFiles: boolean;
-  /** The description is still the message's own text. */
-  untouchedText: boolean;
+  /** Files on the message (they come along when it is the first item). */
+  attachmentCount: number;
 }
 
 export interface StoredTicket {
@@ -45,6 +45,7 @@ export interface StoredTicket {
   priority: TaskPriority;
   unsure: Array<"category" | "priority">;
   duplicate: VeoAgentDuplicate | null;
+  attachmentCount: number;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -57,7 +58,8 @@ export interface StoredAsk {
   itemText: string;
   preamble: string;
   itemIndex: number;
-  understanding: Understanding;
+  /** Null for a card that failed before the AI answered. */
+  understanding: Understanding | null;
   /** Option id -> the person, for an "assignee" question. */
   people: TaskPerson[];
 }
@@ -95,7 +97,7 @@ export function presentCard(
       category: draft.category,
       priority: draft.priority,
       dueOn: draft.dueOn,
-      attachmentCount: 0,
+      attachmentCount: draft.attachmentCount,
       unsure: draft.unsure,
       duplicate: draft.duplicate,
     };
@@ -106,7 +108,7 @@ export function presentCard(
       category: draft.category,
       title: draft.title,
       content: draft.content,
-      attachmentCount: 0,
+      attachmentCount: draft.attachmentCount,
       unsure: draft.unsure.filter((one) => viewer.isTeam || one !== "priority"),
       duplicate: draft.duplicate,
       priority: viewer.isTeam ? draft.priority : null,
@@ -199,6 +201,7 @@ export function renderBody(row: ProposalRow): string {
       return `Done: ${what} ${result?.number ? `#${result.number} ` : ""}"${result?.title ?? title}" was created.`;
     }
     case "cancelled":
+      if (draft?.kind === "ask") return "OK, I dropped that.";
       return `Cancelled: ${what} "${title}" was not created.`;
     case "undone":
       return `Undone: ${what} "${title}" was taken back.`;
