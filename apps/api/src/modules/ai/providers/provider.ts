@@ -109,8 +109,63 @@ export interface AiScoreResult {
   usage: AiUsageCounts;
 }
 
+/** One piece of what a decision is about: text, or a file the model reads. */
+export type AiDecisionPart =
+  | { kind: "text"; text: string }
+  | {
+      kind: "media";
+      type: "image" | "audio" | "video" | "document";
+      mimeType: string;
+      data: Uint8Array;
+    };
+
+/**
+ * A closed-set question about the input. The model answers with a
+ * probability, never with text (Gemini Decisions API).
+ */
+export type AiDecisionQuestion =
+  | { type: "noul"; instructions: string }
+  | {
+      type: "choice";
+      instructions: string;
+      /** Option id -> what it means. */
+      options: Record<string, string>;
+    }
+  | {
+      type: "score";
+      instructions: string;
+      /** The levels, lowest first. */
+      levels: string[];
+    };
+
+export type AiDecisionAnswer =
+  | { type: "noul"; probability: number; confidence: number }
+  | {
+      type: "choice";
+      choice: string;
+      probabilities: Record<string, number>;
+      confidence: number;
+    }
+  | { type: "score"; score: number; confidence: number };
+
+export interface AiDecideRequest {
+  model: string;
+  input: AiDecisionPart[];
+  /** Question id -> question. All are answered against the same input. */
+  questions: Record<string, AiDecisionQuestion>;
+  signal?: AbortSignal;
+}
+
+export interface AiDecideResult {
+  answers: Record<string, AiDecisionAnswer>;
+  model: string;
+  usage: AiUsageCounts;
+}
+
 export interface AiProvider {
   generateJson(request: AiJsonRequest): Promise<AiJsonResult>;
   /** Only scoring providers (TypeSafe's Jev) have it. */
   score?(request: AiScoreRequest): Promise<AiScoreResult>;
+  /** Only Gemini's Decisions API has it. */
+  decide?(request: AiDecideRequest): Promise<AiDecideResult>;
 }
