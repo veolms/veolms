@@ -332,6 +332,7 @@ export async function activate(
     runLab: (args) => labs.runLab(args),
     labResults,
     openLab: (args) => labs.openLab(args),
+    openNative: (args) => openLessonRow(args),
     openSite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     showInfo,
   });

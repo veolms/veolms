@@ -347,6 +347,7 @@ describe("a link into the real panel", () => {
       runLab: async () => {},
       labResults: { get: () => undefined, onChange: () => () => {} },
       openLab: async () => {},
+      openNative: async () => {},
       openSite: () => {},
       showInfo: (m) => void infos.push(m),
     });

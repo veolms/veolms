@@ -81,6 +81,7 @@ function setup(
     runLab: async () => {},
     labResults: { get: () => undefined, onChange: () => () => {} },
     openLab: async () => {},
+    openNative: async () => {},
     openSite: () => {},
     showInfo: (message) => void infos.push(message),
   });

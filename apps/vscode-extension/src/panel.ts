@@ -68,6 +68,8 @@ export interface PanelDeps {
   labResults: Pick<LabResults, "get" | "onChange">;
   /** A local lab from the lesson's tabs: its files, then its page. */
   openLab(args: LabArgs): Promise<void>;
+  /** A lesson's notes or quiz from the lesson's tabs: opened inside VS Code, never as a website page. */
+  openNative(args: OpenArgs): Promise<void>;
   /** Open an address of the site in the learner's browser. */
   openSite(url: string): void;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
@@ -354,11 +356,13 @@ export function createPanel(deps: PanelDeps) {
     };
     if (target.kind === "local-lab")
       return deps.openLab({ ...where, assignmentId: target.assignmentId });
-    return open(
-      target.kind === "online-lab"
-        ? { ...where, kind: "online-lab", assignmentId: target.assignmentId }
-        : { ...where, kind: target.kind },
-    );
+    if (target.kind === "online-lab")
+      return open({
+        ...where,
+        kind: "online-lab",
+        assignmentId: target.assignmentId,
+      });
+    return deps.openNative({ ...where, kind: target.kind });
   }
 
   /** The page may speak only for the lab it was opened for. */
