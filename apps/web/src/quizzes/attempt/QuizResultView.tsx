@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
@@ -132,6 +133,9 @@ export function QuizResultView({
       ? compareWithLastTry(result, result.previousAttempt)
       : null;
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  // The green dot pings once, after the score line has settled.
+  const [lineSettled, setLineSettled] = useState(false);
+  const [pinged, setPinged] = useState(false);
   const [categoryFilter, setCategoryFilter] =
     useState<QuizQuestionCategory | null>(null);
   const reviewRows = answers ? reviewOrder(answers) : [];
@@ -178,8 +182,21 @@ export function QuizResultView({
                 >
                   <span
                     aria-hidden="true"
-                    className="size-2 rounded-full bg-current"
-                  />
+                    className="relative size-2 rounded-full bg-current"
+                  >
+                    {result.passed &&
+                    !expired &&
+                    lineSettled &&
+                    !pinged &&
+                    !prefersReducedMotion() ? (
+                      <motion.span
+                        className="absolute inset-0 rounded-full bg-current"
+                        initial={{ scale: 1, opacity: 0.6 }}
+                        animate={{ scale: 3.2, opacity: 0 }}
+                        onAnimationComplete={() => setPinged(true)}
+                      />
+                    ) : null}
+                  </span>
                   {expired
                     ? "Time ran out"
                     : result.passed
@@ -216,6 +233,7 @@ export function QuizResultView({
                   : null
               }
               comparison={comparison ? tryComparisonText(comparison) : null}
+              onSettled={() => setLineSettled(true)}
             />
           )}
         </div>

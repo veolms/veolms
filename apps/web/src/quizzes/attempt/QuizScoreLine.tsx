@@ -29,6 +29,8 @@ export function QuizScoreLine({
   passPercentage,
   previousPercentage = null,
   comparison = null,
+  className = "mt-5",
+  onSettled,
 }: {
   percentage: number;
   score?: number;
@@ -38,6 +40,10 @@ export function QuizScoreLine({
   previousPercentage?: number | null;
   /** "+5 this try" and its kind, said in words. */
   comparison?: string | null;
+  /** Spacing above the line. */
+  className?: string;
+  /** Called once the line has drawn and its ticks have landed. */
+  onSettled?: () => void;
 }) {
   const at = share(percentage);
   const pass = share(passPercentage);
@@ -48,6 +54,9 @@ export function QuizScoreLine({
   const instant = transition?.duration === 0;
   // The gap and the gain are drawn once the line has filled.
   const [filled, setFilled] = useState(instant);
+  // The ticks land after the gap or the gain has drawn.
+  const [landed, setLanded] = useState(instant);
+  const hasDraw = at < pass || gained;
   const count = useMotionValue(
     instant ? percentage : gained ? share(previousPercentage) : 0,
   );
@@ -61,6 +70,12 @@ export function QuizScoreLine({
   const draw = {
     initial: instant ? false : { clipPath: "inset(0 100% 0 0)" },
     animate: { clipPath: `inset(0 ${filled ? 0 : 100}% 0 0)` },
+    onAnimationComplete: () => filled && setLanded(true),
+  } as const;
+  // The ticks and their labels fade in while rising a little.
+  const land = {
+    initial: instant ? false : { opacity: 0, y: 5 },
+    animate: { opacity: landed ? 1 : 0, y: landed ? 0 : 5 },
   } as const;
   const marks =
     score !== undefined && maxScore !== undefined
@@ -77,7 +92,7 @@ export function QuizScoreLine({
       ]
         .filter(Boolean)
         .join(", ")}
-      className={`mt-5 mb-1 rounded-xl px-3 pt-1 pb-0.5 sm:px-4.5 ${QUIZ_RAISED_SURFACE}`}
+      className={`${className} mb-1 rounded-xl px-3 pt-1 pb-0.5 sm:px-4.5 ${QUIZ_RAISED_SURFACE}`}
     >
       <div className="relative h-34 text-left sm:h-29.5">
         <span className="absolute top-5.5 left-0 font-mono text-[0.71875rem] leading-none font-medium text-(--muted)">
@@ -98,7 +113,10 @@ export function QuizScoreLine({
           style={{ width: `${gained ? share(previousPercentage) : at}%` }}
           initial={instant ? false : { scaleX: 0 }}
           animate={{ scaleX: 1 }}
-          onAnimationComplete={() => setFilled(true)}
+          onAnimationComplete={() => {
+            setFilled(true);
+            if (!hasDraw) setLanded(true);
+          }}
         />
         {at < pass ? (
           <motion.div
@@ -118,16 +136,19 @@ export function QuizScoreLine({
           />
         ) : null}
 
-        <div
+        <motion.div
+          {...land}
+          onAnimationComplete={() => landed && onSettled?.()}
           className="absolute top-7.5 h-9.5 w-0.5 -ml-px bg-(--text)"
           style={{ left: `${pass}%` }}
         />
-        <span
+        <motion.span
+          {...land}
           className="absolute top-2 -translate-x-1/2 font-mono text-xs leading-none font-semibold whitespace-nowrap text-(--text)"
           style={{ left: `clamp(32px, ${pass}%, calc(100% - 32px))` }}
         >
           Pass {shown(passPercentage)}%
-        </span>
+        </motion.span>
 
         {gained ? (
           <div
@@ -135,11 +156,13 @@ export function QuizScoreLine({
             style={{ left: `${share(previousPercentage)}%` }}
           />
         ) : null}
-        <div
+        <motion.div
+          {...land}
           className="absolute top-9 h-6.5 w-[3px] -ml-[1.5px] rounded-[1.5px] bg-(--text)"
           style={{ left: `${at}%` }}
         />
-        <div
+        <motion.div
+          {...land}
           className="absolute top-18.5 -translate-x-1/2 text-center text-[0.78125rem] leading-snug font-semibold whitespace-nowrap text-(--muted)"
           // Kept inside the track, so a score near either end is not cut off.
           style={{ left: `clamp(70px, ${at}%, calc(100% - 70px))` }}
@@ -158,7 +181,7 @@ export function QuizScoreLine({
               </em>
             </>
           ) : null}
-        </div>
+        </motion.div>
       </div>
     </div>
   );
