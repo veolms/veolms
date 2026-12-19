@@ -8,10 +8,17 @@ import {
 import {
   AiProviderError,
   type AiCredentials,
+  type AiDecideRequest,
+  type AiDecideResult,
   type AiJsonRequest,
   type AiJsonResult,
   type AiProvider,
 } from "./provider.ts";
+import {
+  fromDecisionsResponse,
+  toDecisionsBody,
+  type RawDecisionResponse,
+} from "./gemini.decisions.ts";
 
 const LEVELS = {
   low: ThinkingLevel.LOW,
@@ -90,6 +97,23 @@ export function createGeminiProvider(credentials: AiCredentials): AiProvider {
               ? "cut_off"
               : "complete",
         };
+      } catch (error) {
+        throw toProviderError(error, request.signal);
+      }
+    },
+
+    /** The Decisions API: closed-set questions, probabilities, no text. */
+    async decide(request: AiDecideRequest): Promise<AiDecideResult> {
+      try {
+        const body = toDecisionsBody(request);
+        const response = await client.decisions.create(
+          body as unknown as Parameters<typeof client.decisions.create>[0],
+          { signal: request.signal },
+        );
+        return fromDecisionsResponse(
+          request.model,
+          response as unknown as RawDecisionResponse,
+        );
       } catch (error) {
         throw toProviderError(error, request.signal);
       }

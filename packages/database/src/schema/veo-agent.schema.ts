@@ -1,0 +1,74 @@
+import type { ColumnType, Generated } from "kysely";
+
+/** Migration 20261219120000-veo-agent. */
+
+type BigintColumn = ColumnType<
+  string,
+  string | number | undefined,
+  string | number
+>;
+
+/** The VeoLMS Agent: a chat member that can never sign in. */
+export const VEO_AGENT_USER_ID = "00000000-0000-4000-a000-000000000002";
+
+export type VeoAgentProposalKind = "task" | "ticket" | "ask";
+export type VeoAgentProposalState =
+  "needs_input" | "pending" | "confirmed" | "cancelled" | "undone" | "failed";
+
+/** One person's private chat with the agent. */
+export interface VeoAgentConversationTable {
+  room_id: string;
+  user_id: string;
+  created_at: Generated<Date>;
+}
+
+/** One card: something the agent offers to make, or a question it asks. */
+export interface VeoAgentProposalTable {
+  id: string;
+  room_id: string;
+  user_id: string;
+  /** The person's message this came from, and which item of it. */
+  source_seq: BigintColumn;
+  item: Generated<number>;
+  kind: VeoAgentProposalKind;
+  state: Generated<VeoAgentProposalState>;
+  draft: ColumnType<unknown, string | null | undefined, string | null>;
+  question: ColumnType<unknown, string | null | undefined, string | null>;
+  result: ColumnType<unknown, string | null | undefined, string | null>;
+  /** The agent's chat message that shows the card. */
+  message_seq: ColumnType<
+    string | null,
+    string | number | null | undefined,
+    string | number | null
+  >;
+  decision_model: string | null;
+  prompt_version: string | null;
+  failure_code: string | null;
+  version: Generated<number>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  confirmed_at: Date | null;
+}
+
+/** Everything the agent decided or did, oldest first. Never changed. */
+export interface VeoAgentAuditTable {
+  id: Generated<string>;
+  at: Generated<Date>;
+  user_id: string;
+  room_id: string | null;
+  source_seq: BigintColumn | null;
+  proposal_id: string | null;
+  action: string;
+  ok: Generated<boolean>;
+  model: string | null;
+  prompt_version: string | null;
+  error_code: string | null;
+  detail: ColumnType<unknown, string | undefined, string>;
+}
+
+/** Which support people take a category (none set: all support staff). */
+export interface SupportRouteTable {
+  category: string;
+  user_id: string;
+  created_at: Generated<Date>;
+}

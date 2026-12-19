@@ -134,8 +134,11 @@ export interface AiModelInfo {
   kind?: AiModelKind;
 }
 
-/** What a model can do: write text (JSON), or only score (Jev). */
-export const aiModelKindSchema = z.enum(["text", "score"]);
+/**
+ * What a model can do: write text (JSON), only score (Jev), or only answer
+ * closed-set questions with probabilities (Gemini Decisions API).
+ */
+export const aiModelKindSchema = z.enum(["text", "score", "decision"]);
 export type AiModelKind = z.infer<typeof aiModelKindSchema>;
 
 /**
@@ -277,6 +280,28 @@ export const AI_MODELS = [
     effort: false,
   },
   {
+    id: "gemini-decision-2",
+    provider: "gemini",
+    label: "Gemini Decision 2",
+    note: "Answers yes/no, pick-one and rubric questions with probabilities. Writes no text; output is free. Used by the VeoLMS Agent.",
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "decision",
+  },
+  {
+    id: "gemini-decision-1",
+    provider: "gemini",
+    label: "Gemini Decision 1",
+    note: "The first Decisions model. Same use, a little less calibrated.",
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "decision",
+  },
+  {
     id: "jev-1.14.0",
     provider: "typesafe",
     label: "Jev 1.14",
@@ -313,6 +338,12 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
  * no key, the Economy model scores instead.
  */
 export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
+/**
+ * The model behind the VeoLMS Agent's decisions (category, priority, who):
+ * Gemini's Decisions API, which answers closed-set questions with
+ * probabilities and writes no text. Uses the Gemini key.
+ */
+export const DEFAULT_DECISION_MODEL = "gemini-decision-2";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -384,6 +415,7 @@ export const aiFeatureSchema = z.enum([
   "quiz.revise",
   "course.questions",
   "quiz.grade",
+  "agent.decide",
 ]);
 
 export const aiSettingsSchema = z.strictObject({

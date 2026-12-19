@@ -575,3 +575,25 @@ export async function feedbackBreakdown(database: DatabaseExecutor) {
   ]);
   return { ratings, categories, totals };
 }
+
+/**
+ * An unfinished ticket of this person made in the last two weeks whose
+ * title is nearly the same (trigram similarity).
+ */
+export async function findSimilarOpenTicket(
+  database: DatabaseExecutor,
+  userId: string,
+  title: string,
+) {
+  const result = await sql<{ id: string; number: string; title: string }>`
+    select id, number::text as number, title
+    from support_tickets
+    where user_id = ${userId}::uuid
+      and status not in ('resolved', 'planned')
+      and created_at > now() - interval '14 days'
+      and similarity(lower(title), lower(${title})) >= 0.6
+    order by similarity(lower(title), lower(${title})) desc, created_at desc
+    limit 1
+  `.execute(database);
+  return result.rows[0] ?? null;
+}

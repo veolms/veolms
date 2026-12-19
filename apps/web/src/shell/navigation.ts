@@ -3,6 +3,7 @@ import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { HouseIcon as House } from "@phosphor-icons/react/House";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ToteIcon as Tote } from "@phosphor-icons/react/Tote";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
@@ -78,6 +79,7 @@ const creatorNavigation: readonly NavigationItem[] = [
     "/discussions",
   ),
   createNavigationItem("creator-chat", "Chats", ChatsCircle, "/chat"),
+  createNavigationItem("creator-tasks", "Tasks", ListChecks, "/tasks"),
   createNavigationItem(
     "creator-dashboard",
     "Dashboard",
@@ -106,6 +108,8 @@ const adminNavigation: readonly NavigationItem[] = [
     "/discussions",
   ),
   createNavigationItem("creator-chat", "Chats", ChatsCircle, "/chat"),
+  // Tasks given to the team, and what each person has to do.
+  createNavigationItem("admin-tasks", "Tasks", ListChecks, "/tasks"),
   createNavigationItem("creator-orders", "Orders", Tote, "/orders"),
   createNavigationItem("creator-students", "Students", Users, "/students"),
   createNavigationItem(

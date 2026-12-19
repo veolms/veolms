@@ -13,6 +13,13 @@ const FRAME_EDGE = 480;
 const MAX_FRAMES = 60;
 /** A video that has given no picture by then is let go. */
 const GIVE_UP_MS = 20_000;
+/**
+ * A turn is taken back after this long whatever became of the thumbnail that
+ * held it. A turn that is never given back (a thumbnail gone before it could
+ * open its video) would otherwise hold one of the `MAX_DECODING` places for
+ * good, and with both held no thumbnail in any chat ever got its picture.
+ */
+const TURN_MAX_MS = GIVE_UP_MS + 10_000;
 
 const frames = new Map<string, HTMLCanvasElement>();
 let decoding = 0;
@@ -34,7 +41,9 @@ function remember(key: string, frame: HTMLCanvasElement) {
  */
 function takeTurn(onTurn: (release: () => void) => void): () => void {
   let state: "waiting" | "taken" | "done" = "waiting";
+  let guard: ReturnType<typeof setTimeout> | undefined;
   const release = () => {
+    clearTimeout(guard);
     if (state === "waiting") {
       const at = waiting.indexOf(start);
       if (at >= 0) waiting.splice(at, 1);
@@ -47,6 +56,7 @@ function takeTurn(onTurn: (release: () => void) => void): () => void {
   function start() {
     state = "taken";
     decoding += 1;
+    guard = setTimeout(release, TURN_MAX_MS);
     onTurn(release);
   }
   if (decoding < MAX_DECODING) start();
@@ -93,6 +103,17 @@ export function VideoThumb({
   useEffect(() => {
     errorRef.current = onError;
   }, [onError]);
+
+  // Gone with a turn in hand (it came at the moment the thumbnail left the
+  // screen, before the video was opened): the turn is given back, whatever
+  // the phase was, so it can never be lost.
+  useEffect(
+    () => () => {
+      releaseTurn.current?.();
+      releaseTurn.current = null;
+    },
+    [],
+  );
 
   // Another video in the same place (a list row reused): start again.
   const [shownKey, setShownKey] = useState(key);
@@ -148,7 +169,13 @@ export function VideoThumb({
   useEffect(() => {
     if (phase !== "decoding") return;
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) {
+      // No video to open (the kept still arrived and an image is shown): the
+      // turn was not used, so it is given back now.
+      releaseTurn.current?.();
+      releaseTurn.current = null;
+      return;
+    }
     video.src = withTime;
     const giveUp = setTimeout(() => setPhase("failed"), GIVE_UP_MS);
     return () => {

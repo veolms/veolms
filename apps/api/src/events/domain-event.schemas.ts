@@ -215,6 +215,40 @@ export const chatTaskAssignedEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
+/** Someone gave the recipient a task, or forwarded one to them. */
+export const taskAssignedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  actorName: z.string().min(1).max(255),
+  taskTitle: z.string().min(1).max(255),
+  forwarded: z.boolean(),
+  deepLink: internalDeepLink,
+});
+
+/** A comment on a task the recipient owns, made or gave. */
+export const taskCommentedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  actorName: z.string().min(1).max(255),
+  taskTitle: z.string().min(1).max(255),
+  snippet: z.string().max(255),
+  deepLink: internalDeepLink,
+});
+
+/** A task the recipient made or gave was finished. */
+export const taskDoneEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  actorName: z.string().min(1).max(255),
+  taskTitle: z.string().min(1).max(255),
+  deepLink: internalDeepLink,
+});
+
+/** The daily 10:00 note: tasks to do, and how many are late. */
+export const taskReminderEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  openCount: z.number().int().min(1),
+  overdueCount: z.number().int().min(0),
+  deepLink: internalDeepLink,
+});
+
 /** A learner was restricted across all chats by someone who is not a chat manager. */
 export const chatPlatformRestrictionEventSchema = z.strictObject({
   recipientUserId: z.uuid(),

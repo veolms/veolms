@@ -5,7 +5,6 @@
  */
 export { createChatRetention } from "./retention/retention.service.ts";
 export { createChatOwnFiles } from "./uploads/own-files.ts";
-export { createChatTaskReminders } from "./task-items/tasks.reminder.ts";
 export {
   createChatAssistantBridge,
   type ChatAssistantBridge,

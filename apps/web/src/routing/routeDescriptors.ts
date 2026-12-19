@@ -605,6 +605,13 @@ export const routeDescriptors = {
     title: "Support",
     description: "Problems reported by learners, and their feedback.",
   },
+  tasks: {
+    kind: "shell",
+    page: "extension",
+    section: "Tasks",
+    title: "Tasks",
+    description: "Tasks given to the team, and who is on what.",
+  },
   // An address no page answers to. It used to render Home under the wrong
   // address; it now says the page was not found.
   "home-fallback": notFoundRouteDescriptor,
@@ -644,6 +651,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-inbox": "/support-inbox",
+  tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
   "public-profile": "/:username",
@@ -672,6 +680,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   Students: "/students",
   Progress: "/progress",
   Support: "/support-inbox",
+  Tasks: "/tasks",
   Reviews: "/reviews",
   Discussions: "/discussions",
   Analytics: "/analytics",
@@ -937,6 +946,12 @@ export const getEffectiveRouteId = (
 
   if (routeId === "chat") {
     return /^\/chat(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "tasks") {
+    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

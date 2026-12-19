@@ -124,7 +124,9 @@ export function PlatformAiTab({
   const anyKey = settings.providers.some((provider) => provider.connected);
   // Jev only scores: it is offered only for written quiz answers.
   const options = modelOptions(models.filter((entry) => entry.kind === "text"));
-  const gradingOptions = modelOptions(models);
+  const gradingOptions = modelOptions(
+    models.filter((entry) => entry.kind !== "decision"),
+  );
   const gradingModel = models.find(
     (entry) => entry.id === settings.gradingModel,
   );

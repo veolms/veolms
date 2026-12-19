@@ -269,6 +269,26 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: DAY,
     collapse: false,
   },
+  "task.assigned": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.commented": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.done": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: true,
+  },
   "chat.platform_restriction": {
     androidChannelId: "moderation_updates",
     ttlSeconds: 7 * DAY,

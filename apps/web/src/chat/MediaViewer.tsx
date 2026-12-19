@@ -38,7 +38,8 @@ import { FullScreenLayer } from "../components/layers/FullScreenLayer";
  * chat, reply, star, pin, react, forward, download, more; see
  * MediaViewerBar), ‹ › or ← / → between every file of the chat, the
  * caption under the file, the chat's files along the foot, Esc or Back to
- * close. A photo zooms with a pinch, Ctrl + wheel, a double tap or the
+ * close. On a phone the file takes the whole screen under the bar, as in
+ * WhatsApp: a swipe moves between files, with no arrows or strip. A photo zooms with a pinch, Ctrl + wheel, a double tap or the
  * bar's buttons (see usePhotoZoom); a PDF shows its pages one under
  * another (PdfPages).
  *
@@ -91,6 +92,16 @@ export function MediaViewer({
     onNext: () => onIndex(index + 1),
     isZoomed: zoom.isZoomed,
   });
+
+  // Opened on (or moved to) one of the first files: earlier ones are probably
+  // wanted next. Here, not in the strip, which a phone does not draw.
+  const nearStart = useRef(onNearStart);
+  useEffect(() => {
+    nearStart.current = onNearStart;
+  }, [onNearStart]);
+  useEffect(() => {
+    if (index < 3) nearStart.current?.();
+  }, [index]);
 
   useEffect(() => {
     // First, and only: Esc closes the viewer, not the chat behind it.
@@ -210,14 +221,16 @@ export function MediaViewer({
             "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
             // The photo takes pinches and drags itself: the browser must not
             // zoom or scroll the page under it. A document scrolls as usual.
-            item.kind === "image" ? "touch-none p-4" : "",
+            item.kind === "image" ? "touch-none" : "",
             // Up and down stay the page's (a document scrolls); sideways is
             // the swipe to the next file.
-            item.kind === "video" ? "touch-pan-y p-4" : "",
-            item.kind === "file" ? "touch-pan-y" : "",
+            item.kind !== "image" ? "touch-pan-y" : "",
+            // A phone's photo or video takes the whole width (WhatsApp); a
+            // wider screen leaves a margin round it.
+            item.kind !== "file" && !phone ? "p-4" : "",
           )}
         >
-          {index > 0 ? (
+          {index > 0 && !phone ? (
             <button
               type="button"
               className={`${arrow} left-3 sm:left-4`}
@@ -276,7 +289,7 @@ export function MediaViewer({
               </div>
             )}
           </div>
-          {index < items.length - 1 ? (
+          {index < items.length - 1 && !phone ? (
             <button
               type="button"
               className={`${arrow} right-3 sm:right-4`}
@@ -305,7 +318,7 @@ export function MediaViewer({
             />
           </div>
         ) : null}
-        {items.length > 1 || onNearStart ? (
+        {!phone && (items.length > 1 || onNearStart) ? (
           <MediaStrip
             items={items}
             index={index}
@@ -389,12 +402,6 @@ function MediaStrip({
     strip.addEventListener("wheel", onWheel, { passive: false });
     return () => strip.removeEventListener("wheel", onWheel);
   }, []);
-
-  // Opened on (or moved to) one of the first files: earlier ones are
-  // probably wanted next.
-  useEffect(() => {
-    if (index < 3) nearStart.current?.();
-  }, [index]);
 
   return (
     <div

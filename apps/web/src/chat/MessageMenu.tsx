@@ -55,11 +55,10 @@ export type MessageAction =
   | "star"
   | "unstar"
   | "task"
-  | "untask"
+  | "task-open"
   | "task-todo"
   | "task-doing"
   | "task-done"
-  | "task-edit"
   | "task-forward"
   | "report"
   | "delete"
@@ -235,8 +234,8 @@ function getMessageMenuRows(
     rows.push({
       id: "task",
       icon: <ListChecks size={18} aria-hidden="true" />,
-      label: message.task ? "Remove task" : "Make it a task",
-      onClick: () => onAction(message.task ? "untask" : "task"),
+      label: message.task ? "Open task" : "Make it a task",
+      onClick: () => onAction(message.task ? "task-open" : "task"),
     });
   }
   if (canReplyPrivately) {
