@@ -955,6 +955,28 @@ export function createNotificationService({
     const now = new Date();
     const resolved = await resolveTimeZone(database, input.timezone);
     const emptyInterval = input.startTime === input.endTime;
+    // A real quiet window is at least 10 minutes. An empty interval (equal
+    // start and end, the "no window" state) is still saved, so the API can
+    // report it, but a short-but-nonempty window is refused: it would
+    // suppress notifications for a blip the learner cannot read.
+    if (!emptyInterval) {
+      // Minutes since midnight for an `HH:mm` time (the contract guarantees
+      // the shape, so the split always yields two numeric parts).
+      const toMinutes = (time: string) => {
+        const [hoursText, minutesText] = time.split(":");
+        return Number(hoursText) * 60 + Number(minutesText);
+      };
+      const start = toMinutes(input.startTime);
+      const end = toMinutes(input.endTime);
+      const length = (((end - start) % (24 * 60)) + 24 * 60) % (24 * 60);
+      if (length < 10) {
+        throw new AppError(
+          400,
+          "INVALID_NOTIFICATION_QUIET_HOURS_DURATION",
+          "The quiet-hours window must be at least 10 minutes long, or the start and end times must be equal to turn it off.",
+        );
+      }
+    }
     return await database.transaction().execute(async (transaction) => {
       await quietHoursRepository.lockUserQuietHours(transaction, userId);
       const schedule = await quietHoursRepository.upsertSchedule(transaction, {
@@ -965,6 +987,16 @@ export function createNotificationService({
         enabled: input.enabled,
         now,
       });
+      // Disabling the schedule also clears any temporary override in the
+      // same transaction, so the saved schedule and its override can never
+      // disagree after a partial failure.
+      if (input.enabled === false) {
+        await quietHoursRepository.cancelActiveOverrides(
+          transaction,
+          userId,
+          now,
+        );
+      }
       // Recompute any open window from the new times/zone.
       const open = await quietHoursRepository.findOpenOccurrence(
         transaction,
@@ -1052,6 +1084,13 @@ export function createNotificationService({
         await finalizeOccurrence(transaction, open, { endedAt: now, now });
       }
       await quietHoursRepository.disableSchedule(transaction, userId, now);
+      // One server operation turns the schedule off and clears any override,
+      // so the client never needs a separate override-removal request.
+      await quietHoursRepository.cancelActiveOverrides(
+        transaction,
+        userId,
+        now,
+      );
       return await presentStateInTransaction(transaction, userId, now);
     });
   }
@@ -1117,10 +1156,22 @@ export function createNotificationService({
             "durationMinutes must be one of 30, 60, 120 or 240.",
           );
         }
-        const expiresAt = new Date(now.getTime() + durationMinutes * 60_000);
+        // Extending an active timed override adds the chosen length to its
+        // current expiry, so the countdown grows instead of restarting; a
+        // fresh override starts from now.
+        const active = await quietHoursRepository.findActiveOverrides(
+          transaction,
+          userId,
+          now,
+        );
+        const activeDuration = active.find(
+          (override) => override.kind === "duration",
+        );
+        const base = activeDuration ? activeDuration.expires_at : now;
+        const expiresAt = new Date(base.getTime() + durationMinutes * 60_000);
         await quietHoursRepository.upsertDurationOverride(transaction, {
           userId,
-          startsAt: now,
+          startsAt: activeDuration ? activeDuration.starts_at : now,
           expiresAt,
           now,
         });

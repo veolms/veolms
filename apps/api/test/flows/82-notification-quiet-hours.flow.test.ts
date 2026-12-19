@@ -18,7 +18,11 @@ import { test } from "node:test";
 
 import { sql } from "kysely";
 
-import type { NotificationQuietHoursState } from "@veolms/contracts";
+import type {
+  NotificationQuietHoursOverride,
+  NotificationQuietHoursState,
+} from "@veolms/contracts";
+import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 
 import { config } from "../../src/config.ts";
 import { createOutboxService } from "../../src/events/outbox.service.ts";
@@ -355,16 +359,21 @@ await test("a timed override releases the rest of the window; removing it resume
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.status, "sent", "override released the email");
 
-  // Extending an active override never shrinks it.
+  // Extending an active override adds the chosen length to its current
+  // expiry, so the countdown grows instead of restarting from zero.
   const extended = await client.post<QuietHoursState>(
     "/v1/notification-quiet-hours/override",
     { kind: "duration", durationMinutes: 240 },
   );
   assert.equal(extended.status, 200);
-  assert.ok(
-    new Date(extended.body.data!.override!.expiresAt).getTime() >=
-      new Date(ov.body.data!.override!.expiresAt).getTime(),
-    "extension never shrinks the override",
+  const extendedAt = new Date(
+    extended.body.data!.override!.expiresAt,
+  ).getTime();
+  const originalAt = new Date(ov.body.data!.override!.expiresAt).getTime();
+  assert.equal(
+    extendedAt,
+    originalAt + 240 * 60 * 1000,
+    "extension adds the chosen length to the current expiry",
   );
 
   // Removing the override resumes holding for the rest of the window.
@@ -466,6 +475,18 @@ await test("skip today covers the whole local day and idempotently; disable fina
   assert.equal(off.status, 200, JSON.stringify(off.body));
   assert.equal(off.body.data?.schedule?.enabled, false);
   assert.equal(off.body.data?.schedule?.startTime, "22:00", "times kept");
+  assert.equal(off.body.data?.override, null, "disable clears the override");
+  const liveOverridesAfterDisable = await flow.database
+    .selectFrom("notification_quiet_hours_overrides")
+    .select("id")
+    .where("user_id", "=", userId)
+    .where("ended_at", "is", null)
+    .execute();
+  assert.equal(
+    liveOverridesAfterDisable.length,
+    0,
+    "the override was cancelled in the same operation",
+  );
 
   const openAfterDisable = await flow.database
     .selectFrom("notification_quiet_hours_occurrences")
@@ -666,6 +687,276 @@ await test("invoice and calendar originals are never replaced by the digest", as
     "the invoice original is not replaced by the digest",
   );
   assert.notEqual(invoiceRow?.status, undefined, "invoice delivery exists");
+});
+
+await test("the schedule round-trips for settings: disabled, empty interval, refused override and invalid timezone", async () => {
+  const { client } = await signedUpLearner(flow, "settings");
+  const emptyState = {
+    schedule: null,
+    active: false,
+    windowEndsAt: null,
+    override: null,
+  } as const;
+
+  // A fresh account has no saved schedule; the settings page shows its
+  // default disabled schedule until the first save.
+  const initial = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.equal(initial.status, 200, JSON.stringify(initial.body));
+  assert.deepEqual(initial.body.data, emptyState);
+
+  // There is nothing to skip until a schedule is enabled.
+  const refusedBeforeSave = await client.post(
+    "/v1/notification-quiet-hours/override",
+    { kind: "today" },
+  );
+  assert.equal(refusedBeforeSave.status, 409);
+  assert.equal(refusedBeforeSave.body.error?.code, "QUIET_HOURS_DISABLED");
+
+  // Saving the settings page's default schedule disabled keeps its times
+  // and timezone, and reads back with the same effective state.
+  const savedOff = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "22:00",
+      endTime: "07:00",
+      enabled: false,
+    },
+  );
+  assert.equal(savedOff.status, 200, JSON.stringify(savedOff.body));
+  assert.deepEqual(savedOff.body.data, {
+    schedule: {
+      enabled: false,
+      timezone: "Asia/Kolkata",
+      startTime: "22:00",
+      endTime: "07:00",
+    },
+    active: false,
+    windowEndsAt: null,
+    override: null,
+  });
+  const readBackOff = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.deepEqual(readBackOff.body.data, savedOff.body.data);
+
+  const refusedWhileDisabled = await client.post(
+    "/v1/notification-quiet-hours/override",
+    { kind: "today" },
+  );
+  assert.equal(refusedWhileDisabled.status, 409);
+  assert.equal(refusedWhileDisabled.body.error?.code, "QUIET_HOURS_DISABLED");
+
+  // Enabling with equal start and end saves an empty interval: it is stored
+  // and returned, but never active at any time, including the current one.
+  const emptyInterval = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "09:15",
+      endTime: "09:15",
+      enabled: true,
+    },
+  );
+  assert.equal(emptyInterval.status, 200, JSON.stringify(emptyInterval.body));
+  assert.deepEqual(emptyInterval.body.data, {
+    schedule: {
+      enabled: true,
+      timezone: "Asia/Kolkata",
+      startTime: "09:15",
+      endTime: "09:15",
+    },
+    active: false,
+    windowEndsAt: null,
+    override: null,
+  });
+  const readBackEmpty = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.deepEqual(readBackEmpty.body.data, emptyInterval.body.data);
+
+  // An unknown timezone is refused and leaves the saved schedule untouched.
+  const invalidZone = await client.put("/v1/notification-quiet-hours", {
+    timezone: "Mars/Olympus_Mons",
+    startTime: "22:00",
+    endTime: "07:00",
+    enabled: true,
+  });
+  assert.equal(invalidZone.status, 400);
+  assert.equal(
+    invalidZone.body.error?.code,
+    "INVALID_NOTIFICATION_QUIET_HOURS_TIMEZONE",
+  );
+  const unchanged = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.deepEqual(unchanged.body.data, emptyInterval.body.data);
+
+  // A non-empty window shorter than 10 minutes is refused (an equal
+  // start/end empty interval is allowed, but a 5-minute window is not).
+  const tooShort = await client.put("/v1/notification-quiet-hours", {
+    timezone: "Asia/Kolkata",
+    startTime: "09:15",
+    endTime: "09:20",
+    enabled: true,
+  });
+  assert.equal(tooShort.status, 400);
+  assert.equal(
+    tooShort.body.error?.code,
+    "INVALID_NOTIFICATION_QUIET_HOURS_DURATION",
+  );
+  const afterShort = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.deepEqual(afterShort.body.data, emptyInterval.body.data);
+
+  // An overnight window crossing midnight with at least 10 minutes total is
+  // accepted (23:59 → 00:09 is 10 minutes across the day boundary).
+  const overnight = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "23:59",
+      endTime: "00:09",
+      enabled: true,
+    },
+  );
+  assert.equal(overnight.status, 200, JSON.stringify(overnight.body));
+  assert.equal(overnight.body.data?.schedule?.startTime, "23:59");
+  assert.equal(overnight.body.data?.schedule?.endTime, "00:09");
+  const overnightBack = await client.get<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+  );
+  assert.deepEqual(overnightBack.body.data, overnight.body.data);
+
+  // Restore the empty interval so the account-boundary checks below read a
+  // known state again.
+  const restoredEmpty = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "09:15",
+      endTime: "09:15",
+      enabled: true,
+    },
+  );
+  assert.equal(restoredEmpty.status, 200, JSON.stringify(restoredEmpty.body));
+  assert.deepEqual(restoredEmpty.body.data, emptyInterval.body.data);
+
+  // The quiet-hours state belongs to the account asking. A request that
+  // names a different account than the signed-in session is refused with a
+  // stable code, and the header naming the signed-in account is accepted.
+  const wrongAccount = { [SETTINGS_ACCOUNT_HEADER]: "some-other-account" };
+  const refusedForAnother = await client.request(
+    "GET",
+    "/v1/notification-quiet-hours",
+    undefined,
+    wrongAccount,
+  );
+  assert.equal(refusedForAnother.status, 409);
+  assert.equal(
+    refusedForAnother.body.error?.code,
+    "NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH",
+  );
+  // Every quiet-hours mutation refuses a request that names another account,
+  // including PUT, DELETE and override changes.
+  const refusedMutations = await Promise.all([
+    client.request(
+      "PUT",
+      "/v1/notification-quiet-hours",
+      {
+        timezone: "Asia/Kolkata",
+        startTime: "22:00",
+        endTime: "07:00",
+        enabled: true,
+      },
+      wrongAccount,
+    ),
+    client.request(
+      "DELETE",
+      "/v1/notification-quiet-hours",
+      undefined,
+      wrongAccount,
+    ),
+    client.request(
+      "POST",
+      "/v1/notification-quiet-hours/override",
+      { kind: "today" },
+      wrongAccount,
+    ),
+    client.request(
+      "DELETE",
+      "/v1/notification-quiet-hours/override",
+      undefined,
+      wrongAccount,
+    ),
+  ]);
+  for (const response of refusedMutations) {
+    assert.equal(response.status, 409);
+    assert.equal(
+      response.body.error?.code,
+      "NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH",
+    );
+  }
+  assert.deepEqual(unchanged.body.data, emptyInterval.body.data);
+
+  const timedOverride: NotificationQuietHoursOverride = {
+    kind: "duration",
+    durationMinutes: 60,
+  };
+  const ownHeader = {
+    [SETTINGS_ACCOUNT_HEADER]: (await client.whoAmI()) ?? "own",
+  };
+  // The header naming the signed-in account is accepted for every quiet
+  // hours route: read, save, override set and override removal.
+  const withOwnHeader = await client.request(
+    "GET",
+    "/v1/notification-quiet-hours",
+    undefined,
+    ownHeader,
+  );
+  assert.equal(withOwnHeader.status, 200);
+  assert.deepEqual(withOwnHeader.body.data, emptyInterval.body.data);
+
+  const savedWithHeader = await client.request(
+    "PUT",
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: "22:00",
+      endTime: "07:00",
+      enabled: true,
+    },
+    ownHeader,
+  );
+  assert.equal(savedWithHeader.status, 200);
+
+  const overrideWithHeader = await client.request(
+    "POST",
+    "/v1/notification-quiet-hours/override",
+    timedOverride,
+    ownHeader,
+  );
+  assert.equal(overrideWithHeader.status, 200);
+
+  const removeWithHeader = await client.request(
+    "DELETE",
+    "/v1/notification-quiet-hours/override",
+    undefined,
+    ownHeader,
+  );
+  assert.equal(removeWithHeader.status, 200);
+
+  const disableWithHeader = await client.request<QuietHoursState>(
+    "DELETE",
+    "/v1/notification-quiet-hours",
+    undefined,
+    ownHeader,
+  );
+  assert.equal(disableWithHeader.status, 200);
+  assert.equal(disableWithHeader.body.data?.schedule?.enabled, false);
 });
 
 await flow.close();

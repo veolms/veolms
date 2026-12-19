@@ -1,0 +1,355 @@
+/* Daily quiet hours (Notification settings).
+ *
+ * Only the parts Tailwind cannot express reasonably live here: the 24-hour
+ * timeline's absolute-positioned track, hour ticks, quiet segments and "now"
+ * marker (their positions are computed inline as percentages), the pulsing
+ * live status dot, and the override info tooltip that would otherwise need
+ * a scroll-escape layer. Everything else in the card is Tailwind utilities.
+ *
+ * Scoped to `quiet-hours` / `qht-` so nothing leaks into the rest of the
+ * settings page.
+ */
+
+/* Status dot: a small live pulse while quiet hours are active now. */
+.quiet-hours__dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.quiet-hours__dot--live {
+  animation: quiet-dot-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes quiet-dot-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 14%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--success) 5%, transparent);
+  }
+}
+
+/* The timeline panel (right column) has a hairline divider on wide screens. */
+.qht-panel {
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .qht-panel {
+    padding-left: 26px;
+    border-left: 1px solid
+      color-mix(in srgb, var(--surface-strong) 58%, transparent);
+  }
+}
+
+.qht {
+  min-width: 0;
+}
+
+/* The 24-hour track: quiet strip with one tick per hour. The track's own
+   background is the "notifications as usual" area, so it carries the same
+   subtle grid texture the legend swatch shows. The quiet span is drawn on
+   top of it (absolute left/width set inline). */
+.qht-track {
+  position: relative;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 9px;
+  background-color: var(--track);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--muted) 26%, transparent) 1px,
+    transparent 1px
+  );
+  background-size:
+    8px 8px,
+    8px 8px;
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--surface-strong) 74%, transparent);
+}
+
+.qht-track.is-disabled {
+  opacity: 0.55;
+}
+
+/* While an edge is being dragged, the whole track shows a grabbing cursor
+   (the handles hide during the drag, so the cursor would otherwise flicker
+   back to col-resize). */
+.qht-track.is-grabbing {
+  cursor: grabbing;
+}
+
+.qht-track.is-grabbing .qht-segment,
+.qht-track.is-grabbing .qht-handle {
+  cursor: grabbing;
+}
+
+/* 24 vertical hairline ticks, a little stronger every 6 hours. */
+.qht-track .qht-hour {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / 24);
+  border-right: 1px solid rgb(255 255 255 / 3%);
+}
+
+.qht-track .qht-hour:nth-child(6n) {
+  border-right-color: rgb(255 255 255 / 8%);
+}
+
+/* The quiet span: a solid accent bar with a soft glow. The fine diagonal
+   stripe is gone so the segment reads cleanly against the track's dots:
+   quiet time is the saturated accent, the rest of the day the quiet track. */
+.qht-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+  border-top: 1px solid color-mix(in srgb, var(--on-accent) 16%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--on-accent) 16%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 10%, transparent),
+    0 0 12px color-mix(in srgb, var(--accent) 34%, transparent);
+  transition:
+    left 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* The first piece of an overnight window, or the only piece of a same-day
+   window, begins with a left edge. */
+.qht-segment--start,
+.qht-segment--only {
+  border-left: 1px solid color-mix(in srgb, var(--on-accent) 26%, transparent);
+  border-radius: 8px 0 0 8px;
+}
+
+/* The second piece of an overnight window ends with a right edge. */
+.qht-segment--end {
+  border-right: 1px solid color-mix(in srgb, var(--on-accent) 26%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+
+/* A same-day window is one piece with both rounded ends. */
+.qht-segment--only {
+  border-right: 1px solid color-mix(in srgb, var(--on-accent) 26%, transparent);
+  border-radius: 8px;
+}
+
+.qht-segment.is-dragging {
+  transition: none;
+}
+
+/* Drag handles on the quiet span's edges: the cursor becomes a horizontal
+   resize cursor when it reaches either edge, and dragging reshapes the
+   window (start/end move with 15-minute snapping). A wide invisible
+   hit-slab keeps the resize cursor easy to reach. */
+.qht-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: 4;
+  margin-left: -6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.qht-handle--start {
+  border-left: 2px solid color-mix(in srgb, var(--on-accent) 55%, transparent);
+}
+
+.qht-handle--end {
+  border-right: 2px solid color-mix(in srgb, var(--on-accent) 55%, transparent);
+}
+
+.qht-handle:hover,
+.qht-handle:active {
+  border-color: var(--on-accent);
+}
+
+.qht-track.is-disabled .qht-handle {
+  display: none;
+}
+
+/* The timeline's immediate box: the track and, floating over its top edge,
+   the current-time indicator (line + centre dot) and its always-visible
+   readout. Relative so the indicator can sit above the track without being
+   clipped by the track's `overflow: hidden`. */
+.qht-timeline {
+  position: relative;
+  min-width: 0;
+}
+
+/* The current-time line: a thin accent hairline at the exact minute, from
+   the top of the track to the bottom, with the dot at its midpoint. It is
+   a sibling of the track (not a child), so the track keeps clipping its own
+   ticks and segments without clipping this indicator. */
+.qht-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  z-index: 3;
+  background: var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+  transition: left 1s linear;
+}
+
+/* The centre dot at the exact midpoint of the line, with a surface ring so
+   it stays visible whether it crosses the quiet segment or the usual zone. */
+.qht-now::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* The floating current-time readout, centred on the line and pushed inward
+   at the day's edges by the clamped `left` so it is never clipped. */
+.qht-now__tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  transform: translateX(-50%);
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--surface-strong);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  box-shadow: var(--card-shadow);
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.25;
+  pointer-events: none;
+}
+
+.qht-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.qht-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.qht-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+}
+
+/* Quiet hours: the accent chip matching the timeline segment. */
+.qht-legend__quiet {
+  color: var(--text);
+}
+
+.qht-swatch {
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  background: var(--track);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--surface-strong) 80%, transparent);
+}
+
+.qht-swatch--quiet {
+  background: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 14%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* Notifications as usual: the same dot grid as the track. */
+.qht-swatch--usual {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--muted) 40%, transparent) 1px,
+    transparent 1px
+  );
+  background-size:
+    6px 6px,
+    6px 6px;
+  background-color: var(--track);
+  background-position: center;
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--surface-strong) 80%, transparent);
+}
+
+.qht-now-dot {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  flex: 0 0 auto;
+  background: var(--text);
+  border-radius: 2px;
+}
+
+/* The override info tooltip: a small anchored popover, no scroll escape. */
+.qht-tooltip {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 250px;
+  z-index: 12;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--surface-strong);
+  color: var(--text-secondary);
+  box-shadow: var(--card-shadow);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 380px) {
+  .qht-tooltip {
+    right: -8px;
+    width: min(240px, calc(100vw - 40px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiet-hours__dot--live {
+    animation: none;
+  }
+
+  .qht-segment,
+  .qht-now,
+  .qht-now__tip {
+    transition: none;
+  }
+
+  /* The lottery drums snap instead of rolling (final digits stay exact). */
+  .qht-drum__strip {
+    transition: none !important;
+  }
+}

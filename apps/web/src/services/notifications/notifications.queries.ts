@@ -6,6 +6,8 @@ import {
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { ApiError } from "../../lib/api-error";
+import type { NotificationQuietHoursState } from "@veolms/contracts";
+import { authStore, useAuthStore } from "../../store/auth.store";
 import {
   notificationKeys,
   type NotificationListFilters,
@@ -72,6 +74,61 @@ export function useNotificationPreferences(options?: { enabled?: boolean }) {
     queryFn: notificationsService.getPreferences,
     enabled: options?.enabled ?? true,
     staleTime: 60_000,
+  });
+}
+
+export function useNotificationQuietHours(options?: { enabled?: boolean }) {
+  const userId = useAuthStore((state) => state.user?.id);
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: notificationKeys.quietHours(userId),
+    queryFn: () => {
+      const generation = authStore.getWriteGeneration();
+      const key = notificationKeys.quietHours(userId);
+      // A retry or refetch must still belong to the account that started it:
+      // never send this request with the stale account id after a switch.
+      if ((authStore.getState().user?.id ?? null) !== (userId ?? null)) {
+        const stale: ApiError = {
+          status: 401,
+          code: "AUTH_STALE",
+          message: "The account changed.",
+        };
+        throw stale;
+      }
+      // What the cache held when this read started, so a save that lands
+      // while the read is in flight can be told apart from the read's own
+      // (possibly older) answer.
+      const startedWith =
+        queryClient.getQueryData<NotificationQuietHoursState>(key);
+      return notificationsService.getQuietHours(userId).then((response) => {
+        // A sign-in, sign-out or account switch while the request was in
+        // flight makes its answer old: never publish another account's (or
+        // a signed-out) state into this tab's cache.
+        if (generation !== authStore.getWriteGeneration()) {
+          const stale: ApiError = {
+            status: 401,
+            code: "AUTH_STALE",
+            message: "The account changed.",
+          };
+          throw stale;
+        }
+        // A save already published a newer answer into this same key while
+        // this read was out (the mutations write the server's answer on
+        // success). The read's own snapshot is older than that write, so
+        // keep the write: publishing the older answer would restore state
+        // the server has already moved past.
+        const nowCached =
+          queryClient.getQueryData<NotificationQuietHoursState>(key);
+        if (nowCached && nowCached !== startedWith) return nowCached;
+        return response;
+      });
+    },
+    enabled: Boolean(userId) && (options?.enabled ?? true),
+    staleTime: 30_000,
+    // No focus refetch: a refetch that read an older answer could restore
+    // it over a save already in the cache (the mutations publish the
+    // server's answer into the same key).
+    refetchOnWindowFocus: false,
   });
 }
 

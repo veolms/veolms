@@ -294,6 +294,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
             notificationQuietHoursStateSchema,
           ),
           401: errorResponse("Authentication required"),
+          409: errorResponse(
+            "The request named a different account than the signed-in session (NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },
@@ -319,8 +322,13 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
             "Quiet-hours schedule and effective state",
             notificationQuietHoursStateSchema,
           ),
-          400: errorResponse("Invalid timezone or time"),
+          400: errorResponse(
+            "Invalid timezone or time, or a window shorter than 10 minutes (INVALID_NOTIFICATION_QUIET_HOURS_TIMEZONE / INVALID_NOTIFICATION_QUIET_HOURS_DURATION)",
+          ),
           401: errorResponse("Authentication required"),
+          409: errorResponse(
+            "The request named a different account than the signed-in session (NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },
@@ -346,6 +354,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
             notificationQuietHoursStateSchema,
           ),
           401: errorResponse("Authentication required"),
+          409: errorResponse(
+            "The request named a different account than the signed-in session (NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },
@@ -373,7 +384,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
           ),
           400: errorResponse("Invalid override"),
           401: errorResponse("Authentication required"),
-          409: errorResponse("Quiet hours are not set up"),
+          409: errorResponse(
+            "Quiet hours are not set up, or the request named a different account than the signed-in session (NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },
@@ -395,6 +408,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
             notificationQuietHoursStateSchema,
           ),
           401: errorResponse("Authentication required"),
+          409: errorResponse(
+            "The request named a different account than the signed-in session (NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH)",
+          ),
         },
       },
     },

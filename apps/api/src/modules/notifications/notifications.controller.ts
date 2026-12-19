@@ -5,6 +5,7 @@ import type {
   UpdateNotificationPreferences,
   UpsertNotificationQuietHours,
 } from "@veolms/contracts";
+import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import {
@@ -19,6 +20,29 @@ import {
   unsubscribeGroupLabel,
 } from "./email-unsubscribe.ts";
 import type { NotificationService } from "./notifications.service.ts";
+
+/**
+ * The quiet-hours state belongs to one account. The web sends the account
+ * that started a request, and a request that names a different account than
+ * the signed-in session is refused: a write started by one account must
+ * never be applied to another's schedule if the tab switches accounts while
+ * the request is in flight (the same rule as settings.json).
+ */
+function assertQuietHoursAccount(request: FastifyRequest): void {
+  const header = request.headers[SETTINGS_ACCOUNT_HEADER];
+  const expected = Array.isArray(header) ? header[0] : header;
+  if (
+    typeof expected === "string" &&
+    expected.length > 0 &&
+    expected !== request.user!.id
+  ) {
+    throw new AppError(
+      409,
+      "NOTIFICATION_QUIET_HOURS_ACCOUNT_MISMATCH",
+      "The signed-in account changed before quiet hours could be read or saved. Reload and try again.",
+    );
+  }
+}
 
 export function createNotificationController({
   service,
@@ -77,12 +101,14 @@ export function createNotificationController({
   }
 
   async function getQuietHoursState(request: FastifyRequest) {
+    assertQuietHoursAccount(request);
     return await service.getQuietHoursState(request.user!.id);
   }
 
   async function upsertQuietHoursSchedule(
     request: FastifyRequest<{ Body: UpsertNotificationQuietHours }>,
   ) {
+    assertQuietHoursAccount(request);
     return await service.upsertQuietHoursSchedule(
       request.user!.id,
       request.body,
@@ -90,16 +116,19 @@ export function createNotificationController({
   }
 
   async function disableQuietHours(request: FastifyRequest) {
+    assertQuietHoursAccount(request);
     return await service.disableQuietHours(request.user!.id);
   }
 
   async function setQuietHoursOverride(
     request: FastifyRequest<{ Body: NotificationQuietHoursOverride }>,
   ) {
+    assertQuietHoursAccount(request);
     return await service.setQuietHoursOverride(request.user!.id, request.body);
   }
 
   async function removeQuietHoursOverride(request: FastifyRequest) {
+    assertQuietHoursAccount(request);
     return await service.removeQuietHoursOverride(request.user!.id);
   }
 
