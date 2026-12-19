@@ -119,9 +119,11 @@ function renderer(links: NoteMarkdownLinks) {
                 ? "- [x] "
                 : "- [ ] ";
         const lines = [marker + inlines(item.content)];
+        // A to-do's text starts after "- ", not after "- [ ] "; a deeper indent would make code.
+        const childIndent = b.type === "todoList" ? 2 : marker.length;
         // A blank line keeps each child its own block instead of joining the item's paragraph.
         for (const child of blocksOf(item.children ?? [])) {
-          lines.push("", indented(child, marker.length));
+          lines.push("", indented(child, childIndent));
         }
         return lines.join("\n");
       })

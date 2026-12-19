@@ -383,3 +383,20 @@ test("paragraphs inside a list item stay separate blocks", () => {
   ]);
   assert.equal(out, "- One\n\n  Two\n\n  Three\n- Next\n");
 });
+
+test("children of a to-do item sit at its text column, so they are not code", () => {
+  const out = md([
+    {
+      type: "todoList",
+      items: [
+        item("Next", [
+          para("Child"),
+          { type: "bulletList", items: [item("Sub")] },
+        ]),
+        item("Done", undefined, true),
+      ],
+    },
+  ]);
+  assert.equal(out, "- [ ] Next\n\n  Child\n\n  - Sub\n- [x] Done\n");
+  assert.doesNotMatch(out, /^ {4,}\S/m);
+});
