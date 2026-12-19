@@ -16,6 +16,7 @@ import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
+import { openLesson } from "./open-lesson.ts";
 import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
@@ -343,6 +344,14 @@ export async function activate(
       await sites.add(origin);
     },
   };
+  // Notes and quizzes open inside VS Code; only online labs and lab runs use the panel.
+  const openLessonRow = (args: OpenArgs) =>
+    openLesson(args, {
+      openNotes: (a) => notesView.openNotes(a),
+      openQuiz: (a) => quiz.openQuiz(a),
+      openPanel: (a) => panel.open(a),
+      quizOpened: (a) => labs.quizOpened(a),
+    });
   const deepLink = createDeepLink({
     fixedSite,
     sites: linkSites,
@@ -350,7 +359,7 @@ export async function activate(
     startSignIn: (origin) => auth.startSignIn(origin),
     confirm,
     showError,
-    open: (args) => panel.open(args),
+    open: openLessonRow,
     tryIt: (link) => notesView.tryIt(link),
     now: Date.now,
   });
@@ -691,11 +700,7 @@ export async function activate(
       id("lockedInfo"),
       (text: string) => void vscode.window.showInformationMessage(text),
     ),
-    vscode.commands.registerCommand(id("open"), async (args: OpenArgs) => {
-      await panel.open(args);
-      // After the quiz is on screen; never delays or fails it.
-      void labs.quizOpened(args);
-    }),
+    vscode.commands.registerCommand(id("open"), openLessonRow),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("openQuiz"), (args: OpenArgs) =>

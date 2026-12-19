@@ -151,9 +151,9 @@ export function createQuizView(deps: QuizViewDeps) {
   }
 
   async function openQuiz(args: OpenArgs): Promise<void> {
-    const assignmentId = args.quizAssignmentId;
-    if (args.kind !== "quiz" || !assignmentId)
-      return deps.showInfo("This lesson has no quiz.");
+    if (args.kind !== "quiz") return deps.showInfo("This lesson has no quiz.");
+    // A link names the lesson only; a tree row also carries the quiz.
+    let assignmentId = args.quizAssignmentId;
     let pageUrl: string | undefined;
     try {
       const outline = await deps.model.outline(args.site, args.courseId);
@@ -161,6 +161,7 @@ export function createQuizView(deps: QuizViewDeps) {
         .flatMap((s) => s.lessons)
         .find((l) => l.id === args.lessonId);
       if (lesson?.locked) return deps.showInfo(lockMessage(lesson.lockReason));
+      assignmentId ??= lesson?.quizAssignmentId ?? undefined;
       if (lesson)
         pageUrl = new URL(
           lessonPagePath(outline.course.slug, lesson.slug, "quiz"),
@@ -169,6 +170,7 @@ export function createQuizView(deps: QuizViewDeps) {
     } catch {
       // Offline or signed out: the quiz says so itself.
     }
+    if (!assignmentId) return deps.showInfo("This lesson has no quiz.");
     docs.clear();
     shown = undefined;
     active = {

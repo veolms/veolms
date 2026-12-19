@@ -12,7 +12,7 @@ export interface DeepLinkDeps {
   /** A modal yes/no. */
   confirm(message: string): PromiseLike<boolean>;
   showError(message: string): void;
-  /** Open the lesson in the panel (the panel looks it up in the outline). */
+  /** Open the lesson: notes and quizzes inside VS Code (looked up in the outline). */
   open(args: OpenArgs): Promise<void>;
   /** Put a note's code example in a file and open it. It never runs it. */
   tryIt(link: TryLink): Promise<void>;
@@ -24,7 +24,7 @@ export interface DeepLinkDeps {
 /**
  * `vscode://veolms.veolms/open?site=<origin>&course=<id>&lesson=<id>&kind=notes|quiz`
  * (and the same with `antigravity://`). The link names a lesson; it never
- * names a page: the panel builds that from the course's outline.
+ * names a page: the quiz and notes views find what they need in the course's outline.
  *
  * `.../try?site=<origin>&course=<id>&lesson=<id>&index=<n>` is a note's "Try it":
  * it names the n-th code example of a lesson's notes. It works only for a site
