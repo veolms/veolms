@@ -25,7 +25,7 @@ const question = (
   questionType,
   prompt: `Q${n}\nmore`,
   points: 1,
-  importance: "core",
+  importance: 1,
   options: [1, 2, 3, 4].map((o) => ({ id: uid(n * 10 + o), text: `opt${o}` })),
 });
 const session = (types: Question["questionType"][]): QuizSession => ({
@@ -118,7 +118,7 @@ test("resultLines shows marks when revealed, nothing when hidden", () => {
           pointsAwarded: 0,
           explanation: null,
           pickedOptionFeedback: [],
-          importance: "core",
+          importance: 1,
         },
       ],
     }),
