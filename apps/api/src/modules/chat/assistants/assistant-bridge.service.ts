@@ -196,6 +196,42 @@ export function createChatAssistantBridge(
     },
 
     /**
+     * A file in this chat as a byte stream, read as the assistant (object
+     * storage: through its signed link; development: from disk). Null when
+     * it is larger than `maxBytes`.
+     */
+    async openFile(
+      assistantId: string,
+      roomId: string,
+      uploadId: string,
+      maxBytes = Number.MAX_SAFE_INTEGER,
+    ) {
+      const row = await repository.findUpload(database, uploadId);
+      if (!row || row.room_id !== roomId) throw ChatErrors.uploadNotFound();
+      if (Number(row.size_bytes) > maxBytes) return null;
+      const read = await uploads.read(assistantId, uploadId, true);
+      const stream =
+        read.kind === "stream"
+          ? read.stream
+          : await (async () => {
+              const response = await fetch(read.url);
+              if (!response.ok || !response.body) {
+                throw ChatErrors.uploadNotFound();
+              }
+              return Readable.fromWeb(
+                response.body as import("node:stream/web").ReadableStream,
+              );
+            })();
+      return {
+        stream,
+        name: row.file_name,
+        mimeType: row.mime_type,
+        kind: row.kind as ChatUploadKind,
+        size: Number(row.size_bytes),
+      };
+    },
+
+    /**
      * Tells the chat's open tabs a card changed (`assistant.card`), after
      * the change has been saved. Best effort: a tab that misses it sees the
      * version jump on the next one, or reloads the card.
