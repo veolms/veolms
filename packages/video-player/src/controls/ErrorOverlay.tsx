@@ -131,8 +131,13 @@ export function VideoPlayerNotice({
         data-video-player-notice-content=""
       >
         <div className="grid size-full place-items-center p-2 text-center text-white [@container_(min-height:10.5rem)]:p-4 [@container_(min-height:15rem)]:p-6">
-          {/* 5.5rem: a 2.25rem corner control and its 0.5rem inset, each side. */}
-          <div className="flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4">
+          {/*
+            5.5rem: a 2.25rem corner control and its 0.5rem inset, each side.
+            In a room under 8rem tall the text and the actions would no longer
+            fit in that width (the box a lesson editor gives a video beside
+            its file name): there the room is all the width but the padding.
+          */}
+          <div className="flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(max-height:7.99rem)]:max-w-[calc(100cqw-1rem)] [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4">
             {smallIcon ? (
               <span
                 className={classNames(
@@ -176,7 +181,9 @@ export function VideoPlayerNotice({
               </p>
             ) : null}
             {action || secondaryAction ? (
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              // Wider than the text when it must be, so the two actions stay
+              // on one line (a second line is taller than a short box).
+              <div className="flex w-max max-w-[calc(100cqw-1rem)] flex-wrap items-center justify-center gap-2">
                 {action ? (
                   <NoticeButton action={action} variant="primary" />
                 ) : null}
@@ -205,7 +212,7 @@ function NoticeButton({
       type="button"
       disabled={action.disabled}
       className={classNames(
-        "pointer-events-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default [@container_(min-height:10.5rem)]:min-h-10 [@container_(min-height:10.5rem)]:gap-2 [@container_(min-height:10.5rem)]:px-4 [@container_(min-height:10.5rem)]:py-2 [@container_(min-height:10.5rem)]:text-sm",
+        "pointer-events-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default [@container_(max-width:17rem)]:px-2.5! [@container_(min-height:10.5rem)]:min-h-10 [@container_(min-height:10.5rem)]:gap-2 [@container_(min-height:10.5rem)]:px-4 [@container_(min-height:10.5rem)]:py-2 [@container_(min-height:10.5rem)]:text-sm",
         variant === "primary"
           ? "bg-white text-black hover:bg-white/85"
           : "border border-white/50 bg-black/35 text-white backdrop-blur-sm hover:border-white/80 hover:bg-white/15 disabled:hover:border-white/50 disabled:hover:bg-black/35",
@@ -215,11 +222,26 @@ function NoticeButton({
       onClick={action.onSelect}
     >
       {action.icon ? (
-        <span className="grid size-3.5 place-items-center [@container_(min-height:10.5rem)]:size-4.5 [&>svg]:size-full">
+        <span
+          className={classNames(
+            "grid size-3.5 place-items-center [@container_(min-height:10.5rem)]:size-4.5 [&>svg]:size-full",
+            // In a narrow room the filled action keeps its words and the
+            // outlined one its drawing, so both fit on one line.
+            variant === "primary" && "[@container_(max-width:17rem)]:hidden",
+          )}
+        >
           {action.icon}
         </span>
       ) : null}
-      {action.label}
+      <span
+        className={
+          variant === "outline" && action.icon
+            ? "[@container_(max-width:17rem)]:sr-only"
+            : undefined
+        }
+      >
+        {action.label}
+      </span>
     </button>
   );
 }
