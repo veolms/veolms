@@ -204,23 +204,31 @@ async function promptFeature(
   domain: string,
 ): Promise<Record<string, string> | null> {
   if (!process.stdin.isTTY) return null;
-  console.log(`\n  ${bold(feature.title)}  ${dim(feature.why)}`);
-  for (const step of feature.steps(domain))
-    console.log(
-      step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
-    );
-  console.log(dim(`  Guide: ${feature.guide}`));
   const other = feature.alternative;
-  if (other) console.log(`  ${other.label}`);
-  const go = (
-    await ask(
-      `Press Enter when you have them,${other ? ` type ${other.word} for the other way,` : ""} or type skip`,
-      "",
-    )
-  ).toLowerCase();
-  if (other && go === other.word)
-    return promptFeature(FEATURES[other.id], domain);
-  if (["skip", "s", "n", "no"].includes(go)) return null;
+  if (other) {
+    // Two ways to set it up: a plain numbered choice, nothing else on screen.
+    console.log(`\n  ${bold("Video and file storage")}\n`);
+    console.log(`    1  VeoLMS Media ${green("(recommended)")}`);
+    console.log(`    2  ${other.label}\n`);
+    const pick = (await ask("Choose 1 or 2 (or type skip)", "1")).toLowerCase();
+    if (pick === other.word) return promptFeature(FEATURES[other.id], domain);
+    if (["skip", "s", "n", "no"].includes(pick)) return null;
+    console.log(dim(`\n  ${feature.brief ?? ""}`));
+  } else if (feature.brief) {
+    console.log(`\n  ${bold(feature.title)}`);
+    console.log(dim(`  ${feature.brief}`));
+  } else {
+    console.log(`\n  ${bold(feature.title)}  ${dim(feature.why)}`);
+    for (const step of feature.steps(domain))
+      console.log(
+        step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
+      );
+    console.log(dim(`  Guide: ${feature.guide}`));
+    const go = (
+      await ask("Press Enter when you have them, or type skip", "")
+    ).toLowerCase();
+    if (["skip", "s", "n", "no"].includes(go)) return null;
+  }
   const values: Record<string, string> = {};
   for (const field of feature.fields) {
     for (let tries = 1; ; tries++) {
@@ -320,16 +328,9 @@ async function pickExtras(
   );
 }
 
-async function pickStorage(): Promise<FeatureId[]> {
-  if (!process.stdin.isTTY) return [];
-  console.log(
-    `\n  ${bold("Video and file storage")}  Your course videos and files need a home. ${bold("VeoLMS Media")} is recommended: it stores, encodes, protects and streams your videos.`,
-  );
-  const yes = await confirm(
-    "Connect it now? (You can instead use your own bucket in the next step)",
-    true,
-  );
-  return yes ? ["storage"] : [];
+// The 1-or-2 choice (VeoLMS Media or your own storage) is asked by promptFeature.
+function pickStorage(): FeatureId[] {
+  return process.stdin.isTTY ? ["storage"] : [];
 }
 
 async function main() {
@@ -595,9 +596,7 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
     // VeoLMS Media as the recommended default. Email, Google and payments
     // wait for later (./veolms settings).
     const extras =
-      values.with !== undefined
-        ? await pickExtras(values.with)
-        : await pickStorage();
+      values.with !== undefined ? await pickExtras(values.with) : pickStorage();
     for (const id of extras) {
       const result = await runTool(context, "configure_feature", {
         feature: id,

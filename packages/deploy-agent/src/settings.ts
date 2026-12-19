@@ -43,6 +43,8 @@ export interface Feature {
   fixed?: Record<string, string>;
   /** Another way to set this up: the creator types `word` to take it. */
   alternative?: { word: string; id: FeatureId; label: string };
+  /** One line for the terminal prompt, instead of why, steps and guide. */
+  brief?: string;
 }
 
 const VEOLMS_DIR = "/opt/veolms";
@@ -132,11 +134,13 @@ export const FEATURES: Record<FeatureId, Feature> = {
     why: "Videos, PDFs and pictures are kept outside the server's disk. VeoLMS Media stores, encodes, protects and streams your course videos, and delivery is included in one monthly price. Building the same on your own costs days of work and per-gigabyte delivery fees.",
     guide: "https://veolms.org/docs/self-host/storage",
     alternative: {
-      word: "own",
+      word: "2",
       id: "storage_own",
       label:
-        "Not using VeoLMS Media? Type own to use your own bucket (Cloudflare R2, Amazon S3, Backblaze B2 or similar).",
+        "Your own storage (Cloudflare R2, Amazon S3, Backblaze B2 or any S3-compatible bucket)",
     },
+    brief:
+      "Copy these from your VeoLMS Media dashboard (veolms.org/docs/media).",
     steps: () => [
       "Sign in to VeoLMS Media (veolms.org/docs/media) and open Connect an academy. It shows the values below.",
       "  VeoLMS Media is in early access: copy the exact values from your dashboard.",
@@ -182,6 +186,8 @@ export const FEATURES: Record<FeatureId, Feature> = {
     title: "Video and file storage: your own bucket",
     why: "Videos, PDFs and pictures are kept in an S3-compatible bucket you own, not on the server's disk. Protected course video streaming from your own bucket needs the VeoLMS delivery service, which is not in the self-hosted package yet.",
     guide: "https://veolms.org/docs/self-host/storage",
+    brief:
+      "Enter your bucket's details. How to create one: veolms.org/docs/self-host/storage",
     steps: () => [
       "Create a bucket at any S3-compatible service. Cloudflare R2 is cheapest for video (no download fees):",
       "  Cloudflare dashboard → R2 → Create bucket. Then R2 → Manage API tokens → Create API token with Object Read & Write for that bucket.",
