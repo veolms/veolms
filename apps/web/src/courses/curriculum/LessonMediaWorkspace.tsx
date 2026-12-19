@@ -705,7 +705,7 @@ export function LessonMediaWorkspace({
       <div
         className={
           isGroupedVideo
-            ? "overflow-hidden rounded-[14px] sm:rounded-[16px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface,var(--surface)) shadow-(--card-shadow)"
+            ? "@container overflow-hidden rounded-[14px] sm:rounded-[16px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface,var(--surface)) shadow-(--card-shadow)"
             : "contents"
         }
         onDragOverCapture={isGroupedVideo ? handleCardDragOver : undefined}
@@ -725,10 +725,13 @@ export function LessonMediaWorkspace({
                 </p>
               </div>
             </div>
+            {/* Side by side only when the card itself is wide enough for the
+                buttons beside the player; the window's width says nothing once
+                the settings panel is open. */}
             <div
               className={`grid grid-cols-1 gap-4 p-4 sm:p-4.5 ${
                 isAttachedVideo
-                  ? "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+                  ? "@2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
                   : ""
               }`}
             >
