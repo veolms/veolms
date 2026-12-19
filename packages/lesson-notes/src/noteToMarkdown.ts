@@ -29,6 +29,16 @@ function href(url: string, own = false): string | null {
   return `<${url.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>`;
 }
 
+/** A fence longer than any backtick run inside, so the code cannot close it early. */
+function fenced(code: string, language: string): string {
+  const longest = Math.max(
+    0,
+    ...(code.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${language}\n${code}\n${fence}`;
+}
+
 function codeSpan(text: string): string {
   const flat = text.replace(/\n/g, " ");
   const longest = Math.max(
@@ -53,7 +63,11 @@ function inlineMarkdown(inline: NoteInline, flat: boolean): string {
   const has = (type: string) => marks.some((mark) => mark.type === type);
   const math = marks.find((mark) => mark.type === "inlineMath");
   let out: string;
-  if (math?.type === "inlineMath") out = `$${math.latex.replace(/\n/g, " ")}$`;
+  // `$` would close the math early and `<`/`>` could read as raw HTML: show those as code.
+  if (math?.type === "inlineMath")
+    out = /[$<>]/.test(math.latex)
+      ? codeSpan(math.latex)
+      : `$${math.latex.replace(/\n/g, " ")}$`;
   else if (has("code")) out = codeSpan(inline.text);
   else {
     const text = flat ? inline.text.replace(/\n/g, " ") : inline.text;
@@ -105,8 +119,9 @@ function renderer(links: NoteMarkdownLinks) {
                 ? "- [x] "
                 : "- [ ] ";
         const lines = [marker + inlines(item.content)];
+        // A blank line keeps each child its own block instead of joining the item's paragraph.
         for (const child of blocksOf(item.children ?? [])) {
-          lines.push(indented(child, marker.length));
+          lines.push("", indented(child, marker.length));
         }
         return lines.join("\n");
       })
@@ -127,16 +142,11 @@ function renderer(links: NoteMarkdownLinks) {
   const codeBlock = (b: Extract<NoteBlock, { type: "code" }>): string[] => {
     if (b.code.trim() === "") return [];
     const index = codeIndex++;
-    const longest = Math.max(
-      0,
-      ...(b.code.match(/`+/g) ?? []).map((run) => run.length),
-    );
-    const fence = "`".repeat(Math.max(3, longest + 1));
     const tryIt = links.tryIt(index);
     const target = tryIt === null ? null : href(tryIt, true);
     return [
       ...(b.fileName ? [codeSpan(b.fileName)] : []),
-      `${fence}${b.language.replace(/[^\w+#.-]/g, "")}\n${b.code}\n${fence}`,
+      fenced(b.code, b.language.replace(/[^\w+#.-]/g, "")),
       inlines(b.caption),
       ...(target ? [`[Try it](${target})`] : []),
     ];
@@ -207,7 +217,12 @@ function renderer(links: NoteMarkdownLinks) {
         ];
       }
       case "math":
-        return [`$$\n${b.latex}\n$$`];
+        // A `$$` line ends the math early, and `<` may be raw HTML: show those as code.
+        return [
+          /\$\$|[<>]/.test(b.latex)
+            ? fenced(b.latex, "latex")
+            : `$$\n${b.latex}\n$$`,
+        ];
       case "idea":
         return [
           `## ${inlines(b.question)}`,

@@ -89,14 +89,14 @@ test("lists nest, numbers and to-dos", () => {
       items: [item("Done", undefined, true), item("Next", undefined, false)],
     },
   ]);
-  assert.equal(out, "- One\n  1. A\n  2. B\n\n- [x] Done\n- [ ] Next\n");
+  assert.equal(out, "- One\n\n  1. A\n  2. B\n\n- [x] Done\n- [ ] Next\n");
 });
 
 test("a code block in a numbered list is indented under its number", () => {
   const out = md([
     { type: "orderedList", items: [item("Run", [code("x()")])] },
   ]);
-  assert.match(out, /^1\. Run\n {3}```js\n {3}x\(\)\n {3}```/);
+  assert.match(out, /^1\. Run\n\n {3}```js\n {3}x\(\)\n {3}```/);
 });
 
 test("quote and callout", () => {
@@ -352,4 +352,34 @@ test("never emits raw HTML tags for the all-blocks fixture", () => {
     out.replace(/```[\s\S]*?```/g, ""),
     /<(?!https?:|vscode:|mailto:)[a-z!/]/i,
   );
+});
+
+test("math with $$, $ or < in it cannot end early or become HTML", () => {
+  const block = md([
+    { type: "math", latex: "x\n$$\n<img src=//e/x onerror=1>" },
+  ]);
+  assert.match(
+    block,
+    /^```latex\nx\n\$\$\n<img src=\/\/e\/x onerror=1>\n```\n$/,
+  );
+  const inline = md([
+    {
+      type: "paragraph",
+      content: [
+        text("<b>x</b>$", [{ type: "inlineMath", latex: "<b>x</b>$" }]),
+      ],
+    },
+  ]);
+  assert.equal(inline, "`<b>x</b>$`\n");
+  assert.equal(md([{ type: "math", latex: "x^2" }]), "$$\nx^2\n$$\n");
+});
+
+test("paragraphs inside a list item stay separate blocks", () => {
+  const out = md([
+    {
+      type: "bulletList",
+      items: [item("One", [para("Two"), para("Three")]), item("Next")],
+    },
+  ]);
+  assert.equal(out, "- One\n\n  Two\n\n  Three\n- Next\n");
 });
