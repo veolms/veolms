@@ -819,6 +819,18 @@ export default function DailyQuietHoursCard({
     onRefreshState?.();
   }, [now, schedule.enabled, override, active, windowEndsAt, onRefreshState]);
 
+  // If the device clock is ahead of the server, the start-boundary refresh
+  // can run while the API still reports inactive. Recheck on a bounded
+  // cadence while the card is visible so the API remains authoritative once
+  // the server reaches the window start.
+  useEffect(() => {
+    if (!schedule.enabled || override || !wallClockQuiet || active !== false) {
+      return;
+    }
+    const timer = window.setInterval(() => onRefreshState?.(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [schedule.enabled, override, wallClockQuiet, active, onRefreshState]);
+
   useEffect(
     () => () => {
       if (expiryTimerRef.current !== null) {
@@ -966,7 +978,6 @@ export default function DailyQuietHoursCard({
     if (!Number.isNaN(end)) {
       const valid = validDraftPair(start, end);
       setDurationInvalid(!valid);
-      if (valid) commitSchedule(start, end);
     }
   }
 
@@ -983,7 +994,6 @@ export default function DailyQuietHoursCard({
     if (!Number.isNaN(start)) {
       const valid = validDraftPair(start, end);
       setDurationInvalid(!valid);
-      if (valid) commitSchedule(start, end);
     }
   }
 

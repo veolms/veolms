@@ -413,50 +413,39 @@ export async function listWindowsToOpen(
         s.timezone,
         s.start_time,
         s.end_time,
-        (${input.now}::timestamptz at time zone s.timezone)::date as today,
-        (${input.now}::timestamptz at time zone s.timezone)::time as local_time
+        (${input.now}::timestamptz at time zone s.timezone)::date as today
       from s
     ),
-    bounds as (
+    candidates as (
       select
         w.user_id,
         w.timezone,
-        case
-          when w.start_time <= w.end_time then to_char(w.today, 'YYYY-MM-DD')
-          when w.local_time >= w.start_time then to_char(w.today, 'YYYY-MM-DD')
-          else to_char(w.today - 1, 'YYYY-MM-DD')
-        end as local_date,
+        c.local_date,
+        (c.local_date + w.start_time) at time zone w.timezone
+          as scheduled_start_at,
         case
           when w.start_time <= w.end_time
-            then (w.today + w.start_time) at time zone w.timezone
-          when w.local_time >= w.start_time
-            then (w.today + w.start_time) at time zone w.timezone
-          else ((w.today - 1) + w.start_time) at time zone w.timezone
-        end as scheduled_start_at,
-        case
-          when w.start_time <= w.end_time
-            then (w.today + w.end_time) at time zone w.timezone
-          when w.local_time >= w.start_time
-            then ((w.today + 1) + w.end_time) at time zone w.timezone
-          else (w.today + w.end_time) at time zone w.timezone
+            then (c.local_date + w.end_time) at time zone w.timezone
+          else ((c.local_date + 1) + w.end_time) at time zone w.timezone
         end as scheduled_end_at
       from w
-      where
-        (
-          w.start_time < w.end_time
-          and w.local_time >= w.start_time
-          and w.local_time < w.end_time
-        )
-        or (
-          w.start_time > w.end_time
-          and (w.local_time >= w.start_time or w.local_time < w.end_time)
-        )
+      cross join lateral (
+        values (w.today - 1), (w.today), (w.today + 1)
+      ) as c(local_date)
+      where w.start_time <> w.end_time
     )
-    select b.*
-    from bounds b
-    -- Only windows whose absolute bounds are valid (a wall-clock interval
-    -- that crosses a daylight-saving gap can resolve to end-before-start).
+    select
+      b.user_id,
+      b.timezone,
+      to_char(b.local_date, 'YYYY-MM-DD') as local_date,
+      b.scheduled_start_at,
+      b.scheduled_end_at
+    from candidates b
+    -- Membership uses the resolved absolute bounds, matching the state
+    -- query and the claim gates across DST changes and ambiguous times.
     where b.scheduled_end_at > b.scheduled_start_at
+      and ${input.now}::timestamptz >= b.scheduled_start_at
+      and ${input.now}::timestamptz < b.scheduled_end_at
       and not exists (
         select 1
         from notification_quiet_hours_occurrences o
@@ -480,7 +469,10 @@ async function deferHeldDeliveriesForOccurrence(
 ): Promise<void> {
   await sql`
     update notification_deliveries d
-    set next_attempt_at = greatest(d.next_attempt_at, ${input.scheduledEndAt}),
+    set quiet_hours_prior_next_attempt_at = coalesce(
+          d.quiet_hours_prior_next_attempt_at, d.next_attempt_at
+        ),
+        next_attempt_at = greatest(d.next_attempt_at, ${input.scheduledEndAt}),
         status = case when d.status = 'processing' then 'pending' else d.status end,
         locked_until = case when d.status = 'processing' then null else d.locked_until end,
         updated_at = ${input.now}
@@ -507,7 +499,10 @@ async function deferHeldDeliveriesForOccurrence(
   `.execute(database);
   await sql`
     update push_deliveries p
-    set next_attempt_at = greatest(p.next_attempt_at, ${input.scheduledEndAt}),
+    set quiet_hours_prior_next_attempt_at = coalesce(
+          p.quiet_hours_prior_next_attempt_at, p.next_attempt_at
+        ),
+        next_attempt_at = greatest(p.next_attempt_at, ${input.scheduledEndAt}),
         status = case when p.status = 'processing' then 'pending' else p.status end,
         locked_until = case when p.status = 'processing' then null else p.locked_until end,
         updated_at = ${input.now}
@@ -639,6 +634,34 @@ export async function markOccurrenceDigested(
     .returning("id")
     .executeTakeFirst();
   return result !== undefined;
+}
+
+/**
+ * Moves an open occurrence to a new in-force window's resolved bounds,
+ * keeping the same row so already-held originals stay attached to it.
+ */
+export async function updateOccurrenceWindow(
+  database: DatabaseExecutor,
+  input: {
+    occurrenceId: string;
+    localDate: string;
+    scheduledStartAt: Date;
+    scheduledEndAt: Date;
+    now: Date;
+  },
+): Promise<NotificationQuietHoursOccurrenceRow | undefined> {
+  return await database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({
+      local_date: sql<Date>`${input.localDate}::date`,
+      scheduled_start_at: input.scheduledStartAt,
+      scheduled_end_at: input.scheduledEndAt,
+      updated_at: input.now,
+    })
+    .where("id", "=", input.occurrenceId)
+    .where("status", "=", "open")
+    .returningAll()
+    .executeTakeFirst();
 }
 
 /**
@@ -1068,6 +1091,9 @@ export async function listHeldPushNotifications(
     ])
     .where("n.recipient_user_id", "=", input.userId)
     .where("n.created_at", "<=", input.effectiveEnd)
+    // Partially delivered pushes keep their remaining-device scope on their
+    // own retry path; only pushes that never started are consolidated.
+    .where("p.pending_device_ids", "is", null)
     .where(
       sql<boolean>`not exists (
         select 1
@@ -1236,6 +1262,7 @@ export async function skipHeldEmailDeliveries(
       status: "skipped",
       last_error: input.reason,
       locked_until: null,
+      quiet_hours_prior_next_attempt_at: null,
       updated_at: input.now,
     })
     .where("id", "in", [...input.deliveryIds])
@@ -1286,6 +1313,7 @@ export async function skipHeldPushDeliveries(
       status: "skipped",
       last_error: input.reason,
       locked_until: null,
+      quiet_hours_prior_next_attempt_at: null,
       updated_at: input.now,
     })
     .where("id", "in", [...input.deliveryIds])
@@ -1316,9 +1344,13 @@ export async function releaseDeferredHeldDeliveries(
   database: DatabaseExecutor,
   input: { userId: string; effectiveEnd: Date; now: Date },
 ): Promise<void> {
+  // Restore only the sender's own deadline captured when the quiet-hours
+  // hold was applied. Rows never held (including override-exempt originals)
+  // carry no marker and are left untouched.
   await sql`
     update notification_deliveries d
-    set next_attempt_at = least(d.next_attempt_at, ${input.now}),
+    set next_attempt_at = d.quiet_hours_prior_next_attempt_at,
+        quiet_hours_prior_next_attempt_at = null,
         updated_at = ${input.now}
     from notifications n
     where d.notification_id = n.id
@@ -1327,11 +1359,12 @@ export async function releaseDeferredHeldDeliveries(
       and d.channel = 'email'
       and d.digest_id is null
       and d.status = 'pending'
-      and d.next_attempt_at > ${input.now}
+      and d.quiet_hours_prior_next_attempt_at is not null
   `.execute(database);
   await sql`
     update push_deliveries p
-    set next_attempt_at = least(p.next_attempt_at, ${input.now}),
+    set next_attempt_at = p.quiet_hours_prior_next_attempt_at,
+        quiet_hours_prior_next_attempt_at = null,
         updated_at = ${input.now}
     from notifications n
     where p.notification_id = n.id
@@ -1339,11 +1372,10 @@ export async function releaseDeferredHeldDeliveries(
       and n.created_at <= ${input.effectiveEnd}
       and p.source = 'notification'
       and p.status = 'pending'
-      and p.next_attempt_at > ${input.now}
+      and p.quiet_hours_prior_next_attempt_at is not null
   `.execute(database);
 }
 
-/** Recent email digests whose delivery is missing (a crash recovery pass). */
 export async function listRecentEmailDigestsMissingDelivery(
   database: DatabaseExecutor,
   input: { since: Date; limit: number },

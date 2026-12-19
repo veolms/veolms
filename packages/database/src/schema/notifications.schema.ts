@@ -44,6 +44,8 @@ export interface NotificationDeliveryTable {
   payload: Json | null;
   attempt_count: Generated<number>;
   next_attempt_at: Generated<Date>;
+  /** The sender's own retry deadline while a quiet-hours hold is applied. */
+  quiet_hours_prior_next_attempt_at: Date | null;
   locked_until: Date | null;
   provider_message_id: string | null;
   last_error: string | null;
@@ -256,6 +258,8 @@ export interface PushDeliveryTable {
   pending_device_ids: string[] | null;
   attempt_count: Generated<number>;
   next_attempt_at: Generated<Date>;
+  /** The sender's own retry deadline while a quiet-hours hold is applied. */
+  quiet_hours_prior_next_attempt_at: Date | null;
   locked_until: Date | null;
   last_error: string | null;
   sent_at: Date | null;

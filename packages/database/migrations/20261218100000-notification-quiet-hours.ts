@@ -165,7 +165,12 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         references notification_digests (id) on delete cascade,
       add column if not exists replaced_by_digest_id uuid
         references notification_digests (id) on delete set null,
+      add column if not exists quiet_hours_prior_next_attempt_at timestamptz,
       alter column notification_id drop not null
+  `.execute(database);
+  await sql`
+    alter table push_deliveries
+      add column if not exists quiet_hours_prior_next_attempt_at timestamptz
   `.execute(database);
   await sql`
     alter table notification_deliveries
@@ -174,7 +179,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
     alter table notification_deliveries
       add constraint notification_deliveries_target_valid
-      check ((notification_id is not null) <> (digest_id is not null))
+      check ((notification_id is not null) <> (digest_id is not null)) not valid
   `.execute(database);
   await sql`
     create unique index if not exists notification_deliveries_digest_channel_unique
@@ -192,7 +197,56 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
     alter table push_deliveries
       add constraint push_deliveries_source_valid
-      check (source in ('notification', 'chat', 'digest'))
+      check (source in ('notification', 'chat', 'digest')) not valid
+  `.execute(database);
+
+  // Defer deliveries that are already held when this migration is applied, so
+  // a legacy worker cannot claim them while a quiet window is open. Existing
+  // retry deadlines are preserved as the prior deadline.
+  await sql`
+    update notification_deliveries d
+    set quiet_hours_prior_next_attempt_at =
+          coalesce(d.quiet_hours_prior_next_attempt_at, d.next_attempt_at),
+        next_attempt_at = greatest(d.next_attempt_at, o.scheduled_end_at),
+        updated_at = now()
+    from notifications n
+    join notification_quiet_hours_occurrences o
+      on o.user_id = n.recipient_user_id
+     and o.status = 'open'
+    where d.notification_id = n.id
+      and d.channel = 'email'
+      and d.digest_id is null
+      and d.status = 'pending'
+      and n.created_at <= o.scheduled_end_at
+      and not exists (
+        select 1
+        from notification_quiet_hours_overrides ov
+        where ov.user_id = n.recipient_user_id
+          and ov.starts_at <= n.created_at
+          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+      )
+  `.execute(database);
+  await sql`
+    update push_deliveries p
+    set quiet_hours_prior_next_attempt_at =
+          coalesce(p.quiet_hours_prior_next_attempt_at, p.next_attempt_at),
+        next_attempt_at = greatest(p.next_attempt_at, o.scheduled_end_at),
+        updated_at = now()
+    from notifications n
+    join notification_quiet_hours_occurrences o
+      on o.user_id = n.recipient_user_id
+     and o.status = 'open'
+    where p.notification_id = n.id
+      and p.source = 'notification'
+      and p.status = 'pending'
+      and n.created_at <= o.scheduled_end_at
+      and not exists (
+        select 1
+        from notification_quiet_hours_overrides ov
+        where ov.user_id = n.recipient_user_id
+          and ov.starts_at <= n.created_at
+          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+      )
   `.execute(database);
 
   // Defer held original deliveries in the database too, so a worker running
@@ -211,18 +265,11 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       if NEW.notification_id is null
         or NEW.digest_id is not null
         or NEW.channel <> 'email'
-        or not (
-          NEW.status = 'pending'
-          or (
-            NEW.status = 'processing'
-            and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
-          )
-        )
       then
         return NEW;
       end if;
 
-      select max(o.scheduled_end_at)
+      select o.scheduled_end_at
       into held_until
       from notifications n
       join notification_quiet_hours_occurrences o
@@ -236,9 +283,36 @@ export async function up(database: Kysely<unknown>): Promise<void> {
           where ov.user_id = n.recipient_user_id
             and ov.starts_at <= n.created_at
             and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-        );
+        )
+      order by o.scheduled_end_at desc
+      limit 1
+      for share of o;
 
-      if held_until is not null then
+      if held_until is null then
+        return NEW;
+      end if;
+
+      -- An older worker claiming a held delivery during quiet hours would
+      -- send its preselected rows; fence the claim before it can return.
+      if TG_OP = 'UPDATE'
+        and NEW.status = 'processing'
+        and NEW.locked_until is not null
+        and NEW.locked_until > current_timestamp
+        and NEW.attempt_count > OLD.attempt_count
+      then
+        raise exception 'Notification delivery % is held by quiet hours', NEW.id
+          using errcode = 'check_violation';
+      end if;
+
+      if NEW.status = 'pending'
+        or (
+          NEW.status = 'processing'
+          and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
+        )
+      then
+        if NEW.quiet_hours_prior_next_attempt_at is null then
+          NEW.quiet_hours_prior_next_attempt_at := NEW.next_attempt_at;
+        end if;
         NEW.next_attempt_at := greatest(NEW.next_attempt_at, held_until);
         if NEW.status = 'processing' then
           NEW.status := 'pending';
@@ -266,18 +340,11 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     begin
       if NEW.source <> 'notification'
         or NEW.notification_id is null
-        or not (
-          NEW.status = 'pending'
-          or (
-            NEW.status = 'processing'
-            and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
-          )
-        )
       then
         return NEW;
       end if;
 
-      select max(o.scheduled_end_at)
+      select o.scheduled_end_at
       into held_until
       from notifications n
       join notification_quiet_hours_occurrences o
@@ -291,9 +358,36 @@ export async function up(database: Kysely<unknown>): Promise<void> {
           where ov.user_id = n.recipient_user_id
             and ov.starts_at <= n.created_at
             and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-        );
+        )
+      order by o.scheduled_end_at desc
+      limit 1
+      for share of o;
 
-      if held_until is not null then
+      if held_until is null then
+        return NEW;
+      end if;
+
+      -- An older worker claiming a held delivery during quiet hours would
+      -- send its preselected rows; fence the claim before it can return.
+      if TG_OP = 'UPDATE'
+        and NEW.status = 'processing'
+        and NEW.locked_until is not null
+        and NEW.locked_until > current_timestamp
+        and NEW.attempt_count > OLD.attempt_count
+      then
+        raise exception 'Push delivery % is held by quiet hours', NEW.id
+          using errcode = 'check_violation';
+      end if;
+
+      if NEW.status = 'pending'
+        or (
+          NEW.status = 'processing'
+          and (NEW.locked_until is null or NEW.locked_until < current_timestamp)
+        )
+      then
+        if NEW.quiet_hours_prior_next_attempt_at is null then
+          NEW.quiet_hours_prior_next_attempt_at := NEW.next_attempt_at;
+        end if;
         NEW.next_attempt_at := greatest(NEW.next_attempt_at, held_until);
         if NEW.status = 'processing' then
           NEW.status := 'pending';
@@ -373,8 +467,13 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     alter table notification_deliveries
+      drop column if exists quiet_hours_prior_next_attempt_at,
       drop column if exists replaced_by_digest_id,
       drop column if exists digest_id
+  `.execute(database);
+  await sql`
+    alter table push_deliveries
+      drop column if exists quiet_hours_prior_next_attempt_at
   `.execute(database);
   await sql`
     alter table notification_deliveries alter column notification_id set not null

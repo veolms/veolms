@@ -34,12 +34,51 @@ const SAVE_DEBOUNCE_MS = 600;
 // debounced PUT flushed by a departing hook instance always completes before
 // any save from the next instance for that account.
 const quietHoursSaveQueues = new Map<string, Promise<void>>();
+// The latest unsaved draft also survives remounts, so a new editor drafts the
+// pending values instead of stale cached ones and cannot overwrite a save
+// that has not returned yet.
+const quietHoursPendingDrafts = new Map<string, QuietHoursSchedule>();
+// The latest save outcome also survives remounts, so a remounted editor can
+// show a failed save (and its Retry action) instead of an incorrect Saved
+// state, and can observe the in-flight request's eventual outcome.
+const quietHoursSaveStatuses = new Map<
+  string,
+  { status: QuietHoursSaveStatus; error: string | null }
+>();
+// The in-flight schedule save promise survives remounts for the same reason.
+const quietHoursSavePromises = new Map<string, Promise<void>>();
+
+function sharedDraftKey(accountId: string | null): string {
+  return accountId ?? "guest";
+}
+
+function sameSchedule(
+  left: QuietHoursSchedule,
+  right: QuietHoursSchedule,
+): boolean {
+  return (
+    left.start === right.start &&
+    left.end === right.end &&
+    left.enabled === right.enabled
+  );
+}
+
+function clearSharedDraft(
+  accountId: string | null,
+  saved: QuietHoursSchedule,
+): void {
+  const key = sharedDraftKey(accountId);
+  const current = quietHoursPendingDrafts.get(key);
+  if (current && sameSchedule(current, saved)) {
+    quietHoursPendingDrafts.delete(key);
+  }
+}
 
 function enqueueQuietHoursSave<T>(
   accountId: string | null,
   operation: () => Promise<T>,
 ): Promise<T> {
-  const key = accountId ?? "guest";
+  const key = sharedDraftKey(accountId);
   const previous = quietHoursSaveQueues.get(key) ?? Promise.resolve();
   const task = previous.then(operation);
   const tail = task.then(
@@ -123,10 +162,14 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
   timeZoneRef.current = timeZone;
 
   const [localSchedule, setLocalSchedule] = useState<QuietHoursSchedule | null>(
-    null,
+    () => quietHoursPendingDrafts.get(sharedDraftKey(userId)) ?? null,
   );
-  const localScheduleRef = useRef<QuietHoursSchedule | null>(null);
-  const [saveStatus, setSaveStatus] = useState<QuietHoursSaveStatus>("saved");
+  const localScheduleRef = useRef<QuietHoursSchedule | null>(localSchedule);
+  const [saveStatus, setSaveStatus] = useState<QuietHoursSaveStatus>(() => {
+    const key = sharedDraftKey(userId);
+    if (!quietHoursPendingDrafts.has(key)) return "saved";
+    return quietHoursSaveStatuses.get(key)?.status ?? "saving";
+  });
   const saveStatusRef = useRef<QuietHoursSaveStatus>("saved");
   saveStatusRef.current = saveStatus;
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -134,7 +177,7 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
   const editVersionRef = useRef(0);
   const timerRef = useRef<number | null>(null);
   const disablePendingRef = useRef(false);
-  const accountIdRef = useRef(userId);
+  const accountIdRef = useRef<string | null>(null);
 
   const schedule = localSchedule ?? serverSchedule ?? DEFAULT_SCHEDULE;
   const scheduleRef = useRef(schedule);
@@ -158,12 +201,48 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     accountIdRef.current = userId;
     if (previous === userId) return;
     clearTimer();
-    localScheduleRef.current = null;
-    setLocalSchedule(null);
+    if (previous !== null) {
+      quietHoursPendingDrafts.delete(sharedDraftKey(previous));
+    }
+    const key = sharedDraftKey(userId);
+    const pending = quietHoursPendingDrafts.get(key) ?? null;
+    localScheduleRef.current = pending;
+    setLocalSchedule(pending);
     disablePendingRef.current = false;
     editVersionRef.current = 0;
-    setSaveStatus("saved");
-    setSaveError(null);
+    if (pending) {
+      const shared = quietHoursSaveStatuses.get(key) ?? {
+        status: "saving" as QuietHoursSaveStatus,
+        error: null,
+      };
+      setSaveStatus(shared.status);
+      setSaveError(shared.error);
+      const promise = quietHoursSavePromises.get(key);
+      if (promise) {
+        void promise
+          .then(() => {
+            if (accountIdRef.current !== userId) return;
+            const latest = quietHoursSaveStatuses.get(key) ?? {
+              status: "saved" as QuietHoursSaveStatus,
+              error: null,
+            };
+            setSaveStatus(latest.status);
+            setSaveError(latest.error);
+            if (latest.status === "saved") {
+              localScheduleRef.current = null;
+              setLocalSchedule(null);
+            }
+          })
+          .catch((error) => {
+            if (accountIdRef.current !== userId) return;
+            setSaveStatus("error");
+            setSaveError(getApiError(error).message);
+          });
+      }
+    } else {
+      setSaveStatus("saved");
+      setSaveError(null);
+    }
   }, [userId, clearTimer]);
 
   /**
@@ -202,20 +281,48 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
             });
           }
         } catch (error) {
+          const message = getApiError(error).message;
+          quietHoursSaveStatuses.set(sharedDraftKey(requestAccountId), {
+            status: "error",
+            error: message,
+          });
           if (isCurrent()) {
             setSaveStatus("error");
-            setSaveError(getApiError(error).message);
+            setSaveError(message);
           }
           throw error;
         }
         if (!isCurrent()) return;
         if (editVersionRef.current === version) {
+          clearSharedDraft(requestAccountId, pending);
+          const remainingDraft = quietHoursPendingDrafts.get(
+            sharedDraftKey(requestAccountId),
+          );
           localScheduleRef.current = null;
           setLocalSchedule(null);
-          setSaveStatus("saved");
-          setSaveError(null);
+          if (remainingDraft) {
+            quietHoursSaveStatuses.set(sharedDraftKey(requestAccountId), {
+              status: "saving",
+              error: null,
+            });
+            if (isCurrent()) {
+              setSaveStatus("saving");
+              setSaveError(null);
+            }
+          } else {
+            setSaveStatus("saved");
+            setSaveError(null);
+            quietHoursSaveStatuses.set(sharedDraftKey(requestAccountId), {
+              status: "saved",
+              error: null,
+            });
+          }
           break;
         }
+        quietHoursSaveStatuses.set(sharedDraftKey(requestAccountId), {
+          status: "saving",
+          error: null,
+        });
         setSaveStatus("saving");
       }
     },
@@ -225,7 +332,22 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
   const flushSchedule = useCallback((): Promise<void> => {
     clearTimer();
     const accountId = accountIdRef.current;
-    return enqueueQuietHoursSave(accountId, () => drainSchedule(accountId));
+    const task = enqueueQuietHoursSave(accountId, () =>
+      drainSchedule(accountId),
+    );
+    const key = sharedDraftKey(accountId);
+    quietHoursSavePromises.set(key, task);
+    void task
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        if (quietHoursSavePromises.get(key) === task) {
+          quietHoursSavePromises.delete(key);
+        }
+      });
+    return task;
   }, [clearTimer, drainSchedule]);
 
   const setSchedule = useCallback(
@@ -265,19 +387,21 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
       }
       editVersionRef.current += 1;
       localScheduleRef.current = next;
+      quietHoursPendingDrafts.set(sharedDraftKey(accountIdRef.current), next);
+      quietHoursSaveStatuses.set(sharedDraftKey(accountIdRef.current), {
+        status: "saving",
+        error: null,
+      });
       setLocalSchedule(next);
       setSaveError(null);
       setSaveStatus("saving");
       clearTimer();
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
-        const flushAccountId = accountIdRef.current;
-        void enqueueQuietHoursSave(flushAccountId, () =>
-          drainSchedule(flushAccountId),
-        ).catch(() => undefined);
+        void flushSchedule().catch(() => undefined);
       }, SAVE_DEBOUNCE_MS);
     },
-    [clearTimer, drainSchedule, queryClient],
+    [clearTimer, flushSchedule, queryClient],
   );
 
   const setOverride = useCallback(
@@ -311,7 +435,23 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     const accountId = accountIdRef.current;
     return await enqueueQuietHoursSave(accountId, async () => {
       if (accountIdRef.current !== accountId) return false;
-      await drainSchedule(accountId);
+      // Resume restores quiet hours. A pending or failed disable must be
+      // discarded, not retried before removing the override; the explicit
+      // save Retry action remains for learners who still want to disable.
+      if (localScheduleRef.current && !localScheduleRef.current.enabled) {
+        const discarded = localScheduleRef.current;
+        clearTimer();
+        clearSharedDraft(accountId, discarded);
+        localScheduleRef.current = null;
+        disablePendingRef.current = false;
+        editVersionRef.current += 1;
+        setLocalSchedule(null);
+        setSaveStatus("saved");
+        setSaveError(null);
+      }
+      if (localScheduleRef.current) {
+        await drainSchedule(accountId);
+      }
       const nextState = await removeOverrideAsyncRef.current({ accountId });
       return Boolean(nextState?.active);
     });

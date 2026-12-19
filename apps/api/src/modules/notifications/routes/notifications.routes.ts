@@ -351,7 +351,7 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         description:
           "The window in force, if any, is finalized: eligible email items " +
           "queue a pending digest delivery for the worker, and the schedule " +
-          "is disabled. No digest is created when there are no eligible " +
+          "is disabled. No email digest is created when there are no eligible " +
           "email items. Re-enabling restores the saved times and timezone.",
         response: {
           200: jsonResponse(

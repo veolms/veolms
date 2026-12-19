@@ -219,8 +219,10 @@ export function preloadPrerenderedBodies(): Promise<unknown> | null {
     (window.location.pathname === "/settings" ||
       window.location.pathname.startsWith("/settings/"));
   if (isDevelopmentSettingsPage) {
-    // Start loading the page without delaying hydration on it.
-    void settingsPageBody.preload();
+    // Start loading the page without delaying hydration on it. A detached
+    // preload must still consume its own failure so it never emits an
+    // unhandled rejection if the route has not consumed it yet.
+    void settingsPageBody.preload().catch(() => undefined);
   }
   return pending.length ? Promise.all(pending) : null;
 }

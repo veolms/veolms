@@ -1037,37 +1037,31 @@ export function createNotificationService({
               now,
             })
           : undefined;
-      const covered = current !== undefined;
       const open = await quietHoursRepository.findOpenOccurrence(
         transaction,
         userId,
       );
       let keptOpen = false;
       if (open) {
-        const recomputed = await quietHoursRepository.recomputeOccurrenceWindow(
-          transaction,
-          {
+        if (current) {
+          // The edit is still in force: move the retained occurrence to the
+          // exact window the API reports (same row, so held originals stay
+          // attached), even when the new window started on another day.
+          await quietHoursRepository.updateOccurrenceWindow(transaction, {
             occurrenceId: open.id,
-            timezone: resolved,
-            startTime: input.startTime,
-            endTime: input.endTime,
-            now,
-          },
-        );
-        // Finalize the old occurrence when the edit turned suppression off
-        // (disabled, equal times, or the new window no longer covers now) or
-        // when the recomputed end has already passed. Keep it open when the
-        // updated schedule still covers the current instant.
-        if (
-          recomputed &&
-          (!covered || recomputed.scheduled_end_at.getTime() <= now.getTime())
-        ) {
-          await finalizeOccurrence(transaction, recomputed, {
-            endedAt: recomputed.scheduled_end_at,
+            localDate: current.local_date,
+            scheduledStartAt: current.scheduled_start_at,
+            scheduledEndAt: current.scheduled_end_at,
             now,
           });
-        } else if (recomputed) {
           keptOpen = true;
+        } else {
+          // The edit turned suppression off (disabled, equal times, or a
+          // window that does not cover now): finalize the old occurrence.
+          await finalizeOccurrence(transaction, open, {
+            endedAt: now,
+            now,
+          });
         }
       }
       // Saving an in-force schedule must start holding deliveries before the
@@ -1291,6 +1285,47 @@ export function createNotificationService({
       windowEndsAt: window?.scheduled_end_at.toISOString() ?? null,
       override: null,
     };
+  }
+
+  /**
+   * Rechecks one learner's live schedule under the per-user lock and opens
+   * its in-force window when one exists. The effective time is sampled after
+   * the lock is held, so a window that just ended is rejected.
+   */
+  async function openCurrentWindowForUser(
+    transaction: DatabaseExecutor,
+    userId: string,
+  ): Promise<boolean> {
+    await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    const effectiveNow = new Date();
+    const schedule = await quietHoursRepository.findSchedule(
+      transaction,
+      userId,
+    );
+    if (!schedule || !schedule.enabled) return false;
+    const current = await quietHoursRepository.resolveWindowBounds(
+      transaction,
+      {
+        timezone: schedule.timezone,
+        startTime: schedule.start_time,
+        endTime: schedule.end_time,
+        now: effectiveNow,
+      },
+    );
+    if (
+      !current ||
+      current.scheduled_end_at.getTime() <= current.scheduled_start_at.getTime()
+    ) {
+      return false;
+    }
+    const { created } = await quietHoursRepository.openOccurrence(transaction, {
+      userId,
+      localDate: current.local_date,
+      scheduledStartAt: current.scheduled_start_at,
+      scheduledEndAt: current.scheduled_end_at,
+      now: effectiveNow,
+    });
+    return created;
   }
 
   /**
@@ -1557,55 +1592,14 @@ export function createNotificationService({
     });
     for (const window of windows) {
       try {
-        // Serialize with quiet-hours edits and revalidate before publishing
-        // the hold: the learner may have disabled the schedule (or edited it
-        // out of the window) between the scan and this insert. The per-user
-        // lock is the same one the edit paths take, so a disable that commits
-        // first cannot be raced by a stale occurrence.
-        const { created } = await database
+        // Serialize with quiet-hours edits and revalidate under the per-user
+        // lock before publishing the hold; the effective time is sampled
+        // after the lock, so an expired window is never opened.
+        const created = await database
           .transaction()
-          .execute(async (transaction) => {
-            await quietHoursRepository.lockUserQuietHours(
-              transaction,
-              window.user_id,
-            );
-            const schedule = await quietHoursRepository.findSchedule(
-              transaction,
-              window.user_id,
-            );
-            if (!schedule || !schedule.enabled) {
-              return { created: false as const };
-            }
-            // Recompute the current window from the live schedule; only open
-            // it when the schedule still covers now with valid bounds.
-            const current = await quietHoursRepository.resolveWindowBounds(
-              transaction,
-              {
-                timezone: schedule.timezone,
-                startTime: schedule.start_time,
-                endTime: schedule.end_time,
-                now,
-              },
-            );
-            if (
-              !current ||
-              current.scheduled_end_at.getTime() <=
-                current.scheduled_start_at.getTime()
-            ) {
-              return { created: false as const };
-            }
-            const result = await quietHoursRepository.openOccurrence(
-              transaction,
-              {
-                userId: window.user_id,
-                localDate: current.local_date,
-                scheduledStartAt: current.scheduled_start_at,
-                scheduledEndAt: current.scheduled_end_at,
-                now,
-              },
-            );
-            return { created: result.created };
-          });
+          .execute((transaction) =>
+            openCurrentWindowForUser(transaction, window.user_id),
+          );
         if (created) result.opened += 1;
       } catch (error) {
         // One invalid occurrence (an account whose zone or window the edit
@@ -1644,12 +1638,20 @@ export function createNotificationService({
             endedAt: occurrence.scheduled_end_at,
             now,
           });
-          return { kind: "finalized" as const, outcome };
+          // Closing an overdue occurrence frees the user's one-open slot;
+          // immediately open any window that is in force now, before the
+          // email and push claims run in this cycle.
+          const reopened = await openCurrentWindowForUser(
+            transaction,
+            occurrence.user_id,
+          );
+          return { kind: "finalized" as const, outcome, reopened };
         });
       if (outcome.kind !== "finalized") break;
       result.finalized += 1;
       if (outcome.outcome.emailDigestCreated) result.emailDigests += 1;
       if (outcome.outcome.pushDigestCreated) result.pushDigests += 1;
+      if (outcome.reopened) result.opened += 1;
     }
 
     result.recovered = await recoverMissingDigestDeliveries(now, limit);
