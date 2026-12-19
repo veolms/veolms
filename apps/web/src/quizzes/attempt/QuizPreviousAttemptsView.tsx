@@ -62,10 +62,16 @@ export function QuizPreviousAttemptsView({
               : "You have used all attempts for this quiz."}
           </p>
           {bestScore !== null ? (
-            <QuizScoreLine
-              percentage={bestScore}
-              passPercentage={passPercentage}
-            />
+            <>
+              <p className="mt-5 text-left text-[0.6875rem] font-semibold tracking-wide text-(--muted) uppercase">
+                Best try
+              </p>
+              <QuizScoreLine
+                className="mt-1.5"
+                percentage={bestScore}
+                passPercentage={passPercentage}
+              />
+            </>
           ) : null}
           <dl className="mt-4 grid grid-cols-2 gap-2.5 text-left sm:max-w-sm">
             {/* The score line already shows the best score. */}

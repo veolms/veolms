@@ -3,7 +3,8 @@
  * is needed to pass. "Try again" opens the quiz with the last answers already
  * picked, marks the one that was wrong ("Wrong last time", "Your last
  * answer"), and calls a changed pick "Your new answer". Passing on the second
- * try says "You passed" and how many marks this try gained.
+ * try says "You passed" and how many marks this try gained. Opening the quiz
+ * again captions the score line "Best try".
  */
 import type { Page } from "@playwright/test";
 
@@ -97,4 +98,10 @@ test("a learner tries a quiz again with their answers kept", async ({
 
   await expect(page.getByRole("heading", { name: "You passed" })).toBeVisible();
   await expect(page.getByText("+1 this try")).toBeVisible();
+
+  // Opening the quiz again shows where the learner stands: the score line
+  // is captioned as their best try.
+  await page.goto(`/learn/${course.slug}/lecture-2?view=quiz`);
+  await expect(page.getByText("Quiz passed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Best try", { exact: true })).toBeVisible();
 });
