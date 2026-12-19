@@ -120,7 +120,17 @@ export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
   video: ["video/mp4", "video/webm", "video/quicktime"],
-  audio: ["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac"],
+  audio: [
+    "audio/webm",
+    "audio/ogg",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/aac",
+    "audio/wav",
+    "audio/x-wav",
+  ],
   file: [
     "application/pdf",
     "application/zip",

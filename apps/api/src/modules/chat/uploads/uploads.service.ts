@@ -43,7 +43,8 @@ export function looksLikeAudio(head: Uint8Array, mimeType: string): boolean {
   const at = (offset: number, bytes: number[]) =>
     bytes.every((byte, index) => head[offset + index] === byte);
   if (mimeType === "audio/webm") return at(0, [0x1a, 0x45, 0xdf, 0xa3]);
-  if (mimeType === "audio/mp4") return at(4, [0x66, 0x74, 0x79, 0x70]);
+  if (mimeType === "audio/mp4" || mimeType === "audio/x-m4a")
+    return at(4, [0x66, 0x74, 0x79, 0x70]);
   if (mimeType === "audio/ogg") return at(0, [0x4f, 0x67, 0x67, 0x53]);
   return true;
 }
@@ -67,8 +68,12 @@ const EXTENSIONS: Record<string, string> = {
   "audio/webm": ".weba",
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
   "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
   "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
   "application/pdf": ".pdf",
   "application/zip": ".zip",
   "application/msword": ".doc",
