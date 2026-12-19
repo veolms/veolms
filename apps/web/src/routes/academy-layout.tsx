@@ -431,6 +431,9 @@ export default function AcademyLayout() {
     `${location.pathname}${location.search}${location.hash}`,
   );
   const renderedLocationPathRef = useRef(locationPathRef.current);
+  const returnHistoryEntryRef = useRef<{ path: string; index: number } | null>(
+    null,
+  );
   const settingsReturnLocationRef = useRef({
     path: "/",
     left: 0,
@@ -598,6 +601,14 @@ export default function AcademyLayout() {
       path: currentLocationPath,
       section: activeRouteSection ?? null,
     });
+    // Where that page sits in the browser's history, so that minimizing the
+    // player can step back to it instead of pushing it a second time.
+    const historyIndex = (window.history.state as { idx?: unknown } | null)
+      ?.idx;
+    returnHistoryEntryRef.current =
+      typeof historyIndex === "number"
+        ? { path: currentLocationPath, index: historyIndex }
+        : null;
   }, [activeRouteSection, currentLocationPath]);
 
   useEffect(() => {
@@ -1346,12 +1357,27 @@ export default function AcademyLayout() {
       // Go back to the page the player was opened from, exactly where the
       // learner left it.
       const returnLocation = getLearningReturnLocation();
+      // That page is still in the history, under the lesson pages opened
+      // since: step back to it, so the system Back button goes on to the
+      // page before it, not into the lesson again (a push would leave the
+      // lesson in between).
+      const returnEntry = returnHistoryEntryRef.current;
+      const historyIndex = (window.history.state as { idx?: unknown } | null)
+        ?.idx;
+      if (
+        returnEntry?.path === returnLocation.path &&
+        typeof historyIndex === "number" &&
+        historyIndex > returnEntry.index
+      ) {
+        void navigate(returnEntry.index - historyIndex);
+        return;
+      }
       navigateTo(returnLocation.path, {
         exact: true,
         scrollPosition: { left: returnLocation.left, top: returnLocation.top },
       });
     },
-    [navigateTo],
+    [navigate, navigateTo],
   );
 
   // The in-page mini player changes lessons in place. The stored session is
