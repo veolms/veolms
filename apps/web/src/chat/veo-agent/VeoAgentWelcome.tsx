@@ -4,8 +4,8 @@ import { ChatAvatar } from "../ChatAvatar";
 
 /**
  * What an empty agent chat shows: what the agent does, and suggestion chips
- * that start the message (the person finishes it by typing, speaking or
- * attaching a photo, video or file).
+ * that start the message (the person finishes it by typing, or by attaching
+ * a photo, voice note, video or file with a caption).
  */
 export function VeoAgentWelcome({
   info,
@@ -22,8 +22,8 @@ export function VeoAgentWelcome({
       </h2>
       <p className="m-0 text-[0.88rem] text-(--muted)">
         {info.canMakeTasks
-          ? "Tell me what needs doing and who it's for, or what went wrong. Type it, say it, or attach a photo, video or file. I'll show you what I understood, and nothing is made until you confirm."
-          : "Tell me about a problem or share feedback. Type it, say it, or attach a photo, video or file. I'll show you what I understood and send it to the support team once you confirm."}
+          ? "Tell me what needs doing and who it's for, or what went wrong. Type it, or attach a photo, voice note, video or file with a few words as the caption. I'll show you what I understood, and nothing is made until you confirm."
+          : "Tell me about a problem or share feedback. Type it, or attach a photo, voice note, video or file with a few words as the caption. I'll show you what I understood and send it to the support team once you confirm."}
       </p>
       {!info.ready ? (
         <p className="m-0 text-[0.8rem] text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">

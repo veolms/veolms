@@ -844,8 +844,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         .send(VEO_AGENT_USER_ID, roomId, {
           clientId: stableId(`welcome-${roomId}`),
           body: team
-            ? "Hi, I'm the VeoLMS Agent. Write, speak or send a photo, video or file, and I'll set up a task or a support ticket for you to confirm."
-            : "Hi, I'm the VeoLMS Agent. Tell me about a problem or share feedback (you can send photos, video or files too), and I'll send it to the support team once you confirm.",
+            ? "Hi, I'm the VeoLMS Agent. Write what you need. A photo, voice note, video or file works too, with a few words about it as the caption. I'll set up a task or a support ticket for you to confirm."
+            : "Hi, I'm the VeoLMS Agent. Tell me about a problem or share feedback (a photo, video or file works too, with a few words as the caption), and I'll send it to the support team once you confirm.",
         })
         .catch((error) => {
           logger.warn({ err: error }, "veo-agent welcome failed");
