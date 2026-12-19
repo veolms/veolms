@@ -14,10 +14,10 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
     JSON.stringify(base.contributes).replace(/\bveolms\b/g, flavour.name),
   );
   contributes.viewsContainers.activitybar[0].title = flavour.displayName;
-  // One ProCodrr icon: the side bar and the lab panel show the same mark.
+  // One ProCodrr icon: the side bar and the lab and quiz panels show the same mark.
   const mark = `media/${flavour.activityIcon ?? flavour.name}.svg`;
   contributes.viewsContainers.activitybar[0].icon = mark;
-  contributes.viewsContainers.panel[0].icon = mark;
+  for (const panel of contributes.viewsContainers.panel) panel.icon = mark;
   for (const c of contributes.commands) c.category = flavour.displayName;
 
   if (flavour.fixedSite) {

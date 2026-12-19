@@ -41,6 +41,20 @@ export interface NotesDeps {
 export type NotesArgs = Omit<TryLink, "index">;
 type Message = { message: string };
 
+/** The lesson's title as a file name for the reading view's tab: nothing a file name cannot hold. */
+export function noteFileName(title: string): string {
+  const name = [
+    ...title
+      .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ]
+    .slice(0, 60)
+    .join("")
+    .replace(/[. ]+$/, "");
+  return name || "Notes";
+}
+
 type Loaded =
   | { account: string; doc: LessonNoteDoc }
   | { account: string; offline: true }
@@ -105,10 +119,23 @@ export function createNotes(deps: NotesDeps) {
     }
   }
 
+  /** What the learner sees as the notes' name: the lesson's title, or "Notes" when it is not at hand. */
+  async function nameOf({ site, courseId, lessonId }: NotesArgs) {
+    try {
+      const outline = await deps.outline(site, courseId);
+      const lesson = outline.sections
+        .flatMap((s) => s.lessons)
+        .find((l) => l.id === lessonId);
+      return noteFileName(lesson?.title ?? "");
+    } catch {
+      return noteFileName("");
+    }
+  }
+
   /** The notes to show: from the site and saved, else this account's saved copy. */
   async function open(
     args: NotesArgs,
-  ): Promise<{ markdown: string } | Message | undefined> {
+  ): Promise<{ markdown: string; name: string } | Message | undefined> {
     const got = await load(args);
     if (!got || "message" in got) return got;
     const base = copyBase(got.account, args.site, args.lessonId);
@@ -116,7 +143,10 @@ export function createNotes(deps: NotesDeps) {
       const saved = await readSaved(`${base}.md`);
       return saved === undefined
         ? { message: NEEDS_INTERNET }
-        : { markdown: `${SAVED_COPY_LINE}\n\n${saved}` };
+        : {
+            markdown: `${SAVED_COPY_LINE}\n\n${saved}`,
+            name: await nameOf(args),
+          };
     }
     const markdown = render(args, got.doc);
     try {
@@ -127,7 +157,7 @@ export function createNotes(deps: NotesDeps) {
     } catch (error) {
       deps.log(`notes: could not keep a saved copy — ${String(error)}`);
     }
-    return { markdown };
+    return { markdown, name: await nameOf(args) };
   }
 
   async function savedDoc(base: string): Promise<LessonNoteDoc | undefined> {
@@ -201,11 +231,20 @@ export function createNotes(deps: NotesDeps) {
 
 export type Notes = ReturnType<typeof createNotes>;
 
-/** Reading a note takes focus mode from a quiz, so the quiz ends first (as when a lab does). */
-export async function enterReading(deps: {
-  endQuiz(): void;
-  focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
+/**
+ * Reading a note ends a quiz on screen, and the focus mode that quiz set up
+ * (as Esc Esc does). A lab's focus mode stays: its notes open beside it.
+ */
+export async function startReading(deps: {
+  endQuiz(): boolean;
+  focus: { leave(): Promise<void> };
+  log(line: string): void;
 }): Promise<void> {
-  deps.endQuiz();
-  await deps.focus.enter({ folder: "", files: [] });
+  if (!deps.endQuiz()) return;
+  try {
+    await deps.focus.leave();
+  } catch (error) {
+    // The notes still open; leaving put back what it could.
+    deps.log(`notes: could not leave focus mode — ${String(error)}`);
+  }
 }

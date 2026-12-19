@@ -55,8 +55,27 @@ describe("quiz in the manifest", () => {
     }
   });
 
-  it("shows the strip while a quiz is open", () => {
-    const [view] = pro.contributes.views["procodrr-focus"];
-    assert.ok(view.when.split(" || ").includes("procodrr.inQuiz"));
+  it("a quiz has its own panel tab, called Quiz, and the Lab tab steps aside while it is open", () => {
+    for (const [m, own] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      // VS Code labels a panel tab with its container's title and never with the view's, so the quiz needs a container of its own.
+      assert.deepEqual(
+        m.contributes.viewsContainers.panel.map((c: any) => c.title),
+        ["Lab", "Quiz"],
+      );
+      const [lab] = m.contributes.views[`${own}-focus`];
+      const [quiz, ...more] = m.contributes.views[`${own}-quiz`];
+      assert.equal(more.length, 0);
+      assert.equal(quiz.id, `${own}.quizStrip`);
+      assert.equal(quiz.name, "Quiz");
+      assert.equal(quiz.when, `${own}.inQuiz`);
+      assert.equal(lab.id, `${own}.strip`);
+      assert.equal(
+        lab.when,
+        `(${own}.focus || ${own}.inLab) && !${own}.inQuiz`,
+      );
+    }
   });
 });

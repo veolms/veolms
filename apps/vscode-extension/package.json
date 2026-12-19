@@ -31,6 +31,11 @@
           "id": "veolms-focus",
           "title": "Lab",
           "icon": "media/veolms.svg"
+        },
+        {
+          "id": "veolms-quiz",
+          "title": "Quiz",
+          "icon": "media/veolms.svg"
         }
       ]
     },
@@ -40,7 +45,15 @@
           "id": "veolms.strip",
           "name": "Lab",
           "type": "webview",
-          "when": "veolms.focus || veolms.inLab || veolms.inQuiz"
+          "when": "(veolms.focus || veolms.inLab) && !veolms.inQuiz"
+        }
+      ],
+      "veolms-quiz": [
+        {
+          "id": "veolms.quizStrip",
+          "name": "Quiz",
+          "type": "webview",
+          "when": "veolms.inQuiz"
         }
       ],
       "veolms": [

@@ -42,13 +42,15 @@ export const TASK_SCHEME = `${FLAVOUR.name}-task`;
 /** The small view in the panel area: task, Run & check, score, attempts. */
 export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
+  // A quiz has a panel tab of its own: VS Code titles a tab by its container, so the Lab tab cannot say Quiz.
+  let quizView: vscode.WebviewView | undefined;
   let current: { state: LabState; folder: string; labKey: string } | undefined;
   const runStates = new Map<string, RunState>();
   // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
   let viewing:
     { n: number; who: Account; attemptId: string | null } | undefined;
   const tasks = new Map<string, string>(); // hash -> statement
-  // While a quiz is open the strip shows it, not the lab; the quiz view owns the model.
+  // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
   let quiz:
     { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
 
@@ -65,12 +67,17 @@ export function createStripView(deps: StripDeps) {
   };
 
   async function render(): Promise<void> {
-    if (!view) return;
-    const webview = view.webview;
     if (quiz) {
-      webview.html = quizStripHtml(quiz.model, deps.nonce(), webview.cspSource);
+      if (quizView)
+        quizView.webview.html = quizStripHtml(
+          quiz.model,
+          deps.nonce(),
+          quizView.webview.cspSource,
+        );
       return;
     }
+    if (!view) return;
+    const webview = view.webview;
     if (!current) {
       webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
       return;
@@ -98,12 +105,13 @@ export function createStripView(deps: StripDeps) {
     );
   }
 
+  function handleQuiz(raw: unknown): void {
+    if (!quiz) return;
+    const m = parseQuizStripMessage(raw, quiz.model);
+    if (m) quiz.send(m);
+  }
+
   async function handle(raw: unknown): Promise<void> {
-    if (quiz) {
-      const m = parseQuizStripMessage(raw, quiz.model);
-      if (m) quiz.send(m);
-      return;
-    }
     if (!current) return;
     const m = parseStripMessage(
       raw,
@@ -172,6 +180,16 @@ export function createStripView(deps: StripDeps) {
     await render();
   }
 
+  async function resolveQuiz(v: vscode.WebviewView): Promise<void> {
+    quizView = v;
+    v.webview.options = { enableScripts: true, localResourceRoots: [] };
+    v.webview.onDidReceiveMessage((m: unknown) => handleQuiz(m));
+    v.onDidDispose(() => {
+      if (quizView === v) quizView = undefined;
+    });
+    await render();
+  }
+
   return {
     retarget,
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
@@ -200,6 +218,9 @@ export function createStripView(deps: StripDeps) {
         changed,
         vscode.window.registerWebviewViewProvider(id("strip"), {
           resolveWebviewView: (v) => resolve(v),
+        }),
+        vscode.window.registerWebviewViewProvider(id("quizStrip"), {
+          resolveWebviewView: (v) => resolveQuiz(v),
         }),
         vscode.workspace.registerTextDocumentContentProvider(TASK_SCHEME, {
           provideTextDocumentContent: (uri) =>

@@ -137,14 +137,11 @@ describe("display name", () => {
 describe("icons", () => {
   it("shows the ProCodrr mark in the ProCodrr build and keeps the VeoLMS icon", () => {
     for (const c of ["activitybar", "panel"] as const) {
-      assert.equal(
-        pro.contributes.viewsContainers[c][0].icon,
-        "media/procodrr-mark.svg",
-      );
-      assert.equal(
-        veo.contributes.viewsContainers[c][0].icon,
-        "media/veolms.svg",
-      );
+      // The panel has two containers (Lab and Quiz): both wear the mark.
+      for (const container of pro.contributes.viewsContainers[c])
+        assert.equal(container.icon, "media/procodrr-mark.svg");
+      for (const container of veo.contributes.viewsContainers[c])
+        assert.equal(container.icon, "media/veolms.svg");
     }
     const svg = read("../../media/procodrr-mark.svg");
     assert.ok(svg.includes('viewBox="0 0 24 24"'));
@@ -155,7 +152,7 @@ describe("icons", () => {
     for (const m of [pro, veo]) {
       const paths = [
         m.contributes.viewsContainers.activitybar[0].icon,
-        m.contributes.viewsContainers.panel[0].icon,
+        ...m.contributes.viewsContainers.panel.map((c: any) => c.icon),
         ...(m.icon ? [m.icon] : []),
       ];
       for (const path of paths)

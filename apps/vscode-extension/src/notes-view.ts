@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 
 import { FLAVOUR } from "./flavour.ts";
 import { OpenFileError } from "./local-fs.ts";
-import { enterReading, type Notes } from "./notes.ts";
+import { startReading, type Notes } from "./notes.ts";
 import type { OpenArgs } from "./tree-model.ts";
 import type { TryLink } from "./try-link.ts";
 
@@ -11,9 +11,9 @@ export const NOTES_SCHEME = `${FLAVOUR.name}-notes`;
 
 export interface NotesViewDeps {
   notes: Pick<Notes, "open" | "tryIt">;
-  focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
-  /** A quiz on screen ends when a note is read: the strip and the reading view are not shared. */
-  endQuiz(): void;
+  focus: { leave(): Promise<void> };
+  /** A quiz on screen ends when a note is read: the strip and the reading view are not shared. True when one was on screen. */
+  endQuiz(): boolean;
   /** A folder of code examples was made: Run works for its files. */
   registerExamples(folder: string): void;
   showInfo(message: string): void;
@@ -32,14 +32,15 @@ export function createNotesView(deps: NotesViewDeps) {
       const out = await deps.notes.open(args);
       if (!out) return;
       if ("message" in out) return deps.showInfo(out.message);
+      // The tab is named after its last part: the lesson's title. The lesson's id keeps two lessons apart.
       const uri = vscode.Uri.from({
         scheme: NOTES_SCHEME,
-        path: `/${args.lessonId}.md`,
+        path: `/${args.lessonId}/${out.name}.md`,
       });
       docs.set(uri.path, out.markdown);
       // A preview that is already open shows the new text.
       changed.fire(uri);
-      await enterReading(deps);
+      await startReading(deps);
       await vscode.commands.executeCommand("markdown.showPreview", uri);
     } catch (error) {
       deps.log(`notes: could not open — ${String(error)}`);

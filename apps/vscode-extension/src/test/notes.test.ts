@@ -15,7 +15,12 @@ import { after, beforeEach, describe, it } from "node:test";
 import { ApiError, WrongAccountError } from "../api.ts";
 import { sha256 } from "../local-fs.ts";
 import { collectCodeBlocks } from "../quiz-examples.ts";
-import { createNotes, enterReading, SAVED_COPY_LINE } from "../notes.ts";
+import {
+  createNotes,
+  noteFileName,
+  SAVED_COPY_LINE,
+  startReading,
+} from "../notes.ts";
 import { parseTryLink } from "../try-link.ts";
 import { lessonNoteDocSchema } from "@veolms/contracts";
 import { noteToMarkdown } from "@veolms/lesson-notes";
@@ -122,6 +127,28 @@ describe("opening a lesson's notes", () => {
         [SITE, COURSE, LESSON, 1],
       ],
     );
+  });
+
+  it("names the document after the lesson, not its id", async () => {
+    const { notes } = await setup().build();
+    const out = (await notes.open(args)) as { name: string };
+    assert.equal(out.name, "Streams");
+  });
+
+  it("falls back to Notes when the lesson's title cannot be read", async () => {
+    const { notes } = await setup({ outlineFails: true }).build();
+    const out = (await notes.open(args)) as { markdown: string; name: string };
+    assert.match(out.markdown, /two\(\);/);
+    assert.equal(out.name, "Notes");
+  });
+
+  it("names the saved copy after the lesson too", async () => {
+    const t = setup();
+    const { notes } = await t.build();
+    await notes.open(args);
+    t.state.fail = () => new ApiError(0, "offline");
+    const out = (await notes.open(args)) as { name: string };
+    assert.equal(out.name, "Streams");
   });
 
   it("asks the site as the account that is signed in now", async () => {
@@ -468,29 +495,65 @@ describe("Try it", () => {
   });
 });
 
-describe("entering the reading view", () => {
-  it("ends a quiz session before it takes focus mode, as a lab does", async () => {
-    const calls: string[] = [];
-    await enterReading({
-      endQuiz: () => calls.push("endQuiz"),
-      focus: {
-        enter: async (lab) => {
-          calls.push(`enter ${JSON.stringify(lab)}`);
-        },
-      },
-    });
-    assert.deepEqual(calls, ["endQuiz", 'enter {"folder":"","files":[]}']);
+describe("a note's file name", () => {
+  it("keeps a plain title, letters of any language included", () => {
+    assert.equal(noteFileName("Streams and pipes"), "Streams and pipes");
+    assert.equal(noteFileName("स्ट्रीम्स 2"), "स्ट्रीम्स 2");
   });
 
-  it("still ended the quiz when focus mode could not be entered", async () => {
-    const calls: string[] = [];
-    await assert.rejects(
-      enterReading({
-        endQuiz: () => calls.push("endQuiz"),
-        focus: { enter: () => Promise.reject(new Error("no")) },
-      }),
-      /no/,
+  it("drops what a file name cannot hold and squeezes spaces", () => {
+    assert.equal(
+      noteFileName('  a/b\\c:d*e?f"g<h>i|j \n k  '),
+      "a b c d e f g h i j k",
     );
-    assert.deepEqual(calls, ["endQuiz"]);
+    assert.equal(noteFileName("What is a promise?..."), "What is a promise");
+  });
+
+  it("is never empty and never long", () => {
+    assert.equal(noteFileName(""), "Notes");
+    assert.equal(noteFileName(' /\\:*?"<>| '), "Notes");
+    assert.equal(noteFileName("x".repeat(200)).length, 60);
+  });
+});
+
+describe("opening the reading view", () => {
+  const fake = (quiz: boolean, leave?: () => Promise<void>) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      deps: {
+        endQuiz: () => {
+          calls.push("endQuiz");
+          return quiz;
+        },
+        focus: {
+          leave:
+            leave ??
+            (async () => {
+              calls.push("leave");
+            }),
+        },
+        log: (line: string) => calls.push(`log ${line}`),
+      },
+    };
+  };
+
+  it("ends a quiz on screen together with the focus mode that quiz set up", async () => {
+    const t = fake(true);
+    await startReading(t.deps);
+    assert.deepEqual(t.calls, ["endQuiz", "leave"]);
+  });
+
+  it("leaves the focus mode of a lab alone", async () => {
+    const t = fake(false);
+    await startReading(t.deps);
+    assert.deepEqual(t.calls, ["endQuiz"]);
+  });
+
+  it("still lets the notes open when focus mode could not be left", async () => {
+    const t = fake(true, () => Promise.reject(new Error("no")));
+    await startReading(t.deps);
+    assert.equal(t.calls[0], "endQuiz");
+    assert.match(t.calls[1]!, /^log .*no/);
   });
 });
