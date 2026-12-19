@@ -169,7 +169,7 @@ export function MediaViewer({
         : item.name
       : (sender ?? item.name);
   const when = item.sentAt
-    ? `${dayLabel(item.sentAt)} at ${messageTime(item.sentAt)}`
+    ? `${dayLabel(item.sentAt)}${phone ? ", " : " at "}${messageTime(item.sentAt)}`
     : item.kind === "file"
       ? formatBytes(item.attachment.size)
       : null;
@@ -236,13 +236,15 @@ export function MediaViewer({
           ) : null}
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-[15px] font-semibold">{title}</span>
-            <span className="truncate text-xs text-white/70">
-              {[
-                when,
-                items.length > 1 ? `${index + 1} of ${items.length}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+            <span className="flex min-w-0 items-center text-xs text-white/70">
+              {when ? <span className="min-w-0 truncate">{when}</span> : null}
+              {items.length > 1 ? (
+                <span className="shrink-0 whitespace-pre">
+                  {when
+                    ? ` · ${index + 1} of ${items.length}`
+                    : `${index + 1} of ${items.length}`}
+                </span>
+              ) : null}
             </span>
           </span>
           <MediaViewerBar
@@ -267,11 +269,11 @@ export function MediaViewer({
               ? "touch-none"
               : "touch-pan-y",
             // A phone's photo or video takes the whole width (WhatsApp); a
-            // wider screen leaves a margin round it. Give a phone video with
-            // no caption a touch of bottom clearance so its scrubber dot at
-            // 0:00 is not clipped by overflow-hidden.
+            // wider screen leaves a margin round it. Give a phone video bottom
+            // clearance so its scrubber dot (translated half-height below the
+            // video box) is never clipped by overflow-hidden.
             item.kind !== "file" && !phone ? "p-4" : "",
-            phone && item.kind === "video" && !caption ? "pb-2.5" : "",
+            phone && item.kind === "video" ? "pb-3" : "",
           )}
         >
           {index > 0 && !phone ? (
