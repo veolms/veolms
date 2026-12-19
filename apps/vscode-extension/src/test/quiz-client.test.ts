@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import { createQuizController } from "../quiz-client.ts";
 import type { QuestionCode } from "../quiz-model.ts";
 import type { QuizStripModel } from "../quiz-strip-html.ts";
@@ -18,6 +18,8 @@ const ATTEMPT = uid(4);
 const Q1 = uid(11);
 const Q2 = uid(12);
 const OPT = (q: number, o: number) => uid(q * 100 + o);
+/** The learner's history, asked for this quiz only. */
+const HISTORY = `GET /me/quizzes/history?assignmentId=${ASSIGNMENT}`;
 
 const assignment = (over: Record<string, unknown> = {}) => ({
   id: ASSIGNMENT,
@@ -105,7 +107,6 @@ const result = (over: Record<string, unknown> = {}) => ({
 });
 const historyEntry = (over: Record<string, unknown> = {}) => ({
   id: uid(40),
-  assignmentId: ASSIGNMENT,
   attemptNumber: 1,
   status: "graded",
   score: 66.6,
@@ -121,7 +122,7 @@ function setup(routes: Record<string, Reply> = {}) {
     Object.entries({
       [`GET /courses/${COURSE}/quiz-assignments`]: [assignment()],
       "GET /me/quizzes": mine(),
-      "GET /me/quizzes/history": [],
+      [HISTORY]: [],
       [`POST /quiz-assignments/${ASSIGNMENT}/attempts`]: attempt(),
       [`PUT /quiz-attempts/${ATTEMPT}/answers`]: { saved: true },
       [`POST /quiz-attempts/${ATTEMPT}/submit`]: result(),
@@ -283,6 +284,91 @@ describe("quiz controller: opening", () => {
     assert.equal(t.count(START), 0);
   });
 
+  /** A quiz taken twice: the newest try (attempt 2) first, as the server lists them. */
+  const finishedQuiz = (over: Record<string, unknown> = {}) =>
+    setup({
+      "GET /me/quizzes": mine({
+        attemptCount: 2,
+        latestAttemptStatus: "graded",
+        bestScore: 66.6,
+        latestPassed: false,
+      }),
+      [HISTORY]: [
+        historyEntry({
+          id: uid(42),
+          attemptNumber: 2,
+          score: 20,
+          passed: false,
+        }),
+        historyEntry({ id: uid(41), attemptNumber: 1, score: 66.6 }),
+      ],
+      [`GET /quiz-attempts/${uid(42)}/result`]: result({
+        attemptId: uid(42),
+        attemptNumber: 2,
+        percentage: 20,
+        passed: false,
+      }),
+      ...over,
+    });
+  const post = (t: ReturnType<typeof setup>) =>
+    t.calls.filter((c) => c.key.startsWith("POST "));
+
+  it("a finished quiz shows its past attempts on open and makes no POST", async () => {
+    const t = finishedQuiz();
+    await t.open();
+    assert.deepEqual(post(t), []);
+    const m = t.last();
+    assert.equal(m.kind, "result");
+    const shown = m as Extract<QuizStripModel, { kind: "result" }>;
+    assert.equal(shown.result.attemptId, uid(42), "the newest try");
+    assert.deepEqual(shown.history, [
+      { attemptId: uid(42), label: "Attempt 2: 20%, not passed" },
+      { attemptId: uid(41), label: "Attempt 1: 67%, passed" },
+    ]);
+    assert.equal(shown.canRetry, false, "both attempts are used");
+    // An older try can be looked at from there.
+    t.table.set(
+      `GET /quiz-attempts/${uid(41)}/result`,
+      result({ attemptId: uid(41) }),
+    );
+    await t.controller.handle({ type: "view", attemptId: uid(41) });
+    assert.equal(
+      (t.last() as { result: { attemptId: string } }).result.attemptId,
+      uid(41),
+    );
+    assert.deepEqual(post(t), []);
+  });
+
+  it("a finished quiz with attempts left offers Try again, and only that press starts one", async () => {
+    const t = finishedQuiz({
+      "GET /me/quizzes": mine({ attemptCount: 1, latestPassed: true }),
+      [HISTORY]: [historyEntry({ id: uid(41), attemptNumber: 1 })],
+      [`GET /quiz-attempts/${uid(41)}/result`]: result({
+        attemptId: uid(41),
+      }),
+    });
+    await t.open();
+    assert.deepEqual(post(t), []);
+    assert.equal(
+      (t.last() as Extract<QuizStripModel, { kind: "result" }>).canRetry,
+      true,
+    );
+    await t.controller.handle({ type: "retry" });
+    assert.equal(t.count(START), 1);
+    assert.equal(t.lastQuestion().session.attemptId, ATTEMPT);
+  });
+
+  it("a finished quiz whose past attempts cannot be read still starts nothing", async () => {
+    const t = finishedQuiz({
+      [HISTORY]: () => {
+        throw new ApiError(500, "boom");
+      },
+    });
+    await t.open();
+    assert.deepEqual(post(t), []);
+    assert.equal(t.last().kind, "message");
+  });
+
   it("every call is made for the account that opened it", async () => {
     const t = setup();
     await t.open();
@@ -394,9 +480,9 @@ describe("quiz controller: opening", () => {
     assert.equal(t.calls.length, 0);
   });
 
-  it("lists this quiz's past attempts in plain words, and ignores other quizzes", async () => {
+  it("lists this quiz's past attempts in plain words, asking the server for this quiz only", async () => {
     const t = setup({
-      "GET /me/quizzes/history": [
+      [HISTORY]: [
         historyEntry({ id: uid(41), attemptNumber: 1, score: 66.6 }),
         historyEntry({
           id: uid(42),
@@ -411,10 +497,10 @@ describe("quiz controller: opening", () => {
           score: 0,
           passed: false,
         }),
-        historyEntry({ id: uid(44), assignmentId: uid(99) }),
       ],
     });
     await t.open();
+    assert.equal(t.count(HISTORY), 1);
     assert.deepEqual(t.lastQuestion().history, [
       { attemptId: uid(41), label: "Attempt 1: 67%, passed" },
       { attemptId: uid(42), label: "Attempt 2: 20%, not passed" },
@@ -422,16 +508,9 @@ describe("quiz controller: opening", () => {
     ]);
   });
 
-  it("shows no past attempts from a server that does not say which quiz", async () => {
-    const { assignmentId: _gone, ...unnamed } = historyEntry({ id: uid(41) });
-    const t = setup({ "GET /me/quizzes/history": [unnamed] });
-    await t.open();
-    assert.deepEqual(t.lastQuestion().history, []);
-  });
-
   it("still opens when the past attempts cannot be read", async () => {
     const t = setup({
-      "GET /me/quizzes/history": () => {
+      [HISTORY]: () => {
         throw new ApiError(500, "boom");
       },
     });
@@ -547,6 +626,25 @@ describe("quiz controller: answering", () => {
       t.calls.map((c) => c.key).filter((k) => k === PUT || k === SUBMIT),
       [PUT, SUBMIT],
     );
+  });
+
+  it("a save refused for another account, before the repaint's account check ends, leaves no unhandled rejection", async () => {
+    const t = setup();
+    await t.open();
+    t.state.slowWho = true;
+    t.table.set(PUT, () => {
+      throw new WrongAccountError(SITE);
+    });
+    const loose: unknown[] = [];
+    const catcher = (e: unknown) => void loose.push(e);
+    process.on("unhandledRejection", catcher);
+    try {
+      await t.controller.handle({ type: "pick", n: 2 });
+      await new Promise((r) => setImmediate(r)); // node reports a loose rejection by now
+    } finally {
+      process.off("unhandledRejection", catcher);
+    }
+    assert.deepEqual(loose, []);
   });
 
   it("drops the save's answer when the account changed meanwhile", async () => {
@@ -762,7 +860,7 @@ describe("quiz controller: submitting", () => {
 
   it("looks at a past attempt, and goes back to the one in progress", async () => {
     const t = setup({
-      "GET /me/quizzes/history": [
+      [HISTORY]: [
         historyEntry({ id: uid(41), attemptNumber: 1 }),
         historyEntry({
           id: ATTEMPT,

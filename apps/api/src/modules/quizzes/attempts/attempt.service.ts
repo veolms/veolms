@@ -852,7 +852,6 @@ export function createAttemptService(options: QuizServiceOptions) {
     );
     return attempts.map((attempt) => ({
       id: attempt.id,
-      assignmentId: attempt.assignment_id,
       attemptNumber: attempt.attempt_number,
       status: attempt.status,
       score: Number(attempt.score_percentage ?? 0),

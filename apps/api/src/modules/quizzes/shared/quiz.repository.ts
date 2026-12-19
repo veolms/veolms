@@ -1147,7 +1147,6 @@ export async function listAttemptHistory(
     .selectFrom("quiz_attempts")
     .select([
       "quiz_attempts.id",
-      "quiz_attempts.assignment_id",
       "quiz_attempts.attempt_number",
       "quiz_attempts.status",
       "quiz_attempts.score_percentage",

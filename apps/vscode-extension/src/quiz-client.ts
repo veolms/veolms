@@ -7,7 +7,6 @@ import {
   quizResultSchema,
   type LearnerQuizAttempt,
   type MyQuizAssignment,
-  type QuizHistoryEntry,
   type QuizResult,
 } from "@veolms/contracts";
 
@@ -58,7 +57,7 @@ const message = (
   ...more,
 });
 
-/** Opening a quiz that was already taken does not spend another attempt: the learner chooses. */
+/** Only when the past attempts cannot be read: a quiz already taken does not spend another attempt, the learner chooses. */
 const taken = (entry: MyQuizAssignment, maxAttempts: number): Message => {
   const left = entry.attemptCount < maxAttempts;
   const best =
@@ -99,7 +98,9 @@ type State = {
   queue: Promise<unknown>;
 };
 
-const label = (h: QuizHistoryEntry) =>
+const label = (
+  h: ReturnType<typeof quizHistoryResponseSchema.parse>[number],
+) =>
   h.status === "in_progress"
     ? `Attempt ${h.attemptNumber}: in progress`
     : `Attempt ${h.attemptNumber}: ${Math.round(h.score)}%, ${h.passed ? "passed" : "not passed"}`;
@@ -197,15 +198,14 @@ export function createQuizController(deps: QuizDeps) {
 
   async function loadHistory(st: State) {
     try {
+      // The server lists this quiz's attempts only, newest first.
       const all = await deps.api.get(
         st.args.site,
-        "/me/quizzes/history",
+        `/me/quizzes/history?assignmentId=${encodeURIComponent(st.args.assignmentId)}`,
         quizHistoryResponseSchema,
         st.account,
       );
-      st.history = all
-        .filter((h) => h.assignmentId === st.args.assignmentId)
-        .map((h) => ({ attemptId: h.id, label: label(h) }));
+      st.history = all.map((h) => ({ attemptId: h.id, label: label(h) }));
     } catch {
       st.history = [];
     }
@@ -225,6 +225,14 @@ export function createQuizController(deps: QuizDeps) {
       st.screen = "result";
       deps.terminal.write(resultLines(result));
     }
+  }
+
+  /** A finished try's result, with the past attempts to pick from; nothing is spent. */
+  function showPast(st: State, result: QuizResult) {
+    if (result.beingChecked) return showResult(st, result);
+    st.used = Math.max(st.used, result.attemptNumber);
+    st.result = result;
+    st.screen = "result";
   }
 
   const readResult = (st: State, attemptId: string) =>
@@ -265,11 +273,13 @@ export function createQuizController(deps: QuizDeps) {
 
   async function save(st: State, questionId: string) {
     st.saving++;
-    // Queued before the first await: a submit right behind it must go out after it.
-    const saved = putAnswer(st, questionId);
     try {
-      await paint(st); // the pick is on screen before the save ends
-      await saved;
+      // Queued before the first await (a submit right behind it must go out after it), and
+      // joined at once so a quick failure is never left without a handler.
+      await Promise.all([
+        putAnswer(st, questionId),
+        paint(st), // the pick is on screen before the save ends
+      ]);
     } catch (e) {
       if (e instanceof WrongAccountError) return; // nothing to show
       throw e;
@@ -386,10 +396,14 @@ export function createQuizController(deps: QuizDeps) {
               account,
             ),
           );
-        else if (entry && entry.attemptCount > 0)
-          st.text = taken(entry, st.maxAttempts);
-        else await startAttempt(st);
-        if (!st.text) await loadHistory(st);
+        else if (!entry?.attemptCount) await startAttempt(st);
+        await loadHistory(st);
+        if (!st.session && entry) {
+          // Taken before: show the newest try, with the older ones to pick; Try again is the learner's call.
+          const newest = st.history[0];
+          if (newest) showPast(st, await readResult(st, newest.attemptId));
+          else st.text = taken(entry, st.maxAttempts);
+        }
       }
     } catch (e) {
       st.text = failure(e) ?? undefined;
@@ -464,12 +478,7 @@ export function createQuizController(deps: QuizDeps) {
           }
           const result = await readResult(st, m.attemptId);
           if (!(await fresh(st))) return;
-          if (result.beingChecked) showResult(st, result);
-          else {
-            st.used = Math.max(st.used, result.attemptNumber);
-            st.result = result;
-            st.screen = "result";
-          }
+          showPast(st, result);
           return await paint(st);
         }
       }
