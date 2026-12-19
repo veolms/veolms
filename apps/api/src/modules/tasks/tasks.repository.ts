@@ -772,3 +772,25 @@ export async function copyChatFilesToTask(
     on conflict do nothing
   `.execute(database);
 }
+
+/**
+ * An open task of this person made in the last two weeks whose title is
+ * nearly the same (trigram similarity), newest first.
+ */
+export async function findSimilarOpen(
+  database: DatabaseExecutor,
+  assigneeId: string | null,
+  title: string,
+) {
+  const result = await sql<{ id: string; title: string }>`
+    select id::text as id, title
+    from tasks
+    where status <> 'done'
+      and created_at > now() - interval '14 days'
+      and assignee_id is not distinct from ${assigneeId}::uuid
+      and similarity(lower(title), lower(${title})) >= 0.6
+    order by similarity(lower(title), lower(${title})) desc, id desc
+    limit 1
+  `.execute(database);
+  return result.rows[0] ?? null;
+}
