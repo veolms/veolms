@@ -1,11 +1,13 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePlayerController } from "../react/context";
+import { setLoaderVisible } from "../react/loaderVisibility";
 import { useAwaitingFirstFrame } from "../react/useAwaitingFirstFrame";
 import { usePlayerState } from "../react/usePlayerState";
 import { classNames } from "../utils/classNames";
 import {
   isCurrentPositionBuffered,
   isPlaybackStalled,
+  isSeekAwaitingData,
 } from "../core/playbackStall";
 
 export interface BufferingIndicatorProps {
@@ -22,7 +24,7 @@ export interface VideoLoadingSpinnerProps {
   className?: string;
 }
 
-const FIRST_FRAME_HIDE_TIMEOUT_MS = 800;
+const FIRST_FRAME_HIDE_TIMEOUT_MS = 400;
 
 export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   className,
@@ -67,6 +69,7 @@ export function BufferingIndicator({
     initialLoading,
     playInFlight,
     playbackHasBegun,
+    seekPending,
     startPending,
     waitingForMedia,
   } = usePlayerState(
@@ -83,10 +86,18 @@ export function BufferingIndicator({
         !snapshot.media.paused &&
         !snapshot.media.ended &&
         !currentPositionBuffered;
+      // A seek to a place not yet fetched: the loader is up from the moment
+      // the finger leaves the timeline, with the play button already away
+      // (LessonCentralControls), not a beat behind it.
+      const seekPending =
+        snapshot.media.error === null &&
+        !snapshot.ui.scrubbing &&
+        isSeekAwaitingData(snapshot.media);
       return {
         initialLoading,
         playInFlight,
         playbackHasBegun,
+        seekPending,
         startPending,
         // A player that has failed is not waiting for anything: it says
         // so, and a spinner turning over that message would say it is
@@ -95,13 +106,17 @@ export function BufferingIndicator({
         waitingForMedia:
           snapshot.media.error === null &&
           !snapshot.ui.scrubbing &&
-          (initialLoading || playInFlight || isPlaybackStalled(snapshot.media)),
+          (initialLoading ||
+            playInFlight ||
+            seekPending ||
+            isPlaybackStalled(snapshot.media)),
       };
     },
     (left, right) =>
       left.initialLoading === right.initialLoading &&
       left.playInFlight === right.playInFlight &&
       left.playbackHasBegun === right.playbackHasBegun &&
+      left.seekPending === right.seekPending &&
       left.startPending === right.startPending &&
       left.waitingForMedia === right.waitingForMedia,
   );
@@ -112,6 +127,7 @@ export function BufferingIndicator({
   const immediate =
     delay <= 0 ||
     firstFrameWait ||
+    seekPending ||
     (immediatePlayWaits && (initialLoading || playInFlight));
   const [visible, setVisible] = useState(() => waiting && immediate);
   const visibleRef = useRef(visible);
@@ -120,7 +136,11 @@ export function BufferingIndicator({
   // run when that effect reads these refs.
   useEffect(() => {
     visibleRef.current = visible;
-    if (playInFlight || firstFrameWait) {
+    // Held for the first picture only on a newly opened video, whose frame
+    // is not there yet. After a seek the new frame is already showing when
+    // the data arrives, and the play button comes back then (see
+    // LessonCentralControls), so the loader goes with it, not after it.
+    if (firstFrameWait) {
       holdForFirstFrameRef.current = true;
     }
   });
@@ -160,6 +180,15 @@ export function BufferingIndicator({
       window.clearTimeout(timeoutId);
     };
   }, [controller, delay, immediate, playbackHasBegun, waiting]);
+
+  // Told to the play button in the middle, which steps aside for it.
+  useLayoutEffect(() => {
+    setLoaderVisible(controller, visible);
+  }, [controller, visible]);
+  useLayoutEffect(
+    () => () => setLoaderVisible(controller, false),
+    [controller],
+  );
 
   const label = initialLoading ? "Loading video" : "Buffering video";
 

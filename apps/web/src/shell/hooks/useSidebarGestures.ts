@@ -21,7 +21,10 @@ import {
   isSidebarSwipeExcludedTarget,
   isFocusedSidebarSwipeInput,
 } from "../academyShellGeometry";
-import { isVideoTimelineSwipeZone } from "../../gestures/pointerGestureOwnership";
+import {
+  isLessonVideoTarget,
+  isVideoTimelineSwipeZone,
+} from "../../gestures/pointerGestureOwnership";
 
 export interface UseSidebarGesturesArgs {
   renderMain: ((context: CoursesPageRenderContext) => ReactNode) | null;
@@ -216,6 +219,9 @@ export function useSidebarGestures({
         event.clientX >= (event.splitX ?? window.innerWidth / 2)) ||
       sidebarResizeRef.current ||
       isSidebarSwipeExcludedTarget(event.target) ||
+      // Not from the video: its own gestures (zoom, seek, minimise) keep a
+      // sideways swipe there.
+      isLessonVideoTarget(event.target) ||
       isVideoTimelineSwipeZone(event.target, event) ||
       isFocusedSidebarSwipeInput(event.target)
     )

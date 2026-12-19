@@ -1,4 +1,7 @@
 import {
+  isLoaderUp,
+  useLoaderVisible,
+  usePlayerController,
   isPlaybackStalled,
   FullscreenButton,
   PlayerIconButton,
@@ -2239,30 +2242,27 @@ export function LessonCentralControls({
   onGoNext,
   onGoPrevious,
 }: LessonCentralControlsProps) {
-  const { stalled, controlsVisible, lifecycle, paused, scrubbing } =
-    usePlayerState(
-      ({ media, ui }) => ({
-        stalled: isPlaybackStalled(media),
-        controlsVisible: ui.controlsVisible,
-        lifecycle: media.lifecycle,
-        paused: media.paused,
-        scrubbing: ui.scrubbing,
-      }),
-      (left, right) =>
-        left.stalled === right.stalled &&
-        left.controlsVisible === right.controlsVisible &&
-        left.lifecycle === right.lifecycle &&
-        left.paused === right.paused &&
-        left.scrubbing === right.scrubbing,
-    );
+  const controller = usePlayerController();
+  // The loader's own state as well as the rule it follows (isLoaderUp): it
+  // outlasts the media being ready by a moment on a lesson just opened (next
+  // and previous lesson), and the button must not come back under it.
+  const loaderVisible = useLoaderVisible(controller);
+  const { mediaLoading, controlsVisible, scrubbing } = usePlayerState(
+    ({ media, ui }) => ({
+      mediaLoading: isLoaderUp(media),
+      controlsVisible: ui.controlsVisible,
+      scrubbing: ui.scrubbing,
+    }),
+    (left, right) =>
+      left.mediaLoading === right.mediaLoading &&
+      left.controlsVisible === right.controlsVisible &&
+      left.scrubbing === right.scrubbing,
+  );
+  const loading = mediaLoading || loaderVisible;
   const mobileInteraction = usePlayerMobileInteraction();
   const { hiddenPlayerControls } = usePlayerLayoutPreferences();
   const lessonNavigationShown =
     showLessonNavigation && !hiddenPlayerControls.includes("lesson-navigation");
-  // A paused video is not waiting for anything the learner can see; its play
-  // button stays. While playing, only a playhead with nothing buffered under
-  // it counts (Safari on iPhone reports buffering with plenty buffered).
-  const loading = lifecycle !== "ready" || (stalled && !paused);
   // A drag on the timeline shows the moment over the whole picture; the
   // play and lesson buttons in its middle step aside for it.
   const visible =

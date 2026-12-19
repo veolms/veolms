@@ -3,6 +3,7 @@ import {
   PlayerThemeSwatch,
   usePlayerThemes,
 } from "@veolms/video-player";
+import { useAcademyPlayerTheme } from "../learning/player/useLearningPlayerTheme";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 
 export interface PlayerThemePickerProps {
@@ -20,6 +21,8 @@ export function PlayerThemePicker({
   value,
 }: PlayerThemePickerProps) {
   const themes = usePlayerThemes();
+  // "Default" marks the academy's own default (Platform > Appearance).
+  const academyThemeId = useAcademyPlayerTheme();
   // A stored theme whose plugin is not installed plays in the default one.
   const selectedId = themes.some((theme) => theme.id === value)
     ? value
@@ -68,7 +71,7 @@ export function PlayerThemePicker({
               <span className="mt-0.5 block text-[11px] leading-4 text-(--text-secondary)">
                 {theme.description}
               </span>
-              {theme.id === DEFAULT_PLAYER_THEME_ID ? (
+              {theme.id === academyThemeId ? (
                 <span className="mt-1.5 inline-flex text-[10px] font-semibold uppercase tracking-[0.08em] text-(--text-secondary)">
                   Default
                 </span>

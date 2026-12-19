@@ -263,7 +263,7 @@ export interface PlayerThemeDefinition {
    * Only the YouTube theme does; the others bring their own colours.
    */
   usesAppPalette?: boolean;
-  /** Where the theme sits in pickers: lower first (built-ins: YouTube 0, VLC 10, Mono 30, Frost 40). */
+  /** Where the theme sits in pickers: lower first (built-ins: Veo Player -10, YouTube 0, VLC 10, Mono 30). */
   order?: number;
   tokens: PlayerThemeTokens;
   icons: PlayerThemeIcons;
@@ -372,7 +372,7 @@ const coneIcons: PlayerThemeIcons = {
   disclosure: themedIcon(CaretRight, "regular"),
 };
 
-/** Frost: light strokes that sit quietly on glass. */
+/** Veo Player (id `frost`, kept so saved choices still work): light strokes that sit quietly on glass. */
 const frostIcons: PlayerThemeIcons = {
   play: themedIcon(Play, "fill"),
   pause: themedIcon(Pause, "fill"),
@@ -553,11 +553,10 @@ export const BUILT_IN_PLAYER_THEMES: Record<
   },
   frost: {
     id: "frost",
-    label: "Frost",
+    label: "Veo Player",
     description: "Liquid glass that floats over the picture, with no edges.",
-    // After the cloud's Hacker (20) and Terminal (25) and Mono (30),
-    // before the cloud's Cyberpunk (50).
-    order: 40,
+    // First in every picker (the academy's default theme), ahead of YouTube (0).
+    order: -10,
     // Liquid glass, after the user's Origin OS 7 control panel: no outline
     // anywhere, the picture lightly blurred so it still reads through the
     // glass and its colours bleed in, soft light caught along the top and
@@ -589,7 +588,6 @@ export const BUILT_IN_PLAYER_THEMES: Record<
       vignetteColor: "8 18 32",
       bottomScrim:
         "linear-gradient(to top, rgb(8 18 32 / 0.34), rgb(8 18 32 / 0.12) 55%, transparent)",
-      controlBackdrop: "blur(8px) saturate(1.5) brightness(0.84)",
       menuBackdrop: "blur(22px) saturate(1.5) brightness(0.8)",
       playSurface: "#ffffff",
       playText: "#0b1622",

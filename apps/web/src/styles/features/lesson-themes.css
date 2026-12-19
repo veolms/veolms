@@ -40,7 +40,7 @@
 
 /* The Lessons drawer that rises from the bottom of a phone has the top of
    the player's settings sheet in the same theme: the theme's line along
-   its top (Frost: light along its glass instead) and its grip in the
+   its top (Veo Player: light along its glass instead) and its grip in the
    theme's colour. The line is drawn over the list, which keeps its
    measured sizes. Cyberpunk adds its stripe in the plugin. */
 .learning-course-content-drawer[data-lesson-theme][data-swipe-direction="down"]::before {
@@ -220,7 +220,7 @@
 }
 
 /* ================================================================
- * Frost: liquid glass tiles, no outlines. Smoked glass with white light
+ * Veo Player (data-lesson-theme="frost"): liquid glass tiles, no outlines. Smoked glass with white light
  * in dark; clear glass over a soft blue morning in light.
  * ================================================================ */
 

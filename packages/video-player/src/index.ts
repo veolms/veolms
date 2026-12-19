@@ -84,8 +84,11 @@ export type {
 export {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isCurrentPositionBuffered,
+  isLoaderUp,
   isPlaybackStalled,
+  isSeekAwaitingData,
 } from "./core/playbackStall";
+export { useLoaderVisible } from "./react/loaderVisibility";
 export { usePlayerMobileInteraction } from "./react/PlayerInteractionMode";
 export type { PlayerInteractionMode } from "./react/PlayerInteractionMode";
 export {

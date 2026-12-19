@@ -1,7 +1,7 @@
 export const BUILT_IN_PLAYER_THEME_IDS = [
+  "frost",
   "youtube",
   "cone",
-  "frost",
   "mono",
 ] as const;
 
