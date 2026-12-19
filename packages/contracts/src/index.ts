@@ -51,5 +51,6 @@ export * from "./live.ts";
 export * from "./meeting.ts";
 export * from "./chat.ts";
 export * from "./assistant.ts";
+export * from "./veo-agent.ts";
 export * from "./storage.ts";
 export * from "./fuzzy-text.ts";
