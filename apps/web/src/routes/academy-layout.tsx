@@ -1324,8 +1324,12 @@ export default function AcademyLayout() {
         void navigate(returnEntry.index - historyIndex);
         return;
       }
+      // Its place in the history is not known (the page was reloaded on the
+      // lesson, or opened on it): take the lesson's own place, not a new one
+      // above it, or Back returns to the lesson and the minimize loops.
       navigateTo(returnLocation.path, {
         exact: true,
+        replace: true,
         scrollPosition: { left: returnLocation.left, top: returnLocation.top },
       });
     },
