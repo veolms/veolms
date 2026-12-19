@@ -1,4 +1,4 @@
-import type { QuizResponseValue } from "@veolms/contracts";
+import type { QuizPreviousAttempt, QuizResponseValue } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
 import * as repo from "../shared/quiz.repository.ts";
 import {
@@ -77,5 +77,28 @@ export async function loadLastTry(
     answers,
     wrongQuestionIds: wrongLastTime({ matched, oldPoints, oldAnswers }),
     earlier,
+  };
+}
+
+/**
+ * The try this one was filled in from, as the result compares against it.
+ * Null for a try that was not filled in (or whose source has no score).
+ */
+export async function previousAttemptOf(
+  database: DatabaseExecutor,
+  attempt: AttemptRow,
+): Promise<QuizPreviousAttempt | null> {
+  if (!attempt.prefilled_from_attempt_id) return null;
+  const source = await repo.findAttempt(
+    database,
+    attempt.prefilled_from_attempt_id,
+  );
+  if (!source || source.score_obtained === null) return null;
+  return {
+    attemptNumber: source.attempt_number,
+    scoreObtained: Number(source.score_obtained),
+    maxScore: Number(source.max_score),
+    scorePercentage: Number(source.score_percentage),
+    sameQuizVersion: source.quiz_version_id === attempt.quiz_version_id,
   };
 }

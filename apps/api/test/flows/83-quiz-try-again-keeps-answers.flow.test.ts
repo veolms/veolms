@@ -11,6 +11,7 @@ import type {
   LearnerQuizAttempt,
   Quiz,
   QuizAssignment,
+  QuizResult,
 } from "@veolms/contracts";
 
 import {
@@ -154,12 +155,21 @@ async function takeQuiz(
   const attempt = await startAttempt(client, assignmentId);
   const chosen = choose(attempt, picks);
   await saveAnswers(client, attempt.id, chosen);
-  const submitted = await client.post(
+  const submitted = await client.post<QuizResult>(
     `/v1/quiz-attempts/${attempt.id}/submit`,
     {},
   );
   assert.equal(submitted.status, 200, failure(submitted));
-  return { attempt, chosen };
+  return { attempt, chosen, result: submitted.body.data! };
+}
+
+async function submitAttempt(client: FlowClient, attemptId: string) {
+  const submitted = await client.post<QuizResult>(
+    `/v1/quiz-attempts/${attemptId}/submit`,
+    {},
+  );
+  assert.equal(submitted.status, 200, failure(submitted));
+  return submitted.body.data!;
 }
 
 /** A free course whose second lesson is a quiz lesson, as the editor leaves it. */
@@ -205,11 +215,11 @@ const FIRST_TRY = {
 
 await test("try 2 starts with try 1's answers saved and editable", async () => {
   const { assignmentId, learner } = await freshAssignment("tryagain1", 3);
-  const { attempt: first, chosen } = await takeQuiz(
-    learner,
-    assignmentId,
-    FIRST_TRY,
-  );
+  const {
+    attempt: first,
+    chosen,
+    result: result1,
+  } = await takeQuiz(learner, assignmentId, FIRST_TRY);
   const q1 = questionId(first, "Which runs first?");
   const q2 = questionId(first, "Which are even?");
   const q3 = questionId(first, "Water is wet.");
@@ -253,6 +263,25 @@ await test("try 2 starts with try 1's answers saved and editable", async () => {
     selectedOptionIds: chosen[q1],
   });
   assert.deepEqual(reread.body.data!.lastTry?.wrongQuestionIds, [q1]);
+
+  // The result names the try it is compared with, now and when read again.
+  const result2 = await submitAttempt(learner, second.id);
+  assert.equal(result2.passPercentage, 70);
+  assert.deepEqual(result2.previousAttempt, {
+    attemptNumber: 1,
+    scoreObtained: 10,
+    maxScore: 15,
+    scorePercentage: result1.percentage,
+    sameQuizVersion: true,
+  });
+  const read = await learner.get<QuizResult>(
+    `/v1/quiz-attempts/${second.id}/result`,
+  );
+  assert.deepEqual(read.body.data!.previousAttempt, result2.previousAttempt);
+  const one = await learner.get<QuizResult>(
+    `/v1/quiz-attempts/${first.id}/result`,
+  );
+  assert.equal(one.body.data!.previousAttempt, null);
 });
 
 await test("feedback never fills in but marks nothing", async () => {
@@ -314,6 +343,9 @@ await test("a try 2 from before this feature has no last try", async () => {
   assert.equal(reread.body.data!.lastTry, null);
   // The answers it was given stay, untouched.
   assert.deepEqual(reread.body.data!.answers, second.answers);
+  // With nothing to compare with, the result has no previous try either.
+  const result2 = await submitAttempt(learner, second.id);
+  assert.equal(result2.previousAttempt, null);
 });
 
 await test("an empty closed try is skipped as the last try", async () => {
@@ -345,6 +377,29 @@ await test("an empty closed try is skipped as the last try", async () => {
     },
   });
   assert.equal(third.lastTry?.attemptNumber, 1);
+  // The compared try is try 1, the last one with a score: not the empty try 2.
+  const result3 = await submitAttempt(learner, third.id);
+  assert.equal(result3.previousAttempt?.attemptNumber, 1);
+});
+
+await test("an untouched retry still submits, uses a try and scores the same", async () => {
+  const { assignmentId, learner } = await freshAssignment("tryagain13", 3);
+  const { result: result1 } = await takeQuiz(learner, assignmentId, FIRST_TRY);
+  const attemptCount = async () => {
+    const mine = await learner.get<{
+      assignments: { id: string; attemptCount: number }[];
+    }>("/v1/me/quizzes");
+    return mine.body.data!.assignments.find((a) => a.id === assignmentId)!
+      .attemptCount;
+  };
+  assert.equal(await attemptCount(), 1);
+
+  const second = await startAttempt(learner, assignmentId);
+  const result2 = await submitAttempt(learner, second.id); // no edits
+  assert.equal(result2.status, "graded");
+  assert.equal(result2.score, result1.score);
+  assert.equal(result2.previousAttempt?.scoreObtained, result2.score);
+  assert.equal(await attemptCount(), 2);
 });
 
 await test("a try on a newer quiz version keeps the answers that still fit", async () => {

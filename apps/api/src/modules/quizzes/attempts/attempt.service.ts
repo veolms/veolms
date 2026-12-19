@@ -31,7 +31,7 @@ import {
   isPastDeadline,
   type GradedAttempt,
 } from "./attempt.closing.ts";
-import { loadLastTry } from "./attempt.last-try.ts";
+import { loadLastTry, previousAttemptOf } from "./attempt.last-try.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
 import { answerIssues } from "./attempt.rules.ts";
 
@@ -797,6 +797,7 @@ export function createAttemptService(options: QuizServiceOptions) {
       questions,
       options,
       answers,
+      previousAttempt: await previousAttemptOf(database, attempt),
     });
   }
 
@@ -878,7 +879,11 @@ export function createAttemptService(options: QuizServiceOptions) {
     }
     learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
-    return presentAttemptResult({ ...graded, assignment });
+    return presentAttemptResult({
+      ...graded,
+      assignment,
+      previousAttempt: await previousAttemptOf(database, existing),
+    });
   }
 
   async function getAttempt(
