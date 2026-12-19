@@ -28,6 +28,7 @@ import {
   useUndoVeoAgentCard,
 } from "../../services/veo-agent";
 import { useTaskTeam } from "../../services/tasks";
+import { ThemedDateTimePicker } from "../../ThemedDateTimePicker";
 import { dueLabel } from "../../tasks/taskCatalog";
 import { taskFieldClasses, taskLabelClasses } from "../../tasks/taskStyles";
 import {
@@ -245,15 +246,15 @@ function EditForm({
                 ariaLabel="For"
               />
             </div>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className={taskLabelClasses}>Due</span>
-              <input
-                type="date"
+              <ThemedDateTimePicker
+                dateOnly
+                ariaLabel="Due date"
                 value={dueOn}
-                onChange={(event) => setDueOn(event.target.value)}
-                className={taskFieldClasses}
+                onChange={setDueOn}
               />
-            </label>
+            </div>
           </>
         ) : null}
       </div>
