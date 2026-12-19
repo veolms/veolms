@@ -255,6 +255,17 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
     const zoomGestures = usePlayerZoomGestures(controller);
+    // Zoom switched off (the player minimised into its small window): a zoom
+    // it was left at, with its pan worked out for the full-size picture, is
+    // not carried over, or the small picture is drawn magnified and off to a
+    // side.
+    useEffect(() => {
+      if (zoomEnabled) return;
+      const { zoom } = controller.getSnapshot().ui;
+      if (zoom.scale !== 1 || zoom.panX !== 0 || zoom.panY !== 0) {
+        controller.resetZoom();
+      }
+    }, [controller, zoomEnabled]);
     usePlayerSystemBrightness(controller, systemBrightness);
     const controlsHiddenAtPointerDownRef = useRef(false);
     const lifecycleVersionRef = useRef(0);

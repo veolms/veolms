@@ -148,7 +148,7 @@ export const DEFAULT_PLATFORM_APPEARANCE_SETTINGS: PlatformAppearanceSettings =
   {
     defaultDisplayMode: "dark",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   };
 
 /** The threshold a day uses until an admin changes it. */

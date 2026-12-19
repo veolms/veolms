@@ -68,7 +68,7 @@ await test("before anything is saved, the defaults apply and the phone rule foll
       appearance: {
         defaultDisplayMode: "dark",
         defaultColorTheme: "ocean",
-        defaultVideoPlayerTheme: "youtube",
+        defaultVideoPlayerTheme: "veo-player",
       },
       security: {
         requireVerifiedPhoneForEnrollment:
@@ -94,7 +94,7 @@ await test("a saved document fills in what it lacks, setting by setting", async 
   assert.deepEqual(settings.appearance, {
     defaultDisplayMode: "light",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   });
   // The retired student two-factor switch is not read back.
   assert.deepEqual(settings.security, {
@@ -114,7 +114,7 @@ await test("an appearance the contract no longer accepts falls back to the defau
   assert.deepEqual((await service.getPublicSettings()).appearance, {
     defaultDisplayMode: "dark",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   });
 });
 
