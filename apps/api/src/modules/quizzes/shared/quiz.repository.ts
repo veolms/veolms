@@ -788,6 +788,7 @@ export async function listAssignmentsForCourses(
       "course_id",
       "lesson_id",
       "max_attempts",
+      "pass_percentage",
       "available_from",
       "available_until",
     ])

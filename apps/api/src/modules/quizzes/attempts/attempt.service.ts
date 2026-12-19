@@ -310,6 +310,8 @@ export function createAttemptService(options: QuizServiceOptions) {
       // The countdown is measured against this, not the device clock.
       serverNow: new Date().toISOString(),
       writtenScoredByAi,
+      passPercentage: Number(assignment.pass_percentage),
+      lastTry: null,
       questions: presentedQuestions.map((question) => {
         const questionOptions = options.filter(
           (option) => option.question_id === question.id,
@@ -950,6 +952,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         lessonTitle: lesson.title,
         courseTitle,
         maxAttempts: assignment.max_attempts,
+        passPercentage: Number(assignment.pass_percentage),
         availableFrom: toIso(assignment.available_from),
         availableUntil: toIso(assignment.available_until),
         activeAttemptId: activeAttempt?.id ?? null,

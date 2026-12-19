@@ -126,6 +126,8 @@ export interface QuizAttemptTable {
   grading_lease_until: Date | null;
   /** When it started waiting for the AI (not the deadline it closed at). */
   grading_since: Date | null;
+  /** The earlier try whose answers this one opened filled in, if any. */
+  prefilled_from_attempt_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

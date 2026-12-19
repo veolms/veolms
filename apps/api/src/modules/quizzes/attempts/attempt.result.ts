@@ -1,6 +1,7 @@
 import {
   answerLimitStatus,
   LEGACY_ANSWER_LIMITS,
+  type QuizPreviousAttempt,
   type QuizQuestionCategory,
   type QuizResponseValue,
 } from "@veolms/contracts";
@@ -28,6 +29,7 @@ interface ResultAttempt {
 }
 interface ResultAssignment {
   feedback_mode: FeedbackMode;
+  pass_percentage: number | string;
   max_attempts: number;
   available_until: Date | null;
 }
@@ -117,6 +119,8 @@ export function presentAttemptResult(input: {
   questions: readonly ResultQuestion[];
   options: readonly ResultOption[];
   answers: readonly ResultAnswer[];
+  /** The try before this one, when it is comparable. */
+  previousAttempt?: QuizPreviousAttempt | null;
 }) {
   const { attempt, assignment, scope, questions, options, answers } = input;
   // A question with nothing saved is listed as not answered, but only when
@@ -133,6 +137,8 @@ export function presentAttemptResult(input: {
         questions.reduce((sum, question) => sum + Number(question.points), 0),
     ),
     percentage: Number(attempt.score_percentage ?? 0),
+    passPercentage: Number(assignment.pass_percentage),
+    previousAttempt: input.previousAttempt ?? null,
     passed: Boolean(attempt.is_passed),
     status: attempt.status,
     ...(beingChecked ? { beingChecked: true } : {}),

@@ -54,6 +54,7 @@ export interface LessonPlayerSlotProps {
         courseId: string;
         quizTitle: string;
         maxAttempts: number;
+        passPercentage: number;
         activeAttemptId: null;
         attemptCount: number;
         bestScore: null;
