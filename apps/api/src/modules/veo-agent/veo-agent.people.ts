@@ -162,7 +162,7 @@ function peopleFor<T extends DirectoryPerson>(
 }
 
 const MARKED_NAME =
-  /\b(?:for|assign(?:ed)?(?:\s+(?:this|it))?\s+to|give(?:\s+(?:this|it))?\s+to|ask|tell)\s+@?([A-Z][a-zA-Z]{2,})\b/g;
+  /\b(?:(?:task|todo|reminder)\s+for|assign(?:ed)?(?:\s+(?:this|it))?\s+to|give(?:\s+(?:this|it))?\s+to|ask|tell)\s+@?([A-Za-z]{3,})\b/gi;
 
 /**
  * Looks through a message for names of people in `directory`. Longest run of
@@ -216,6 +216,8 @@ export function searchNames<T extends DirectoryPerson>(
   if (others.length === 0) {
     const named = [...text.matchAll(MARKED_NAME)]
       .map((match) => match[1]!)
+      // A name is written with a capital: "task for Zorbo", not "task for later".
+      .filter((name) => /^[A-Z]/.test(name))
       .find(
         (name) =>
           !STOP.has(fold(name)) && !peopleFor(wordsOf(name), candidates),

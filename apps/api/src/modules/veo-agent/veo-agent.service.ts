@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   VEO_AGENT_LIMITS,
   supportCategoryFitsKind,
@@ -96,6 +98,12 @@ type Outcome =
   | { type: "ask"; ask: StoredAsk; question: VeoAgentQuestion }
   | { type: "chat" };
 
+/** The same text always gives the same uuid, so a retry sends nothing twice. */
+const stableId = (key: string) => {
+  const hex = createHash("sha1").update(key).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
 const errorCode = (error: unknown) =>
   error instanceof AppError ? error.code : "AI_FAILED";
 
@@ -155,7 +163,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   ) {
     await chat
       .send(VEO_AGENT_USER_ID, roomId, {
-        clientId: id,
+        clientId: stableId(id),
         body,
         replyToSeq: replyTo,
       })
@@ -854,12 +862,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       const team = await tasks.isTeamMember(userId);
       await chat
         .send(VEO_AGENT_USER_ID, roomId, {
-          clientId: `welcome-${roomId}`,
+          clientId: stableId(`welcome-${roomId}`),
           body: team
             ? "Hi, I'm the VeoLMS Agent. Write, speak or send a photo, video or file, and I'll set up a task or a support ticket for you to confirm."
             : "Hi, I'm the VeoLMS Agent. Tell me about a problem or share feedback (you can send photos, video or files too), and I'll send it to the support team once you confirm.",
         })
-        .catch(() => undefined);
+        .catch((error) => {
+          logger.warn({ err: error }, "veo-agent welcome failed");
+        });
     }
     return { roomId };
   }
