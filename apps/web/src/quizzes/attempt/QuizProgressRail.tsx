@@ -11,6 +11,8 @@ export type QuizRailState = "open" | "answered" | "to_fix" | "fixed";
 interface QuizProgressRailProps {
   /** One entry per question, in order. */
   states: readonly QuizRailState[];
+  /** Questions that really hold an answer: a "to_fix" one may still be blank. */
+  answeredCount: number;
   currentIndex: number;
   onSelect: (index: number) => void;
   disabled?: boolean;
@@ -39,12 +41,12 @@ const MAX_SEGMENTS = 40;
  */
 export function QuizProgressRail({
   states,
+  answeredCount,
   currentIndex,
   onSelect,
   disabled = false,
 }: QuizProgressRailProps) {
   const total = states.length;
-  const answeredCount = states.filter((state) => state !== "open").length;
   const toFixCount = states.filter((state) => state === "to_fix").length;
   const summary = `Question ${currentIndex + 1} of ${total}, ${answeredCount} answered${toFixCount > 0 ? `, ${toFixCount} to look at again` : ""}`;
 

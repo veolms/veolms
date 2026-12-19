@@ -100,9 +100,11 @@ export function QuizResultView({
   const triesLeft = Math.max(0, maxAttempts - result.attemptNumber);
   const headline = checking
     ? "Checking your answers"
-    : result.passed
-      ? "You passed"
-      : `You need ${percentNeededToPass(result.percentage, result.passPercentage)}% more to pass`;
+    : expired
+      ? "Time ran out"
+      : result.passed
+        ? "You passed"
+        : `You need ${percentNeededToPass(result.percentage, result.passPercentage)}% more to pass`;
   const answers =
     result.feedbackMode !== "never" && result.answers?.length
       ? result.answers
@@ -112,7 +114,7 @@ export function QuizResultView({
   const lede = checking
     ? "Your written answers are being scored. This page updates by itself in a few seconds."
     : expired
-      ? "The time limit was reached before any answers were saved."
+      ? "The time limit was reached before you submitted."
       : fixed
         ? `You fixed ${fixed.fixed} of the ${fixed.of} questions.${!result.passed && onRetry ? " Your answers stay filled in." : ""}`
         : !result.passed && onRetry
@@ -120,9 +122,11 @@ export function QuizResultView({
           : result.passed
             ? "Nicely done. This lesson's quiz is complete."
             : "You have used every attempt for this quiz.";
-  const comparison = result.previousAttempt
-    ? compareWithLastTry(result, result.previousAttempt)
-    : null;
+  // An expired try has no score, so there is nothing to compare.
+  const comparison =
+    result.previousAttempt && !expired
+      ? compareWithLastTry(result, result.previousAttempt)
+      : null;
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const [categoryFilter, setCategoryFilter] =
     useState<QuizQuestionCategory | null>(null);

@@ -52,8 +52,8 @@ test("a learner tries a quiz again with their answers kept", async ({
   });
 
   // Options on a retry also carry "Your last answer" / "Your new answer" in
-  // their names, so they are matched by a part of the text. The radio itself
-  // is hidden, so a learner picks by clicking the answer's text.
+  // their names, so `option` finds a radio by a regex on its name. The radio
+  // itself is hidden, so `pick` clicks the answer's exact visible text.
   const option = (name: RegExp) => page.getByRole("radio", { name });
   const pick = (text: string) => page.getByText(text, { exact: true }).click();
   const next = () =>

@@ -859,6 +859,7 @@ export function QuizAttemptPanel({
 
       <QuizProgressRail
         states={railStates}
+        answeredCount={answeredQuestionCount(attempt, autosync.value)}
         currentIndex={currentIndex}
         onSelect={goTo}
         disabled={timeExpired}
