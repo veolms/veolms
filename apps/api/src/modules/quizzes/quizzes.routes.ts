@@ -92,7 +92,6 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     options.database,
   );
   const can = (permission: Permission) => requires(permission, "platform");
-  const learner = auth.mfaVerified;
   const errors = {
     400: errorResponse("Invalid request"),
     401: errorResponse("Authentication required"),
@@ -347,7 +346,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.listCourseAssignments,
   );
@@ -459,7 +462,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.listMineAssignments,
   );
@@ -474,7 +481,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.history,
   );
@@ -490,7 +501,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.start,
   );
@@ -506,7 +521,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.getAttempt,
   );
@@ -523,7 +542,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.saveAnswers,
   );
@@ -540,7 +563,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.submit,
   );
@@ -556,7 +583,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token takes quizzes too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.result,
   );
