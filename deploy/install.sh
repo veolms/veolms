@@ -12,13 +12,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-bold=$'\e[1m'; dim=$'\e[2m'; green=$'\e[32m'; red=$'\e[31m'; yellow=$'\e[33m'; reset=$'\e[0m'
+bold=$'\e[1m'; green=$'\e[32m'; red=$'\e[31m'; yellow=$'\e[33m'; reset=$'\e[0m'
 step() { printf '\n%s==>%s %s%s%s\n' "$green" "$reset" "$bold" "$1" "$reset"; }
 ok() { printf '    %s✓%s %s\n' "$green" "$reset" "$1"; }
 warn() { printf '    %s!%s %s\n' "$yellow" "$reset" "$1"; }
 fail() { printf '\n%s✗ %s%s\n' "$red" "$1" "$reset" >&2; [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2; exit 1; }
 
-DOMAIN=""; NAME=""; YES=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""
+DOMAIN=""; NAME=""; YES=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""; NO_ADMIN=""; ACCEPT_TERMS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
@@ -28,6 +28,8 @@ while [ $# -gt 0 ]; do
     --admin-name) ADMIN_NAME="$2"; shift 2 ;;
     --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
     --admin-phone) ADMIN_PHONE="$2"; shift 2 ;;
+    --no-admin) NO_ADMIN=1; shift ;;
+    --accept-terms) ACCEPT_TERMS=1; shift ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) fail "Unknown option: $1" "Run ./install.sh --help" ;;
   esac
@@ -265,48 +267,18 @@ done
 echo
 ok "All services are running"
 
-port_suffix=""; [ "${HTTPS_PORT:-443}" != "443" ] && port_suffix=":${HTTPS_PORT}"
 printf '\n%s%s Your academy is online.%s\n\n' "$green" "$bold" "$reset"
-# Setup answers 403 once the first administrator exists; the link is then dead.
-setup_status="$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/verify-token',{method:'POST',headers:{'content-type':'application/json'},body:'{\"token\":\"x\"}'}).then(r=>console.log(r.status)).catch(()=>console.log(0))" 2>/dev/null || true)"
-
-# The first administrator is made here, so nobody needs a setup page. Without
-# a terminal (or without the answers) the one-time setup link is printed.
-admin_done=""
-if [ "$setup_status" != "403" ]; then
-  if [ -z "$ADMIN_EMAIL" ] && [ -z "$YES" ] && [ -t 0 ]; then
-    printf '  Create your admin account now. You are the owner; you sign in with it.\n'
-    printf '    Your name\n    > '; read -r ADMIN_NAME
-    printf '    Your email (sign-in codes are sent here)\n    > '; read -r ADMIN_EMAIL
-    printf '    Mobile number with country code, optional (press Enter to skip)\n    > '; read -r ADMIN_PHONE
-  fi
-  if [ -n "$ADMIN_NAME" ] && [ -n "$ADMIN_EMAIL" ]; then
-    admin_result="$(docker compose --env-file .env exec -T \
-      -e ADMIN_NAME="$ADMIN_NAME" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PHONE="$ADMIN_PHONE" \
-      api node --input-type=module - < create-admin.mjs 2>&1 || true)"
-    if [ "$(printf '%s' "$admin_result" | tail -1)" = "OK" ]; then
-      admin_done=1
-    else
-      warn "Could not create the admin account here: $(printf '%s' "$admin_result" | tail -1)"
-      warn "Use the setup link below instead."
-    fi
-  fi
-fi
-if [ -n "$admin_done" ]; then
-  ok "Admin account created for $ADMIN_EMAIL"
-  printf '\n  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
-  # Email is not set up yet, so a code can't be emailed. Show the first one here;
-  # it proves you control this server, and Platform settings sets up email later.
-  printf '  Email is not set up yet, so your first sign-in code is shown here:\n\n    %s' "$bold"
-  bash ./veolms login "$ADMIN_EMAIL" || true
-  printf '%s\n  Enter it on the sign-in page. Need another? Run %s./veolms login %s%s\n' "$reset" "$bold" "$ADMIN_EMAIL" "$reset"
-  printf '  After you set up email in Platform settings, codes are emailed as usual.\n'
-elif [ "$setup_status" = "403" ]; then
-  printf '  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
+# The first administrator: terms, then a Google link (admin.sh). The one-command
+# install runs it itself after video storage, so it passes --no-admin.
+if [ -z "$NO_ADMIN" ]; then
+  admin_args=()
+  [ -n "$YES" ] && admin_args+=(--yes)
+  [ -n "$ACCEPT_TERMS" ] && admin_args+=(--accept-terms)
+  [ -n "$ADMIN_NAME" ] && admin_args+=(--admin-name "$ADMIN_NAME")
+  [ -n "$ADMIN_EMAIL" ] && admin_args+=(--admin-email "$ADMIN_EMAIL")
+  [ -n "$ADMIN_PHONE" ] && admin_args+=(--admin-phone "$ADMIN_PHONE")
+  bash ./admin.sh ${admin_args[@]+"${admin_args[@]}"} || true
 else
-  printf '  Open this link to create your admin account (it works once):\n\n'
-  printf '    %shttps://%s%s/setup#key=%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$SETUP_TOKEN" "$reset"
-  printf '  %sThe key after # stays in your browser; it is never sent to the server.%s\n' "$dim" "$reset"
-  printf '  Next steps: https://veolms.org/docs/self-host/first-admin\n'
+  printf '  Next: create your admin account with %s./admin.sh%s\n' "$bold" "$reset"
 fi
 printf '  Everyday commands: cd %s && ./veolms help\n\n' "$PWD"

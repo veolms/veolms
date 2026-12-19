@@ -164,6 +164,7 @@ import {
   getStaticRouteDescriptor,
   normalizeNavigationPath,
 } from "../routing/routeDescriptors";
+import { resolveLearningBackgroundSurface } from "../learning/learningPagePreview";
 import { useCourseOverviewDocumentTitle } from "../routing/useCourseDocumentTitle";
 import { showLoginDialogAhead } from "../store/loginDialogIntent";
 
@@ -183,17 +184,6 @@ export interface AcademyOutletContext {
   openCourseToUnlock: (courseSlug: string) => void;
   persistentPlayerMounted: boolean;
   registerPersistentPlayer: RegisterPersistentLearningPlayer;
-}
-
-interface LearningBackgroundSurface {
-  courseSlug?: string;
-  discussionTab?: string;
-  page: string;
-  pathname: string;
-  section?: string;
-  settingsTab?: string;
-  platformTab?: string;
-  analyticsTab?: string;
 }
 
 interface ApplicationScrollRestorationEntry {
@@ -313,44 +303,6 @@ const clearLearningPlayerMotionProperties = (element: HTMLElement) => {
   delete element.dataset.learningPlayerRestoring;
 };
 
-/**
- * Describes the page behind the player so the shell can draw it while the
- * player shrinks. A page whose address cannot be resolved without a router
- * match gets no preview rather than the preview of a different page.
- */
-const resolveLearningBackgroundSurface = (
-  returnPath: string,
-): LearningBackgroundSurface | null => {
-  try {
-    const url = new URL(returnPath, "https://procodrr.local");
-    const pathname = normalizeNavigationPath(url.pathname);
-    const overviewMatch = /^\/courses\/([^/]+)\/overview$/.exec(pathname);
-    if (overviewMatch?.[1]) {
-      return {
-        courseSlug: decodeURIComponent(overviewMatch[1]),
-        page: "course-overview",
-        pathname,
-        section: "Courses",
-      };
-    }
-    const descriptor = getStaticRouteDescriptor(pathname);
-    if (descriptor?.kind !== "shell") return null;
-    return {
-      discussionTab: descriptor.discussionTab,
-      page: descriptor.page,
-      pathname,
-      section:
-        descriptor.section ??
-        (descriptor.page === "courses" ? "Courses" : undefined),
-      settingsTab: descriptor.settingsTab,
-      platformTab: descriptor.platformTab,
-      analyticsTab: descriptor.analyticsTab,
-    };
-  } catch {
-    return null;
-  }
-};
-
 const isSettingsPath = (path: string) => {
   const pathname = normalizeNavigationPath(path.split(/[?#]/, 1)[0] || "/");
   return pathname === "/settings" || pathname.startsWith("/settings/");
@@ -431,6 +383,9 @@ export default function AcademyLayout() {
     `${location.pathname}${location.search}${location.hash}`,
   );
   const renderedLocationPathRef = useRef(locationPathRef.current);
+  const returnHistoryEntryRef = useRef<{ path: string; index: number } | null>(
+    null,
+  );
   const settingsReturnLocationRef = useRef({
     path: "/",
     left: 0,
@@ -598,6 +553,14 @@ export default function AcademyLayout() {
       path: currentLocationPath,
       section: activeRouteSection ?? null,
     });
+    // Where that page sits in the browser's history, so that minimizing the
+    // player can step back to it instead of pushing it a second time.
+    const historyIndex = (window.history.state as { idx?: unknown } | null)
+      ?.idx;
+    returnHistoryEntryRef.current =
+      typeof historyIndex === "number"
+        ? { path: currentLocationPath, index: historyIndex }
+        : null;
   }, [activeRouteSection, currentLocationPath]);
 
   useEffect(() => {
@@ -1346,12 +1309,31 @@ export default function AcademyLayout() {
       // Go back to the page the player was opened from, exactly where the
       // learner left it.
       const returnLocation = getLearningReturnLocation();
+      // That page is still in the history, under the lesson pages opened
+      // since: step back to it, so the system Back button goes on to the
+      // page before it, not into the lesson again (a push would leave the
+      // lesson in between).
+      const returnEntry = returnHistoryEntryRef.current;
+      const historyIndex = (window.history.state as { idx?: unknown } | null)
+        ?.idx;
+      if (
+        returnEntry?.path === returnLocation.path &&
+        typeof historyIndex === "number" &&
+        historyIndex > returnEntry.index
+      ) {
+        void navigate(returnEntry.index - historyIndex);
+        return;
+      }
+      // Its place in the history is not known (the page was reloaded on the
+      // lesson, or opened on it): take the lesson's own place, not a new one
+      // above it, or Back returns to the lesson and the minimize loops.
       navigateTo(returnLocation.path, {
         exact: true,
+        replace: true,
         scrollPosition: { left: returnLocation.left, top: returnLocation.top },
       });
     },
-    [navigateTo],
+    [navigate, navigateTo],
   );
 
   // The in-page mini player changes lessons in place. The stored session is

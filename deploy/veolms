@@ -39,17 +39,61 @@ case "${1:-help}" in
         for(const l of lines){try{const j=JSON.parse(l);const code=(j.body||'').match(/\b\d{6}\b/);console.log(new Date(j.time).toLocaleString(),'|',j.to,'|',j.subject,code?'| CODE: '+code[0]:'')}catch{}}"
     ;;
   login)
-    # Sends a sign-in code to <email> and prints it here, for the first sign-in
-    # before email is set up (the code would otherwise go to the log).
-    email="${2:-}"; [ -n "$email" ] || { echo "Usage: ./veolms login you@example.com" >&2; exit 1; }
-    dc exec -T -e EMAIL="$email" api node -e "fetch('http://127.0.0.1:4000/v1/auth/otp/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.EMAIL})}).then(r=>{if(!r.ok)console.log('Could not send a code (status '+r.status+'). Wait a minute and try again.')}).catch(e=>console.log('Could not send a code: '+e.message))"
-    sleep 2
-    code="$({ "$0" codes 2>/dev/null || true; } | awk -v e="| $email |" 'index(tolower($0), tolower(e)) && /CODE: / {c=$0} END {sub(/.*CODE: /, "", c); print c}')"
-    if [ -n "$code" ]; then
-      echo "Your sign-in code for $email: $code"
-    else
-      echo "A code was sent to $email."
+    # The first sign-in code, before email is set up (the code would otherwise
+    # only go to the log). Open the sign-in page and enter your email: the code
+    # appears here. Press Enter to stop waiting. With --now it sends a code
+    # itself and prints it.
+    email="${2:-}"; [ -n "$email" ] || { echo "Usage: ./veolms login you@example.com [--now]" >&2; exit 1; }
+    last_code() {
+      { "$0" codes 2>/dev/null || true; } | awk -v e="| $email |" 'index(tolower($0), tolower(e)) && /CODE: / {c=$0} END {sub(/.*CODE: /, "", c); print c}'
+    }
+    if [ "$(env_value EMAIL_TRANSPORT)" = "smtp" ]; then
+      echo "Email is set up, so your sign-in code is emailed to $email when you sign in."
+      exit 0
     fi
+    if [ "${3:-}" = "--now" ]; then
+      dc exec -T -e EMAIL="$email" api node -e "fetch('http://127.0.0.1:4000/v1/auth/otp/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.EMAIL})}).then(r=>{if(!r.ok)console.log('Could not send a code (status '+r.status+'). Wait a minute and try again.')}).catch(e=>console.log('Could not send a code: '+e.message))"
+      sleep 2
+      code="$(last_code)"
+      if [ -n "$code" ]; then echo "Your sign-in code for $email: $code (valid for 10 minutes)"; else echo "A code was sent to $email."; fi
+      exit 0
+    fi
+    site="https://$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
+    [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
+    before="$(last_code)"
+    printf '  Open %s, choose Sign in and enter %s.\n  Your code appears here. Press Enter to skip.\n\n    Waiting' "$site" "$email"
+    for _ in $(seq 1 200); do
+      code="$(last_code)"
+      if [ -n "$code" ] && [ "$code" != "$before" ]; then
+        printf '\n\n    Your sign-in code: %s%s%s (valid for 10 minutes)\n\n' "$(printf '\033[1m')" "$code" "$(printf '\033[0m')"
+        exit 0
+      fi
+      printf '.'
+      if read -r -t 3 _; then printf '\n  Skipped. Run ./veolms login %s any time for your code.\n' "$email"; exit 0; fi
+    done
+    printf '\n  No code was asked for. Run ./veolms login %s when you are ready.\n' "$email"
+    ;;
+  first-login)
+    # The installer calls this at the end: the owner's first code, if they have not set up email.
+    if [ -s .first-login ]; then
+      email="$(cat .first-login)"
+      bash "$0" login "$email" || true
+      rm -f .first-login
+    fi
+    ;;
+  done)
+    # What is set up and what is left, after the install.
+    domain="$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
+    site="https://$domain"; [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
+    bold=$'\e[1m'; green=$'\e[32m'; dim=$'\e[2m'; reset=$'\e[0m'
+    mark() { if [ -n "$2" ]; then printf '    %s✓%s %s\n' "$green" "$reset" "$1"; else printf '    %s·%s %s  %s%s%s\n' "$dim" "$reset" "$1" "$dim" "$3" "$reset"; fi; }
+    printf '\n  %s%sThank you for choosing VeoLMS!%s\n\n' "$green" "$bold" "$reset"
+    printf '  Your academy is live:  %s%s%s\n\n' "$bold" "$site" "$reset"
+    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage"
+    mark "Email for sign-in codes" "$([ "$(env_value EMAIL_TRANSPORT)" = smtp ] && echo 1)" "not set up: ./veolms settings email"
+    mark "Sign in with Google for learners" "$(env_value GOOGLE_CLIENT_ID)" "not set up: ./veolms settings google_sign_in"
+    mark "Razorpay payments" "$(env_value RAZORPAY_KEY_ID)" "not set up: ./veolms settings payments"
+    printf '\n  Guides: https://veolms.org/docs     Everyday commands: cd %s && ./veolms help\n\n' "$PWD"
     ;;
   settings)
     # Email, Google sign-in, storage, payments, Cloudflare DNS: asks for the

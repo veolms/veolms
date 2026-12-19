@@ -14,6 +14,7 @@ import {
   FEATURES,
   type Feature,
   type FeatureId,
+  type MenuOption,
 } from "./settings.ts";
 import { redact } from "./redact.ts";
 import { LocalShell, type Shell } from "./shell.ts";
@@ -204,19 +205,37 @@ async function promptFeature(
   domain: string,
 ): Promise<Record<string, string> | null> {
   if (!process.stdin.isTTY) return null;
-  const other = feature.alternative;
-  if (other) {
-    // Two ways to set it up: a plain numbered choice, nothing else on screen.
-    console.log(`\n  ${bold("Video and file storage")}\n`);
-    console.log(`    1  VeoLMS Media ${green("(recommended)")}`);
-    console.log(`    2  ${other.label}\n`);
-    const pick = (await ask("Choose 1 or 2 (or type skip)", "1")).toLowerCase();
-    if (pick === other.word) return promptFeature(FEATURES[other.id], domain);
-    if (["skip", "s", "n", "no"].includes(pick)) return null;
-    console.log(dim(`\n  ${feature.brief ?? ""}`));
-  } else if (feature.brief) {
-    console.log(`\n  ${bold(feature.title)}`);
-    console.log(dim(`  ${feature.brief}`));
+  const menu = feature.menu;
+  if (menu) {
+    // A plain numbered choice, nothing else on screen.
+    console.log(`\n  ${bold(menu.title)}\n`);
+    menu.options.forEach((option, index) =>
+      console.log(
+        `    ${index + 1}  ${option.label}${option.recommended ? ` ${green("(recommended)")}` : ""}${option.soon ? ` ${dim(`(${option.soon})`)}` : ""}`,
+      ),
+    );
+    console.log("");
+    let chosen: MenuOption | undefined;
+    while (!chosen) {
+      const pick = (
+        await ask(
+          `Choose 1-${menu.options.length} (or type skip)`,
+          String(menu.default),
+        )
+      ).toLowerCase();
+      if (["skip", "s", "n", "no"].includes(pick)) return null;
+      const option = menu.options[Number(pick) - 1];
+      if (!option) console.log(dim("  Type a number from the list."));
+      else if (option.soon)
+        console.log(dim(`  ${option.label} is ${option.soon}. Pick another.`));
+      else chosen = option;
+    }
+    if (chosen.id !== feature.id)
+      return promptFeature(FEATURES[chosen.id], domain);
+  }
+  if (feature.brief) {
+    if (!menu) console.log(`\n  ${bold(feature.title)}`);
+    console.log(dim(`${menu ? "\n" : ""}  ${feature.brief}`));
   } else {
     console.log(`\n  ${bold(feature.title)}  ${dim(feature.why)}`);
     for (const step of feature.steps(domain))
@@ -224,10 +243,12 @@ async function promptFeature(
         step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
       );
     console.log(dim(`  Guide: ${feature.guide}`));
-    const go = (
-      await ask("Press Enter when you have them, or type skip", "")
-    ).toLowerCase();
-    if (["skip", "s", "n", "no"].includes(go)) return null;
+    if (!menu) {
+      const go = (
+        await ask("Press Enter when you have them, or type skip", "")
+      ).toLowerCase();
+      if (["skip", "s", "n", "no"].includes(go)) return null;
+    }
   }
   const values: Record<string, string> = {};
   for (const field of feature.fields) {
@@ -294,6 +315,9 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
       process.env.VEOLMS_INSTALL_COMMAND || DEFAULT_INSTALL_COMMAND,
   };
 }
+
+// Reached from another feature's menu, not listed on their own.
+const DERIVED: FeatureId[] = ["storage_own", "email_ses", "email_resend"];
 
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
@@ -605,7 +629,9 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
     }
     const left = (Object.keys(FEATURES) as FeatureId[]).filter(
       (id) =>
-        id !== "cloudflare_dns" && id !== "storage_own" && !extras.includes(id),
+        id !== "cloudflare_dns" &&
+        !DERIVED.includes(id) &&
+        !extras.includes(id),
     );
     if (left.length)
       console.log(

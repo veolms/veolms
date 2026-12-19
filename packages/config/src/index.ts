@@ -448,6 +448,11 @@ const serverConfigSchema = z.object({
   CLOUDFLARE_ZONE_ID: z.string().trim().min(1).optional(),
   CLOUDFLARE_CACHE_PURGE_TOKEN: z.string().trim().min(1).optional(),
   SETUP_TOKEN: z.string().default("veo_setup_token_123"),
+  /**
+   * The VeoLMS sign-in service. The installer's "sign in with Google" link for
+   * the first administrator goes through it. Empty turns the link off.
+   */
+  VEOLMS_ID_URL: z.url().optional(),
 
   // WebAuthn Passkeys Config
   RP_ID: z.string().optional(),

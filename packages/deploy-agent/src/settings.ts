@@ -13,6 +13,8 @@ export type FeatureId =
   | "google_sign_in"
   | "storage"
   | "storage_own"
+  | "email_ses"
+  | "email_resend"
   | "payments"
   | "cloudflare_dns";
 
@@ -30,6 +32,21 @@ export interface SettingField {
   saved?: boolean;
 }
 
+export interface MenuOption {
+  id: FeatureId;
+  label: string;
+  recommended?: boolean;
+  /** Shown beside it, and it can not be picked yet. */
+  soon?: string;
+}
+
+export interface Menu {
+  title: string;
+  options: MenuOption[];
+  /** Number taken when the creator presses Enter. */
+  default: number;
+}
+
 export interface Feature {
   id: FeatureId;
   title: string;
@@ -41,8 +58,8 @@ export interface Feature {
   fields: SettingField[];
   /** Saved as they are, with the creator's values. */
   fixed?: Record<string, string>;
-  /** Another way to set this up: the creator types `word` to take it. */
-  alternative?: { word: string; id: FeatureId; label: string };
+  /** Ways to set this up, shown as a numbered choice. An option with this feature's own id continues here. */
+  menu?: Menu;
   /** One line for the terminal prompt, instead of why, steps and guide. */
   brief?: string;
 }
@@ -52,6 +69,20 @@ const VEOLMS_DIR = "/opt/veolms";
 export const FEATURES: Record<FeatureId, Feature> = {
   email: {
     id: "email",
+    menu: {
+      title: "Email for sign-in codes and receipts",
+      default: 2,
+      options: [
+        {
+          id: "email",
+          label: "VeoLMS email service",
+          recommended: true,
+          soon: "coming soon",
+        },
+        { id: "email_ses", label: "Amazon SES" },
+        { id: "email_resend", label: "Resend" },
+      ],
+    },
     title: "Email",
     why: "Learners get their sign-in codes, receipts and notices by email. Until it is set, codes only appear in ./veolms codes on the server.",
     guide: "https://veolms.org/docs/self-host/email",
@@ -101,8 +132,109 @@ export const FEATURES: Record<FeatureId, Feature> = {
     ],
     fixed: { EMAIL_TRANSPORT: "smtp" },
   },
+  email_ses: {
+    id: "email_ses",
+    title: "Email with Amazon SES",
+    why: "Sign-in codes, receipts and notices are sent through your Amazon SES account.",
+    guide: "https://veolms.org/docs/self-host/email",
+    brief:
+      "In the Amazon SES console open SMTP settings and create SMTP credentials. Verify your domain first. Guide: veolms.org/docs/self-host/email",
+    steps: () => [
+      "Amazon SES console → SMTP settings → Create SMTP credentials.",
+      "Verify your sending domain in SES so emails do not land in spam.",
+    ],
+    fields: [
+      {
+        key: "SMTP_HOST",
+        label: "SES SMTP endpoint",
+        hint: "email-smtp.<your-region>.amazonaws.com",
+        defaultValue: () => "email-smtp.us-east-1.amazonaws.com",
+        pattern: /^[a-z0-9.-]+$/i,
+        patternHelp: "a host name, without https://",
+      },
+      { key: "SMTP_USER", label: "SMTP user name" },
+      { key: "SMTP_PASS", label: "SMTP password", secret: true },
+      {
+        key: "EMAIL_FROM",
+        label: "Send emails from",
+        defaultValue: (domain) =>
+          `hello@${domain.split(".").slice(-2).join(".")}`,
+        hint: "an address on your verified domain",
+        pattern: /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/,
+        patternHelp: "an email address",
+      },
+      {
+        key: "TEST_TO",
+        label: "Send a test email to",
+        hint: "your own address, to check it arrives (press Enter to skip)",
+        optional: true,
+        saved: false,
+        pattern: /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/,
+        patternHelp: "an email address",
+      },
+    ],
+    fixed: { EMAIL_TRANSPORT: "smtp", SMTP_PORT: "587" },
+  },
+  email_resend: {
+    id: "email_resend",
+    title: "Email with Resend",
+    why: "Sign-in codes, receipts and notices are sent through your Resend account.",
+    guide: "https://veolms.org/docs/self-host/email",
+    brief:
+      "At resend.com create an API key and add your domain. Guide: veolms.org/docs/self-host/email",
+    steps: () => [
+      "resend.com → API Keys → create one with sending access.",
+      "Domains → add and verify your sending domain.",
+    ],
+    fields: [
+      {
+        key: "SMTP_PASS",
+        label: "Resend API key",
+        secret: true,
+        pattern: /^re_[A-Za-z0-9_-]+$/,
+        patternHelp: "it starts with re_",
+      },
+      {
+        key: "EMAIL_FROM",
+        label: "Send emails from",
+        defaultValue: (domain) =>
+          `hello@${domain.split(".").slice(-2).join(".")}`,
+        hint: "an address on your verified domain",
+        pattern: /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/,
+        patternHelp: "an email address",
+      },
+      {
+        key: "TEST_TO",
+        label: "Send a test email to",
+        hint: "your own address, to check it arrives (press Enter to skip)",
+        optional: true,
+        saved: false,
+        pattern: /^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]+$/,
+        patternHelp: "an email address",
+      },
+    ],
+    fixed: {
+      EMAIL_TRANSPORT: "smtp",
+      SMTP_HOST: "smtp.resend.com",
+      SMTP_PORT: "587",
+      SMTP_USER: "resend",
+    },
+  },
   google_sign_in: {
     id: "google_sign_in",
+    menu: {
+      title: "Sign in with Google",
+      default: 2,
+      options: [
+        {
+          id: "google_sign_in",
+          label: "VeoLMS Google sign-in",
+          recommended: true,
+          soon: "coming soon",
+        },
+        { id: "google_sign_in", label: "Your own Google app" },
+      ],
+    },
     title: "Sign in with Google",
     why: "Learners can sign in with their Google account in one tap, instead of waiting for an email code.",
     guide: "https://veolms.org/docs/self-host/google-sign-in",
@@ -133,11 +265,17 @@ export const FEATURES: Record<FeatureId, Feature> = {
     title: "Video and file storage: VeoLMS Media (recommended)",
     why: "Videos, PDFs and pictures are kept outside the server's disk. VeoLMS Media stores, encodes, protects and streams your course videos, and delivery is included in one monthly price. Building the same on your own costs days of work and per-gigabyte delivery fees.",
     guide: "https://veolms.org/docs/self-host/storage",
-    alternative: {
-      word: "2",
-      id: "storage_own",
-      label:
-        "Your own storage (Cloudflare R2, Amazon S3, Backblaze B2 or any S3-compatible bucket)",
+    menu: {
+      title: "Video and photo storage",
+      default: 1,
+      options: [
+        { id: "storage", label: "VeoLMS Media", recommended: true },
+        {
+          id: "storage_own",
+          label:
+            "Your own storage (S3-compatible: Cloudflare R2, Amazon S3, Backblaze B2 ...)",
+        },
+      ],
     },
     brief:
       "Copy these from your VeoLMS Media dashboard (veolms.org/docs/media).",
@@ -293,6 +431,35 @@ export function publicSummary(
 }
 
 /** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
+const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
+
+/** Email that does not log in would stop sign-in codes arriving, so it is not kept. */
+export const EMAIL_FEATURES: FeatureId[] = [
+  "email",
+  "email_ses",
+  "email_resend",
+];
+
+/** Puts back the settings from just before the last save, and restarts. */
+export async function restoreSettings(ssh: Shell): Promise<string> {
+  const script = [
+    "set -e",
+    `cd ${VEOLMS_DIR}`,
+    "[ -f .env.before-settings ] || { echo NO_BACKUP; exit 0; }",
+    "cp -p .env.before-settings .env",
+    "docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1",
+    "set +e",
+    `for i in $(seq 1 40); do if ${API_READY_CHECK}; then echo READY; exit 0; fi; sleep 3; done`,
+    "echo NOT_READY",
+  ].join("\n");
+  const result = await ssh.execRoot(script, { timeoutMs: 240_000 });
+  if (result.output.includes("NO_BACKUP"))
+    return "There was nothing to put back.";
+  return result.output.includes("READY") && !result.output.includes("NOT_READY")
+    ? "The earlier settings are back and the academy is answering."
+    : "Could not confirm the academy came back: check ./veolms status.";
+}
+
 export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
@@ -305,7 +472,7 @@ export async function saveSettings(
     `{ k=$0; sub(/=.*/,"",k); if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
     `END { for (j=1;j<=n;j++) if (!(o[j] in d)) print o[j] "=" q v[o[j]] q }`,
   ].join("\n");
-  const ready = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
+  const ready = API_READY_CHECK;
   const script = [
     "set -e",
     `cd ${VEOLMS_DIR} 2>/dev/null || { echo NOT_INSTALLED; exit 0; }`,
@@ -358,7 +525,9 @@ export async function testFeature(
   values: Record<string, string>,
 ): Promise<string> {
   switch (feature) {
-    case "email": {
+    case "email":
+    case "email_ses":
+    case "email_resend": {
       const script = `
 const nodemailer = require("nodemailer");
 const port = Number(process.env.SMTP_PORT);
