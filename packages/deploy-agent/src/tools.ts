@@ -57,8 +57,8 @@ export interface DeployTool {
 export const DEFAULT_INSTALL_COMMAND =
   "curl -fsSL https://veolms.org/install | sh -s --";
 const VEOLMS_DIR = "/opt/veolms";
-const JOB_LOG = "/var/log/veolms-deploy.log";
-const JOB_PID = "/var/run/veolms-deploy.pid";
+const JOB_LOG = "/var/log/veolms-setup.log";
+const JOB_PID = "/var/run/veolms-setup.pid";
 const JOB_EXIT = "VEOLMS_JOB_EXIT=";
 
 const domainSchema = z
