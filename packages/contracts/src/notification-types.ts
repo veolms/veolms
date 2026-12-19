@@ -53,6 +53,9 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
     "chat.task_reminder",
     "chat.task_assigned",
   ],
+  // The tasks module: given or forwarded a task, a comment on one of yours,
+  // a task you gave was finished, and the daily 10:00 note.
+  tasks: ["task.assigned", "task.commented", "task.done", "task.reminder"],
 } as const;
 
 export type OptionalNotificationGroup =
@@ -117,5 +120,6 @@ export const OPTIONAL_NOTIFICATION_GROUP_LABELS: Readonly<
   achievements: "Achievements",
   purchases: "Purchase and payment emails",
   chat: "Chat",
+  tasks: "Tasks",
   workshops: "Workshop invitations and reminders",
 };

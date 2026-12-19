@@ -2,8 +2,7 @@ import { ArrowBendUpRightIcon as ArrowBendUpRight } from "@phosphor-icons/react/
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
-import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
-import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
 
 import {
@@ -30,21 +29,19 @@ export const STATUS_ICON = {
 
 /**
  * A task's chip on its message: its status, who has it and when it is due
- * (red once late). A tap opens the menu: move it, edit it, remove it.
+ * (red once late). A tap opens the menu: move it, open it, forward it.
  */
 export function TaskChip({
   task,
   onStatus,
-  onEdit,
+  onOpen,
   onForward,
-  onRemove,
   className,
 }: {
   task: ChatTask;
   onStatus: (status: ChatTaskStatus) => void;
-  onEdit: () => void;
+  onOpen: () => void;
   onForward: () => void;
-  onRemove: () => void;
   className?: string | undefined;
 }) {
   const Icon = STATUS_ICON[task.status];
@@ -98,14 +95,11 @@ export function TaskChip({
           );
         })}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onEdit}>
-          <PencilSimple size={18} aria-hidden="true" /> Edit task
+        <DropdownMenuItem onClick={onOpen}>
+          <ArrowSquareOut size={18} aria-hidden="true" /> Open task
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onForward}>
           <ArrowBendUpRight size={18} aria-hidden="true" /> Forward task
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onRemove}>
-          <Trash size={18} aria-hidden="true" /> Remove task
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

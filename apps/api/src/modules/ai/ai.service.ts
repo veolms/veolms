@@ -2,6 +2,7 @@ import {
   AI_MODELS,
   AI_PROVIDERS,
   DEFAULT_AI_MODEL,
+  DEFAULT_DECISION_MODEL,
   DEFAULT_GRADING_MODEL,
   DEFAULT_AI_TIER_MODELS,
   aiEffortSettingSchema,
@@ -38,6 +39,9 @@ import {
 import {
   AiProviderError,
   type AiCredentials,
+  type AiDecideResult,
+  type AiDecisionPart,
+  type AiDecisionQuestion,
   type AiJsonRequest,
   type AiProvider,
   type AiScoreChoice,
@@ -102,6 +106,16 @@ export interface AiScoreRunRequest {
   criteria: string[];
   /** A choice question asked in the same call (see `AiScoreRequest`). */
   choice?: AiScoreChoice;
+  signal?: AbortSignal;
+}
+
+/** One Decisions call, for a feature (see `decide`). */
+export interface AiDecideRunRequest extends Pick<
+  AiRunRequest,
+  "feature" | "userId" | "subjectId" | "background"
+> {
+  input: AiDecisionPart[];
+  questions: Record<string, AiDecisionQuestion>;
   signal?: AbortSignal;
 }
 
@@ -335,6 +349,15 @@ export function createAiService(options: AiServiceOptions) {
     return (
       (chosen && catalogue.find((entry) => entry.id === chosen)) ||
       findModel(catalogue, DEFAULT_GRADING_MODEL)!
+    );
+  }
+
+  /** The model behind the agent's decisions (Jev unless changed). */
+  function decisionSlotModel(state: AiState, catalogue: AiModelInfo[]) {
+    const chosen = state.row?.tier_models?.["decisions"];
+    return (
+      (chosen && catalogue.find((entry) => entry.id === chosen)) ||
+      findModel(catalogue, DEFAULT_DECISION_MODEL)!
     );
   }
 
@@ -673,7 +696,7 @@ export function createAiService(options: AiServiceOptions) {
       throw new AppError(
         400,
         "AI_MODEL_CANNOT_WRITE",
-        `${model.label} only scores answers. Pick it under Written answers.`,
+        `${model.label} does not write text. Pick a model that does.`,
       );
     return model;
   }
@@ -944,6 +967,50 @@ export function createAiService(options: AiServiceOptions) {
     }
   }
 
+  /**
+   * Whether decisions can run now: AI is on and the Jev (TypeSafe) key is set.
+   * The agent says so instead of failing when it is not.
+   */
+  async function decisionsReady(): Promise<boolean> {
+    const state = await readState();
+    const model = decisionSlotModel(state, catalogueOf(state.custom));
+    return blocker(state, model) === null;
+  }
+
+  /**
+   * One Decisions call: closed-set questions about the same input (text and
+   * files), answered with probabilities and no text. Same checks and
+   * ledger as `runJson`; priced on input tokens only.
+   */
+  async function decide(request: AiDecideRunRequest): Promise<AiDecideResult> {
+    const state = await readState();
+    const model = decisionSlotModel(state, catalogueOf(state.custom));
+    await admit(state, model, request);
+    const provider = makeProvider(
+      model.provider,
+      credentialsFor(state, model.provider)!,
+    );
+    if (!provider.decide)
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_DECIDE",
+        `${model.label} does not answer decision questions.`,
+      );
+    const started = Date.now();
+    try {
+      const result = await provider.decide({
+        model: model.id,
+        input: request.input,
+        questions: request.questions,
+        signal: request.signal,
+      });
+      await record(request, model, result.model, "ok", started, result.usage);
+      return result;
+    } catch (error) {
+      throw await failed(request, model, started, error);
+    }
+  }
+
   /** AI on, the model's key, the person's burst limit and the budget. */
   async function admit(
     state: AiState,
@@ -1021,7 +1088,10 @@ export function createAiService(options: AiServiceOptions) {
       ? requireModel(catalogue, request.model)
       : request.provider
         ? catalogue
-            .filter((entry) => entry.provider === request.provider)
+            .filter(
+              (entry) =>
+                entry.provider === request.provider && kindOf(entry) === "text",
+            )
             .sort((a, b) => a.outputUsdPerMillion - b.outputUsdPerMillion)[0]
         : defaultModel(state, catalogue);
     if (!model)
@@ -1098,6 +1168,8 @@ export function createAiService(options: AiServiceOptions) {
     runJson,
     runScore,
     gradingPlan,
+    decide,
+    decisionsReady,
   };
 }
 

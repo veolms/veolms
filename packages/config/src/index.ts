@@ -935,6 +935,27 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
 
+  // The VeoLMS Agent (tasks and support tickets in plain words, in chat)
+  /**
+   * Turns the VeoLMS Agent on. Off, its routes answer 404, nobody sees it
+   * in Chats, and no message is read. It decides with Jev (the TypeSafe
+   * key and on/off in Platform → AI).
+   */
+  VEO_AGENT_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /** Messages the agent reads for one person per hour / per day. */
+  VEO_AGENT_TURNS_PER_HOUR: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .default(30),
+  VEO_AGENT_TURNS_PER_DAY: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .default(200),
+
   // SMS Delivery
   /**
    * Country calling codes one-time codes may be sent to, comma separated

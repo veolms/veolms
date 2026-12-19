@@ -35,7 +35,7 @@ export function createSupportController({
     reply: FastifyReply,
   ) {
     const created = await service.createTicket(request.user!.id, request.body);
-    await reply.status(201).send(created);
+    await reply.status(201).send({ id: created.id, number: created.number });
   }
 
   async function listMine(request: FastifyRequest) {

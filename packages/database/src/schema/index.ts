@@ -27,6 +27,7 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./tasks.schema.ts";
 export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
@@ -34,6 +35,7 @@ export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
+export * from "./veo-agent.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
 export * from "./user-themes.schema.ts";
@@ -176,6 +178,12 @@ import type {
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
 import type {
+  SupportRouteTable,
+  VeoAgentAuditTable,
+  VeoAgentConversationTable,
+  VeoAgentProposalTable,
+} from "./veo-agent.schema.ts";
+import type {
   AssistantCardTable,
   AssistantConversationTable,
   AssistantHeartbeatTable,
@@ -211,6 +219,13 @@ import type {
   SupportMessageTable,
   SupportTicketTable,
 } from "./support.schema.ts";
+import type {
+  TaskAttachmentTable,
+  TaskCommentTable,
+  TaskEventTable,
+  TaskReminderRunTable,
+  TaskTable,
+} from "./tasks.schema.ts";
 import type {
   WorkshopRegistrationTable,
   LiveAttendanceTable,
@@ -400,10 +415,23 @@ export interface Database {
   support_attachments: SupportAttachmentTable;
   support_events: SupportEventTable;
 
+  // Tasks
+  tasks: TaskTable;
+  task_events: TaskEventTable;
+  task_comments: TaskCommentTable;
+  task_attachments: TaskAttachmentTable;
+  task_reminder_runs: TaskReminderRunTable;
+
   // Assistants (chat members backed by an outside agent)
   assistant_conversations: AssistantConversationTable;
   assistant_cards: AssistantCardTable;
   assistant_heartbeats: AssistantHeartbeatTable;
+
+  // The VeoLMS Agent (tasks and tickets in plain words)
+  veo_agent_conversations: VeoAgentConversationTable;
+  veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_audit: VeoAgentAuditTable;
+  support_routes: SupportRouteTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;

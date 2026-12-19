@@ -269,61 +269,6 @@ export function useStarredMessages(enabled: boolean) {
   });
 }
 
-/** A chat's tasks in a status, newest first, more on demand. */
-export function useChatTasks(
-  roomId: string,
-  status: ChatTaskStatus,
-  mine: boolean,
-) {
-  return useInfiniteQuery({
-    queryKey: chatKeys.tasks(roomId, status, mine),
-    queryFn: ({ pageParam }) =>
-      chatService.listTasks(roomId, status, mine, pageParam ?? undefined),
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-  });
-}
-
-/** Tasks from every task chat (staff): everyone's, "me" or one person's. */
-export function useAllChatTasks(status: ChatTaskStatus, person?: string) {
-  return useInfiniteQuery({
-    queryKey: chatKeys.allTasks(status, person),
-    queryFn: ({ pageParam }) =>
-      chatService.listAllTasks(status, person, pageParam ?? undefined),
-    // The per-person summary stays while a filter reloads.
-    placeholderData: keepPreviousData,
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-  });
-}
-
-/** The team's tasks (task admins) or the ones you gave, wherever they are. */
-export function useTaskOverview(
-  view: "team" | "given",
-  status: ChatTaskStatus,
-  person?: string,
-  enabled = true,
-) {
-  return useInfiniteQuery({
-    queryKey: chatKeys.taskOverview(view, status, person),
-    queryFn: ({ pageParam }) =>
-      chatService.taskOverview(view, status, person, pageParam ?? undefined),
-    enabled,
-    placeholderData: keepPreviousData,
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-  });
-}
-
-/** One task with its timeline. */
-export function useTaskDetail(taskId: string | null) {
-  return useQuery({
-    queryKey: chatKeys.task(taskId ?? ""),
-    queryFn: () => chatService.getTask(taskId!),
-    enabled: taskId !== null,
-  });
-}
-
 /** Your chat privacy and preferences (defaults until it loads). */
 export function useChatProfile(enabled = true) {
   return useQuery({

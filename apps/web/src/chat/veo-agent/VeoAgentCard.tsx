@@ -1,0 +1,531 @@
+import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
+import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
+import {
+  taskCategories,
+  type TaskPriority,
+  type VeoAgentCard as Card,
+  type VeoAgentEditRequest,
+  type VeoAgentTaskDraft,
+  type VeoAgentTicketDraft,
+} from "@veolms/contracts";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+
+import { Button } from "../../components/Button";
+import { getApiError } from "../../lib/api-error";
+import { cn } from "../../lib/utils";
+import {
+  useAnswerVeoAgentCard,
+  useCancelVeoAgentCard,
+  useConfirmVeoAgentCard,
+  useEditVeoAgentCard,
+  useRetryVeoAgentCard,
+  useUndoVeoAgentCard,
+} from "../../services/veo-agent";
+import { useTaskTeam } from "../../services/tasks";
+import { dueLabel } from "../../tasks/taskCatalog";
+import { taskFieldClasses, taskLabelClasses } from "../../tasks/taskStyles";
+import {
+  FEEDBACK_CATEGORY_ORDER,
+  PROBLEM_CATEGORY_ORDER,
+  SUPPORT_CATEGORIES,
+} from "../../support/supportCatalog";
+import { QUEUE_PRIORITIES } from "../../support/inbox/supportQueueCatalog";
+import { SupportSelect } from "../../support/SupportSelect";
+
+const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
+const NOBODY = "none";
+
+const titleCase = (value: string) =>
+  value.charAt(0).toUpperCase() + value.slice(1);
+
+/** One label and value on the card. */
+function Row({
+  label,
+  children,
+  check,
+}: {
+  label: string;
+  children: React.ReactNode;
+  /** The agent was not sure of this one. */
+  check?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline gap-2 text-[0.84rem]">
+      <dt className="w-16 shrink-0 text-(--muted)">{label}</dt>
+      <dd className="m-0 min-w-0 flex-1 break-words text-(--text)">
+        {children}
+        {check ? (
+          <span className="ml-1.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[0.7rem] font-semibold text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">
+            Check
+          </span>
+        ) : null}
+      </dd>
+    </div>
+  );
+}
+
+function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
+  if (!draft) return null;
+  if (draft.kind === "task") {
+    return (
+      <dl className="m-0 flex flex-col gap-1">
+        <Row label="For" check={draft.unsure.includes("assignee")}>
+          {draft.assignee?.name ?? "Nobody yet"}
+        </Row>
+        <Row label="Type" check={draft.unsure.includes("category")}>
+          {titleCase(draft.category)}
+        </Row>
+        <Row label="Priority" check={draft.unsure.includes("priority")}>
+          {QUEUE_PRIORITIES[draft.priority].label}
+        </Row>
+        <Row label="Due">{draft.dueOn ? dueLabel(draft.dueOn) : "No date"}</Row>
+        {draft.attachmentCount > 0 ? (
+          <Row label="Files">
+            {draft.attachmentCount} attached
+            {card.state === "pending" ? " (they come with it)" : ""}
+          </Row>
+        ) : null}
+      </dl>
+    );
+  }
+  return (
+    <dl className="m-0 flex flex-col gap-1">
+      <Row label="Type" check={draft.unsure.includes("category")}>
+        {SUPPORT_CATEGORIES[draft.category].label}
+      </Row>
+      {draft.priority ? (
+        <Row label="Priority" check={draft.unsure.includes("priority")}>
+          {QUEUE_PRIORITIES[draft.priority].label}
+        </Row>
+      ) : null}
+      {draft.routing ? (
+        <Row label="Goes to">
+          {draft.routing.name}
+          <span className="text-(--muted)"> · {draft.routing.reason}</span>
+        </Row>
+      ) : null}
+      {draft.attachmentCount > 0 ? (
+        <Row label="Files">{draft.attachmentCount} attached</Row>
+      ) : null}
+    </dl>
+  );
+}
+
+/** Change a card before it is made: only what the person touches is sent. */
+function EditForm({
+  card,
+  draft,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  card: Card;
+  draft: VeoAgentTaskDraft | VeoAgentTicketDraft;
+  onSave: (body: VeoAgentEditRequest) => void;
+  onCancel: () => void;
+  saving: boolean;
+}) {
+  const isTask = draft.kind === "task";
+  const team = useTaskTeam(isTask);
+  const [title, setTitle] = useState(isTask ? draft.title : "");
+  const [description, setDescription] = useState(
+    isTask ? draft.description : draft.content,
+  );
+  const [category, setCategory] = useState<string>(draft.category);
+  const [priority, setPriority] = useState<TaskPriority>(
+    draft.priority ?? "medium",
+  );
+  const [assignee, setAssignee] = useState(
+    isTask ? (draft.assignee?.id ?? NOBODY) : NOBODY,
+  );
+  const [dueOn, setDueOn] = useState(isTask ? (draft.dueOn ?? "") : "");
+
+  const categoryOptions = isTask
+    ? taskCategories.map((one) => [one, titleCase(one)] as const)
+    : (draft.ticketKind === "feedback"
+        ? FEEDBACK_CATEGORY_ORDER
+        : PROBLEM_CATEGORY_ORDER
+      ).map((one) => [one, SUPPORT_CATEGORIES[one].label] as const);
+
+  const save = () => {
+    const body: VeoAgentEditRequest = {};
+    if (isTask && title.trim() && title.trim() !== draft.title)
+      body.title = title.trim();
+    const text = isTask ? draft.description : draft.content;
+    if (description !== text) body.description = description;
+    if (category !== draft.category)
+      body.category = category as VeoAgentEditRequest["category"];
+    if (draft.priority !== null && priority !== draft.priority)
+      body.priority = priority;
+    if (isTask) {
+      const was = draft.assignee?.id ?? NOBODY;
+      if (assignee !== was)
+        body.assigneeId = assignee === NOBODY ? null : assignee;
+      if (dueOn !== (draft.dueOn ?? "")) body.dueOn = dueOn || null;
+    }
+    if (Object.keys(body).length === 0) onCancel();
+    else onSave(body);
+  };
+
+  const field = `${card.id}-edit`;
+  return (
+    <form
+      className="flex flex-col gap-2.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      {isTask ? (
+        <label className="flex flex-col gap-1">
+          <span className={taskLabelClasses}>Title</span>
+          <input
+            id={`${field}-title`}
+            value={title}
+            maxLength={200}
+            onChange={(event) => setTitle(event.target.value)}
+            className={taskFieldClasses}
+          />
+        </label>
+      ) : null}
+      <label className="flex flex-col gap-1">
+        <span className={taskLabelClasses}>
+          {isTask ? "Details" : "What happened"}
+        </span>
+        <textarea
+          value={description}
+          rows={3}
+          onChange={(event) => setDescription(event.target.value)}
+          className={cn(taskFieldClasses, "h-auto min-h-20 resize-y py-2.5")}
+        />
+      </label>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className={taskLabelClasses}>Type</span>
+          <SupportSelect
+            value={category}
+            onValueChange={setCategory}
+            options={categoryOptions}
+            ariaLabel="Type"
+          />
+        </div>
+        {draft.priority !== null ? (
+          <div className="flex flex-col gap-1">
+            <span className={taskLabelClasses}>Priority</span>
+            <SupportSelect
+              value={priority}
+              onValueChange={(value) => setPriority(value as TaskPriority)}
+              options={PRIORITIES.map(
+                (one) => [one, QUEUE_PRIORITIES[one].label] as const,
+              )}
+              ariaLabel="Priority"
+            />
+          </div>
+        ) : null}
+        {isTask ? (
+          <>
+            <div className="flex flex-col gap-1">
+              <span className={taskLabelClasses}>For</span>
+              <SupportSelect
+                value={assignee}
+                onValueChange={setAssignee}
+                options={[
+                  [NOBODY, "Nobody yet"] as const,
+                  ...(team.data?.people ?? []).map(
+                    (person) => [person.id, person.name] as const,
+                  ),
+                ]}
+                searchable
+                ariaLabel="For"
+              />
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className={taskLabelClasses}>Due</span>
+              <input
+                type="date"
+                value={dueOn}
+                onChange={(event) => setDueOn(event.target.value)}
+                className={taskFieldClasses}
+              />
+            </label>
+          </>
+        ) : null}
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="quiet" onClick={onCancel}>
+          Back
+        </Button>
+        <Button type="submit" disabled={saving}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Undo is offered until this moment; the card then stops offering it. */
+function useBefore(until: string | null): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const left = new Date(until).getTime() - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), left + 250);
+    return () => clearTimeout(timer);
+  }, [until]);
+  return until !== null && new Date(until).getTime() > now;
+}
+
+/**
+ * The VeoLMS Agent's answer to one message: what it understood as a card
+ * (a task or a support ticket) to Confirm, Edit or Cancel, a question with
+ * buttons, or what was made with a link and Undo. Nothing exists until
+ * Confirm; the agent only reads and proposes.
+ */
+export function VeoAgentCard({
+  card,
+  onError,
+}: {
+  card: Card;
+  onError: (message: string) => void;
+}) {
+  const roomId = card.roomId;
+  const confirm = useConfirmVeoAgentCard(roomId);
+  const cancel = useCancelVeoAgentCard(roomId);
+  const undo = useUndoVeoAgentCard(roomId);
+  const retry = useRetryVeoAgentCard(roomId);
+  const answer = useAnswerVeoAgentCard(roomId);
+  const edit = useEditVeoAgentCard(roomId);
+  const [editing, setEditing] = useState(false);
+  const canUndo = useBefore(card.undoUntil);
+  const busy =
+    confirm.isPending ||
+    cancel.isPending ||
+    undo.isPending ||
+    retry.isPending ||
+    answer.isPending ||
+    edit.isPending;
+  const fail = (error: unknown) => onError(getApiError(error).message);
+  const draft = card.draft;
+  const isTicket = draft?.kind === "ticket";
+  const Glyph =
+    card.state === "failed"
+      ? WarningCircle
+      : card.state === "needs_input"
+        ? Question
+        : isTicket
+          ? Lifebuoy
+          : ListChecks;
+  const heading =
+    card.state === "needs_input"
+      ? "One question"
+      : card.state === "failed"
+        ? "Couldn't read this"
+        : card.state === "confirmed"
+          ? isTicket
+            ? "Sent to support"
+            : "Task created"
+          : card.state === "cancelled"
+            ? "Cancelled"
+            : card.state === "undone"
+              ? "Taken back"
+              : isTicket
+                ? draft.ticketKind === "feedback"
+                  ? "Feedback to send"
+                  : "Support ticket to send"
+                : "Task to create";
+
+  return (
+    <section
+      aria-label={heading}
+      className="flex w-[min(100%,24rem)] min-w-60 flex-col gap-2.5 py-0.5"
+    >
+      <header className="flex items-center gap-2">
+        <Glyph
+          size={18}
+          weight="fill"
+          aria-hidden="true"
+          className={cn(
+            "shrink-0",
+            card.state === "failed"
+              ? "text-rose-500"
+              : card.state === "confirmed"
+                ? "text-emerald-500"
+                : "text-(--accent-ink)",
+          )}
+        />
+        <h3 className="m-0 text-[0.86rem] font-semibold text-(--text)">
+          {heading}
+        </h3>
+      </header>
+
+      {card.state === "needs_input" && card.question ? (
+        <>
+          <p className="m-0 text-[0.9rem] text-(--text)">
+            {card.question.text}
+          </p>
+          {card.question.options.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {card.question.options.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    answer.mutate(
+                      { cardId: card.id, optionId: option.id },
+                      { onError: fail },
+                    )
+                  }
+                  className="cursor-pointer rounded-full border border-(--chat-line) bg-(--chat-in) px-3 py-1.5 text-[0.84rem] text-(--text) hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-55"
+                >
+                  {option.label}
+                  {option.hint ? (
+                    <span className="ml-1 text-(--muted)">{option.hint}</span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="m-0 text-[0.8rem] text-(--muted)">
+              Type your answer below.
+            </p>
+          )}
+          <div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => cancel.mutate(card.id, { onError: fail })}
+              className="cursor-pointer border-0 bg-transparent p-0 text-[0.8rem] text-(--muted) hover:text-(--text) hover:underline"
+            >
+              Never mind
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {card.state === "failed" ? (
+        <>
+          <p className="m-0 text-[0.88rem] text-(--text)">{card.failure}</p>
+          <div>
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={busy}
+              onClick={() => retry.mutate(card.id, { onError: fail })}
+            >
+              <ArrowCounterClockwise size={15} aria-hidden="true" />
+              Try again
+            </Button>
+          </div>
+        </>
+      ) : null}
+
+      {draft &&
+      (card.state === "pending" ||
+        card.state === "confirmed" ||
+        card.state === "cancelled" ||
+        card.state === "undone") ? (
+        <div
+          className={cn(
+            "flex flex-col gap-2",
+            (card.state === "cancelled" || card.state === "undone") &&
+              "opacity-60",
+          )}
+        >
+          <p className="m-0 text-[0.95rem] leading-snug font-semibold break-words text-(--text)">
+            {draft.title}
+          </p>
+          {editing && card.state === "pending" ? (
+            <EditForm
+              card={card}
+              draft={draft}
+              saving={edit.isPending}
+              onCancel={() => setEditing(false)}
+              onSave={(body) =>
+                edit.mutate(
+                  { cardId: card.id, body },
+                  { onSuccess: () => setEditing(false), onError: fail },
+                )
+              }
+            />
+          ) : (
+            <Fields card={card} draft={draft} />
+          )}
+        </div>
+      ) : null}
+
+      {card.state === "pending" && draft?.duplicate && !editing ? (
+        <p className="m-0 rounded-lg bg-amber-500/12 px-2.5 py-2 text-[0.82rem] text-(--text)">
+          Looks like one that is already open:{" "}
+          <Link
+            to={draft.duplicate.path}
+            className="font-semibold text-(--accent-ink) hover:underline"
+          >
+            {draft.duplicate.title}
+          </Link>
+          . You can still create this one.
+        </p>
+      ) : null}
+
+      {card.state === "pending" && !editing ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => confirm.mutate(card.id, { onError: fail })}
+          >
+            <CheckCircle size={16} weight="bold" aria-hidden="true" />
+            {confirm.isPending ? "Creating…" : "Confirm"}
+          </Button>
+          <Button
+            type="button"
+            variant="quiet"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
+            <PencilSimple size={15} aria-hidden="true" />
+            Edit
+          </Button>
+          <Button
+            type="button"
+            variant="quiet"
+            disabled={busy}
+            onClick={() => cancel.mutate(card.id, { onError: fail })}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+
+      {card.state === "confirmed" && card.result ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Link
+            to={card.result.path}
+            className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-(--accent-ink) hover:underline"
+          >
+            {card.result.kind === "task" ? "Open task" : "Open ticket"}
+            {card.result.number ? ` #${card.result.number}` : ""}
+          </Link>
+          {canUndo ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => undo.mutate(card.id, { onError: fail })}
+              className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[0.84rem] text-(--muted) hover:text-(--text) hover:underline disabled:cursor-default"
+            >
+              <ArrowCounterClockwise size={14} aria-hidden="true" />
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
