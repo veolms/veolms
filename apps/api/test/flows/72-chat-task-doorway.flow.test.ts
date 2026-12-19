@@ -1,0 +1,185 @@
+/**
+ * Chat keeps a doorway to Tasks (TASK_MODULE_PLAN.md 3.3): a message made a
+ * task shows its chip, read from the tasks table; changes made in the
+ * Tasks module reach the chip and the chat's open count; a forward leaves a
+ * card in the new assignee's private chat.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { ChatMessage, TaskDetailResponse } from "@veolms/contracts";
+import { grantPlatformRole } from "@veolms/database";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+const ann = await signedUpLearner(flow, "dwann");
+const bob = await signedUpLearner(flow, "dwbob");
+const cy = await signedUpLearner(flow, "dwcy");
+for (const person of [ann, bob, cy]) {
+  await grantPlatformRole(flow.database, {
+    userId: person.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+}
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
+const room = ok<{ room: { id: string } }>(
+  await admin.post("/v1/chat/team-rooms", {
+    title: "Doorway",
+    memberIds: [ann.userId, bob.userId, cy.userId],
+  }),
+  201,
+).room.id;
+
+async function say(body: string) {
+  return ok<{ message: ChatMessage }>(
+    await ann.client.post(`/v1/chat/rooms/${room}/messages`, {
+      clientId: crypto.randomUUID(),
+      body,
+    }),
+    201,
+  ).message;
+}
+
+async function chipOf(seq: number) {
+  const { messages } = ok<{ messages: ChatMessage[] }>(
+    await ann.client.get(`/v1/chat/rooms/${room}/messages`),
+  );
+  return messages.find((message) => message.seq === seq)?.task ?? null;
+}
+
+async function openCount() {
+  const { rooms } = ok<{
+    rooms: Array<{ id: string; openTaskCount?: number }>;
+  }>(await ann.client.get("/v1/chat/rooms"));
+  return rooms.find((item) => item.id === room)?.openTaskCount ?? 0;
+}
+
+await test("a message made a task shows its chip; the Tasks module's changes reach it", async () => {
+  const said = await say("Please record the intro video");
+  assert.equal(await chipOf(said.seq), null);
+
+  const made = ok<TaskDetailResponse>(
+    await ann.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+      assigneeId: bob.userId,
+      dueOn: "2030-02-01",
+    }),
+    201,
+  );
+  const chip = await chipOf(said.seq);
+  assert.equal(chip?.id, made.task.id);
+  assert.equal(chip?.status, "todo");
+  assert.equal(chip?.assignee?.id, bob.userId);
+  assert.equal(chip?.dueOn, "2030-02-01");
+  assert.equal(await openCount(), 1);
+
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "doing" }));
+  assert.equal((await chipOf(said.seq))?.status, "doing");
+  assert.equal(await openCount(), 1);
+
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
+  assert.equal((await chipOf(said.seq))?.status, "done");
+  assert.equal(await openCount(), 0, "a finished task is not counted");
+});
+
+await test("the message's change number moves with the task, so devices catch up", async () => {
+  const said = await say("Check the pricing page");
+  const made = ok<TaskDetailResponse>(
+    await ann.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+    }),
+    201,
+  );
+  const version = async () =>
+    ok<{ messages: ChatMessage[] }>(
+      await ann.client.get(`/v1/chat/rooms/${room}/messages`),
+    ).messages.find((message) => message.seq === said.seq)!.eventSeq;
+  const before = await version();
+  ok(await ann.client.patch(`/v1/tasks/${made.task.id}`, { title: "Pricing" }));
+  assert.ok((await version()) > before);
+  assert.equal((await chipOf(said.seq))?.title, "Pricing");
+});
+
+await test("a forward re-assigns the one task and leaves a card in the new person's private chat", async () => {
+  const said = await say("Edit the launch video");
+  const made = ok<TaskDetailResponse>(
+    await ann.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+      assigneeId: bob.userId,
+    }),
+    201,
+  );
+  const forwarded = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: cy.userId,
+    }),
+  );
+  assert.equal(forwarded.task.assignee?.id, cy.userId);
+  assert.equal((await chipOf(said.seq))?.assignee?.id, cy.userId);
+
+  // Bob forwarded it: the card is in the chat between Bob and Cy.
+  const { rooms } = ok<{
+    rooms: Array<{ id: string; kind: string; lastMessage?: { body?: string } }>;
+  }>(await cy.client.get("/v1/chat/rooms"));
+  const directs = rooms.filter((item) => item.kind === "direct");
+  let found = false;
+  for (const direct of directs) {
+    const { messages } = ok<{ messages: ChatMessage[] }>(
+      await cy.client.get(`/v1/chat/rooms/${direct.id}/messages`),
+    );
+    found ||= messages.some(
+      (message) =>
+        message.sender?.id === bob.userId &&
+        message.body.includes(`Task #${made.task.id} forwarded to you`) &&
+        message.body.includes(`/tasks/${made.task.id}`),
+    );
+  }
+  assert.ok(found, "Cy has the card");
+});
+
+await test("deleting a task takes its chip off the message", async () => {
+  const said = await say("A task made by mistake");
+  const made = ok<TaskDetailResponse>(
+    await ann.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+    }),
+    201,
+  );
+  // Only its maker or a manager may delete it.
+  assert.equal(
+    (await cy.client.delete(`/v1/tasks/${made.task.id}`)).status,
+    404,
+    "Cy has no part in it",
+  );
+  assert.equal(
+    (await ann.client.delete(`/v1/tasks/${made.task.id}`)).status,
+    204,
+  );
+  assert.equal(await chipOf(said.seq), null);
+  assert.equal((await ann.client.get(`/v1/tasks/${made.task.id}`)).status, 404);
+});
+
+await flow.close();

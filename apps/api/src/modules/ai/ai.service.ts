@@ -2,6 +2,7 @@ import {
   AI_MODELS,
   AI_PROVIDERS,
   DEFAULT_AI_MODEL,
+  DEFAULT_DECISION_MODEL,
   DEFAULT_GRADING_MODEL,
   DEFAULT_AI_TIER_MODELS,
   aiEffortSettingSchema,
@@ -38,6 +39,9 @@ import {
 import {
   AiProviderError,
   type AiCredentials,
+  type AiDecideResult,
+  type AiDecisionPart,
+  type AiDecisionQuestion,
   type AiJsonRequest,
   type AiProvider,
   type AiScoreChoice,
@@ -102,6 +106,16 @@ export interface AiScoreRunRequest {
   criteria: string[];
   /** A choice question asked in the same call (see `AiScoreRequest`). */
   choice?: AiScoreChoice;
+  signal?: AbortSignal;
+}
+
+/** One Decisions call, for a feature (see `decide`). */
+export interface AiDecideRunRequest extends Pick<
+  AiRunRequest,
+  "feature" | "userId" | "subjectId" | "background"
+> {
+  input: AiDecisionPart[];
+  questions: Record<string, AiDecisionQuestion>;
   signal?: AbortSignal;
 }
 
@@ -338,6 +352,15 @@ export function createAiService(options: AiServiceOptions) {
     );
   }
 
+  /** The model behind the agent's decisions (Gemini Decisions unless changed). */
+  function decisionSlotModel(state: AiState, catalogue: AiModelInfo[]) {
+    const chosen = state.row?.tier_models?.["decisions"];
+    return (
+      (chosen && catalogue.find((entry) => entry.id === chosen)) ||
+      findModel(catalogue, DEFAULT_DECISION_MODEL)!
+    );
+  }
+
   function effortSetting(state: AiState): AiEffortSetting {
     const parsed = aiEffortSettingSchema.safeParse(state.row?.effort);
     return parsed.success ? parsed.data : "auto";
@@ -496,6 +519,12 @@ export function createAiService(options: AiServiceOptions) {
     if (request.gradingModel !== undefined) {
       // Any model may score: Jev, or a text model that also writes a reason.
       const model = requireModel(catalogue, request.gradingModel);
+      if (kindOf(model) === "decision")
+        throw new AppError(
+          400,
+          "AI_MODEL_CANNOT_SCORE",
+          `${model.label} makes the VeoLMS Agent's decisions; it cannot score written answers.`,
+        );
       values.tier_models = {
         ...(values.tier_models ?? state.row?.tier_models ?? {}),
         grading: model.id,
@@ -673,7 +702,7 @@ export function createAiService(options: AiServiceOptions) {
       throw new AppError(
         400,
         "AI_MODEL_CANNOT_WRITE",
-        `${model.label} only scores answers. Pick it under Written answers.`,
+        `${model.label} does not write text. Pick a model that does.`,
       );
     return model;
   }
@@ -890,8 +919,9 @@ export function createAiService(options: AiServiceOptions) {
       gradingSlotModel(state, catalogue),
       tierModel(state, catalogue, "economy"),
     ]) {
-      if (connected(state, model.provider))
-        return { kind: kindOf(model), model: model.id };
+      const kind = kindOf(model);
+      if (kind !== "decision" && connected(state, model.provider))
+        return { kind, model: model.id };
     }
     return null;
   }
@@ -939,6 +969,56 @@ export function createAiService(options: AiServiceOptions) {
         choice: result.choice ?? null,
         model: result.model,
       };
+    } catch (error) {
+      throw await failed(request, model, started, error);
+    }
+  }
+
+  /**
+   * Whether decisions can run now: AI is on and the Gemini key is set.
+   * The agent says so instead of failing when it is not.
+   */
+  async function decisionsReady(): Promise<boolean> {
+    const state = await readState();
+    const model = decisionSlotModel(state, catalogueOf(state.custom));
+    return blocker(state, model) === null;
+  }
+
+  /**
+   * One Decisions call: closed-set questions about the same input (text and
+   * files), answered with probabilities and no text. Same checks and
+   * ledger as `runJson`; priced on input tokens only.
+   */
+  async function decide(request: AiDecideRunRequest): Promise<AiDecideResult> {
+    const state = await readState();
+    const model = decisionSlotModel(state, catalogueOf(state.custom));
+    if (kindOf(model) !== "decision")
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_DECIDE",
+        `${model.label} does not answer decision questions.`,
+      );
+    await admit(state, model, request);
+    const provider = makeProvider(
+      model.provider,
+      credentialsFor(state, model.provider)!,
+    );
+    if (!provider.decide)
+      throw new AppError(
+        400,
+        "AI_MODEL_CANNOT_DECIDE",
+        `${model.label} does not answer decision questions.`,
+      );
+    const started = Date.now();
+    try {
+      const result = await provider.decide({
+        model: model.id,
+        input: request.input,
+        questions: request.questions,
+        signal: request.signal,
+      });
+      await record(request, model, result.model, "ok", started, result.usage);
+      return result;
     } catch (error) {
       throw await failed(request, model, started, error);
     }
@@ -1021,7 +1101,10 @@ export function createAiService(options: AiServiceOptions) {
       ? requireModel(catalogue, request.model)
       : request.provider
         ? catalogue
-            .filter((entry) => entry.provider === request.provider)
+            .filter(
+              (entry) =>
+                entry.provider === request.provider && kindOf(entry) === "text",
+            )
             .sort((a, b) => a.outputUsdPerMillion - b.outputUsdPerMillion)[0]
         : defaultModel(state, catalogue);
     if (!model)
@@ -1042,6 +1125,24 @@ export function createAiService(options: AiServiceOptions) {
     const started = Date.now();
     try {
       const provider = makeProvider(model.provider, credentials);
+      if (kindOf(model) === "decision" && provider.decide) {
+        const decided = await provider.decide({
+          model: model.id,
+          input: [{ kind: "text", text: "The answer is: 4." }],
+          questions: {
+            right: {
+              type: "noul",
+              instructions: "Is the answer to 2 + 2 right?",
+            },
+          },
+        });
+        return {
+          ok: true,
+          model: decided.model,
+          message: "Connected.",
+          ms: Date.now() - started,
+        };
+      }
       if (kindOf(model) === "score" && provider.score) {
         const scored = await provider.score({
           model: model.id,
@@ -1098,6 +1199,8 @@ export function createAiService(options: AiServiceOptions) {
     runJson,
     runScore,
     gradingPlan,
+    decide,
+    decisionsReady,
   };
 }
 

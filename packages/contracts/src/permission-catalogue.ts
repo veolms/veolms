@@ -330,6 +330,23 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
     ],
   },
   {
+    area: "tasks",
+    label: "Tasks",
+    entries: [
+      entry(
+        "tasks.read",
+        "View everyone's tasks",
+        "Open Tasks and see every team member's tasks, not only your own.",
+      ),
+      entry(
+        "tasks.manage",
+        "Manage tasks",
+        "Assign, forward and change any task, and see the team overview.",
+        ["tasks.read"],
+      ),
+    ],
+  },
+  {
     area: "workshops",
     label: "Workshops",
     entries: [

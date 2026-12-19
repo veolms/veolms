@@ -5,9 +5,6 @@ import {
 } from "@tanstack/react-query";
 import type {
   ChatForwardRequest,
-  ChatTaskCreateRequest,
-  ChatTaskPatchRequest,
-  ChatTaskUpdateRequest,
   ChatMessage,
   ChatProfile,
   ChatReason,
@@ -140,70 +137,6 @@ export function useStarMessage() {
       chatService.star(v.roomId, v.seq, v.starred),
     onSuccess: () =>
       void client.invalidateQueries({ queryKey: chatKeys.stars() }),
-  });
-}
-
-/** Make a message a task, change it (status, person, day, title) or remove it. */
-export function useChatTask() {
-  const client = useQueryClient();
-  const apply = useMessageResult();
-  return useMutation({
-    mutationFn: (
-      v: { roomId: string; seq: number } & (
-        | { change: "make"; task: ChatTaskCreateRequest }
-        | { change: "update"; task: ChatTaskUpdateRequest }
-        | { change: "remove" }
-      ),
-    ) =>
-      v.change === "make"
-        ? chatService.makeTask(v.roomId, v.seq, v.task)
-        : v.change === "remove"
-          ? chatService.removeTask(v.roomId, v.seq)
-          : chatService.updateTask(v.roomId, v.seq, v.task),
-    onSuccess: ({ message }) => {
-      apply(message);
-      // The task lists and the open count (the chat's bar, the chat list).
-      void client.invalidateQueries({
-        queryKey: chatKeys.tasks(message.roomId),
-      });
-      void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
-      void client.invalidateQueries({
-        queryKey: chatKeys.room(message.roomId),
-      });
-      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
-    },
-  });
-}
-
-/** Everything a changed or forwarded task can show: its lists, page and chats. */
-function refreshTasks(client: QueryClient, taskId: string) {
-  void client.invalidateQueries({ queryKey: chatKeys.task(taskId) });
-  void client.invalidateQueries({ queryKey: chatKeys.taskOverviews() });
-  void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
-  void client.invalidateQueries({ queryKey: [...chatKeys.all, "tasks"] });
-  void client.invalidateQueries({ queryKey: chatKeys.rooms() });
-}
-
-/** Status, day or title of a task, by its number. */
-export function usePatchChatTask() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { taskId: string; change: ChatTaskPatchRequest }) =>
-      chatService.patchTask(v.taskId, v.change),
-    onSuccess: ({ message }, v) => {
-      if (message.task) refreshTasks(client, message.task.id);
-      else refreshTasks(client, v.taskId);
-    },
-  });
-}
-
-/** Move a task to another team member. */
-export function useForwardChatTask() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { taskId: string; assigneeId: string }) =>
-      chatService.forwardTask(v.taskId, { assigneeId: v.assigneeId }),
-    onSuccess: (result) => refreshTasks(client, result.taskId),
   });
 }
 

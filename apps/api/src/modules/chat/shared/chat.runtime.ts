@@ -43,7 +43,20 @@ export interface ChatRuntime {
   presence: PresenceTracker;
   /** Reply / mark-as-read tokens from chat pushes to phones. */
   actionTokens: PushActionTokenService;
+  /**
+   * Called (not awaited) after a message is saved and announced. Other
+   * modules listen with `onMessageSent`; a listener's failure never
+   * touches the sender.
+   */
+  messageSentListeners: Array<(event: ChatMessageSent) => void>;
   logger: FastifyBaseLogger;
+}
+
+/** What a listener learns of a new message; it reads the rest itself. */
+export interface ChatMessageSent {
+  roomId: string;
+  seq: number;
+  senderId: string;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, ChatRuntime>();
@@ -89,6 +102,7 @@ export function getChatRuntime(
       logger: app.log,
     }),
     actionTokens,
+    messageSentListeners: [],
     logger: app.log,
   };
   // A new message pushed to someone's open app counts as delivered.

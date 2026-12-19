@@ -148,6 +148,11 @@ export const permissions = [
   // posts in published courses (no moderation).
   "learning.browse",
   "discussion.respond",
+
+  // Tasks: see every person's tasks, and assign, forward and change any task.
+  // Anyone on the team always sees the tasks they own, made or were given.
+  "tasks.read",
+  "tasks.manage",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */
