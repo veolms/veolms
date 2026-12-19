@@ -60,8 +60,6 @@ import {
 } from "./veo-agent.text.ts";
 
 const MB = 1024 * 1024;
-/** Files the AI reads in one message; the rest are still attached. */
-const MEDIA_FILES = 4;
 const FILE_TEXT_CHARS = 20_000;
 const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
 const INFRA_CODES = new Set([
@@ -114,7 +112,7 @@ const conflict = (message: string) =>
   httpError(409, "VEO_AGENT_CARD_STATE", message);
 
 /**
- * The VeoLMS Agent: reads what a person writes, asks Gemini's Decisions API
+ * The VeoLMS Agent: reads what a person writes, asks Jev
  * closed questions about it, and shows what it understood as a card. Nothing
  * is made until the person confirms; then the Tasks or Support service makes
  * it as that person, so every permission check still applies.
@@ -206,30 +204,22 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
   }
 
-  /** Photos, voice, video and PDFs for the AI; small text files as text. */
+  /**
+   * Small text files, read as text. Jev reads words only: photos, voice,
+   * video and PDFs are attached as they are, and the person's own words
+   * (the caption) are what gets read.
+   */
   async function readFiles(turn: Turn) {
-    const media: AiDecisionPart[] = [];
     const fileTexts: Array<{ name: string; text: string }> = [];
     let skipped = 0;
-    const max = config.VEO_AGENT_MEDIA_MAX_MB * MB;
     for (const file of turn.attachments) {
-      const asText = TEXT_MIMES.test(file.mimeType);
-      const asMedia =
-        file.kind === "image" ||
-        file.kind === "audio" ||
-        file.kind === "video" ||
-        file.mimeType === "application/pdf";
-      if (!asText && !asMedia) continue;
-      if (asMedia && media.length >= MEDIA_FILES) {
-        skipped += 1;
-        continue;
-      }
+      if (!TEXT_MIMES.test(file.mimeType)) continue;
       try {
         const opened = await chat.openFile(
           VEO_AGENT_USER_ID,
           turn.roomId,
           file.id,
-          asText ? FILE_TEXT_CHARS * 4 : max,
+          FILE_TEXT_CHARS * 4,
         );
         if (!opened) {
           skipped += 1;
@@ -239,31 +229,18 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         for await (const chunk of opened.stream) {
           chunks.push(Buffer.from(chunk as Uint8Array));
         }
-        const data = Buffer.concat(chunks);
-        if (asText) {
-          fileTexts.push({
-            name: file.name,
-            text: data.toString("utf8").slice(0, FILE_TEXT_CHARS),
-          });
-        } else {
-          media.push({
-            kind: "media",
-            type:
-              file.kind === "image" ||
-              file.kind === "audio" ||
-              file.kind === "video"
-                ? file.kind
-                : "document",
-            mimeType: file.mimeType,
-            data: new Uint8Array(data),
-          });
-        }
+        fileTexts.push({
+          name: file.name,
+          text: Buffer.concat(chunks)
+            .toString("utf8")
+            .slice(0, FILE_TEXT_CHARS),
+        });
       } catch (error) {
         skipped += 1;
         logger.warn({ err: error }, "veo-agent could not read a file");
       }
     }
-    return { media, fileTexts, skipped };
+    return { fileTexts, skipped };
   }
 
   async function decide(
@@ -272,28 +249,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     questions: Parameters<AiService["decide"]>[0]["questions"],
     files: Awaited<ReturnType<typeof readFiles>>,
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
-    const run = (withMedia: boolean) =>
-      ai.decide({
-        feature: "agent.decide",
-        userId: turn.userId,
-        subjectId: turn.roomId,
-        input: buildInput({
-          sender: turn.isTeam ? "team" : "learner",
-          text: itemText,
-          media: withMedia ? files.media : [],
-          fileTexts: files.fileTexts,
-        }),
-        questions,
-      });
-    try {
-      return await run(true);
-    } catch (error) {
-      // A file the AI cannot read (an odd format) should not stop the text.
-      if (files.media.length > 0 && !INFRA_CODES.has(errorCode(error))) {
-        return await run(false);
-      }
-      throw error;
-    }
+    return ai.decide({
+      feature: "agent.decide",
+      userId: turn.userId,
+      subjectId: turn.roomId,
+      input: buildInput({
+        sender: turn.isTeam ? "team" : "learner",
+        text: itemText,
+        fileTexts: files.fileTexts,
+      }),
+      questions,
+    });
   }
 
   // ------------------------------------------------------------ planning
@@ -391,7 +357,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             ).values(),
           ].slice(0, 8);
           const who = await decide(turn, full, buildWhoQuestion(people), {
-            media: [],
             fileTexts: [],
             skipped: 0,
           }).then(
@@ -542,7 +507,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         buildQuestions({ canMakeTasks: turn.isTeam }),
         item.first || turn.attachments.length === 0
           ? files
-          : { media: [], fileTexts: [], skipped: 0 },
+          : { fileTexts: [], skipped: 0 },
       );
       model = result.model;
       const u = understand(result.answers, { canMakeTasks: turn.isTeam });
@@ -556,7 +521,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         detail: {
           intent: u.intent,
           unsure: u.unsure,
-          files: files.media.length,
           skippedFiles: files.skipped,
         },
       });
@@ -735,6 +699,22 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
     const turn = await turnOf(userId, message, text);
     const files = await readFiles(turn);
+    // Jev reads words only: a photo, voice note or video needs a caption.
+    if (!text.trim() && files.fileTexts.length === 0) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        action: "needs_caption",
+      });
+      await say(
+        roomId,
+        seq,
+        "I can't see or hear files yet, only read words. Send it again with a few words about it as the caption: what it is, and who it's for if it's a task.",
+        `caption-${roomId}-${seq}`,
+      );
+      return;
+    }
     const split = splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
     let made = 0;
     let chatty = 0;
@@ -1056,7 +1036,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message) throw conflict("That message is gone.");
     const turn = await turnOf(userId, message, message.body);
-    const files = { media: [], fileTexts: [], skipped: 0 };
+    const files = { fileTexts: [], skipped: 0 };
     const item = {
       text: ask.itemText,
       preamble: ask.preamble,

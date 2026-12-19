@@ -11,10 +11,10 @@ import {
 } from "./tasks.ts";
 
 /**
- * The VeoLMS Agent: a chat member anyone talks to in plain words (text,
- * voice, photos, video, files) to make tasks and support tickets. It
- * decides with Gemini's Decisions API (closed-set questions answered with
- * probabilities, no generated text), shows what it understood as a card,
+ * The VeoLMS Agent: a chat member anyone talks to in plain words (a photo,
+ * voice note, video or file comes with a caption) to make tasks and support
+ * tickets. It decides with Jev (closed questions about the words, no
+ * generated text), shows what it understood as a card,
  * and makes nothing until the person confirms.
  */
 

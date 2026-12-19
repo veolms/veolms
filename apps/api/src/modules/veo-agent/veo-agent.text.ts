@@ -1,6 +1,6 @@
 /**
  * What the agent reads from a message without any AI: the items in it, a
- * title, a due day. The Decisions API answers closed questions only (it
+ * title, a due day. Jev answers closed questions only (it
  * writes no text), so wording the title is plain code, and the person can
  * edit it on the card before anything is made.
  */

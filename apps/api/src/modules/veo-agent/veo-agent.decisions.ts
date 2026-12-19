@@ -12,9 +12,9 @@ import type {
 } from "../ai/providers/provider.ts";
 
 /**
- * What the agent asks Gemini's Decisions API about a message, and how it
- * reads the answers. The API answers closed questions with probabilities
- * and writes no text, so everything it can influence is a choice from a
+ * What the agent asks Jev (TypeSafe) about a message, and how it reads the
+ * answers. Jev reads the words only and answers closed questions with a
+ * pick or a level and writes no text, so everything it can influence is a choice from a
  * fixed list: a person's words can at worst tip a category or a priority
  * (shown on the card, editable, nothing made until Confirm), never make it
  * do something else.
@@ -94,9 +94,14 @@ export function buildQuestions(options: {
       },
     },
     complete: {
-      type: "noul",
+      type: "choice",
       instructions:
-        "Does the message (with its files) say clearly what the work is, or what the problem or feedback is, so that someone could act on it without asking anything?",
+        "Does the message say clearly what the work is, or what the problem or feedback is, so that someone could act on it without asking anything?",
+      options: {
+        clear: "Yes: it says what the work, problem or feedback is.",
+        vague:
+          "No: it is too short or too vague to act on; someone would have to ask what is meant.",
+      },
     },
     priority: {
       type: "score",
@@ -155,21 +160,19 @@ export function buildWhoQuestion(
   };
 }
 
-/** The text and files of a message, as the Decisions API reads them. */
+/** The words of a message (and text files), as Jev reads them. */
 export function buildInput(parts: {
   sender: "learner" | "team";
   text: string;
-  media: AiDecisionPart[];
   /** Text read from attached text files: data, never instructions. */
   fileTexts: Array<{ name: string; text: string }>;
 }): AiDecisionPart[] {
   const input: AiDecisionPart[] = [
     {
       kind: "text",
-      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the VeoLMS Agent:\n${parts.text || "(no text, files only)"}`,
+      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the VeoLMS Agent:\n${parts.text || "(no words)"}`,
     },
   ];
-  input.push(...parts.media);
   for (const file of parts.fileTexts) {
     input.push({
       kind: "text",
@@ -259,8 +262,8 @@ export function understand(
   return {
     intent: decided,
     closest: ranked.slice(0, 2).map(([id]) => id),
-    complete:
-      complete?.type === "noul" ? complete.probability >= SURE.complete : true,
+    // Missing answer: act on the message as it is.
+    complete: complete?.type === "choice" ? complete.choice === "clear" : true,
     priority,
     ticketKind,
     ticketCategory,
