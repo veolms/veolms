@@ -26,6 +26,10 @@ export function createOtpController(context: AuthContext) {
       { ip: request.ip },
       { signInOnly: request.body.intent === "sign_in" },
     );
+    const loggedToConsole =
+      channel === "email" &&
+      config.PRODUCTION_DEPLOYMENT &&
+      config.EMAIL_TRANSPORT === "console";
     // The same for every email address (a deactivated account's included),
     // so the answer says nothing about the account behind it. A number that
     // is not an account's confirmed number is refused above instead.
@@ -33,6 +37,7 @@ export function createOtpController(context: AuthContext) {
       message: "Verification OTP sent successfully.",
       codeExpiresInSeconds: config.OTP_TTL_MINUTES * 60,
       channel,
+      ...(loggedToConsole ? { loggedToConsole: true } : {}),
     };
   }
 

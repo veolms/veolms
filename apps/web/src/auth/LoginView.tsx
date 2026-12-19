@@ -104,6 +104,8 @@ export function LoginView({
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
   // Where the last code went: a TA account's goes to a chat, not by email.
   const [codeSentToChat, setCodeSentToChat] = useState(false);
+  // True when email is not set up on a production server (written to log).
+  const [codeLoggedToConsole, setCodeLoggedToConsole] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [primaryVerifiedIdentifier, setPrimaryVerifiedIdentifier] =
     useState<AuthIdentifier | null>(null);
@@ -208,6 +210,7 @@ export function LoginView({
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
       setCodeSentToChat(sent.channel === "chat");
+      setCodeLoggedToConsole(Boolean(sent.loggedToConsole));
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
       // The visitor asked for a code, closed the pop-up and came back within
@@ -238,6 +241,7 @@ export function LoginView({
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
       setCodeSentToChat(sent.channel === "chat");
+      setCodeLoggedToConsole(Boolean(sent.loggedToConsole));
       setOtpNotice(null);
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
@@ -481,6 +485,7 @@ export function LoginView({
           resending={otpStep.status === "sendingOtp"}
           sendCount={otpStep.sendCount}
           sentToChat={codeSentToChat}
+          loggedToConsole={codeLoggedToConsole}
           sentAt={codeSentAt(otpStep.identifier)}
           status={otpStep.status === "verifyingOtp" ? "verifying" : "idle"}
         />
