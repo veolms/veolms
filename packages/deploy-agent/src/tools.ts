@@ -503,7 +503,7 @@ const configureFeature = defineTool({
   name: "configure_feature",
   title: "Set up a feature",
   description:
-    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; you never see the values. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
+    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files with VeoLMS Media, the recommended choice), storage_own (their own S3-compatible bucket, only if they decline VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; you never see the values. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
   schema: z.object({
     feature: z.enum(FEATURE_IDS),
     domain: domainSchema

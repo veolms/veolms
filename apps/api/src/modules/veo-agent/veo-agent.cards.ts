@@ -1,0 +1,216 @@
+import {
+  VEO_AGENT_LIMITS,
+  type SupportTicketCategory,
+  type SupportTicketKind,
+  type TaskCategory,
+  type TaskPerson,
+  type TaskPriority,
+  type VeoAgentCard,
+  type VeoAgentDuplicate,
+  type VeoAgentQuestion,
+  type VeoAgentResult,
+} from "@veolms/contracts";
+import type { Selectable } from "kysely";
+import type { VeoAgentProposalTable } from "@veolms/database";
+
+import type { Understanding } from "./veo-agent.decisions.ts";
+
+/**
+ * What a card keeps while it waits. The columns hold it as JSON; it is not
+ * a contract, so it can change with the agent. `present` turns it into the
+ * contract the page reads.
+ */
+export interface StoredTask {
+  kind: "task";
+  title: string;
+  description: string;
+  assignee: TaskPerson | null;
+  category: TaskCategory;
+  priority: TaskPriority;
+  dueOn: string | null;
+  unsure: Array<"category" | "priority" | "assignee">;
+  duplicate: VeoAgentDuplicate | null;
+  /** Whether the chat message's own files come along (the first item). */
+  withFiles: boolean;
+  /** Files on the message (they come along when it is the first item). */
+  attachmentCount: number;
+}
+
+export interface StoredTicket {
+  kind: "ticket";
+  ticketKind: SupportTicketKind;
+  category: SupportTicketCategory;
+  title: string;
+  content: string;
+  priority: TaskPriority;
+  unsure: Array<"category" | "priority">;
+  duplicate: VeoAgentDuplicate | null;
+  attachmentCount: number;
+  /** Set after it is made: who took it and why (team members see it). */
+  routing: { name: string; reason: string } | null;
+}
+
+/** What an unanswered question needs to carry on once it is answered. */
+export interface StoredAsk {
+  kind: "ask";
+  awaiting: "intent" | "assignee" | "assignee_name" | "details";
+  /** The item's words (the message, or this bullet of it). */
+  itemText: string;
+  preamble: string;
+  itemIndex: number;
+  /** Null for a card that failed before the AI answered. */
+  understanding: Understanding | null;
+  /** Option id -> the person, for an "assignee" question. */
+  people: TaskPerson[];
+}
+
+export type StoredDraft = StoredTask | StoredTicket | StoredAsk;
+
+export type ProposalRow = Selectable<VeoAgentProposalTable>;
+
+export interface StoredResult extends VeoAgentResult {
+  /** For Undo. */
+  ref: string;
+}
+
+const asRecord = (value: unknown) => value as Record<string, unknown> | null;
+
+export const storedDraftOf = (row: ProposalRow): StoredDraft | null =>
+  (row.draft as StoredDraft | null) ?? null;
+
+/**
+ * The card as its owner sees it. A learner's ticket shows no priority and
+ * no routing: the team sorts those out.
+ */
+export function presentCard(
+  row: ProposalRow,
+  viewer: { isTeam: boolean },
+): VeoAgentCard {
+  const draft = storedDraftOf(row);
+  let shown: VeoAgentCard["draft"] = null;
+  if (draft?.kind === "task") {
+    shown = {
+      kind: "task",
+      title: draft.title,
+      description: draft.description,
+      assignee: draft.assignee,
+      category: draft.category,
+      priority: draft.priority,
+      dueOn: draft.dueOn,
+      attachmentCount: draft.attachmentCount,
+      unsure: draft.unsure,
+      duplicate: draft.duplicate,
+    };
+  } else if (draft?.kind === "ticket") {
+    shown = {
+      kind: "ticket",
+      ticketKind: draft.ticketKind,
+      category: draft.category,
+      title: draft.title,
+      content: draft.content,
+      attachmentCount: draft.attachmentCount,
+      unsure: draft.unsure.filter((one) => viewer.isTeam || one !== "priority"),
+      duplicate: draft.duplicate,
+      priority: viewer.isTeam ? draft.priority : null,
+      routing: viewer.isTeam ? draft.routing : null,
+    };
+  }
+  const question = row.question as VeoAgentQuestion | null;
+  const result = row.result as StoredResult | null;
+  const confirmedAt = row.confirmed_at;
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    sourceSeq: Number(row.source_seq),
+    messageSeq: row.message_seq === null ? null : Number(row.message_seq),
+    kind: row.kind,
+    state: row.state,
+    draft: shown,
+    question: row.state === "needs_input" ? question : null,
+    result: result
+      ? {
+          kind: result.kind,
+          id: result.id,
+          number: result.number,
+          title: result.title,
+          path: result.path,
+        }
+      : null,
+    failure: row.state === "failed" ? failureText(row.failure_code) : null,
+    undoUntil:
+      row.state === "confirmed" && confirmedAt
+        ? new Date(
+            confirmedAt.getTime() + VEO_AGENT_LIMITS.undoMinutes * 60_000,
+          ).toISOString()
+        : null,
+    version: row.version,
+    createdAt: row.created_at.toISOString(),
+  };
+}
+
+/** What a person is told when the AI could not be used. */
+export function failureText(code: string | null): string {
+  switch (code) {
+    case "AI_DISABLED":
+      return "The AI that reads your messages is switched off. Nothing was created. An admin can turn it on in Platform → AI.";
+    case "AI_NOT_CONFIGURED":
+      return "The AI that reads your messages has no key set up yet. Nothing was created.";
+    case "AI_RATE_LIMITED":
+    case "AI_BUDGET_REACHED":
+      return "The AI is busy or its limit is reached. Nothing was created. Try again in a few minutes.";
+    case "CREATE_FAILED":
+      return "I could not make it. Nothing was created. Try again.";
+    default:
+      return "I could not reach the AI service. Nothing was created. Try again in a minute.";
+  }
+}
+
+const PRIORITY_WORDS: Record<TaskPriority, string> = {
+  low: "low",
+  medium: "medium",
+  high: "high",
+  urgent: "urgent",
+};
+
+/**
+ * The chat message that stands for a card, in plain words: it shows in
+ * places that do not draw cards (push, search, old apps) and its change is
+ * what tells open chats to look at the card again. Each state reads
+ * differently on purpose.
+ */
+export function renderBody(row: ProposalRow): string {
+  const draft = storedDraftOf(row);
+  const title = draft && draft.kind !== "ask" ? draft.title : "";
+  const what =
+    draft?.kind === "ticket"
+      ? draft.ticketKind === "feedback"
+        ? "feedback"
+        : "support ticket"
+      : "task";
+  switch (row.state) {
+    case "needs_input": {
+      const question = row.question as VeoAgentQuestion | null;
+      return question?.text ?? "I need a little more to go on.";
+    }
+    case "pending":
+      return draft?.kind === "task"
+        ? `Task ready to confirm: ${title}${draft.assignee ? ` (for ${draft.assignee.name})` : ""}, ${draft.category}, ${PRIORITY_WORDS[draft.priority]} priority.`
+        : `Ready to send to support: ${title} (${draft?.kind === "ticket" ? draft.category : "other"}).`;
+    case "confirmed": {
+      const result = row.result as StoredResult | null;
+      return `Done: ${what} ${result?.number ? `#${result.number} ` : ""}"${result?.title ?? title}" was created.`;
+    }
+    case "cancelled":
+      if (draft?.kind === "ask") return "OK, I dropped that.";
+      return `Cancelled: ${what} "${title}" was not created.`;
+    case "undone":
+      return `Undone: ${what} "${title}" was taken back.`;
+    case "failed":
+      return failureText(row.failure_code);
+  }
+}
+
+export function resultOf(value: unknown): StoredResult | null {
+  const record = asRecord(value);
+  return record ? (record as unknown as StoredResult) : null;
+}

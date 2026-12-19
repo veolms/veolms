@@ -7,6 +7,10 @@ import {
   learningLessonCompletedEventSchema,
   chatMentionedEventSchema,
   chatTaskAssignedEventSchema,
+  taskAssignedEventSchema,
+  taskCommentedEventSchema,
+  taskDoneEventSchema,
+  taskReminderEventSchema,
   chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
   coursePublishedEventSchema,
@@ -506,6 +510,81 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           roomTitle: event.roomTitle,
           taskTitle: event.taskTitle,
         },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.assigned": async (payload) => {
+    const event = taskAssignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.assigned",
+        category: "social",
+        templateKey: "task.assigned",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+          forwarded: event.forwarded ? 1 : 0,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.commented": async (payload) => {
+    const event = taskCommentedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.commented",
+        category: "social",
+        templateKey: "task.commented",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+          snippet: event.snippet,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.done": async (payload) => {
+    const event = taskDoneEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.done",
+        category: "social",
+        templateKey: "task.done",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.reminder": async (payload) => {
+    const event = taskReminderEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.reminder",
+        category: "social",
+        templateKey: "task.reminder",
+        templateData: {
+          openCount: event.openCount,
+          overdueCount: event.overdueCount,
+        },
+        // In the app, and a phone push (PUSH_ROUTES); never email.
         channels: ["in_app"] as const,
         mandatory: false,
         deepLink: event.deepLink,

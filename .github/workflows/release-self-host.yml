@@ -141,7 +141,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/veolms-deploy.tar.gz -C deploy \
-            compose.yaml Caddyfile setup install.sh veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
+            compose.yaml Caddyfile setup install.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
           (cd dist && sha256sum veolms-deploy.tar.gz > veolms-deploy.tar.gz.sha256)
           cp deploy/get.sh dist/get.sh
           cat dist/veolms-deploy.tar.gz.sha256

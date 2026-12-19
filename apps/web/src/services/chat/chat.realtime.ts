@@ -31,6 +31,7 @@ import {
   isRoomMuted,
   type ChatThread,
 } from "./chat.cache";
+import { taskKeys } from "../tasks/tasks.keys";
 import { chatKeys } from "./chat.keys";
 import { restoreChatCache, startChatCachePersistence } from "./chat.persist";
 import { forgetSentReceipts, queueReceipt } from "./chat.receipts";
@@ -566,9 +567,8 @@ function attach(next: EventSource) {
     void client.invalidateQueries({
       queryKey: [...chatKeys.all, "members", data.roomId],
     });
-    // A task was made or finished (by the other person too).
-    void client.invalidateQueries({ queryKey: chatKeys.tasks(data.roomId) });
-    void client.invalidateQueries({ queryKey: chatKeys.allTasks() });
+    // A task made from a message here was made, finished or forwarded.
+    void client.invalidateQueries({ queryKey: taskKeys.all });
   });
   next.addEventListener("chat.room_added", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);

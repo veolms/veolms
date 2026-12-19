@@ -108,6 +108,7 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "refund-policy",
   "support",
   "support-inbox",
+  "tasks",
   "learn",
   "cdn",
   "v1",

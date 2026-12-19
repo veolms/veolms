@@ -1,10 +1,4 @@
 import type {
-  ChatAllTasksResponse,
-  ChatMessage as ChatTaskMessage,
-  ChatTaskDetailResponse,
-  ChatTaskForwardRequest,
-  ChatTaskOverviewResponse,
-  ChatTaskPatchRequest,
   ChatAttachment,
   ChatBlockListResponse,
   ChatChangesResponse,
@@ -19,10 +13,6 @@ import type {
   ChatPersonCardResponse,
   ChatStartDirectRequest,
   ChatStartDirectResponse,
-  ChatTaskCreateRequest,
-  ChatTaskListResponse,
-  ChatTaskUpdateRequest,
-  ChatTaskStatus,
   ChatProfile,
   ChatReason,
   ChatReport,
@@ -408,64 +398,6 @@ export const chatService = {
     starred
       ? api.put<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`)
       : api.delete<{ ok: true }>(`/chat/rooms/${roomId}/messages/${seq}/star`),
-  makeTask: (roomId: string, seq: number, body: ChatTaskCreateRequest) =>
-    api.put<{ message: ChatMessage }>(
-      `/chat/rooms/${roomId}/messages/${seq}/task`,
-      body,
-    ),
-  removeTask: (roomId: string, seq: number) =>
-    api.delete<{ message: ChatMessage }>(
-      `/chat/rooms/${roomId}/messages/${seq}/task`,
-    ),
-  updateTask: (roomId: string, seq: number, body: ChatTaskUpdateRequest) =>
-    api.patch<{ message: ChatMessage }>(
-      `/chat/rooms/${roomId}/messages/${seq}/task`,
-      body,
-    ),
-  listTasks: (
-    roomId: string,
-    status: ChatTaskStatus,
-    mine: boolean,
-    cursor?: number,
-  ) =>
-    api.get<ChatTaskListResponse>(`/chat/rooms/${roomId}/tasks`, {
-      params: {
-        status,
-        ...(mine ? { mine: "1" } : {}),
-        ...(cursor ? { cursor } : {}),
-      },
-    }),
-  taskOverview: (
-    view: "team" | "given",
-    status: ChatTaskStatus,
-    person?: string,
-    cursor?: number,
-  ) =>
-    api.get<ChatTaskOverviewResponse>("/chat/tasks/overview", {
-      params: {
-        view,
-        status,
-        ...(person ? { person } : {}),
-        ...(cursor ? { cursor } : {}),
-      },
-    }),
-  getTask: (taskId: string) =>
-    api.get<ChatTaskDetailResponse>(`/chat/tasks/${taskId}`),
-  patchTask: (taskId: string, body: ChatTaskPatchRequest) =>
-    api.patch<{ message: ChatTaskMessage }>(`/chat/tasks/${taskId}`, body),
-  forwardTask: (taskId: string, body: ChatTaskForwardRequest) =>
-    api.post<{ taskId: string; roomId: string; seq: number }>(
-      `/chat/tasks/${taskId}/forward`,
-      body,
-    ),
-  listAllTasks: (status: ChatTaskStatus, person?: string, cursor?: number) =>
-    api.get<ChatAllTasksResponse>("/chat/tasks", {
-      params: {
-        status,
-        ...(person ? { person } : {}),
-        ...(cursor ? { cursor } : {}),
-      },
-    }),
   listStars: () =>
     api.get<{
       messages: Array<ChatMessage & { roomTitle: string; starredAt: string }>;

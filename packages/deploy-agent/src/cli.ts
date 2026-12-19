@@ -204,16 +204,31 @@ async function promptFeature(
   domain: string,
 ): Promise<Record<string, string> | null> {
   if (!process.stdin.isTTY) return null;
-  console.log(`\n  ${bold(feature.title)}  ${dim(feature.why)}`);
-  for (const step of feature.steps(domain))
-    console.log(
-      step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
-    );
-  console.log(dim(`  Guide: ${feature.guide}`));
-  const go = (
-    await ask("Press Enter when you have them, or type skip", "")
-  ).toLowerCase();
-  if (["skip", "s", "n", "no"].includes(go)) return null;
+  const other = feature.alternative;
+  if (other) {
+    // Two ways to set it up: a plain numbered choice, nothing else on screen.
+    console.log(`\n  ${bold("Video and file storage")}\n`);
+    console.log(`    1  VeoLMS Media ${green("(recommended)")}`);
+    console.log(`    2  ${other.label}\n`);
+    const pick = (await ask("Choose 1 or 2 (or type skip)", "1")).toLowerCase();
+    if (pick === other.word) return promptFeature(FEATURES[other.id], domain);
+    if (["skip", "s", "n", "no"].includes(pick)) return null;
+    console.log(dim(`\n  ${feature.brief ?? ""}`));
+  } else if (feature.brief) {
+    console.log(`\n  ${bold(feature.title)}`);
+    console.log(dim(`  ${feature.brief}`));
+  } else {
+    console.log(`\n  ${bold(feature.title)}  ${dim(feature.why)}`);
+    for (const step of feature.steps(domain))
+      console.log(
+        step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
+      );
+    console.log(dim(`  Guide: ${feature.guide}`));
+    const go = (
+      await ask("Press Enter when you have them, or type skip", "")
+    ).toLowerCase();
+    if (["skip", "s", "n", "no"].includes(go)) return null;
+  }
   const values: Record<string, string> = {};
   for (const field of feature.fields) {
     for (let tries = 1; ; tries++) {
@@ -283,7 +298,7 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
   ["2", "google_sign_in", "Sign in with Google"],
-  ["3", "storage", "Video and file storage"],
+  ["3", "storage", "Video and file storage (VeoLMS Media recommended)"],
   ["4", "payments", "Razorpay payments"],
 ];
 
@@ -311,6 +326,11 @@ async function pickExtras(
   return EXTRAS.filter(([number]) => picked.includes(number)).map(
     ([, id]) => id,
   );
+}
+
+// The 1-or-2 choice (VeoLMS Media or your own storage) is asked by promptFeature.
+function pickStorage(): FeatureId[] {
+  return process.stdin.isTTY ? ["storage"] : [];
 }
 
 async function main() {
@@ -572,10 +592,11 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
 
   if (command === "extras") {
     if (!domainNow) throw new Error("VeoLMS is not installed here yet.");
-    const extras = await pickExtras(
-      values.with,
-      "Set up more now? You are asked only for the keys, and each one is tested.",
-    );
+    // Only video and file storage is asked right after the install, with
+    // VeoLMS Media as the recommended default. Email, Google and payments
+    // wait for later (./veolms settings).
+    const extras =
+      values.with !== undefined ? await pickExtras(values.with) : pickStorage();
     for (const id of extras) {
       const result = await runTool(context, "configure_feature", {
         feature: id,
@@ -583,7 +604,8 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
       console.log(`\n${forPerson(result.output).replace(/^/gm, "  ")}`);
     }
     const left = (Object.keys(FEATURES) as FeatureId[]).filter(
-      (id) => id !== "cloudflare_dns" && !extras.includes(id),
+      (id) =>
+        id !== "cloudflare_dns" && id !== "storage_own" && !extras.includes(id),
     );
     if (left.length)
       console.log(

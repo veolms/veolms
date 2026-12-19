@@ -81,12 +81,11 @@
         font-size: 18px;
         margin-bottom: 24px;
       }
-      .brand i {
+      .brand img {
         width: 28px;
         height: 28px;
         border-radius: 8px;
-        background: var(--accent);
-        display: inline-block;
+        display: block;
       }
       h1 {
         font-size: 22px;
@@ -177,9 +176,11 @@
   </head>
   <body>
     <main>
-      <div class="brand"><i aria-hidden="true"></i>VeoLMS</div>
+      <div class="brand">
+        <img src="/setup/logo.svg" alt="" width="28" height="28" />VeoLMS
+      </div>
       <div class="steps" aria-hidden="true">
-        <span id="s1"></span><span id="s2"></span><span id="s3"></span>
+        <span id="s1"></span><span id="s2"></span>
       </div>
 
       <form id="step-token">
@@ -221,18 +222,7 @@
           autocomplete="email"
           required
         />
-        <button type="submit">Create account</button>
-        <div class="error" role="alert"></div>
-      </form>
-
-      <form id="step-academy" hidden>
-        <h1>Name your academy</h1>
-        <p>
-          Learners see this name. You can change it later in the admin panel.
-        </p>
-        <label for="academy">Academy name</label>
-        <input id="academy" name="academy" required maxlength="255" />
-        <button type="submit">Finish setup</button>
+        <button type="submit">Create account and finish</button>
         <div class="error" role="alert"></div>
       </form>
 
@@ -247,14 +237,14 @@
     </main>
 
     <script>
-      const steps = ["step-token", "step-admin", "step-academy", "step-done"];
+      const steps = ["step-token", "step-admin", "step-done"];
       function show(id) {
         steps.forEach((s) => (document.getElementById(s).hidden = s !== id));
         const index = steps.indexOf(id);
-        ["s1", "s2", "s3"].forEach((bar, i) =>
+        ["s1", "s2"].forEach((bar, i) =>
           document
             .getElementById(bar)
-            .classList.toggle("on", i <= index - (index === 3 ? 1 : 0)),
+            .classList.toggle("on", i <= index - (index === 2 ? 1 : 0)),
         );
         const first = document.querySelector("#" + id + " input");
         if (first) first.focus();
@@ -320,21 +310,20 @@
           call("/auth/verify-token", { token: String(f.get("token")).trim() }),
         "step-admin",
       );
+      // The academy name was given to the installer; the server uses it when
+      // none is sent, so the page does not ask for it again.
+      let registered = false; // a retry after a later failure must not register twice
       bind(
         "step-admin",
-        (f) =>
-          call("/auth/creator/register", {
-            name: String(f.get("name")).trim(),
-            email: String(f.get("email")).trim(),
-          }),
-        "step-academy",
-      );
-      bind(
-        "step-academy",
         async (f) => {
-          await call("/auth/academy", {
-            name: String(f.get("academy")).trim(),
-          });
+          if (!registered) {
+            await call("/auth/creator/register", {
+              name: String(f.get("name")).trim(),
+              email: String(f.get("email")).trim(),
+            });
+            registered = true;
+          }
+          await call("/auth/academy", {});
           await call("/auth/setup/finish");
         },
         "step-done",

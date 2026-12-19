@@ -37,6 +37,12 @@ export interface VideoPlayerNoticeAction {
   prominent?: boolean;
   /** Shown but not pressable (a report on its way, or sent). */
   disabled?: boolean;
+  /**
+   * In a narrow room the button shows only its icon (its label stays its
+   * name, and its tooltip). Only for an action whose label says nothing the
+   * icon does not: not for a state ("Sending report…", a reference).
+   */
+  compact?: boolean;
   onSelect: () => void;
 }
 
@@ -76,6 +82,12 @@ export interface VideoPlayerNoticeProps {
    */
   keepMessage?: boolean;
   role?: "alert" | "status";
+  /**
+   * The room has no controls in its top corners (the host insets it below
+   * them), so in a room under 8rem tall the text and actions may use all of
+   * its width instead of leaving 5.5rem for those corners.
+   */
+  fullWidth?: boolean;
 }
 
 /**
@@ -104,6 +116,7 @@ export function VideoPlayerNotice({
   backgroundClassName,
   className,
   contentClassName,
+  fullWidth = false,
   icon,
   keepMessage = false,
   message,
@@ -131,8 +144,19 @@ export function VideoPlayerNotice({
         data-video-player-notice-content=""
       >
         <div className="grid size-full place-items-center p-2 text-center text-white [@container_(min-height:10.5rem)]:p-4 [@container_(min-height:15rem)]:p-6">
-          {/* 5.5rem: a 2.25rem corner control and its 0.5rem inset, each side. */}
-          <div className="flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4">
+          {/*
+            5.5rem: a 2.25rem corner control and its 0.5rem inset, each side.
+            `fullWidth`: a host with nothing in its top corners (the lesson
+            editor's video beside its file name) gives a room under 8rem tall
+            all the width but the padding, for the text and the actions.
+          */}
+          <div
+            className={classNames(
+              "flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4",
+              fullWidth &&
+                "[@container_(max-height:7.99rem)]:max-w-[calc(100cqw-1rem)]",
+            )}
+          >
             {smallIcon ? (
               <span
                 className={classNames(
@@ -157,7 +181,16 @@ export function VideoPlayerNotice({
                 {icon}
               </span>
             ) : null}
-            <h2 className="text-sm leading-tight font-semibold text-balance [@container_(min-height:10.5rem)]:text-base [@container_(min-height:20rem)]:text-2xl [@container_(min-height:20rem)]:font-bold [@container_(min-height:20rem)]:tracking-[-0.01em]">
+            <h2
+              className={classNames(
+                "text-sm leading-tight font-semibold text-balance [@container_(min-height:10.5rem)]:text-base [@container_(min-height:20rem)]:text-2xl [@container_(min-height:20rem)]:font-bold [@container_(min-height:20rem)]:tracking-[-0.01em]",
+                // A state in words ("Reported · 123", "Not sent") needs a second
+                // line of buttons: in a box this short the title makes room.
+                secondaryAction &&
+                  !secondaryAction.compact &&
+                  "[@container_(max-width:17rem)_and_(max-height:7.99rem)]:sr-only",
+              )}
+            >
               {title}
             </h2>
             {message ? (
@@ -176,7 +209,9 @@ export function VideoPlayerNotice({
               </p>
             ) : null}
             {action || secondaryAction ? (
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              // Wider than the text when it must be, so the two actions stay
+              // on one line (a second line is taller than a short box).
+              <div className="flex w-max max-w-[calc(100cqw-1rem)] flex-wrap items-center justify-center gap-2">
                 {action ? (
                   <NoticeButton action={action} variant="primary" />
                 ) : null}
@@ -204,8 +239,9 @@ function NoticeButton({
     <button
       type="button"
       disabled={action.disabled}
+      title={action.compact ? action.label : undefined}
       className={classNames(
-        "pointer-events-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default [@container_(min-height:10.5rem)]:min-h-10 [@container_(min-height:10.5rem)]:gap-2 [@container_(min-height:10.5rem)]:px-4 [@container_(min-height:10.5rem)]:py-2 [@container_(min-height:10.5rem)]:text-sm",
+        "pointer-events-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default [@container_(max-width:17rem)]:px-2.5! [@container_(min-height:10.5rem)]:min-h-10 [@container_(min-height:10.5rem)]:gap-2 [@container_(min-height:10.5rem)]:px-4 [@container_(min-height:10.5rem)]:py-2 [@container_(min-height:10.5rem)]:text-sm",
         variant === "primary"
           ? "bg-white text-black hover:bg-white/85"
           : "border border-white/50 bg-black/35 text-white backdrop-blur-sm hover:border-white/80 hover:bg-white/15 disabled:hover:border-white/50 disabled:hover:bg-black/35",
@@ -215,11 +251,26 @@ function NoticeButton({
       onClick={action.onSelect}
     >
       {action.icon ? (
-        <span className="grid size-3.5 place-items-center [@container_(min-height:10.5rem)]:size-4.5 [&>svg]:size-full">
+        <span
+          className={classNames(
+            "grid size-3.5 place-items-center [@container_(min-height:10.5rem)]:size-4.5 [&>svg]:size-full",
+            // In a narrow room the filled action keeps its words and the
+            // outlined one its drawing, so both fit on one line.
+            variant === "primary" && "[@container_(max-width:17rem)]:hidden",
+          )}
+        >
           {action.icon}
         </span>
       ) : null}
-      {action.label}
+      <span
+        className={
+          action.compact && action.icon
+            ? "[@container_(max-width:17rem)]:sr-only"
+            : undefined
+        }
+      >
+        {action.label}
+      </span>
     </button>
   );
 }
@@ -428,6 +479,7 @@ function useReportAction(
       return {
         label: state.kind === "failed" ? "Not sent · Report again" : "Report",
         icon: report.icon,
+        compact: state.kind === "idle",
         onSelect: () => sendReport(error),
       };
   }
@@ -443,6 +495,8 @@ export interface PlayerErrorNoticeProps {
   backgroundClassName?: string;
   contentClassName?: string;
   className?: string;
+  /** See `VideoPlayerNotice`. */
+  fullWidth?: boolean;
   /**
    * Dims and blurs what is behind the message. Left off where the player's
    * controls stay in use around the message and must be seen clearly.
@@ -468,6 +522,7 @@ export function PlayerErrorNotice({
   backgroundClassName,
   className,
   contentClassName,
+  fullWidth,
   icon,
   smallIcon,
   source,
@@ -487,6 +542,7 @@ export function PlayerErrorNotice({
       background={background}
       backgroundClassName={backgroundClassName}
       contentClassName={contentClassName}
+      fullWidth={fullWidth}
       smallIcon={smallIcon}
       keepMessage={Boolean(lessonLimitRefusal(error))}
       className={classNames(

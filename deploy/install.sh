@@ -18,13 +18,16 @@ ok() { printf '    %s✓%s %s\n' "$green" "$reset" "$1"; }
 warn() { printf '    %s!%s %s\n' "$yellow" "$reset" "$1"; }
 fail() { printf '\n%s✗ %s%s\n' "$red" "$1" "$reset" >&2; [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2; exit 1; }
 
-DOMAIN=""; NAME=""; YES=""; IMAGE=""
+DOMAIN=""; NAME=""; YES=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --image) IMAGE="$2"; shift 2 ;;
+    --admin-name) ADMIN_NAME="$2"; shift 2 ;;
+    --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
+    --admin-phone) ADMIN_PHONE="$2"; shift 2 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) fail "Unknown option: $1" "Run ./install.sh --help" ;;
   esac
@@ -79,7 +82,9 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 NAME="${NAME:-${ACADEMY_NAME:-My Academy}}"
 
 if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
-  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}')
+  # "|| true": a domain with no A record yet makes getent fail, and under
+  # set -e + pipefail that would end the install here without a word.
+  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}' || true)
   my_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
   if [ -z "$dns_ip" ]; then
     warn "$DOMAIN does not point anywhere yet. Add an A record for it to this server's IP${my_ip:+ ($my_ip)} first."
@@ -158,15 +163,88 @@ else
   echo "${VEOLMS_RELEASE:-$(git rev-parse --short HEAD 2>/dev/null || echo local)}" > ../.release 2>/dev/null || true
 fi
 
+# Download progress ---------------------------------------------------------
+# Prints "<layer id> <compressed bytes>" for this server's CPU, read from the
+# registry. Docker names a layer by the first 12 characters of its digest.
+layer_sizes() {
+  local arch idx digest man
+  case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  idx="$(docker manifest inspect "$1")" || return 0
+  digest="$(awk -v a="$arch" '/"digest"/ {d=$2} /"architecture"/ && index($2, a) {gsub(/[",]/, "", d); print d; exit}' <<<"$idx")"
+  man="$idx"
+  [ -n "$digest" ] && { man="$(docker manifest inspect "${1%:*}@$digest")" || return 0; }
+  # A layer's size and digest come in either order, so print at the closing brace.
+  awk '/"layers"/ {l=1} l && /"size"/ {s=$2; gsub(/,/, "", s)} l && /"digest"/ {d=$2; gsub(/[",]/, "", d); sub(/sha256:/, "", d)}
+       l && /}/ {if (d != "" && s != "") print substr(d, 1, 12), s; d = ""; s = ""}' <<<"$man"
+}
+
+# "<bytes done> <bytes total>" from Docker's plain pull log and the layer sizes.
+pull_bytes() {
+  awk '
+    function bytes(v,  n, u) { n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
+      if (u == "kB" || u == "KB") n *= 1e3; else if (u == "MB") n *= 1e6; else if (u == "GB") n *= 1e9
+      return n }
+    NR == FNR { size[$1] = $2; next }
+    $1 in size {
+      if ($2 == "Already") skip[$1] = 1
+      else if ($2 == "Downloading") cur[$1] = bytes($3)
+      else if ($2 == "Download" || $2 == "Pull" || $2 == "Extracting" || $2 == "Verifying") fin[$1] = 1
+    }
+    END { for (i in size) { if (i in skip) continue; t += size[i]
+            d += (i in fin) ? size[i] : (cur[i] > size[i] ? size[i] : cur[i]) }
+          printf "%d %d\n", d, t }' "$1" "$2"
+}
+
+# One line that updates in place: bar, percent, MB done of total, time left.
+show_pull_progress() {
+  local pid="$1" log="$2" sizes="$3" start=$SECONDS tick=0 d t pct n left eta bar
+  if [ ! -s "$sizes" ]; then
+    printf '    Downloading'
+    while kill -0 "$pid" 2>/dev/null; do printf '.'; sleep 3; done
+    echo; return 0
+  fi
+  while kill -0 "$pid" 2>/dev/null; do
+    read -r d t <<<"$(pull_bytes "$sizes" "$log")"
+    if [ "${t:-0}" -gt 0 ]; then
+      pct=$((d * 100 / t)); n=$((pct / 5)); bar=""
+      for ((i = 0; i < 20; i++)); do [ $i -lt $n ] && bar+="█" || bar+="░"; done
+      eta="calculating"
+      if [ "$pct" -ge 3 ] && [ $((SECONDS - start)) -ge 3 ]; then
+        left=$(( (t - d) * (SECONDS - start) / d ))
+        if [ $left -ge 90 ]; then eta="about $(((left + 30) / 60)) min left"; else eta="about ${left}s left"; fi
+      fi
+      if [ -t 1 ]; then
+        printf '\r    Downloading %s %3d%%  %d of %d MB  %s   ' "$bar" "$pct" $((d / 1000000)) $((t / 1000000)) "$eta"
+      elif [ $((tick % 5)) -eq 0 ]; then
+        printf '    Downloading %3d%%  %d of %d MB  %s\n' "$pct" $((d / 1000000)) $((t / 1000000)) "$eta"
+      fi
+    fi
+    tick=$((tick + 1)); sleep 2
+  done
+  [ -t 1 ] && printf '\r%*s\r' 80 ''
+  return 0
+}
+
 # 3. Start ------------------------------------------------------------------
 if [ -n "$VEOLMS_IMAGE" ]; then
   step "Downloading and starting VeoLMS (first time: 3–6 minutes)"
-  if ! docker compose --env-file .env pull; then
+  # Docker's own per-layer output is hundreds of lines. Show one progress line:
+  # percent, megabytes and time left. The total comes from the image's layer
+  # sizes in the registry; if they can't be read, it falls back to dots.
+  pull_log="$(mktemp)"; sizes="$(mktemp)"
+  layer_sizes "$VEOLMS_IMAGE" > "$sizes" 2>/dev/null || true
+  docker compose --progress plain --env-file .env pull >"$pull_log" 2>&1 &
+  pull_pid=$!
+  show_pull_progress "$pull_pid" "$pull_log" "$sizes"
+  if wait "$pull_pid"; then
+    ok "Downloaded"
+  else
     # Offline, or a test image that only exists on this server.
     docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1 \
-      || fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."
+      || { tail -n 5 "$pull_log"; fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."; }
     warn "Could not download a newer image; using the copy already on this server."
   fi
+  rm -f "$pull_log" "$sizes"
 else
   step "Building and starting VeoLMS (first time: 5–10 minutes)"
   docker compose --env-file .env build
@@ -191,7 +269,39 @@ port_suffix=""; [ "${HTTPS_PORT:-443}" != "443" ] && port_suffix=":${HTTPS_PORT}
 printf '\n%s%s Your academy is online.%s\n\n' "$green" "$bold" "$reset"
 # Setup answers 403 once the first administrator exists; the link is then dead.
 setup_status="$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/verify-token',{method:'POST',headers:{'content-type':'application/json'},body:'{\"token\":\"x\"}'}).then(r=>console.log(r.status)).catch(()=>console.log(0))" 2>/dev/null || true)"
-if [ "$setup_status" = "403" ]; then
+
+# The first administrator is made here, so nobody needs a setup page. Without
+# a terminal (or without the answers) the one-time setup link is printed.
+admin_done=""
+if [ "$setup_status" != "403" ]; then
+  if [ -z "$ADMIN_EMAIL" ] && [ -z "$YES" ] && [ -t 0 ]; then
+    printf '  Create your admin account now. You are the owner; you sign in with it.\n'
+    printf '    Your name\n    > '; read -r ADMIN_NAME
+    printf '    Your email (sign-in codes are sent here)\n    > '; read -r ADMIN_EMAIL
+    printf '    Mobile number with country code, optional (press Enter to skip)\n    > '; read -r ADMIN_PHONE
+  fi
+  if [ -n "$ADMIN_NAME" ] && [ -n "$ADMIN_EMAIL" ]; then
+    admin_result="$(docker compose --env-file .env exec -T \
+      -e ADMIN_NAME="$ADMIN_NAME" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PHONE="$ADMIN_PHONE" \
+      api node --input-type=module - < create-admin.mjs 2>&1 || true)"
+    if [ "$(printf '%s' "$admin_result" | tail -1)" = "OK" ]; then
+      admin_done=1
+    else
+      warn "Could not create the admin account here: $(printf '%s' "$admin_result" | tail -1)"
+      warn "Use the setup link below instead."
+    fi
+  fi
+fi
+if [ -n "$admin_done" ]; then
+  ok "Admin account created for $ADMIN_EMAIL"
+  printf '\n  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
+  # Email is not set up yet, so a code can't be emailed. Show the first one here;
+  # it proves you control this server, and Platform settings sets up email later.
+  printf '  Email is not set up yet, so your first sign-in code is shown here:\n\n    %s' "$bold"
+  bash ./veolms login "$ADMIN_EMAIL" || true
+  printf '%s\n  Enter it on the sign-in page. Need another? Run %s./veolms login %s%s\n' "$reset" "$bold" "$ADMIN_EMAIL" "$reset"
+  printf '  After you set up email in Platform settings, codes are emailed as usual.\n'
+elif [ "$setup_status" = "403" ]; then
   printf '  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
 else
   printf '  Open this link to create your admin account (it works once):\n\n'

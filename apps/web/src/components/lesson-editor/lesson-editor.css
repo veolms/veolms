@@ -40,8 +40,8 @@
   --part-content: #6fa6dc;
   --part-description: #9babc2;
   --part-resources: #4fb5a5;
-  --part-notes: #dfb04e;
-  --part-quiz: #a48ce6;
+  --part-notes: #f0883e;
+  --part-quiz: #efc24a;
   --part-practice: #62bd82;
   --part-glyph: #0d1219;
 
@@ -68,6 +68,8 @@
   --le-notice-title: #eef2f8;
 
   /* Two more tile colours of the family (TILE_FILLS in partIdentity.ts). */
+  --tile-amber: #dfb04e;
+  --tile-violet: #a48ce6;
   --tile-indigo: #8c9cf7;
   --tile-red: var(--danger);
 
@@ -102,8 +104,8 @@
   --part-content: #2f78c0;
   --part-description: #5f779b;
   --part-resources: #368175;
-  --part-notes: #976f1b;
-  --part-quiz: #8160dc;
+  --part-notes: #c4560a;
+  --part-quiz: #9a7300;
   --part-practice: #388452;
   --part-glyph: #ffffff;
 
@@ -113,6 +115,8 @@
   /* The two extra tiles, deeper for the white glyph: 5.0:1 and 5.1:1 for
      it, 4.6:1 and 4.7:1 against the ocean light work (#f2f6fa), at least
      4.2:1 against the greyest light work (#ebebee). */
+  --tile-amber: #976f1b;
+  --tile-violet: #8160dc;
   --tile-indigo: #5b63d3;
   --tile-red: #c2413a;
 

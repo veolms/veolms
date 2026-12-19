@@ -583,6 +583,33 @@ export function renderNotificationTemplate(
         body: stringValue(data, "taskTitle"),
       };
       break;
+    case "task.assigned":
+      inApp = {
+        title: `${stringValue(data, "actorName")} ${Number(data.forwarded) === 1 ? "forwarded you a task" : "gave you a task"}`,
+        body: stringValue(data, "taskTitle"),
+      };
+      break;
+    case "task.commented":
+      inApp = {
+        title: `${stringValue(data, "actorName")} commented on ${stringValue(data, "taskTitle")}`,
+        body: stringValue(data, "snippet"),
+      };
+      break;
+    case "task.done":
+      inApp = {
+        title: `${stringValue(data, "actorName")} finished a task`,
+        body: stringValue(data, "taskTitle"),
+      };
+      break;
+    case "task.reminder": {
+      const count = Number(data.openCount);
+      const late = Number(data.overdueCount ?? 0);
+      inApp = {
+        title: `You have ${count} ${count === 1 ? "task" : "tasks"} to do${late > 0 ? ` (${late} overdue)` : ""}`,
+        body: "Open your tasks to see them.",
+      };
+      break;
+    }
     case "chat.platform_restriction": {
       const restriction = stringValue(data, "restriction");
       const action =

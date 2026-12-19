@@ -38,6 +38,19 @@ case "${1:-help}" in
         if(!lines.length){console.log('No emails yet. Ask for a sign-in code on your site, then run this again.');process.exit(0)}
         for(const l of lines){try{const j=JSON.parse(l);const code=(j.body||'').match(/\b\d{6}\b/);console.log(new Date(j.time).toLocaleString(),'|',j.to,'|',j.subject,code?'| CODE: '+code[0]:'')}catch{}}"
     ;;
+  login)
+    # Sends a sign-in code to <email> and prints it here, for the first sign-in
+    # before email is set up (the code would otherwise go to the log).
+    email="${2:-}"; [ -n "$email" ] || { echo "Usage: ./veolms login you@example.com" >&2; exit 1; }
+    dc exec -T -e EMAIL="$email" api node -e "fetch('http://127.0.0.1:4000/v1/auth/otp/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.EMAIL})}).then(r=>{if(!r.ok)console.log('Could not send a code (status '+r.status+'). Wait a minute and try again.')}).catch(e=>console.log('Could not send a code: '+e.message))"
+    sleep 2
+    code="$({ "$0" codes 2>/dev/null || true; } | awk -v e="| $email |" 'index(tolower($0), tolower(e)) && /CODE: / {c=$0} END {sub(/.*CODE: /, "", c); print c}')"
+    if [ -n "$code" ]; then
+      echo "Your sign-in code for $email: $code"
+    else
+      echo "A code was sent to $email."
+    fi
+    ;;
   settings)
     # Email, Google sign-in, storage, payments, Cloudflare DNS: asks for the
     # keys (hidden), saves them, restarts and tests. No AI involved.

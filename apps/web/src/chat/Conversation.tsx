@@ -7,6 +7,7 @@ import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import type {
   ChatAttachment,
   ChatMessage,
@@ -34,7 +35,6 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
-  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -60,6 +60,12 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import {
+  useVeoAgentCards,
+  useVeoAgentInfo,
+  veoAgentKeys,
+} from "../services/veo-agent";
 import { chatKeys } from "../services/chat/chat.keys";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
@@ -86,8 +92,9 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
-import { ForwardTaskDialog } from "./ForwardTaskDialog";
-import { TaskDialog } from "./TaskDialog";
+import { ForwardDialog as ForwardTaskDialog } from "../tasks/ForwardDialog";
+import { MessageTaskDialog } from "../tasks/MessageTaskDialog";
+import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
@@ -171,6 +178,24 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
+  // The VeoLMS Agent's own chat: its cards and welcome.
+  const agent = useVeoAgentInfo(room.kind === "direct");
+  const isAgentRoom =
+    Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
+  const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  // Its messages are written and edited as a card changes: load the cards
+  // again when any of them does.
+  const agentSignature = useMemo(() => {
+    if (!isAgentRoom) return "";
+    return (thread.data?.messages ?? [])
+      .filter((message) => message.sender?.id !== viewerId)
+      .map((message) => `${message.seq}:${message.editedAt ?? ""}`)
+      .join(",");
+  }, [isAgentRoom, thread.data, viewerId]);
+  useEffect(() => {
+    if (!agentSignature) return;
+    void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+  }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
     let oldest: number | undefined;
@@ -366,7 +391,8 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
-  const chatTask = useChatTask();
+  const navigate = useNavigate();
+  const updateTask = useUpdateAnyTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -483,6 +509,9 @@ export function Conversation({
         return next.size > 0 ? next : null;
       }),
     knownPerson,
+    ...(isAgentRoom
+      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      : {}),
     ...(isAssistantRoom
       ? {
           assistantCards: assistantCards.bySeq,
@@ -603,23 +632,22 @@ export function Conversation({
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
       case "task":
-      case "task-edit":
         setDialog({ kind: "task", message });
+        return;
+      case "task-open":
+        if (message.task?.id) void navigate(`/tasks/${message.task.id}`);
         return;
       case "task-forward":
         setDialog({ kind: "task-forward", message });
         return;
-      case "untask":
-        chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
-        return;
       case "task-todo":
       case "task-doing":
       case "task-done":
-        chatTask.mutate(
+        if (!message.task?.id) return;
+        updateTask.mutate(
           {
-            ...base,
-            change: "update",
-            task: { status: action.slice(5) as "todo" | "doing" | "done" },
+            taskId: message.task.id,
+            body: { status: action.slice(5) as "todo" | "doing" | "done" },
           },
           { onError: fail },
         );
@@ -1087,10 +1115,21 @@ export function Conversation({
         className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]"
       >
         <div className="chat-wallpaper" aria-hidden="true" />
-        {isAssistantRoom &&
+        {isAgentRoom &&
+        agent.data &&
         thread.data &&
         thread.data.messages.length === 0 &&
         outgoing.length === 0 ? (
+          <div className="relative flex min-h-0 flex-1 overflow-y-auto">
+            <VeoAgentWelcome
+              info={agent.data}
+              onPick={(text) => composerRef.current?.startWith(text)}
+            />
+          </div>
+        ) : isAssistantRoom &&
+          thread.data &&
+          thread.data.messages.length === 0 &&
+          outgoing.length === 0 ? (
           <div className="relative flex min-h-0 flex-1 overflow-y-auto">
             <AssistantWelcome
               name={assistant.data?.assistant?.name ?? room.title}
@@ -1208,22 +1247,21 @@ export function Conversation({
       />
 
       {dialog?.kind === "task" ? (
-        <TaskDialog
+        <MessageTaskDialog
           message={dialog.message}
-          viewerId={viewerId}
+          isDirect={room.kind === "direct"}
           onClose={() => setDialog(null)}
           onToast={onToast}
         />
       ) : null}
 
-      {dialog?.kind === "task-forward" && dialog.message.task ? (
+      {dialog?.kind === "task-forward" && dialog.message.task?.id ? (
         <ForwardTaskDialog
-          taskId={dialog.message.task.id}
-          title={dialog.message.task.title}
-          currentAssigneeId={dialog.message.task.assignee?.id ?? null}
-          viewerId={viewerId}
+          task={{
+            id: dialog.message.task.id,
+            assignee: dialog.message.task.assignee,
+          }}
           onClose={() => setDialog(null)}
-          onToast={onToast}
         />
       ) : null}
 

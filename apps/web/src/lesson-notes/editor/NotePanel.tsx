@@ -139,7 +139,7 @@ export function NotePanel({
       onClose={onClose}
       open={open}
       sheetOnPhone
-      tile={{ colour: "amber", icon: Notepad }}
+      tile={{ colour: "orange", icon: Notepad }}
     >
       <div className="grid gap-2.75 px-4 pb-3.5">
         <p role="status" className="m-0">

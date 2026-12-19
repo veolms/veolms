@@ -1,4 +1,3 @@
-import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { FlaskIcon as Flask } from "@phosphor-icons/react/Flask";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -406,7 +405,7 @@ function PickerDialog({
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <IconTile
-                  colour={kind === "quiz" ? "violet" : "green"}
+                  colour={kind === "quiz" ? "yellow" : "green"}
                   icon={PART_ICONS[kind === "quiz" ? "quiz" : "practice"]}
                   size="md"
                 />
@@ -476,6 +475,8 @@ function PickerDialog({
  * The two toolbar buttons that put a quiz or a lab into the lesson's
  * notes, and the picker they open. Only the lesson's own notes have them.
  */
+const QuizGlyph = PART_ICONS.quiz;
+
 export function NoteLinkTools({
   editor,
   courseId,
@@ -492,7 +493,7 @@ export function NoteLinkTools({
   return (
     <>
       <NotesToolButton label="Check yourself" onClick={() => setOpen("quiz")}>
-        <CheckCircle size={17} />
+        <QuizGlyph size={17} />
       </NotesToolButton>
       <NotesToolButton label="Lab" onClick={() => setOpen("lab")}>
         <Flask size={17} />

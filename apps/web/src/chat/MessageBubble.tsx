@@ -11,6 +11,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type {
   AssistantCard as AssistantCardData,
   ChatMessage,
+  VeoAgentCard as VeoAgentCardData,
 } from "@veolms/contracts";
 import {
   memo,
@@ -49,6 +50,7 @@ import {
 import { ReactionDetails } from "./ReactionDetails";
 import { quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { AssistantCard } from "./assistant/AssistantCard";
+import { VeoAgentCard } from "./veo-agent/VeoAgentCard";
 import { useSwipeToReply } from "./useSwipeToReply";
 
 export interface BubbleContext {
@@ -78,6 +80,10 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
+  /** In the VeoLMS Agent chat: its cards by the number of their message. */
+  agentCards?: ReadonlyMap<number, VeoAgentCardData>;
+  /** A card's action failed. */
+  onAgentError?: (message: string) => void;
   /** File messages a reply shows inline (its pictures): not drawn again. */
   assistantInlineSeqs?: ReadonlySet<number>;
   /** A message of this chat, by its number (a reply's pictures). */
@@ -171,6 +177,8 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     a.onOpenPerson === b.onOpenPerson &&
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
+    a.onAgentError === b.onAgentError &&
+    a.agentCards?.get(seq) === b.agentCards?.get(seq) &&
     a.onCopyCode === b.onCopyCode &&
     a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
     Boolean(a.assistantInlineSeqs?.has(seq)) ===
@@ -215,6 +223,8 @@ export const MessageBubble = memo(function MessageBubble({
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
+  // The VeoLMS Agent's card: drawn from the card's own data.
+  const agentCard = ctx.agentCards?.get(message.seq) ?? null;
   // A reply in blocks reads like the Claude app: full width, no bubble.
   const asReply = Boolean(card && card.blocks.length > 0);
   const codeNotice = ctx.onCopyCode ? parseSignInCode(message.body) : null;
@@ -569,9 +579,8 @@ export const MessageBubble = memo(function MessageBubble({
             task={task}
             className={hasMedia ? "mx-1.5 mt-1" : undefined}
             onStatus={(status) => onAction(`task-${status}`, message)}
-            onEdit={() => onAction("task-edit", message)}
+            onOpen={() => onAction("task-open", message)}
             onForward={() => onAction("task-forward", message)}
-            onRemove={() => onAction("untask", message)}
           />
         ) : null}
 
@@ -677,6 +686,22 @@ export const MessageBubble = memo(function MessageBubble({
                     open: (pictures, index) =>
                       onOpenMedia(viewableMediaOf(pictures), index),
                   }}
+                />
+                <Meta
+                  spacer
+                  overlay={false}
+                  edited={false}
+                  pinned={message.pinned}
+                  starred={ctx.starred.has(message.id)}
+                  time={messageTime(message.createdAt)}
+                  ticks={ticks}
+                />
+              </div>
+            ) : agentCard ? (
+              <div>
+                <VeoAgentCard
+                  card={agentCard}
+                  onError={ctx.onAgentError ?? (() => {})}
                 />
                 <Meta
                   spacer
