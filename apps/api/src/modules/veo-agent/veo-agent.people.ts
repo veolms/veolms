@@ -7,27 +7,27 @@
 export interface DirectoryPerson {
   id: string;
   name: string;
-  username: string | null;
+  username?: string | null;
 }
 
 /** One name in the message and the people it can mean. */
-export interface Mention {
+export interface Mention<T extends DirectoryPerson = DirectoryPerson> {
   /** The words as written. */
   span: string;
-  people: DirectoryPerson[];
+  people: T[];
   /** Spelled differently from the person's name (a typo, a nickname). */
   fuzzy: boolean;
 }
 
-export type NameSearch =
+export type NameSearch<T extends DirectoryPerson = DirectoryPerson> =
   /** No name in the message: the sender means themselves, or nobody. */
   | { kind: "none" }
   /** One person. */
-  | { kind: "one"; person: DirectoryPerson; mention: Mention }
+  | { kind: "one"; person: T; mention: Mention<T> }
   /** A name that fits several people (two Anurags): ask which. */
-  | { kind: "ambiguous"; mention: Mention }
+  | { kind: "ambiguous"; mention: Mention<T> }
   /** Several different names: the Decisions API says who the work is for. */
-  | { kind: "several"; mentions: Mention[] }
+  | { kind: "several"; mentions: Mention<T>[] }
   /** "for Zed" and nobody on the team is called that. */
   | { kind: "unknown"; name: string };
 
@@ -91,15 +91,17 @@ export function editDistance(a: string, b: string, max: number): number {
 const allowedTypos = (length: number) =>
   length >= 8 ? 2 : length >= 4 ? 1 : 0;
 
-interface Candidate {
-  person: DirectoryPerson;
+interface Candidate<T extends DirectoryPerson> {
+  person: T;
   /** Every spelling that means this person: whole name, each part, username. */
   full: string;
   parts: string[];
   username: string | null;
 }
 
-function candidatesOf(directory: readonly DirectoryPerson[]): Candidate[] {
+function candidatesOf<T extends DirectoryPerson>(
+  directory: readonly T[],
+): Candidate<T>[] {
   return directory.map((person) => {
     const parts = wordsOf(person.name);
     return {
@@ -116,10 +118,10 @@ function candidatesOf(directory: readonly DirectoryPerson[]): Candidate[] {
  * (one person), a single part of a name (all who share it), or a close
  * spelling of one (only for words of four letters or more).
  */
-function peopleFor(
+function peopleFor<T extends DirectoryPerson>(
   words: string[],
-  candidates: readonly Candidate[],
-): { people: DirectoryPerson[]; fuzzy: boolean } | null {
+  candidates: readonly Candidate<T>[],
+): { people: T[]; fuzzy: boolean } | null {
   const phrase = words.join(" ");
   const whole = candidates.filter((one) => one.full === phrase);
   if (whole.length > 0)
@@ -167,19 +169,19 @@ const MARKED_NAME =
  * words first (a whole name beats a first name), left to right, no word
  * used twice.
  */
-export function searchNames(
+export function searchNames<T extends DirectoryPerson>(
   text: string,
-  directory: readonly DirectoryPerson[],
+  directory: readonly T[],
   selfId: string,
-): NameSearch {
+): NameSearch<T> {
   const candidates = candidatesOf(directory);
   const tokens = [...text.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'.-]*/gu)].map(
     (match) => ({ raw: match[0].replace(/^@/, ""), at: match.index ?? 0 }),
   );
-  const mentions: Mention[] = [];
+  const mentions: Mention<T>[] = [];
   let i = 0;
   while (i < tokens.length) {
-    let found: Mention | null = null;
+    let found: Mention<T> | null = null;
     let used = 1;
     for (
       let size = Math.min(3, tokens.length - i);
