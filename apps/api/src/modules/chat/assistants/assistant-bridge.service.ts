@@ -47,8 +47,8 @@ export function createChatAssistantBridge(
   const uploads = createUploadsService(runtime, messages, storage);
 
   return {
-    canUseAssistant(userId: string) {
-      return access.canUseAssistant(database, userId);
+    canUseAssistant(userId: string, assistantId?: string) {
+      return access.canUseAssistant(database, userId, assistantId);
     },
 
     /**
