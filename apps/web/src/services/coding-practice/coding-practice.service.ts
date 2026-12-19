@@ -13,10 +13,13 @@ import {
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   lecturePracticeResponseSchema,
+  restoreResultSchema,
   saveCodingDraftResponseSchema,
   submitCodingResponseSchema,
   type CreateCodingExerciseRequest,
   type PublishCodingExerciseRequest,
+  type RestoreCodingExerciseRequest,
+  type RestoreResult,
   type SaveCodingDraftRequest,
   type SubmitCodingRequest,
   type UpdateCodingAssignmentPlacementRequest,
@@ -138,6 +141,16 @@ export const codingPracticeService = {
   deleteExercise: async (exerciseId: string) => {
     await api.delete<unknown>(`/coding-exercises/${id(exerciseId)}`);
   },
+  restoreExercise: async (
+    exerciseId: string,
+    payload: RestoreCodingExerciseRequest,
+  ): Promise<RestoreResult> =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/coding-exercises/${id(exerciseId)}/restore`,
+        payload,
+      ),
+    ),
   getAnalytics: async (assignmentId: string) =>
     codingAssignmentAnalyticsSchema.parse(
       await api.get<unknown>(

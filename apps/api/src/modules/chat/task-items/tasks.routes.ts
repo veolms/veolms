@@ -5,6 +5,13 @@ import {
   chatMessageResponseSchema,
   chatRoomParamsSchema,
   chatTaskCreateRequestSchema,
+  chatTaskDetailResponseSchema,
+  chatTaskForwardRequestSchema,
+  chatTaskForwardResponseSchema,
+  chatTaskOverviewQuerySchema,
+  chatTaskOverviewResponseSchema,
+  chatTaskParamsSchema,
+  chatTaskPatchRequestSchema,
   chatTaskListQuerySchema,
   chatTaskListResponseSchema,
   chatTaskUpdateRequestSchema,
@@ -137,6 +144,86 @@ const tasksRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listAll,
+  );
+
+  app.get(
+    "/chat/tasks/overview",
+    {
+      preHandler,
+      schema: {
+        operationId: "overviewChatTasks",
+        tags,
+        summary:
+          "Every team task (task admins), or the tasks the person gave to others",
+        querystring: chatTaskOverviewQuerySchema,
+        response: {
+          200: jsonResponse("Tasks", chatTaskOverviewResponseSchema),
+          ...common,
+        },
+      },
+    },
+    controller.overview,
+  );
+
+  app.get(
+    "/chat/tasks/:taskId",
+    {
+      preHandler,
+      schema: {
+        operationId: "getChatTask",
+        tags,
+        summary: "One task with its timeline",
+        params: chatTaskParamsSchema,
+        response: {
+          200: jsonResponse("The task", chatTaskDetailResponseSchema),
+          ...common,
+        },
+      },
+    },
+    controller.detail,
+  );
+
+  app.patch(
+    "/chat/tasks/:taskId",
+    {
+      config,
+      preHandler,
+      schema: {
+        operationId: "changeChatTask",
+        tags,
+        summary: "Change a task's status, due day or title by its number",
+        params: chatTaskParamsSchema,
+        body: chatTaskPatchRequestSchema,
+        response: {
+          200: jsonResponse("The message", chatMessageResponseSchema),
+          ...common,
+        },
+      },
+    },
+    controller.patch,
+  );
+
+  app.post(
+    "/chat/tasks/:taskId/forward",
+    {
+      config,
+      preHandler,
+      schema: {
+        operationId: "forwardChatTask",
+        tags,
+        summary: "Move a task to another team member",
+        params: chatTaskParamsSchema,
+        body: chatTaskForwardRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Where the task is now",
+            chatTaskForwardResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    controller.forward,
   );
 };
 

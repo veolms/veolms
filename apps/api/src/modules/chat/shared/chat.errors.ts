@@ -151,6 +151,18 @@ export const ChatErrors = {
       "CHAT_TASK_ASSIGNEE_NOT_MEMBER",
       "A task can only be given to someone in this chat.",
     ),
+  taskForwardDenied: () =>
+    new AppError(
+      403,
+      "CHAT_TASK_FORWARD_DENIED",
+      "Only a task admin, or the person who has or made the task, can forward it.",
+    ),
+  taskForwardTarget: () =>
+    new AppError(
+      400,
+      "CHAT_TASK_FORWARD_TARGET",
+      "Pick a team member other than yourself or the current assignee.",
+    ),
   taskTitleRequired: () =>
     new AppError(400, "CHAT_TASK_TITLE_REQUIRED", "Give the task a title."),
   taskDayInvalid: () =>

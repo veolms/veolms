@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import {
@@ -66,6 +67,7 @@ import {
   stripLoginDialogParams,
 } from "../routing/routeAccess";
 import { useCurrentUser } from "../services/auth";
+import { useLearningProgressResumeContext } from "../services/learning-progress";
 import { useLearningCourse } from "../learning/useLearningCourse";
 import { staticCurriculumUrl } from "../courses/staticCurriculum";
 import type { AcademyStaticPageData } from "./academyStaticPageData";
@@ -263,6 +265,63 @@ export default function LearningRoute() {
   }, [targetLessonUuid, allApiLessons]);
 
   const lessonId = resolvedFromUuid ?? routeLessonId;
+
+  // The course's own address on a browser that has not opened the course
+  // (a new device, a new Chrome profile) has no lesson of its own to go to
+  // and opened the first. The server knows the one played last on any
+  // device: go there. Decided on arrival, by what this browser held then:
+  // the address is rewritten to the first lesson at once (below), and the
+  // lesson the server names comes a moment later. The number kept is the
+  // lesson this browser fell back to; if the learner has opened another
+  // by the time the server answers, they are left where they chose.
+  const arrivalLessonRef = useRef(new Map<string, number | false>());
+  if (courseSlug && typeof window !== "undefined") {
+    const arrivals = arrivalLessonRef.current;
+    if (!arrivals.has(courseSlug)) {
+      let held = true;
+      try {
+        held =
+          window.localStorage.getItem(
+            `veolms-last-lesson-${encodeURIComponent(courseSlug)}`,
+          ) !== null;
+      } catch {
+        // No storage to tell by: leave the lesson as it was.
+      }
+      arrivals.set(
+        courseSlug,
+        !hasExplicitLectureSlug && !targetLessonUuid && !held
+          ? routeLessonId
+          : false,
+      );
+    }
+  }
+  const arrivalLesson = courseSlug
+    ? (arrivalLessonRef.current.get(courseSlug) ?? false)
+    : false;
+  const resumeForFreshBrowser = useLearningProgressResumeContext(courseSlug, {
+    enabled: arrivalLesson !== false && Boolean(activeUser),
+  });
+  const resumeLessonNumber =
+    resumeForFreshBrowser.data?.resumeLesson?.lessonNumber ?? null;
+  useEffect(() => {
+    if (!courseSlug || arrivalLesson === false || !resumeLessonNumber) return;
+    // Only the first answer decides: later visits go by this browser.
+    arrivalLessonRef.current.set(courseSlug, false);
+    if (resumeLessonNumber === routeLessonId || routeLessonId !== arrivalLesson)
+      return;
+    void navigate(
+      `${getCoursePlayerPath(courseSlug, resumeLessonNumber)}${location.hash}`,
+      { replace: true, state: withKeepScroll(location.state) },
+    );
+  }, [
+    courseSlug,
+    arrivalLesson,
+    resumeLessonNumber,
+    routeLessonId,
+    location.hash,
+    location.state,
+    navigate,
+  ]);
   // Any link that names its lesson by id — a discussion deep link or a quiz
   // link from the Quizzes page or a notification — has to wait for the course
   // to load. Canonicalising earlier rewrote the address to the last-watched

@@ -15,6 +15,7 @@ import type { ExtrasState } from "./editorLocalTypes";
 import type { IncludeDraftItem } from "./editorLocalTypes";
 import { CourseEditSection } from "../course-edit/CourseEditSection";
 import { CertificatesSection } from "../course-edit/extras/CertificatesSection";
+import { ForensicWatermarkSection } from "../course-edit/extras/ForensicWatermarkSection";
 
 export interface ExtrasStepPanelProps {
   getExtrasControlDisplayStatus: (
@@ -79,7 +80,7 @@ export interface ExtrasStepPanelProps {
 
 /**
  * The Extras part (spec §9): "Certificates" (only the switch while off),
- * "This course includes" (its lines, edited as learners see them), then
+ * "Forensic watermark" (once the course exists), "This course includes" (its lines, edited as learners see them), then
  * "Quizzes and notifications" and plugin sections, passed in as children.
  */
 export function ExtrasStepPanel({
@@ -129,6 +130,8 @@ export function ExtrasStepPanel({
           />
         }
       />
+
+      {courseId ? <ForensicWatermarkSection courseId={courseId} /> : null}
 
       <CourseEditSection
         colour="green"

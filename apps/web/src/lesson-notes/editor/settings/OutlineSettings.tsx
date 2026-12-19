@@ -52,7 +52,14 @@ const INDENT: Record<number, string> = { 1: "", 2: "pl-3", 3: "pl-6" };
  * When the cursor is in plain text: the note's ideas and headings. A click
  * puts the cursor there and scrolls to it.
  */
-export function OutlineSettings({ editor }: { editor: Editor }) {
+export function OutlineSettings({
+  editor,
+  onJump,
+}: {
+  editor: Editor;
+  /** Called first, before the cursor moves (a phone's sheet closes). */
+  onJump?: () => void;
+}) {
   const entries = useEditorState({
     editor,
     selector: ({ editor: current }) => outlineOf(current),
@@ -67,7 +74,10 @@ export function OutlineSettings({ editor }: { editor: Editor }) {
               <li key={entry.at} className={INDENT[entry.level] ?? ""}>
                 <button
                   type="button"
-                  onClick={() => jumpTo(editor, entry.at)}
+                  onClick={() => {
+                    onJump?.();
+                    jumpTo(editor, entry.at);
+                  }}
                   className="flex w-full min-w-0 items-center gap-2.5 rounded-[9px] px-2 py-1.5 text-left text-[0.8125rem] transition-colors motion-reduce:transition-none hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
                 >
                   {entry.kind === "idea" ? (

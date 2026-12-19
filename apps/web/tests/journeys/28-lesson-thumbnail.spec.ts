@@ -147,19 +147,23 @@ test("on the Edit lesson page a file that is not a picture is refused with a mes
     `/courses/${course.id}/edit/lessons/${lesson.id}?part=content`,
   );
 
-  // The lesson already has a picture of its own.
-  const saved = page.waitForResponse(
-    (response) =>
-      /\/lessons\/[^/]+$/u.test(new URL(response.url()).pathname) &&
-      response.request().method() === "PATCH",
-    { timeout: 120_000 },
-  );
+  // The lesson already has a picture of its own (waits for Save at the top).
   await page.getByLabel("Upload custom thumbnail").setInputFiles({
     name: "arrays.png",
     mimeType: "image/png",
     buffer: TEST_PICTURE,
   });
   await page.getByRole("button", { name: "Use picture" }).click();
+  await expect(page.getByText("Custom thumbnail")).toBeVisible({
+    timeout: 120_000,
+  });
+  const saved = page.waitForResponse(
+    (response) =>
+      /\/lessons\/[^/]+$/u.test(new URL(response.url()).pathname) &&
+      response.request().method() === "PATCH",
+    { timeout: 120_000 },
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   expect((await saved).status()).toBe(200);
   await expect(page.getByText("Custom thumbnail")).toBeVisible();
 

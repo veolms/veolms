@@ -246,3 +246,29 @@ test("the whole suite stops at its limit, like the website: the running check is
     ],
   );
 });
+
+test("Node that cannot start is a checker error, not a failed case", async () => {
+  const report = await runChecks(
+    {
+      kind: "function",
+      files: [{ path: "solution.js", content: "exports.add = () => 1;" }],
+      entry: { file: "solution.js", name: "add" },
+      tests: {
+        format: "cases",
+        cases: [
+          {
+            id: "case-0",
+            name: "case 0",
+            args: [],
+            expected: 1,
+            compare: "deepEqual",
+            hidden: false,
+          },
+        ],
+      },
+    },
+    { node: path.join(tmpdir(), "no-such-node-binary"), harness },
+  );
+  assert.deepEqual(report.results, []);
+  assert.match(report.error ?? "", /^Could not start Node/);
+});

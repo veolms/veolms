@@ -1,4 +1,5 @@
-import type { Attempt } from "./attempts.ts";
+import type { Attempt, AttemptStatus } from "./attempts.ts";
+import { verdictLines } from "./checklist.ts";
 import { escapeHtml as esc } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
 
@@ -12,12 +13,15 @@ export interface StripModel {
   task: string;
   state: RunState;
   /** Newest first. */
-  attempts: Pick<Attempt, "n" | "at" | "passed" | "total" | "sent">[];
+  attempts: Pick<
+    Attempt,
+    "n" | "at" | "passed" | "total" | "status" | "server"
+  >[];
   /** The attempt shown beside the code, if any. */
   viewing?: number;
   /** For "4 min ago"; defaults to now. */
   now?: number;
-  /** Shown in "Sent to …". */
+  /** What the server's verdict is called: the flavour's display name. */
   displayName?: string;
 }
 
@@ -35,6 +39,23 @@ export function plainTask(statement: string): string {
     .filter(Boolean)
     .slice(0, 2)
     .join("\n");
+}
+
+/** The attempts list says how far the server's check got; a restored copy says nothing. */
+const SUFFIX: Record<AttemptStatus, string> = {
+  waiting: "waiting",
+  checking: "checking",
+  confirmed: "confirmed",
+  different: "different",
+  "not-checked": "not checked",
+  local: "",
+};
+
+// A pass the server only took on trust is "saved", as on the attempt page.
+function suffix(a: Pick<Attempt, "status" | "server">): string {
+  const word =
+    a.status === "confirmed" && !a.server?.rerun ? "saved" : SUFFIX[a.status];
+  return word && ` · ${word}`;
 }
 
 function ago(iso: string, now: number): string {
@@ -123,20 +144,47 @@ export function stripHtml(
       ).join("");
       score = `<div class="bar" aria-hidden="true">${segs}</div>`;
     } else if (state.phase === "finished") {
-      const results = state.report.results;
-      const passed = results.filter((r) => r.passed).length;
+      // Whenever the server has a result, the bar shows its checks, not the learner's:
+      // "agreed" compares pass or fail only, so the counts can still differ.
+      const results = state.server
+        ? state.server.results
+        : state.report.results;
+      // The score is the server's own count: its check details can be pruned and leave no results.
+      const { passed, total } = state.server ?? {
+        passed: results.filter((r) => r.passed).length,
+        total: results.length,
+      };
       const segs = results
         .map((r) => `<i class="seg ${r.passed ? "ok" : "x"}"></i>`)
         .join("");
-      const line =
-        state.sent === "sent"
-          ? `<div class="sent good">${CHECK}Sent to ${esc(name)}</div>`
-          : `<div class="sent wait">${WARN}You are offline. This attempt is sent when you are back online.</div>`;
-      score = `<div class="score"><b>${passed} of ${results.length}</b><span>checks passed</span></div>
-<div class="bar" aria-label="${passed} of ${results.length} checks passed">${segs}</div>
+      const [text] = verdictLines({
+        status: state.status,
+        name,
+        localPassed:
+          state.report.results.length > 0 &&
+          state.report.results.every((r) => r.passed),
+        attempt: state.attempt.n,
+        files: [],
+        showHiddenInputs: false,
+        server: state.server,
+      });
+      const line = !text
+        ? ""
+        : state.status === "confirmed" &&
+            state.server &&
+            state.server.total > 0 &&
+            state.server.passed === state.server.total
+          ? `<div class="sent good">${CHECK}${esc(text)}</div>`
+          : state.status === "checking" || state.status === "confirmed"
+            ? `<div class="sent">${esc(text)}</div>`
+            : `<div class="sent wait">${WARN}${esc(text)}</div>`;
+      score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>
+<div class="bar" aria-label="${passed} of ${total} checks passed">${segs}</div>
 ${line}`;
     } else if (newest) {
-      score = `<div class="score"><b>${newest.passed} of ${newest.total}</b><span>checks passed</span></div>`;
+      // The server's count once it has answered: after a reload it still says what ProCodrr found.
+      const { passed, total } = newest.server ?? newest;
+      score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>`;
     }
   }
 
@@ -145,7 +193,7 @@ ${line}`;
     .map(
       (a) =>
         `<option value="${a.n}"${a.n === picked ? " selected" : ""}>${esc(
-          `Attempt ${a.n} · ${a.passed}/${a.total} · ${ago(a.at, now)} · ${a.sent === "sent" ? "sent" : "not sent"}`,
+          `Attempt ${a.n} · ${(a.server ?? a).passed}/${(a.server ?? a).total} · ${ago(a.at, now)}${suffix(a)}`,
         )}</option>`,
     )
     .join("");

@@ -8,11 +8,13 @@ import {
   type CreateCourseIncludeRequest,
   type UpdateCourseIncludeRequest,
   type CourseIncludeItem,
+  type RestoreResult,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import * as includesRepo from "./includes.repository.ts";
 import {
   getCourseAndVerifyOwner as verifyCourseOwner,
+  getCourseForRestore,
   getCourseForViewer,
 } from "../shared/courses.utils.ts";
 
@@ -213,7 +215,56 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
       );
     }
 
-    await includesRepo.deleteInclude(database, includeId, courseId);
+    await includesRepo.deleteInclude(database, includeId, courseId, new Date());
+    return { success: true };
+  }
+
+  /**
+   * Brings a deleted line back with its id, words and place. If another line
+   * took its place meanwhile, later lines move down one. A line that is not
+   * deleted is left as it is.
+   */
+  async function restoreCourseInclude(
+    courseId: string,
+    includeId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "course.details.update",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      const line = await includesRepo.findIncludeIncludingDeleted(
+        trx,
+        includeId,
+        courseId,
+      );
+      if (!line) {
+        throw new AppError(
+          404,
+          "INCLUDE_NOT_FOUND",
+          "Course include item not found.",
+        );
+      }
+      if (!line.deleted_at) return;
+
+      const now = new Date();
+      const taken = await includesRepo.findShownIncludeAtPosition(
+        trx,
+        courseId,
+        line.position,
+      );
+      if (taken) {
+        await includesRepo.shiftIncludesDown(trx, courseId, line.position, now);
+      }
+      await includesRepo.restoreInclude(trx, includeId, courseId, now);
+    });
+
     return { success: true };
   }
 
@@ -269,6 +320,7 @@ export function createIncludesService({ database }: IncludesServiceOptions) {
     listIncludesForAuthorizedCourse,
     updateCourseInclude,
     deleteCourseInclude,
+    restoreCourseInclude,
     reorderCourseIncludes,
   };
 }

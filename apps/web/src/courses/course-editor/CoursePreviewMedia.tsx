@@ -248,6 +248,8 @@ export function CourseTrailerRow({
           mediaAssetId={trailerMediaId}
           visibility="public"
           videoNoun="trailer"
+          uploadKey={courseId ? `trailer-${courseId}` : undefined}
+          uploadTitle="Course trailer"
           onPreviewFile={previewTrailerFile}
           onMediaAttached={attachTrailer}
           onProcessingComplete={onTrailerProcessed}

@@ -2,9 +2,9 @@ import { basename, join } from "node:path";
 
 import type { CodingFile } from "@veolms/contracts";
 
-import type { Attempts } from "./attempts.ts";
+import type { Account, Attempts } from "./attempts.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
-import { formatChecklist } from "./checklist.ts";
+import { formatChecklist, verdictLines } from "./checklist.ts";
 import { sha256 } from "./local-fs.ts";
 
 /** The lab an attempt belongs to. */
@@ -35,10 +35,16 @@ export interface AttemptDocsDeps {
 
 export function createAttemptDocs(deps: AttemptDocsDeps) {
   // shortcut: hash -> lab is remembered from compare(); a diff tab restored after a window reload shows empty text.
-  const labs = new Map<string, string>();
-  const pathOf = (labKey: string, n: number, file: string) => {
-    const hash = sha256(labKey);
-    labs.set(hash, labKey);
+  // The hash covers the account too: an open diff keeps showing the snapshot of the account it was opened for.
+  const labs = new Map<string, { labKey: string; who: Account }>();
+  const pathOf = (
+    labKey: string,
+    n: number,
+    file: string,
+    who: Account = null,
+  ) => {
+    const hash = sha256(who ? `${who}\n${labKey}` : labKey);
+    labs.set(hash, { labKey, who });
     return `/${hash}/${n}/${file}`;
   };
 
@@ -48,21 +54,27 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
     /** The exact text of that attempt's file; "" when it is not known. */
     async text(path: string): Promise<string> {
       const m = /^\/([^/]+)\/(\d+)\/(.+)$/.exec(path);
-      const labKey = m && labs.get(m[1]!);
-      if (!m || !labKey) return "";
-      const files = await deps.attempts.files(labKey, Number(m[2]));
+      const lab = m && labs.get(m[1]!);
+      if (!m || !lab) return "";
+      const files = await deps.attempts.files(
+        lab.labKey,
+        Number(m[2]),
+        lab.who,
+      );
       return files.find((f) => f.path === m[3])?.content ?? "";
     },
 
-    async compare(lab: DocsLab, n: number): Promise<void> {
-      const attempt = (await deps.attempts.list(lab.labKey)).find(
+    /** `who`: the account the attempt was chosen under; left out, the one signed in now. */
+    async compare(lab: DocsLab, n: number, who?: Account): Promise<void> {
+      const owner = who ?? (await deps.attempts.who(lab.labKey));
+      const attempt = (await deps.attempts.list(lab.labKey, owner)).find(
         (a) => a.n === n,
       );
       if (!attempt) return;
       const paths = Object.keys(attempt.files);
       const diff = (file: string) =>
         deps.openDiff(
-          pathOf(lab.labKey, n, file),
+          pathOf(lab.labKey, n, file, owner),
           join(lab.folder, file),
           `${basename(file)} (attempt ${n} ↔ now)`,
         );
@@ -76,9 +88,15 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
           files: paths,
           showHiddenInputs: lab.showHiddenInputs,
         }),
-        attempt.sent === "sent"
-          ? `confirmed by ${deps.displayName}`
-          : "not sent",
+        ...verdictLines({
+          status: attempt.status,
+          name: deps.displayName,
+          localPassed: attempt.total > 0 && attempt.passed === attempt.total,
+          attempt: n,
+          files: paths,
+          showHiddenInputs: lab.showHiddenInputs,
+          server: attempt.server,
+        }),
       ]);
       const others = paths.filter((p) => p !== lab.entry);
       if (others.length > 0) {
@@ -87,27 +105,52 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       }
     },
 
-    /** Undoable: the current code is first kept as a new attempt. */
-    async restore(lab: DocsLab, n: number): Promise<void> {
-      const [latest] = await deps.attempts.list(lab.labKey);
-      const old = await deps.attempts.files(lab.labKey, n);
-      if (!latest || old.length === 0) return;
+    /**
+     * Undoable: the current code is first kept as a new attempt.
+     * `chosen`: the account and attempt the learner picked; if another account is signed in
+     * now, or that number is another attempt, nothing is written. Returns whether it restored.
+     */
+    async restore(
+      lab: DocsLab,
+      n: number,
+      chosen?: { who: Account; attemptId: string | null },
+    ): Promise<boolean> {
+      // Whose log this is, fixed before any awaited work: saving the folder can outlast a sign-in switch.
+      const who = await deps.attempts.who(lab.labKey);
+      if (chosen && chosen.who !== who) return false;
+      const list = await deps.attempts.list(lab.labKey, who);
+      const [latest] = list;
+      if (chosen && list.find((a) => a.n === n)?.attemptId !== chosen.attemptId)
+        return false;
+      const old = await deps.attempts.files(lab.labKey, n, who);
+      if (!latest || old.length === 0) return false;
       await deps.saveFiles(lab.folder);
+      if (chosen && (await deps.attempts.who(lab.labKey)) !== who) return false;
       const current = await deps.readFiles(lab).catch(() => []);
       if (!current.some((f) => f.path === lab.entry)) {
         deps.terminal.show();
         deps.terminal.write([
           "Could not save your current code, so nothing was restored.",
         ]);
-        return;
+        return false;
       }
       await deps.attempts.add(
         lab.labKey,
         current,
         { durationMs: 0, results: latest.results },
         lab.versionId,
+        // A copy for the learner's own history: never sent.
+        { attemptId: null, suiteHash: latest.suiteHash, status: "local" },
+        who,
       );
-      for (const f of old) await deps.writeFile(lab.folder, f.path, f.content);
+      // The backup stays with its author; the folder is written only while that account is still signed in.
+      const stillOwner = async () =>
+        !chosen || (await deps.attempts.who(lab.labKey)) === who;
+      for (const f of old) {
+        if (!(await stillOwner())) return false;
+        await deps.writeFile(lab.folder, f.path, f.content);
+      }
+      return true;
     },
   };
 }

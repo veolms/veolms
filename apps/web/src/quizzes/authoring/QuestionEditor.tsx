@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { QUIZ_TEXT_RESPONSE_MAX_LENGTH } from "@veolms/contracts";
 import { Check } from "@phosphor-icons/react/Check";
 import { FileText } from "@phosphor-icons/react/FileText";
@@ -11,7 +10,6 @@ import { Button } from "../../components/Button";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { QuizRichTextField } from "../QuizRichTextField";
 import { CategoryPicker } from "../QuestionCategory";
-import { QuizQuestionAiRewrite } from "../ai/QuizAiTools";
 import {
   type EditableQuestion,
   CAUTION_TEXT,
@@ -20,7 +18,13 @@ import {
   ANSWER_LIMIT_FIELDS,
 } from "./quizAuthoringModel";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
+import { QuestionAiRewriteBlock } from "./QuestionAiRewriteBlock";
 import { QuestionSaveStatus } from "./QuestionSaveStatus";
+import {
+  changePointsInput,
+  commitPointsInput,
+  useQuestionExplanation,
+} from "./questionEditorShared";
 import { type QuizAuthoring } from "./useQuizAuthoring";
 
 /** The open question's editor, inside its row. */
@@ -33,63 +37,19 @@ export function QuestionEditor({
   question: EditableQuestion;
   embedded: boolean;
 }) {
-  const [showExplanation, setShowExplanation] = useState(
-    () => !partLook || Boolean(authoring.explanation.trim()),
-  );
-  const explanationOpen =
-    showExplanation || Boolean(authoring.explanation.trim());
-  // The text of an explanation just removed, kept for "Undo". It lasts 8
-  // seconds, or until this question is closed (its save), whichever is
-  // first: the editor unmounts then.
-  const [removedExplanation, setRemovedExplanation] = useState<string | null>(
-    null,
-  );
-  // Another question opened in this same editor: the Undo of the last one
-  // ends, and the explanation block follows the new question. Adjusted while
-  // rendering (not by a key at the call sites, which would remount the editor
-  // and drop its focus and scroll). The 8 s timer below stops with the state.
-  const [shownQuestionId, setShownQuestionId] = useState(question.id);
-  if (shownQuestionId !== question.id) {
-    setShownQuestionId(question.id);
-    setRemovedExplanation(null);
-    // The new question's own explanation: the authoring state may still
-    // hold the last question's text in this render.
-    setShowExplanation(!partLook || Boolean(question.explanation?.trim()));
-  }
-  useEffect(() => {
-    if (removedExplanation === null) return;
-    const timer = window.setTimeout(() => setRemovedExplanation(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [removedExplanation]);
+  const {
+    explanationOpen,
+    removedExplanation,
+    endUndo,
+    showExplanationBlock,
+    removeExplanation,
+    undoRemoveExplanation,
+  } = useQuestionExplanation(authoring, question, partLook);
   const stableQuestionKey = authoring.questionStableKey(question.id);
-
-  const removeExplanation = () => {
-    const text = authoring.explanation;
-    authoring.setExplanation("");
-    setShowExplanation(false);
-    // An explanation that was empty just closes, with no message.
-    setRemovedExplanation(text.trim() ? text : null);
-    authoring.scheduleAutoSaveQuestion(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      "",
-    );
-  };
-  const undoRemoveExplanation = () => {
-    if (removedExplanation === null) return;
-    authoring.setExplanation(removedExplanation);
-    authoring.scheduleAutoSaveQuestion(
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      removedExplanation,
-    );
-    setShowExplanation(true);
-    setRemovedExplanation(null);
-  };
+  const editPathPrefix =
+    authoring.saveMode === "page" && authoring.quizId
+      ? `quiz:${authoring.quizId}.question:${question.id}`
+      : undefined;
 
   return (
     <div
@@ -99,50 +59,7 @@ export function QuestionEditor({
           : "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] p-3 sm:p-5 space-y-3.5 sm:space-y-4"
       }
     >
-      {authoring.aiAvailable &&
-      authoring.editsQuestions &&
-      authoring.effectiveCourseId &&
-      authoring.effectiveLessonId ? (
-        <QuizQuestionAiRewrite
-          courseId={authoring.effectiveCourseId}
-          lessonId={authoring.effectiveLessonId}
-          question={{
-            questionType: authoring.questionType,
-            prompt: authoring.prompt,
-            points: authoring.points,
-            explanation: authoring.explanation || null,
-            options: authoring.options.map((option, position) => ({
-              text: option.text,
-              isCorrect: option.isCorrect,
-              position,
-            })),
-          }}
-          onResult={(next) => {
-            const nextOptions = next.options.map((option) => ({
-              text: option.text,
-              isCorrect: option.isCorrect,
-              feedback: "",
-            }));
-            const nextCategory = next.category ?? null;
-            authoring.setQuestionType(next.questionType);
-            authoring.setPrompt(next.prompt);
-            authoring.setExplanation(next.explanation ?? "");
-            // A new explanation from the rewrite ends the Undo.
-            setRemovedExplanation(null);
-            authoring.setOptions(nextOptions);
-            authoring.setCategory(nextCategory);
-            authoring.setAiRevision((value) => value + 1);
-            authoring.scheduleAutoSaveQuestion(
-              next.questionType,
-              nextOptions,
-              next.prompt,
-              undefined,
-              next.explanation ?? "",
-              { category: nextCategory },
-            );
-          }}
-        />
-      ) : null}
+      <QuestionAiRewriteBlock authoring={authoring} endUndo={endUndo} />
       {/* Question prompt */}
       <div>
         <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
@@ -239,7 +156,12 @@ export function QuestionEditor({
             }}
           />
           <div className="w-full min-[640px]:w-44">
-            <label className="block">
+            <label
+              className="block"
+              data-edit-path={
+                editPathPrefix ? `${editPathPrefix}.points` : undefined
+              }
+            >
               <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
                 Points <span className="text-(--accent)">*</span>
               </span>
@@ -247,54 +169,10 @@ export function QuestionEditor({
                 type="text"
                 inputMode="decimal"
                 value={authoring.pointsInput}
-                onChange={(event) => {
-                  let raw = event.target.value;
-                  if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) {
-                    return;
-                  }
-                  if (
-                    raw.length > 1 &&
-                    raw.startsWith("0") &&
-                    !raw.startsWith("0.")
-                  ) {
-                    raw = raw.replace(/^0+/, "") || "0";
-                  }
-                  authoring.setPointsInput(raw);
-                  const parsed = parseFloat(raw);
-                  if (!Number.isNaN(parsed) && parsed > 0) {
-                    authoring.setPoints(parsed);
-                    authoring.scheduleAutoSaveQuestion(
-                      undefined,
-                      undefined,
-                      undefined,
-                      parsed,
-                    );
-                  }
-                }}
-                onBlur={() => {
-                  const parsed = parseFloat(authoring.pointsInput);
-                  if (Number.isNaN(parsed) || parsed <= 0) {
-                    const fallback =
-                      authoring.points > 0 ? authoring.points : 1;
-                    authoring.setPoints(fallback);
-                    authoring.setPointsInput(String(fallback));
-                    authoring.flushQuestionSave(
-                      undefined,
-                      undefined,
-                      undefined,
-                      fallback,
-                    );
-                  } else {
-                    authoring.setPoints(parsed);
-                    authoring.setPointsInput(String(parsed));
-                    authoring.flushQuestionSave(
-                      undefined,
-                      undefined,
-                      undefined,
-                      parsed,
-                    );
-                  }
-                }}
+                onChange={(event) =>
+                  changePointsInput(authoring, event.target.value)
+                }
+                onBlur={() => commitPointsInput(authoring)}
                 placeholder="1"
                 className={`${inputClass} w-full !h-9.5 sm:!h-10`}
               />
@@ -307,6 +185,9 @@ export function QuestionEditor({
       {explanationOpen ? (
         <section
           aria-label="Explanation"
+          data-edit-path={
+            editPathPrefix ? `${editPathPrefix}.explanation` : undefined
+          }
           className="space-y-3 rounded-2xl border border-(--le-card-line) bg-(--le-card) p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center gap-3">
@@ -509,7 +390,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-(--text) outline-none placeholder:text-(--muted) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
                       aria-label={`Option ${optIndex + 1}`}
                       placeholder={`Option ${optIndex + 1}`}
@@ -530,7 +414,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className="w-full min-w-0 rounded-md bg-transparent px-1.5 py-0.5 text-xs text-(--le-text-3) outline-none placeholder:text-(--le-text-4) focus:bg-(--track) focus:ring-1 focus:ring-(--accent)"
                       aria-label={`Why option ${optIndex + 1} is wrong / right`}
                       placeholder="Why this is wrong / right"
@@ -595,7 +482,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className={`${inputClass} w-full min-w-0 !h-9 sm:!h-10`}
                       aria-label={`Option ${optIndex + 1}`}
                       placeholder={`Option ${optIndex + 1}`}
@@ -616,7 +506,10 @@ export function QuestionEditor({
                         authoring.setOptions(nextOpts);
                         authoring.scheduleAutoSaveQuestion(undefined, nextOpts);
                       }}
-                      onBlur={() => authoring.flushQuestionSave()}
+                      onBlur={() => {
+                        if (authoring.saveMode !== "page")
+                          authoring.flushQuestionSave();
+                      }}
                       className={`${inputClass} w-full min-w-0 !h-8 text-xs`}
                       aria-label={`Why option ${optIndex + 1} is wrong / right`}
                       placeholder="Why this is wrong / right"
@@ -656,10 +549,7 @@ export function QuestionEditor({
               <Button
                 variant="quiet"
                 elevation="flat"
-                onClick={() => {
-                  setRemovedExplanation(null);
-                  setShowExplanation(true);
-                }}
+                onClick={showExplanationBlock}
                 className="relative max-sm:h-10! max-sm:justify-self-start max-sm:px-0! before:absolute before:-inset-y-0.5 before:inset-x-0 before:content-[''] sm:before:hidden h-8.5! gap-1.5! bg-transparent! px-3! text-xs! hover:bg-(--hover)!"
               >
                 <Plus size={14} weight="bold" aria-hidden="true" />
@@ -676,10 +566,12 @@ export function QuestionEditor({
                   {authoring.editingProblem}.
                 </p>
               ) : (
-                <QuestionSaveStatus
-                  status={authoring.questionSaveStatus}
-                  onRetry={authoring.retryQuestionSave}
-                />
+                authoring.saveMode !== "page" && (
+                  <QuestionSaveStatus
+                    status={authoring.questionSaveStatus}
+                    onRetry={authoring.retryQuestionSave}
+                  />
+                )
               )}
             </div>
           </div>
@@ -727,10 +619,7 @@ export function QuestionEditor({
               <Button
                 variant="quiet"
                 elevation="flat"
-                onClick={() => {
-                  setRemovedExplanation(null);
-                  setShowExplanation(true);
-                }}
+                onClick={showExplanationBlock}
                 className="h-8.5! px-3! text-xs!"
               >
                 Add explanation
@@ -749,7 +638,10 @@ export function QuestionEditor({
               {authoring.editingProblem}.
             </p>
           ) : (
-            <AutoSaveIndicator status={authoring.questionSaveStatus} />
+            <AutoSaveIndicator
+              status={authoring.questionSaveStatus}
+              saveMode={authoring.saveMode}
+            />
           )}
         </div>
       )}

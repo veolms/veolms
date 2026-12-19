@@ -1,8 +1,9 @@
+import { useCallback } from "react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { MotionConfig } from "motion/react";
 import { LessonEditorDepthContext } from "../../components/lesson-editor/LessonEditorDepthContext";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { CourseSection } from "@veolms/contracts";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -12,8 +13,10 @@ import { useCourseEditor } from "../../services/courses";
 import { useHydrated } from "../viewerCourseState";
 import { getCourseEditorPath } from "../courseEditorRouting";
 import { EditorDraftsProvider } from "../../editing/drafts";
+import { PageSaveProvider } from "../../editing/save";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { UploadTrayDock } from "../lesson-video-upload/UploadTray";
 import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
 import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
 
@@ -65,6 +68,19 @@ function findLesson(
  */
 export function LessonEditPage() {
   const { courseId = "", lessonId = "" } = useParams();
+  const [, setSearchParams] = useSearchParams();
+  const goToPart = useCallback(
+    (part: string) =>
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("part", part);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      ),
+    [setSearchParams],
+  );
   const editor = useCourseEditor(courseId || null);
   const hydrated = useHydrated();
 
@@ -154,13 +170,15 @@ export function LessonEditPage() {
             ]
           }
         >
-          <LessonEditWorkspace
-            course={editor.data.course}
-            lesson={located.lesson}
-            courseWideNumber={located.courseWideNumber}
-            curriculumHref={curriculumHref}
-            onRefetch={() => void editor.refetch()}
-          />
+          <PageSaveProvider page="lesson" goToPart={goToPart}>
+            <LessonEditWorkspace
+              course={editor.data.course}
+              lesson={located.lesson}
+              courseWideNumber={located.courseWideNumber}
+              curriculumHref={curriculumHref}
+              onRefetch={() => void editor.refetch()}
+            />
+          </PageSaveProvider>
         </EditorDraftsProvider>
       </>
     );
@@ -175,6 +193,8 @@ export function LessonEditPage() {
       <LessonEditorDepthContext.Provider value={true}>
         <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
+          {/* The page's one leave question (PageLeaveGuard) covers uploads too. */}
+          <UploadTrayDock leaveQuestion={false} />
         </FullScreenLayer>
       </LessonEditorDepthContext.Provider>
     </MotionConfig>,

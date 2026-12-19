@@ -1,0 +1,67 @@
+diff --git a/dist/shaka-player.compiled.js b/dist/shaka-player.compiled.js
+index edf24582c5740f5a0eb7fcd91537f5a164280f59..e99155293c7e5fcb2c79a30bd8a94baa6a58cc3f 100644
+--- a/dist/shaka-player.compiled.js
++++ b/dist/shaka-player.compiled.js
+@@ -479,7 +479,7 @@ function pm(a,b,c,d,e,f,g,h,k,l,m){g=g===void 0?!1:g;h=h===void 0?!1:h;k=k===voi
+ case 6:return t=la.i,la.return(p.ed!=null?p:t);case 4:if(!a.j.has(b))return la.return({ed:null});r=a.j.get(b).timestampOffset;v=null;am(a)&&qm(a,b,function(){var ta=a.j.get(b);if(am(a)){var pa=ta.buffered;pa=pa.length?pa.end(pa.length-1):0;ta.remove(pa,pa+.001)}else fm(a,b)},null);w=a.D.get(b);a.l.has(b)&&(w=a.l.get(b).getOriginalMimeType());if(!d){la.A(7);break}x=nm(a,b,c,d,e,w,k);y=x.timestamp;A=x.metadata;if(y==null){la.A(8);break}v=y;a.P==null&&b==n.za&&(a.P=y,a.ra=d.startTime,a.R!=null&&(C=0,
+ a.ra==a.ma&&(C=a.P-a.R),a.X.resolve(C)));a.R==null&&b==n.$&&(a.R=y,a.ma=d.startTime,a.P!=null&&(z=0,a.ra==a.ma&&(z=a.P-a.R),a.X.resolve(z)));D=rm;G=b==n.$&&a.m&&!a.O&&a.P!=null&&a.j.has(n.za)&&a.j.get(n.$).mode==D.Bk;if(!G){I=y;F=Ne;!a.O&&F.includes(a.D.get(b))&&(I=0);B=d.startTime-I;la.A(9);break}J=a.j.get(n.za).timestampOffset;return la.g(a.X.promise,10);case 10:L=la.i,B=J+L;case 9:P=Math.abs(r-B),(P>=.001||g||h)&&(!k||B>0||!r)&&(r=B,a.kb&&(qm(a,b,function(){return sm(a,b)},null),qm(a,b,function(){return tm(a,
+ b,r)},null))),(T=b==n.za||!a.j.has(n.za))&&a.h&&(lf(a.h,r,d.i),mf(a.h,(w||"").includes("mp2t")));case 8:if(A.length)a.C.onMetadata(A,r,d?d.endTime:null);case 7:f&&b==n.za&&(a.h||dm(a,"application/cea-608",!1),a.I||(O=w.split(";",1)[0],a.I=new Wc(O)),d?(M=$c(a.I,c),M.length&&qf(a.h,M,r)):a.I.init(c,h,m));if(!a.l.has(b)){la.A(11);break}return la.g(a.l.get(b).transmux(c,e,d,a.i.duration,b),12);case 12:Q=la.i,ArrayBuffer.isView(Q)?c=Q:(N=Q,N.init!=null&&(S=N.init,qm(a,b,function(){um(a,b,S,r,e,!0)},d?
+-d.U()[0]:null)),c=N.data);case 11:c=vm(a,e,c,d,b);if(!a.L.has(b)){la.A(13);break}W=Qe(a.D.get(b))=="mp4";K=a.C.Xb();if(!W||!K){la.A(13);break}V=d===null;U=a.L.get(b);return la.g(hj(U,c,V,K),15);case 15:c=la.i;case 13:if(!d||!a.O||b==n.Xa){la.A(16);break}if(!g&&!h){la.A(16);break}ba=d.startTime;if(a.V!="HLS"||a.m||b!=n.$||!a.j.has(n.za)){la.A(18);break}return la.g(a.X.promise,19);case 19:ia=la.i,Math.abs(ia)>.15&&(ba-=ia);case 18:qm(a,b,function(){return sm(a,b)},null),qm(a,b,function(){return tm(a,
++d.U()[0]:null)),c=N.data);case 11:c=vm(a,e,c,d,b);if(!a.L.has(b)){la.A(13);break}W=Qe(a.D.get(b))=="mp4";K=a.C.Xb();if(!W||!K){la.A(13);break}V=d===null;U=a.L.get(b);return la.g(hj(U,c,V,K),15);case 15:c=la.i;case 13:if(!d||!a.O||b==n.Xa){la.A(16);break}if(!g&&!h){la.A(16);break}ba=d.startTime;if(a.V=="HLS"&&a.m&&b==n.$&&v!=null&&a.Pa.has(b)){var veoV=a.Pa.get(b).getVideoData(!1);veoV.length&&veoV[0].pts!=null&&Math.abs(veoV[0].pts/9E4-v)<1&&(ba-=veoV[0].pts/9E4-v)}if(a.V!="HLS"||a.m||b!=n.$||!a.j.has(n.za)){la.A(18);break}return la.g(a.X.promise,19);case 19:ia=la.i,Math.abs(ia)>.15&&(ba-=ia);case 18:qm(a,b,function(){return sm(a,b)},null),qm(a,b,function(){return tm(a,
+ b,ba)},null);case 16:return la.g(qm(a,b,function(){um(a,b,c,r,e,!d)},d?d.U()[0]:null),20);case 20:return la.return({ed:v})}})}function wm(a,b){var c=jm(a,"video")||0;of(a.h,b,c)}function xm(a){a.h&&of(a.h,"",0)}
+ q.remove=function(a,b,c,d){var e=this,f,g;return H(function(h){return h.h==1?(f=Gc,a==f.za&&e.I&&(e.I.remove(d),g=e.h.g||0,e.h.remove(g,c,!0)),a==f.Xa?h.g(e.h.remove(b,c),0):c>b?h.g(qm(e,a,function(){return ym(e,a,b,c)},null),5):h.A(0)):e.m?h.g(qm(e,f.$,function(){return ym(e,f.$,b,c)},null),0):h.A(0)})};
+ function zm(a,b){var c;return H(function(d){return d.h==1?(c=Gc,b==c.Xa?a.h?d.g(a.h.remove(0,Infinity),0):d.return():b===c.za&&a.I&&a.h?d.g(a.h.remove(0,Infinity,!0),4):d.A(4)):d.h!=6?d.g(qm(a,b,function(){return ym(a,b,0,a.i.duration)},null),6):a.m?d.g(qm(a,c.$,function(){return ym(a,c.$,0,a.i.duration)},null),0):d.A(0)})}
+@@ -622,7 +622,7 @@ function cp(a,b,c){var d,e,f,g,h,k,l,m,n,p;return H(function(t){if(t.h==1){a.F==
+ p,e),2)}if(t.h!=4)return mh(a.l),a.F?t.g(cp(a,a.F,c),4):t.A(0);mh(a.l);t.j()})}function So(a){return a&&a.type==Cc&&(a.stream.mimeType=="application/cea-608"||a.stream.mimeType=="application/cea-708")}
+ function $o(a,b,c,d){var e,f,g,h,k;return H(function(l){switch(l.h){case 1:if(e=c.$b())return l.return(e);f=null;if(b.ka){var m=b.ka,n=m.g;c instanceof sk&&(n=m.j);n.has(c)?(m=n.get(c),d&&(m.oi=d),f=m.Ee):f=null}f||(f=Oo(c,b.stream,d||null,a.i.retryParameters,a.g.xc));g=0;b.va&&(g=b.va.h);b.ab=f;return l.g(f.promise,2);case 2:h=l.i;b.ab=null;k=h.data;if(!c.aesKey){l.A(3);break}return l.g(jo(k,c.aesKey,g),4);case 4:k=l.i;case 3:return l.return(k)}})}
+ function Oo(a,b,c,d,e,f){f=f===void 0?!1:f;var g=a instanceof uk?a:void 0,h=g?1:0;a=no(a.U(),a.startByte,a.endByte,d,c);a.contentType=b.type;return e.request(hh,a,{type:h,stream:b,segment:g,isPreload:f})}
+-function Jo(a,b,c,d){var e,f;return H(function(g){if(g.h==1)return b.Mb=!1,b.ae=!1,b.rd=0,b.Nb=!0,b.Sa=null,b.va=null,b.ka&&!a.m.has(b.stream)&&Vn(b.ka,!1),d?(e=a.g.Zb(),f=a.g.W.getDuration(),g.g(a.g.W.remove(b.type,e+d,f),3)):g.g(zm(a.g.W,b.type),4);if(g.h!=3)return mh(a.l),c?g.g(a.g.W.flush(b.type),3):g.A(3);mh(a.l);b.Nb=!1;b.endOfStream=!1;b.Ma||b.pb||yo(a,b,0);g.j()})}
++function Jo(a,b,c,d){var e,f;return H(function(g){if(g.h==1)return b.Mb=!1,b.ae=!1,b.rd=0,b.Nb=!0,b.Sa=null,b.va=null,b.ka&&!a.m.has(b.stream)&&Vn(b.ka,!1),d?(b.kd=!0,e=a.g.Zb(),f=a.g.W.getDuration(),g.g(a.g.W.remove(b.type,e+d,f),3)):g.g(zm(a.g.W,b.type),4);if(g.h!=3)return mh(a.l),c?g.g(a.g.W.flush(b.type),3):g.A(3);mh(a.l);b.Nb=!1;b.endOfStream=!1;b.Ma||b.pb||yo(a,b,0);g.j()})}
+ function yo(a,b,c){var d=b.type;if(d!=Cc||a.h.has(d))b.pb=(new rf(function(){var e;return H(function(f){if(f.h==1)return f.m(2),f.g(Po(a,b),4);if(f.h!=2)return f.o(0);e=f.l();if(a.g)a.g.onError(e);f.j()})})).ba(c)}function qo(a){a.pb!=null&&(a.pb.stop(),a.pb=null)}function ro(a){return H(function(b){return a.ab?b.g(a.ab.abort(),0):b.A(0)})}
+ function Qo(a,b,c){var d,e,f,g,h,k,l,m,n,p;return H(function(t){switch(t.h){case 1:return c.code==3024?(b.Ma=!1,qo(b),yo(a,b,0),t.return()):t.g(a.Y.attempt(),2);case 2:mh(a.l);if(c.code!=3015&&c.code!=3014&&(c.category!==1||c.code==1003)){t.A(3);break}if(b.Uc)return Ao(a,!1),t.return();d=!1;if(c.code!=3015&&c.code!=3014){t.A(4);break}return t.g(To(a,!0),5);case 5:d=t.i;e=u(a.h.values());for(f=e.next();!f.done;f=e.next())g=f.value,qo(g);mh(a.l);case 4:h=bp(a,c),k=a.g.disableStream(b.stream,h),c.handled=
+ k||d,k&&(c.severity=1);case 3:if(c.handled||c.code!=1011){t.A(6);break}l=a.g.Zb();m=jm(a.g.W,b.type);for(n=Uo(a,b,l,m);((p=n)==null?void 0:p.tc())===2;)b.Sa=n,n=Uo(a,b,l,m);if(!n){t.A(6);break}return t.g(Dm(a.g.W,b.type,n.startTime),8);case 8:return b.Ma=!1,b.Ed=!1,qo(b),yo(a,b,0),t.return();case 6:if(!c.handled||c.code!=1011)a.g.onError(c);c.handled||a.i.failureCallback(c);t.j()}})}
+diff --git a/lib/media/media_source_engine.js b/lib/media/media_source_engine.js
+index 52820dcfd5491e056e7f7f171d96c5aab1f4e7cf..db916a76fb322d016b7255387a9823b11f5b96a2 100644
+--- a/lib/media/media_source_engine.js
++++ b/lib/media/media_source_engine.js
+@@ -1496,6 +1496,24 @@ shaka.media.MediaSourceEngine = class {
+       // adaptation, we need to set a new timestampOffset on the sourceBuffer.
+       if (seeked || adaptation) {
+         let timestampOffset = reference.startTime;
++        // veolms patch: muxed TS split into two SourceBuffers. Each segment's
++        // audio starts a little before its first picture (15-65 ms); placing
++        // both at startTime made the sound late by that much until the next
++        // seek. Place the audio that much earlier, as it is in the segment.
++        if (this.manifestType_ == shaka.media.ManifestParser.HLS &&
++            this.needSplitMuxedContent_ &&
++            contentType == ContentType.AUDIO && mediaTimestamp != null &&
++            this.tsParsers_.has(contentType)) {
++          const videoPes = this.tsParsers_.get(contentType)
++              .getVideoData(/* naluProcessing= */ false);
++          if (videoPes.length && videoPes[0].pts != null) {
++            const lead = videoPes[0].pts / shaka.util.TsParser.Timescale -
++                mediaTimestamp;
++            if (Math.abs(lead) < 1) {
++              timestampOffset -= lead;
++            }
++          }
++        }
+         // Audio and video may not be aligned, so we will compensate for audio
+         // if necessary.
+         if (this.manifestType_ == shaka.media.ManifestParser.HLS &&
+diff --git a/lib/media/streaming_engine.js b/lib/media/streaming_engine.js
+index 0d7939e01612537e4575e48576de02b48c0044b8..8bca5003e202cd537d57d9b9fdf55d8faae429fa 100644
+--- a/lib/media/streaming_engine.js
++++ b/lib/media/streaming_engine.js
+@@ -3151,6 +3151,11 @@ shaka.media.StreamingEngine = class {
+     }
+ 
+     if (safeMargin) {
++      // veolms patch: in sequence mode MSE appends after the last frame it
++      // was given, not where the cut is: the next segment landed past the
++      // old buffer end and the playhead jumped ahead (a minute or more).
++      // Re-anchor the next append, as after a seek.
++      mediaState.seeked = true;
+       const presentationTime = this.playerInterface_.getPresentationTime();
+       const duration = this.playerInterface_.mediaSourceEngine.getDuration();
+       await this.playerInterface_.mediaSourceEngine.remove(

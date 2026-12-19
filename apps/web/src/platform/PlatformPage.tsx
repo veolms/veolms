@@ -30,6 +30,8 @@ import {
   PLATFORM_TAB_PERMISSIONS,
 } from "./platformTabs";
 import { useCapabilities } from "../services/authorization/authorization.queries";
+import { useWebContributions } from "../lib/web-contributions";
+import type { PlatformTabContribution } from "@veolms/web-core";
 import "../styles/features/settings/foundation.css";
 import "../styles/features/settings/preferences-responsive.css";
 
@@ -43,12 +45,16 @@ export interface PlatformPageProps {
 
 const PlatformTabContent = memo(function PlatformTabContent({
   tab,
+  pluginTab,
   setNotice,
 }: {
-  tab: PlatformTab;
+  tab: string;
+  /** A plugin's tab: drawn by its own component. */
+  pluginTab?: PlatformTabContribution;
   setNotice?: (message: string) => void;
 }) {
-  switch (tab) {
+  if (pluginTab) return <pluginTab.component setNotice={setNotice} />;
+  switch (tab as PlatformTab) {
     case "home":
       return (
         <div className="settings-content">
@@ -141,16 +147,45 @@ function PlatformSettings({
   setNotice,
 }: Omit<PlatformPageProps, "canManage">) {
   const { data: capabilities } = useCapabilities();
+  const { platformTabs: contributedTabs } = useWebContributions();
+  // Plugins' tabs this person may open, after core's own.
+  const pluginTabs = useMemo(() => {
+    const held = new Set(capabilities?.permissions ?? []);
+    return contributedTabs.filter(
+      (t) =>
+        !(PLATFORM_TABS as readonly string[]).includes(t.id) &&
+        held.has(t.permission ?? "platform.settings.update"),
+    );
+  }, [capabilities?.permissions, contributedTabs]);
   // Only the sections this person may change; an administrator sees all.
-  const visibleTabs = useMemo(() => {
+  const visibleTabs = useMemo((): readonly string[] => {
     const held = new Set(capabilities?.permissions ?? []);
     const tabs = PLATFORM_TABS.filter((id) =>
       held.has(PLATFORM_TAB_PERMISSIONS[id]),
     );
     // Someone here for one tab (a custom role) sees only it.
-    return tabs.length ? tabs : PLATFORM_TABS;
-  }, [capabilities?.permissions]);
-  const requestedTab = normalizePlatformTab(tab ?? readPlatformTab());
+    return [
+      ...(tabs.length ? tabs : PLATFORM_TABS),
+      ...pluginTabs.map((t) => t.id),
+    ];
+  }, [capabilities?.permissions, pluginTabs]);
+  const tabDefinitions = useMemo(
+    () => [
+      ...PLATFORM_TAB_DEFINITIONS.filter(({ id }) => visibleTabs.includes(id)),
+      ...pluginTabs.map(({ id, label, Icon, tone }) => ({
+        id,
+        label,
+        Icon,
+        tone,
+      })),
+    ],
+    [pluginTabs, visibleTabs],
+  );
+  // shortcut: a plugin tab is opened by its URL only; bare /platform reopens core's remembered tab.
+  const requestedTab: string =
+    tab && pluginTabs.some((t) => t.id === tab)
+      ? tab
+      : normalizePlatformTab(tab ?? readPlatformTab());
   const activeTab = visibleTabs.includes(requestedTab)
     ? requestedTab
     : (visibleTabs[0] ?? requestedTab);
@@ -161,11 +196,11 @@ function PlatformSettings({
   usePlatformSettings();
   // Sections are drawn once they are open or about to be (hovered, focused,
   // or next to the open one during a swipe), and then kept.
-  const [preparedTabs, setPreparedTabs] = useState<ReadonlySet<PlatformTab>>(
+  const [preparedTabs, setPreparedTabs] = useState<ReadonlySet<string>>(
     () => new Set([activeTab]),
   );
 
-  const prepareTab = useCallback((id: PlatformTab) => {
+  const prepareTab = useCallback((id: string) => {
     setPreparedTabs((current) => {
       if (current.has(id)) return current;
       const next = new Set(current);
@@ -175,7 +210,7 @@ function PlatformSettings({
   }, []);
 
   const navigateTab = useCallback(
-    (id: PlatformTab) => {
+    (id: string) => {
       rememberPlatformTab(id);
       // As in Settings: the tab's pressed state paints before the route
       // change starts.
@@ -190,7 +225,7 @@ function PlatformSettings({
   );
 
   const navigateTabShortcut = useCallback(
-    (id: PlatformTab) => {
+    (id: string) => {
       prepareTab(id);
       rememberPlatformTab(id);
       onNavigatePage?.(`/platform/${id}`, { resetScroll: true });
@@ -238,9 +273,7 @@ function PlatformSettings({
         </div>
 
         <SettingsTabBar
-          tabs={PLATFORM_TAB_DEFINITIONS.filter(({ id }) =>
-            visibleTabs.includes(id),
-          )}
+          tabs={tabDefinitions}
           activeTab={activeTab}
           idPrefix="platform-tab"
           panelId="platform-tab-panel"
@@ -266,7 +299,11 @@ function PlatformSettings({
       >
         {(panelTab) =>
           panelTab === activeTab || preparedTabs.has(panelTab) ? (
-            <PlatformTabContent tab={panelTab} setNotice={setNotice} />
+            <PlatformTabContent
+              tab={panelTab}
+              pluginTab={pluginTabs.find((t) => t.id === panelTab)}
+              setNotice={setNotice}
+            />
           ) : null
         }
       </SwipeableTabPanel>

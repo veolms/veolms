@@ -151,23 +151,30 @@ export function PlaybackRateSlider({
             }}
           />
           <span
-            aria-hidden="true"
+            role="none"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-3.5"
           >
             {PLAYBACK_RATE_SLIDER_TICKS.map((tick) => (
-              <span
+              // A tap on a number sets that speed. Padded for a finger; the
+              // strip itself lets the slider above take its own touches.
+              <button
                 key={tick}
+                type="button"
+                tabIndex={-1}
+                data-menu-keep-open=""
                 data-playback-rate-tick=""
+                aria-label={`Speed ${formatPlaybackRate(tick)}`}
                 className={classNames(
-                  "absolute top-0 -translate-x-1/2 text-[0.625rem] leading-none tabular-nums",
+                  "pointer-events-auto absolute top-0 -translate-x-1/2 cursor-pointer px-1.5 pt-0.5 pb-1.5 text-[0.625rem] leading-none tabular-nums",
                   rate >= tick - 0.001
                     ? "text-(--video-player-menu-text)"
                     : "text-(--video-player-menu-text-muted)",
                 )}
                 style={{ left: tickLeft(tick) }}
+                onClick={() => change(tick)}
               >
                 {tick}
-              </span>
+              </button>
             ))}
           </span>
         </div>

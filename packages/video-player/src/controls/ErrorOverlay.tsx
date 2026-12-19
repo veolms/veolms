@@ -69,6 +69,12 @@ export interface VideoPlayerNoticeProps {
    */
   contentClassName?: string;
   className?: string;
+  /**
+   * The message is the explanation the person needs (a limit reached, not a
+   * fault to retry): it shows from 12rem up, and the drawings give way to
+   * it, instead of the message going first.
+   */
+  keepMessage?: boolean;
   role?: "alert" | "status";
 }
 
@@ -99,6 +105,7 @@ export function VideoPlayerNotice({
   className,
   contentClassName,
   icon,
+  keepMessage = false,
   message,
   role,
   secondaryAction,
@@ -127,12 +134,26 @@ export function VideoPlayerNotice({
           {/* 5.5rem: a 2.25rem corner control and its 0.5rem inset, each side. */}
           <div className="flex max-w-[min(24rem,calc(100cqw-5.5rem))] flex-col items-center gap-1.5 [@container_(min-height:10.5rem)]:gap-2.5 [@container_(min-height:15rem)]:gap-4">
             {smallIcon ? (
-              <span className="hidden [@container_(min-height:7.5rem)_and_(max-height:14.99rem)]:block">
+              <span
+                className={classNames(
+                  "hidden",
+                  keepMessage
+                    ? "[@container_(min-height:24rem)]:hidden"
+                    : "[@container_(min-height:12.5rem)_and_(max-height:14.99rem)]:block",
+                )}
+              >
                 {smallIcon}
               </span>
             ) : null}
             {icon ? (
-              <span className="hidden [@container_(min-height:15rem)]:block">
+              <span
+                className={classNames(
+                  "hidden",
+                  keepMessage
+                    ? "[@container_(min-height:24rem)]:block"
+                    : "[@container_(min-height:15rem)]:block",
+                )}
+              >
                 {icon}
               </span>
             ) : null}
@@ -140,9 +161,17 @@ export function VideoPlayerNotice({
               {title}
             </h2>
             {message ? (
-              // Only where there is room for it under the title: a mini
-              // player keeps the title and the actions.
-              <p className="hidden max-w-[22rem] text-xs leading-snug text-balance text-white/80 [@container_(min-height:12rem)]:block [@container_(min-height:20rem)]:text-sm">
+              // Only where there is room for it under the drawing, title and
+              // actions (24rem): a smaller player keeps those three, and the
+              // actions are never cut off.
+              <p
+                className={classNames(
+                  "hidden max-w-[22rem] text-xs leading-snug text-balance text-white/80 [@container_(min-height:24rem)]:text-sm",
+                  keepMessage
+                    ? "[@container_(min-height:12rem)]:block"
+                    : "[@container_(min-height:24rem)]:block",
+                )}
+              >
                 {message}
               </p>
             ) : null}
@@ -459,6 +488,7 @@ export function PlayerErrorNotice({
       backgroundClassName={backgroundClassName}
       contentClassName={contentClassName}
       smallIcon={smallIcon}
+      keepMessage={Boolean(lessonLimitRefusal(error))}
       className={classNames(
         backdrop && "bg-black/75 backdrop-blur-sm",
         className,

@@ -16,7 +16,10 @@ import {
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useCurrentUser } from "../services/auth";
+import { useCourses } from "../services/courses";
 import { useEnrolledCourses } from "../services/enrollments";
+import { hasAdminRole } from "../shell/workspaceRole";
 import { ThemedSelect } from "../ThemedSelect";
 import { ChatNotificationsCard } from "./ChatNotificationsCard";
 import { NotificationCard } from "./NotificationCard";
@@ -240,13 +243,21 @@ function NotificationFilters({
   course: string;
   onCourseChange: (course: string) => void;
 }) {
+  // Admins are not enrolled in every course, but get notices from all.
+  const isAdmin = hasAdminRole(useCurrentUser().data?.roles);
   const enrolled = useEnrolledCourses();
+  const all = useCourses({ enabled: isAdmin });
   const courseOptions: [string, string][] = [
     ["", "All courses"],
-    ...(enrolled.data?.courses ?? []).map((item): [string, string] => [
-      item.courseSlug,
-      item.courseTitle,
-    ]),
+    ...(isAdmin
+      ? (all.data?.courses ?? []).map((item): [string, string] => [
+          item.slug,
+          item.title,
+        ])
+      : (enrolled.data?.courses ?? []).map((item): [string, string] => [
+          item.courseSlug,
+          item.courseTitle,
+        ])),
   ];
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-(--border) px-4 py-2.5 sm:px-5">

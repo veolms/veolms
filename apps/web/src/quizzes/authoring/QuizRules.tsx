@@ -51,7 +51,11 @@ export function QuizDeliveryRules({
               authoring.setPassPercentage(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>
@@ -68,7 +72,11 @@ export function QuizDeliveryRules({
               authoring.setMaxAttempts(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>
@@ -85,7 +93,11 @@ export function QuizDeliveryRules({
               authoring.setTimeLimitMinutes(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>

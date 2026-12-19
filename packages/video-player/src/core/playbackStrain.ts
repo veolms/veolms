@@ -20,8 +20,12 @@
  * chance), and which of the two most of them were.
  */
 
-/** Only faster than this: below it there is room to spare. */
-export const STRAIN_MIN_RATE = 2;
+/**
+ * Only faster than this. The only source of the strain notice: the quality
+ * controller lowers quality on drops and lag but no longer raises it, so a
+ * real repeated stop at 1.5x is said too (after quality was lowered first).
+ */
+export const STRAIN_MIN_RATE = 1;
 /** At least this much downloaded ahead: the stop is the device's. */
 export const STRAIN_MIN_AHEAD_SECONDS = 10;
 

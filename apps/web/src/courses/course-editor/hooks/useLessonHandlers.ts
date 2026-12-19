@@ -35,10 +35,13 @@ import type {
 } from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { cancelKeptUpload } from "../../../store/lessonVideoUploadKeeper";
 import { LESSON_FIELD_PATHS, useRestoreHold } from "./useKeptCourseForms";
 
 export interface UseLessonHandlersArgs {
   onLessonCreated: (sectionId: string, lessonId: string) => void;
+  /** A lesson's file was attached or removed, or its video finished. */
+  onMediaChanged?: () => void;
   currentCourseId: string | null;
   currentCourseIdRef: RefObject<string | null>;
   refetchEditor: (options?: RefetchOptions) => Promise<
@@ -394,6 +397,7 @@ export interface UseLessonHandlersResult {
 
 export function useLessonHandlers({
   onLessonCreated,
+  onMediaChanged,
   currentCourseId,
   currentCourseIdRef,
   refetchEditor,
@@ -668,6 +672,8 @@ export function useLessonHandlers({
               courseId: currentCourseId,
               lessonId,
             });
+            // A video still on its way to this lesson has nowhere to go.
+            cancelKeptUpload(lessonId);
             setSections((prev) =>
               prev.map((s) => {
                 if (s.id !== sectionId) return s;
@@ -878,8 +884,16 @@ export function useLessonHandlers({
                     isExpanded: options?.collapseOnSuccess
                       ? false
                       : l.isExpanded,
-                    contentMediaId: persistedSnapshot.contentMediaId,
-                    contents: savedContents,
+                    // A video attached while this save ran is newer than what
+                    // was sent: keep it, do not put the old one back.
+                    contentMediaId:
+                      l.contentMediaId === found.contentMediaId
+                        ? persistedSnapshot.contentMediaId
+                        : l.contentMediaId,
+                    contents:
+                      l.contents === found.contents
+                        ? savedContents
+                        : l.contents,
                     detailsVersion: savedDetailsVersion,
                     // The server emptied the description. Clear it only while
                     // it still reads what was sent: one put back from kept
@@ -1089,14 +1103,28 @@ export function useLessonHandlers({
   };
 
   const handleLessonMediaAttached = async (
-    sectionId: string,
+    givenSectionId: string,
     lessonId: string,
     mediaAssetId: string,
   ): Promise<boolean> => {
+    // A save of this lesson that is still running would write its older
+    // video over the new one (or make the attach fail as "changed at the
+    // same time"). Attach after it.
+    await inFlightLessonSavesRef.current.get(lessonId)?.catch(() => false);
     const currentSections = sectionsRef.current || sections;
-    const lesson = currentSections
-      .find((section) => section.id === sectionId)
-      ?.lessons.find((item) => item.id === lessonId);
+    // The lesson may have been moved to another section while it uploaded.
+    const owner =
+      currentSections.find(
+        (section) =>
+          section.id === givenSectionId &&
+          section.lessons.some((item) => item.id === lessonId),
+      ) ??
+      currentSections.find((section) =>
+        section.lessons.some((item) => item.id === lessonId),
+      );
+    if (!owner) return false;
+    const sectionId = owner.id;
+    const lesson = owner.lessons.find((item) => item.id === lessonId);
     if (!lesson) return false;
 
     const courseId = currentCourseIdRef.current || currentCourseId;
@@ -1125,6 +1153,8 @@ export function useLessonHandlers({
         payload: { mediaId: mediaAssetId },
       });
       handleUpdateLesson(sectionId, lessonId, { contents: response.contents });
+      // The server checks any attached file, whichever kind it is on.
+      onMediaChanged?.();
       if (kind !== (lesson.initialState?.contentType ?? lesson.contentType)) {
         // Not the saved kind: nothing learners see changed.
         return true;
@@ -1179,6 +1209,7 @@ export function useLessonHandlers({
       });
       applyLessonContents(sectionId, lessonId, response);
       clearVideoPlaybackBootstrapCache();
+      onMediaChanged?.();
       return true;
     } catch (err: unknown) {
       setToastMessage({
@@ -1198,6 +1229,8 @@ export function useLessonHandlers({
     // reports completion, refresh the derived editor/preview data so
     // duration and readiness are reflected everywhere without polling.
     await Promise.allSettled([refetchEditor(), refetchPreview()]);
+    // A video that is ready no longer fails the publish check.
+    onMediaChanged?.();
   };
 
   const saveAllDirtyLessons = async (

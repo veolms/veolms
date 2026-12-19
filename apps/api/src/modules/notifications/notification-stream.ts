@@ -1,8 +1,14 @@
+import {
+  CODING_CHECKED_EVENT,
+  type CodingCheckedEvent,
+} from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import pg from "pg";
 
 import { AppError } from "../../lib/errors.ts";
 import {
+  CODING_SIGNAL_CHANNEL,
+  decodeCodingSignal,
   decodeLearningSignal,
   decodeNotificationSignal,
   LEARNING_SIGNAL_CHANNEL,
@@ -27,6 +33,9 @@ import {
  *   data: {"courseId":"…"}    quiz in that course (the VS Code extension's
  *                             tree reads the course's outline again)
  *
+ *   event: coding.checked  the server finished checking this learner's lab
+ *   data: {assignmentId,…}  attempt (the extension and website show the verdict)
+ *
  *   : ping                 a comment every 25 s, so proxies (Cloudflare
  *                          closes idle connections after ~100 s) and phone
  *                          networks keep the connection open
@@ -46,6 +55,11 @@ const MAX_STREAM_MS = 15 * 60 * 1000;
 const MAX_STREAM_JITTER_MS = 60 * 1000;
 /** At most one "changed" a second per stream: a fan-out sends many. */
 const CHANGED_THROTTLE_MS = 1_000;
+/** How far back a verdict resend reaches past the moment LISTEN dropped. */
+const CLOCK_SKEW_MS = 5_000;
+/** A failed verdict resend is tried again after this long, doubling, up to this many times. */
+const RESYNC_RETRY_MS = 2_000;
+const RESYNC_MAX_RETRIES = 5;
 /** How often a stream opened with an editor token checks the token again. */
 const EDITOR_TOKEN_CHECK_MS = 5 * 60 * 1000;
 
@@ -59,6 +73,8 @@ interface StreamSubscriber {
   changed(): void;
   /** This learner's progress in the course moved. */
   learningChanged(courseId: string): void;
+  /** The server finished checking this learner's lab attempt. */
+  codingChecked(event: CodingCheckedEvent): void;
   /** The process is shutting down: end the response. */
   close(): void;
 }
@@ -81,10 +97,20 @@ export interface NotificationStreamHub {
 export function createNotificationStreamHub({
   connectionString,
   logger,
+  settledCodingChecks,
 }: {
   /** A direct (writer) connection string: LISTEN does not work on a replica. */
   connectionString: string;
   logger: HubLogger;
+  /**
+   * The lab checks these users had settled since `since`. Asked when LISTEN
+   * comes back, because a "coding.checked" sent meanwhile is gone and a
+   * client stops waiting for one only when it hears it.
+   */
+  settledCodingChecks?: (
+    userIds: string[],
+    since: Date,
+  ) => Promise<{ userId: string; event: CodingCheckedEvent }[]>;
 }): NotificationStreamHub {
   const subscribers = new Map<string, Set<StreamSubscriber>>();
   let client: pg.Client | null = null;
@@ -94,6 +120,10 @@ export function createNotificationStreamHub({
   let stopped = false;
   let retryTimer: NodeJS.Timeout | undefined;
   let retryDelay = RECONNECT_MIN_MS;
+  /** When signals started being missed; cleared once they are caught up. */
+  let missedSince: Date | undefined;
+  let resyncTimer: NodeJS.Timeout | undefined;
+  let resyncRetries = 0;
 
   function notifyUsers(userIds: Iterable<string>) {
     for (const userId of userIds) {
@@ -122,6 +152,7 @@ export function createNotificationStreamHub({
       );
     }
     listening = false;
+    missedSince ??= new Date();
     const lost = client;
     client = null;
     lost?.removeAllListeners();
@@ -148,6 +179,14 @@ export function createNotificationStreamHub({
         }
         return;
       }
+      if (notification.channel === CODING_SIGNAL_CHANNEL) {
+        const signal = decodeCodingSignal(notification.payload);
+        if (!signal) return;
+        for (const subscriber of subscribers.get(signal.userId) ?? []) {
+          subscriber.codingChecked(signal.event);
+        }
+        return;
+      }
       if (notification.channel !== NOTIFICATION_SIGNAL_CHANNEL) return;
       const userIds = decodeNotificationSignal(notification.payload);
       if (userIds) notifyUsers(userIds);
@@ -157,6 +196,7 @@ export function createNotificationStreamHub({
       await next.connect();
       await next.query(`LISTEN ${NOTIFICATION_SIGNAL_CHANNEL}`);
       await next.query(`LISTEN ${LEARNING_SIGNAL_CHANNEL}`);
+      await next.query(`LISTEN ${CODING_SIGNAL_CHANNEL}`);
     } catch (error) {
       logger.warn(
         { err: error },
@@ -178,12 +218,79 @@ export function createNotificationStreamHub({
     // Signals sent while not listening were missed.
     if (hasListenedBefore) notifyUsers(subscribers.keys());
     hasListenedBefore = true;
+    void resyncCodingChecks();
+  }
+
+  let resyncing = false;
+  let resyncAgain = false;
+
+  /**
+   * Sends the verdicts that settled while LISTEN was down. One resend runs
+   * at a time (a reconnect and a retry timer could overlap); a request made
+   * meanwhile runs once more when it ends, with whatever window is then kept.
+   */
+  async function resyncCodingChecks(): Promise<void> {
+    if (resyncing) {
+      resyncAgain = true;
+      return;
+    }
+    resyncing = true;
+    try {
+      do {
+        resyncAgain = false;
+        await resyncOnce();
+      } while (resyncAgain && !stopped);
+    } finally {
+      resyncing = false;
+    }
+  }
+
+  async function resyncOnce(): Promise<void> {
+    clearTimeout(resyncTimer);
+    resyncTimer = undefined;
+    const since = missedSince;
+    missedSince = undefined;
+    const users = [...subscribers.keys()];
+    if (!since || !settledCodingChecks || users.length === 0) return;
+    try {
+      // A little earlier than the drop: the settling server's clock may differ.
+      const missed = await settledCodingChecks(
+        users,
+        new Date(since.getTime() - CLOCK_SKEW_MS),
+      );
+      for (const { userId, event } of missed) {
+        for (const subscriber of subscribers.get(userId) ?? []) {
+          subscriber.codingChecked(event);
+        }
+      }
+    } catch (error) {
+      logger.warn({ err: error }, "Could not resend missed lab verdicts");
+      // Kept for the next reconnect, and retried here a few times: LISTEN
+      // may stay up, so no reconnect would come. The earliest time wins: a
+      // drop during this attempt must not shorten the window.
+      // Set again by a drop while we awaited; TypeScript cannot see that.
+      const dropped = missedSince as Date | undefined;
+      missedSince = dropped && dropped < since ? dropped : since;
+      if (!stopped && resyncRetries < RESYNC_MAX_RETRIES) {
+        resyncTimer = setTimeout(
+          // While LISTEN is down the next reconnect resends, from the same window.
+          () => void (listening && resyncCodingChecks()),
+          RESYNC_RETRY_MS * 2 ** resyncRetries,
+        );
+        resyncTimer.unref();
+        resyncRetries += 1;
+        return;
+      }
+    }
+    resyncRetries = 0;
   }
 
   return {
     subscribe(userId, subscriber) {
       if (!started && !stopped) {
         started = true;
+        // Until the first LISTEN is up, signals are missed too.
+        missedSince = new Date();
         void connect();
       }
       let forUser = subscribers.get(userId);
@@ -204,6 +311,7 @@ export function createNotificationStreamHub({
       stopped = true;
       listening = false;
       clearTimeout(retryTimer);
+      clearTimeout(resyncTimer);
       for (const forUser of [...subscribers.values()]) {
         for (const subscriber of [...forUser]) subscriber.close();
       }
@@ -314,6 +422,9 @@ export function createNotificationStreamHandler({
       },
       learningChanged(courseId) {
         write(formatServerSentEvent("learning.changed", { courseId }));
+      },
+      codingChecked(event) {
+        write(formatServerSentEvent(CODING_CHECKED_EVENT, event));
       },
       close: () => end(),
     });

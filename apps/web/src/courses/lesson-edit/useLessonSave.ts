@@ -1,5 +1,6 @@
 import type {
   LessonContent,
+  LessonContentKind,
   UpdateCourseLessonRequest,
 } from "@veolms/contracts";
 import { getApiError, type ApiError } from "../../lib/api-error";
@@ -17,7 +18,9 @@ export const LESSON_CHANGED_MESSAGE =
 /**
  * The fields of a lesson to save. A field left out is not sent, so a caller
  * passes only what the person changed (the API asks for a permission per
- * field). `readingBody` is the document's text, saved after the lesson.
+ * field). `contentAttachments` saves uploaded/removed per-kind media before
+ * the lesson PATCH (which also carries `thumbnailMediaId` if changed), and
+ * `readingBody` is saved after the lesson.
  */
 export type LessonDraftFields = Pick<
   UpdateCourseLessonRequest,
@@ -25,16 +28,23 @@ export type LessonDraftFields = Pick<
   | "description"
   | "contentType"
   | "contentMediaId"
+  | "thumbnailMediaId"
   | "isPreview"
   | "isPublished"
-> & { readingBody?: string };
+> & {
+  readingBody?: string;
+  contentAttachments?: ReadonlyArray<{
+    contentType: LessonContentKind;
+    mediaId: string | null;
+  }>;
+};
 
 export type LessonSaveResult =
   | {
       ok: true;
       /** The version to send with the next save of this lesson. */
       detailsVersion: number | undefined;
-      /** Every kind's content, when the reading text was saved. */
+      /** Every kind's content, when a content attachment or reading text was saved. */
       contents?: LessonContent[];
     }
   | {
@@ -58,9 +68,9 @@ export interface LessonSaveBase {
 }
 
 /**
- * The one way a lesson is saved: the lesson itself, then the reading text as
- * the document kind's content. The version the first answers with goes with
- * the second, and a save made from an older version is refused.
+ * The one way a lesson is saved: attached/removed kind files first
+ * (`PUT/DELETE .../contents/:kind`), then the lesson fields (including
+ * `thumbnailMediaId`), then the document's reading text.
  */
 export function useLessonSave(courseId: string | null) {
   const updateLesson = useUpdateCourseLesson();
@@ -78,10 +88,31 @@ export function useLessonSave(courseId: string | null) {
         detailsVersion: base.detailsVersion,
       };
     }
-    const { lessonId, readingBody, ...changes } = lesson;
+    const { lessonId, readingBody, contentAttachments, ...changes } = lesson;
+    // Only a checked step moves the version: a file, or a picture alone,
+    // is saved without the check and answers with the lesson's version now,
+    // which may already hold someone else's save. Taking that one would let
+    // the next step pass over it.
     let detailsVersion = base.detailsVersion;
+    const pictureOnly = Object.entries(changes).every(
+      ([field, value]) => value === undefined || field === "thumbnailMediaId",
+    );
     let contents: LessonContent[] | undefined;
     try {
+      for (const attachment of contentAttachments ?? []) {
+        const response = await setContent.mutateAsync({
+          courseId: targetCourseId,
+          lessonId,
+          contentType: attachment.contentType,
+          payload:
+            attachment.mediaId === null
+              ? attachment.contentType === "document"
+                ? { mediaId: null }
+                : null
+              : { mediaId: attachment.mediaId },
+        });
+        contents = response.contents;
+      }
       if (Object.keys(changes).length > 0) {
         const response = await updateLesson.mutateAsync({
           courseId: targetCourseId,
@@ -93,7 +124,8 @@ export function useLessonSave(courseId: string | null) {
               : {}),
           },
         });
-        detailsVersion = response.detailsVersion ?? detailsVersion;
+        if (!pictureOnly)
+          detailsVersion = response.detailsVersion ?? detailsVersion;
       }
       if (readingBody !== undefined) {
         const response = await setContent.mutateAsync({

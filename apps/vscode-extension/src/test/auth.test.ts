@@ -94,6 +94,7 @@ describe("auth", () => {
       token: "tok",
       tokenId: "tid",
       userName: "Asha",
+      userId: "u",
     });
     assert.equal(sites.active(), SITE);
     assert.deepEqual(log.errors, []);

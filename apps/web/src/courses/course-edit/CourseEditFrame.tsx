@@ -18,6 +18,7 @@ import {
 import type { Icon } from "@phosphor-icons/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { SidebarSimpleIcon } from "@phosphor-icons/react/SidebarSimple";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import {
@@ -480,8 +481,12 @@ function PanelRow({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{title}</span>
             {summary && !open ? (
-              <span className="truncate text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--status-changes)">
-                {summary}
+              <span className="flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--muted)">
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                />
+                <span className="truncate">{summary}</span>
               </span>
             ) : null}
           </span>

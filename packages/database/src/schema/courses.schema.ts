@@ -45,6 +45,11 @@ export interface CourseTable {
    * placed, listed after the placed courses in each list's own order.
    */
   sort_position: number | null;
+  /**
+   * Veo Media marks every viewer's copy of the course's videos. Set while
+   * the course has no video; fixed from its first one.
+   */
+  forensic_watermark: Generated<boolean>;
 }
 
 export interface CategoryTable {
@@ -202,6 +207,8 @@ export interface CourseIncludeTable {
   position: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the line is deleted; Restore clears it. Null: shown. */
+  deleted_at: Date | null;
 }
 
 /** Whoever holds `course_id` also holds `linked_course_id`. */

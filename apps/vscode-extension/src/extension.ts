@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +20,8 @@ import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
-import { createSuiteStore } from "./lab-suite.ts";
+import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
+import { createOutbox } from "./outbox.ts";
 import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
@@ -53,7 +55,8 @@ export async function activate(
   });
   const labResults = createLabResults();
   const storageRoot = context.globalStorageUri.fsPath;
-  const attempts = createAttempts(storageRoot);
+  // Each signed-in account keeps its own attempts, so one learner's never show for another.
+  const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
   const model = createTreeModel({
     sites,
     tokens,
@@ -119,6 +122,24 @@ export async function activate(
   });
   const checkMarks = createCheckMarks(markPort);
   const stripRef: { refresh?(labKey: string): void } = {};
+  // The outbox is made before the labs that own the run-check.
+  const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
+  // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
+  let streamState: LiveStatus["state"] = "off";
+  let streamSite: string | undefined;
+  const outbox = createOutbox({
+    root: storageRoot,
+    api,
+    now: Date.now,
+    log: (line) => output.appendLine(line),
+    // False (no window ready, or no local record): the outbox keeps the outcome and tells again.
+    onAnswer: async (labKey, attemptId, response, author) =>
+      (await labsRef.labs?.answer(labKey, attemptId, response, author)) ??
+      false,
+    // Through the run-check, so what the strip shows follows the stored status.
+    onRefused: async (labKey, attemptId, author) =>
+      (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
+  });
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -139,10 +160,20 @@ export async function activate(
     check: {
       api,
       attempts,
+      outbox,
+      sealingKey: (site) => loadSealingKey({ api, store: suites }, site),
+      nodeVersion: (node) =>
+        new Promise<string>((resolve, reject) =>
+          execFile(node, ["-v"], { timeout: 5000 }, (error, stdout) =>
+            error ? reject(error) : resolve(stdout),
+          ),
+        ),
       suites,
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
+      streamLive: (site) => streamState === "live" && streamSite === site,
+      refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: {
         get text() {
           return checkItem.text;
@@ -168,8 +199,10 @@ export async function activate(
         );
         fromRun = false;
       },
+      clearResult: (lab) => labResults.clear(lab.assignmentId),
     },
   });
+  labsRef.labs = labs;
 
   // The status bar: the live stream's state, and where to look when it is not live.
   const statusItem = vscode.window.createStatusBarItem(
@@ -178,6 +211,8 @@ export async function activate(
   );
   statusItem.command = id("showView");
   const showStatus = (status: LiveStatus) => {
+    streamState = status.state;
+    streamSite = status.site;
     if (status.reason)
       output.appendLine(
         `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
@@ -221,7 +256,20 @@ export async function activate(
       const site = sites.active();
       if (site) void labs.topUp(site, courseId);
     },
-    onReady: () => model.refresh(),
+    onCodingChecked: (event, site) =>
+      void labs
+        .checked(site, event.assignmentId, event.attemptId)
+        .catch((error) =>
+          output.appendLine(
+            `[${new Date().toISOString()}] live: could not read a verdict — ${String(error)}`,
+          ),
+        ),
+    onReady: () => {
+      model.refresh();
+      void labs.flushAttempts();
+      // A verdict sent while the stream was down is asked for now.
+      void labs.reaskChecking();
+    },
     onStatus: showStatus,
     timers: {
       setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -353,6 +401,7 @@ export async function activate(
     if (!site) return;
     await api.signOut(site);
     live.signedOut(site);
+    void labs.accountChanged(site).catch(() => {});
     model.refresh();
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
@@ -366,7 +415,11 @@ export async function activate(
     readFiles: async (lab) => {
       const found = await labs.labForFile(join(lab.folder, lab.entry));
       return found
-        ? (await labs.readLabFiles(found.state.assignmentId)).files
+        ? (
+            await labs.readLabFiles(found.state.assignmentId, {
+              allowOffline: true,
+            })
+          ).files
         : [];
     },
     writeFile: writeInsideLab,
@@ -497,7 +550,16 @@ export async function activate(
   labs.updateRunnable();
   void labs.resume();
   void labs.syncAll();
+  void labs.flushAttempts();
+  void labs.reaskChecking();
+  // Sealed attempts that could not be sent yet are tried again every minute.
+  const attemptsTimer = setInterval(() => {
+    void (async () => {
+      if ((await labs.pendingAttempts()) > 0) await labs.flushAttempts();
+    })().catch(() => {});
+  }, 60_000);
   context.subscriptions.push(
+    { dispose: () => clearInterval(attemptsTimer) },
     provider,
     labs,
     statusItem,
@@ -539,13 +601,17 @@ export async function activate(
         }
         model.refresh();
         syncLive();
+        for (const site of sites.list())
+          void labs.accountChanged(site).catch(() => {});
         void labs.syncAll();
+        void labs.flushAttempts();
         if (parts.path !== "/open") await deepLink.resume();
       },
     }),
     {
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
+        void labs.accountChanged(site).catch(() => {});
         model.refresh();
       }),
     },

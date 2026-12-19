@@ -2,6 +2,7 @@ import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 
 import { chatIconButton } from "./ChatControls";
 import { clearActiveVoice, useActiveVoice } from "./voicePlayback";
@@ -17,7 +18,16 @@ function clock(seconds: number) {
  * Without it a voice message scrolled away kept playing with nothing to
  * stop it by.
  */
-export function VoiceMiniBar() {
+export function VoiceMiniBar({
+  roomId,
+  onJumpTo,
+}: {
+  /** The chat this bar is over. */
+  roomId: string;
+  /** Bring a message of this chat into view. */
+  onJumpTo: (seq: number) => void;
+}) {
+  const navigate = useNavigate();
   const voice = useActiveVoice();
   const audio = voice?.audio;
   const [paused, setPaused] = useState(false);
@@ -48,6 +58,14 @@ export function VoiceMiniBar() {
     Number.isFinite(audio.duration) && audio.duration > 0
       ? audio.duration
       : voice.fallbackSeconds;
+  const where = voice.where;
+  // Tapping the bar goes to the message that is playing, in this chat or its own.
+  const goToMessage = where
+    ? () =>
+        where.roomId === roomId
+          ? onJumpTo(where.seq)
+          : void navigate(`/chat/${where.roomId}?seq=${where.seq}`)
+    : undefined;
   return (
     <div
       role="region"
@@ -66,13 +84,19 @@ export function VoiceMiniBar() {
           <Pause size={22} weight="fill" />
         )}
       </button>
-      <span className="min-w-0 flex-1 truncate text-[0.9rem] text-(--text)">
+      <button
+        type="button"
+        disabled={!goToMessage}
+        onClick={goToMessage}
+        aria-label="Go to the voice message"
+        className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[0.9rem] text-(--text) disabled:cursor-default"
+      >
         Voice message
         <span className="pl-2 text-(--muted) tabular-nums">
           {clock(time)}
           {length ? ` / ${clock(length)}` : ""}
         </span>
-      </span>
+      </button>
       <button
         type="button"
         className={chatIconButton}

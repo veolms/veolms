@@ -186,3 +186,26 @@ describe("S3StorageService secondary bucket routing", () => {
     assert.equal(await storage.getObject(v2Key), null);
   });
 });
+
+describe("S3StorageService CDN tokens", () => {
+  const storage = new S3StorageService({
+    bucket: "media",
+    cdnSigningSecret: "test-signing-secret",
+  });
+  const key = "protected/transcoded/vid-1";
+
+  it("signs the compact token over key and expiry", () => {
+    assert.equal(
+      storage.createCdnAccessToken(key, 0x7fffffff),
+      "7fffffff29b5df130f6dd1e7de7abe2d53bcb61b",
+    );
+  });
+
+  // Same value as the cdn-worker's viewer token test: both sides must agree.
+  it("binds a viewer into the signature and appends it", () => {
+    assert.equal(
+      storage.createCdnAccessToken(key, 0x7fffffff, "user-1"),
+      "7fffffffb569617a493ce007463dd19135ad07a3.dXNlci0x",
+    );
+  });
+});

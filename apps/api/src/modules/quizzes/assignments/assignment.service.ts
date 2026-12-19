@@ -5,6 +5,8 @@ import type {
   UpdateQuizAssignmentRequest,
 } from "@veolms/contracts";
 import { cacheTags, invalidateCache } from "@veolms/api-core";
+import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Transaction } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
@@ -37,8 +39,11 @@ export function createAssignmentService(options: QuizServiceOptions) {
   const { database, courseService, getAcademyId, staticPages } = options;
   const outbox = createOutboxService();
 
-  async function requireCourse(courseId: string) {
-    const course = await courseService.findCourseById(courseId);
+  async function requireCourse(
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    const course = await courseService.findCourseById(courseId, executor);
     if (!course)
       throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
     return course;
@@ -75,23 +80,46 @@ export function createAssignmentService(options: QuizServiceOptions) {
     return assignment;
   }
 
+  /**
+   * Attaches a published quiz version to a lesson. `executor` is the
+   * caller's transaction when the attachment is part of a larger change
+   * (restoring a deleted quiz); the checks and the insert then run in it.
+   * `notify: false` tells no learner: a restored quiz's learners were told
+   * when it was first attached.
+   */
   async function assign(
     actor: QuizActor,
     courseId: string,
     lessonId: string,
     payload: AssignQuizRequest,
+    {
+      executor = database,
+      notify = true,
+      academyId,
+    }: {
+      executor?: DatabaseExecutor;
+      notify?: boolean;
+      /** The academy, when the caller already has it: no lookup is made. */
+      academyId?: string | null;
+    } = {},
   ) {
-    const course = await requireCourse(courseId);
+    // Inside a caller's transaction every lookup runs there: one that went to
+    // the pool could wait for a connection the callers hold.
+    const course = await requireCourse(courseId, executor);
     await assertCanManageCourse(
-      database,
+      executor,
       actor,
       course,
       "quiz.settings.update",
     );
-    const lesson = await courseService.findLessonById(courseId, lessonId);
+    const lesson = await courseService.findLessonById(
+      courseId,
+      lessonId,
+      executor,
+    );
     if (!lesson)
       throw new AppError(404, "LESSON_NOT_FOUND", "Course lesson not found.");
-    const version = await repo.findVersion(database, payload.quizVersionId);
+    const version = await repo.findVersion(executor, payload.quizVersionId);
     if (!version)
       throw new AppError(
         404,
@@ -104,14 +132,15 @@ export function createAssignmentService(options: QuizServiceOptions) {
         "QUIZ_VERSION_NOT_PUBLISHED",
         "Only published Quiz versions can be assigned.",
       );
-    const quiz = await repo.findQuiz(database, version.quiz_id);
+    const quiz = await repo.findQuiz(executor, version.quiz_id);
     if (
       !quiz ||
       (quiz.creator_id !== actor.id &&
-        !(await reachesEveryQuiz(database, actor, "quiz.settings.update")))
+        !(await reachesEveryQuiz(executor, actor, "quiz.settings.update")))
     )
       throw new AppError(403, "FORBIDDEN", "You do not own this Quiz.");
-    const currentAcademyId = await getAcademyId();
+    const currentAcademyId =
+      academyId === undefined ? await getAcademyId() : academyId;
     if (currentAcademyId && quiz.academy_id !== currentAcademyId)
       throw new AppError(
         403,
@@ -134,13 +163,13 @@ export function createAssignmentService(options: QuizServiceOptions) {
         "INVALID_AVAILABILITY_WINDOW",
         "Quiz availability must end after it starts.",
       );
-    if (await repo.lessonHasAssignment(database, lessonId))
+    if (await repo.lessonHasAssignment(executor, lessonId))
       throw new AppError(
         409,
         "LESSON_ALREADY_ASSIGNED",
         "This lesson already has a Quiz assignment.",
       );
-    const row = await database.transaction().execute(async (trx) => {
+    const attach = async (trx: Transaction<Database>) => {
       const inserted = await repo.insertAssignment(trx, {
         id: crypto.randomUUID(),
         quiz_id: quiz.id,
@@ -165,7 +194,7 @@ export function createAssignmentService(options: QuizServiceOptions) {
       // A quiz attached as a draft (by hand or by AI) is hidden from
       // learners: telling them about it would point at nothing. Staff
       // notify learners when they publish it.
-      if (quiz.status !== "published") return inserted;
+      if (!notify || quiz.status !== "published") return inserted;
       await outbox.publish(trx, {
         type: "quiz.assigned",
         version: 1,
@@ -184,7 +213,10 @@ export function createAssignmentService(options: QuizServiceOptions) {
       });
 
       return inserted;
-    });
+    };
+    const row = executor.isTransaction
+      ? await attach(executor as Transaction<Database>)
+      : await executor.transaction().execute(attach);
     return presentAssignment(row);
   }
 

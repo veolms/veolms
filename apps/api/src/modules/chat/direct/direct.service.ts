@@ -91,10 +91,13 @@ export function createDirectService(
   async function newChatBlocker(
     userId: string,
     peerId: string,
+    teamToTeam = false,
   ): Promise<"blocked" | "staffFirst" | "notAllowed" | null> {
     if ((await repository.blocksBetween(database, userId, peerId)).length > 0) {
       return "blocked";
     }
+    // Two team members (a task being forwarded) need no learner rules.
+    if (teamToTeam) return null;
     // Learners don't open chats with their instructors or admins: staff
     // write first (the chat then exists and the learner can reply).
     if (
@@ -231,7 +234,12 @@ export function createDirectService(
      * Opens (or returns) the private chat with `peerId`, and sends `first`
      * into it when given.
      */
-    async start(userId: string, peerId: string, first?: FirstMessage) {
+    async start(
+      userId: string,
+      peerId: string,
+      first?: FirstMessage,
+      options: { teamToTeam?: boolean } = {},
+    ) {
       if (peerId === userId) throw ChatErrors.self();
       // Assistant chats open only through the assistant's own route, which
       // checks who may use it; here the assistant does not exist.
@@ -279,7 +287,7 @@ export function createDirectService(
         };
       }
 
-      const blocker = await newChatBlocker(userId, peerId);
+      const blocker = await newChatBlocker(userId, peerId, options.teamToTeam);
       if (blocker === "blocked") throw ChatErrors.blocked();
       if (blocker === "staffFirst") throw ChatErrors.staffFirst();
       if (blocker === "notAllowed") throw ChatErrors.directNotAllowed();
@@ -288,7 +296,7 @@ export function createDirectService(
       const settings = await repository.getSettings(database);
 
       // Learner ↔ learner: a request, limited per day.
-      const isRequest = !userStaff && !peerStaff;
+      const isRequest = !options.teamToTeam && !userStaff && !peerStaff;
       if (isRequest) {
         const sent = await repository.countDirectRequestsSince(
           database,

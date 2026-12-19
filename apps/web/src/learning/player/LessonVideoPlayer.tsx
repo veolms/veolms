@@ -10,6 +10,11 @@ import {
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
 import {
+  VideoProcessingGears,
+  describeTimeLeft,
+  type VideoProcessing,
+} from "./VideoProcessingNotice";
+import {
   PlayerErrorNotice,
   PlayerThemeProvider,
   getPlayerThemeStyle,
@@ -349,6 +354,8 @@ export interface LessonVideoPlayerProps {
      * the one for things not found. Without it the message stands alone.
      */
     illustration?: OctopusKind;
+    /** A video still being prepared: turning gears and the time left. */
+    processing?: VideoProcessing;
     /**
      * A reading lesson's text (Markdown). The full player shows it where the
      * video would be, in place of the title and message.
@@ -2120,11 +2127,23 @@ export function LessonVideoPlayer({
         ) : reading || miniReading ? null : isReadingPending ? (
           <LessonReadingPlaceholder compact={presentation === "mini"} />
         ) : (
-          <div className="[container-type:size] pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-white">
+          <div
+            className={cn(
+              "[container-type:size] pointer-events-none absolute inset-0 grid place-items-center text-center text-white",
+              playbackAccessError?.processing ? "p-2" : "p-6",
+            )}
+          >
             {isPending ? (
               <VideoLoadingSpinner />
             ) : (
-              <div className="relative z-20 max-w-md space-y-4">
+              <div
+                className={cn(
+                  "relative z-20 max-w-md space-y-4",
+                  // A phone's player is short: tighter until it is tall.
+                  playbackAccessError.processing &&
+                    "space-y-2 [@container_(min-height:17rem)]:space-y-4",
+                )}
+              >
                 {/* Drawn only where the player is tall enough to keep the
                     message and its action whole under it. A notice has no
                     action, so it keeps the drawing in a shorter player. */}
@@ -2149,11 +2168,27 @@ export function LessonVideoPlayer({
                     </div>
                   )
                 ) : null}
+                {playbackAccessError.processing ? (
+                  <VideoProcessingGears />
+                ) : null}
                 <div className="space-y-1">
                   <h2 className="text-base font-semibold">{gateTitle}</h2>
-                  <p className="text-sm text-white/70">
+                  <p
+                    className={cn(
+                      "text-sm text-white/70",
+                      playbackAccessError.processing &&
+                        "hidden [@container_(min-height:15rem)]:block",
+                    )}
+                  >
                     {playbackAccessError.message}
                   </p>
+                  {playbackAccessError.processing ? (
+                    <p role="status" className="text-sm font-medium text-white">
+                      {describeTimeLeft(
+                        playbackAccessError.processing.secondsLeft,
+                      )}
+                    </p>
+                  ) : null}
                 </div>
                 {playbackAccessError.onAction ? (
                   <button

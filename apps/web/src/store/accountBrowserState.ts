@@ -92,6 +92,12 @@ export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
  * `shell/profileHintEarlyState.ts`).
  */
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
+/**
+ * The editors' undo list of this tab (`<prefix><user id>`, see
+ * `editing/history/TabHistoryProvider.tsx`): it holds the account's typed
+ * text and its courses' pages, so it goes with the session.
+ */
+export const EDITOR_HISTORY_SESSION_KEY_PREFIX = "veolms:editor-history:";
 
 /**
  * Copies of the entries above that "the app opens as it was left" kept on
@@ -137,6 +143,7 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX) ||
     key.startsWith(PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX) ||
     key === PROFILE_CHIP_SESSION_KEY ||
+    key.startsWith(EDITOR_HISTORY_SESSION_KEY_PREFIX) ||
     /^veolms-learning-.+-curriculum-search(-open)?$/.test(key)
   );
 }

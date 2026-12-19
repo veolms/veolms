@@ -370,6 +370,14 @@ export const routeDescriptors = {
     title: "Settings",
     description: "Manage your personal preferences and interface experience.",
   },
+  "settings-json": {
+    kind: "shell",
+    page: "settings",
+    section: "Settings",
+    settingsTab: "appearance",
+    title: "settings.json",
+    description: "Edit your settings as JSON.",
+  },
   "settings-sidebar": {
     kind: "shell",
     page: "settings",
@@ -744,6 +752,7 @@ const canonicalPathsByRouteId = {
   settings: "/settings",
   "settings-profile": "/settings/profile",
   "settings-appearance": "/settings/appearance",
+  "settings-json": "/settings/settings.json",
   "settings-sidebar": "/settings/sidebar",
   "settings-notifications": "/settings/notifications",
   "settings-learning": "/settings/learning",
@@ -762,8 +771,13 @@ const hasOwn = <ObjectType extends object>(
   key: PropertyKey,
 ): key is keyof ObjectType => Object.prototype.hasOwnProperty.call(value, key);
 
+/**
+ * `/platform/<tab>`: core's tabs, or an id-shaped one a plugin may add; the
+ * page falls back to its first tab for one it does not have, as Analytics does.
+ */
 const isPlatformTab = (value: string) =>
-  (PLATFORM_TABS as readonly string[]).includes(value);
+  (PLATFORM_TABS as readonly string[]).includes(value) ||
+  /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /**
  * `/analytics/<tab>`: the analytics page with that section open. The
@@ -799,6 +813,14 @@ export const getEffectiveRouteId = (
         normalizedPath,
       );
     return match?.[1] ? `settings-${match[1]}` : "home-fallback";
+  }
+
+  // settings.json is a file-shaped address under Settings, not a settings
+  // tab, so it is matched by its canonical path rather than the tab pattern.
+  if (routeId === "settings-json") {
+    return normalizedPath === "/settings/settings.json"
+      ? routeId
+      : "home-fallback";
   }
 
   if (routeId === "platform") {

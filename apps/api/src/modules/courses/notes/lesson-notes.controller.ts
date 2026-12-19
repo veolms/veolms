@@ -1,5 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { ImportNotionImageRequest } from "@veolms/contracts";
+import type {
+  ImportNotionImageRequest,
+  RestoreNotesRequest,
+} from "@veolms/contracts";
 import { z } from "zod";
 
 import { AppError } from "../../../lib/errors.ts";
@@ -81,6 +84,23 @@ export function createLessonNotesController({
     );
   }
 
+  async function restoreNotes(
+    request: FastifyRequest<{
+      Params: LessonParams;
+      Body: RestoreNotesRequest;
+    }>,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "private, no-store");
+    return await service.restoreNotes(
+      request.params.id,
+      request.params.lessonId,
+      request.body.deletedAt,
+      request.user!.id,
+      request.user?.roles,
+    );
+  }
+
   async function publish(
     request: FastifyRequest<{ Params: LessonParams }>,
     reply: FastifyReply,
@@ -148,6 +168,7 @@ export function createLessonNotesController({
     getDraft,
     saveDraft,
     deleteNotes,
+    restoreNotes,
     publish,
     linkOptions,
     links,

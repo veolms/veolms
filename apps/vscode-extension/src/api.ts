@@ -4,15 +4,25 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 
-import type { TokenStore } from "./tokens.ts";
+import { accountOf, type TokenStore } from "./tokens.ts";
 
 /** A call that did not give data. `status` is 0 when no answer came. */
 export class ApiError extends Error {
   readonly status: number;
+  /** The API's own error code (`error.code` of its answer), when the answer had one. */
+  readonly code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
+  }
+}
+
+/** The site is signed in as someone else than the call was made for: nothing was sent. */
+export class WrongAccountError extends ApiError {
+  constructor(site: string) {
+    super(401, `${site} is signed in as a different account.`);
   }
 }
 
@@ -81,9 +91,13 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     init: RequestInit,
     signal?: AbortSignal,
+    /** Only with the token of this account (see `accountOf`); otherwise nothing is sent. */
+    account?: string,
   ): Promise<Response> {
     const stored = await tokens.get(site);
     if (!stored) throw new ApiError(401, `Not signed in to ${site}.`);
+    if (account !== undefined && accountOf(stored) !== account)
+      throw new WrongAccountError(site);
     const response = await send(
       site,
       path,
@@ -129,11 +143,16 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     response: Response,
     schema: S,
   ): Promise<z.infer<S>> {
-    if (!response.ok)
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => undefined);
+      const code = (body as { error?: { code?: unknown } } | undefined)?.error
+        ?.code;
       throw new ApiError(
         response.status,
         `${site} answered ${response.status}.`,
+        typeof code === "string" ? code : undefined,
       );
+    }
     return unwrap(site, response, schema);
   }
 
@@ -141,8 +160,10 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     site: string,
     path: string,
     schema: S,
+    /** Read only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
-    return read(site, await authed(site, path, {}), schema);
+    return read(site, await authed(site, path, {}, undefined, account), schema);
   }
 
   async function put<S extends z.ZodType>(
@@ -167,6 +188,8 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     schema: S,
     body?: unknown,
+    /** Send only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
     return read(
       site,
@@ -180,6 +203,8 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
               headers: { "content-type": "application/json" },
               body: JSON.stringify(body),
             },
+        undefined,
+        account,
       ),
       schema,
     );
@@ -242,6 +267,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     get,
     put,
     post,
+    account: (site: string) => tokens.account(site),
     stream,
     apiBase,
     exchangeCode,

@@ -50,6 +50,7 @@ function setup(script: Script[] = []) {
   const attempts: string[] = [];
   const statuses: LiveStatus[] = [];
   const refreshed: string[] = [];
+  const checked: Array<[string, string | null]> = [];
   let readies = 0;
   const timers: { id: number; ms: number; fn: () => void }[] = [];
   let nextId = 0;
@@ -73,6 +74,8 @@ function setup(script: Script[] = []) {
       },
     },
     onLearningChanged: (courseId) => void refreshed.push(courseId),
+    onCodingChecked: (event, site) =>
+      void checked.push([site, event.attemptId]),
     onReady: () => void readies++,
     onStatus: (status) => void statuses.push(status),
     timers: {
@@ -98,6 +101,7 @@ function setup(script: Script[] = []) {
     statuses,
     states,
     refreshed,
+    checked,
     readies: () => readies,
     timers,
     lastTimer,
@@ -142,6 +146,24 @@ describe("the live stream", () => {
     );
     await settle();
     assert.deepEqual(t.refreshed, [COURSE, OTHER_COURSE]);
+  });
+
+  it("a coding.checked event for this site names the attempt to fetch; bad data is ignored", async () => {
+    const t = setup();
+    t.live.start(A);
+    await settle();
+    const attemptId = crypto.randomUUID();
+    const event = {
+      assignmentId: crypto.randomUUID(),
+      submissionId: crypto.randomUUID(),
+      attemptId,
+    };
+    const s = t.connections[0]!.stream;
+    s.write(`event: coding.checked\ndata: ${JSON.stringify(event)}\n\n`);
+    s.write("event: coding.checked\ndata: {oops\n\n");
+    s.write('event: coding.checked\ndata: {"attemptId":"no"}\n\n');
+    await settle();
+    assert.deepEqual(t.checked, [[A, attemptId]]);
   });
 
   it("ignores events it does not know and learning.changed with bad data", async () => {

@@ -8,6 +8,7 @@ import type {
   CreateQuizQuestionRequest,
   CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
+  RestoreQuizRequest,
   SetQuizCoursePricingRequest,
   UpdateQuizAssignmentRequest,
   UpdateQuizQuestionRequest,
@@ -267,6 +268,41 @@ export function useDeleteQuiz() {
       // The lesson is a video lesson now.
       void qc.invalidateQueries({ queryKey: courseKeys.all });
       refreshNoteLinks(qc);
+    },
+  });
+}
+
+export function useRestoreQuiz() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: RestoreQuizRequest;
+    }) => quizzesService.restoreQuiz(id, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.id) });
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+      void qc.invalidateQueries({ queryKey: quizKeys.all });
+    },
+  });
+}
+
+export function useRestoreQuizQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      quizId,
+      questionId,
+    }: {
+      quizId: string;
+      questionId: string;
+    }) => quizzesService.restoreQuestion(quizId, questionId),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.quizId) });
     },
   });
 }

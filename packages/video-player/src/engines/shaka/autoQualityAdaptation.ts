@@ -33,6 +33,8 @@ export interface AdaptationSample {
   autoQuality: boolean;
   isAv1Active: boolean;
   canSwitchToH264: boolean;
+  /** The device decodes AV1 in software (not `powerEfficient`). */
+  av1Software?: boolean;
 }
 
 export type AdaptationAction =
@@ -45,10 +47,6 @@ export type AdaptationAction =
   | {
       type: "switch-codec-h264";
       reason: string;
-    }
-  | {
-      type: "exhausted-strain";
-      cause: "device" | "loading";
     };
 
 export interface SamplePressureAssessment {
@@ -193,7 +191,6 @@ export class AutoQualityPressureController {
   #adaptationCapHeight: number | null = null;
   #stepDownCount = 0;
   #codecFallbackTried = false;
-  #exhaustedNoticeEmitted = false;
   #lastPressuredAt = 0;
 
   get adaptationCapHeight(): number | null {
@@ -217,7 +214,6 @@ export class AutoQualityPressureController {
     this.#adaptationCapHeight = null;
     this.#stepDownCount = 0;
     this.#codecFallbackTried = false;
-    this.#exhaustedNoticeEmitted = false;
     this.#lastPressuredAt = 0;
   }
 
@@ -230,7 +226,6 @@ export class AutoQualityPressureController {
     this.#window = [];
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
-    this.#exhaustedNoticeEmitted = false;
     if (options.clearCap) {
       this.#adaptationCapHeight = null;
       this.#stepDownCount = 0;
@@ -343,7 +338,18 @@ export class AutoQualityPressureController {
     const primaryReason =
       this.#window.findLast((entry) => entry.pressured)?.reason ?? "pressure";
 
-    // 1. Prefer resolution step-down when Auto is enabled and a lower tier exists.
+    const canFallBackToH264 =
+      sample.isAv1Active && sample.canSwitchToH264 && !this.#codecFallbackTried;
+
+    // 1. Software AV1 costs several times H.264's decoding: H.264 keeps the
+    // height where AV1 would have to give it up (15 Dec 2026, 2 cores: AV1
+    // 1080p lagged at 1x, H.264 1080p30 played 2x in sync).
+    if (canFallBackToH264 && sample.av1Software) {
+      this.markCodecFallbackApplied(sample.now, sample.autoQuality);
+      return { type: "switch-codec-h264", reason: primaryReason };
+    }
+
+    // 2. Prefer resolution step-down when Auto is enabled and a lower tier exists.
     if (sample.autoQuality) {
       const nextHeight = nextLowerAutoHeight(
         sample.availableHeights,
@@ -364,13 +370,9 @@ export class AutoQualityPressureController {
       }
     }
 
-    // 2. Fall back smoothly from AV1 to H.264 only when AV1 pressure persists
+    // 3. Fall back smoothly from AV1 to H.264 only when AV1 pressure persists
     // (after Auto reached bottom or in manual quality lock).
-    if (
-      sample.isAv1Active &&
-      sample.canSwitchToH264 &&
-      !this.#codecFallbackTried
-    ) {
+    if (canFallBackToH264) {
       this.markCodecFallbackApplied(sample.now, sample.autoQuality);
       return {
         type: "switch-codec-h264",
@@ -378,17 +380,8 @@ export class AutoQualityPressureController {
       };
     }
 
-    // 3. Exhausted all adaptation steps and codec fallbacks at elevated speed.
-    if (sample.playbackRate > 1 && !this.#exhaustedNoticeEmitted) {
-      this.#exhaustedNoticeEmitted = true;
-      this.#window = [];
-      this.#consecutiveSevere = 0;
-      return {
-        type: "exhausted-strain",
-        cause: sample.bufferedAhead >= 1.5 ? "device" : "loading",
-      };
-    }
-
+    // Nothing left to lower: the strain notice is for real stops only (see
+    // `PlaybackStrainDetector`); drops and lag alone are no reason to stop the learner.
     return { type: "none" };
   }
 }

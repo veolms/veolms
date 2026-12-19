@@ -85,6 +85,10 @@ export interface LessonStudioEditorProps {
   youtubeImport?: YoutubeImportTarget | null;
   /** The video uploader holds a picked, uploading or unattached video. */
   onVideoUploadActiveChange?: (active: boolean) => void;
+  /** The lesson's id: its video upload keeps running when the card closes. */
+  lessonId?: string;
+  /** The lesson's course, sent with its video upload (forensic watermark). */
+  courseId?: string | null;
   onChangeVideoClick?: () => void;
   /** Uploads and saves a picture of the lesson's own; left out, no button. */
   onUploadThumbnail?: (file: File) => void | Promise<void>;
@@ -189,6 +193,8 @@ export const LessonStudioEditor = forwardRef<
     onProcessingComplete,
     youtubeImport = null,
     onVideoUploadActiveChange,
+    lessonId,
+    courseId,
     onUploadThumbnail,
     onRemoveThumbnail,
     customThumbnailUrl,
@@ -605,6 +611,8 @@ export const LessonStudioEditor = forwardRef<
         onProcessingComplete={onProcessingComplete}
         youtubeImport={youtubeImport}
         onVideoUploadActiveChange={onVideoUploadActiveChange}
+        lessonId={lessonId}
+        courseId={courseId}
         onUploadThumbnail={onUploadThumbnail}
         onRemoveThumbnail={onRemoveThumbnail}
         customThumbnailUrl={customThumbnailUrl}

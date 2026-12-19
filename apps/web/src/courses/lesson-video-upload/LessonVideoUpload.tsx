@@ -35,6 +35,19 @@ import {
   useYoutubeImportAvailability,
 } from "../../services/media";
 import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
+import {
+  cancelKeptUpload,
+  claimKeptUpload,
+  failKeptUpload,
+  finishKeptUpload,
+  hasKeptUpload,
+  retryKeptUpload,
+  setKeptUploadAttach,
+  startKeptUpload,
+  useKeptUpload,
+  watchKeptUpload,
+  type KeptUpload,
+} from "../../store/lessonVideoUploadKeeper";
 import { LessonUploadDropzone } from "../LessonUploadDropzone";
 import {
   VideoSourceTabs,
@@ -43,6 +56,7 @@ import {
 } from "../../components/youtube-import/YoutubeImportPanel";
 import type { YoutubeImportTarget } from "./youtube-import-target";
 import { ModalOverlay } from "../../components/layers/ModalOverlay";
+import { useProcessingSecondsLeft } from "../../learning/player/VideoProcessingNotice";
 
 export interface LessonVideoUploadProps {
   mediaAssetId?: string | null;
@@ -58,9 +72,19 @@ export interface LessonVideoUploadProps {
   videoNoun?: string;
   stackStatusBelow?: boolean;
   onPreviewFile?: (file: File | null) => void;
-  onMediaAttached: (
+  onMediaAttached?: (
     mediaAssetId: string,
   ) => void | boolean | Promise<void | boolean>;
+  /**
+   * Called once a video is ready (or accepted for background processing) when
+   * the parent page saves attachment later instead of committing at upload.
+   */
+  onMediaReady?: (mediaAssetId: string) => void;
+  /**
+   * What is still running that the parent does not hold yet: a file on its
+   * way up, or a processed one waiting to be handed over (a replacement).
+   */
+  onWorkChange?: (work: "uploading" | "processing" | null) => void;
   onProcessingComplete?: (mediaAssetId: string) => void | Promise<void>;
   /** Persist a lesson's first uploaded video before transcoding completes. */
   attachWhileProcessing?: boolean;
@@ -80,6 +104,22 @@ export interface LessonVideoUploadProps {
    * closing the uploader then would lose the video.
    */
   onActiveChange?: (active: boolean) => void;
+  /**
+   * Set while the lesson's video is being processed (null otherwise), with
+   * the time left when it can be told: the preview shows the gears.
+   */
+  onProcessingChange?: (
+    processing: { secondsLeft: number | null } | null,
+  ) => void;
+  /**
+   * The lesson this uploader belongs to. The upload keeper finds the upload
+   * by it, so the upload runs on when this card is closed or unmounted.
+   */
+  uploadKey?: string;
+  /** The lesson's title, shown in the upload tray. */
+  uploadTitle?: string;
+  /** The lesson's course: its forensic watermark decides how the video is encoded. */
+  courseId?: string | null;
 }
 
 function toTitleCase(words: string): string {
@@ -149,20 +189,26 @@ export const LessonVideoUpload = forwardRef<
     stackStatusBelow = false,
     onPreviewFile,
     onMediaAttached,
+    onMediaReady,
+    onWorkChange,
     attachWhileProcessing = false,
     onProcessingComplete,
     onThumbnailAvailable,
     youtubeImport = null,
     onActiveChange,
+    onProcessingChange,
+    uploadKey,
+    uploadTitle,
+    courseId = null,
   },
   ref,
 ) {
+  const ownKey = useId();
+  const keeperKey = uploadKey ?? ownKey;
+  const kept = useKeptUpload(keeperKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
-  const requestIdRef = useRef(0);
-  const uploadAbortControllerRef = useRef<AbortController | null>(null);
-  const discardUploadRef = useRef(false);
   const mountedRef = useRef(true);
   const uploadedThisSessionRef = useRef(false);
   const committedMediaIdRef = useRef<string | null>(null);
@@ -174,6 +220,7 @@ export const LessonVideoUpload = forwardRef<
   const reconnectTimerRef = useRef<number | null>(null);
   const streamReconnectAttemptRef = useRef(0);
   const onMediaAttachedRef = useRef(onMediaAttached);
+  const onMediaReadyRef = useRef(onMediaReady);
   const onProcessingCompleteRef = useRef(onProcessingComplete);
   const onThumbnailAvailableRef = useRef(onThumbnailAvailable);
   const thumbnailNotifiedMediaIdRef = useRef<string | null>(null);
@@ -181,6 +228,10 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     onMediaAttachedRef.current = onMediaAttached;
   }, [onMediaAttached]);
+
+  useEffect(() => {
+    onMediaReadyRef.current = onMediaReady;
+  }, [onMediaReady]);
 
   useEffect(() => {
     onProcessingCompleteRef.current = onProcessingComplete;
@@ -234,6 +285,10 @@ export const LessonVideoUpload = forwardRef<
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isReplacingVideo, setIsReplacingVideo] = useState(false);
+  // The file never got to storage (as against: it was sent, then processing
+  // failed). A failed replacement must offer to send the new file again,
+  // never "Retry Transcoding" for the old video.
+  const [transferFailed, setTransferFailed] = useState(false);
   const [videoSource, setVideoSource] = useState<VideoSource>("upload");
   // The active video is a YouTube import: retry/cancel go to the import.
   const [youtubeImportMediaId, setYoutubeImportMediaId] = useState<
@@ -283,47 +338,92 @@ export const LessonVideoUpload = forwardRef<
   }, [hasVideoAtRisk]);
   useEffect(() => () => onActiveChangeRef.current?.(false), []);
 
-  const commitCandidate = useCallback(async (candidateId: string) => {
-    if (
-      committedMediaIdRef.current === candidateId ||
-      committingMediaIdRef.current === candidateId
-    ) {
-      return;
+  const work =
+    phase === "uploading" || phase === "confirming"
+      ? "uploading"
+      : candidateMediaId && (phase === "transcoding" || phase === "ready")
+        ? "processing"
+        : null;
+  useEffect(() => {
+    onWorkChange?.(work);
+  }, [onWorkChange, work]);
+  // Gone (Leave, another lesson): nothing is running here any more.
+  useEffect(() => () => onWorkChange?.(null), [onWorkChange]);
+
+  /**
+   * How a sent video is attached: handed to the page (which saves it with
+   * Save), or attached to the lesson at once.
+   */
+  const attachVideo = useCallback((id: string) => {
+    if (onMediaReadyRef.current) {
+      onMediaReadyRef.current(id);
+      return true;
     }
+    return onMediaAttachedRef.current?.(id) ?? true;
+  }, []);
 
-    committingMediaIdRef.current = candidateId;
-    setAttachmentError(null);
-    try {
-      const result = await onMediaAttachedRef.current(candidateId);
-      if (!mountedRef.current) return;
-
-      if (result === false) {
-        committedMediaIdRef.current = null;
-        setAttachmentError("The video could not be attached to this lesson.");
+  const commitCandidate = useCallback(
+    async (candidateId: string) => {
+      if (
+        committedMediaIdRef.current === candidateId ||
+        committingMediaIdRef.current === candidateId
+      ) {
         return;
       }
 
-      committedMediaIdRef.current = candidateId;
-      setCandidateMediaId((current) =>
-        current === candidateId ? null : current,
-      );
-      replacementForMediaIdRef.current = null;
-      setSelectedFile(null);
-      uploadedThisSessionRef.current = false;
-    } catch (error: unknown) {
-      if (!mountedRef.current) return;
-      committedMediaIdRef.current = null;
-      setAttachmentError(
-        error instanceof Error
-          ? error.message
-          : "The video could not be attached to this lesson.",
-      );
-    } finally {
-      if (committingMediaIdRef.current === candidateId) {
-        committingMediaIdRef.current = null;
+      committingMediaIdRef.current = candidateId;
+      setAttachmentError(null);
+      try {
+        if (onMediaReadyRef.current) {
+          // The page attaches it with Save: the keeper has nothing left to do.
+          onMediaReadyRef.current(candidateId);
+          finishKeptUpload(keeperKey, candidateId);
+          committedMediaIdRef.current = candidateId;
+          setCandidateMediaId((current) =>
+            current === candidateId ? null : current,
+          );
+          replacementForMediaIdRef.current = null;
+          setSelectedFile(null);
+          uploadedThisSessionRef.current = false;
+          return;
+        }
+        const result = onMediaAttachedRef.current
+          ? await onMediaAttachedRef.current(candidateId)
+          : true;
+        // Attached: the keeper has nothing left to do, even if this card
+        // was closed while the lesson was being saved.
+        if (result !== false) finishKeptUpload(keeperKey, candidateId);
+        if (!mountedRef.current) return;
+
+        if (result === false) {
+          committedMediaIdRef.current = null;
+          setAttachmentError("The video could not be attached to this lesson.");
+          return;
+        }
+
+        committedMediaIdRef.current = candidateId;
+        setCandidateMediaId((current) =>
+          current === candidateId ? null : current,
+        );
+        replacementForMediaIdRef.current = null;
+        setSelectedFile(null);
+        uploadedThisSessionRef.current = false;
+      } catch (error: unknown) {
+        if (!mountedRef.current) return;
+        committedMediaIdRef.current = null;
+        setAttachmentError(
+          error instanceof Error
+            ? error.message
+            : "The video could not be attached to this lesson.",
+        );
+      } finally {
+        if (committingMediaIdRef.current === candidateId) {
+          committingMediaIdRef.current = null;
+        }
       }
-    }
-  }, []);
+    },
+    [keeperKey],
+  );
 
   const notifyProcessingComplete = useCallback((mediaId: string) => {
     try {
@@ -468,6 +568,13 @@ export const LessonVideoUpload = forwardRef<
         receivedTerminalEvent = true;
         setStreamConnectionState("terminal");
         setPhase(next.playbackReady ? "ready" : "failed");
+        if (!next.playbackReady && activeMediaId) {
+          failKeptUpload(
+            keeperKey,
+            activeMediaId,
+            next.error || "The video could not be transcoded.",
+          );
+        }
         setTrackProgress(false);
         setErrorMessage(
           next.playbackReady
@@ -558,6 +665,7 @@ export const LessonVideoUpload = forwardRef<
     };
   }, [
     activeMediaId,
+    keeperKey,
     candidateMediaId,
     commitCandidate,
     clearScheduledReconnect,
@@ -581,16 +689,20 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     mountedRef.current = true;
     return () => {
+      // The upload is not this card's: the keeper keeps it going.
       mountedRef.current = false;
-      requestIdRef.current += 1;
-      uploadAbortControllerRef.current?.abort();
 
       // If a first video's attachment was not completed before the editor
       // closed, make a best-effort attempt so it does not become orphaned.
       // Replacements for playable videos stay separate until they are ready.
+      // A video the keeper holds is attached by the keeper (also its
+      // replacements, once they play).
       const unattached = unattachedCandidateRef.current;
       if (
         unattached &&
+        !hasKeptUpload(keeperKey) &&
+        !onMediaReadyRef.current &&
+        onMediaAttachedRef.current &&
         replacementForMediaIdRef.current === null &&
         committedMediaIdRef.current !== unattached &&
         committingMediaIdRef.current !== unattached
@@ -600,7 +712,17 @@ export const LessonVideoUpload = forwardRef<
         );
       }
     };
-  }, []);
+  }, [keeperKey]);
+
+  // This card is on screen: the keeper leaves attaching a sent video to it.
+  // The way to attach stays current for when the card is gone.
+  useEffect(
+    () => watchKeptUpload(keeperKey, (id) => attachVideo(id)),
+    [attachVideo, keeperKey],
+  );
+  useEffect(() => {
+    setKeptUploadAttach(keeperKey, (id) => attachVideo(id));
+  }, [attachVideo, keeperKey, onMediaAttached, onMediaReady]);
 
   useEffect(() => {
     // Keep a candidate while its attachment is in flight. A first lesson
@@ -713,6 +835,8 @@ export const LessonVideoUpload = forwardRef<
 
   const retryTranscoding = useCallback(async () => {
     if (!activeMediaId) return;
+    // A kept video that had failed is this card's again while it retries.
+    if (kept?.mediaAssetId === activeMediaId) claimKeptUpload(keeperKey);
     resetReconnectBackoff();
     setErrorMessage(null);
     setProgressStreamError(null);
@@ -740,7 +864,13 @@ export const LessonVideoUpload = forwardRef<
         error instanceof Error ? error.message : "Retry could not be started.",
       );
     }
-  }, [activeMediaId, resetReconnectBackoff, youtubeImportMediaId]);
+  }, [
+    activeMediaId,
+    keeperKey,
+    kept,
+    resetReconnectBackoff,
+    youtubeImportMediaId,
+  ]);
 
   const cancelTranscoding = useCallback(async () => {
     if (!activeMediaId) return;
@@ -757,6 +887,11 @@ export const LessonVideoUpload = forwardRef<
       setTranscodeStatus("cancelled");
       setPhase("failed");
       setErrorMessage("Video processing was cancelled.");
+      failKeptUpload(
+        keeperKey,
+        activeMediaId,
+        "Video processing was cancelled.",
+      );
     } catch (error) {
       setTrackProgress(true);
       setErrorMessage(
@@ -765,7 +900,7 @@ export const LessonVideoUpload = forwardRef<
           : "Unable to cancel video processing.",
       );
     }
-  }, [activeMediaId, resetReconnectBackoff, youtubeImportMediaId]);
+  }, [activeMediaId, keeperKey, resetReconnectBackoff, youtubeImportMediaId]);
 
   /**
    * A YouTube import was queued (or an earlier import of the same video is
@@ -940,7 +1075,11 @@ export const LessonVideoUpload = forwardRef<
       setCandidateMediaId(null);
       setActiveMediaId(mediaAssetId ?? null);
       setResumeAvailable(
-        readVideoUploadCheckpoint(file, visibility ?? "protected") !== null,
+        readVideoUploadCheckpoint(
+          file,
+          visibility ?? "protected",
+          keeperKey,
+        ) !== null,
       );
       onPreviewFile?.(file);
       setSelectedFile(file);
@@ -959,6 +1098,7 @@ export const LessonVideoUpload = forwardRef<
     },
     [
       mediaAssetId,
+      keeperKey,
       onPreviewFile,
       phase,
       playbackReady,
@@ -988,8 +1128,80 @@ export const LessonVideoUpload = forwardRef<
     [disabled, inline, openModal, selectFile],
   );
 
+  // A sent video the keeper holds, taken over by this card: it follows the
+  // transcoding and attaches the video to the lesson.
+  const adoptSentVideo = useCallback(
+    (sent: KeptUpload) => {
+      const sentId = sent.mediaAssetId;
+      if (!sentId) return;
+      setResumeAvailable(false);
+      setSelectedFile((current) => current ?? sent.file);
+      uploadedThisSessionRef.current = true;
+      replacementForMediaIdRef.current = sent.replacesMediaId;
+      committedMediaIdRef.current = null;
+      setTransferFailed(false);
+      setUploadProgress(100);
+      setActiveMediaId(sentId);
+      setCandidateMediaId(sentId);
+      setTranscodeStatus("queued");
+      setPhase("transcoding");
+      setHasReceivedProgress(false);
+      setAttachmentError(sent.error);
+      setErrorMessage(null);
+      setTrackProgress(true);
+      if (sent.attachNow && !sent.error) void commitCandidate(sentId);
+    },
+    [commitCandidate],
+  );
+
+  // The keeper runs the upload (it goes on when this card is closed); this
+  // card shows where it is. A card opened while one runs picks it up.
+  useEffect(() => {
+    if (!kept) return;
+    if (kept.status === "uploading" || kept.status === "confirming") {
+      uploadedThisSessionRef.current = true;
+      replacementForMediaIdRef.current = kept.replacesMediaId;
+      setSelectedFile((current) => current ?? kept.file);
+      setTransferFailed(false);
+      setErrorMessage(null);
+      setUploadProgress(kept.percent);
+      setUploadLoadedBytes(kept.loadedBytes);
+      setTrackProgress(false);
+      setPhase(kept.status);
+    } else if (kept.status === "failed" && !kept.mediaAssetId) {
+      uploadedThisSessionRef.current = true;
+      setSelectedFile((current) => current ?? kept.file);
+      setTransferFailed(true);
+      setResumeAvailable(true);
+      setTrackProgress(false);
+      setPhase("failed");
+      setErrorMessage(kept.error);
+    } else if (kept.status === "failed" && kept.mediaAssetId) {
+      // Sent, but its processing failed. Once Retry Transcoding makes it
+      // play, it is still the video to attach.
+      replacementForMediaIdRef.current = kept.replacesMediaId;
+      committedMediaIdRef.current = null;
+      setCandidateMediaId(kept.mediaAssetId);
+      setActiveMediaId(kept.mediaAssetId);
+      setTransferFailed(false);
+      setTrackProgress(false);
+      setPhase("failed");
+      setErrorMessage(kept.error);
+    } else if (
+      (kept.status === "processing" || kept.status === "attach-failed") &&
+      !kept.claimed
+    ) {
+      if (claimKeptUpload(keeperKey)) adoptSentVideo(kept);
+    } else if (kept.status === "attaching" && kept.mediaAssetId) {
+      setActiveMediaId(kept.mediaAssetId);
+      setTranscodeStatus("queued");
+      setPhase("transcoding");
+      setTrackProgress(true);
+    }
+  }, [adoptSentVideo, keeperKey, kept]);
+
   const startUpload = useCallback(
-    async (file: File) => {
+    (file: File) => {
       if (isBusy(phase)) return;
 
       const validationError = validateFile(file);
@@ -999,11 +1211,6 @@ export const LessonVideoUpload = forwardRef<
         return;
       }
 
-      uploadAbortControllerRef.current?.abort();
-      const uploadAbortController = new AbortController();
-      uploadAbortControllerRef.current = uploadAbortController;
-      discardUploadRef.current = false;
-      const requestId = ++requestIdRef.current;
       uploadedThisSessionRef.current = true;
       resetReconnectBackoff();
       committedMediaIdRef.current = null;
@@ -1012,6 +1219,7 @@ export const LessonVideoUpload = forwardRef<
       setSelectedFile(file);
       setIsReplacingVideo(false);
       setErrorMessage(null);
+      setTransferFailed(false);
       setUploadProgress(0);
       setUploadLoadedBytes(0);
       setTranscodeProgress(0);
@@ -1022,79 +1230,33 @@ export const LessonVideoUpload = forwardRef<
       setPhase("uploading");
       setTrackProgress(false);
 
-      try {
-        const result = await uploadVideoResumable({
-          file,
-          visibility,
-          signal: uploadAbortController.signal,
-          discardOnAbort: () => discardUploadRef.current,
-          onResuming: ({ loadedBytes, percent }) => {
-            if (!mountedRef.current || requestId !== requestIdRef.current) {
-              return;
-            }
-            setUploadProgress(percent);
-            setUploadLoadedBytes(loadedBytes);
-          },
-          onProgress: ({ loadedBytes, percent }) => {
-            if (mountedRef.current && requestId === requestIdRef.current) {
-              setUploadProgress(percent);
-              setUploadLoadedBytes(loadedBytes);
-            }
-          },
-          onCompleting: () => {
-            if (mountedRef.current && requestId === requestIdRef.current) {
-              setPhase("confirming");
-            }
-          },
-        });
-
-        if (!mountedRef.current || requestId !== requestIdRef.current) return;
-
-        setResumeAvailable(false);
-        setActiveMediaId(result.mediaAssetId);
-        setCandidateMediaId(result.mediaAssetId);
-        uploadedThisSessionRef.current = true;
-        setTranscodeStatus("queued");
-        setPhase("transcoding");
-        setHasReceivedProgress(false);
-        setAttachmentError(null);
-        setTrackProgress(true);
-        if (
+      startKeptUpload({
+        key: keeperKey,
+        label: uploadTitle || "Lesson video",
+        file,
+        visibility,
+        courseId,
+        replacesMediaId: mediaAssetId ?? null,
+        // A first video, or one replacing a video that never played, is
+        // attached while it still processes.
+        attachNow:
           attachWhileProcessing &&
           (!mediaAssetId ||
-            failedReplacementForMediaIdRef.current === mediaAssetId)
-        ) {
-          void commitCandidate(result.mediaAssetId);
-        }
-      } catch (error: unknown) {
-        if (
-          !mountedRef.current ||
-          requestId !== requestIdRef.current ||
-          (error instanceof Error && error.name === "AbortError")
-        ) {
-          return;
-        }
-
-        setPhase("failed");
-        setTrackProgress(false);
-        setResumeAvailable(
-          readVideoUploadCheckpoint(file, visibility ?? "protected") !== null,
-        );
-        setErrorMessage(resolveUploadError(error));
-      } finally {
-        if (uploadAbortControllerRef.current === uploadAbortController) {
-          uploadAbortControllerRef.current = null;
-        }
-      }
+            failedReplacementForMediaIdRef.current === mediaAssetId),
+        attach: (id) => attachVideo(id),
+      });
     },
     [
       activeMediaId,
+      attachVideo,
       attachWhileProcessing,
-      commitCandidate,
+      courseId,
+      keeperKey,
       mediaAssetId,
       onPreviewFile,
       phase,
       resetReconnectBackoff,
+      uploadTitle,
       validateFile,
       visibility,
     ],
@@ -1136,6 +1298,7 @@ export const LessonVideoUpload = forwardRef<
     selectedFile,
     activeMediaId,
     uploadedThisSessionRef.current,
+    transferFailed,
   );
   const showFilePicker = Boolean(
     !isBusy(phase) &&
@@ -1153,8 +1316,12 @@ export const LessonVideoUpload = forwardRef<
     mediaAssetId && (selectedFile || candidateMediaId),
   );
   const canRetryStatus = Boolean(activeMediaId && isStreamError);
+  // The transfer failed: send the same file again, carrying on from the
+  // parts storage already has. Never a transcoding retry of the old video.
+  const canRetryUpload = transferFailed && phase === "failed";
   const canRetryTranscoding = Boolean(
     activeMediaId &&
+    !canRetryUpload &&
     (transcodeStatus === "failed" ||
       transcodeStatus === "cancelled" ||
       (phase === "failed" && !isStreamError)),
@@ -1164,26 +1331,33 @@ export const LessonVideoUpload = forwardRef<
     attachmentError &&
     (phase === "ready" || phase === "transcoding"),
   );
-  const canRetry = Boolean(
-    activeMediaId &&
-    (canRetryStatus || canRetryTranscoding || canRetryAttachment),
-  );
+  const canRetry =
+    canRetryUpload ||
+    Boolean(
+      activeMediaId &&
+      (canRetryStatus || canRetryTranscoding || canRetryAttachment),
+    );
   const canChooseAnotherFile = Boolean(canRetryAttachment && !isBusy(phase));
-  const retryButtonLabel = canRetryAttachment
-    ? "Retry Attachment"
-    : canRetryTranscoding
-      ? isFollowingImport
-        ? "Retry Import"
-        : "Retry Transcoding"
-      : "Retry Status";
+  const retryButtonLabel = canRetryUpload
+    ? "Retry Upload"
+    : canRetryAttachment
+      ? "Retry Attachment"
+      : canRetryTranscoding
+        ? isFollowingImport
+          ? "Retry Import"
+          : "Retry Transcoding"
+        : "Retry Status";
 
   const [isRetrying, setIsRetrying] = useState(false);
 
   const handleRetry = useCallback(async () => {
-    if (!activeMediaId || isRetrying) return;
+    if ((!activeMediaId && !canRetryUpload) || isRetrying) return;
     setIsRetrying(true);
     try {
-      if (canRetryAttachment) {
+      if (canRetryUpload) {
+        if (kept) retryKeptUpload(keeperKey);
+        else if (selectedFile) startUpload(selectedFile);
+      } else if (canRetryAttachment) {
         await retryAttachment();
       } else if (canRetryTranscoding) {
         await retryTranscoding();
@@ -1197,6 +1371,11 @@ export const LessonVideoUpload = forwardRef<
     activeMediaId,
     canRetryAttachment,
     canRetryTranscoding,
+    canRetryUpload,
+    keeperKey,
+    kept,
+    selectedFile,
+    startUpload,
     isRetrying,
     retryProcessingStatus,
     retryAttachment,
@@ -1210,10 +1389,8 @@ export const LessonVideoUpload = forwardRef<
   );
 
   const cancelUpload = useCallback(() => {
-    requestIdRef.current += 1;
-    discardUploadRef.current = true;
-    uploadAbortControllerRef.current?.abort();
-    uploadAbortControllerRef.current = null;
+    cancelKeptUpload(keeperKey);
+    setTransferFailed(false);
     setResumeAvailable(false);
     uploadedThisSessionRef.current = false;
     resetReconnectBackoff();
@@ -1236,19 +1413,22 @@ export const LessonVideoUpload = forwardRef<
     setIsReplacingVideo(false);
   }, [
     isUploadSurfaceActive,
+    keeperKey,
     mediaAssetId,
     onPreviewFile,
     resetReconnectBackoff,
   ]);
 
   const removeSelectedFile = useCallback(() => {
+    cancelKeptUpload(keeperKey);
+    setTransferFailed(false);
     onPreviewFile?.(null);
     setSelectedFile(null);
     setResumeAvailable(false);
     setErrorMessage(null);
     setIsReplacingVideo(false);
     setPhase(mediaAssetId ? "attached" : "idle");
-  }, [mediaAssetId, onPreviewFile]);
+  }, [keeperKey, mediaAssetId, onPreviewFile]);
 
   const displayErrorMessage =
     errorMessage ||
@@ -1309,6 +1489,33 @@ export const LessonVideoUpload = forwardRef<
     );
   };
 
+  // For the preview: only while the server says the video is being
+  // processed. A lesson opened with a finished video has no status yet, and
+  // "not known" must not cover that video and its Play button.
+  const processingNow =
+    uploadStage === "processing" &&
+    (transcodeStatus === "queued" ||
+      transcodeStatus === "provisioning" ||
+      transcodeStatus === "processing") &&
+    !isReplacingVideo &&
+    !isPendingReplacement &&
+    !playbackReady &&
+    !(isStreamError ? null : errorMessage);
+  const processingSecondsLeft = useProcessingSecondsLeft(
+    hasReceivedProgress ? transcodeProgress : null,
+    processingNow,
+  );
+  const onProcessingChangeRef = useRef(onProcessingChange);
+  useEffect(() => {
+    onProcessingChangeRef.current = onProcessingChange;
+  }, [onProcessingChange]);
+  useEffect(() => {
+    onProcessingChangeRef.current?.(
+      processingNow ? { secondsLeft: processingSecondsLeft } : null,
+    );
+  }, [processingNow, processingSecondsLeft]);
+  useEffect(() => () => onProcessingChangeRef.current?.(null), []);
+
   const stageContent = isReplacingVideo ? (
     <div className="min-w-0 space-y-3.5 sm:space-y-4">
       <div
@@ -1351,7 +1558,7 @@ export const LessonVideoUpload = forwardRef<
       phase={phase}
       progress={uploadProgress}
       embedded={inline}
-      onCancel={inline ? cancelUpload : undefined}
+      onCancel={inline && phase !== "confirming" ? cancelUpload : undefined}
     />
   ) : (
     <TranscodingProgressStage
@@ -1426,7 +1633,43 @@ export const LessonVideoUpload = forwardRef<
               <span>{hasVideo ? attachedActionLabel : uploadLabel}</span>
             </button>
           )}
-          {isReplacementFlow && mediaAssetId ? (
+          {kept && !kept.mediaAssetId && !isOpen ? (
+            // The window is closed: the card itself says how the upload is
+            // going, and offers to try again when it gave up.
+            <span
+              aria-live="polite"
+              className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.76rem] text-(--muted)"
+            >
+              {kept.status === "failed" ? (
+                <>
+                  <WarningCircle
+                    size={14}
+                    weight="fill"
+                    className="shrink-0 text-amber-400"
+                  />
+                  <span>Upload failed. {kept.error}</span>
+                  <button
+                    type="button"
+                    onClick={() => retryKeptUpload(keeperKey)}
+                    className="cursor-pointer rounded-[7px] border-none bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5 py-1 text-[0.72rem] font-semibold text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_14%,transparent)]"
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                <>
+                  <CircleNotch
+                    size={14}
+                    className="animate-spin text-(--accent)"
+                  />
+                  {kept.note ??
+                    (kept.status === "confirming"
+                      ? "Confirming upload…"
+                      : `Uploading… ${kept.percent}%`)}
+                </>
+              )}
+            </span>
+          ) : isReplacementFlow && mediaAssetId ? (
             <span
               aria-live="polite"
               className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-[calc(0.76rem*var(--le-scale,1))] text-(--muted)"
@@ -1715,6 +1958,7 @@ export const LessonVideoUpload = forwardRef<
                     <button
                       type="button"
                       onClick={cancelUpload}
+                      disabled={phase === "confirming"}
                       className={`${SECONDARY_ACTION_CLASS} min-w-[120px] px-5`}
                     >
                       Cancel Upload
@@ -2291,8 +2535,12 @@ function getUploadStage(
   selectedFile: File | null,
   mediaAssetId: string | null,
   uploadedThisSession: boolean,
+  transferFailed: boolean,
 ): "select" | "uploading" | "processing" {
   if (phase === "uploading" || phase === "confirming") return "uploading";
+  // The new file is not at storage: pick or send it again, do not show the
+  // old video's processing.
+  if (phase === "failed" && transferFailed) return "select";
   if (
     phase === "transcoding" ||
     phase === "ready" ||

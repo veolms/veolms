@@ -36,6 +36,7 @@ export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
+export * from "./user-themes.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -189,6 +190,8 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -229,6 +232,7 @@ import type {
   ChatSpeechUsageTable,
   ChatStarTable,
   ChatTaskReminderRunTable,
+  ChatTaskEventTable,
   ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
@@ -411,6 +415,12 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Learners' custom themes (per-owner, private)
+  user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
+
   // Workshops
   workshops: WorkshopTable;
   workshop_sessions: WorkshopSessionTable;
@@ -428,6 +438,7 @@ export interface Database {
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
   chat_tasks: ChatTaskTable;
+  chat_task_events: ChatTaskEventTable;
   chat_task_reminder_runs: ChatTaskReminderRunTable;
   chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
