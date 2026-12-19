@@ -74,3 +74,19 @@ export function percentNeededToPass(
 ): number {
   return Math.max(0, Math.ceil(passPercentage - percentage));
 }
+
+/**
+ * An answer that earned less than the question is worth. A question worth 0
+ * or without a mark yet is never short. The API marks "Wrong last time" the
+ * same way, so the result and the retry count the same questions.
+ */
+export function fellShortOfFullMarks(
+  pointsAwarded: number | null | undefined,
+  pointsPossible: number | null | undefined,
+): boolean {
+  return (
+    typeof pointsAwarded === "number" &&
+    typeof pointsPossible === "number" &&
+    pointsAwarded < pointsPossible
+  );
+}

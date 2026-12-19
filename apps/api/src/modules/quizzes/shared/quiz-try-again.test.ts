@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   compareWithLastTry,
+  fellShortOfFullMarks,
   isSameQuizAnswer,
   percentNeededToPass,
   tryComparisonText,
@@ -106,4 +107,17 @@ await test("percentNeededToPass rounds up and never goes below 0", () => {
   assert.equal(percentNeededToPass(60, 70), 10);
   assert.equal(percentNeededToPass(69.5, 70), 1);
   assert.equal(percentNeededToPass(80, 70), 0);
+});
+
+await test("below full marks counts a mostly right answer as short", () => {
+  assert.equal(fellShortOfFullMarks(3, 4), true);
+  assert.equal(fellShortOfFullMarks(0, 4), true);
+  assert.equal(fellShortOfFullMarks(4, 4), false);
+});
+
+await test("a question worth 0 or without a mark yet is never short", () => {
+  assert.equal(fellShortOfFullMarks(0, 0), false);
+  assert.equal(fellShortOfFullMarks(null, 4), false);
+  assert.equal(fellShortOfFullMarks(undefined, 4), false);
+  assert.equal(fellShortOfFullMarks(2, undefined), false);
 });
