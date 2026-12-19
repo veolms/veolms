@@ -59,6 +59,11 @@ export interface OtpFormProps {
    * codes arrive in the notices chat of the learner it is linked to.
    */
   sentToChat?: boolean;
+  /**
+   * Email is not configured on this server (EMAIL_TRANSPORT=console in
+   * production), so the code was written to the server terminal log.
+   */
+  loggedToConsole?: boolean;
 }
 
 const CODE_LABEL = "Verification code";
@@ -121,6 +126,7 @@ export function OtpForm({
   footnote,
   hideChangeIdentifier = false,
   sentToChat = false,
+  loggedToConsole = false,
   sendCount,
   sentAt,
   status,
@@ -214,9 +220,11 @@ export function OtpForm({
           title={
             sentToChat
               ? "Check your chats"
-              : byEmail
-                ? "Check your email"
-                : "Check your phone"
+              : loggedToConsole
+                ? "Enter your sign-in code"
+                : byEmail
+                  ? "Check your email"
+                  : "Check your phone"
           }
           subtitle={
             subtitle ??
@@ -225,6 +233,19 @@ export function OtpForm({
                 We sent the code for {destination} to the chats of your own
                 account. Open them to find it.
               </>
+            ) : loggedToConsole ? (
+              notice ? (
+                <>
+                  A code for {destination} is ready in your server terminal.
+                  Enter it below.
+                </>
+              ) : (
+                <>
+                  Email is not set up on this server yet. Get the 6-digit code
+                  for {destination} from your server terminal (
+                  <code>./veolms login</code>) and enter it below.
+                </>
+              )
             ) : notice ? (
               <>We already sent a code to {destination}. Enter it below.</>
             ) : (

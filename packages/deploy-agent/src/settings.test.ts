@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkValue, FEATURES } from "./settings.ts";
-import type { Ssh } from "./ssh.ts";
+import type { Shell } from "./shell.ts";
 import { runTool, type DeployContext } from "./tools.ts";
 
 const DOMAIN_LOOKUP = /grep -E '\^VEOLMS_DOMAIN=/;
@@ -12,7 +12,7 @@ function fakeSsh(
   answers: Array<[RegExp, string]>,
   ran: string[],
   inputs: string[] = [],
-): Ssh {
+): Shell {
   const run = async (command: string, options: { stdin?: string } = {}) => {
     ran.push(command);
     if (options.stdin) inputs.push(options.stdin);
@@ -23,20 +23,24 @@ function fakeSsh(
     target: { host: "203.0.113.9", port: 22, username: "root" },
     remoteIp: "203.0.113.9",
     sudo: "root",
+    local: true,
     exec: run,
     execRoot: run,
     close() {},
-  } as unknown as Ssh;
+  };
 }
 
-function context(ssh: Ssh, extra: Partial<DeployContext> = {}): DeployContext {
+function context(
+  ssh: Shell,
+  extra: Partial<DeployContext> = {},
+): DeployContext {
   return {
     connect: async () => ssh,
     current: () => ssh,
     showSetupLink: () => true,
     showPrivately: () => true,
     settingsCommand: (feature) =>
-      `npx veolms-deploy settings ${feature} --host 203.0.113.9`,
+      `cd /opt/veolms && ./veolms settings ${feature}`,
     installCommand: "true",
     ...extra,
   };
@@ -87,7 +91,7 @@ test("without a private prompt, the creator gets the settings command", async ()
   });
   assert.match(
     result.output,
-    /npx veolms-deploy settings google_sign_in --host 203\.0\.113\.9/,
+    /cd \/opt\/veolms && \.\/veolms settings google_sign_in/,
   );
 });
 
