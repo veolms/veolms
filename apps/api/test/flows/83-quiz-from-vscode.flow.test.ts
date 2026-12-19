@@ -136,8 +136,17 @@ await test("the extension's token starts, answers, submits and reads a lesson qu
   assert.equal(result.status, 200, failure(result));
   assert.equal(result.body.data!.attemptId, attempt.id);
 
-  const history = await asEditor.get("/v1/me/quizzes/history");
+  const history = await asEditor.get<
+    { id: string; assignmentId: string; passed: boolean }[]
+  >("/v1/me/quizzes/history");
   assert.equal(history.status, 200, failure(history));
+  const entry = history.body.data!.find((row) => row.id === attempt.id);
+  assert.equal(
+    entry?.assignmentId,
+    assignmentId,
+    "the past attempt says which quiz it belongs to",
+  );
+  assert.equal(entry?.passed, true);
   const forCourse = await asEditor.get(
     `/v1/courses/${course.id}/quiz-assignments`,
   );

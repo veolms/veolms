@@ -446,6 +446,8 @@ export const quizResultSchema = z.strictObject({
 });
 export const quizHistoryEntrySchema = z.strictObject({
   id: uuid,
+  /** The quiz this attempt belongs to, so a lesson shows only its own attempts. */
+  assignmentId: uuid,
   attemptNumber: z.number().int().positive(),
   status: quizAttemptStatusSchema,
   score: nonNegativeNumber,
@@ -671,6 +673,7 @@ export type LearnerQuizAttempt = z.infer<typeof learnerQuizAttemptSchema>;
 export type QuizResult = z.infer<typeof quizResultSchema>;
 export type QuizAssignment = z.infer<typeof quizAssignmentSchema>;
 export type MyQuizAssignment = z.infer<typeof myQuizAssignmentSchema>;
+export type QuizHistoryEntry = z.infer<typeof quizHistoryEntrySchema>;
 export type QuizSummary = z.infer<typeof quizSummarySchema>;
 export type Quiz = z.infer<typeof quizSchema>;
 export type QuizSubmission = z.infer<typeof quizSubmissionSchema>;
