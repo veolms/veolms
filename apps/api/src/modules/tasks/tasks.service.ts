@@ -783,19 +783,21 @@ export function createTasksService({
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canManage && task.created_by !== userId) throw forbidden();
+      const forwardRoomIds = await repository.listForwardCardRooms(trx, taskId);
       await repository.deleteTask(trx, taskId);
-      return task;
+      return { task, forwardRoomIds };
     });
     await onChange?.({
       kind: "deleted",
       taskId,
-      title: gone.title,
+      title: gone.task.title,
       actorId: userId,
-      roomId: gone.source_room_id,
+      roomId: gone.task.source_room_id,
       seq:
-        gone.source_message_seq === null
+        gone.task.source_message_seq === null
           ? null
-          : Number(gone.source_message_seq),
+          : Number(gone.task.source_message_seq),
+      forwardRoomIds: gone.forwardRoomIds,
     });
   }
 
