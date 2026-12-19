@@ -20,6 +20,8 @@ interface QuizWrittenAnswerProps {
    */
   minIsGuide?: boolean;
   disabled?: boolean;
+  /** A retry: whether the text is still last time's answer or a new one. */
+  answerOrigin?: "last" | "new";
   onChange: (value: string) => void;
 }
 
@@ -102,6 +104,7 @@ export function QuizWrittenAnswer({
   answerLimits,
   minIsGuide = false,
   disabled = false,
+  answerOrigin,
   onChange,
 }: QuizWrittenAnswerProps) {
   // A file dropped on a text box is not an answer, and a browser left to
@@ -126,6 +129,13 @@ export function QuizWrittenAnswer({
 
   return (
     <div className="mt-5 sm:mt-6">
+      {answerOrigin ? (
+        <p
+          className={`mb-2 text-[0.78rem] font-semibold ${answerOrigin === "new" ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
+        >
+          {answerOrigin === "new" ? "Your new answer" : "Your last answer"}
+        </p>
+      ) : null}
       <textarea
         id={`question-input-${questionId}`}
         aria-labelledby={labelledBy}

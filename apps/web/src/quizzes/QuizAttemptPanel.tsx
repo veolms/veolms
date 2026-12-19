@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import type { QuizResult } from "@veolms/contracts";
+import { isSameQuizAnswer, type QuizResult } from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
@@ -30,10 +30,14 @@ import { QuizAttemptKeys } from "./attempt/QuizAttemptKeys";
 import { QuizCountdownChip } from "./attempt/QuizCountdownChip";
 import { useQuizClock, useQuizTimeExpired } from "./attempt/quizCountdown";
 import { QuizPreviousAttemptsView } from "./attempt/QuizPreviousAttemptsView";
-import { QuizProgressRail } from "./attempt/QuizProgressRail";
+import {
+  QuizProgressRail,
+  type QuizRailState,
+} from "./attempt/QuizProgressRail";
 import { QuizQuestionView } from "./attempt/QuizQuestionView";
 import { QuizResultView } from "./attempt/QuizResultView";
 import {
+  QUIZ_GUTTER,
   QUIZ_SECONDARY_ACTION,
   QuizNotice,
   QuizStage,
@@ -674,6 +678,36 @@ export function QuizAttemptPanel({
     ),
   );
   const incomplete = incompleteQuestions(attempt, autosync.value);
+  // A retry: what the last try got wrong and whether it is still unchanged.
+  // A null list (the quiz shows no feedback) marks nothing.
+  const lastTry = attempt.lastTry;
+  const wrongLastTime = new Set(lastTry?.wrongQuestionIds ?? []);
+  const railStates: QuizRailState[] = attempt.questions.map((item, index) => {
+    if (!lastTry || !wrongLastTime.has(item.id)) {
+      return answered[index] ? "answered" : "open";
+    }
+    const changed = !isSameQuizAnswer(
+      autosync.value.answers[item.id],
+      lastTry.answers[item.id],
+    );
+    return !changed ? "to_fix" : answered[index] ? "fixed" : "open";
+  });
+  const toFixCount = railStates.filter((state) => state === "to_fix").length;
+  const nextToFix = (() => {
+    for (let step = 1; step < railStates.length; step += 1) {
+      const index = (currentIndex + step) % railStates.length;
+      if (railStates[index] === "to_fix") return index;
+    }
+    return null;
+  })();
+  const unchangedSinceLastTry =
+    lastTry !== null &&
+    attempt.questions.every((item) =>
+      isSameQuizAnswer(
+        autosync.value.answers[item.id],
+        lastTry.answers[item.id],
+      ),
+    );
   const setSelected = (optionId: string) =>
     autosync.update((current) => {
       const existing = current.answers[question.id]?.selectedOptionIds ?? [];
@@ -824,11 +858,29 @@ export function QuizAttemptPanel({
       </QuizStageBar>
 
       <QuizProgressRail
-        answered={answered}
+        states={railStates}
         currentIndex={currentIndex}
         onSelect={goTo}
         disabled={timeExpired}
       />
+      {lastTry ? (
+        <p
+          className={`${QUIZ_GUTTER} flex flex-col-reverse gap-0.5 pt-2 text-[0.8125rem] text-(--muted) min-[480px]:flex-row min-[480px]:justify-between min-[480px]:gap-3`}
+        >
+          <span>
+            Your last answers are filled in.
+            <span className="max-[479px]:hidden">
+              {" "}
+              Change what you want, then submit.
+            </span>
+          </span>
+          {toFixCount > 0 ? (
+            <b className="font-bold text-(--text-secondary)">
+              {toFixCount} to look at again
+            </b>
+          ) : null}
+        </p>
+      ) : null}
 
       <QuizStageBody className="pt-4 pb-5 sm:pt-7 sm:pb-7">
         {/* Clipped at the sides, with room for the options' focus ring, so
@@ -863,6 +915,8 @@ export function QuizAttemptPanel({
                 onToggleOption={setSelected}
                 onTextChange={setTextResponse}
                 headingRef={takeHeadingFocus}
+                wrongLastTime={wrongLastTime.has(question.id)}
+                lastAnswer={lastTry?.answers[question.id]}
               />
             </motion.div>
           </AnimatePresence>
@@ -909,6 +963,7 @@ export function QuizAttemptPanel({
             total={attempt.questions.length}
             answeredCount={answeredQuestionCount(attempt, autosync.value)}
             firstIncomplete={incomplete[0] ?? null}
+            nextToFix={nextToFix}
             locked={timeExpired}
             submitting={submit.isPending || isSubmitting}
             onGoTo={goTo}
@@ -935,6 +990,7 @@ export function QuizAttemptPanel({
           answeredCount={answeredQuestionCount(attempt, autosync.value)}
           total={attempt.questions.length}
           incomplete={incomplete}
+          unchangedSinceLastTry={unchangedSinceLastTry}
           onCancel={() => setShowSubmitConfirmation(false)}
           onConfirm={(allowIncomplete) => {
             setShowSubmitConfirmation(false);
