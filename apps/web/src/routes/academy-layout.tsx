@@ -334,6 +334,10 @@ const resolveLearningBackgroundSurface = (
     }
     const descriptor = getStaticRouteDescriptor(pathname);
     if (descriptor?.kind !== "shell") return null;
+    // A plugin page (the chat, tasks, practice) is drawn by the router's own
+    // outlet, which behind a lesson is the lesson page again: a second, empty
+    // player flashed in black over the page the minimize was heading for.
+    if (descriptor.page === "extension") return null;
     return {
       discussionTab: descriptor.discussionTab,
       page: descriptor.page,
