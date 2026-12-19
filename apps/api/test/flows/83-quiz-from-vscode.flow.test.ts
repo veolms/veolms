@@ -70,14 +70,18 @@ async function quizOnLesson(pricing: "free" | "paid") {
   return { course, assignmentId: assigned.body.data!.id };
 }
 
+type QuizCourse = Awaited<ReturnType<typeof quizOnLesson>>["course"];
+
 /** An enrolled learner: the website client, and the extension's token. */
 async function learnerWithToken(
-  course: Awaited<ReturnType<typeof quizOnLesson>>["course"],
+  courses: QuizCourse | QuizCourse[],
   name: string,
 ) {
   const { client } = await signedUpLearner(flow, name);
-  const enrolled = await enrollForFree(client, course);
-  assert.equal(enrolled.status, 200, failure(enrolled));
+  for (const course of [courses].flat()) {
+    const enrolled = await enrollForFree(client, course);
+    assert.equal(enrolled.status, 200, failure(enrolled));
+  }
   const { editor, token } = await editorTokenFor(flow, client);
   const headers = bearer(token);
   const asEditor = {
@@ -151,6 +155,70 @@ await test("the extension's token starts, answers, submits and reads a lesson qu
     `/v1/courses/${course.id}/quiz-assignments`,
   );
   assert.equal(forCourse.status, 200, failure(forCourse));
+});
+
+await test("the history can be limited to one quiz's attempts", async () => {
+  const a = await quizOnLesson("free");
+  const b = await quizOnLesson("free");
+  const { asEditor } = await learnerWithToken(
+    [a.course, b.course],
+    "vscodehistory",
+  );
+  const other = await learnerWithToken(a.course, "vscodehistoryother");
+
+  const attempt = async (who: typeof asEditor, assignmentId: string) => {
+    const started = await who.post<LearnerQuizAttempt>(startPath(assignmentId));
+    assert.ok(
+      started.status === 200 || started.status === 201,
+      failure(started),
+    );
+    return started.body.data!.id;
+  };
+  const first = await attempt(asEditor, a.assignmentId);
+  const submitted = await asEditor.post(`/v1/quiz-attempts/${first}/submit`, {
+    allowIncomplete: true,
+  });
+  assert.equal(submitted.status, 200, failure(submitted));
+  const second = await attempt(asEditor, a.assignmentId);
+  const onB = await attempt(asEditor, b.assignmentId);
+  const strangers = await attempt(other.asEditor, a.assignmentId);
+
+  const ids = async (who: typeof asEditor, query = "") => {
+    const response = await who.get<{ id: string }[]>(
+      `/v1/me/quizzes/history${query}`,
+    );
+    assert.equal(response.status, 200, failure(response));
+    return response.body.data!.map((row) => row.id).sort();
+  };
+  assert.deepEqual(
+    await ids(asEditor),
+    [first, second, onB].sort(),
+    "without the filter the list is the learner's own, every quiz",
+  );
+  assert.deepEqual(
+    await ids(asEditor, `?assignmentId=${a.assignmentId}`),
+    [first, second].sort(),
+    "with the filter only that quiz's attempts, none of another learner's",
+  );
+  assert.deepEqual(await ids(asEditor, `?assignmentId=${b.assignmentId}`), [
+    onB,
+  ]);
+  assert.deepEqual(
+    await ids(other.asEditor, `?assignmentId=${b.assignmentId}`),
+    [],
+    "a quiz this learner never took is an empty list",
+  );
+  assert.deepEqual(
+    await ids(other.asEditor, `?assignmentId=${a.assignmentId}`),
+    [strangers],
+  );
+  assert.deepEqual(
+    await ids(asEditor, "?assignmentId=00000000-0000-4000-8000-000000000000"),
+    [],
+    "an unknown quiz is an empty list",
+  );
+  const bad = await asEditor.get("/v1/me/quizzes/history?assignmentId=nope");
+  assert.equal(bad.status, 400, failure(bad));
 });
 
 await test("the extension's token resumes the attempt started on the website", async () => {

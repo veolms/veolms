@@ -15,6 +15,7 @@ import {
   quizAnswerSyncResponseSchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
+  quizHistoryQuerySchema,
   quizHistoryResponseSchema,
   quizPricingPreviewResponseSchema,
   quizResultSchema,
@@ -473,6 +474,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listMyQuizHistory",
         tags: ["Quizzes"],
+        querystring: quizHistoryQuerySchema,
         response: {
           200: jsonResponse("Quiz history", quizHistoryResponseSchema),
           ...errors,
