@@ -255,8 +255,8 @@ describe("page script", () => {
     assert.deepEqual(run("BODY", "1"), [{ type: "pick", n: 1 }]);
   });
 
-  /** A page with a written question, and its handlers by event name. */
-  const written = () => {
+  /** A page with a written question, and its handlers by event name. The box was drawn showing `shown`; "my idea" is typed in it. */
+  const written = (shown = "") => {
     const posted: unknown[] = [];
     const handlers: Record<string, (e: unknown) => void> = {};
     const q = question(1, "short_answer");
@@ -264,7 +264,7 @@ describe("page script", () => {
     const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
       html(asked(session([q, question(2)]))),
     )![1]!;
-    const box = { id: "answer", value: "my idea" };
+    const box = { id: "answer", value: "my idea", defaultValue: shown };
     runInNewContext(script, {
       acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
       document: {
@@ -306,6 +306,60 @@ describe("page script", () => {
     p.handlers.click?.({ target: { closest: () => null } });
     p.handlers.change?.({ target: p.box });
     assert.deepEqual(p.sent(), [{ type: "text", value: "my idea" }]);
+  });
+
+  // The order a real browser uses for a press: mousedown (the box loses focus, so change), mouseup, click.
+  const offButton = { target: { closest: () => null } };
+
+  it("a press on a button sends the written answer once, then its own message", () => {
+    const p = written();
+    p.handlers.mousedown?.(p.button("next"));
+    p.handlers.change?.({ target: p.box });
+    p.handlers.mouseup?.(p.button("next"));
+    p.handlers.click?.(p.button("next"));
+    assert.deepEqual(p.sent(), [
+      { type: "text", value: "my idea" },
+      { type: "next" },
+    ]);
+  });
+
+  it("a press let go away from the button still sends the written answer", () => {
+    const p = written();
+    p.handlers.mousedown?.(p.button("next"));
+    p.handlers.change?.({ target: p.box });
+    p.handlers.mouseup?.(offButton); // the click then lands on a common parent, not the button
+    p.handlers.click?.(offButton);
+    assert.deepEqual(p.sent(), [{ type: "text", value: "my idea" }]);
+  });
+
+  it("a press whose release the page never sees does not hold back a later Tab out of the box", () => {
+    const p = written();
+    p.handlers.mousedown?.(p.button("next"));
+    p.handlers.change?.({ target: p.box }); // sent by nobody yet: the press is on
+    assert.deepEqual(p.sent(), []);
+    p.handlers.keydown?.({ key: "Tab" }); // back to the box by keyboard
+    p.handlers.change?.({ target: p.box });
+    assert.deepEqual(p.sent(), [{ type: "text", value: "my idea" }]);
+  });
+
+  it("a press sends no written answer that is already what the page showed", () => {
+    const p = written("my idea");
+    p.handlers.mousedown?.(p.button("next"));
+    p.handlers.mouseup?.(p.button("next"));
+    p.handlers.click?.(p.button("next"));
+    assert.deepEqual(p.sent(), [{ type: "next" }]);
+  });
+
+  it("a written answer sent when the box lost focus is not sent again by the next press", () => {
+    const p = written();
+    p.handlers.change?.({ target: p.box });
+    p.handlers.mousedown?.(p.button("submit"));
+    p.handlers.mouseup?.(p.button("submit"));
+    p.handlers.click?.(p.button("submit"));
+    assert.deepEqual(p.sent(), [
+      { type: "text", value: "my idea" },
+      { type: "submit" },
+    ]);
   });
 
   it("keys do nothing while typing, or with a modifier, or outside 1 to 4", () => {

@@ -57,13 +57,17 @@ label{color:var(--vscode-descriptionForeground);font-size:12px}
 .nav .ghost,.nav .big{flex:1}
 `;
 
-// A written answer goes out when the box loses focus. Pressing a button also takes the focus, and the page redraws
-// when the answer arrives, which would eat the press: so a press sends the answer itself, just before its own message.
-const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false;
+// A written answer goes out when the box loses focus, and only when it changed. Pressing a button also takes the focus,
+// and the page redraws when the answer arrives, which would eat the press: so a press holds the answer back and sends it
+// when the button is let go (wherever that is) or clicked, just before the button's own message. A key press ends a press
+// whose release never reached the page.
+const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
+const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
-document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const a=document.getElementById("answer");if(a)vs.postMessage({type:"text",value:a.value});const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
-document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)vs.postMessage({type:"text",value:t.value})});
-document.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
+document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;flush();const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)flush()});
+document.addEventListener("keydown",e=>{pressing=false;if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
 
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 
