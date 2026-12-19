@@ -18,13 +18,16 @@ ok() { printf '    %s✓%s %s\n' "$green" "$reset" "$1"; }
 warn() { printf '    %s!%s %s\n' "$yellow" "$reset" "$1"; }
 fail() { printf '\n%s✗ %s%s\n' "$red" "$1" "$reset" >&2; [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2; exit 1; }
 
-DOMAIN=""; NAME=""; YES=""; IMAGE=""
+DOMAIN=""; NAME=""; YES=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --image) IMAGE="$2"; shift 2 ;;
+    --admin-name) ADMIN_NAME="$2"; shift 2 ;;
+    --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
+    --admin-phone) ADMIN_PHONE="$2"; shift 2 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) fail "Unknown option: $1" "Run ./install.sh --help" ;;
   esac
@@ -79,7 +82,9 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 NAME="${NAME:-${ACADEMY_NAME:-My Academy}}"
 
 if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
-  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}')
+  # "|| true": a domain with no A record yet makes getent fail, and under
+  # set -e + pipefail that would end the install here without a word.
+  dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}' || true)
   my_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
   if [ -z "$dns_ip" ]; then
     warn "$DOMAIN does not point anywhere yet. Add an A record for it to this server's IP${my_ip:+ ($my_ip)} first."
@@ -191,7 +196,34 @@ port_suffix=""; [ "${HTTPS_PORT:-443}" != "443" ] && port_suffix=":${HTTPS_PORT}
 printf '\n%s%s Your academy is online.%s\n\n' "$green" "$bold" "$reset"
 # Setup answers 403 once the first administrator exists; the link is then dead.
 setup_status="$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/verify-token',{method:'POST',headers:{'content-type':'application/json'},body:'{\"token\":\"x\"}'}).then(r=>console.log(r.status)).catch(()=>console.log(0))" 2>/dev/null || true)"
-if [ "$setup_status" = "403" ]; then
+
+# The first administrator is made here, so nobody needs a setup page. Without
+# a terminal (or without the answers) the one-time setup link is printed.
+admin_done=""
+if [ "$setup_status" != "403" ]; then
+  if [ -z "$ADMIN_EMAIL" ] && [ -z "$YES" ] && [ -t 0 ]; then
+    printf '  Create your admin account now. You are the owner; you sign in with it.\n'
+    printf '    Your name\n    > '; read -r ADMIN_NAME
+    printf '    Your email (sign-in codes are sent here)\n    > '; read -r ADMIN_EMAIL
+    printf '    Mobile number with country code, optional (press Enter to skip)\n    > '; read -r ADMIN_PHONE
+  fi
+  if [ -n "$ADMIN_NAME" ] && [ -n "$ADMIN_EMAIL" ]; then
+    admin_result="$(docker compose --env-file .env exec -T \
+      -e ADMIN_NAME="$ADMIN_NAME" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PHONE="$ADMIN_PHONE" \
+      api node --input-type=module - < create-admin.mjs 2>&1 || true)"
+    if [ "$(printf '%s' "$admin_result" | tail -1)" = "OK" ]; then
+      admin_done=1
+    else
+      warn "Could not create the admin account here: $(printf '%s' "$admin_result" | tail -1)"
+      warn "Use the setup link below instead."
+    fi
+  fi
+fi
+if [ -n "$admin_done" ]; then
+  ok "Admin account created for $ADMIN_EMAIL"
+  printf '\n  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
+  printf '  Until you set up email, your sign-in code appears here: %s./veolms codes%s\n' "$bold" "$reset"
+elif [ "$setup_status" = "403" ]; then
   printf '  Sign in at:\n\n    %shttps://%s%s%s\n\n' "$bold" "$DOMAIN" "$port_suffix" "$reset"
 else
   printf '  Open this link to create your admin account (it works once):\n\n'

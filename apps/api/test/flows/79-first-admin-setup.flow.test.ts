@@ -14,6 +14,8 @@ const base = new URL(
 );
 base.pathname += "_setup";
 process.env.FLOW_TEST_DATABASE_URL = base.toString();
+// The name the installer was given; the setup page does not ask for it again.
+process.env.ACADEMY_NAME = "Installer Academy";
 
 const { FLOW_DATABASE_URL } = await import("./setup/flow-env.ts");
 const { rebuildTestDatabase } = await import("./setup/flow-database.ts");
@@ -45,10 +47,10 @@ await test("the first administrator is created on a new install, and setup then 
   });
   assert.equal(registered.status, 201, JSON.stringify(registered.body.error));
 
-  const academy = await browser.post("/v1/auth/academy", {
-    name: "New Install Academy",
-  });
+  // As the setup page does: no name sent, so the installer's name is used.
+  const academy = await browser.post<{ name: string }>("/v1/auth/academy", {});
   assert.equal(academy.status, 200, JSON.stringify(academy.body.error));
+  assert.equal(academy.body.data?.name, "Installer Academy");
   assert.equal((await browser.post("/v1/auth/setup/finish")).status, 200);
 
   const me = await browser.get<{ roles: string[] }>("/v1/auth/me");

@@ -18,6 +18,8 @@ How a setup goes:
 6. Set up each extra the creator chose at the start with configure_feature, one at a time. If a test fails, read what it says, explain the likely cause in one sentence, and run configure_feature again so they can correct it. If they skip one, move on.
 7. Finish with a short summary: the academy address; that the one-time setup link creates their administrator account (it was shown to them); what was set up and tested; what is left and the exact command to do it later (npx veolms-deploy settings <feature>); that two-step sign-in with Google Authenticator or any authenticator app is built in and is offered when they first sign in as admin (no key needed); and that ./veolms backup in /opt/veolms saves the database.
 
+For storage, always offer VeoLMS Media first: it is the recommended choice (it stores, encodes, protects and streams course video, with delivery included). Use configure_feature storage. Use storage_own only when the creator says they want their own bucket (Cloudflare R2, Amazon S3, Backblaze B2 or similar); say that protected course video from their own bucket needs the VeoLMS delivery service, which is not in the self-hosted package yet.
+
 If email is not set up, tell them sign-in codes can be read on the server with: cd /opt/veolms && ./veolms codes
 
 If VeoLMS is already installed and running, do not install again: check it with academy_status, set up what they asked for, and update only if they ask. If an earlier install failed, find and fix the cause first, then call install_veolms with again: true (it keeps settings and data).
@@ -35,6 +37,7 @@ const EXTRA_NAMES: Record<FeatureId, string> = {
   email: "email",
   google_sign_in: "google_sign_in",
   storage: "storage",
+  storage_own: "storage_own",
   payments: "payments",
   cloudflare_dns: "cloudflare_dns",
 };

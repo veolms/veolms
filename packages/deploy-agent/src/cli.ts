@@ -210,9 +210,16 @@ async function promptFeature(
       step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
     );
   console.log(dim(`  Guide: ${feature.guide}`));
+  const other = feature.alternative;
+  if (other) console.log(`  ${other.label}`);
   const go = (
-    await ask("Press Enter when you have them, or type skip", "")
+    await ask(
+      `Press Enter when you have them,${other ? ` type ${other.word} for the other way,` : ""} or type skip`,
+      "",
+    )
   ).toLowerCase();
+  if (other && go === other.word)
+    return promptFeature(FEATURES[other.id], domain);
   if (["skip", "s", "n", "no"].includes(go)) return null;
   const values: Record<string, string> = {};
   for (const field of feature.fields) {
@@ -283,7 +290,7 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
   ["2", "google_sign_in", "Sign in with Google"],
-  ["3", "storage", "Video and file storage"],
+  ["3", "storage", "Video and file storage (VeoLMS Media recommended)"],
   ["4", "payments", "Razorpay payments"],
 ];
 
@@ -311,6 +318,18 @@ async function pickExtras(
   return EXTRAS.filter(([number]) => picked.includes(number)).map(
     ([, id]) => id,
   );
+}
+
+async function pickStorage(): Promise<FeatureId[]> {
+  if (!process.stdin.isTTY) return [];
+  console.log(
+    `\n  ${bold("Video and file storage")}  Your course videos and files need a home. ${bold("VeoLMS Media")} is recommended: it stores, encodes, protects and streams your videos.`,
+  );
+  const yes = await confirm(
+    "Connect it now? (You can instead use your own bucket in the next step)",
+    true,
+  );
+  return yes ? ["storage"] : [];
 }
 
 async function main() {
@@ -572,10 +591,13 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
 
   if (command === "extras") {
     if (!domainNow) throw new Error("VeoLMS is not installed here yet.");
-    const extras = await pickExtras(
-      values.with,
-      "Set up more now? You are asked only for the keys, and each one is tested.",
-    );
+    // Only video and file storage is asked right after the install, with
+    // VeoLMS Media as the recommended default. Email, Google and payments
+    // wait for later (./veolms settings).
+    const extras =
+      values.with !== undefined
+        ? await pickExtras(values.with)
+        : await pickStorage();
     for (const id of extras) {
       const result = await runTool(context, "configure_feature", {
         feature: id,
@@ -583,7 +605,8 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
       console.log(`\n${forPerson(result.output).replace(/^/gm, "  ")}`);
     }
     const left = (Object.keys(FEATURES) as FeatureId[]).filter(
-      (id) => id !== "cloudflare_dns" && !extras.includes(id),
+      (id) =>
+        id !== "cloudflare_dns" && id !== "storage_own" && !extras.includes(id),
     );
     if (left.length)
       console.log(

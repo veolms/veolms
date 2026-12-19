@@ -167,10 +167,11 @@ export function createSetupService({
 
     const existing = await academyRepository.findAcademy(database);
     const academyId = existing?.id || crypto.randomUUID();
+    const name = input.name?.trim() || config.ACADEMY_NAME;
 
     await academyRepository.upsertAcademy(database, {
       id: academyId,
-      name: input.name,
+      name,
       logoUrl: input.logoUrl || null,
       customDomain: input.customDomain || null,
       exists: Boolean(existing),
@@ -179,7 +180,7 @@ export function createSetupService({
 
     return {
       id: academyId,
-      name: input.name,
+      name,
       logoUrl: input.logoUrl || null,
       customDomain: input.customDomain || null,
       setupCompleted: false,

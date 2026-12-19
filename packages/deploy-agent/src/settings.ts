@@ -9,7 +9,12 @@ import { shellQuote, type Shell } from "./shell.ts";
  */
 
 export type FeatureId =
-  "email" | "google_sign_in" | "storage" | "payments" | "cloudflare_dns";
+  | "email"
+  | "google_sign_in"
+  | "storage"
+  | "storage_own"
+  | "payments"
+  | "cloudflare_dns";
 
 export interface SettingField {
   key: string;
@@ -36,6 +41,8 @@ export interface Feature {
   fields: SettingField[];
   /** Saved as they are, with the creator's values. */
   fixed?: Record<string, string>;
+  /** Another way to set this up: the creator types `word` to take it. */
+  alternative?: { word: string; id: FeatureId; label: string };
 }
 
 const VEOLMS_DIR = "/opt/veolms";
@@ -121,9 +128,60 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   storage: {
     id: "storage",
-    title: "Video and file storage",
-    why: "Videos, PDFs and pictures are kept in an S3-compatible bucket, not on the server's disk.",
-    guide: "https://veolms.org/docs/media/storage",
+    title: "Video and file storage: VeoLMS Media (recommended)",
+    why: "Videos, PDFs and pictures are kept outside the server's disk. VeoLMS Media stores, encodes, protects and streams your course videos, and delivery is included in one monthly price. Building the same on your own costs days of work and per-gigabyte delivery fees.",
+    guide: "https://veolms.org/docs/self-host/storage",
+    alternative: {
+      word: "own",
+      id: "storage_own",
+      label:
+        "Not using VeoLMS Media? Type own to use your own bucket (Cloudflare R2, Amazon S3, Backblaze B2 or similar).",
+    },
+    steps: () => [
+      "Sign in to VeoLMS Media (veolms.org/docs/media) and open Connect an academy. It shows the values below.",
+      "  VeoLMS Media is in early access: copy the exact values from your dashboard.",
+    ],
+    fields: [
+      {
+        key: "STORAGE_ENDPOINT",
+        label: "Storage endpoint",
+        defaultValue: () => "https://storage.media.veolms.org",
+        pattern: /^https?:\/\/[^\s'"]+$/,
+        patternHelp: "a URL starting with https://",
+      },
+      {
+        key: "STORAGE_BUCKET",
+        label: "Library ID",
+        hint: "shown as the bucket in your VeoLMS Media dashboard",
+        pattern: /^[a-z0-9][a-z0-9.-]{1,62}$/,
+        patternHelp: "lowercase letters, numbers, dots and dashes",
+      },
+      { key: "STORAGE_ACCESS_KEY_ID", label: "Access key" },
+      {
+        key: "STORAGE_SECRET_ACCESS_KEY",
+        label: "Secret key",
+        secret: true,
+      },
+      {
+        key: "STORAGE_REGION",
+        label: "Region",
+        defaultValue: () => "auto",
+      },
+      {
+        key: "MEDIACONVERT_ENDPOINT",
+        label: "Encoding endpoint",
+        hint: "turns uploaded lessons into streaming video",
+        defaultValue: () => "https://api.media.veolms.org/2017-08-29",
+        pattern: /^https?:\/\/[^\s'"]+$/,
+        patternHelp: "a URL starting with https://",
+      },
+    ],
+  },
+  storage_own: {
+    id: "storage_own",
+    title: "Video and file storage: your own bucket",
+    why: "Videos, PDFs and pictures are kept in an S3-compatible bucket you own, not on the server's disk. Protected course video streaming from your own bucket needs the VeoLMS delivery service, which is not in the self-hosted package yet.",
+    guide: "https://veolms.org/docs/self-host/storage",
     steps: () => [
       "Create a bucket at any S3-compatible service. Cloudflare R2 is cheapest for video (no download fees):",
       "  Cloudflare dashboard → R2 → Create bucket. Then R2 → Manage API tokens → Create API token with Object Read & Write for that bucket.",
@@ -311,7 +369,8 @@ const mail = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, sec
         env: values.TEST_TO ? { TEST_TO: values.TEST_TO } : {},
       });
     }
-    case "storage": {
+    case "storage":
+    case "storage_own": {
       const script = `
 const s3 = require("@aws-sdk/client-s3");
 const client = new s3.S3Client({ endpoint: process.env.STORAGE_ENDPOINT, region: process.env.STORAGE_REGION || "auto", forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true", credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY_ID, secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY } });
