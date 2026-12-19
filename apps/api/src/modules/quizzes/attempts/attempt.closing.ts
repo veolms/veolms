@@ -386,6 +386,7 @@ export async function gradeLockedAttempt(
     max_score: maxScore,
     score_percentage: percentage,
     is_passed: passed,
+    pass_percentage: Number(assignment.pass_percentage),
   });
 
   await publishOutcome(trx, {

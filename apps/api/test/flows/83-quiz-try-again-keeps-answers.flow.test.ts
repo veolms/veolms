@@ -1264,6 +1264,60 @@ await test("an untouched retry closed by the next start leaves no answers behind
   assert.equal(await savedAnswerCount(third.id), 3);
 });
 
+await test("a result keeps the pass mark that applied when it was graded", async () => {
+  const { assignmentId, learner } = await freshAssignment("tryagain22", 4);
+  const { result: one } = await takeQuiz(learner, assignmentId, FIRST_TRY);
+  assert.equal(one.passed, false);
+  assert.equal(one.passPercentage, 70);
+
+  // The teacher lowers the pass mark below this try's score afterwards.
+  const lowered = await admin.patch(`/v1/quiz-assignments/${assignmentId}`, {
+    passPercentage: 60,
+  });
+  assert.equal(lowered.status, 200, failure(lowered));
+  const read = await learner.get<QuizResult>(
+    `/v1/quiz-attempts/${one.attemptId}/result`,
+  );
+  assert.equal(read.body.data!.passPercentage, 70, "the mark it was graded by");
+  assert.equal(read.body.data!.passed, false);
+
+  // A try graded after the change records the new mark.
+  const second = await startAttempt(learner, assignmentId);
+  const two = await submitAttempt(learner, second.id);
+  assert.equal(two.passPercentage, 60);
+  assert.equal(two.passed, true);
+  const rows = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["attempt_number", "pass_percentage"])
+    .where("assignment_id", "=", assignmentId)
+    .orderBy("attempt_number")
+    .execute();
+  assert.deepEqual(
+    rows.map((row) => Number(row.pass_percentage)),
+    [70, 60],
+  );
+});
+
+await test("a try the AI finishes scoring also records the pass mark", async () => {
+  await aiOn();
+  const { assignmentId, learner } = await writtenAssignment("tryagain23");
+  jevReplies = [{ score: 2, confidence: 0.9 }];
+  const first = await startAttempt(learner, assignmentId);
+  const one = await answerWritten(learner, first, {
+    choice: "Synchronous code",
+    written: { [WAIT]: "Use a Promise" },
+  });
+  assert.equal(one.status, "graded");
+  const row = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["pass_percentage", "is_passed"])
+    .where("id", "=", first.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(Number(row.pass_percentage), 70);
+  assert.equal(row.is_passed, true);
+  await aiOff();
+});
+
 await aiOff();
 
 await flow.close();

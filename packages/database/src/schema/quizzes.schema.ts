@@ -120,6 +120,8 @@ export interface QuizAttemptTable {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** The pass mark `is_passed` was judged by; null before it is graded. */
+  pass_percentage: number | null;
   /** Written-answer scoring: tries so far, when to try next, who holds it. */
   grading_tries: Generated<number>;
   grading_next_at: Date | null;

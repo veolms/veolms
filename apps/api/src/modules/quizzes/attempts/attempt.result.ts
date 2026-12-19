@@ -12,6 +12,7 @@ import {
 } from "../grading/written-grade.presenter.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 import { incompleteReason } from "./attempt.rules.ts";
 
 type FeedbackMode = "after_submit" | "after_attempt" | "never";
@@ -24,6 +25,8 @@ interface ResultAttempt {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** The pass mark `is_passed` was judged by, when it was kept. */
+  pass_percentage?: number | string | null;
   /** Set while the AI is to score the written answers. */
   grading_next_at?: Date | null;
 }
@@ -137,7 +140,7 @@ export function presentAttemptResult(input: {
         questions.reduce((sum, question) => sum + Number(question.points), 0),
     ),
     percentage: Number(attempt.score_percentage ?? 0),
-    passPercentage: Number(assignment.pass_percentage),
+    passPercentage: passMarkOf(attempt, assignment),
     previousAttempt: input.previousAttempt ?? null,
     passed: Boolean(attempt.is_passed),
     status: attempt.status,

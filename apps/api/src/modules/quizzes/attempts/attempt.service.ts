@@ -32,6 +32,7 @@ import {
   type GradedAttempt,
 } from "./attempt.closing.ts";
 import { loadLastTry, previousAttemptOf } from "./attempt.last-try.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
 import { answerIssues } from "./attempt.rules.ts";
 
@@ -321,7 +322,7 @@ export function createAttemptService(options: QuizServiceOptions) {
       // The countdown is measured against this, not the device clock.
       serverNow: new Date().toISOString(),
       writtenScoredByAi,
-      passPercentage: Number(assignment.pass_percentage),
+      passPercentage: passMarkOf(attempt, assignment),
       lastTry:
         source && last
           ? {

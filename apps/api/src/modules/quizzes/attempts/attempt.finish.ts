@@ -184,6 +184,7 @@ export async function finishAttempt(
     max_score: totals.maxScore,
     score_percentage: totals.percentage,
     is_passed: passed,
+    pass_percentage: Number(assignment.pass_percentage),
     grading_next_at: null,
     grading_lease_until: null,
     grading_since: null,
