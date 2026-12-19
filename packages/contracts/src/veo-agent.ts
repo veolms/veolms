@@ -195,3 +195,8 @@ export type VeoAgentEditRequest = z.infer<typeof veoAgentEditRequestSchema>;
 export const veoAgentPeopleQuerySchema = z.strictObject({
   search: z.string().trim().max(100).optional(),
 });
+
+export type VeoAgentCardListResponse = z.infer<
+  typeof veoAgentCardListResponseSchema
+>;
+export type VeoAgentCardResponse = z.infer<typeof veoAgentCardResponseSchema>;
