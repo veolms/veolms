@@ -166,12 +166,22 @@ fi
 # 3. Start ------------------------------------------------------------------
 if [ -n "$VEOLMS_IMAGE" ]; then
   step "Downloading and starting VeoLMS (first time: 3–6 minutes)"
-  if ! docker compose --env-file .env pull; then
+  # Docker's own per-layer progress is hundreds of lines; show one dot line instead.
+  pull_log="$(mktemp)"
+  docker compose --env-file .env pull --quiet >"$pull_log" 2>&1 &
+  pull_pid=$!
+  printf '    Downloading'
+  while kill -0 "$pull_pid" 2>/dev/null; do printf '.'; sleep 3; done
+  echo
+  if wait "$pull_pid"; then
+    ok "Downloaded"
+  else
     # Offline, or a test image that only exists on this server.
     docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1 \
-      || fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."
+      || { tail -n 5 "$pull_log"; fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."; }
     warn "Could not download a newer image; using the copy already on this server."
   fi
+  rm -f "$pull_log"
 else
   step "Building and starting VeoLMS (first time: 5–10 minutes)"
   docker compose --env-file .env build
