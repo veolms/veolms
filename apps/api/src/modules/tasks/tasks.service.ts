@@ -75,6 +75,21 @@ function resolveExtension(fileName: string, mimeType: string): string {
 const hasObjectStorage = () =>
   Boolean(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY);
 
+/** `bytes=a-b`, `bytes=a-` or `bytes=-n` on a file of `size` bytes. */
+function parseByteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
+  if (!match || (!match[1] && !match[2])) return null;
+  const start = match[1]
+    ? Number(match[1])
+    : Math.max(0, size - Number(match[2]));
+  const end =
+    match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start > end || start >= size ? "unsatisfiable" : { start, end };
+}
+
 const notFound = () =>
   httpError(404, "TASK_NOT_FOUND", "We couldn't find this task.");
 const notFound404 = () =>
@@ -890,7 +905,11 @@ export function createTasksService({
    * A file for its uploader while unsent; once sent, for anyone who may see
    * the task. A signed link when files are in object storage.
    */
-  async function openAttachment(viewerId: string, attachmentId: string) {
+  async function openAttachment(
+    viewerId: string,
+    attachmentId: string,
+    rangeHeader?: string,
+  ) {
     const file = await repository.findAttachment(database, attachmentId);
     if (!file) throw notFound404();
     const allowed = file.task_id
@@ -910,12 +929,29 @@ export function createTasksService({
       return { kind: "redirect" as const, url, maxAge: FILE_LINK_SECONDS - 60 };
     }
     const store = file.chat_upload_id ? chatStore : uploadStore;
-    const stored = await store.get(fileNameOf(file.storage_key));
-    if (!stored) throw notFound404();
+    const name = fileNameOf(file.storage_key);
+    const whole = await store.get(name);
+    if (!whole) throw notFound404();
+    // A video seeks by asking for byte ranges; without them it restarts at 0.
+    const range = parseByteRange(rangeHeader, whole.size);
+    if (range === "unsatisfiable") {
+      whole.stream.destroy();
+      throw httpError(
+        416,
+        "RANGE_NOT_SATISFIABLE",
+        "That part is not in the file.",
+      );
+    }
+    let stored = whole;
+    if (range) {
+      whole.stream.destroy();
+      stored = (await store.get(name, range)) ?? whole;
+    }
     return {
       kind: "stream" as const,
       stream: stored.stream,
       size: stored.size,
+      range: range && stored !== whole ? range : null,
       mimeType: file.mime_type,
       disposition,
     };
