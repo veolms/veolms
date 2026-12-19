@@ -1,0 +1,84 @@
+import * as vscode from "vscode";
+
+import { FLAVOUR } from "./flavour.ts";
+import { OpenFileError } from "./local-fs.ts";
+import type { Notes } from "./notes.ts";
+import type { OpenArgs } from "./tree-model.ts";
+import type { TryLink } from "./try-link.ts";
+
+/** Serves a lesson's notes as a Markdown document for the reading view. */
+export const NOTES_SCHEME = `${FLAVOUR.name}-notes`;
+
+export interface NotesViewDeps {
+  notes: Pick<Notes, "open" | "tryIt">;
+  focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
+  /** A folder of code examples was made: Run works for its files. */
+  registerExamples(folder: string): void;
+  showInfo(message: string): void;
+  showError(message: string): void;
+  log(line: string): void;
+}
+
+/** A lesson's notes in VS Code's own reading view, with "Try it" on each code example. */
+export function createNotesView(deps: NotesViewDeps) {
+  const docs = new Map<string, string>(); // document path -> text
+  const changed = new vscode.EventEmitter<vscode.Uri>();
+
+  async function openNotes(args: OpenArgs): Promise<void> {
+    if (args.kind !== "notes") return;
+    try {
+      const out = await deps.notes.open(args);
+      if (!out) return;
+      if ("message" in out) return deps.showInfo(out.message);
+      const uri = vscode.Uri.from({
+        scheme: NOTES_SCHEME,
+        path: `/${args.lessonId}.md`,
+      });
+      docs.set(uri.path, out.markdown);
+      // A preview that is already open shows the new text.
+      changed.fire(uri);
+      await deps.focus.enter({ folder: "", files: [] });
+      await vscode.commands.executeCommand("markdown.showPreview", uri);
+    } catch (error) {
+      deps.log(`notes: could not open — ${String(error)}`);
+      deps.showError("The notes could not be opened.");
+    }
+  }
+
+  /** Puts the example in a file and opens it beside the notes. It is never run from here. */
+  async function tryIt(link: TryLink): Promise<void> {
+    try {
+      const out = await deps.notes.tryIt(link);
+      if (!out) return;
+      if ("message" in out) return deps.showInfo(out.message);
+      deps.registerExamples(out.folder);
+      await vscode.window.showTextDocument(vscode.Uri.file(out.file), {
+        viewColumn: vscode.ViewColumn.Beside,
+        preview: false,
+      });
+    } catch (error) {
+      deps.log(`notes: Try it did not work — ${String(error)}`);
+      deps.showError(
+        error instanceof OpenFileError
+          ? error.message
+          : "The example could not be opened.",
+      );
+    }
+  }
+
+  return {
+    openNotes,
+    tryIt,
+    register(): vscode.Disposable {
+      return vscode.Disposable.from(
+        changed,
+        vscode.workspace.registerTextDocumentContentProvider(NOTES_SCHEME, {
+          onDidChange: changed.event,
+          provideTextDocumentContent: (uri) => docs.get(uri.path) ?? "",
+        }),
+      );
+    },
+  };
+}
+
+export type NotesView = ReturnType<typeof createNotesView>;

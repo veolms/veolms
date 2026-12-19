@@ -478,6 +478,12 @@ export function createLabs(deps: LabsDeps) {
 
   let askedForFolder = false;
 
+  /** The folder this course was set up in on this computer, while that folder is still open. */
+  function setupRoot(site: string, courseId: string): string | undefined {
+    const root = workspaceState.get<string>(`setup:${site}|${courseId}`);
+    return root && folderPaths().includes(root) ? root : undefined;
+  }
+
   /** Where examples go without asking: the course's set-up folder, else the one remembered, else the only (or first) open folder. */
   function quietRoot(site: string, courseId: string): string {
     const paths = folderPaths();
@@ -650,8 +656,8 @@ export function createLabs(deps: LabsDeps) {
     updateRunnable,
     /** A learner's progress can unlock lessons: give a set-up course the new labs. */
     async topUp(site: string, courseId: string): Promise<void> {
-      const root = workspaceState.get<string>(`setup:${site}|${courseId}`);
-      if (!root || !folderPaths().includes(root)) return;
+      const root = setupRoot(site, courseId);
+      if (!root) return;
       try {
         const outline = await model.outline(site, courseId);
         if (!hasLabs(outline)) return;
@@ -675,6 +681,12 @@ export function createLabs(deps: LabsDeps) {
     },
     registerFolder: (folder: string) => {
       known.add(folder);
+      updateRunnable();
+    },
+    setupRoot,
+    /** A folder of code examples was made (a note's Try it): Run works for its files. */
+    registerExamples: (folder: string) => {
+      known.addExamples(folder);
       updateRunnable();
     },
     /** Every known lab folder of the signed-in site, brought in line with its online draft. */

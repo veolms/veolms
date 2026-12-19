@@ -7,6 +7,7 @@ import { createDeepLink } from "../deeplink.ts";
 import { createPanel, embedAddress } from "../panel.ts";
 import { SiteList } from "../sites.ts";
 import { lockMessage, type OpenArgs } from "../tree-model.ts";
+import { tryLinkUri, type TryLink } from "../try-link.ts";
 
 const KNOWN = "https://learn.example.com";
 const NEW = "https://other.example.org";
@@ -39,6 +40,7 @@ function setup(
     errors: [] as string[],
     signIns: [] as string[],
     opened: [] as OpenArgs[],
+    tried: [] as TryLink[],
   };
   let time = 1_000_000;
   const link = createDeepLink({
@@ -54,6 +56,7 @@ function setup(
     confirm: async (m) => (log.confirms.push(m), opts.confirm ?? true),
     showError: (m) => void log.errors.push(m),
     open: async (args) => void log.opened.push(args),
+    tryIt: async (link) => void log.tried.push(link),
     now: () => time,
   });
   const open = (params: Record<string, string>) =>
@@ -217,6 +220,82 @@ describe("a vscode:// open link", () => {
       "lessonId",
       "site",
     ]);
+  });
+});
+
+describe("a Try it link", () => {
+  const tryLink = (params: Record<string, string> = {}) => {
+    const url = new URL(
+      tryLinkUri("vscode://veolms.veolms", {
+        site: KNOWN,
+        courseId: COURSE,
+        lessonId: LESSON,
+        index: 1,
+      }),
+    );
+    for (const [key, value] of Object.entries(params))
+      url.searchParams.set(key, value);
+    return { path: url.pathname, query: url.search.slice(1) };
+  };
+
+  it("hands the code example to be placed, for a site the learner is signed in to", async () => {
+    const t = setup();
+    await t.link.handleUri(tryLink());
+    assert.deepEqual(t.log.tried, [
+      { site: KNOWN, courseId: COURSE, lessonId: LESSON, index: 1 },
+    ]);
+    assert.deepEqual(t.log.errors, []);
+  });
+
+  it("never opens a lesson, adds a site, asks a question or starts a sign-in", async () => {
+    const t = setup();
+    await t.link.handleUri(tryLink());
+    await t.link.handleUri(tryLink({ site: NEW }));
+    assert.deepEqual(t.log.opened, []);
+    assert.deepEqual(t.log.confirms, []);
+    assert.deepEqual(t.log.signIns, []);
+    assert.deepEqual(t.sites.list(), [KNOWN]);
+    assert.equal(t.sites.active(), KNOWN);
+  });
+
+  it("is refused, with a plain line, for a site that is not signed in", async () => {
+    const t = setup({ signedIn: [] });
+    await t.link.handleUri(tryLink());
+    assert.deepEqual(t.log.tried, []);
+    assert.deepEqual(t.log.signIns, []);
+    assert.deepEqual(t.log.errors, [
+      "Sign in to learn.example.com first, then press Try it again.",
+    ]);
+  });
+
+  const hostile: [string, Record<string, string>][] = [
+    ["a javascript site", { site: "javascript:alert(1)" }],
+    ["a course that is not an id", { course: "../../x" }],
+    ["a lesson with dots in front of its id", { lesson: `../${LESSON}` }],
+    ["a block number below zero", { index: "-1" }],
+    ["a block number with a fraction", { index: "1.5" }],
+    ["a block number that is not a number", { index: "abc" }],
+  ];
+  for (const [name, params] of hostile)
+    it(`is refused with ${name}: nothing is placed, one plain line is shown`, async () => {
+      const t = setup();
+      await t.link.handleUri(tryLink(params));
+      assert.deepEqual(t.log.tried, []);
+      assert.equal(t.log.errors.length, 1);
+    });
+
+  it("is refused for a site the learner did not add", async () => {
+    const t = setup({ signedIn: [KNOWN, NEW] });
+    await t.link.handleUri(tryLink({ site: NEW }));
+    assert.deepEqual(t.log.tried, []);
+    assert.equal(t.log.errors.length, 1);
+  });
+
+  it("is refused for any other site in a fixed-site build", async () => {
+    const t = setup({ fixedSite: "https://procodrr.com", known: [] });
+    await t.link.handleUri(tryLink({ site: "https://www.procodrr.com" }));
+    assert.deepEqual(t.log.tried, []);
+    assert.equal(t.log.errors.length, 1);
   });
 });
 

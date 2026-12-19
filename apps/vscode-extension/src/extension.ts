@@ -28,6 +28,8 @@ import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
+import { createNotes } from "./notes.ts";
+import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
@@ -349,6 +351,7 @@ export async function activate(
     confirm,
     showError,
     open: (args) => panel.open(args),
+    tryIt: (link) => notesView.tryIt(link),
     now: Date.now,
   });
 
@@ -559,7 +562,24 @@ export async function activate(
     showError,
     log: (line) => output.appendLine(line),
   });
-  context.subscriptions.push(focusItem, quiz.register());
+  const notesView = createNotesView({
+    notes: createNotes({
+      api,
+      who: (site) => tokens.account(site),
+      outline: (site, courseId) => model.outline(site, courseId),
+      courseRoot: (site, courseId) => labs.setupRoot(site, courseId),
+      storageRoot,
+      // The reading view does not run command links: "Try it" comes back through the URI handler.
+      linkBase: `${vscode.env.uriScheme}://${context.extension.id}`,
+      log: (line) => output.appendLine(line),
+    }),
+    focus,
+    registerExamples: (folder) => labs.registerExamples(folder),
+    showInfo,
+    showError,
+    log: (line) => output.appendLine(line),
+  });
+  context.subscriptions.push(focusItem, quiz.register(), notesView.register());
   try {
     // Before labs.resume(), so a resumed openLab cannot race the restore.
     await focus.restoreIfLeftOpen();
@@ -610,6 +630,17 @@ export async function activate(
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const parts = { path: uri.path, query: uri.query };
+        if (parts.path === "/try") {
+          // One example file, opened. Nothing else about the window changes.
+          try {
+            await deepLink.handleUri(parts);
+          } catch (error) {
+            showError(
+              error instanceof Error ? error.message : "The link did not work.",
+            );
+          }
+          return;
+        }
         try {
           if (parts.path === "/open") {
             await deepLink.handleUri(parts);
@@ -671,6 +702,9 @@ export async function activate(
     ),
     vscode.commands.registerCommand(id("quizPick"), (index: unknown) =>
       quiz.pickKey(index),
+    ),
+    vscode.commands.registerCommand(id("openNotes"), (args: OpenArgs) =>
+      notesView.openNotes(args),
     ),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
     vscode.commands.registerCommand(id("enterFocus"), async () => {
