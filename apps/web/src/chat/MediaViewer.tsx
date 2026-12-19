@@ -33,6 +33,7 @@ import { usePhotoZoom } from "../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
+import { markDrawerOpen } from "../components/ui/drawerPresence";
 
 /**
  * Full screen photos, videos and documents (WhatsApp's media viewer): the
@@ -69,6 +70,9 @@ export function MediaViewer({
   onAction?: (action: ViewerAction, item: ViewableMedia) => void;
 }) {
   useBackDismiss({ open: true, onDismiss: onClose });
+  // Step the learning mini-player out of the HTML top layer while the media
+  // viewer is open so it never floats above full-screen photos or videos.
+  useEffect(() => markDrawerOpen(), []);
   const item = items[index];
   const phone = usePhoneLayout();
   const platform = usePlatform();
