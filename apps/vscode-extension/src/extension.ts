@@ -28,11 +28,20 @@ import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
+import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
+
+/** Runs a command and gives back what it printed. */
+const execNode = (command: string, args: string[]) =>
+  new Promise<string>((resolve, reject) =>
+    execFile(command, args, { timeout: 5000 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    ),
+  );
 
 export async function activate(
   context: vscode.ExtensionContext,
@@ -155,19 +164,18 @@ export async function activate(
     showError,
     log: (line) => output.appendLine(line),
     openRunTests: (args) => panel.open(args),
-    enterFocus: (lab) => focus.enter(lab),
+    // A lab on screen ends a quiz: the strip is the lab's again.
+    enterFocus: (lab) => {
+      quiz.end();
+      return focus.enter(lab);
+    },
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
     check: {
       api,
       attempts,
       outbox,
       sealingKey: (site) => loadSealingKey({ api, store: suites }, site),
-      nodeVersion: (node) =>
-        new Promise<string>((resolve, reject) =>
-          execFile(node, ["-v"], { timeout: 5000 }, (error, stdout) =>
-            error ? reject(error) : resolve(stdout),
-          ),
-        ),
+      nodeVersion: (node) => execNode(node, ["-v"]),
       suites,
       terminal,
       harness: context.asAbsolutePath("check-harness.js"),
@@ -402,6 +410,7 @@ export async function activate(
     await api.signOut(site);
     live.signedOut(site);
     void labs.accountChanged(site).catch(() => {});
+    void quiz.accountChanged(site);
     model.refresh();
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
@@ -537,7 +546,20 @@ export async function activate(
       );
     },
   });
-  context.subscriptions.push(focusItem);
+  const quiz = createQuizView({
+    api,
+    who: (site) => tokens.account(site),
+    model,
+    strip,
+    focus,
+    terminal,
+    storageRoot,
+    nodeVersion: execNode,
+    showInfo,
+    showError,
+    log: (line) => output.appendLine(line),
+  });
+  context.subscriptions.push(focusItem, quiz.register());
   try {
     // Before labs.resume(), so a resumed openLab cannot race the restore.
     await focus.restoreIfLeftOpen();
@@ -601,8 +623,10 @@ export async function activate(
         }
         model.refresh();
         syncLive();
-        for (const site of sites.list())
+        for (const site of sites.list()) {
           void labs.accountChanged(site).catch(() => {});
+          void quiz.accountChanged(site);
+        }
         void labs.syncAll();
         void labs.flushAttempts();
         if (parts.path !== "/open") await deepLink.resume();
@@ -612,6 +636,7 @@ export async function activate(
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
         void labs.accountChanged(site).catch(() => {});
+        void quiz.accountChanged(site);
         model.refresh();
       }),
     },
@@ -641,6 +666,12 @@ export async function activate(
     }),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
+    vscode.commands.registerCommand(id("openQuiz"), (args: OpenArgs) =>
+      quiz.openQuiz(args),
+    ),
+    vscode.commands.registerCommand(id("quizPick"), (index: unknown) =>
+      quiz.pickKey(index),
+    ),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
     vscode.commands.registerCommand(id("enterFocus"), async () => {
       const file = vscode.window.activeTextEditor?.document.uri;
@@ -648,15 +679,20 @@ export async function activate(
         file?.scheme === "file"
           ? await labs.labForFile(file.fsPath)
           : undefined;
-      if (found)
+      if (found) {
+        quiz.end();
         await focus.enter({
           folder: found.folder,
           files: Object.keys(found.state.files).map((f) =>
             join(found.folder, f),
           ),
         });
+      }
     }),
-    vscode.commands.registerCommand(id("leaveFocus"), () => focus.leave()),
+    vscode.commands.registerCommand(id("leaveFocus"), async () => {
+      quiz.end();
+      await focus.leave();
+    }),
     { dispose: () => terminal.dispose() },
     markPort,
     labs.onCheckState((e) => {

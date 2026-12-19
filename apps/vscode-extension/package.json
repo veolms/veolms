@@ -40,7 +40,7 @@
           "id": "veolms.strip",
           "name": "Lab",
           "type": "webview",
-          "when": "veolms.focus || veolms.inLab"
+          "when": "veolms.focus || veolms.inLab || veolms.inQuiz"
         }
       ],
       "veolms": [
@@ -118,6 +118,16 @@
         "icon": "$(play)"
       },
       {
+        "command": "veolms.openQuiz",
+        "title": "Take lesson quiz",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.quizPick",
+        "title": "Pick a quiz answer",
+        "category": "VeoLMS"
+      },
+      {
         "command": "veolms.runFile",
         "title": "Run with Node",
         "category": "VeoLMS",
@@ -143,6 +153,30 @@
         "when": "veolms.inLab"
       },
       {
+        "command": "veolms.quizPick",
+        "key": "1",
+        "args": 0,
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+      },
+      {
+        "command": "veolms.quizPick",
+        "key": "2",
+        "args": 1,
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+      },
+      {
+        "command": "veolms.quizPick",
+        "key": "3",
+        "args": 2,
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+      },
+      {
+        "command": "veolms.quizPick",
+        "key": "4",
+        "args": 3,
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+      },
+      {
         "command": "veolms.leaveFocus",
         "key": "escape escape",
         "when": "veolms.focus && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !editorHasSelection && !inlineSuggestionVisible && !referenceSearchVisible && !testing.isPeekVisible && !editorHoverVisible && !notificationToastsVisible && !markersNavigationVisible && !breakpointWidgetVisible && !exceptionWidgetVisible && !linkedEditingInputVisible && !terminalFocus && !inQuickOpen"
@@ -164,6 +198,14 @@
         },
         {
           "command": "veolms.openLab",
+          "when": "false"
+        },
+        {
+          "command": "veolms.openQuiz",
+          "when": "false"
+        },
+        {
+          "command": "veolms.quizPick",
           "when": "false"
         },
         {

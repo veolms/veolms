@@ -10,6 +10,12 @@ import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
+import {
+  parseQuizStripMessage,
+  quizStripHtml,
+  type QuizStripMessage,
+  type QuizStripModel,
+} from "./quiz-strip-html.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
 import {
   parseStripMessage,
@@ -42,6 +48,9 @@ export function createStripView(deps: StripDeps) {
   let viewing:
     { n: number; who: Account; attemptId: string | null } | undefined;
   const tasks = new Map<string, string>(); // hash -> statement
+  // While a quiz is open the strip shows it, not the lab; the quiz view owns the model.
+  let quiz:
+    { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
 
   const labFor = async (): Promise<DocsLab | undefined> => {
     if (!current) return;
@@ -58,6 +67,10 @@ export function createStripView(deps: StripDeps) {
   async function render(): Promise<void> {
     if (!view) return;
     const webview = view.webview;
+    if (quiz) {
+      webview.html = quizStripHtml(quiz.model, deps.nonce(), webview.cspSource);
+      return;
+    }
     if (!current) {
       webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
       return;
@@ -86,6 +99,11 @@ export function createStripView(deps: StripDeps) {
   }
 
   async function handle(raw: unknown): Promise<void> {
+    if (quiz) {
+      const m = parseQuizStripMessage(raw, quiz.model);
+      if (m) quiz.send(m);
+      return;
+    }
     if (!current) return;
     const m = parseStripMessage(
       raw,
@@ -156,6 +174,17 @@ export function createStripView(deps: StripDeps) {
 
   return {
     retarget,
+    /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
+    showQuiz(model: QuizStripModel, send: (m: QuizStripMessage) => void): void {
+      quiz = { model, send };
+      void render();
+    },
+    /** Back to the lab strip. */
+    endQuiz(): void {
+      if (!quiz) return;
+      quiz = undefined;
+      void render();
+    },
     /** The lab's checks arrived: show them if that lab is the one on screen. */
     refresh(labKey: string): void {
       if (current?.labKey === labKey) void render();

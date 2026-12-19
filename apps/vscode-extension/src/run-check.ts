@@ -83,7 +83,7 @@ export interface RunCheckDeps {
   freePort?(): Promise<number>;
 }
 
-const PROGRAM_MS = 1500;
+export const PROGRAM_MS = 1500;
 const POLL_MS = 10_000;
 const POLL_FOR_MS = 120_000;
 
@@ -96,7 +96,7 @@ const timersOf = {
   },
 };
 
-function freePort(): Promise<number> {
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once("error", reject);

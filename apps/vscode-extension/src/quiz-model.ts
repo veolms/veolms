@@ -56,6 +56,17 @@ export function splitPrompt(prompt: string): {
   };
 }
 
+/** The read-only document for a question: its code, or the prompt as Markdown when it has no code. */
+export function questionDoc(
+  assignmentId: string,
+  q: LearnerQuizQuestion,
+): { path: string; text: string } {
+  const { code } = splitPrompt(q.prompt);
+  return code
+    ? { path: `/${assignmentId}/${q.id}${code.ext}`, text: code.code }
+    : { path: `/${assignmentId}/${q.id}.md`, text: q.prompt };
+}
+
 const current = (s: QuizSession) => s.questions[s.index];
 
 export function pick(s: QuizSession, optionIndex: number): QuizSession {

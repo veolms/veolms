@@ -6,6 +6,7 @@ import type { LearnerQuizAttempt, QuizResult } from "@veolms/contracts";
 import {
   move,
   pick,
+  questionDoc,
   resultLines,
   saveBody,
   splitPrompt,
@@ -133,4 +134,26 @@ test("resultLines shows marks when revealed, nothing when hidden", () => {
   assert.equal(hidden.length, 2);
   assert.equal(hidden[1], "Answers are shown after your last attempt.");
   assert.equal(resultLines(result({ feedbackMode: "never" })).length, 1);
+});
+
+test("questionDoc puts the code in a file of its own type, or the prompt in Markdown", () => {
+  const FENCE = "```";
+  const withCode = (language: string) => ({
+    ...question(1, "single_choice"),
+    prompt: `What prints?\n${FENCE}${language}\nconsole.log(1)\n${FENCE}`,
+  });
+  assert.deepEqual(questionDoc("A", withCode("js")), {
+    path: `/A/${uid(1)}.js`,
+    text: "console.log(1)",
+  });
+  assert.equal(questionDoc("A", withCode("ts")).path, `/A/${uid(1)}.ts`);
+  assert.equal(questionDoc("A", withCode("")).path, `/A/${uid(1)}.txt`);
+  const plain = {
+    ...question(2, "true_false"),
+    prompt: "Is 1 odd?\nYes or no.",
+  };
+  assert.deepEqual(questionDoc("A", plain), {
+    path: `/A/${uid(2)}.md`,
+    text: "Is 1 odd?\nYes or no.",
+  });
 });
