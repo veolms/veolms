@@ -142,7 +142,10 @@ export function findLinks(text: string, files: string[]) {
   return out;
 }
 
-export function createCheckTerminal(name: string): CheckTerminal {
+export function createCheckTerminal(
+  name: string,
+  location?: vscode.TerminalOptions["location"],
+): CheckTerminal {
   // Loaded here so the pure parts above run under plain node in tests.
   const vs = require("vscode") as typeof vscode;
   const core = createPtyCore();
@@ -150,6 +153,7 @@ export function createCheckTerminal(name: string): CheckTerminal {
   core.onData((s) => emitter.fire(s));
   const terminal = vs.window.createTerminal({
     name,
+    ...(location ? { location } : {}),
     pty: {
       onDidWrite: emitter.event,
       open() {},

@@ -582,6 +582,25 @@ describe("opening and the terminal", () => {
     lazy.show();
     assert.equal(made, 2);
   });
+
+  it("a run right after we closed the terminal ourselves uses a new terminal", () => {
+    // A quiz closes its own terminal when it ends; VS Code says so only later.
+    let made = 0;
+    const disposed: number[] = [];
+    const lazy = createLazyTerminal(() => {
+      const n = ++made;
+      return {
+        show() {},
+        dispose: () => void disposed.push(n),
+        onClose() {},
+      } as never;
+    });
+    lazy.show();
+    lazy.dispose();
+    assert.deepEqual(disposed, [1]);
+    lazy.show();
+    assert.equal(made, 2);
+  });
 });
 
 const answerOf = (

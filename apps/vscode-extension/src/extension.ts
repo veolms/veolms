@@ -559,13 +559,20 @@ export async function activate(
       );
     },
   });
+  // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
+  const quizTerminal = createLazyTerminal(() =>
+    createCheckTerminal(FLAVOUR.displayName, {
+      viewColumn: vscode.ViewColumn.Beside,
+      preserveFocus: true,
+    }),
+  );
   const quiz = createQuizView({
     api,
     who: (site) => tokens.account(site),
     model,
     strip,
     focus,
-    terminal,
+    terminal: quizTerminal,
     storageRoot,
     nodeVersion: execNode,
     showInfo,
@@ -735,6 +742,7 @@ export async function activate(
       await focus.leave();
     }),
     { dispose: () => terminal.dispose() },
+    { dispose: () => quizTerminal.dispose() },
     markPort,
     labs.onCheckState((e) => {
       if (e.state.phase === "finished")

@@ -27,7 +27,11 @@ export interface QuizViewDeps {
     endQuiz(): void;
   };
   focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
-  terminal: Pick<CheckTerminal, "show" | "clear" | "write" | "runProgram">;
+  /** The quiz's own terminal, in the editor area: closed when the quiz ends. */
+  terminal: Pick<
+    CheckTerminal,
+    "show" | "clear" | "write" | "runProgram" | "dispose"
+  >;
   /** The extension's global storage: "Run this code" files go under it. */
   storageRoot: string;
   nodeVersion(command: string, args: string[]): Promise<string>;
@@ -71,13 +75,16 @@ export function createQuizView(deps: QuizViewDeps) {
     if (!q) return;
     const doc = questionDoc(active.assignmentId, q, model.session.index);
     const uri = vscode.Uri.from({ scheme: QUIZ_SCHEME, path: doc.path });
-    const before = docs.get(doc.path);
     docs.set(doc.path, doc.text);
-    // A new try can put other code under the same name: an open tab shows it.
-    if (before !== undefined && before !== doc.text) changed.fire(uri);
+    // The same name holds other code in another try or account, and VS Code may still hold the old text.
+    changed.fire(uri);
     if (doc.path === shown) return;
     shown = doc.path;
-    await vscode.window.showTextDocument(uri, { preview: false });
+    // Column one: the run output may have the focus in the column beside.
+    await vscode.window.showTextDocument(uri, {
+      preview: false,
+      viewColumn: vscode.ViewColumn.One,
+    });
     await closeOldTabs();
   }
 
@@ -138,6 +145,7 @@ export function createQuizView(deps: QuizViewDeps) {
     active = last = shown = undefined;
     controller.close();
     running?.abort();
+    deps.terminal.dispose();
     deps.strip.endQuiz();
     void setContext(false);
     void closeOldTabs();

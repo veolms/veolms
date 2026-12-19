@@ -24,7 +24,10 @@ export function createLazyTerminal(
     onInterrupt: (l) => void interrupts.push(l),
     linkProvider: (f, files) => get().linkProvider(f, files),
     onClose: (l) => get().onClose?.(l),
-    dispose: () => real?.dispose(),
+    dispose: () => {
+      real?.dispose();
+      real = undefined; // VS Code reports the close later: the next use must not get this one
+    },
     current: () => real,
   };
 }
