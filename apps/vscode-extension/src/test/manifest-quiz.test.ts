@@ -46,8 +46,12 @@ describe("quiz in the manifest", () => {
           ["4", 3],
         ],
       );
+      // editorTextFocus keeps the keys out of Find, Quick Open and the strip, where a digit is typed or already handled.
       for (const k of keys)
-        assert.equal(k.when, `${own}.inQuiz && resourceScheme == ${own}-quiz`);
+        assert.equal(
+          k.when,
+          `${own}.inQuiz && resourceScheme == ${own}-quiz && editorTextFocus`,
+        );
     }
   });
 

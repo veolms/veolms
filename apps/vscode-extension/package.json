@@ -156,25 +156,25 @@
         "command": "veolms.quizPick",
         "key": "1",
         "args": 0,
-        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
       },
       {
         "command": "veolms.quizPick",
         "key": "2",
         "args": 1,
-        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
       },
       {
         "command": "veolms.quizPick",
         "key": "3",
         "args": 2,
-        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
       },
       {
         "command": "veolms.quizPick",
         "key": "4",
         "args": 3,
-        "when": "veolms.inQuiz && resourceScheme == veolms-quiz"
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
       },
       {
         "command": "veolms.leaveFocus",
