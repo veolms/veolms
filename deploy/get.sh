@@ -30,6 +30,7 @@ main() {
   DIR="${VEOLMS_DIR:-/opt/veolms}"
   REPO="veolms/veolms"
   PASS=""
+  ADMIN_PASS=""
   YES=""
   MODE="${VEOLMS_MODE:-}"
 
@@ -39,6 +40,8 @@ main() {
       --dir) DIR="$2"; shift 2 ;;
       --domain|--name) PASS="$PASS $1 $(quote "$2")"; shift 2 ;;
       --yes|-y) PASS="$PASS --yes"; YES=1; shift ;;
+      --admin-name|--admin-email|--admin-phone) ADMIN_PASS="$ADMIN_PASS $1 $(quote "$2")"; shift 2 ;;
+      --accept-terms) ADMIN_PASS="$ADMIN_PASS --accept-terms"; shift ;;
       --mode) MODE="$2"; shift 2 ;;
       -h|--help) sed -n '2,20p' "$0" 2>/dev/null || echo "See https://veolms.org/docs/self-host/install"; exit 0 ;;
       *) fail "Unknown option: $1" "See https://veolms.org/docs/self-host/install" ;;
@@ -119,7 +122,7 @@ main() {
   # New files replace old ones; your .env, backups and data are never touched.
   $SUDO mkdir -p "$DIR"
   $SUDO cp -R "$work/kit/." "$DIR/"
-  $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" 2>/dev/null || true
+  $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" "$DIR/admin.sh" 2>/dev/null || true
   ok "Installed in $DIR"
 
   cd "$DIR"
@@ -180,7 +183,7 @@ main() {
       # The output is kept in install.log (only root can read it): with AI
       # set-up, it is how the AI sees what went wrong.
       status_file="$work/status"
-      ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
+      ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS --no-admin"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
       $SUDO chmod 600 "$DIR/install.log" 2>/dev/null || true
       if [ "$(cat "$status_file" 2>/dev/null || echo 1)" != "0" ]; then
         if [ -z "$YES" ] && [ "$TTY" != none ]; then
@@ -194,8 +197,9 @@ main() {
         say "    The full output is in $DIR/install.log. Run this command again after fixing the cause."
         exit 1
       fi
-      # Email, Google sign-in, storage, payments: asked one by one, each tested.
+      # Video storage first, then the first administrator (terms and a Google link).
       if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras || true; fi
+      run_tty "$SUDO bash ./admin.sh$ADMIN_PASS${YES:+ --yes}" || true
       ;;
   esac
 }
