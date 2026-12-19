@@ -210,9 +210,16 @@ async function promptFeature(
       step.startsWith("  ") ? dim(`    ${step.trim()}`) : `  • ${step}`,
     );
   console.log(dim(`  Guide: ${feature.guide}`));
+  const other = feature.alternative;
+  if (other) console.log(`  ${other.label}`);
   const go = (
-    await ask("Press Enter when you have them, or type skip", "")
+    await ask(
+      `Press Enter when you have them,${other ? ` type ${other.word} for the other way,` : ""} or type skip`,
+      "",
+    )
   ).toLowerCase();
+  if (other && go === other.word)
+    return promptFeature(FEATURES[other.id], domain);
   if (["skip", "s", "n", "no"].includes(go)) return null;
   const values: Record<string, string> = {};
   for (const field of feature.fields) {
@@ -283,7 +290,7 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
   ["2", "google_sign_in", "Sign in with Google"],
-  ["3", "storage", "Video and file storage"],
+  ["3", "storage", "Video and file storage (VeoLMS Media recommended)"],
   ["4", "payments", "Razorpay payments"],
 ];
 
@@ -583,7 +590,8 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
       console.log(`\n${forPerson(result.output).replace(/^/gm, "  ")}`);
     }
     const left = (Object.keys(FEATURES) as FeatureId[]).filter(
-      (id) => id !== "cloudflare_dns" && !extras.includes(id),
+      (id) =>
+        id !== "cloudflare_dns" && id !== "storage_own" && !extras.includes(id),
     );
     if (left.length)
       console.log(

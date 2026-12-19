@@ -172,3 +172,23 @@ test("values are checked before they are saved", () => {
   assert.match(checkValue(pass, "a'b") ?? "", /' character/);
   assert.match(checkValue(pass, "") ?? "", /needed/);
 });
+
+test("storage recommends VeoLMS Media first and offers an own bucket instead", () => {
+  const media = FEATURES.storage;
+  assert.match(media.title, /VeoLMS Media/);
+  assert.match(media.title, /recommended/);
+  assert.equal(media.alternative?.id, "storage_own");
+  const keys = (id: "storage" | "storage_own") =>
+    FEATURES[id].fields.map((field) => field.key);
+  // VeoLMS Media also needs its encoding endpoint; an own bucket has none.
+  assert.ok(keys("storage").includes("MEDIACONVERT_ENDPOINT"));
+  assert.ok(!keys("storage_own").includes("MEDIACONVERT_ENDPOINT"));
+  const endpoint = media.fields.find((f) => f.key === "STORAGE_ENDPOINT")!;
+  assert.equal(
+    endpoint.defaultValue?.("x.test"),
+    "https://storage.media.veolms.org",
+  );
+  // Both ways save into the same settings, so one test proves either.
+  for (const key of keys("storage_own"))
+    assert.ok(keys("storage").includes(key));
+});
