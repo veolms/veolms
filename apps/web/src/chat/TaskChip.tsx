@@ -95,7 +95,7 @@ export function TaskChip({
           );
         })}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onOpen}>
+        <DropdownMenuItem dismissBeforeClick onClick={onOpen}>
           <ArrowSquareOut size={18} aria-hidden="true" /> Open task
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onForward}>
