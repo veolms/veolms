@@ -56,6 +56,8 @@ export interface PushSender {
   process(options?: {
     /** Hold originals for enabled schedules fail-closed (opening incomplete). */
     holdEnabledSchedules?: boolean;
+    /** Narrow the fail-closed hold to these affected accounts when known. */
+    holdScheduleUserIds?: readonly string[];
   }): Promise<PushSendResult>;
   /** Hourly upkeep: stale and signed-out installs, old queue rows. */
   maintain(
@@ -261,7 +263,10 @@ export function createPushSender({
   }
 
   async function process(
-    options: { holdEnabledSchedules?: boolean } = {},
+    options: {
+      holdEnabledSchedules?: boolean;
+      holdScheduleUserIds?: readonly string[];
+    } = {},
   ): Promise<PushSendResult> {
     const result: PushSendResult = {
       sent: 0,
@@ -280,6 +285,7 @@ export function createPushSender({
       leaseUntil,
       maxAttempts: config.maxAttempts,
       holdEnabledSchedules: options.holdEnabledSchedules === true,
+      holdScheduleUserIds: options.holdScheduleUserIds ?? [],
     });
     if (claimed.length === 0) return result;
 

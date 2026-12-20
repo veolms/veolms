@@ -164,6 +164,12 @@ export interface NotificationQuietHoursProcessingResult {
    * following claims must hold originals for enabled schedules fail-closed.
    */
   openingIncomplete: boolean;
+  /**
+   * Accounts whose current-window coverage could not be established this
+   * pass. Empty while `openingIncomplete` is true means the pass failed
+   * before the affected accounts could be identified.
+   */
+  openingIncompleteUserIds: string[];
 }
 
 /** One global finalizer at a time across API processes (transaction-scoped). */
@@ -1602,7 +1608,9 @@ export function createNotificationService({
       recovered: 0,
       overridesExpired: 0,
       openingIncomplete: false,
+      openingIncompleteUserIds: [],
     };
+    const incompleteUserIds = new Set<string>();
 
     // Open every in-force window before the email and push claims run, not
     // just the first batch: the claims only hold originals covered by an open
@@ -1629,9 +1637,9 @@ export function createNotificationService({
         } catch (error) {
           // One invalid occurrence (an account whose zone or window the edit
           // made unresolvable) must not stop the rest of quiet-hours work or
-          // the email/push claims that follow. Claims hold enabled schedules
-          // fail-closed for this cycle instead.
-          result.openingIncomplete = true;
+          // the email/push claims that follow. Claims hold this account's
+          // enabled schedule fail-closed while the rest proceed.
+          incompleteUserIds.add(window.user_id);
           logWarningForQuietHours(error, window.user_id);
         }
       }
@@ -1729,9 +1737,22 @@ export function createNotificationService({
       if (outcome.outcome.pushDigestCreated) result.pushDigests += 1;
       if (outcome.reopened) result.opened += 1;
       if (outcome.reopenFailed) {
-        result.openingIncomplete = true;
+        incompleteUserIds.add(outcome.userId);
         logWarningForQuietHours(outcome.reopenError, outcome.userId);
       }
+    }
+
+    // The finalizer is bounded, so an overdue occurrence can remain open for
+    // accounts whose current window is in force. Fail closed only for those
+    // accounts instead of letting current-window originals send before the
+    // next pass establishes coverage. Outside a window, the occurrence gates
+    // still hold yesterday's originals by their own bounds.
+    const remainingDueUserIds =
+      await quietHoursRepository.listDueOccurrenceUserIds(database, { now });
+    for (const userId of remainingDueUserIds) incompleteUserIds.add(userId);
+    if (incompleteUserIds.size > 0) {
+      result.openingIncomplete = true;
+      result.openingIncompleteUserIds = [...incompleteUserIds].sort();
     }
 
     result.recovered = await recoverMissingDigestDeliveries(now, limit);

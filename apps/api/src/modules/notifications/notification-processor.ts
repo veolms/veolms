@@ -89,6 +89,7 @@ function emptyQuietHoursResult(): NotificationQuietHoursProcessingResult {
     // The quiet-hours pass failed before reporting completion: hold
     // originals for enabled schedules fail-closed for this cycle.
     openingIncomplete: true,
+    openingIncompleteUserIds: [],
   };
 }
 
@@ -363,7 +364,10 @@ export function createNotificationProcessor({
 
   const noEmailWork = { sent: 0, retried: 0, failed: 0 };
 
-  async function processEmail(holdEnabledSchedules = false) {
+  async function processEmail(
+    holdEnabledSchedules = false,
+    holdScheduleUserIds: readonly string[] = [],
+  ) {
     // The lock lives for this transaction, which only holds the lock: the
     // sends and their marks use the pool as before.
     return await database.transaction().execute(async (lockHolder) => {
@@ -374,11 +378,14 @@ export function createNotificationProcessor({
         log.debug("Another process is sending email; skipped this cycle");
         return noEmailWork;
       }
-      return await sendDueEmails(holdEnabledSchedules);
+      return await sendDueEmails(holdEnabledSchedules, holdScheduleUserIds);
     });
   }
 
-  async function sendDueEmails(holdEnabledSchedules: boolean) {
+  async function sendDueEmails(
+    holdEnabledSchedules: boolean,
+    holdScheduleUserIds: readonly string[],
+  ) {
     const now = new Date();
     const leaseMs = config.NOTIFICATION_LEASE_SECONDS * 1000;
     let leaseUntil = new Date(now.getTime() + leaseMs);
@@ -397,6 +404,7 @@ export function createNotificationProcessor({
         leaseUntil,
         maxAttempts: config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
         holdEnabledSchedules,
+        holdScheduleUserIds,
       },
     );
     const result = { ...noEmailWork };
@@ -569,10 +577,16 @@ export function createNotificationProcessor({
         );
         return emptyQuietHoursResult();
       });
-    const emailResult = await processEmail(quietHours.openingIncomplete);
+    const incompleteUserIds = quietHours.openingIncomplete
+      ? quietHours.openingIncompleteUserIds
+      : [];
+    const holdAllSchedules =
+      quietHours.openingIncomplete && incompleteUserIds.length === 0;
+    const emailResult = await processEmail(holdAllSchedules, incompleteUserIds);
     const pushResult = push
       ? await push.process({
-          holdEnabledSchedules: quietHours.openingIncomplete,
+          holdEnabledSchedules: holdAllSchedules,
+          holdScheduleUserIds: incompleteUserIds,
         })
       : null;
     if (push) {

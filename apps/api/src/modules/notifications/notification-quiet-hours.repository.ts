@@ -624,6 +624,65 @@ export async function findDueOccurrence(
 }
 
 /**
+ * Accounts with an overdue open occurrence that still blocks a quiet-hours
+ * window in force right now. Outside a current window, no extra fail-closed
+ * hold is needed: yesterday's originals stay covered by their occurrence
+ * bounds, while today's notifications are not suppressed.
+ */
+export async function listDueOccurrenceUserIds(
+  database: DatabaseExecutor,
+  input: { now: Date },
+): Promise<string[]> {
+  const result = await sql<{ user_id: string }>`
+    with s as materialized (
+      select user_id, timezone, start_time, end_time
+      from notification_quiet_hours_schedules
+      where enabled
+        and timezone in (select name from pg_timezone_names)
+    ),
+    w as (
+      select
+        s.user_id,
+        s.timezone,
+        s.start_time,
+        s.end_time,
+        (${input.now}::timestamptz at time zone s.timezone)::date as today
+      from s
+    ),
+    candidates as (
+      select
+        w.user_id,
+        (c.local_date + w.start_time) at time zone w.timezone
+          as scheduled_start_at,
+        case
+          when w.start_time <= w.end_time
+            then (c.local_date + w.end_time) at time zone w.timezone
+          else ((c.local_date + 1) + w.end_time) at time zone w.timezone
+        end as scheduled_end_at
+      from w
+      cross join lateral (
+        values (w.today - 1), (w.today), (w.today + 1)
+      ) as c(local_date)
+      where w.start_time <> w.end_time
+    )
+    select distinct c.user_id
+    from candidates c
+    where c.scheduled_end_at > c.scheduled_start_at
+      and ${input.now}::timestamptz >= c.scheduled_start_at
+      and ${input.now}::timestamptz < c.scheduled_end_at
+      and exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = c.user_id
+          and o.status = 'open'
+          and o.scheduled_end_at <= ${input.now}
+      )
+    order by c.user_id
+  `.execute(database);
+  return result.rows.map((row) => row.user_id);
+}
+
+/**
  * Claims windows whose scheduled end has passed, for the finalizer. Row
  * locks plus SKIP LOCKED stop two workers digesting the same window.
  */

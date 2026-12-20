@@ -65,13 +65,22 @@ export async function claimPushDeliveries(
     now: Date;
     maxAttempts: number;
     /**
-     * Opening quiet-hour occurrences failed or was incomplete: hold originals
-     * for users with an enabled schedule fail-closed. Digests, chat pushes,
-     * and overridden notifications remain claimable.
+     * Opening quiet-hour occurrences failed globally or was incomplete: hold
+     * originals for users with an enabled schedule fail-closed, narrowed to
+     * `holdScheduleUserIds` when the affected accounts are known. Digests,
+     * chat pushes, and overridden notifications remain claimable.
      */
     holdEnabledSchedules?: boolean;
+    holdScheduleUserIds?: readonly string[];
   },
 ): Promise<ClaimedPushDelivery[]> {
+  const holdScheduleUserIds = [...(input.holdScheduleUserIds ?? [])];
+  const holdsRecipient =
+    input.holdEnabledSchedules === true
+      ? sql<boolean>`true`
+      : holdScheduleUserIds.length > 0
+        ? sql<boolean>`n.recipient_user_id = any(${holdScheduleUserIds}::uuid[])`
+        : sql<boolean>`false`;
   return await database.transaction().execute(async (transaction) => {
     const rows = await transaction
       .selectFrom("push_deliveries")
@@ -104,7 +113,7 @@ export async function claimPushDeliveries(
                     )
                 )
                 or (
-                  ${sql.raw(input.holdEnabledSchedules === true ? "true" : "false")}
+                  ${holdsRecipient}
                   and exists (
                     select 1
                     from notification_quiet_hours_schedules s

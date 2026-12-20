@@ -2,6 +2,7 @@ import {
   ANDROID_FALLBACK_CHANNEL_ID,
   androidChannel,
   optionalNotificationGroupOf,
+  pushRouteFor,
 } from "@veolms/contracts";
 import { escapeHtml, type EmailContent } from "@veolms/services/email";
 
@@ -141,6 +142,25 @@ ${unsubscribe ? `<p style="margin:24px 0 0;font-size:12px;line-height:18px;color
   };
 }
 
+/**
+ * A digest whose held items all belong to one Android notification channel
+ * uses that channel, so its importance and the learner's per-channel settings
+ * still apply. Mixed-channel items land on the general fallback because one
+ * push can name only one channel.
+ */
+function digestPushChannel(items: readonly DigestNotificationItem[]) {
+  const fallback =
+    androidChannel(ANDROID_FALLBACK_CHANNEL_ID) ?? androidChannel("general")!;
+  let sharedChannelId: string | undefined;
+  for (const item of items) {
+    const itemChannelId = pushRouteFor(item.type)?.androidChannelId;
+    if (!itemChannelId) return fallback;
+    if (sharedChannelId === undefined) sharedChannelId = itemChannelId;
+    else if (sharedChannelId !== itemChannelId) return fallback;
+  }
+  return androidChannel(sharedChannelId ?? "") ?? fallback;
+}
+
 /** The phone push half of one quiet-hours window's digest. */
 export function buildNotificationDigestPush(input: {
   digestId: string;
@@ -152,8 +172,7 @@ export function buildNotificationDigestPush(input: {
     throw new Error("A notification digest needs at least one item.");
   }
   const count = input.items.length;
-  const channel =
-    androidChannel(ANDROID_FALLBACK_CHANNEL_ID) ?? androidChannel("general")!;
+  const channel = digestPushChannel(input.items);
   const title = clip(`Your notification digest (${count})`, 200);
   const preview = input.items
     .slice(0, 3)

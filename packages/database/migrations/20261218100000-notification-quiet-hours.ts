@@ -450,12 +450,23 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   // Push originals skipped for a push digest must also go back to the push
   // queue when that digest was never sent. A sent digest keeps its originals
-  // skipped (the learner already saw the digest).
+  // skipped (the learner already saw the digest). If the digest push was
+  // partially delivered, requeued originals keep its remaining-device scope
+  // so devices that already got the digest are not notified twice.
   await sql`
     update push_deliveries p
     set status = 'pending',
         last_error = null,
         locked_until = null,
+        pending_device_ids = coalesce(
+          nullif((
+            select pd.pending_device_ids
+            from push_deliveries pd
+            where pd.dedupe_key = 'notification-digest:' || dg.id::text
+            limit 1
+          ), '{}'::uuid[]),
+          p.pending_device_ids
+        ),
         updated_at = current_timestamp
     from notifications n,
          notification_digests dg,
