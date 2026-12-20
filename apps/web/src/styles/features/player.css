@@ -321,11 +321,8 @@ html[data-phone-video-leaving]
   transform: scale(calc(var(--ambient-scale) * 1.5));
 }
 
-@media (max-width: 820px) {
-  .ambient-canvas--shell:not(.ambient-canvas--fullscreen-shell) {
-    display: none;
-  }
-}
+/* Mobile keeps the ambient shell glow enabled behind the video (Task #83);
+   horizontal overflow is clipped on `.learning-persistent-player--full`. */
 
 .player-chrome {
   position: absolute;

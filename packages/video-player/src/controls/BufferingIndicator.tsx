@@ -75,7 +75,11 @@ export function BufferingIndicator({
       const initialLoading = isInitialLoadingLifecycle(lifecycle);
       const currentPositionBuffered = isCurrentPositionBuffered(snapshot.media);
       const playbackHasBegun = snapshot.media.playing || snapshot.media.ended;
-      const playInFlight = !playbackHasBegun && !snapshot.media.paused;
+      // Seeking temporarily drops `playing` to false; do not treat a seek as an
+      // initial play-in-flight wait, otherwise the 500ms delay is bypassed and
+      // the spinner flashes on every short seek (Task #82).
+      const playInFlight =
+        !playbackHasBegun && !snapshot.media.paused && !snapshot.media.seeking;
       // Play has been asked for and nothing is buffered to play from.
       const startPending =
         snapshot.media.error === null &&
@@ -95,7 +99,10 @@ export function BufferingIndicator({
         waitingForMedia:
           snapshot.media.error === null &&
           !snapshot.ui.scrubbing &&
-          (initialLoading || playInFlight || isPlaybackStalled(snapshot.media)),
+          (initialLoading ||
+            playInFlight ||
+            snapshot.media.seeking ||
+            isPlaybackStalled(snapshot.media)),
       };
     },
     (left, right) =>

@@ -1655,6 +1655,7 @@ export class PlayerController {
     const active = this.isFullscreenActive();
     if (active === this.#snapshot.ui.fullscreen) return;
     this.updateUi({ fullscreen: active });
+    if (!active) this.resetZoom();
     this.emit({ type: "fullscreenchange", detail: { active } });
   }
 
