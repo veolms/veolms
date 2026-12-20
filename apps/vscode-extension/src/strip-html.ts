@@ -195,7 +195,9 @@ const a=q("askText");
 if(a){
 const keep=()=>vs.setState({f:"askText",s:a.selectionStart,e:a.selectionEnd});
 let at;
-a.addEventListener("input",()=>{keep();clearTimeout(at);at=setTimeout(()=>vs.postMessage({type:"askText",text:a.value}),150)});
+const flush=()=>{clearTimeout(at);vs.postMessage({type:"askText",text:a.value})};
+a.addEventListener("input",()=>{keep();clearTimeout(at);at=setTimeout(flush,150)});
+a.addEventListener("blur",flush);
 a.addEventListener("keyup",keep);
 const w=vs.getState();
 if(w&&w.f==="askText"){a.focus();a.setSelectionRange(w.s,w.e)}else a.focus();
@@ -276,7 +278,7 @@ function askBody(a: NonNullable<StripModel["ask"]>): string {
 <div class="row"><button class="small" data-type="askOpen">Open it</button><button class="link" data-type="askDiscard">Done</button></div>`
     : `<div class="kind">Ask the lesson discussion</div>
 <label class="dim" for="askText">Your post (you can edit it)</label>
-<textarea class="post" id="askText" maxlength="${ASK_LIMIT}">${esc(a.text)}</textarea>
+<textarea class="post" id="askText" maxlength="${ASK_LIMIT}"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea>
 ${a.error ? `<div class="err" role="alert">${esc(a.error)}</div>` : ""}
 <div class="row"><button class="small" data-type="askSend"${a.busy ? " disabled" : ""}>${a.busy ? "Posting…" : "Post to the discussion"}</button><button class="link" data-type="askDiscard">Cancel</button></div>`;
   return `<div class="strip two">

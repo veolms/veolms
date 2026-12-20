@@ -685,6 +685,22 @@ describe("Ask about this check", () => {
     assert.match(out, /data-type="askDiscard"[^>]*>Done/);
     assert.doesNotMatch(out, /<textarea/);
   });
+  it("the post box is read-only while posting", () => {
+    assert.match(
+      withAsk({ canAsk: true, open: true, text: "x", busy: true }),
+      /<textarea[^>]*readonly/,
+    );
+    assert.doesNotMatch(
+      withAsk({ canAsk: true, open: true, text: "x" }),
+      /<textarea[^>]*readonly/,
+    );
+  });
+  it("leaving the box sends the pending text at once", () => {
+    assert.match(
+      withAsk({ canAsk: true, open: true, text: "x" }),
+      /addEventListener\("blur"/,
+    );
+  });
   it("escapes the post and the error", () => {
     const out = withAsk({
       canAsk: true,

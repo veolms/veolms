@@ -136,51 +136,70 @@ export interface AskEntry {
   busy?: boolean;
 }
 
-/** The strip's "Ask about this check": one draft per lab, edited in the strip, sent only on Post. */
+/** Where "Open it" goes: the lesson's page with the new question highlighted, as the website's own link does. */
+export function askThreadUrl(
+  site: string,
+  courseSlug: string,
+  lessonSlug: string,
+  threadId: string,
+): string {
+  const lecture = /^\d+$/.test(lessonSlug)
+    ? `lecture-${lessonSlug}`
+    : lessonSlug;
+  return `${site}/learn/${encodeURIComponent(courseSlug)}/${encodeURIComponent(lecture)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
+}
+
+/** The strip's "Ask about this check": one draft per account and lab, edited in the strip, sent only on Post. */
 export function createAskSession(deps: {
   api: Pick<Api, "post" | "account">;
   changed(): void;
 }) {
+  // Kept per account: another account never sees this one's draft, and it comes back on sign-in.
   const entries = new Map<string, AskEntry>();
+  const key = (labKey: string, account: string) => `${account}\n${labKey}`;
   const set = (labKey: string, e: AskEntry) => {
-    entries.set(labKey, e);
+    entries.set(key(labKey, e.account), e);
     deps.changed();
   };
   return {
-    view: (labKey: string) => entries.get(labKey),
+    view: (labKey: string, account: string) =>
+      entries.get(key(labKey, account)),
     /** An unposted draft of the same account is kept, never overwritten. */
     begin(labKey: string, account: string, text: string) {
-      const old = entries.get(labKey);
-      if (old && !old.posted && old.account === account) return;
+      const old = entries.get(key(labKey, account));
+      if (old && !old.posted) return;
       set(labKey, { account, text });
     },
     /** Typing: no redraw (the page is showing it). */
-    edit(labKey: string, text: string) {
-      const e = entries.get(labKey);
+    edit(labKey: string, account: string, text: string) {
+      const e = entries.get(key(labKey, account));
       if (e && !e.posted && !e.busy) e.text = text;
     },
-    cancel(labKey: string) {
-      if (entries.delete(labKey)) deps.changed();
+    cancel(labKey: string, account: string) {
+      if (entries.delete(key(labKey, account))) deps.changed();
     },
     async post(
       labKey: string,
+      account: string,
       at: { site: string; courseId: string; lessonId: string },
     ) {
-      const e = entries.get(labKey);
+      const e = entries.get(key(labKey, account));
       if (!e || e.busy || e.posted) return;
       const draft = readDraft(e.text);
       if ("error" in draft) return set(labKey, { ...e, error: draft.error });
-      if ((await deps.api.account(at.site)) !== e.account)
-        return set(labKey, { ...e, error: SWITCHED });
+      // Busy before the first wait: a second press is ignored.
       const sending = { ...e, busy: true, error: undefined };
-      set(labKey, sending);
+      entries.set(key(labKey, account), sending);
+      if ((await deps.api.account(at.site)) !== account)
+        return set(labKey, { ...e, busy: false, error: SWITCHED });
+      deps.changed();
       const result = await postQuestion(
         { api: deps.api },
-        { ...at, account: e.account },
+        { ...at, account },
         draft,
       );
       // Cancelled or replaced meanwhile: the late reply is not shown.
-      if (entries.get(labKey) !== sending) return;
+      if (entries.get(key(labKey, account)) !== sending) return;
       const done = { ...sending, busy: false };
       set(
         labKey,

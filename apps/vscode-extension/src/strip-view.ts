@@ -5,9 +5,8 @@ import * as vscode from "vscode";
 
 import type { EditorOutline } from "@veolms/contracts";
 
-import { askDraft, createAskSession } from "./ask.ts";
+import { askDraft, askThreadUrl, createAskSession } from "./ask.ts";
 import type { Api } from "./api.ts";
-import { lessonSitePath } from "./panel.ts";
 
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
@@ -207,7 +206,8 @@ export function createStripView(deps: StripDeps) {
       runState.phase === "finished"
         ? runState.report.results.find((r) => !r.passed)
         : undefined;
-    const entry = asks.view(current.labKey);
+    const me = await deps.api.account(current.state.site);
+    const entry = me ? asks.view(current.labKey, me) : undefined;
     webview.html = stripHtml(
       {
         help,
@@ -280,25 +280,36 @@ export function createStripView(deps: StripDeps) {
         }),
       );
     } else if (m.type === "askText") {
-      asks.edit(current.labKey, m.text);
+      const me = await deps.api.account(current.state.site);
+      if (me) asks.edit(current.labKey, me, m.text);
     } else if (m.type === "askSend") {
-      if (current.state.lessonId)
-        await asks.post(current.labKey, {
+      const me = await deps.api.account(current.state.site);
+      if (me && current.state.lessonId)
+        await asks.post(current.labKey, me, {
           site: current.state.site,
           courseId: current.state.courseId,
           lessonId: current.state.lessonId,
         });
     } else if (m.type === "askDiscard") {
-      asks.cancel(current.labKey);
+      const me = await deps.api.account(current.state.site);
+      if (me) asks.cancel(current.labKey, me);
     } else if (m.type === "askOpen") {
-      const thread = asks.view(current.labKey)?.posted?.threadId;
+      const me = await deps.api.account(current.state.site);
+      const thread = me
+        ? asks.view(current.labKey, me)?.posted?.threadId
+        : undefined;
       const outline = await outlineOf(placeOf(current));
       const lesson = outline?.sections
         .flatMap((x) => x.lessons)
         .find((l) => l.id === current?.state.lessonId);
       if (thread && outline && lesson)
         deps.openExternal(
-          `${current.state.site}${lessonSitePath(outline.course.slug, lesson.slug)}?thread=${encodeURIComponent(thread)}`,
+          askThreadUrl(
+            current.state.site,
+            outline.course.slug,
+            lesson.slug,
+            thread,
+          ),
         );
     } else if (m.type === "serverStart") {
       if (current.state.kind === "node")
