@@ -1,0 +1,117 @@
+import { learningThreadSchema, type CodingFile } from "@veolms/contracts";
+import type { CheckResult } from "@veolms/code-checker";
+
+import { ApiError, WrongAccountError, type Api } from "./api.ts";
+
+const LIMIT = 20000;
+const CUT = "(The rest of the code was cut to fit.)";
+const LANG: Record<string, string> = {
+  js: "js",
+  mjs: "js",
+  cjs: "js",
+  ts: "ts",
+};
+
+function fenced(file: CodingFile, content = file.content): string {
+  const longest = Math.max(
+    0,
+    ...(content.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  const lang = LANG[file.path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
+  return `**${file.path}**\n${fence}${lang}\n${content}\n${fence}`;
+}
+
+/** The question the learner edits before sending. Nothing is sent from here. */
+export function askDraft(input: {
+  labTitle: string;
+  attempt: number;
+  result: CheckResult;
+  showHiddenInputs: boolean;
+  files: CodingFile[];
+}): string {
+  const { result } = input;
+  const lines = [
+    `# Help with ${input.labTitle}: ${result.name}`.slice(0, 200),
+    "",
+    `My check **${result.name}** fails (attempt ${input.attempt}).`,
+  ];
+  if (result.hidden && !input.showHiddenInputs)
+    lines.push("", "It is a hidden check.");
+  else {
+    if (result.message) lines.push("", result.message);
+    else {
+      if (result.expected !== undefined)
+        lines.push("", `Expected: ${result.expected}`);
+      if (result.actual !== undefined) lines.push(`Got: ${result.actual}`);
+    }
+    if (result.call) lines.push("", `Call: ${result.call}`);
+  }
+  let out = lines.join("\n");
+  for (const file of input.files) {
+    const block = `\n\n${fenced(file)}`;
+    if (out.length + block.length <= LIMIT) {
+      out += block;
+      continue;
+    }
+    // shortcut: a cut file keeps its start only, until its fence would need to grow past the budget.
+    const room =
+      LIMIT - out.length - `\n\n${fenced(file, "")}\n\n${CUT}`.length;
+    if (room > 0) out += `\n\n${fenced(file, file.content.slice(0, room))}`;
+    return `${out}\n\n${CUT}`;
+  }
+  return out;
+}
+
+export function readDraft(
+  text: string,
+): { title: string; content: string } | { error: string } {
+  const [first = "", ...rest] = text.split("\n");
+  const title = first.startsWith("#") ? first.replace(/^#\s*/, "").trim() : "";
+  if (!title || title.length > 255)
+    return { error: "Write a title on the first line, starting with #." };
+  const content = rest.join("\n").trim();
+  if (!content) return { error: "Write your question first." };
+  if (content.length > LIMIT)
+    return {
+      error:
+        "Your question is too long. Make it shorter than 20,000 characters.",
+    };
+  return { title, content };
+}
+
+export async function postQuestion(
+  deps: { api: Pick<Api, "post" | "account"> },
+  at: { site: string; courseId: string; lessonId: string; account: string },
+  draft: { title: string; content: string },
+): Promise<{ threadId: string } | { error: string } | undefined> {
+  let result: { threadId: string } | { error: string };
+  try {
+    const thread = await deps.api.post(
+      at.site,
+      `/courses/${encodeURIComponent(at.courseId)}/lessons/${encodeURIComponent(at.lessonId)}/threads`,
+      learningThreadSchema,
+      {
+        courseId: at.courseId,
+        lessonId: at.lessonId,
+        kind: "question",
+        title: draft.title,
+        content: draft.content,
+        visibility: "public",
+      },
+      at.account,
+    );
+    result = { threadId: thread.id };
+  } catch (error) {
+    if (error instanceof WrongAccountError) return undefined;
+    if (!(error instanceof ApiError)) throw error;
+    result = {
+      error:
+        error.status === 0
+          ? "Sending needs the internet. Your draft is kept."
+          : (error.serverMessage ?? "Could not send your question. Try again."),
+    };
+  }
+  // Someone else is signed in now: A's reply is not shown to them.
+  return (await deps.api.account(at.site)) === at.account ? result : undefined;
+}
