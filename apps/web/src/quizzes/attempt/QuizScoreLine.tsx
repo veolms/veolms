@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   MotionConfigContext,
   animate,
@@ -77,6 +77,19 @@ export function QuizScoreLine({
     initial: instant ? false : { opacity: 0, y: 5 },
     animate: { opacity: landed ? 1 : 0, y: landed ? 0 : 5 },
   } as const;
+  // The number and caption follow the marker, but never leave the track: the
+  // block is kept half its own measured width away from either end.
+  const captionRef = useRef<HTMLDivElement>(null);
+  const [captionHalf, setCaptionHalf] = useState(70);
+  useEffect(() => {
+    const caption = captionRef.current;
+    if (!caption) return;
+    const measure = () => setCaptionHalf(Math.ceil(caption.offsetWidth / 2));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(caption);
+    return () => observer.disconnect();
+  }, []);
   const marks =
     score !== undefined && maxScore !== undefined
       ? `${formatMarks(score)} of ${formatMarks(maxScore)} marks`
@@ -163,9 +176,11 @@ export function QuizScoreLine({
         />
         <motion.div
           {...land}
+          ref={captionRef}
           className="absolute top-18.5 -translate-x-1/2 text-center text-[0.78125rem] leading-snug font-semibold whitespace-nowrap text-(--muted)"
-          // Kept inside the track, so a score near either end is not cut off.
-          style={{ left: `clamp(70px, ${at}%, calc(100% - 70px))` }}
+          style={{
+            left: `clamp(${captionHalf}px, ${at}%, calc(100% - ${captionHalf}px))`,
+          }}
         >
           <motion.b className="block font-mono text-[1.3125rem] leading-[1.15] font-semibold text-(--text) tabular-nums">
             {counted}
