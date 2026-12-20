@@ -20,7 +20,14 @@ import {
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
+import type { MyServer } from "./my-server.ts";
 import { isWin, nextAtClick, winModel, type At } from "./next-item.ts";
+import {
+  replyLines,
+  sendFor,
+  sendRequest,
+  type RequestInput,
+} from "./request-box.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
 import {
   parseStripMessage,
@@ -50,6 +57,8 @@ export interface StripDeps {
   outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
+  /** The learner's own server, started from the "Send a request" box. */
+  server: MyServer;
 }
 
 const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
@@ -70,6 +79,13 @@ export function createStripView(deps: StripDeps) {
   // Who was signed in when each lab last reported: a win is never shown to another account.
   const ranUnder = new Map<string, Account>();
   const tasks = new Map<string, string>(); // hash -> statement
+  // What was typed in each lab's request box, and the last reply, kept across redraws.
+  const requests = new Map<
+    string,
+    RequestInput & { reply?: string[]; busy?: boolean }
+  >();
+  const requestOf = (labKey: string) =>
+    requests.get(labKey) ?? { method: "GET" as const, path: "/", body: "" };
   // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
   let quiz:
     { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
@@ -177,9 +193,21 @@ export function createStripView(deps: StripDeps) {
           note: note.get(current.labKey, who),
         }
       : undefined;
+    const srv = deps.server.state();
+    const mine = srv.running && srv.labKey === current.labKey;
+    const req = requestOf(current.labKey);
     webview.html = stripHtml(
       {
         help,
+        request:
+          current.state.kind === "node"
+            ? {
+                ...req,
+                running: mine,
+                ...(mine ? { listening: srv.listening, port: srv.port } : {}),
+                note: srv.note,
+              }
+            : undefined,
         kind: KINDS[current.state.kind],
         position: suite?.position
           ? `Lab ${suite.position.index} of ${suite.position.count}`
@@ -213,7 +241,32 @@ export function createStripView(deps: StripDeps) {
     if (!m) return;
     const lab = await labFor();
     if (!lab) return;
-    if (m.type === "answer") {
+    if (m.type === "draft") {
+      requests.set(current.labKey, {
+        ...requestOf(current.labKey),
+        ...m.input,
+      });
+    } else if (m.type === "serverStart") {
+      if (current.state.kind === "node")
+        void deps.server.start({
+          labKey: current.labKey,
+          folder: current.folder,
+          entry: current.state.entry,
+        });
+    } else if (m.type === "serverStop") {
+      deps.server.stop();
+    } else if (m.type === "send") {
+      const cur = current;
+      const srv = deps.server.state();
+      const port =
+        srv.labKey === cur.labKey ? sendFor(srv, m.input) : undefined;
+      if (port === undefined) return render();
+      requests.set(cur.labKey, { ...m.input, reply: [], busy: true });
+      await render();
+      const reply = replyLines(await sendRequest({ fetch }, port, m.input));
+      requests.set(cur.labKey, { ...m.input, reply });
+      await render();
+    } else if (m.type === "answer") {
       const cur = current;
       note.clear();
       await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
@@ -285,6 +338,7 @@ export function createStripView(deps: StripDeps) {
     if (current?.labKey !== labKey) {
       viewing = undefined;
       note.clear();
+      deps.server.stopOn("retarget");
     }
     current = { ...found, labKey };
     await render();
@@ -338,6 +392,9 @@ export function createStripView(deps: StripDeps) {
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
         if (state.phase === "running") viewing = undefined;
+        // Run & check stops the learner's server first (only the start of a run, not its progress).
+        if (state.phase === "running" && deps.server.state().running)
+          deps.server.stopOn("check");
         if (current?.labKey === labKey) void render();
         // Only the run start says whose run it is: a late event after a sign-in switch must not stamp the new account.
         if (state.phase === "running")
@@ -348,6 +405,7 @@ export function createStripView(deps: StripDeps) {
       });
       return vscode.Disposable.from(
         changed,
+        { dispose: deps.server.onChange(() => void render()) },
         vscode.window.registerWebviewViewProvider(id("strip"), {
           resolveWebviewView: (v) => resolve(v),
         }),

@@ -475,3 +475,120 @@ describe("the win moment", () => {
     });
   });
 });
+
+describe("the Send a request box", () => {
+  const req = (over: Partial<NonNullable<StripModel["request"]>> = {}) =>
+    html(
+      model({
+        request: {
+          running: false,
+          method: "GET",
+          path: "/",
+          body: "",
+          ...over,
+        },
+      }),
+    );
+
+  it("is not drawn without a request (a function lab)", () => {
+    assert.doesNotMatch(html(model()), /<details|Send a request/i);
+  });
+
+  it("is a folded box while nothing happens", () => {
+    const out = req();
+    assert.match(out, /<details class="req"[^>]*>/);
+    assert.doesNotMatch(out, /<details[^>]*open/);
+    assert.match(out, /<summary>Send a request<\/summary>/);
+    assert.match(out, /Your server:[^]*not running/);
+    assert.match(out, /data-type="serverStart"[^>]*>Start my server</);
+  });
+
+  it("Send is disabled until the server runs; it shows the port and Stop when running", () => {
+    assert.match(req(), /<button[^>]*id="send"[^>]*disabled/);
+    const on = req({ running: true, listening: true, port: 51034 });
+    assert.doesNotMatch(on, /<button[^>]*id="send"[^>]*disabled/);
+    assert.match(on, /running on port 51034/);
+    assert.match(on, /data-type="serverStop"[^>]*>Stop</);
+    assert.match(on, /<details[^>]*open/);
+    assert.match(req({ running: true, port: 51034 }), /starting on port 51034/);
+  });
+
+  it("what was typed comes back in the fields", () => {
+    const out = req({
+      running: true,
+      listening: true,
+      port: 1,
+      method: "POST",
+      path: '/users?a="1"',
+      body: '{"name":"<b>x</b>"}',
+    });
+    assert.match(out, /<option value="POST" selected>/);
+    assert.match(out, /value="\/users\?a=&quot;1&quot;"/);
+    assert.match(out, /&lt;b&gt;x&lt;\/b&gt;/);
+    assert.doesNotMatch(out, /<b>x<\/b>/);
+    // GET hides the body box
+    assert.match(req(), /<textarea[^>]*id="body"[^>]*hidden/);
+    assert.doesNotMatch(out, /<textarea[^>]*id="body"[^>]*hidden/);
+  });
+
+  it("shows a reply as text: a script in it never runs", () => {
+    const out = req({
+      running: true,
+      listening: true,
+      port: 1,
+      reply: [
+        "200 OK · 3 ms",
+        "<script>alert(1)</script><img src=x onerror=y>",
+      ],
+    });
+    assert.doesNotMatch(out, /<script>alert|<img src=x/);
+    assert.match(out, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.match(out, /200 OK · 3 ms/);
+  });
+
+  it("cuts a very long reply and says so", () => {
+    const out = req({ reply: ["x".repeat(100_000)] });
+    assert.ok(out.length < 20_000);
+    assert.match(out, /Showing the first 2000 characters/);
+  });
+
+  it("escapes the note", () => {
+    const out = req({ note: "<script>n</script>" });
+    assert.doesNotMatch(out, /<script>n/);
+    assert.match(out, /&lt;script&gt;n/);
+    assert.match(out, /<details[^>]*open/);
+  });
+
+  it("sends with Ctrl Enter from the box, without running the check", () => {
+    const out = req();
+    assert.match(out, /ctrlKey/);
+    assert.match(out, /stopPropagation/);
+    assert.match(out, /type:"send"/);
+  });
+
+  it("accepts a send of a valid request only", () => {
+    assert.deepEqual(
+      parseStripMessage(
+        { type: "send", input: { method: "POST", path: "/a", body: "b" } },
+        [],
+      ),
+      { type: "send", input: { method: "POST", path: "/a", body: "b" } },
+    );
+    assert.deepEqual(parseStripMessage({ type: "serverStart" }, []), {
+      type: "serverStart",
+    });
+    assert.deepEqual(parseStripMessage({ type: "serverStop" }, []), {
+      type: "serverStop",
+    });
+    for (const input of [
+      { method: "PUT", path: "/", body: "" },
+      { method: "GET", path: "http://evil.example/", body: "" },
+      { method: "GET", path: "evil", body: "" },
+      null,
+      "x",
+    ])
+      assert.equal(parseStripMessage({ type: "send", input }, []), undefined);
+    assert.equal(parseStripMessage({ type: "send" }, []), undefined);
+    assert.equal(parseStripMessage({ type: "draft", input: 1 }, []), undefined);
+  });
+});

@@ -16,6 +16,8 @@ import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal, type TerminalLab } from "./check-terminal.ts";
 import { createFocusMode, normPath } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
+import { createMyServer, type MyServer } from "./my-server.ts";
+import { freePort } from "./run-check.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
@@ -188,6 +190,20 @@ export async function activate(
   // Our own terminal, made the first time a lab is checked.
   const terminal = createLazyTerminal(() =>
     createCheckTerminal(FLAVOUR.displayName),
+  );
+  // The learner's own server, started from the strip's "Send a request" box; it runs in the same terminal.
+  const server = (myServer = createMyServer({
+    terminal,
+    freePort,
+    nodePath: async () => "node",
+  }));
+  context.subscriptions.push(
+    vscode.window.onDidCloseTerminal(() => {
+      // The terminal cleared itself first when it was ours.
+      if (server.state().running && !terminal.current())
+        server.stopOn("terminalClosed");
+    }),
+    { dispose: () => server.stop() },
   );
   // The lab whose checklist is in the terminal: the one link provider points into it.
   let inTerminal: TerminalLab | undefined;
@@ -602,6 +618,7 @@ export async function activate(
     fetchAnswer: (site, assignmentId) =>
       fetchAnswer({ api, flush: labs.flushAttempts }, site, assignmentId),
     labFiles: async (lab) => (await readLabFiles(lab)).map((f) => f.path),
+    server,
     outline: (site, courseId) => model.outline(site, courseId),
   });
   stripRef.refresh = strip.refresh;
@@ -688,7 +705,11 @@ export async function activate(
       (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
     status: {
       show: () => focusItem.show(),
-      hide: () => focusItem.hide(),
+      hide: () => {
+        focusItem.hide();
+        // Focus ended (any way out): the learner's server goes with it.
+        if (server.state().running) server.stopOn("leaveFocus");
+      },
     },
     reveal: async () => {
       terminal.show();
@@ -925,4 +946,9 @@ export async function activate(
   );
 }
 
-export function deactivate(): void {}
+/** Set while activated, so deactivate can stop the learner's server. */
+let myServer: MyServer | undefined;
+
+export function deactivate(): void {
+  myServer?.stop();
+}

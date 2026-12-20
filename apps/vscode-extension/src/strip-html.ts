@@ -2,6 +2,7 @@ import type { Attempt, AttemptStatus } from "./attempts.ts";
 import { verdictLines } from "./checklist.ts";
 import type { AnswerState, HintRow } from "./lab-help.ts";
 import { escapeHtml as esc } from "./panel-chrome.ts";
+import { parseRequestInput, type RequestInput } from "./request-box.ts";
 import type { RunState } from "./run-check.ts";
 
 export interface StripModel {
@@ -34,6 +35,19 @@ export interface StripModel {
     answer?: AnswerState;
     /** Why a click did nothing, e.g. "The answer opens when you pass." */
     note?: string;
+  };
+  /** "Send a request", only for a Node lab: the learner's own server and what they typed. */
+  request?: {
+    running: boolean;
+    listening?: boolean;
+    port?: number;
+    note?: string;
+    method: "GET" | "POST";
+    path: string;
+    body: string;
+    /** Plain lines of the server's reply: shown escaped and cut. */
+    reply?: string[];
+    busy?: boolean;
   };
 }
 
@@ -124,6 +138,17 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .ghost{display:flex;justify-content:space-between;align-items:center;padding:0 10px}
 .arrow{color:var(--vscode-descriptionForeground)}
 .dim{color:var(--vscode-descriptionForeground)}
+.req{border-top:1px solid var(--vscode-editorWidget-border);padding-top:8px}
+.req summary{cursor:pointer;font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--vscode-descriptionForeground)}
+.req .row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.req .ok{color:var(--vscode-testing-iconPassed)}
+.req select{margin:0;width:auto;height:26px}
+.req input,.req textarea{box-sizing:border-box;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-editorWidget-border));border-radius:2px;padding:3px 8px;font:12px var(--vscode-editor-font-family)}
+.req input{flex:1;min-width:80px}
+.req textarea{width:100%;height:56px;margin-top:8px;resize:vertical}
+.req .small{height:26px;padding:0 12px;border:0;border-radius:2px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:inherit;cursor:pointer}
+.req .small:disabled{opacity:.6;cursor:default}
+.reply{margin:8px 0 0;padding:6px 8px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--vscode-editor-font-family);background:var(--vscode-editor-background);border:1px solid var(--vscode-editorWidget-border)}
 @media(max-width:560px){.strip.two{grid-template-columns:minmax(0,1fr)}.side{border-left:0;padding-left:0}}
 select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
 :focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
@@ -131,10 +156,49 @@ select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:v
 
 const SCRIPT = `const vs=acquireVsCodeApi();
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
-document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});`;
+document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});
+const q=i=>document.getElementById(i);
+const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
+const send=()=>{if(!q("send").disabled)vs.postMessage({type:"send",input:input()})};
+const req=q("req");
+if(req){
+q("send").addEventListener("click",send);
+req.addEventListener("change",()=>{q("body").hidden=q("method").value!=="POST";vs.postMessage({type:"draft",input:input()})});
+req.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id==="method")return;if(e.target.id==="body"&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();send()});
+}`;
 
-function helpSide(help: StripModel["help"], win?: boolean): string {
-  if (!help && !win) return "";
+/** The reply box shows at most this many characters of what the learner's server said. */
+const REPLY_SHOWN = 2000;
+
+function requestBox(r: NonNullable<StripModel["request"]>): string {
+  const status = !r.running
+    ? `<span class="dim">not running</span> <button class="link" data-type="serverStart">Start my server</button>`
+    : r.listening
+      ? `<span class="ok">running on port ${Number(r.port)}</span> <button class="link" data-type="serverStop">Stop</button>`
+      : `<span class="dim">starting on port ${Number(r.port)}…</span> <button class="link" data-type="serverStop">Stop</button>`;
+  const text = (r.reply ?? []).join("\n");
+  const shown =
+    text.length > REPLY_SHOWN
+      ? `${text.slice(0, REPLY_SHOWN)}\n(Showing the first ${REPLY_SHOWN} characters.)`
+      : text;
+  const opt = (m: string) =>
+    `<option value="${m}"${r.method === m ? " selected" : ""}>${m}</option>`;
+  return `<details class="req" id="req"${r.running || r.reply?.length || r.note ? " open" : ""}>
+<summary>Send a request</summary>
+<div class="row"><span class="dim">Your server:</span> ${status}</div>
+${r.note ? `<div class="dim">${esc(r.note)}</div>` : ""}
+<div class="row"><select id="method" aria-label="Method">${opt("GET")}${opt("POST")}</select><input id="path" aria-label="Path" value="${esc(r.path)}"><button class="small" id="send"${r.running && !r.busy ? "" : " disabled"}>${r.busy ? "Sending…" : "Send"}</button></div>
+<textarea id="body" aria-label="Body"${r.method === "POST" ? "" : " hidden"}>${esc(r.body)}</textarea>
+${shown ? `<pre class="reply">${esc(shown)}</pre>` : ""}
+</details>`;
+}
+
+function helpSide(
+  help: StripModel["help"],
+  win?: boolean,
+  request?: StripModel["request"],
+): string {
+  if (!help && !win && !request) return "";
   const rows = (help?.hints ?? []).map((h) =>
     h.body !== undefined
       ? `<div class="hint"><small>Hint ${h.n} of ${help?.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
@@ -156,8 +220,9 @@ function helpSide(help: StripModel["help"], win?: boolean): string {
     rows.push(
       `<div class="dim">Nice work. Run &amp; check again any time with Ctrl Enter.</div>`,
     );
-  return rows.length
-    ? `<div class="side">\n<h4>HELP</h4>\n${rows.join("\n")}\n</div>`
+  const box = request ? requestBox(request) : "";
+  return rows.length || box
+    ? `<div class="side">\n${rows.length ? `<h4>HELP</h4>\n${rows.join("\n")}\n` : ""}${box}\n</div>`
     : "";
 }
 
@@ -263,7 +328,7 @@ ${line}`;
     ? `<select id="attempts" aria-label="Attempts on this lab">${options}</select>`
     : "";
 
-  const side = helpSide(model.help, model.win);
+  const side = helpSide(model.help, model.win, model.request);
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -287,8 +352,19 @@ ${side}
 }
 
 export type StripMessage =
-  | { type: "run" | "task" | "back" | "answer" | "next" }
-  | { type: "view" | "restore"; n: number };
+  | {
+      type:
+        | "run"
+        | "task"
+        | "back"
+        | "answer"
+        | "next"
+        | "serverStart"
+        | "serverStop";
+    }
+  | { type: "view" | "restore"; n: number }
+  /** "draft" is what is typed in the request box, kept so a redraw does not lose it. */
+  | { type: "send" | "draft"; input: RequestInput };
 
 /** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
 export function parseStripMessage(
@@ -296,8 +372,18 @@ export function parseStripMessage(
   knownAttempts: number[],
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n } = m as { type?: unknown; n?: unknown };
+  const { type, n, input } = m as {
+    type?: unknown;
+    n?: unknown;
+    input?: unknown;
+  };
+  if (type === "send" || type === "draft") {
+    const parsed = parseRequestInput(input);
+    return parsed && { type, input: parsed };
+  }
   if (
+    type === "serverStart" ||
+    type === "serverStop" ||
     type === "run" ||
     type === "task" ||
     type === "back" ||
