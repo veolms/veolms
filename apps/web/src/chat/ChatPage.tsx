@@ -531,7 +531,12 @@ export function ChatPage() {
               <MessageSearchPanel
                 roomId={current.id}
                 onClose={() => setDrawer(null)}
-                onJumpTo={jumpTo}
+                onJumpTo={(seq) => {
+                  jumpTo(seq);
+                  // On a phone the panel covers the chat: close it so the
+                  // message (and its blink) is on screen, as in WhatsApp.
+                  if (phone) setDrawer(null);
+                }}
               />
             ) : (
               <MessageInfoPanel
