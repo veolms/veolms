@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Ssh } from "../ssh.ts";
+import type { Shell } from "../shell.ts";
 import { runTool, type DeployContext } from "../tools.ts";
 import type { ChatModel, ModelTurn, ToolOutcome } from "./model.ts";
 import { runAgent } from "./run.ts";
 
 /** A pretend server: answers commands from a table. */
-function fakeSsh(answers: Array<[RegExp, string]>, ran: string[]): Ssh {
+function fakeSsh(answers: Array<[RegExp, string]>, ran: string[]): Shell {
   const run = async (command: string) => {
     ran.push(command);
     const hit = answers.find(([pattern]) => pattern.test(command));
@@ -15,16 +15,15 @@ function fakeSsh(answers: Array<[RegExp, string]>, ran: string[]): Ssh {
   return {
     target: { host: "203.0.113.9", port: 22, username: "root" },
     remoteIp: "127.0.0.1",
-    fingerprint: "SHA256:test",
-    firstVisit: false,
     sudo: "root",
+    local: true,
     exec: run,
     execRoot: run,
     close() {},
-  } as unknown as Ssh;
+  };
 }
 
-function context(ssh: Ssh, shown: string[]): DeployContext {
+function context(ssh: Shell, shown: string[]): DeployContext {
   return {
     connect: async () => ssh,
     current: () => ssh,
@@ -34,7 +33,7 @@ function context(ssh: Ssh, shown: string[]): DeployContext {
     },
     showPrivately: () => true,
     settingsCommand: (feature) =>
-      `npx veolms-deploy settings ${feature} --host 203.0.113.9`,
+      `cd /opt/veolms && ./veolms settings ${feature}`,
     installCommand: "curl -fsSL https://veolms.org/install | sh -s --",
   };
 }
@@ -169,7 +168,7 @@ test("the loop runs tools, returns results, then asks the creator", async () => 
   assert.equal(sent.length, 3);
   assert.match(
     sent[1]!.outcomes![0]!.output,
-    /Connected to 203\.0\.113\.9[\s\S]*Ubuntu 24\.04/,
+    /203\.0\.113\.9[\s\S]*Ubuntu 24\.04/,
   );
   assert.equal(sent[2]!.outcomes![0]!.isError, true);
 });

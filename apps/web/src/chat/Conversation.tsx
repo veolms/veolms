@@ -1,6 +1,16 @@
+import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
+import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
+import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
+import { BoxArrowUpIcon as BoxArrowUp } from "@phosphor-icons/react/BoxArrowUp";
+import { BroomIcon as Broom } from "@phosphor-icons/react/Broom";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
+import { PushPinSlashIcon as PushPinSlash } from "@phosphor-icons/react/PushPinSlash";
+import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { UserIcon as User } from "@phosphor-icons/react/User";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
@@ -155,6 +165,8 @@ export function Conversation({
   onMessagePerson,
   onToast,
   focusComposerToken,
+  pendingDropFiles,
+  onConsumePendingDropFiles,
 }: {
   room: ChatRoomDetail;
   viewerId: string | null;
@@ -171,6 +183,8 @@ export function Conversation({
   onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
+  pendingDropFiles?: { files: File[]; token: number } | null;
+  onConsumePendingDropFiles?: () => void;
 }) {
   const client = useQueryClient();
   const thread = useChatThread(room.id);
@@ -427,6 +441,20 @@ export function Conversation({
   useEffect(() => {
     if (focusComposerToken > 0) composerRef.current?.focus();
   }, [focusComposerToken]);
+
+  const handledDropTokenRef = useRef(0);
+  useEffect(() => {
+    if (
+      !pendingDropFiles ||
+      pendingDropFiles.token === handledDropTokenRef.current
+    )
+      return;
+    handledDropTokenRef.current = pendingDropFiles.token;
+    if (room.me.canPost && pendingDropFiles.files.length > 0) {
+      composerRef.current?.addFiles(pendingDropFiles.files);
+    }
+    onConsumePendingDropFiles?.();
+  }, [onConsumePendingDropFiles, pendingDropFiles, room.me.canPost]);
 
   // A search result, a report or a link (notification) asked to show this
   // message: once the chat's messages are in.
@@ -813,6 +841,7 @@ export function Conversation({
           }}
           onDrop={(event) => {
             event.preventDefault();
+            event.stopPropagation();
             setDragging(false);
             const files = [...event.dataTransfer.files];
             if (files.length > 0) composerRef.current?.addFiles(files);
@@ -953,13 +982,23 @@ export function Conversation({
           <DropdownMenuContent className="w-56 min-w-0">
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={onOpenInfo}>
-                {room.kind === "direct" ? "Contact info" : "Group info"}
+                {room.kind === "direct" ? (
+                  <>
+                    <User size={18} aria-hidden="true" /> Contact info
+                  </>
+                ) : (
+                  <>
+                    <UsersThree size={18} aria-hidden="true" /> Group info
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onOpenSearch}>
-                Search messages
+                <MagnifyingGlass size={18} aria-hidden="true" /> Search messages
               </DropdownMenuItem>
               {room.tasksEnabled ? (
-                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
+                  <ListChecks size={18} aria-hidden="true" /> Tasks
+                </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem
                 onClick={() =>
@@ -971,9 +1010,16 @@ export function Conversation({
                     : setDialog({ kind: "mute" })
                 }
               >
-                {isRoomMuted(room.me)
-                  ? "Unmute notifications"
-                  : "Mute notifications"}
+                {isRoomMuted(room.me) ? (
+                  <>
+                    <Bell size={18} aria-hidden="true" /> Unmute notifications
+                  </>
+                ) : (
+                  <>
+                    <BellSlash size={18} aria-hidden="true" /> Mute
+                    notifications
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -983,7 +1029,15 @@ export function Conversation({
                   )
                 }
               >
-                {room.me.pinned ? "Unpin chat" : "Pin chat"}
+                {room.me.pinned ? (
+                  <>
+                    <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
+                  </>
+                ) : (
+                  <>
+                    <PushPin size={18} aria-hidden="true" /> Pin chat
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -993,12 +1047,20 @@ export function Conversation({
                   )
                 }
               >
-                {room.me.archived ? "Unarchive chat" : "Archive chat"}
+                {room.me.archived ? (
+                  <>
+                    <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
+                  </>
+                ) : (
+                  <>
+                    <Archive size={18} aria-hidden="true" /> Archive chat
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => setDialog({ kind: "clear-chat", mode: "clear" })}
               >
-                Clear chat
+                <Broom size={18} aria-hidden="true" /> Clear chat
               </DropdownMenuItem>
               {room.kind === "direct" && !room.notices ? (
                 <DropdownMenuItem
@@ -1007,7 +1069,7 @@ export function Conversation({
                     setDialog({ kind: "clear-chat", mode: "delete" })
                   }
                 >
-                  Delete chat
+                  <Trash size={18} aria-hidden="true" /> Delete chat
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
@@ -1027,6 +1089,7 @@ export function Conversation({
                     )
                   }
                 >
+                  <Prohibit size={18} aria-hidden="true" />{" "}
                   {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
                   {room.peer.name}
                 </DropdownMenuItem>
@@ -1041,7 +1104,7 @@ export function Conversation({
                     leave.mutate(room.id, { onSuccess: onBack, onError: fail })
                   }
                 >
-                  Exit group
+                  <SignOut size={18} aria-hidden="true" /> Exit group
                 </DropdownMenuItem>
               </>
             ) : null}

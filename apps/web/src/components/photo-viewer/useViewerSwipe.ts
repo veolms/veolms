@@ -36,6 +36,7 @@ export function useViewerSwipe(
     canNext: boolean;
     onPrevious: () => void;
     onNext: () => void;
+    onDismiss?: () => void;
     isZoomed: () => boolean;
   },
 ) {
@@ -54,18 +55,27 @@ export function useViewerSwipe(
       y: number;
       at: number;
       swiping: boolean;
+      axis: "x" | "y" | null;
       dx: number;
+      dy: number;
     } | null = null;
     let swallowClick = false;
     let settleTimer = 0;
 
-    const move = (dx: number, animate: boolean) => {
+    const move = (
+      dx: number,
+      dy: number,
+      animate: boolean,
+      opacity?: string,
+    ) => {
       const element = slide.current;
       if (!element) return;
       element.style.transition = animate
-        ? `transform ${SETTLE_MS}ms ease-out`
+        ? `transform ${SETTLE_MS}ms ease-out, opacity ${SETTLE_MS}ms ease-out`
         : "none";
-      element.style.transform = dx === 0 ? "" : `translate3d(${dx}px, 0, 0)`;
+      element.style.transform =
+        dx === 0 && dy === 0 ? "" : `translate3d(${dx}px, ${dy}px, 0)`;
+      if (opacity !== undefined) element.style.opacity = opacity;
     };
 
     const onDown = (event: PointerEvent) => {
@@ -73,7 +83,7 @@ export function useViewerSwipe(
       pointers += 1;
       if (pointers > 1) {
         // A second finger: a pinch, not a swipe.
-        if (press?.swiping) move(0, true);
+        if (press?.swiping) move(0, 0, true, "");
         press = null;
         return;
       }
@@ -89,7 +99,9 @@ export function useViewerSwipe(
         y: event.clientY,
         at: performance.now(),
         swiping: false,
+        axis: null,
         dx: 0,
+        dy: 0,
       };
     };
 
@@ -98,8 +110,14 @@ export function useViewerSwipe(
       const dx = event.clientX - press.x;
       const dy = event.clientY - press.y;
       if (!press.swiping) {
-        if (Math.abs(dx) < START_PX || Math.abs(dx) < Math.abs(dy) * 1.2) {
-          // Mostly up or down: not ours (a document scrolls).
+        const horizontal =
+          Math.abs(dx) >= START_PX && Math.abs(dx) >= Math.abs(dy) * 1.2;
+        const downward =
+          Boolean(latest.current.onDismiss) &&
+          dy >= START_PX &&
+          dy >= Math.abs(dx) * 1.2;
+        if (!horizontal && !downward) {
+          // Upward vertical move (e.g. document scroll): not ours.
           if (Math.abs(dy) > START_PX) press = null;
           return;
         }
@@ -108,16 +126,24 @@ export function useViewerSwipe(
           return;
         }
         press.swiping = true;
+        press.axis = horizontal ? "x" : "y";
         try {
           area.setPointerCapture(event.pointerId);
         } catch {
           // The pointer is already gone.
         }
       }
+      if (press.axis === "y") {
+        press.dy = Math.max(0, dy);
+        const height = area.clientHeight || window.innerHeight;
+        const fade = String(Math.max(0.35, 1 - press.dy / (height * 0.85)));
+        move(0, press.dy, false, fade);
+        return;
+      }
       const { canPrevious, canNext } = latest.current;
       const blocked = (dx > 0 && !canPrevious) || (dx < 0 && !canNext);
       press.dx = blocked ? dx * EDGE_RESISTANCE : dx;
-      move(press.dx, false);
+      move(press.dx, 0, false);
     };
 
     const finish = (event: PointerEvent, cancelled: boolean) => {
@@ -127,6 +153,24 @@ export function useViewerSwipe(
       press = null;
       if (!ended.swiping) return;
       swallowClick = true;
+      if (ended.axis === "y") {
+        const speed = ended.dy / (performance.now() - ended.at || 1);
+        const dismiss =
+          !cancelled &&
+          Boolean(latest.current.onDismiss) &&
+          (ended.dy > 110 || speed > FLICK_SPEED);
+        if (!dismiss) {
+          move(0, 0, true, "");
+          return;
+        }
+        const height = area.clientHeight || window.innerHeight;
+        move(0, height, true, "0");
+        window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          latest.current.onDismiss?.();
+        }, SETTLE_MS);
+        return;
+      }
       const width = area.clientWidth || window.innerWidth;
       const speed = Math.abs(ended.dx) / (performance.now() - ended.at || 1);
       const far =
@@ -141,18 +185,18 @@ export function useViewerSwipe(
               ? onPrevious
               : null;
       if (!go) {
-        move(0, true);
+        move(0, 0, true);
         return;
       }
       // Out the side it was pushed, then the next file comes in from the
       // other side.
       const out = ended.dx < 0 ? -width : width;
-      move(out, true);
+      move(out, 0, true);
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(() => {
         go();
-        move(-out * 0.35, false);
-        requestAnimationFrame(() => move(0, true));
+        move(-out * 0.35, 0, false);
+        requestAnimationFrame(() => move(0, 0, true));
       }, SETTLE_MS);
     };
     const onUp = (event: PointerEvent) => finish(event, false);
@@ -187,6 +231,7 @@ export function useViewerSwipe(
       if (moved) {
         moved.style.transform = "";
         moved.style.transition = "";
+        moved.style.opacity = "";
       }
     };
   }, [slide, stage]);

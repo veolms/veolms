@@ -1916,8 +1916,9 @@ export function createChatRepository() {
     },
 
     /**
-     * To do and doing tasks per chat for one person: messages still there
-     * and not cleared for them. Chats without any are left out.
+     * To do and doing tasks per chat for one person: tasks made from a message
+     * here or forwarded into this chat, while that message is still there and
+     * not cleared for them. Chats without any are left out.
      */
     async countOpenTasks(
       db: Executor,
@@ -1925,7 +1926,7 @@ export function createChatRepository() {
       roomIds: readonly string[],
     ) {
       if (roomIds.length === 0) return [];
-      const rows = await db
+      const fromSource = db
         .selectFrom("tasks as t")
         .innerJoin("chat_messages as m", (join) =>
           join
@@ -1937,15 +1938,39 @@ export function createChatRepository() {
             .onRef("cm.room_id", "=", "t.source_room_id")
             .on("cm.user_id", "=", userId),
         )
-        .select(["t.source_room_id", sql<string>`count(*)`.as("n")])
+        .select(["t.source_room_id as room_id", "t.id as task_id"])
         .where("t.source_room_id", "in", [...roomIds])
         .where("t.status", "<>", "done")
         .where("m.deleted_at", "is", null)
-        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`)
-        .groupBy("t.source_room_id")
+        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`);
+
+      const fromForward = db
+        .selectFrom("task_forward_cards as tfc")
+        .innerJoin("tasks as t", "t.id", "tfc.task_id")
+        .innerJoin("chat_messages as m", (join) =>
+          join
+            .onRef("m.room_id", "=", "tfc.room_id")
+            .onRef("m.seq", "=", "tfc.message_seq"),
+        )
+        .leftJoin("chat_members as cm", (join) =>
+          join
+            .onRef("cm.room_id", "=", "tfc.room_id")
+            .on("cm.user_id", "=", userId),
+        )
+        .select(["tfc.room_id as room_id", "t.id as task_id"])
+        .where("tfc.room_id", "in", [...roomIds])
+        .where("t.status", "<>", "done")
+        .where("m.deleted_at", "is", null)
+        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`);
+
+      const rows = await db
+        .with("room_tasks", () => fromSource.union(fromForward))
+        .selectFrom("room_tasks")
+        .select(["room_id", sql<string>`count(*)`.as("n")])
+        .groupBy("room_id")
         .execute();
       return rows.map((row) => ({
-        roomId: row.source_room_id!,
+        roomId: row.room_id!,
         count: Number(row.n),
       }));
     },
