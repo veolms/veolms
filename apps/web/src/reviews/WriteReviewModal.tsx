@@ -192,7 +192,7 @@ export function WriteReviewModal({
               onClick={() => setRecommend((prev) => !prev)}
               className={`flex h-5 w-5 items-center justify-center rounded border transition-colors cursor-pointer ${
                 recommend
-                  ? "bg-(--accent) border-(--accent) text-white"
+                  ? "bg-(--accent) border-(--accent) text-(--on-accent)"
                   : "border-(--border) bg-transparent"
               }`}
             >
