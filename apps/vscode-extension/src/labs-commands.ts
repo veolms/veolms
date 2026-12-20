@@ -417,7 +417,6 @@ export function createLabs(deps: LabsDeps) {
     if (!check.ok) throw new Error(check.message);
     return "node";
   };
-  const linked = new Set<string>();
   const runCheckNow = createRunCheck({
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
@@ -458,24 +457,12 @@ export function createLabs(deps: LabsDeps) {
       currentEntry = join(lab.folder, state.entry);
       if (!folderOf(currentEntry, [lab.folder]))
         return showError("This lab's entry file is outside its folder.");
-      if (!linked.has(lab.folder)) {
-        linked.add(lab.folder);
-        linkDisposables.push(
-          vscode.window.registerTerminalLinkProvider(
-            deps.check.terminal.linkProvider(lab.folder, () =>
-              Object.keys(state.files),
-            ),
-          ),
-        );
-      }
       await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
       else fail(error);
     }
   }
-  const linkDisposables: vscode.Disposable[] = [];
-
   let askedForFolder = false;
 
   /** The folder this course was set up in on this computer, while that folder is still open. */
@@ -725,7 +712,6 @@ export function createLabs(deps: LabsDeps) {
       onlineProvider.dispose();
       onlineText.clear();
       closeListener.dispose();
-      linkDisposables.forEach((d) => d.dispose());
       editorListener.dispose();
     },
   };

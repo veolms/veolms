@@ -39,6 +39,7 @@ const finished = (
   server: over.server,
   folder: "/lab",
   entry: "server.js",
+  files: ["server.js"],
   showHiddenInputs: false,
 });
 const model = (over: Partial<StripModel> = {}): StripModel => ({

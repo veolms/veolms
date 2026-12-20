@@ -22,11 +22,13 @@ import {
   type Attempts,
 } from "./attempts.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
+import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
 import type { LabState } from "./lab-state.ts";
 import { loadSuite, type SuiteStore } from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
+import { functionLine } from "./jump-target.ts";
 
 export type RunState =
   | { phase: "idle" }
@@ -41,6 +43,10 @@ export type RunState =
       /** Where the lab lives and what shows of hidden checks, for results shown beside the code. */
       folder: string;
       entry: string;
+      /** The lab's own files (editable and read-only), relative. */
+      files: string[];
+      /** 1-based line of the entry function (function labs). */
+      entryLine?: number;
       showHiddenInputs: boolean;
     };
 
@@ -69,6 +75,8 @@ export interface RunCheckDeps {
   nodeVersion?(node: string): Promise<string>;
   suites: SuiteStore;
   terminal: CheckTerminal;
+  /** A checklist is about to be written for this lab: its terminal links belong to it. */
+  showing?(lab: TerminalLab): void;
   harness: string;
   nodePath(): Promise<string>;
   saveFiles(folder: string): Promise<void>;
@@ -260,6 +268,10 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       if (entry.printed !== status) {
         entry.printed = status;
+        deps.showing?.({
+          folder: state.folder,
+          files: Object.keys(state.attempt.files),
+        });
         deps.terminal.write(
           verdictLines({
             status,
@@ -513,16 +525,26 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       // A newer run took over while this one was being recorded: the attempt stays in the
       // history and is still sent, but the bar and the terminal are the newer run's.
+      const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
+      const entryLine =
+        suite.kind === "function" && suite.entry.name
+          ? functionLine(
+              files.find((f) => f.path === lab.entry)?.content ?? "",
+              suite.entry.name,
+            )
+          : undefined;
       if (current === mine)
         await display(() => {
           // Until the server has answered, the bar says so; present() replaces it.
           setBar(`$(sync~spin) Checking on ${name}`);
+          deps.showing?.({ folder, files: listed });
           say(
             ...formatChecklist({
               attempt: attempt.n,
               report,
-              files: files.map((f) => f.path),
+              files: listed,
               showHiddenInputs: suite.settings.showHiddenInputs,
+              jump: { entry: lab.entry, entryLine },
             }),
           );
         });
@@ -582,6 +604,8 @@ export function createRunCheck(deps: RunCheckDeps) {
             server: stored?.server,
             folder,
             entry: lab.entry,
+            files: listed,
+            entryLine,
             showHiddenInputs: suite.settings.showHiddenInputs,
           },
         });

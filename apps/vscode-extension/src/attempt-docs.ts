@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import type { CodingFile } from "@veolms/contracts";
 
 import type { Account, Attempts } from "./attempts.ts";
-import type { CheckTerminal } from "./check-terminal.ts";
+import type { CheckTerminal, TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { sha256 } from "./local-fs.ts";
 
@@ -23,6 +23,8 @@ export interface AttemptDocsDeps {
   scheme: string;
   displayName: string;
   terminal: Pick<CheckTerminal, "show" | "clear" | "write">;
+  /** A checklist is about to be written for this lab: its terminal links belong to it. */
+  showing?(lab: TerminalLab): void;
   /** Save the folder's open, unsaved files. */
   saveFiles(folder: string): Promise<void>;
   readFiles(lab: DocsLab): Promise<CodingFile[]>;
@@ -81,6 +83,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       await diff(lab.entry);
       deps.terminal.show();
       deps.terminal.clear();
+      deps.showing?.({ folder: lab.folder, files: paths });
       deps.terminal.write([
         ...formatChecklist({
           attempt: n,

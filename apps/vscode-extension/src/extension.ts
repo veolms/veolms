@@ -10,7 +10,7 @@ import { createAttemptDocs } from "./attempt-docs.ts";
 import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
-import { createCheckTerminal } from "./check-terminal.ts";
+import { createCheckTerminal, type TerminalLab } from "./check-terminal.ts";
 import { createFocusMode, normPath } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createAuth } from "./auth.ts";
@@ -116,6 +116,14 @@ export async function activate(
   const terminal = createLazyTerminal(() =>
     createCheckTerminal(FLAVOUR.displayName),
   );
+  // The lab whose checklist is in the terminal: the one link provider points into it.
+  let inTerminal: TerminalLab | undefined;
+  const showing = (lab: TerminalLab) => void (inTerminal = lab);
+  context.subscriptions.push(
+    vscode.window.registerTerminalLinkProvider(
+      terminal.linkProvider(() => inTerminal),
+    ),
+  );
   // Run & check has its own status bar item: page results never touch it.
   const checkItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
@@ -181,6 +189,7 @@ export async function activate(
       nodeVersion: (node) => execNode(node, ["-v"]),
       suites,
       terminal,
+      showing,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
       streamLive: (site) => streamState === "live" && streamSite === site,
@@ -433,6 +442,7 @@ export async function activate(
     scheme: `${FLAVOUR.name}-attempt`,
     displayName: FLAVOUR.displayName,
     terminal,
+    showing,
     saveFiles: (folder) => labs.saveDirty(folder),
     readFiles: async (lab) => {
       const found = await labs.labForFile(join(lab.folder, lab.entry));
@@ -750,6 +760,8 @@ export async function activate(
         checkMarks.finished({
           folder: e.state.folder,
           entry: e.state.entry,
+          files: e.state.files,
+          entryLine: e.state.entryLine,
           showHiddenInputs: e.state.showHiddenInputs,
           results: e.state.report.results,
         });

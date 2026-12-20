@@ -2,6 +2,8 @@ import { join } from "node:path";
 
 import type { CheckResult } from "@veolms/code-checker";
 
+import { jumpTarget } from "./jump-target.ts";
+
 export interface MarkItem {
   id: string;
   label: string;
@@ -28,6 +30,10 @@ export interface MarksPort {
 export interface FinishedRun {
   folder: string;
   entry: string;
+  /** The lab's own files (editable and read-only), relative. */
+  files: string[];
+  /** 1-based line of the entry function (function labs). */
+  entryLine?: number;
   showHiddenInputs: boolean;
   results: CheckResult[];
 }
@@ -44,9 +50,10 @@ export function createCheckMarks(port: MarksPort) {
       const items: MarkItem[] = [];
       const outcomes: Outcome[] = [];
       for (const r of run.results) {
-        const file = join(run.folder, r.file ?? run.entry);
+        const to = jumpTarget(r, run) ?? { file: run.entry, line: 1 };
+        const file = join(run.folder, to.file);
         // The checker counts lines from 1, VS Code from 0.
-        const line = Math.max(0, (r.line ?? 1) - 1);
+        const line = Math.max(0, to.line - 1);
         items.push({ id: r.id, label: r.name, file, line });
         if (r.passed) {
           outcomes.push({ id: r.id, passed: true, file, line });

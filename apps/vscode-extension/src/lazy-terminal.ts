@@ -1,4 +1,4 @@
-import type { CheckTerminal } from "./check-terminal.ts";
+import { terminalLinks, type CheckTerminal } from "./check-terminal.ts";
 
 /** A terminal made on first use, and made again after the learner closed it. */
 export function createLazyTerminal(
@@ -22,7 +22,19 @@ export function createLazyTerminal(
     write: (l) => get().write(l),
     clear: () => get().clear(),
     onInterrupt: (l) => void interrupts.push(l),
-    linkProvider: (f, files) => get().linkProvider(f, files),
+    // Never calls get(): registering it must not open the terminal.
+    linkProvider: (current) => ({
+      provideTerminalLinks: (c) =>
+        real?.owns?.(c.terminal)
+          ? terminalLinks(c.line, true, current()).map((l) => ({
+              ...l,
+              tooltip: "Open in editor",
+            }))
+          : [],
+      handleTerminalLink: (l) =>
+        real?.linkProvider(current).handleTerminalLink(l),
+    }),
+    owns: (t) => real?.owns?.(t) ?? false,
     onClose: (l) => get().onClose?.(l),
     dispose: () => {
       real?.dispose();

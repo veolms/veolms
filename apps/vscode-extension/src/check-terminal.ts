@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 import type * as vscode from "vscode";
@@ -13,14 +13,18 @@ export interface CheckTerminal {
   dispose(): void;
   /** Called when the learner closes the terminal tab. */
   onClose?(listener: () => void): void;
-  /** For Task 6 to register with vscode.window.registerTerminalLinkProvider. */
+  /** Registered once with vscode.window.registerTerminalLinkProvider: links for the lab now in the terminal. */
   linkProvider(
-    folder: string,
-    files: () => string[],
+    current: () => TerminalLab | undefined,
   ): vscode.TerminalLinkProvider<FileLink>;
+  /** Whether this terminal is ours (a link provider sees every terminal). */
+  owns?(t: vscode.Terminal): boolean;
 }
 
-type FileLink = vscode.TerminalLink & { path: string; line: number };
+/** The lab whose checklist is on show: its folder and the files listed for it (relative). */
+export type TerminalLab = { folder: string; files: string[] };
+
+export type FileLink = vscode.TerminalLink & { path: string; line: number };
 
 interface RunArgs {
   node: string;
@@ -142,6 +146,24 @@ export function findLinks(text: string, files: string[]) {
   return out;
 }
 
+/** Links for `name:line` in a terminal line: our terminal, a listed file, inside the lab's folder. */
+export function terminalLinks(
+  line: string,
+  ours: boolean,
+  current: TerminalLab | undefined,
+) {
+  if (!ours || !current) return [];
+  const inside = (name: string) => {
+    if (isAbsolute(name)) return false;
+    const r = relative(current.folder, join(current.folder, name));
+    return r !== "" && !r.startsWith("..") && !isAbsolute(r);
+  };
+  return findLinks(line, current.files.filter(inside)).map((l) => ({
+    ...l,
+    path: join(current.folder, l.path),
+  }));
+}
+
 export function createCheckTerminal(
   name: string,
   location?: vscode.TerminalOptions["location"],
@@ -181,16 +203,15 @@ export function createCheckTerminal(
       terminal.dispose();
       emitter.dispose();
     },
-    linkProvider: (folder, files) => ({
+    owns: (t) => t === terminal,
+    linkProvider: (current) => ({
       provideTerminalLinks: (c) =>
-        findLinks(c.line, files()).map((l) => ({
+        terminalLinks(c.line, c.terminal === terminal, current()).map((l) => ({
           ...l,
           tooltip: "Open in editor",
         })),
       async handleTerminalLink(link) {
-        const doc = await vs.workspace.openTextDocument(
-          vs.Uri.file(join(folder, link.path)),
-        );
+        const doc = await vs.workspace.openTextDocument(vs.Uri.file(link.path));
         const at = new vs.Position(Math.max(0, link.line - 1), 0);
         await vs.window.showTextDocument(doc, {
           selection: new vs.Range(at, at),

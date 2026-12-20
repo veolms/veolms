@@ -1,6 +1,7 @@
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { AttemptStatus, ServerResult } from "./attempts.ts";
+import { jumpTarget } from "./jump-target.ts";
 
 const WIDTH = 60;
 const green = (s: string) => `\u001b[32m${s}\u001b[0m`;
@@ -14,11 +15,15 @@ export function formatChecklist(input: {
   files: string[];
   /** The suite's showHiddenInputs: hidden checks show expected/got only when true. */
   showHiddenInputs: boolean;
+  /** Where a check with no file of its own points; left out, only listed files link. */
+  jump?: { entry: string; entryLine?: number };
+  mac?: boolean;
 }): string[] {
   const { results } = input.report;
   const passed = results.filter((r) => r.passed).length;
   const head = `Attempt ${input.attempt} · ${passed} of ${results.length} checks passed`;
   const lines = [passed === results.length ? green(head) : white(head)];
+  let linked = false;
   for (const r of results) {
     const ms = `${r.ms} ms`;
     const left = `${r.passed ? "✓" : "✗"} ${r.name}`;
@@ -26,10 +31,13 @@ export function formatChecklist(input: {
     lines.push(`${r.passed ? green("✓") : red("✗")} ${r.name}${pad}${dim(ms)}`);
     if (r.passed) continue;
     const show = !r.hidden || input.showHiddenInputs;
-    const loc =
-      r.file && r.line !== undefined && input.files.includes(r.file)
-        ? `${r.file}:${r.line}`
-        : "";
+    const to = input.jump
+      ? jumpTarget(r, { files: input.files, ...input.jump })
+      : r.file && r.line !== undefined && input.files.includes(r.file)
+        ? { file: r.file, line: r.line }
+        : undefined;
+    const loc = to ? `${to.file}:${to.line}` : "";
+    linked ||= !!to;
     // shortcut: CheckResult has expected/actual strings; no expected means the message carries the detail.
     const detail =
       show && r.expected !== undefined
@@ -39,6 +47,10 @@ export function formatChecklist(input: {
           : "";
     const row = [detail, loc].filter(Boolean).join("   ");
     if (row) lines.push(`    ${row}`);
+  }
+  if (linked) {
+    const key = (input.mac ?? process.platform === "darwin") ? "Cmd" : "Ctrl";
+    lines.push(dim(`${key}+click a file:line to open it.`));
   }
   return lines;
 }
