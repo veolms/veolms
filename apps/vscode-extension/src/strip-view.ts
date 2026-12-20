@@ -341,7 +341,10 @@ export function createStripView(deps: StripDeps) {
         if (current?.labKey === labKey) void render();
         // Only the run start says whose run it is: a late event after a sign-in switch must not stamp the new account.
         if (state.phase === "running")
-          void deps.attempts.who(labKey).then((w) => ranUnder.set(labKey, w));
+          void deps.attempts.who(labKey).then((w) => {
+            ranUnder.set(labKey, w);
+            if (current?.labKey === labKey) void render();
+          });
       });
       return vscode.Disposable.from(
         changed,
