@@ -149,6 +149,37 @@ describe("focus mode", () => {
     assert.equal(t.setting(), "top");
   });
 
+  it("entering another lab while in focus closes the first lab's clean tabs and keeps unsaved ones", async () => {
+    const t = setup([
+      { path: "/w/lab1/a.js", dirty: false, active: false },
+      { path: "/w/lab1/notes.js", dirty: true, active: false },
+      { path: "/w/mine.txt", dirty: false, active: true },
+    ]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/notes.js"],
+    });
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+    assert.deepEqual(t.shown.at(-1), {
+      paths: ["/w/lab2/b.js"],
+      active: "/w/lab2/b.js",
+    });
+  });
+
+  it("moving from a lab to a quiz closes the lab's clean tabs and keeps unsaved ones", async () => {
+    const t = setup([
+      { path: "/w/lab1/a.js", dirty: false, active: false },
+      { path: "/w/lab1/b.js", dirty: true, active: false },
+    ]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/b.js"],
+    });
+    await t.mode.enter({ folder: "/w/quiz", files: [] });
+    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+  });
+
   it("restoreIfLeftOpen restores a layout saved before VS Code closed", async () => {
     const first = setup(tabs, { setting: "side" });
     await first.mode.enter(lab);

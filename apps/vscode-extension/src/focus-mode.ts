@@ -41,6 +41,8 @@ export function normPath(p: string, platform = process.platform): string {
 }
 
 export function createFocusMode(deps: FocusDeps) {
+  /** The files the last entered item showed; only these are closed on a switch. */
+  let shownFiles: string[] = [];
   const run = (command: string, ...args: unknown[]) =>
     Promise.resolve(deps.commands.executeCommand(command, ...args));
   const sameWindow = (saved: Saved) => {
@@ -91,10 +93,25 @@ export function createFocusMode(deps: FocusDeps) {
     async enter(lab: { folder: string; files: string[] }): Promise<void> {
       const old = deps.state.get<Saved>(KEY);
       if (old && sameWindow(old)) {
-        // Already in focus: keep the first layout, only switch files.
+        // Already in focus: keep the first layout, close the old item's clean tabs, show the new files.
+        const keep = new Set(lab.files.map((f) => normPath(f)));
+        const oldFiles = new Set(shownFiles.map((f) => normPath(f)));
+        await deps.tabs.close(
+          deps.tabs
+            .open()
+            .filter(
+              (t) =>
+                !t.dirty &&
+                oldFiles.has(normPath(t.path)) &&
+                !keep.has(normPath(t.path)),
+            )
+            .map((t) => t.path),
+        );
+        shownFiles = lab.files;
         await deps.tabs.show(lab.files, lab.files[0]);
         return;
       }
+      shownFiles = lab.files;
       const open = deps.tabs.open();
       const now = deps.activityBar.saved();
       const saved: Saved = {
