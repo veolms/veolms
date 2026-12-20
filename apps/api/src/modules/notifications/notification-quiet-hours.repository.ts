@@ -1457,6 +1457,9 @@ export async function skipHeldPushDeliveries(
     deliveryIds: readonly string[];
     now: Date;
     reason: string;
+    digestId?: string;
+    /** Exactly the deliveries consolidated into `digestId`, for provenance. */
+    consolidatedDeliveryIds?: readonly string[];
   },
 ): Promise<number> {
   if (input.deliveryIds.length === 0) return 0;
@@ -1484,6 +1487,19 @@ export async function skipHeldPushDeliveries(
       ]),
     )
     .executeTakeFirst();
+  if (
+    input.digestId &&
+    input.consolidatedDeliveryIds &&
+    input.consolidatedDeliveryIds.length > 0
+  ) {
+    await database
+      .updateTable("push_deliveries")
+      .set({ replaced_by_digest_id: input.digestId })
+      .where("id", "in", [...input.consolidatedDeliveryIds])
+      .where("source", "=", "notification")
+      .where("status", "=", "skipped")
+      .execute();
+  }
   return Number(result.numUpdatedRows ?? 0n);
 }
 

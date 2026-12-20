@@ -525,7 +525,9 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
             error: null,
           });
         } else {
-          const kept = { ...localScheduleRef.current, enabled: true };
+          const latestDraft =
+            quietHoursPendingDrafts.get(draftKey) ?? localScheduleRef.current;
+          const kept = { ...latestDraft, enabled: true };
           localScheduleRef.current = kept;
           quietHoursPendingDrafts.set(draftKey, kept);
           quietHoursPendingDisableIntents.set(draftKey, false);

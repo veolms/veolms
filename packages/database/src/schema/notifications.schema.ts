@@ -251,6 +251,11 @@ export interface PushDeliveryTable {
   user_id: string;
   source: PushDeliverySource;
   notification_id: string | null;
+  /**
+   * The digest that consolidated this skipped original push, so a rollback
+   * handback requeues only originals belonging to an unsent digest.
+   */
+  replaced_by_digest_id: Generated<string | null>;
   dedupe_key: string;
   payload: Json;
   status: Generated<NotificationDeliveryStatus>;

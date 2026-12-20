@@ -1463,6 +1463,7 @@ export function createNotificationService({
           channel: "push",
           preferenceEnabled,
         });
+        let pushSkipDigestId: string | undefined;
         if (heldPush.items.length > 0) {
           const digestId = crypto.randomUUID();
           const delivery = buildNotificationDigestPush({
@@ -1479,6 +1480,7 @@ export function createNotificationService({
             payload: delivery.payload,
           });
           pushDigestCreated = result.created;
+          pushSkipDigestId = result.digest.id;
           await quietHoursRepository.insertDigestPushDelivery(transaction, {
             userId,
             digestId: result.digest.id,
@@ -1500,6 +1502,12 @@ export function createNotificationService({
           deliveryIds: heldPush.skipDeliveryIds,
           now: input.now,
           reason: HELD_DELIVERY_SKIP_REASON,
+          ...(pushSkipDigestId
+            ? {
+                digestId: pushSkipDigestId,
+                consolidatedDeliveryIds: heldPush.itemDeliveryIds,
+              }
+            : {}),
         });
       }
     }

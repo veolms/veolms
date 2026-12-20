@@ -20,6 +20,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     alter table push_deliveries
+      add column if not exists replaced_by_digest_id uuid
+        references notification_digests (id) on delete set null,
       add column if not exists quiet_hours_prior_next_attempt_at timestamptz
   `.execute(database);
   await sql`

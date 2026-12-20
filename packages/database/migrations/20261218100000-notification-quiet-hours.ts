@@ -170,7 +170,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     alter table push_deliveries
-      add column if not exists quiet_hours_prior_next_attempt_at timestamptz
+      add column if not exists quiet_hours_prior_next_attempt_at timestamptz,
+      add column if not exists replaced_by_digest_id uuid
+        references notification_digests (id) on delete set null
   `.execute(database);
   await sql`
     alter table notification_deliveries
@@ -448,38 +450,61 @@ export async function down(database: Kysely<unknown>): Promise<void> {
           and dd.status = 'sent'
       )
   `.execute(database);
-  // Push originals skipped for a push digest must also go back to the push
-  // queue when that digest was never sent. A sent digest keeps its originals
-  // skipped (the learner already saw the digest). If the digest push was
-  // partially delivered, requeued originals keep its remaining-device scope
-  // so devices that already got the digest are not notified twice.
+  // Push originals are linked to the digest that actually consolidated them.
+  // Requeue them only when that digest was never sent; a sent digest keeps
+  // the original skipped (the learner already saw it). Rows skipped before
+  // the link existed have no digest id: resolve the digest whose finalization
+  // retired them (same finalization timestamp on the occurrence and the
+  // skipped original), so an older overlapping digest cannot stand in for
+  // it. A partially delivered digest's remaining-device scope is copied onto
+  // the requeued original; an empty failed scope leaves the original's own
+  // scope alone.
   await sql`
+    with resolved as (
+      select
+        p.id as delivery_id,
+        coalesce(
+          p.replaced_by_digest_id,
+          (
+            select cdg.id
+            from notification_digests cdg
+            join notification_quiet_hours_occurrences co
+              on co.id = cdg.occurrence_id
+            join notifications n
+              on n.id = p.notification_id
+            where cdg.channel = 'push'
+              and co.user_id = n.recipient_user_id
+              and n.created_at >= co.scheduled_start_at
+              and n.created_at < co.scheduled_end_at
+              and co.updated_at = p.updated_at
+            order by cdg.created_at asc, cdg.id asc
+            limit 1
+          )
+        ) as digest_id
+      from push_deliveries p
+      where p.source = 'notification'
+        and p.status = 'skipped'
+        and p.last_error = 'Suppressed during notification quiet hours'
+    )
     update push_deliveries p
     set status = 'pending',
         last_error = null,
         locked_until = null,
+        replaced_by_digest_id = null,
         pending_device_ids = coalesce(
           nullif((
             select pd.pending_device_ids
             from push_deliveries pd
-            where pd.dedupe_key = 'notification-digest:' || dg.id::text
+            where pd.dedupe_key = 'notification-digest:' || r.digest_id::text
             limit 1
           ), '{}'::uuid[]),
           p.pending_device_ids
         ),
         updated_at = current_timestamp
-    from notifications n,
-         notification_digests dg,
-         notification_quiet_hours_occurrences o
-    where p.notification_id = n.id
-      and p.source = 'notification'
-      and p.status = 'skipped'
-      and p.last_error = 'Suppressed during notification quiet hours'
-      and n.recipient_user_id = o.user_id
-      and dg.occurrence_id = o.id
+    from resolved r, notification_digests dg
+    where p.id = r.delivery_id
+      and dg.id = r.digest_id
       and dg.channel = 'push'
-      and n.created_at >= o.scheduled_start_at
-      and n.created_at < o.scheduled_end_at
       and not exists (
         select 1
         from push_deliveries pd
@@ -535,7 +560,8 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     alter table push_deliveries
-      drop column if exists quiet_hours_prior_next_attempt_at
+      drop column if exists quiet_hours_prior_next_attempt_at,
+      drop column if exists replaced_by_digest_id
   `.execute(database);
   await sql`
     alter table notification_deliveries alter column notification_id set not null
