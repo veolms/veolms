@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import * as vscode from "vscode";
 
+import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
@@ -33,6 +34,7 @@ export interface StripDeps {
   suites: SuiteStore;
   attempts: Attempts;
   docs: ReturnType<typeof createAttemptDocs>;
+  answerDocs: ReturnType<typeof createAnswerDocs>;
   onCheckState: StateEvent;
 }
 
@@ -229,6 +231,12 @@ export function createStripView(deps: StripDeps) {
         vscode.workspace.registerTextDocumentContentProvider(deps.docs.scheme, {
           provideTextDocumentContent: (uri) => deps.docs.text(uri.path),
         }),
+        vscode.workspace.registerTextDocumentContentProvider(
+          deps.answerDocs.scheme,
+          {
+            provideTextDocumentContent: (uri) => deps.answerDocs.text(uri.path),
+          },
+        ),
         vscode.window.onDidChangeActiveTextEditor((e) => {
           if (e?.document.uri.scheme === "file")
             void retarget(e.document.uri.fsPath);

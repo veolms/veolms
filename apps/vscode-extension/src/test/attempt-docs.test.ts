@@ -43,7 +43,7 @@ describe("attempt docs", () => {
     const log: string[] = [];
     const lines: string[] = [];
     const written: Array<[string, string]> = [];
-    const diffs: Array<[string, string, string]> = [];
+    const diffs: Array<[{ scheme: string; path: string }, string, string]> = [];
     let picks: string[] = [];
     const docs = createAttemptDocs({
       attempts,
@@ -126,7 +126,7 @@ describe("attempt docs", () => {
       "v1",
     );
     await s.docs.compare(lab, 1);
-    const path = s.diffs[0]![0];
+    const path = s.diffs[0]![0].path;
     who = "u2"; // B signs in and has an attempt 1 of their own
     await s.attempts.add(
       lab.labKey,
@@ -243,7 +243,8 @@ describe("attempt docs", () => {
     );
     await s.docs.compare(lab, 1);
     assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
-    assert.match(s.diffs[0]![0], /\/1\/server\.js$/);
+    assert.equal(s.diffs[0]![0].scheme, "procodrr-attempt");
+    assert.match(s.diffs[0]![0].path, /\/1\/server\.js$/);
     assert.equal(s.diffs[0]![1], join("/lab", "server.js"));
     assert.deepEqual(s.picks(), ["util.js"]);
     assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");

@@ -1,0 +1,64 @@
+import { basename, join } from "node:path";
+
+import type { CodingFile } from "@veolms/contracts";
+
+import type { AttemptDocsDeps } from "./attempt-docs.ts";
+import type { Account } from "./attempts.ts";
+import { sha256 } from "./local-fs.ts";
+
+export interface AnswerLab {
+  labKey: string;
+  folder: string;
+  /** Relative to the folder. */
+  entry: string;
+  files: string[];
+}
+
+export interface AnswerDocsDeps {
+  /** The scheme of the virtual documents: `${FLAVOUR.name}-answer`. */
+  scheme: string;
+  openDiff: AttemptDocsDeps["openDiff"];
+  pickFile(paths: string[]): Promise<string | undefined>;
+}
+
+/** The lab answer, kept in memory only, opened beside the learner's own code. */
+export function createAnswerDocs(deps: AnswerDocsDeps) {
+  const texts = new Map<string, string>();
+
+  return {
+    scheme: deps.scheme,
+    text: (path: string): string => texts.get(path) ?? "",
+
+    /** Opens the compare view; false when the answer has no file of this lab. */
+    async compare(
+      lab: AnswerLab,
+      answer: CodingFile[],
+      who: Account,
+    ): Promise<boolean> {
+      // Only files the lab itself has: the answer's notes or support files never open.
+      const matches = answer.filter((f) => lab.files.includes(f.path));
+      if (matches.length === 0) return false;
+      const hash = sha256(`${who}\n${lab.labKey}`);
+      const diff = (f: CodingFile) => {
+        const path = `/${hash}/${f.path}`;
+        texts.set(path, f.content);
+        return deps.openDiff(
+          { scheme: deps.scheme, path },
+          join(lab.folder, f.path),
+          `${basename(f.path)} (answer ↔ your code)`,
+        );
+      };
+      const first = matches.find((f) => f.path === lab.entry) ?? matches[0]!;
+      await diff(first);
+      const others = matches.filter((f) => f !== first).map((f) => f.path);
+      if (others.length > 0) {
+        const picked = await deps.pickFile(others);
+        const file = matches.find((f) => f.path === picked);
+        if (file) await diff(file);
+      }
+      return true;
+    },
+
+    clear: () => texts.clear(),
+  };
+}

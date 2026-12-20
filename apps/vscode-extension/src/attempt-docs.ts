@@ -30,8 +30,12 @@ export interface AttemptDocsDeps {
   readFiles(lab: DocsLab): Promise<CodingFile[]>;
   /** Writes inside the lab folder only; throws for a path that would leave it. */
   writeFile(folder: string, path: string, content: string): Promise<void>;
-  /** `left` is an attempt document's path, `right` an absolute file. */
-  openDiff(left: string, right: string, title: string): Promise<void>;
+  /** `left` is a virtual document, `right` an absolute file. */
+  openDiff(
+    left: { scheme: string; path: string },
+    right: string,
+    title: string,
+  ): Promise<void>;
   pickFile(paths: string[]): Promise<string | undefined>;
 }
 
@@ -76,7 +80,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       const paths = Object.keys(attempt.files);
       const diff = (file: string) =>
         deps.openDiff(
-          pathOf(lab.labKey, n, file, owner),
+          { scheme: deps.scheme, path: pathOf(lab.labKey, n, file, owner) },
           join(lab.folder, file),
           `${basename(file)} (attempt ${n} ↔ now)`,
         );

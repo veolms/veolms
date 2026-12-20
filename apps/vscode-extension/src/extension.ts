@@ -6,6 +6,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
+import { createAnswerDocs } from "./answer-docs.ts";
 import { createAttemptDocs } from "./attempt-docs.ts";
 import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
@@ -426,11 +427,46 @@ export async function activate(
     syncLive();
   };
 
+  const openDiff = (
+    left: { scheme: string; path: string },
+    right: string,
+    title: string,
+  ) =>
+    Promise.resolve(
+      vscode.commands.executeCommand(
+        "vscode.diff",
+        vscode.Uri.from(left),
+        vscode.Uri.file(right),
+        title,
+      ),
+    ).then(() => undefined);
+  const answerDocs = createAnswerDocs({
+    scheme: `${FLAVOUR.name}-answer`,
+    openDiff,
+    pickFile: async (paths) =>
+      vscode.window.showQuickPick(paths, {
+        title: "Compare another file with the answer",
+      }),
+  });
+  // Another account's answer is never left on screen.
+  const dropAnswers = () => {
+    answerDocs.clear();
+    const tabs = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .filter(
+        (t) =>
+          t.input instanceof vscode.TabInputTextDiff &&
+          t.input.original.scheme === answerDocs.scheme,
+      );
+    void vscode.window.tabGroups.close(tabs);
+  };
+
   const signOut = async () => {
     const site = sites.active();
     if (!site) return;
     await api.signOut(site);
     live.signedOut(site);
+    dropAnswers();
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
     model.refresh();
@@ -455,15 +491,7 @@ export async function activate(
         : [];
     },
     writeFile: writeInsideLab,
-    openDiff: (left, right, title) =>
-      Promise.resolve(
-        vscode.commands.executeCommand(
-          "vscode.diff",
-          vscode.Uri.from({ scheme: `${FLAVOUR.name}-attempt`, path: left }),
-          vscode.Uri.file(right),
-          title,
-        ),
-      ).then(() => undefined),
+    openDiff,
     pickFile: async (paths) =>
       vscode.window.showQuickPick(paths, {
         title: "Compare another file with attempt",
@@ -475,6 +503,7 @@ export async function activate(
     suites,
     attempts,
     docs: attemptDocs,
+    answerDocs,
     onCheckState: labs.onCheckState,
   });
   stripRef.refresh = strip.refresh;
@@ -682,6 +711,7 @@ export async function activate(
         }
         model.refresh();
         syncLive();
+        dropAnswers();
         for (const site of sites.list()) {
           void labs.accountChanged(site).catch(() => {});
           void quiz.accountChanged(site);
@@ -694,6 +724,7 @@ export async function activate(
     {
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
+        dropAnswers();
         void labs.accountChanged(site).catch(() => {});
         void quiz.accountChanged(site);
         model.refresh();
