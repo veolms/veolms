@@ -266,11 +266,12 @@ function readShellGlowShape(
   glow: HTMLElement,
   videoShell: HTMLElement,
 ): ShellGlowShape {
-  // Only a shell the stylesheet names as the glow's anchor has one: not
-  // the mini player's.
-  const anchored = getComputedStyle(videoShell)
-    .getPropertyValue("anchor-name")
-    .includes("--learning-ambient-video-shell");
+  // Only a shell inside the full player gets the ambient glow (not the mini
+  // player). Check the DOM class directly instead of CSS `anchor-name`, which
+  // older Android WebViews / mobile browsers do not expose via computed style.
+  const anchored = Boolean(
+    videoShell.closest(".learning-persistent-player--full"),
+  );
   const scale = Number.parseFloat(
     getComputedStyle(glow).getPropertyValue("--ambient-scale"),
   );
