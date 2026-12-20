@@ -82,8 +82,9 @@ export function readDraft(
   // No "#" line: the whole text is the question, under a plain title.
   const titled = first.startsWith("#");
   const title = titled ? first.replace(/^#\s*/, "").trim() : DEFAULT_TITLE;
-  if (!title || title.length > 255)
-    return { error: "Write a title on the first line, starting with #." };
+  if (!title) return { error: "Write a title after the #." };
+  if (title.length > 255)
+    return { error: "Keep the title under 255 characters." };
   const content = (titled ? rest.join("\n") : text).trim();
   if (!content) return { error: "Write your question first." };
   if (content.length > LIMIT)

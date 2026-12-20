@@ -118,7 +118,10 @@ describe("readDraft", () => {
   });
   it("explains a long title, an empty body and a long body", () => {
     assert.deepEqual(readDraft(`# ${"t".repeat(300)}\nbody`), {
-      error: "Write a title on the first line, starting with #.",
+      error: "Keep the title under 255 characters.",
+    });
+    assert.deepEqual(readDraft("#\nbody"), {
+      error: "Write a title after the #.",
     });
     assert.deepEqual(readDraft("# Title\n  \n"), {
       error: "Write your question first.",
