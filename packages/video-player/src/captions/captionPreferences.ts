@@ -245,8 +245,8 @@ function clamp(value: number, min: number, max: number): number {
 
 export function clampCaptionLayout(layout: CaptionLayout): CaptionLayout {
   return {
-    x: clamp(layout.x, -0.45, 0.45),
-    y: clamp(layout.y, -0.82, 0.04),
+    x: clamp(layout.x, -0.5, 0.5),
+    y: clamp(layout.y, -0.95, 0.05),
     scale: clamp(layout.scale, MIN_SUBTITLE_SCALE, MAX_SUBTITLE_SCALE),
   };
 }

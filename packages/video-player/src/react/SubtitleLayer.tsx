@@ -191,15 +191,32 @@ export function SubtitleLayer() {
         let minY = -0.82;
         let maxY = 0.04;
         if (cueEl) {
+          const cur = getCaptionLayout();
           const cueRect = cueEl.getBoundingClientRect();
-          const maxShiftX = Math.max(
-            0,
-            (bounds.width - cueRect.width) / 2 / bounds.width - 0.02,
-          );
-          minX = -maxShiftX;
-          maxX = maxShiftX;
-          const freeTop = Math.max(0, (bounds.height - cueRect.height) / bounds.height - 0.04);
-          minY = -Math.min(0.82, freeTop);
+          const baseLeft = cueRect.left - bounds.left - cur.x * bounds.width;
+          const baseRight = cueRect.right - bounds.left - cur.x * bounds.width;
+          const baseTop = cueRect.top - bounds.top - cur.y * bounds.height;
+          const baseBottom = cueRect.bottom - bounds.top - cur.y * bounds.height;
+
+          const edgeMinX = -baseLeft / bounds.width;
+          const edgeMaxX = (bounds.width - baseRight) / bounds.width;
+          if (edgeMinX <= edgeMaxX) {
+            minX = edgeMinX;
+            maxX = edgeMaxX;
+          } else {
+            minX = 0;
+            maxX = 0;
+          }
+
+          const edgeMinY = -baseTop / bounds.height;
+          const edgeMaxY = (bounds.height - baseBottom) / bounds.height;
+          if (edgeMinY <= edgeMaxY) {
+            minY = Math.max(-0.95, edgeMinY);
+            maxY = Math.min(0.05, edgeMaxY);
+          } else {
+            minY = 0;
+            maxY = 0;
+          }
         }
         next = {
           ...gesture.start,
