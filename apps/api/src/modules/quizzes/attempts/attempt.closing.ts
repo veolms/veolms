@@ -189,7 +189,6 @@ export async function gradeLockedAttempt(
         ? keptWrittenGrade({
             currentText: textResponse ?? "",
             earlier: earlier.answer,
-            earlierPoints: earlier.points,
             points: Number(question.points),
             questionUnchanged: earlier.questionUnchanged,
           })

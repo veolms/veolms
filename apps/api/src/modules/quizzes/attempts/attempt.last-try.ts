@@ -5,6 +5,7 @@ import {
   carryAnswer,
   matchAcrossVersions,
   questionTextUnchanged,
+  questionTypeChanged,
   wrongLastTime,
 } from "./attempt.try-again.ts";
 
@@ -24,14 +25,11 @@ export async function loadLastTry(
   /** Questions that did not earn full marks last time. */
   wrongQuestionIds: string[];
   /**
-   * The matched earlier answer and its question's points, for regrading.
-   * `questionUnchanged` is false when a newer quiz version rewrote the
-   * question, so its earlier mark must not be reused.
+   * The matched earlier answer, for regrading. `questionUnchanged` is false
+   * when a newer quiz version rewrote the question, so its earlier mark must
+   * not be reused. A question of another type has no entry.
    */
-  earlier: Map<
-    string,
-    { answer: AnswerRow; points: number; questionUnchanged: boolean }
-  >;
+  earlier: Map<string, { answer: AnswerRow; questionUnchanged: boolean }>;
 }> {
   const { versionId, source } = input;
   const include = { prompt: true, explanation: true };
@@ -68,15 +66,23 @@ export async function loadLastTry(
   const sameVersion = source.quiz_version_id === versionId;
   const earlier = new Map<
     string,
-    { answer: AnswerRow; points: number; questionUnchanged: boolean }
+    { answer: AnswerRow; questionUnchanged: boolean }
   >();
   for (const question of newQuestions) {
     const oldId = matched.get(question.id);
     const answer = oldAnswers.find((row) => row.question_id === oldId);
     if (!oldId || !answer) continue;
+    const oldQuestionType = oldById.get(oldId)?.question_type;
+    if (
+      questionTypeChanged({
+        sameVersion,
+        oldQuestionType,
+        questionType: question.question_type,
+      })
+    )
+      continue;
     earlier.set(question.id, {
       answer,
-      points: oldPoints.get(oldId) ?? 0,
       questionUnchanged: questionTextUnchanged({
         sameVersion,
         old: oldById.get(oldId) ?? {},
@@ -85,6 +91,7 @@ export async function loadLastTry(
     });
     const carried = carryAnswer({
       questionType: question.question_type,
+      oldQuestionType,
       sameVersion,
       old: answer.response_value as QuizResponseValue,
       oldOptions: oldOptions

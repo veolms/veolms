@@ -5,7 +5,7 @@ import type { QuizPreviousAttempt, QuizResponseValue } from "./quiz.ts";
 const isBlank = (value: QuizResponseValue | undefined) =>
   !value ||
   (value.selectedOptionIds.length === 0 &&
-    !/\S/.test(value.textResponse ?? ""));
+    !/\S/.test(cleanQuizTextAnswer(value.textResponse ?? "")));
 
 /**
  * Two answers are the same when they pick the same options (order does not

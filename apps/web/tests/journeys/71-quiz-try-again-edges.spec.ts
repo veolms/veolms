@@ -157,6 +157,46 @@ test("a save that fails when handing in a retry is said, and nothing is handed i
   ).toHaveCount(0);
 });
 
+test("a retry handed in from another tab shows its result, not a save failure", async ({
+  page,
+  academy,
+}) => {
+  const course = await quizWithWrittenAnswer(academy, "retryothertab");
+  await failFirstTry(page, course);
+  let attemptUrl = "";
+  page.on("request", (request) => {
+    const found = /^(.*\/quiz-attempts\/[0-9a-f-]{36})(?:\/|$)/u.exec(
+      request.url(),
+    );
+    if (found) attemptUrl = found[1]!;
+  });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await next(page);
+  const answer = page.getByPlaceholder("Write your answer here");
+  await expect(answer).toHaveValue("Hoisting moves declarations to the top");
+  await expect.poll(() => attemptUrl).not.toBe("");
+
+  // An edit that is not saved yet, then the same try is handed in elsewhere
+  // (the page's own signed-in requests stand in for the other tab).
+  await answer.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" again.");
+  const handedIn = await page.request.post(`${attemptUrl}/submit`, {
+    data: {},
+  });
+  expect(handedIn.status()).toBe(200);
+
+  await submit(page);
+  await expect(
+    page.getByRole("heading", { name: /You need|You passed/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "We couldn't save your answers. Check your connection and try again.",
+    ),
+  ).toHaveCount(0);
+});
+
 test("a failed last try still has a way on", async ({ page, academy }) => {
   const course = await academy.createCourse();
   const learner = await academy.signedInLearner("lasttryfailed");

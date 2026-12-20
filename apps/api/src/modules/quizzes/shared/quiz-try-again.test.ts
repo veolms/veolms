@@ -59,11 +59,23 @@ await test("a missing answer and a blank answer are the same", () => {
   assert.equal(isSameQuizAnswer(undefined, { selectedOptionIds: [] }), true);
 });
 
+await test("text that cleans to nothing is a blank answer", () => {
+  assert.equal(
+    isSameQuizAnswer(
+      { selectedOptionIds: [], textResponse: "\u200B" },
+      undefined,
+    ),
+    true,
+  );
+});
+
 await test("blank agrees with the API's hasQuizAnswer", () => {
   for (const value of [
     undefined,
     { selectedOptionIds: [] },
     { selectedOptionIds: [], textResponse: "  " },
+    { selectedOptionIds: [], textResponse: "\u200B" },
+    { selectedOptionIds: [], textResponse: " \u2060\uFEFF " },
     { selectedOptionIds: ["a"] },
   ]) {
     assert.equal(isSameQuizAnswer(value, undefined), !hasQuizAnswer(value));

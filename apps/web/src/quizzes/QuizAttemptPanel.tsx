@@ -815,7 +815,14 @@ export function QuizAttemptPanel({
     try {
       try {
         await autosync.flush();
-      } catch {
+      } catch (error) {
+        const code = getApiError(error).code;
+        if (code === "ATTEMPT_NOT_ACTIVE" || code === "ATTEMPT_EXPIRED") {
+          // Closed meanwhile (handed in from another tab): reading it again
+          // shows its result, not a "couldn't save".
+          void attemptQuery.refetch();
+          return;
+        }
         // Handing in now would grade what was saved last. The draft stays,
         // so the learner can try again.
         setSaveFailed(true);

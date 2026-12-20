@@ -6,6 +6,7 @@ import {
   matchAcrossVersions,
   normaliseOptionText,
   questionTextUnchanged,
+  questionTypeChanged,
   wrongLastTime,
 } from "./attempt.try-again.ts";
 
@@ -172,7 +173,6 @@ await test("an unchanged AI grade is kept", () => {
   const kept = keptWrittenGrade({
     currentText: "a",
     earlier: earlier(),
-    earlierPoints: 5,
     points: 5,
   });
   assert.equal(kept?.pointsAwarded, 2.5);
@@ -189,14 +189,13 @@ await test("a kept grade scales to the question's new points", () => {
   const kept = keptWrittenGrade({
     currentText: "a",
     earlier: earlier({ points_awarded: 2 }),
-    earlierPoints: 4,
     points: 5,
   });
   assert.equal(kept?.pointsAwarded, 2.5);
 });
 
 await test("a kept grade keeps the earlier right-or-wrong verdict", () => {
-  const input = { currentText: "a", earlierPoints: 5, points: 5 };
+  const input = { currentText: "a", points: 5 };
   // Mostly right: correct without full marks.
   assert.equal(
     keptWrittenGrade({
@@ -209,7 +208,6 @@ await test("a kept grade keeps the earlier right-or-wrong verdict", () => {
   assert.equal(
     keptWrittenGrade({
       ...input,
-      earlierPoints: 0,
       points: 0,
       earlier: earlier({ points_awarded: 0, is_correct: false }),
     })?.isCorrect,
@@ -218,7 +216,7 @@ await test("a kept grade keeps the earlier right-or-wrong verdict", () => {
 });
 
 await test("an edited answer, no earlier score or a rule grade is not kept", () => {
-  const base = { currentText: "a", earlierPoints: 5, points: 5 };
+  const base = { currentText: "a", points: 5 };
   assert.equal(
     keptWrittenGrade({ ...base, currentText: "b", earlier: earlier() }),
     null,
@@ -238,7 +236,6 @@ await test("the text is cleaned before it is compared", () => {
     keptWrittenGrade({
       currentText: "a  \r\n",
       earlier: earlier(),
-      earlierPoints: 5,
       points: 5,
     }),
     null,
@@ -320,7 +317,6 @@ await test("a score is kept across versions only when the question text is uncha
   const input = {
     currentText: "a",
     earlier: earlier(),
-    earlierPoints: 5,
     points: 5,
   };
   assert.notEqual(
@@ -333,7 +329,7 @@ await test("a score is kept across versions only when the question text is uncha
 });
 
 await test("questionTextUnchanged compares prompt and explanation, whitespace and null aside", () => {
-  const q = { prompt: "How  do you wait?", explanation: null };
+  const q = { prompt: "How do you wait?", explanation: null };
   const same = { sameVersion: false, old: q };
   assert.equal(
     questionTextUnchanged({
@@ -364,4 +360,91 @@ await test("questionTextUnchanged compares prompt and explanation, whitespace an
     }),
     true,
   );
+});
+
+await test("a kept grade is the earlier AI level on the question's points now", () => {
+  // 0.02 of 0.03 was a 50% verdict on a tiny question; now it is worth 100.
+  const kept = keptWrittenGrade({
+    currentText: "a",
+    earlier: earlier({ points_awarded: 0.02, ai_score: 50 }),
+    points: 100,
+  });
+  assert.equal(kept?.pointsAwarded, 50);
+  // A question moved from 4 to 100 points scores as a fresh grade would.
+  for (const level of [0, 25, 50, 75, 100]) {
+    assert.equal(
+      keptWrittenGrade({
+        currentText: "a",
+        earlier: earlier({ points_awarded: level / 25, ai_score: level }),
+        points: 100,
+      })?.pointsAwarded,
+      level,
+    );
+  }
+});
+
+await test("a kept grade needs a real AI level, or the AI grades it fresh", () => {
+  const input = { currentText: "a", points: 5 };
+  for (const ai_score of [null, 60, -25, 125, Number.NaN])
+    assert.equal(
+      keptWrittenGrade({ ...input, earlier: earlier({ ai_score }) }),
+      null,
+    );
+});
+
+await test("an answer is not carried into a question of another type", () => {
+  const options = withIds([["o1", "A"]]);
+  const input = {
+    old: { selectedOptionIds: ["o1"] },
+    oldOptions: options,
+    newOptions: options,
+  };
+  assert.deepEqual(
+    carryAnswer({
+      ...input,
+      questionType: "multiple_choice",
+      sameVersion: false,
+      oldQuestionType: "multiple_choice",
+    }),
+    { selectedOptionIds: ["o1"] },
+  );
+  assert.equal(
+    carryAnswer({
+      ...input,
+      questionType: "multiple_choice",
+      sameVersion: false,
+      oldQuestionType: "single_choice",
+    }),
+    null,
+  );
+  assert.equal(
+    questionTypeChanged({
+      sameVersion: false,
+      oldQuestionType: "single_choice",
+      questionType: "multiple_choice",
+    }),
+    true,
+  );
+  assert.equal(
+    questionTypeChanged({
+      sameVersion: true,
+      oldQuestionType: "single_choice",
+      questionType: "multiple_choice",
+    }),
+    false,
+  );
+});
+
+await test("questionTextUnchanged keeps inner spaces but ignores outer ones and line endings", () => {
+  const same = (a: string, b: string) =>
+    questionTextUnchanged({
+      sameVersion: false,
+      old: { prompt: a, explanation: null },
+      current: { prompt: b, explanation: "" },
+    });
+  assert.equal(
+    same('What is the length of "a  b"?', 'What is the length of "a b"?'),
+    false,
+  );
+  assert.equal(same("  What is it?\r\nSay.  ", "What is it?\nSay."), true);
 });

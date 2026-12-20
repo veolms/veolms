@@ -1,5 +1,10 @@
 import { cleanQuizTextAnswer, type QuizResponseValue } from "@veolms/contracts";
 import type { QuizGradeSource } from "@veolms/database";
+import {
+  WRITTEN_LEVELS,
+  writtenPoints,
+  type WrittenLevel,
+} from "../grading/written-scoring.ts";
 import { hasQuizAnswer } from "../shared/quiz.grading.ts";
 
 /**
@@ -9,6 +14,20 @@ import { hasQuizAnswer } from "../shared/quiz.grading.ts";
 
 export const normaliseOptionText = (text: string) =>
   text.trim().replace(/\s+/gu, " ");
+
+/**
+ * Another version turned the question into another type (single to multiple
+ * choice, say), so its earlier answer and AI mark no longer fit it. The old
+ * type is left out only where there is nothing to compare.
+ */
+export const questionTypeChanged = (input: {
+  sameVersion: boolean;
+  oldQuestionType?: string;
+  questionType: string;
+}) =>
+  !input.sameVersion &&
+  input.oldQuestionType !== undefined &&
+  input.oldQuestionType !== input.questionType;
 
 /** New question id -> the old question it came from, through the lineage. */
 export function matchAcrossVersions(
@@ -32,6 +51,8 @@ export function matchAcrossVersions(
  */
 export function carryAnswer(input: {
   questionType: string;
+  /** The matched old question's type; left out, it is not compared. */
+  oldQuestionType?: string;
   sameVersion: boolean;
   old: QuizResponseValue;
   oldOptions: readonly { id: string; text: string }[];
@@ -39,6 +60,7 @@ export function carryAnswer(input: {
 }): QuizResponseValue | null {
   const { old } = input;
   if (!hasQuizAnswer(old)) return null;
+  if (questionTypeChanged(input)) return null;
   // The question's type may have changed between versions: copy only an answer of its kind.
   if (input.questionType === "short_answer") {
     return old.textResponse?.trim() ? old : null;
@@ -101,8 +123,10 @@ export function questionTextUnchanged(input: {
   current: { prompt?: string | null; explanation?: string | null };
 }): boolean {
   if (input.sameVersion) return true;
+  // Inner spaces count: they change what a prompt like `"a  b"` asks.
   const same = (a?: string | null, b?: string | null) =>
-    normaliseOptionText(a ?? "") === normaliseOptionText(b ?? "");
+    (a ?? "").replace(/\r\n?/g, "\n").trim() ===
+    (b ?? "").replace(/\r\n?/g, "\n").trim();
   return (
     same(input.old.prompt, input.current.prompt) &&
     same(input.old.explanation, input.current.explanation)
@@ -110,7 +134,7 @@ export function questionTextUnchanged(input: {
 }
 
 /**
- * An earlier AI mark for the same written text, scaled to the question's
+ * An earlier AI verdict for the same written text, marked on the question's
  * points now, so the AI is not asked again. Rule and key grades are cheap
  * and simply graded again. Across quiz versions it stands only while the
  * question is unchanged (`questionUnchanged`, true when left out).
@@ -127,7 +151,6 @@ export function keptWrittenGrade(input: {
     ai_feedback: string | null;
     ai_unsure: boolean;
   };
-  earlierPoints: number;
   points: number;
   questionUnchanged?: boolean;
 }): {
@@ -156,14 +179,10 @@ export function keptWrittenGrade(input: {
   ) {
     return null;
   }
-  const pointsAwarded =
-    input.earlierPoints > 0
-      ? Math.round(
-          ((earlier.points_awarded * points) / input.earlierPoints) * 100,
-        ) / 100
-      : 0;
+  const level = earlier.ai_score;
+  if (!WRITTEN_LEVELS.some((valid) => valid === level)) return null;
   return {
-    pointsAwarded,
+    pointsAwarded: writtenPoints(points, level as WrittenLevel),
     // The same text got the same verdict; a mostly right answer is correct
     // without full marks, and a 0-point question is never judged by marks.
     isCorrect: earlier.is_correct === true,
