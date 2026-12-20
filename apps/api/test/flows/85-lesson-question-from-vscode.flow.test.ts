@@ -77,6 +77,30 @@ await test("the extension's token posts a question on a lesson", async () => {
   assert.equal(found.author.username, s.learner.username);
 });
 
+await test("the token posts questions only: a comment is refused, the website's session may post one", async () => {
+  const s = await setup("askkind");
+  const comment = {
+    courseId: s.course.id,
+    lessonId: s.course.lessons[0]!.id,
+    kind: "comment",
+    content: "A plain comment",
+    visibility: "public",
+  };
+  const withToken = await s.editor.request(
+    "POST",
+    s.path,
+    comment,
+    bearer(s.token),
+  );
+  assert.equal(withToken.status, 400, failure(withToken));
+  assert.equal(
+    (withToken.body as { error?: { code?: string } }).error?.code,
+    "INVALID_THREAD_KIND",
+  );
+  const withSession = await s.client.post<Thread>(s.path, comment);
+  assert.equal(withSession.status, 201, failure(withSession));
+});
+
 await test("the token cannot post where the course turned Q&A off", async () => {
   const s = await setup("askqaoff");
   const off = await admin.put(`/v1/courses/${s.course.id}/settings`, {
@@ -108,6 +132,34 @@ await test("a suspended learner is refused with the token too", async () => {
   assert.equal(withSession.status, 403, failure(withSession));
   const withToken = await s.withToken();
   assert.equal(withToken.status, 403, failure(withToken));
+});
+
+await test("on a paid course the learner has not joined, the token is refused like the website's session", async () => {
+  const course = await createCourse(flow, { pricing: "paid" });
+  const { client } = await signedUpLearner(flow, "askpaid");
+  const { editor, token } = await editorTokenFor(flow, client);
+  const path = `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}/threads`;
+  const body = {
+    courseId: course.id,
+    lessonId: course.lessons[0]!.id,
+    kind: "question",
+    title: "Help",
+    content: "My check fails",
+    visibility: "public",
+  };
+  const withSession = await client.post<Thread>(path, body);
+  assert.equal(withSession.status, 403, failure(withSession));
+  const withToken = await editor.request<Thread>(
+    "POST",
+    path,
+    body,
+    bearer(token),
+  );
+  assert.equal(withToken.status, 403, failure(withToken));
+  assert.deepEqual(
+    (withToken.body as { error?: { code?: string } }).error?.code,
+    (withSession.body as { error?: { code?: string } }).error?.code,
+  );
 });
 
 await test("the token reaches only this route", async () => {

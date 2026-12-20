@@ -1,7 +1,7 @@
 /**
  * The learner's goal and streak summary can be read with the VS Code
  * extension's token as well as the website's session: same answer, lab time
- * from a confirmed pass shows in today's time, the token cannot change the
+ * from a confirmed pass shows in today's completions, the token cannot change the
  * goal, and no sign-in is refused.
  */
 
@@ -58,7 +58,7 @@ await test("the extension's token reads the learner's goal and streak", async ()
   assert.deepEqual(withToken.body.data, withSession.body.data);
 });
 
-await test("a confirmed lab pass shows in today's time with the token", async () => {
+await test("a confirmed lab pass sent with the token shows in today's completions", async () => {
   const s = await setup("goalpass");
   const opened = await s.client.get<{
     exercise: {
@@ -69,15 +69,10 @@ await test("a confirmed lab pass shows in today's time with the token", async ()
   }>(`/v1/coding-assignments/${s.lab.assignmentId}`);
   assert.equal(opened.status, 200, failure(opened));
   const { versionId, suiteHash, tests } = opened.body.data!.exercise;
-  const draft = await s.client.put(
-    `/v1/coding-assignments/${s.lab.assignmentId}/draft`,
-    {
-      versionId,
-      files: [{ path: "index.js", content: "function sum() {}" }],
-      activeSeconds: 60,
-    },
-  );
-  assert.equal(draft.status, 200, failure(draft));
+  // Read first, with nothing else crediting the day: only the pass can move it.
+  const before = await s.withToken();
+  assert.equal(before.status, 200, failure(before));
+  assert.equal(before.body.data!.todayCompletions, 0);
   const key = await s.editor.request<{ kid: string; publicKey: string }>(
     "GET",
     "/v1/coding-attempts/sealing-key",
@@ -108,9 +103,18 @@ await test("a confirmed lab pass shows in today's time with the token", async ()
     bearer(s.token),
   );
   assert.equal(sent.status, 200, failure(sent));
-  const summary = await s.withToken();
-  assert.equal(summary.status, 200, failure(summary));
-  assert.ok(summary.body.data!.todaySeconds > 0, "today's time counts the lab");
+  // The server's own check settles the attempt; the day then counts the pass.
+  let after = await s.withToken();
+  for (let i = 0; i < 50 && after.body.data!.todayCompletions < 1; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    after = await s.withToken();
+  }
+  assert.equal(after.status, 200, failure(after));
+  assert.equal(
+    after.body.data!.todayCompletions,
+    1,
+    "the confirmed pass counts today",
+  );
 });
 
 await test("the token cannot change the goal", async () => {
