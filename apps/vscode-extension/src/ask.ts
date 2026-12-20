@@ -2,6 +2,7 @@ import { learningThreadSchema, type CodingFile } from "@veolms/contracts";
 import type { CheckResult } from "@veolms/code-checker";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
+import { lessonSitePath } from "./panel.ts";
 
 const LIMIT = 20000;
 const CUT = "(The rest of the code was cut to fit.)";
@@ -143,10 +144,7 @@ export function askThreadUrl(
   lessonSlug: string,
   threadId: string,
 ): string {
-  const lecture = /^\d+$/.test(lessonSlug)
-    ? `lecture-${lessonSlug}`
-    : lessonSlug;
-  return `${site}/learn/${encodeURIComponent(courseSlug)}/${encodeURIComponent(lecture)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
+  return `${site}${lessonSitePath(courseSlug, lessonSlug)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
 }
 
 /** The strip's "Ask about this check": one draft per account and lab, edited in the strip, sent only on Post. */
