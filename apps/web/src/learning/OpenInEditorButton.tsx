@@ -1,4 +1,3 @@
-import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,6 +5,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { useHydrated } from "../courses/viewerCourseState";
+import { EditorLogo } from "../editor/EditorLogo";
 import {
   buildEditorOpenLink,
   EDITORS,
@@ -41,7 +41,7 @@ function EditorLink({
   });
   return (
     <DropdownMenuItem render={<a href={href} />}>
-      <Code size={18} aria-hidden="true" />
+      <EditorLogo app={app} />
       {`Open in ${name}`}
     </DropdownMenuItem>
   );
@@ -73,7 +73,7 @@ export function OpenInEditorButton({
         aria-label={`Open ${lessonTitle} in your editor`}
         title="Open in VS Code"
       >
-        <Code size={18} weight="bold" aria-hidden="true" />
+        <EditorLogo app="vscode" size={16} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         aria-label={`Open ${lessonTitle} in your editor`}
