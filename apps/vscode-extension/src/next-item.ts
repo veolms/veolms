@@ -88,6 +88,8 @@ export async function nextAtClick(
     outline(): Promise<EditorOutline | undefined>;
     /** Who is signed in to the site now. */
     account(): Promise<unknown>;
+    /** Who was signed in when the run started. */
+    ranUnder(): unknown;
     executeCommand(command: string, args: LabArgs): PromiseLike<unknown>;
   },
   at: At,
@@ -96,7 +98,8 @@ export async function nextAtClick(
   const who = await deps.account();
   const outline = await deps.outline();
   const state = deps.state();
-  if (!state || (await deps.account()) !== who) return false;
+  if (!state || deps.ranUnder() !== who || (await deps.account()) !== who)
+    return false;
   const { next } = winModel(state, outline, at);
   if (!next) return false;
   await deps.executeCommand(id("openLab"), next.args);

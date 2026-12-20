@@ -20,7 +20,7 @@ import {
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
-import { nextAtClick, winModel, type At } from "./next-item.ts";
+import { isWin, nextAtClick, winModel, type At } from "./next-item.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
 import {
   parseStripMessage,
@@ -159,8 +159,11 @@ export function createStripView(deps: StripDeps) {
       phase: "idle",
     };
     const at = placeOf(current);
+    // No win without a lesson (Next needs one), another account, or a verdict that is not a win.
     const { win, next } =
-      ranUnder.get(current.labKey) === who
+      current.state.lessonId &&
+      ranUnder.get(current.labKey) === who &&
+      isWin(runState)
         ? winModel(runState, await outlineOf(at), at)
         : { win: false, next: undefined };
     const help = suite
@@ -228,6 +231,7 @@ export function createStripView(deps: StripDeps) {
               : undefined,
           outline: () => outlineOf(at),
           account: () => deps.attempts.who(cur.labKey),
+          ranUnder: () => ranUnder.get(cur.labKey),
           executeCommand: (c, a) => vscode.commands.executeCommand(c, a),
         },
         at,
@@ -311,6 +315,7 @@ export function createStripView(deps: StripDeps) {
     /** The account changed: a refusal shown for the old one must not come back. */
     accountChanged: () => {
       note.clear();
+      ranUnder.clear();
       void render();
     },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
@@ -334,10 +339,9 @@ export function createStripView(deps: StripDeps) {
         runStates.set(labKey, state);
         if (state.phase === "running") viewing = undefined;
         if (current?.labKey === labKey) void render();
-        void deps.attempts.who(labKey).then((w) => {
-          ranUnder.set(labKey, w);
-          if (current?.labKey === labKey) void render();
-        });
+        // Only the run start says whose run it is: a late event after a sign-in switch must not stamp the new account.
+        if (state.phase === "running")
+          void deps.attempts.who(labKey).then((w) => ranUnder.set(labKey, w));
       });
       return vscode.Disposable.from(
         changed,

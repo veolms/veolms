@@ -399,14 +399,52 @@ describe("the win moment", () => {
       /<button class="big green" data-type="next">[^]*Next lab: Sum an array/,
     );
     assert.match(out, /class="bar win"/);
-    // Run & check stays, as the small button.
-    assert.match(out, /<button class="ghost" id="run" data-type="run">/);
-    assert.doesNotMatch(out, /class="big" id="run"/);
+    // As the approved picture: no Run & check button in the win state.
+    assert.doesNotMatch(out, /data-type="run"|id="run"/);
     assert.match(
       out,
       /Nice work\. Run &amp; check again any time with Ctrl Enter\./,
     );
     assert.match(out, /class="strip two"/);
+  });
+
+  it("says it is confirming while the server checks, then shows the task again", () => {
+    const out = win({ task: "Add two numbers." });
+    assert.match(
+      out,
+      /<div class="task">Passed on your computer\. ProCodrr is confirming…<\/div>/,
+    );
+    assert.doesNotMatch(out, /Add two numbers/);
+    assert.doesNotMatch(out, /is checking…/);
+    const done = html(
+      model({
+        task: "Add two numbers.",
+        win: true,
+        displayName: "VeoLMS",
+        state: finished("confirmed", {
+          report: report(2, 2),
+          server: {
+            passed: 2,
+            total: 2,
+            nodeVersion: null,
+            rerun: true,
+            results: report(2, 2).results,
+          } as never,
+        }),
+      }),
+    );
+    assert.match(done, /Add two numbers/);
+    assert.doesNotMatch(done, /confirming/);
+    assert.match(
+      html(
+        model({
+          win: true,
+          displayName: "VeoLMS",
+          state: finished("checking", { report: report(2, 2) }),
+        }),
+      ),
+      /VeoLMS is confirming…/,
+    );
   });
 
   it("keeps Run & check as the big button when there is no next lab", () => {

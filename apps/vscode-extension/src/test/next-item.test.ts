@@ -198,6 +198,7 @@ describe("nextAtClick", () => {
       state: () => finished("waiting", allPass),
       outline: async () => o,
       account: async () => "a",
+      ranUnder: () => "a",
       executeCommand: async (...x: unknown[]) => void spy("exec", ...x),
       api: { post: spy, put: spy },
       reportResult: spy,
@@ -230,6 +231,7 @@ describe("nextAtClick", () => {
           state: () => finished("waiting", allPass),
           outline: async () => lockedOutline,
           account: async () => "a",
+          ranUnder: () => "a",
           executeCommand: exec,
         },
         at,
@@ -242,6 +244,7 @@ describe("nextAtClick", () => {
           state: () => finished("different", allPass),
           outline: async () => o,
           account: async () => "a",
+          ranUnder: () => "a",
           executeCommand: exec,
         },
         at,
@@ -261,6 +264,20 @@ describe("nextAtClick", () => {
         return o;
       },
       account: async () => who,
+      ranUnder: () => "a",
+      executeCommand: async () => void opened++,
+    };
+    assert.equal(await nextAtClick(deps, at), false);
+    assert.equal(opened, 0);
+  });
+  it("opens nothing when the run was made under another account than the click", async () => {
+    const { o, at } = setup();
+    let opened = 0;
+    const deps = {
+      state: () => finished("waiting", allPass),
+      outline: async () => o,
+      account: async () => "b",
+      ranUnder: () => "a",
       executeCommand: async () => void opened++,
     };
     assert.equal(await nextAtClick(deps, at), false);

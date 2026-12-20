@@ -175,10 +175,15 @@ export function stripHtml(
     viewing !== undefined
       ? `Looking at attempt ${viewing}`
       : [model.position, model.kind].filter(Boolean).join(" · ");
+  // While the server confirms a win, the task slot says so (as the approved picture).
+  const confirming =
+    model.win && state.phase === "finished" && state.status === "checking";
   const task =
     viewing !== undefined
       ? "Left: attempt " + viewing + ". Right: your code now."
-      : model.task;
+      : confirming
+        ? `Passed on your computer. ${name} is confirming…`
+        : model.task;
 
   let action: string;
   if (viewing !== undefined)
@@ -187,8 +192,7 @@ export function stripHtml(
   else if (state.phase === "running")
     action = `<button class="big" id="run" disabled>Checking… ${state.done} of ${state.total}</button>`;
   else if (model.win && model.next)
-    action = `<button class="big green" data-type="next">Next lab: ${esc(model.next.title)} →</button>
-<button class="ghost" id="run" data-type="run">Run &amp; check</button>`;
+    action = `<button class="big green" data-type="next">Next lab: ${esc(model.next.title)} →</button>`;
   else
     action = `<button class="big" id="run" data-type="run">${PLAY}Run &amp; check <kbd>Ctrl Enter</kbd></button>`;
 
@@ -225,16 +229,17 @@ export function stripHtml(
         showHiddenInputs: false,
         server: state.server,
       });
-      const line = !text
-        ? ""
-        : state.status === "confirmed" &&
-            state.server &&
-            state.server.total > 0 &&
-            state.server.passed === state.server.total
-          ? `<div class="sent good">${CHECK}${esc(text)}</div>`
-          : state.status === "checking" || state.status === "confirmed"
-            ? `<div class="sent">${esc(text)}</div>`
-            : `<div class="sent wait">${WARN}${esc(text)}</div>`;
+      const line =
+        !text || confirming
+          ? ""
+          : state.status === "confirmed" &&
+              state.server &&
+              state.server.total > 0 &&
+              state.server.passed === state.server.total
+            ? `<div class="sent good">${CHECK}${esc(text)}</div>`
+            : state.status === "checking" || state.status === "confirmed"
+              ? `<div class="sent">${esc(text)}</div>`
+              : `<div class="sent wait">${WARN}${esc(text)}</div>`;
       score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>
 <div class="bar${model.win ? " win" : ""}" aria-label="${passed} of ${total} checks passed">${segs}</div>
 ${line}`;
