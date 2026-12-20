@@ -602,6 +602,7 @@ export async function activate(
     fetchAnswer: (site, assignmentId) =>
       fetchAnswer({ api, flush: labs.flushAttempts }, site, assignmentId),
     labFiles: async (lab) => (await readLabFiles(lab)).map((f) => f.path),
+    outline: (site, courseId) => model.outline(site, courseId),
   });
   stripRef.refresh = strip.refresh;
   stripRef.accountChanged = strip.accountChanged;

@@ -24,6 +24,10 @@ export interface StripModel {
   now?: number;
   /** What the server's verdict is called: the flavour's display name. */
   displayName?: string;
+  /** Every check passed and the server has not said otherwise (see winModel). */
+  win?: boolean;
+  /** The next unfinished lab, only with a win. */
+  next?: { title: string };
   /** The help column: hints, and the answer button. Left out, the column is not drawn. */
   help?: {
     hints: HintRow[];
@@ -92,6 +96,7 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .link:hover{color:var(--vscode-textLink-activeForeground);text-decoration:underline}
 .big{height:44px;width:100%;border:1px solid var(--vscode-button-border,var(--vscode-contrastBorder,transparent));border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
 .big:hover:not(:disabled){background:var(--vscode-button-hoverBackground)}
+.big.green{background:var(--vscode-testing-iconPassed);color:var(--vscode-editor-background)}
 .big:disabled{opacity:.7;cursor:default}
 .big kbd{font:12px var(--vscode-font-family);opacity:.8;border:1px solid var(--vscode-button-foreground);border-radius:3px;padding:0 5px}
 .ghost{height:30px;width:100%;border:1px solid var(--vscode-button-secondaryBackground);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:4px;font:inherit;cursor:pointer}
@@ -99,6 +104,7 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .score b{font-size:22px;font-weight:600}
 .score span{color:var(--vscode-descriptionForeground)}
 .bar{display:flex;gap:3px;margin-top:-6px}
+.bar.win .seg{height:6px}
 .seg{flex:1;height:5px;border-radius:2px;background:var(--vscode-editorWidget-border)}
 .seg.ok{background:var(--vscode-testing-iconPassed)}
 .seg.x{background:var(--vscode-testing-iconFailed)}
@@ -127,14 +133,14 @@ const SCRIPT = `const vs=acquireVsCodeApi();
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});`;
 
-function helpSide(help: StripModel["help"]): string {
-  if (!help) return "";
-  const rows = help.hints.map((h) =>
+function helpSide(help: StripModel["help"], win?: boolean): string {
+  if (!help && !win) return "";
+  const rows = (help?.hints ?? []).map((h) =>
     h.body !== undefined
-      ? `<div class="hint"><small>Hint ${h.n} of ${help.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
+      ? `<div class="hint"><small>Hint ${h.n} of ${help?.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
       : `<div class="dim">Hint ${h.n} opens after ${h.left} more ${h.left === 1 ? "try" : "tries"}.</div>`,
   );
-  const a = help.answer;
+  const a = help?.answer;
   if (a?.state === "ready")
     rows.push(
       `<button class="ghost" data-type="answer">See the answer beside your code<span class="arrow">›</span></button>`,
@@ -145,7 +151,11 @@ function helpSide(help: StripModel["help"]): string {
     );
   else if (a?.state === "locked")
     rows.push(`<div class="dim">${esc(a.reason)}</div>`);
-  if (help.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
+  if (help?.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
+  if (win)
+    rows.push(
+      `<div class="dim">Nice work. Run &amp; check again any time with Ctrl Enter.</div>`,
+    );
   return rows.length
     ? `<div class="side">\n<h4>HELP</h4>\n${rows.join("\n")}\n</div>`
     : "";
@@ -176,6 +186,9 @@ export function stripHtml(
 <button class="ghost" data-type="back">Back to my code</button>`;
   else if (state.phase === "running")
     action = `<button class="big" id="run" disabled>Checking… ${state.done} of ${state.total}</button>`;
+  else if (model.win && model.next)
+    action = `<button class="big green" data-type="next">Next lab: ${esc(model.next.title)} →</button>
+<button class="ghost" id="run" data-type="run">Run &amp; check</button>`;
   else
     action = `<button class="big" id="run" data-type="run">${PLAY}Run &amp; check <kbd>Ctrl Enter</kbd></button>`;
 
@@ -223,7 +236,7 @@ export function stripHtml(
             ? `<div class="sent">${esc(text)}</div>`
             : `<div class="sent wait">${WARN}${esc(text)}</div>`;
       score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>
-<div class="bar" aria-label="${passed} of ${total} checks passed">${segs}</div>
+<div class="bar${model.win ? " win" : ""}" aria-label="${passed} of ${total} checks passed">${segs}</div>
 ${line}`;
     } else if (newest) {
       // The server's count once it has answered: after a reload it still says what ProCodrr found.
@@ -245,7 +258,7 @@ ${line}`;
     ? `<select id="attempts" aria-label="Attempts on this lab">${options}</select>`
     : "";
 
-  const side = helpSide(model.help);
+  const side = helpSide(model.help, model.win);
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -269,7 +282,7 @@ ${side}
 }
 
 export type StripMessage =
-  | { type: "run" | "task" | "back" | "answer" }
+  | { type: "run" | "task" | "back" | "answer" | "next" }
   | { type: "view" | "restore"; n: number };
 
 /** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
@@ -279,7 +292,13 @@ export function parseStripMessage(
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
   const { type, n } = m as { type?: unknown; n?: unknown };
-  if (type === "run" || type === "task" || type === "back" || type === "answer")
+  if (
+    type === "run" ||
+    type === "task" ||
+    type === "back" ||
+    type === "answer" ||
+    type === "next"
+  )
     return { type };
   if (
     (type === "view" || type === "restore") &&

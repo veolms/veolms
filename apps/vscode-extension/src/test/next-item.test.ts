@@ -197,6 +197,7 @@ describe("nextAtClick", () => {
     const deps = {
       state: () => finished("waiting", allPass),
       outline: async () => o,
+      account: async () => "a",
       executeCommand: async (...x: unknown[]) => void spy("exec", ...x),
       api: { post: spy, put: spy },
       reportResult: spy,
@@ -228,6 +229,7 @@ describe("nextAtClick", () => {
         {
           state: () => finished("waiting", allPass),
           outline: async () => lockedOutline,
+          account: async () => "a",
           executeCommand: exec,
         },
         at,
@@ -239,12 +241,29 @@ describe("nextAtClick", () => {
         {
           state: () => finished("different", allPass),
           outline: async () => o,
+          account: async () => "a",
           executeCommand: exec,
         },
         at,
       ),
       false,
     );
+    assert.equal(opened, 0);
+  });
+  it("opens nothing when another account signed in while it looked", async () => {
+    const { o, at } = setup();
+    let who = "a";
+    let opened = 0;
+    const deps = {
+      state: () => finished("waiting", allPass),
+      outline: async () => {
+        who = "b";
+        return o;
+      },
+      account: async () => who,
+      executeCommand: async () => void opened++,
+    };
+    assert.equal(await nextAtClick(deps, at), false);
     assert.equal(opened, 0);
   });
 });

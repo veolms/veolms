@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import * as vscode from "vscode";
 
+import type { EditorOutline } from "@veolms/contracts";
+
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
@@ -18,6 +20,7 @@ import {
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
+import { nextAtClick, winModel, type At } from "./next-item.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
 import {
   parseStripMessage,
@@ -43,6 +46,8 @@ export interface StripDeps {
     site: string,
     assignmentId: string,
   ): ReturnType<typeof fetchAnswer>;
+  /** The course outline (the saved copy offline), for "Next lab". */
+  outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
 }
@@ -62,6 +67,8 @@ export function createStripView(deps: StripDeps) {
     { n: number; who: Account; attemptId: string | null } | undefined;
   // Why "See the answer" did nothing; shown only for the lab and account it was for.
   const note = createNote();
+  // Who was signed in when each lab last reported: a win is never shown to another account.
+  const ranUnder = new Map<string, Account>();
   const tasks = new Map<string, string>(); // hash -> statement
   // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
   let quiz:
@@ -115,6 +122,15 @@ export function createStripView(deps: StripDeps) {
       isCurrent: () => current?.labKey === cur.labKey,
     });
 
+  const placeOf = (cur: { state: LabState; labKey: string }): At => ({
+    site: cur.state.site,
+    courseId: cur.state.courseId,
+    lessonId: cur.state.lessonId ?? "",
+    assignmentId: cur.state.assignmentId,
+  });
+  const outlineOf = (at: At) =>
+    deps.outline(at.site, at.courseId).catch(() => undefined);
+
   async function render(): Promise<void> {
     if (quiz) {
       if (quizView)
@@ -139,6 +155,14 @@ export function createStripView(deps: StripDeps) {
     const known = who
       ? await deps.suites.readState(who, current.labKey)
       : undefined;
+    const runState: RunState = runStates.get(current.labKey) ?? {
+      phase: "idle",
+    };
+    const at = placeOf(current);
+    const { win, next } =
+      ranUnder.get(current.labKey) === who
+        ? winModel(runState, await outlineOf(at), at)
+        : { win: false, next: undefined };
     const help = suite
       ? {
           ...helpFor(current, who).model({
@@ -159,7 +183,9 @@ export function createStripView(deps: StripDeps) {
           : undefined,
         title: suite?.title ?? "",
         task: plainTask(suite?.statement ?? ""),
-        state: runStates.get(current.labKey) ?? { phase: "idle" },
+        win,
+        next: next && { title: next.title },
+        state: runState,
         attempts,
         viewing: viewing?.n,
         displayName: FLAVOUR.displayName,
@@ -189,6 +215,23 @@ export function createStripView(deps: StripDeps) {
       note.clear();
       await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
       await render();
+    } else if (m.type === "next") {
+      const cur = current;
+      const at = placeOf(cur);
+      viewing = undefined;
+      await nextAtClick(
+        {
+          // Only while the lab on screen is still the one that was clicked.
+          state: () =>
+            current?.labKey === cur.labKey
+              ? runStates.get(cur.labKey)
+              : undefined,
+          outline: () => outlineOf(at),
+          account: () => deps.attempts.who(cur.labKey),
+          executeCommand: (c, a) => vscode.commands.executeCommand(c, a),
+        },
+        at,
+      );
     } else if (m.type === "run") {
       viewing = undefined;
       note.clear();
@@ -291,6 +334,10 @@ export function createStripView(deps: StripDeps) {
         runStates.set(labKey, state);
         if (state.phase === "running") viewing = undefined;
         if (current?.labKey === labKey) void render();
+        void deps.attempts.who(labKey).then((w) => {
+          ranUnder.set(labKey, w);
+          if (current?.labKey === labKey) void render();
+        });
       });
       return vscode.Disposable.from(
         changed,

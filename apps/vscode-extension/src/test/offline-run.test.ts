@@ -160,7 +160,7 @@ describe("Run & check with the site unreachable", () => {
       assert.equal(await runCheckNow.pending(), 1);
       assert.ok(
         written.includes(
-          "Waiting to send. It is sent when you are back online.",
+          "Passed on your computer. It is sent to ProCodrr when you are back online.",
         ),
         written.join("\n"),
       );

@@ -75,7 +75,11 @@ export function verdictLines(input: {
   const { name, server } = input;
   switch (input.status) {
     case "waiting":
-      return ["Waiting to send. It is sent when you are back online."];
+      return [
+        input.localPassed
+          ? `Passed on your computer. It is sent to ${name} when you are back online.`
+          : "Waiting to send. It is sent when you are back online.",
+      ];
     case "checking":
       return [
         input.localPassed

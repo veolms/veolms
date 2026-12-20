@@ -381,3 +381,59 @@ describe("strip html", () => {
     });
   });
 });
+
+describe("the win moment", () => {
+  const win = (over: Partial<StripModel> = {}) =>
+    html(
+      model({
+        state: finished("checking", { report: report(2, 2) }),
+        win: true,
+        ...over,
+      }),
+    );
+
+  it("turns the bar green and makes the big button the next lab", () => {
+    const out = win({ next: { title: "Sum an array" } });
+    assert.match(
+      out,
+      /<button class="big green" data-type="next">[^]*Next lab: Sum an array/,
+    );
+    assert.match(out, /class="bar win"/);
+    // Run & check stays, as the small button.
+    assert.match(out, /<button class="ghost" id="run" data-type="run">/);
+    assert.doesNotMatch(out, /class="big" id="run"/);
+    assert.match(
+      out,
+      /Nice work\. Run &amp; check again any time with Ctrl Enter\./,
+    );
+    assert.match(out, /class="strip two"/);
+  });
+
+  it("keeps Run & check as the big button when there is no next lab", () => {
+    const out = win();
+    assert.match(out, /<button class="big" id="run" data-type="run">/);
+    assert.doesNotMatch(out, /data-type="next"/);
+    assert.match(out, /class="bar win"/);
+  });
+
+  it("shows no Next and no green bar when it is not a win", () => {
+    const out = html(model({ win: false }));
+    assert.doesNotMatch(out, /data-type="next"|bar win|Nice work/);
+  });
+
+  it("escapes the next lab's title", () => {
+    const out = win({ next: { title: "<script>alert(1)</script>" } });
+    assert.doesNotMatch(out, /<script>alert/);
+    assert.match(out, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  });
+
+  it("keeps the nonce policy", () => {
+    assert.match(win({ next: { title: "x" } }), /default-src 'none'/);
+  });
+
+  it("accepts a next message", () => {
+    assert.deepEqual(parseStripMessage({ type: "next" }, []), {
+      type: "next",
+    });
+  });
+});

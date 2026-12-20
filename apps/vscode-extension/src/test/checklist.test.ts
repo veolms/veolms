@@ -96,8 +96,18 @@ describe("verdictLines", () => {
   };
   it("says each status in the Copy table's words", () => {
     assert.deepEqual(verdictLines({ ...base, status: "waiting" }), [
-      "Waiting to send. It is sent when you are back online.",
+      "Passed on your computer. It is sent to ProCodrr when you are back online.",
     ]);
+    assert.deepEqual(
+      verdictLines({ ...base, name: "VeoLMS", status: "waiting" }),
+      [
+        "Passed on your computer. It is sent to VeoLMS when you are back online.",
+      ],
+    );
+    assert.deepEqual(
+      verdictLines({ ...base, localPassed: false, status: "waiting" }),
+      ["Waiting to send. It is sent when you are back online."],
+    );
     assert.deepEqual(verdictLines({ ...base, status: "checking" }), [
       "Passed on your computer. ProCodrr is checking…",
     ]);
