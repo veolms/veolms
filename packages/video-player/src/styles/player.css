@@ -250,28 +250,44 @@
 }
 
 /* Subtitles drawn by Shaka in the player's subtitle layer (SubtitleLayer),
-   out of the picture's zoom; placed and sized as the viewer left them. */
+   out of the picture's zoom; placed and sized as the viewer left them.
+   Uses container-type: size so captions resize proportionally with the video
+   (mini player, inline, theater, fullscreen, mobile). */
+[data-video-player-subtitles] {
+  container-type: size;
+  container-name: video-player-subtitles;
+}
+
 [data-video-player-subtitles] > .shaka-text-container {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
   padding: 0 4% 5%;
   pointer-events: none;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: calc(
-    clamp(14px, 2.2vw, 22px) * var(--video-player-subtitle-scale, 1)
+  color: var(--video-player-caption-color, #ffffff);
+  font-family: var(
+    --video-player-caption-font-family,
+    Roboto,
+    "YouTube Noto",
+    Arial,
+    Helvetica,
+    sans-serif
   );
-  line-height: 1.4;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  font-variant: var(--video-player-caption-font-variant, normal);
+  font-size: calc(
+    clamp(6px, 2.7cqw, 48px) * var(--video-player-subtitle-scale, 1) *
+      var(--video-player-caption-font-scale, 1)
+  );
+  line-height: 1.35;
+  text-shadow: var(--video-player-caption-text-shadow, none);
   translate: calc(var(--video-player-subtitle-x, 0) * 100%)
     calc(var(--video-player-subtitle-y, 0) * 100%);
   transition: padding-bottom 150ms ease;
 }
 
-/* Above the control bar while the controls are up. */
+/* Above the control bar while the controls are up; scales down in mini player. */
 [data-video-player-subtitles][data-controls-visible] > .shaka-text-container {
-  padding-bottom: max(5%, 4.5rem);
+  padding-bottom: max(5%, min(5.5rem, 19cqh));
 }
 
 [data-video-player-subtitles] > .shaka-text-container span {
@@ -283,9 +299,21 @@
   -webkit-touch-callout: none;
 }
 
+/* YouTube caption window background (wraps the cue lines container) */
+[data-video-player-subtitles] > .shaka-text-container > div {
+  pointer-events: none;
+  background-color: var(--video-player-caption-window-bg, transparent) !important;
+  padding: 0.22em 0.45em;
+  border-radius: 0.25em;
+}
+
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
-  background-color: rgba(0, 0, 0, 0.75);
-  padding: 0 0.25em;
+  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75)) !important;
+  color: var(--video-player-caption-color, #ffffff) !important;
+  font-family: inherit !important;
+  font-variant: inherit !important;
+  text-shadow: var(--video-player-caption-text-shadow, none) !important;
+  padding: 0.08em 0.28em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -294,17 +322,27 @@
   > .shaka-text-container
   span {
   cursor: grabbing;
-  outline: 1px dashed rgb(255 255 255 / 0.6);
+  outline: 1px dashed rgb(255 255 255 / 0.65);
   outline-offset: 2px;
 }
 
 [data-video-player-root] video::cue {
-  background-color: rgba(0, 0, 0, 0.75);
-  color: #ffffff;
-  font-family: inherit;
-  font-size: clamp(14px, 2.2vw, 22px);
-  line-height: 1.4;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75));
+  color: var(--video-player-caption-color, #ffffff);
+  font-family: var(
+    --video-player-caption-font-family,
+    Roboto,
+    "YouTube Noto",
+    Arial,
+    Helvetica,
+    sans-serif
+  );
+  font-variant: var(--video-player-caption-font-variant, normal);
+  font-size: calc(
+    clamp(6px, 2.7cqw, 48px) * var(--video-player-caption-font-scale, 1)
+  );
+  line-height: 1.35;
+  text-shadow: var(--video-player-caption-text-shadow, none);
 }
 
 .player-volume-slider {

@@ -26,6 +26,7 @@ import {
   type PopoverMenuSide,
 } from "./menus";
 import { PlaybackRateSlider } from "./PlaybackRateSlider";
+import { CaptionOptionsMenu } from "./CaptionOptionsMenu";
 import {
   hasDesignedSettingsMenu,
   SettingsCards,
@@ -533,9 +534,11 @@ export function SettingsMenu({
         ? "Quality"
         : view === "captions"
           ? "Captions"
-          : view === "theme"
-            ? "Player theme"
-            : "Audio";
+          : view === "captions-options"
+            ? "Options"
+            : view === "theme"
+              ? "Player theme"
+              : "Audio";
   const submenuValue =
     view === "quality"
       ? media.autoQuality
@@ -729,6 +732,19 @@ export function SettingsMenu({
       ) : null}
       {view === "captions" ? (
         <>
+          <div className="flex justify-end px-2 pb-1">
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              data-menu-keep-open=""
+              data-video-player-captions-options-trigger=""
+              className="rounded px-2 py-1 text-xs font-medium text-(--video-player-menu-text-muted) underline-offset-2 hover:text-(--video-player-menu-text) hover:underline"
+              onClick={() => openView("captions-options")}
+            >
+              Options
+            </button>
+          </div>
           <SettingsOption
             checkIcon={checkIcon}
             menu={menu}
@@ -920,6 +936,18 @@ export function SettingsMenu({
                   />
                 </div>
               ))}
+            </div>
+          ) : view === "captions-options" ? (
+            <div
+              data-settings-layout="captions-options"
+              className={`[&_button]:min-h-11 sm:[&_button]:min-h-10 ${
+                mobileInteraction ? "[&_button]:!min-h-11" : ""
+              } min-w-68`}
+            >
+              <CaptionOptionsMenu
+                mobileInteraction={mobileInteraction}
+                onBack={() => openView("captions")}
+              />
             </div>
           ) : designed ? (
             <div
@@ -1114,6 +1142,15 @@ export function SettingsMenu({
 
               {view === "captions" ? (
                 <>
+                  <PlayerMenuItem
+                    data-menu-keep-open=""
+                    data-video-player-captions-options-trigger=""
+                    label="Options"
+                    description="Style, size, color"
+                    trailing={<DisclosureIcon size={17} />}
+                    onClick={() => openView("captions-options")}
+                  />
+                  <div className="my-1 border-t border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)]" />
                   <PlayerMenuItem
                     label="Off"
                     selected={!activeTextTrack}
