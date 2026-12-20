@@ -1,0 +1,138 @@
+import { useEffect, useState } from "react";
+
+import api from "../lib/api-client";
+
+export interface ChatLinkPreview {
+  url: string;
+  siteName: string | null;
+  title: string | null;
+  description: string | null;
+  imageUrl: string | null;
+}
+
+const URL_PATTERN = /https?:\/\/[^\s<]+[^\s<.,:;"')\]!?]/iu;
+const FENCED_CODE_PATTERN = /```[\s\S]*?```/g;
+
+const clientCache = new Map<string, ChatLinkPreview | null>();
+const inflight = new Map<string, Promise<ChatLinkPreview | null>>();
+
+export function extractFirstPreviewUrl(text: string): string | null {
+  if (!text) return null;
+  const withoutCode = text.replace(FENCED_CODE_PATTERN, " ");
+  const match = withoutCode.match(URL_PATTERN);
+  if (!match?.[0]) return null;
+  try {
+    const parsed = new URL(match[0]);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
+  const existing = inflight.get(url);
+  if (existing) return existing;
+  const request = api
+    .get<{ preview: ChatLinkPreview | null }>(
+      `/chat/link-preview?url=${encodeURIComponent(url)}`,
+    )
+    .then((data) => {
+      const value = data?.preview ?? null;
+      clientCache.set(url, value);
+      return value;
+    })
+    .catch(() => {
+      clientCache.set(url, null);
+      return null;
+    })
+    .finally(() => {
+      inflight.delete(url);
+    });
+  inflight.set(url, request);
+  return request;
+}
+
+/**
+ * WhatsApp-style link preview card shown inside chat message bubbles for the
+ * first HTTP(S) link in the message text (Task #78).
+ */
+export function LinkPreviewCard({ text }: { text: string }) {
+  const url = extractFirstPreviewUrl(text);
+  const [preview, setPreview] = useState<ChatLinkPreview | null>(() =>
+    url && clientCache.has(url) ? (clientCache.get(url) ?? null) : null,
+  );
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+    if (!url) {
+      setPreview(null);
+      return;
+    }
+    if (clientCache.has(url)) {
+      setPreview(clientCache.get(url) ?? null);
+      return;
+    }
+    let cancelled = false;
+    void fetchPreview(url).then((next) => {
+      if (!cancelled) setPreview(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (!preview || (!preview.title && !preview.description && !preview.imageUrl)) {
+    return null;
+  }
+
+  let hostLabel = preview.siteName;
+  if (!hostLabel) {
+    try {
+      hostLabel = new URL(preview.url).hostname.replace(/^www\./i, "");
+    } catch {
+      hostLabel = preview.url;
+    }
+  }
+
+  return (
+    <a
+      href={preview.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => event.stopPropagation()}
+      className="mb-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-black/10 bg-black/[0.04] no-underline transition-colors hover:bg-black/[0.07] dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
+    >
+      {preview.imageUrl && !imageFailed ? (
+        <div className="aspect-[1.91/1] w-full overflow-hidden bg-black/10">
+          <img
+            src={preview.imageUrl}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setImageFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-0.5 px-2.5 py-2 text-left">
+        {preview.title ? (
+          <span className="line-clamp-2 text-[0.82rem] leading-snug font-semibold text-(--text)">
+            {preview.title}
+          </span>
+        ) : null}
+        {preview.description ? (
+          <span className="line-clamp-2 text-[0.74rem] leading-snug text-(--muted)">
+            {preview.description}
+          </span>
+        ) : null}
+        <span className="mt-0.5 truncate text-[0.68rem] text-(--muted) opacity-85">
+          {hostLabel}
+        </span>
+      </div>
+    </a>
+  );
+}

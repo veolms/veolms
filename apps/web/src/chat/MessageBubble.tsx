@@ -39,6 +39,7 @@ import {
   type MessageAction,
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 import { MessageText } from "./MessageText";
 import { TaskChip } from "./TaskChip";
 import { readTask } from "./chatTasks";
@@ -725,6 +726,9 @@ export const MessageBubble = memo(function MessageBubble({
                   bigEmoji > 1 && "text-[2rem] leading-[1.2]",
                 )}
               >
+                {!hasMedia && !asReply && !bigEmoji ? (
+                  <LinkPreviewCard text={shownBody} />
+                ) : null}
                 <MessageText
                   text={shownBody}
                   mentions={{
