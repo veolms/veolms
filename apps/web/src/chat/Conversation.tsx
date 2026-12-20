@@ -996,7 +996,7 @@ export function Conversation({
                 <MagnifyingGlass size={18} aria-hidden="true" /> Search messages
               </DropdownMenuItem>
               {room.tasksEnabled ? (
-                <DropdownMenuItem onClick={onOpenTasks}>
+                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
                   <ListChecks size={18} aria-hidden="true" /> Tasks
                 </DropdownMenuItem>
               ) : null}
