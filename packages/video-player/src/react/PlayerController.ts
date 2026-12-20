@@ -203,6 +203,8 @@ export class PlayerController {
    * shown again for it. Another video may be asked again.
    */
   #strainDismissedSource: string | null = null;
+  /** Suppresses false strain popups right after entering/exiting fullscreen (Task #25). */
+  #fullscreenStrainGraceUntil = 0;
   // The speed this player was last asked for (`setPlaybackRate`). A loaded
   // video playing at another speed was set so from outside the player (see
   // `isOutsideRateChange`).
@@ -1285,6 +1287,7 @@ export class PlayerController {
   ): void {
     const source = this.engine.getSnapshot().source?.src ?? null;
     if (source !== null && source === this.#strainDismissedSource) return;
+    if (Date.now() < this.#fullscreenStrainGraceUntil) return;
     const shown = this.#snapshot.ui.strainNotice;
     if (shown?.rate === rate && shown.cause === cause) return;
     this.updateUi({
@@ -1654,6 +1657,7 @@ export class PlayerController {
   private syncFullscreen(): void {
     const active = this.isFullscreenActive();
     if (active === this.#snapshot.ui.fullscreen) return;
+    this.#fullscreenStrainGraceUntil = Date.now() + 6_000;
     this.updateUi({ fullscreen: active });
     if (!active) this.resetZoom();
     this.emit({ type: "fullscreenchange", detail: { active } });
