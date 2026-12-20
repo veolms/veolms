@@ -35,6 +35,15 @@ describe("jumpTarget", () => {
       line: 7,
     });
   });
+  it("a listed file with no line goes to the top of that file", () => {
+    assert.deepEqual(
+      jumpTarget({ file: "util.js" }, { ...lab, entryLine: 3 }),
+      {
+        file: "util.js",
+        line: 1,
+      },
+    );
+  });
   it("a file that is not listed (hidden or support) goes to the entry", () => {
     assert.deepEqual(
       jumpTarget(

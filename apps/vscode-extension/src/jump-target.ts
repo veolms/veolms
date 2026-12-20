@@ -19,7 +19,6 @@ export function jumpTarget(
     return lab.entryLine === undefined
       ? undefined
       : { file: lab.entry, line: lab.entryLine };
-  if (r.line !== undefined && lab.files.includes(r.file))
-    return { file: r.file, line: r.line };
+  if (lab.files.includes(r.file)) return { file: r.file, line: r.line ?? 1 };
   return { file: lab.entry, line: lab.entryLine ?? 1 };
 }
