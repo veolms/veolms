@@ -324,11 +324,12 @@ describe("strip html", () => {
           { n: 3, left: 3 },
         ],
       });
-      assert.match(out, /<details/);
+      assert.doesNotMatch(out, /<details/);
+      assert.match(out, /<small>Hint 1 of 3<\/small>/);
       assert.match(out, /Use &lt;b&gt;\+&lt;\/b&gt; not -/);
       assert.doesNotMatch(out, /<b>\+<\/b>/);
-      assert.match(out, /Hint 2 opens after 1 more failed attempt\./);
-      assert.match(out, /Hint 3 opens after 3 more failed attempts\./);
+      assert.match(out, /Hint 2 opens after 1 more try\./);
+      assert.match(out, /Hint 3 opens after 3 more tries\./);
     });
 
     it("escapes a note and an answer reason", () => {
@@ -344,7 +345,10 @@ describe("strip html", () => {
 
     it("the answer button shows only when ready; offline it is disabled", () => {
       const ready = helped({ hints: [], answer: { state: "ready" } });
-      assert.match(ready, /data-type="answer"[^>]*>See the answer</);
+      assert.match(
+        ready,
+        /data-type="answer"[^>]*>See the answer beside your code<span class="arrow">›<\/span>/,
+      );
       const off = helped({ hints: [], answer: { state: "offline" } });
       assert.match(off, /disabled[^>]*>See the answer \(needs the internet\)</);
       assert.doesNotMatch(off, /data-type="answer"/);

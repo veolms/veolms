@@ -90,6 +90,20 @@ export interface HelpDeps {
   compare(files: CodingFile[], account: string): Promise<boolean>;
   show(text: string): void;
   online(): boolean;
+  /** False once another lab is on screen: the answer is still kept, but not opened. */
+  isCurrent(): boolean;
+}
+
+/** Why "See the answer" did nothing: shown only for the lab and account it was for. */
+export function createNote() {
+  let n: { labKey: string; who: string | null; text: string } | undefined;
+  return {
+    set: (labKey: string, who: string | null, text: string) =>
+      void (n = { labKey, who, text }),
+    get: (labKey: string, who: string | null) =>
+      n?.labKey === labKey && n.who === who ? n.text : undefined,
+    clear: () => void (n = undefined),
+  };
 }
 
 /** What the strip's help column shows, and what its "See the answer" button does. */
@@ -125,6 +139,7 @@ export function createHelp(deps: HelpDeps) {
       if (r.kind === "message") return deps.show(r.text);
       // Under the account the reply was asked for, never whoever is signed in now.
       await deps.writeState(r.account, pickKnown(r.state));
+      if (!deps.isCurrent()) return;
       if (!(await deps.compare(r.files, r.account)))
         deps.show("This answer has no file to compare.");
     },

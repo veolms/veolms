@@ -214,7 +214,10 @@ export async function activate(
       );
   });
   const checkMarks = createCheckMarks(markPort);
-  const stripRef: { refresh?(labKey: string): void } = {};
+  const stripRef: {
+    refresh?(labKey: string): void;
+    accountChanged?(): void;
+  } = {};
   // The outbox is made before the labs that own the run-check.
   const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
   // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
@@ -537,6 +540,7 @@ export async function activate(
   // Another account's answer is never left on screen.
   const dropAnswers = () => {
     answerDocs.clear();
+    stripRef.accountChanged?.();
     const tabs = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .filter(
@@ -600,6 +604,7 @@ export async function activate(
     labFiles: async (lab) => (await readLabFiles(lab)).map((f) => f.path),
   });
   stripRef.refresh = strip.refresh;
+  stripRef.accountChanged = strip.accountChanged;
   context.subscriptions.push(strip.register(), checkItem);
   // The status bar shows the result of the lab on screen, not of another one.
   context.subscriptions.push(

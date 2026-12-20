@@ -7,7 +7,7 @@ import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
-import { createHelp, type fetchAnswer } from "./lab-answer.ts";
+import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
@@ -61,20 +61,23 @@ export function createStripView(deps: StripDeps) {
   let viewing:
     { n: number; who: Account; attemptId: string | null } | undefined;
   // Why "See the answer" did nothing; shown only for the lab and account it was for.
-  let note: { labKey: string; who: Account; text: string } | undefined;
+  const note = createNote();
   const tasks = new Map<string, string>(); // hash -> statement
   // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
   let quiz:
     { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
 
-  const labFor = async (): Promise<DocsLab | undefined> => {
-    if (!current) return;
-    const suite = await deps.suites.read(current.labKey);
+  const labFor = async (
+    cur:
+      { state: LabState; folder: string; labKey: string } | undefined = current,
+  ): Promise<DocsLab | undefined> => {
+    if (!cur) return;
+    const suite = await deps.suites.read(cur.labKey);
     return {
-      labKey: current.labKey,
-      folder: current.folder,
-      entry: current.state.entry,
-      versionId: suite?.versionId ?? current.state.versionId,
+      labKey: cur.labKey,
+      folder: cur.folder,
+      entry: cur.state.entry,
+      versionId: suite?.versionId ?? cur.state.versionId,
       showHiddenInputs: suite?.settings.showHiddenInputs ?? false,
     };
   };
@@ -89,7 +92,7 @@ export function createStripView(deps: StripDeps) {
       writeState: (account, s) =>
         deps.suites.writeState(account, cur.labKey, s),
       compare: async (files, account) => {
-        const lab = await labFor();
+        const lab = await labFor(cur);
         return (
           !!lab &&
           deps.answerDocs.compare(
@@ -105,10 +108,11 @@ export function createStripView(deps: StripDeps) {
         );
       },
       show: (text) => {
-        note = { labKey: cur.labKey, who, text };
+        note.set(cur.labKey, who, text);
         void render();
       },
       online: () => deps.online(cur.state.site),
+      isCurrent: () => current?.labKey === cur.labKey,
     });
 
   async function render(): Promise<void> {
@@ -143,10 +147,7 @@ export function createStripView(deps: StripDeps) {
             attempts,
             known,
           }),
-          note:
-            note?.labKey === current.labKey && note.who === who
-              ? note.text
-              : undefined,
+          note: note.get(current.labKey, who),
         }
       : undefined;
     webview.html = stripHtml(
@@ -185,12 +186,12 @@ export function createStripView(deps: StripDeps) {
     if (!lab) return;
     if (m.type === "answer") {
       const cur = current;
-      note = undefined;
+      note.clear();
       await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
       await render();
     } else if (m.type === "run") {
       viewing = undefined;
-      note = undefined;
+      note.clear();
       await vscode.commands.executeCommand(
         id("runCheck"),
         vscode.Uri.file(join(current.folder, current.state.entry)),
@@ -234,7 +235,10 @@ export function createStripView(deps: StripDeps) {
     const found = await deps.labForFile(file);
     if (!found) return;
     const labKey = `${found.state.site}|${found.state.assignmentId}`;
-    if (current?.labKey !== labKey) viewing = note = undefined;
+    if (current?.labKey !== labKey) {
+      viewing = undefined;
+      note.clear();
+    }
     current = { ...found, labKey };
     await render();
   }
@@ -261,6 +265,11 @@ export function createStripView(deps: StripDeps) {
 
   return {
     retarget,
+    /** The account changed: a refusal shown for the old one must not come back. */
+    accountChanged: () => {
+      note.clear();
+      void render();
+    },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
     showQuiz(model: QuizStripModel, send: (m: QuizStripMessage) => void): void {
       quiz = { model, send };

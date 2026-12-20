@@ -113,8 +113,10 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .side{display:flex;flex-direction:column;gap:10px;min-width:0;border-left:1px solid var(--vscode-editorWidget-border);padding-left:22px}
 .side h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground)}
 .hint{border-left:3px solid var(--vscode-textLink-foreground);background:var(--vscode-textBlockQuote-background);padding:6px 10px}
-.hint summary{cursor:pointer;color:var(--vscode-descriptionForeground);font-size:12px}
-.hint div{margin-top:4px;white-space:pre-line}
+.hint{white-space:pre-line}
+.hint small{display:block;margin-bottom:2px;color:var(--vscode-descriptionForeground)}
+.ghost{display:flex;justify-content:space-between;align-items:center;padding:0 10px}
+.arrow{color:var(--vscode-descriptionForeground)}
 .dim{color:var(--vscode-descriptionForeground)}
 @media(max-width:560px){.strip.two{grid-template-columns:minmax(0,1fr)}.side{border-left:0;padding-left:0}}
 select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
@@ -127,16 +129,15 @@ document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessag
 
 function helpSide(help: StripModel["help"]): string {
   if (!help) return "";
-  const open = help.hints.findLast((h) => h.body !== undefined)?.n;
   const rows = help.hints.map((h) =>
     h.body !== undefined
-      ? `<details class="hint"${h.n === open ? " open" : ""}><summary>Hint ${h.n} of ${help.hints.length}</summary><div>${esc(plainTask(h.body, Infinity))}</div></details>`
-      : `<div class="dim">Hint ${h.n} opens after ${h.left} more failed ${h.left === 1 ? "attempt" : "attempts"}.</div>`,
+      ? `<div class="hint"><small>Hint ${h.n} of ${help.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
+      : `<div class="dim">Hint ${h.n} opens after ${h.left} more ${h.left === 1 ? "try" : "tries"}.</div>`,
   );
   const a = help.answer;
   if (a?.state === "ready")
     rows.push(
-      `<button class="ghost" data-type="answer">See the answer</button>`,
+      `<button class="ghost" data-type="answer">See the answer beside your code<span class="arrow">›</span></button>`,
     );
   else if (a?.state === "offline")
     rows.push(

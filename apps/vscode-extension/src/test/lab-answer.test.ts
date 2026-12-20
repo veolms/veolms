@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError, WrongAccountError } from "../api.ts";
-import { createHelp, fetchAnswer } from "../lab-answer.ts";
+import { createHelp, createNote, fetchAnswer } from "../lab-answer.ts";
 
 const SITE = "https://learn.example.com";
 const state = {
@@ -117,6 +117,7 @@ describe("createHelp", () => {
     fetch?: () => Promise<Awaited<ReturnType<typeof fetchAnswer>>>;
     online?: boolean;
     compare?: boolean;
+    isCurrent?: boolean;
   }) {
     const log: string[] = [];
     const h = createHelp({
@@ -132,6 +133,7 @@ describe("createHelp", () => {
       },
       show: (t) => void log.push(`show ${t}`),
       online: () => over.online ?? true,
+      isCurrent: () => over.isCurrent ?? true,
     });
     return { h, log };
   }
@@ -196,5 +198,38 @@ describe("createHelp", () => {
     const { h, log } = make({ fetch: async () => undefined });
     await h.click();
     assert.deepEqual(log, ["fetch"]);
+  });
+});
+
+describe("createHelp after a lab switch", () => {
+  it("fetches and stores, but does not compare once another lab is on screen", async () => {
+    const log: string[] = [];
+    const h = createHelp({
+      fetchAnswer: async () => ({
+        kind: "answer",
+        files: reply.files,
+        state,
+        account: "A",
+      }),
+      writeState: async () => void log.push("write"),
+      compare: async () => (log.push("compare"), true),
+      show: (t) => void log.push(`show ${t}`),
+      online: () => true,
+      isCurrent: () => false,
+    });
+    await h.click();
+    assert.deepEqual(log, ["write"]);
+  });
+});
+
+describe("createNote", () => {
+  it("shows only for its lab and account, and is gone after clear", () => {
+    const n = createNote();
+    n.set("lab1", "A", "locked");
+    assert.equal(n.get("lab1", "A"), "locked");
+    assert.equal(n.get("lab2", "A"), undefined);
+    assert.equal(n.get("lab1", "B"), undefined);
+    n.clear();
+    assert.equal(n.get("lab1", "A"), undefined);
   });
 });
