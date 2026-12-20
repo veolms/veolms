@@ -285,9 +285,21 @@
   transition: padding-bottom 150ms ease;
 }
 
-/* Above the control bar while the controls are up; scales down in mini player. */
+/* Above the control bar while the controls are up; scales down in mini player.
+   Fade out the extra bottom padding once the cue is dragged upward so showing
+   controls never pushes a top-clamped caption past the top edge of the player. */
 [data-video-player-subtitles][data-controls-visible] > .shaka-text-container {
-  padding-bottom: max(5%, min(5.5rem, 19cqh));
+  padding-bottom: max(
+    5%,
+    calc(
+      min(5.5rem, 19cqh) *
+        clamp(0, 1 + var(--video-player-subtitle-y, 0) * 3, 1)
+    )
+  );
+}
+
+[data-video-player-subtitles][data-subtitle-gesture="move"] > .shaka-text-container {
+  transition: none;
 }
 
 [data-video-player-subtitles] > .shaka-text-container span {
