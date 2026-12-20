@@ -19,12 +19,13 @@ export function createLazyTerminal(make: () => CheckTerminal): Omit<
 } {
   let real: CheckTerminal | undefined;
   const interrupts: Array<() => void> = [];
+  let last: string | undefined;
   const get = () => {
     if (!real) {
       const made = (real = make());
       made.onInterrupt?.(() => interrupts.forEach((l) => l()));
       made.onClose?.(() => {
-        if (real === made) real = undefined;
+        if (real === made) ((real = undefined), (last = undefined));
       });
     }
     return real;
@@ -34,6 +35,10 @@ export function createLazyTerminal(make: () => CheckTerminal): Omit<
     runProgram: (a) => get().runProgram(a),
     write: (l) => get().write(l),
     clear: () => get().clear(),
+    begin: (folder) => {
+      if (last !== undefined && last !== folder) real?.clear();
+      last = folder;
+    },
     onInterrupt: (l) => void interrupts.push(l),
     // Never calls get(): registering it must not open the terminal.
     linkProvider: (current) => ({
@@ -51,7 +56,7 @@ export function createLazyTerminal(make: () => CheckTerminal): Omit<
     onClose: (l) => get().onClose?.(l),
     dispose: () => {
       real?.dispose();
-      real = undefined; // VS Code reports the close later: the next use must not get this one
+      real = last = undefined; // VS Code reports the close later: the next use must not get this one
     },
     current: () => real,
   };

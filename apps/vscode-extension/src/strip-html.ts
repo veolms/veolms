@@ -192,6 +192,9 @@ const was=vs.getState();
 if(was&&was.f&&q(was.f)&&!q(was.f).hidden){q(was.f).focus();q(was.f).setSelectionRange(was.s,was.e)}
 req.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id==="method")return;if(e.target.id==="body"&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();send()});
 }
+// A redraw starts at the top: bring a reply that just arrived into view, once.
+const rp=q("reply");
+if(rp&&(vs.getState()||{}).r!==rp.textContent){set({r:rp.textContent});rp.scrollIntoView({block:"nearest"})}
 const a=q("askText");
 const w=vs.getState()||{};
 if(a){
@@ -232,7 +235,7 @@ function requestBox(r: NonNullable<StripModel["request"]>): string {
 ${r.note ? `<div class="dim">${esc(r.note)}</div>` : ""}
 <div class="row"><select id="method" aria-label="Method">${opt("GET")}${opt("POST")}</select><input id="path" aria-label="Path" value="${esc(r.path)}"><button class="small" id="send"${r.running && !r.busy ? "" : " disabled"}>${r.busy ? "Sending…" : "Send"}</button></div>
 <textarea id="body" aria-label="Body"${r.method === "POST" ? "" : " hidden"}>${esc(r.body)}</textarea>
-${shown ? `<pre class="reply">${esc(shown)}</pre>` : ""}
+${shown ? `<pre class="reply" id="reply">${esc(shown)}</pre>` : ""}
 </details>`;
 }
 

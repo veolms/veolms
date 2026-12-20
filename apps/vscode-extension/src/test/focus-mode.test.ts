@@ -162,6 +162,21 @@ describe("focus mode", () => {
     assert.equal(t.setting(), "top");
   });
 
+  it("leaving after a switch ends on the new lab's tab, not the first lab's", async () => {
+    const t = setup([
+      { path: "/w/lab/a.js", dirty: false, active: true },
+      { path: "/w/other.md", dirty: false, active: false },
+    ]);
+    await t.mode.enter(lab);
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    t.shown.length = 0;
+    await t.mode.leave();
+    assert.deepEqual(t.shown.at(-1), {
+      paths: ["/w/lab2/b.js"],
+      active: "/w/lab2/b.js",
+    });
+  });
+
   it("a switch to another lab also closes the old lab's answer and attempt compare tabs, not the new lab's", async () => {
     const t = setup([{ path: "/w/mine.txt", dirty: false, active: true }]);
     await t.mode.enter({

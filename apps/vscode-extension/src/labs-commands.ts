@@ -647,15 +647,8 @@ export function createLabs(deps: LabsDeps) {
       known.addExamples(made.folder);
       updateRunnable();
       if (made.written === 0) return;
-      const choice = await vscode.window.showInformationMessage(
-        `Code examples for this quiz are in ${made.folder}.`,
-        "Show in Explorer",
-      );
-      if (choice)
-        await vscode.commands.executeCommand(
-          "revealInExplorer",
-          vscode.Uri.file(made.folder),
-        );
+      // No toast: it sat over the quiz strip's Next button. The folder shows in the Explorer.
+      deps.log(`labs: quiz examples are in ${made.folder}`);
     } catch (error) {
       // The quiz is already open: a failure here is logged, not shown.
       deps.log(

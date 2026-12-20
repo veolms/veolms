@@ -546,6 +546,12 @@ describe("the Send a request box", () => {
     assert.match(out, /200 OK · 3 ms/);
   });
 
+  it("the reply scrolls inside its own box and is brought into view when it arrives", () => {
+    const out = req({ reply: ["200 OK"] });
+    assert.match(out, /\.reply\{[^}]*max-height:\d+px;overflow:auto/);
+    assert.match(out, /scrollIntoView\(\{block:"nearest"\}\)/);
+  });
+
   it("cuts a very long reply and says so", () => {
     const out = req({ reply: ["x".repeat(100_000)] });
     assert.ok(out.length < 20_000);

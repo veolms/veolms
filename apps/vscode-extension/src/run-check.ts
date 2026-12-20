@@ -483,6 +483,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           : suite.tests.tests.length;
       // A run that lost the screen meanwhile still runs and is saved, but starts no display.
       await display(() => {
+        deps.terminal.begin?.(folder);
         deps.terminal.clear();
         deps.statusBar.text = "Checking…";
         deps.statusBar.show();

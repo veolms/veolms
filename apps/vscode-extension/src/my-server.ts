@@ -11,7 +11,7 @@ export type MyServerState = {
 };
 
 type Deps = {
-  terminal: Pick<CheckTerminal, "show" | "runProgram">;
+  terminal: Pick<CheckTerminal, "show" | "runProgram" | "begin">;
   freePort(): Promise<number>;
   nodePath(): Promise<string>;
   probe?(port: number): Promise<boolean>;
@@ -69,6 +69,7 @@ export function createMyServer(deps: Deps) {
       if (ac !== mine) return; // stopped or restarted while we waited
       set({ running: true, labKey: lab.labKey, port });
       deps.terminal.show();
+      deps.terminal.begin?.(lab.folder);
       void deps.terminal
         .runProgram({
           node,

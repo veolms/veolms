@@ -8,6 +8,8 @@ export interface CheckTerminal {
   runProgram(args: RunArgs): Promise<void>;
   write(lines: string[]): void;
   clear(): void;
+  /** Output for this lab's folder starts: a screen last used by another lab is cleared first. */
+  begin?(folder: string): void;
   /** Ctrl+C in the terminal: the run in progress should stop. */
   onInterrupt?(listener: () => void): void;
   dispose(): void;

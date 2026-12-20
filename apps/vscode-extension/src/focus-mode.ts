@@ -112,6 +112,15 @@ export function createFocusMode(deps: FocusDeps) {
         await deps.tabs.closeCompares?.(
           shownFiles.filter((f) => !keep.has(normPath(f))),
         );
+        // The old lab's tabs are gone: leaving must land on this lab, not reopen the old one.
+        const active = old.activeTab && normPath(old.activeTab);
+        await deps.state.update(KEY, {
+          ...old,
+          activeTab:
+            active && oldFiles.has(active) && !keep.has(active)
+              ? lab.files[0]
+              : old.activeTab,
+        });
         shownFiles = lab.files;
         await deps.tabs.show(lab.files, lab.files[0]);
         return;

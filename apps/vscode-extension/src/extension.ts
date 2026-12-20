@@ -213,7 +213,10 @@ export async function activate(
   );
   // The lab whose checklist is in the terminal: the one link provider points into it.
   let inTerminal: TerminalLab | undefined;
-  const showing = (lab: TerminalLab) => void (inTerminal = lab);
+  const showing = (lab: TerminalLab) => {
+    terminal.begin?.(lab.folder);
+    inTerminal = lab;
+  };
   context.subscriptions.push(
     vscode.window.registerTerminalLinkProvider(
       terminal.linkProvider(() => inTerminal),
