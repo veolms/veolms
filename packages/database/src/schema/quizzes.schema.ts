@@ -120,12 +120,16 @@ export interface QuizAttemptTable {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** The pass mark `is_passed` was judged by; null before it is graded. */
+  pass_percentage: number | null;
   /** Written-answer scoring: tries so far, when to try next, who holds it. */
   grading_tries: Generated<number>;
   grading_next_at: Date | null;
   grading_lease_until: Date | null;
   /** When it started waiting for the AI (not the deadline it closed at). */
   grading_since: Date | null;
+  /** The earlier try whose answers this one opened filled in, if any. */
+  prefilled_from_attempt_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

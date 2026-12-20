@@ -39,6 +39,7 @@ function result(
     },
     assignment: {
       feedback_mode: "after_attempt",
+      pass_percentage: 60,
       max_attempts: 3,
       available_until: null,
     },

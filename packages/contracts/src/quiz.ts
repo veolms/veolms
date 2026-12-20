@@ -335,6 +335,21 @@ export const quizPricingPreviewResponseSchema = z.strictObject({
   /** True when the caller may attempt without buying. */
   isEnrolled: z.boolean(),
 });
+/** One saved answer, as the learner's page holds it. */
+export const lastTryAnswerSchema = z.object({
+  selectedOptionIds: z.array(uuid).default([]),
+  textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
+});
+/**
+ * The learner's most recent closed try, so a new try can show it beside
+ * the new answers. `wrongQuestionIds` is null when the quiz shows no
+ * feedback: nothing is marked then.
+ */
+export const learnerQuizLastTrySchema = z.strictObject({
+  attemptNumber: z.number().int().positive(),
+  answers: z.record(z.string(), lastTryAnswerSchema),
+  wrongQuestionIds: z.array(uuid).nullable(),
+});
 export const learnerQuizAttemptSchema = z.strictObject({
   id: uuid,
   attemptNumber: z.number().int().positive(),
@@ -350,13 +365,11 @@ export const learnerQuizAttemptSchema = z.strictObject({
    * credit. The minimum stays as a guide to how much to write.
    */
   writtenScoredByAi: z.boolean().optional(),
-  answers: z.record(
-    z.string(),
-    z.object({
-      selectedOptionIds: z.array(uuid).default([]),
-      textResponse: z.string().max(QUIZ_TEXT_RESPONSE_RAW_MAX).optional(),
-    }),
-  ),
+  answers: z.record(z.string(), lastTryAnswerSchema),
+  /** The score that passes, as a percentage. */
+  passPercentage: z.number().min(0).max(100),
+  /** Null on a first try, and on a try opened before last tries were kept. */
+  lastTry: learnerQuizLastTrySchema.nullable(),
 });
 /** Why a question counted as incomplete when the quiz was submitted. */
 export const quizIncompleteReasonSchema = z.enum(["not_answered", "too_short"]);
@@ -393,6 +406,15 @@ export const quizWrittenGradeSchema = z.strictObject({
   source: z.enum(["ai", "rule"]),
 });
 export type QuizWrittenGrade = z.infer<typeof quizWrittenGradeSchema>;
+/** The try before this one, for "+N this try". */
+export const quizPreviousAttemptSchema = z.strictObject({
+  attemptNumber: z.number().int().positive(),
+  scoreObtained: nonNegativeNumber,
+  maxScore: nonNegativeNumber,
+  scorePercentage: nonNegativeNumber,
+  /** Both tries used the same quiz version: marks compare, otherwise percent. */
+  sameQuizVersion: z.boolean(),
+});
 export const quizResultSchema = z.strictObject({
   attemptId: uuid,
   attemptNumber: z.number().int().positive(),
@@ -403,6 +425,10 @@ export const quizResultSchema = z.strictObject({
    * score it recorded, which can be above the quiz's current total.
    */
   percentage: nonNegativeNumber,
+  /** The score that passes, as a percentage. */
+  passPercentage: z.number().min(0).max(100),
+  /** Null on a first try, and when the last try is not comparable. */
+  previousAttempt: quizPreviousAttemptSchema.nullable(),
   passed: z.boolean(),
   status: quizAttemptStatusSchema,
   /**
@@ -468,6 +494,7 @@ export const myQuizAssignmentSchema = z.strictObject({
   lessonTitle: z.string(),
   courseTitle: z.string(),
   maxAttempts: z.number().int().positive(),
+  passPercentage: z.number().min(0).max(100),
   availableFrom: z.string().nullable(),
   availableUntil: z.string().nullable(),
   activeAttemptId: uuid.nullable(),
@@ -668,6 +695,8 @@ export type UpdateQuizAssignmentRequest = z.infer<
   typeof updateQuizAssignmentRequestSchema
 >;
 export type LearnerQuizAttempt = z.infer<typeof learnerQuizAttemptSchema>;
+export type LearnerQuizLastTry = z.infer<typeof learnerQuizLastTrySchema>;
+export type QuizPreviousAttempt = z.infer<typeof quizPreviousAttemptSchema>;
 export type QuizResult = z.infer<typeof quizResultSchema>;
 export type QuizAssignment = z.infer<typeof quizAssignmentSchema>;
 export type MyQuizAssignment = z.infer<typeof myQuizAssignmentSchema>;

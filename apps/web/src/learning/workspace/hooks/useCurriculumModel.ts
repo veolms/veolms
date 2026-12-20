@@ -74,6 +74,7 @@ export interface UseCurriculumModelResult {
         courseId: string;
         quizTitle: string;
         maxAttempts: number;
+        passPercentage: number;
         activeAttemptId: null;
         attemptCount: number;
         bestScore: null;
@@ -230,6 +231,7 @@ export function useCurriculumModel({
           courseId: foundCourse.courseId,
           quizTitle: foundCourse.quizTitle,
           maxAttempts: foundCourse.maxAttempts,
+          passPercentage: foundCourse.passPercentage,
           activeAttemptId: null,
           attemptCount: 0,
           bestScore: null,

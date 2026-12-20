@@ -54,6 +54,7 @@ export interface LessonPlayerSlotProps {
         courseId: string;
         quizTitle: string;
         maxAttempts: number;
+        passPercentage: number;
         activeAttemptId: null;
         attemptCount: number;
         bestScore: null;
@@ -184,6 +185,7 @@ export function LessonPlayerSlot({
                 maxAttempts={currentQuizAssignment.maxAttempts}
                 attemptCount={currentQuizAssignment.attemptCount}
                 bestScore={currentQuizAssignment.bestScore}
+                passPercentage={currentQuizAssignment.passPercentage}
                 latestPassed={currentQuizAssignment.latestPassed}
                 onBackToVideo={
                   isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
