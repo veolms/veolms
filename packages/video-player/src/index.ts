@@ -82,6 +82,28 @@ export type {
   PlayerZoomState,
 } from "./react/playerState";
 export {
+  DEFAULT_CAPTION_LAYOUT,
+  DEFAULT_CAPTION_STYLE,
+  getCaptionLayout,
+  getCaptionStyle,
+  resetCaptionPreferences,
+  setCaptionLayout,
+  setCaptionStyle,
+  useCaptionLayout,
+  useCaptionStyle,
+} from "./captions/captionPreferences";
+export type {
+  CaptionColorId,
+  CaptionEdgeStyleId,
+  CaptionFontFamilyId,
+  CaptionFontOpacityPercent,
+  CaptionFontSizePercent,
+  CaptionLayout,
+  CaptionOpacityPercent,
+  CaptionOptionKey,
+  CaptionStyle,
+} from "./captions/captionPreferences";
+export {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isCurrentPositionBuffered,
   isPlaybackStalled,

@@ -10,6 +10,7 @@ export type PlayerSettingsView =
   | "quality"
   | "playback-rate"
   | "captions"
+  | "captions-options"
   | "audio"
   | "theme"
   | "advanced";
