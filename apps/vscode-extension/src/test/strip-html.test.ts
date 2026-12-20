@@ -312,4 +312,68 @@ describe("strip html", () => {
     ])
       assert.equal(parseStripMessage(bad, known), undefined);
   });
+
+  describe("help: hints and the answer", () => {
+    const helped = (help: StripModel["help"]) => html(model({ help }));
+
+    it("shows an open hint as plain text and a locked one by its count only", () => {
+      const out = helped({
+        hints: [
+          { n: 1, body: "Use <b>+</b> not -" },
+          { n: 2, left: 1 },
+          { n: 3, left: 3 },
+        ],
+      });
+      assert.match(out, /<details/);
+      assert.match(out, /Use &lt;b&gt;\+&lt;\/b&gt; not -/);
+      assert.doesNotMatch(out, /<b>\+<\/b>/);
+      assert.match(out, /Hint 2 opens after 1 more failed attempt\./);
+      assert.match(out, /Hint 3 opens after 3 more failed attempts\./);
+    });
+
+    it("escapes a note and an answer reason", () => {
+      const out = helped({
+        hints: [],
+        answer: { state: "locked", reason: "<script>x</script>" },
+        note: "<script>y</script>",
+      });
+      assert.doesNotMatch(out, /<script>[xy]/);
+      assert.match(out, /&lt;script&gt;x/);
+      assert.match(out, /&lt;script&gt;y/);
+    });
+
+    it("the answer button shows only when ready; offline it is disabled", () => {
+      const ready = helped({ hints: [], answer: { state: "ready" } });
+      assert.match(ready, /data-type="answer"[^>]*>See the answer</);
+      const off = helped({ hints: [], answer: { state: "offline" } });
+      assert.match(off, /disabled[^>]*>See the answer \(needs the internet\)</);
+      assert.doesNotMatch(off, /data-type="answer"/);
+      const locked = helped({
+        hints: [],
+        answer: { state: "locked", reason: "The answer opens when you pass." },
+      });
+      assert.doesNotMatch(locked, /See the answer/);
+      assert.match(locked, /The answer opens when you pass\./);
+    });
+
+    it("draws no help column without help", () => {
+      assert.doesNotMatch(html(model()), /HELP|class="side"/);
+      assert.doesNotMatch(
+        helped({ hints: [], answer: { state: "none" } }),
+        /class="side"/,
+      );
+    });
+
+    it("keeps the nonce policy, and moves the side under the main column when narrow", () => {
+      const out = helped({ hints: [{ n: 1, body: "x" }] });
+      assert.match(out, /default-src 'none'/);
+      assert.match(out, /@media\(max-width:/);
+    });
+
+    it("an answer message is accepted with no extra fields", () => {
+      assert.deepEqual(parseStripMessage({ type: "answer" }, []), {
+        type: "answer",
+      });
+    });
+  });
 });

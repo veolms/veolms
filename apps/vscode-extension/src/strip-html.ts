@@ -1,5 +1,6 @@
 import type { Attempt, AttemptStatus } from "./attempts.ts";
 import { verdictLines } from "./checklist.ts";
+import type { AnswerState, HintRow } from "./lab-help.ts";
 import { escapeHtml as esc } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
 
@@ -23,10 +24,17 @@ export interface StripModel {
   now?: number;
   /** What the server's verdict is called: the flavour's display name. */
   displayName?: string;
+  /** The help column: hints, and the answer button. Left out, the column is not drawn. */
+  help?: {
+    hints: HintRow[];
+    answer?: AnswerState;
+    /** Why a click did nothing, e.g. "The answer opens when you pass." */
+    note?: string;
+  };
 }
 
 /** The task's first two lines as plain text: markdown symbols removed. */
-export function plainTask(statement: string): string {
+export function plainTask(statement: string, lines = 2): string {
   return statement
     .split(/\r?\n/)
     .map((l) =>
@@ -37,7 +45,7 @@ export function plainTask(statement: string): string {
         .trim(),
     )
     .filter(Boolean)
-    .slice(0, 2)
+    .slice(0, lines)
     .join("\n");
 }
 
@@ -99,6 +107,16 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .sent{display:flex;align-items:center;gap:8px;color:var(--vscode-descriptionForeground);font-size:12.5px}
 .sent.good .ic{color:var(--vscode-testing-iconPassed)}
 .sent.wait .ic{color:var(--vscode-editorWarning-foreground)}
+.strip{display:grid;gap:12px 28px;flex:1}
+.strip.two{grid-template-columns:minmax(0,1fr) minmax(0,380px)}
+.main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.side{display:flex;flex-direction:column;gap:10px;min-width:0;border-left:1px solid var(--vscode-editorWidget-border);padding-left:22px}
+.side h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground)}
+.hint{border-left:3px solid var(--vscode-textLink-foreground);background:var(--vscode-textBlockQuote-background);padding:6px 10px}
+.hint summary{cursor:pointer;color:var(--vscode-descriptionForeground);font-size:12px}
+.hint div{margin-top:4px;white-space:pre-line}
+.dim{color:var(--vscode-descriptionForeground)}
+@media(max-width:560px){.strip.two{grid-template-columns:minmax(0,1fr)}.side{border-left:0;padding-left:0}}
 select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
 :focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
 `;
@@ -106,6 +124,31 @@ select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:v
 const SCRIPT = `const vs=acquireVsCodeApi();
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});`;
+
+function helpSide(help: StripModel["help"]): string {
+  if (!help) return "";
+  const open = help.hints.findLast((h) => h.body !== undefined)?.n;
+  const rows = help.hints.map((h) =>
+    h.body !== undefined
+      ? `<details class="hint"${h.n === open ? " open" : ""}><summary>Hint ${h.n} of ${help.hints.length}</summary><div>${esc(plainTask(h.body, Infinity))}</div></details>`
+      : `<div class="dim">Hint ${h.n} opens after ${h.left} more failed ${h.left === 1 ? "attempt" : "attempts"}.</div>`,
+  );
+  const a = help.answer;
+  if (a?.state === "ready")
+    rows.push(
+      `<button class="ghost" data-type="answer">See the answer</button>`,
+    );
+  else if (a?.state === "offline")
+    rows.push(
+      `<button class="ghost" disabled>See the answer (needs the internet)</button>`,
+    );
+  else if (a?.state === "locked")
+    rows.push(`<div class="dim">${esc(a.reason)}</div>`);
+  if (help.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
+  return rows.length
+    ? `<div class="side">\n<h4>HELP</h4>\n${rows.join("\n")}\n</div>`
+    : "";
+}
 
 export function stripHtml(
   model: StripModel,
@@ -201,12 +244,15 @@ ${line}`;
     ? `<select id="attempts" aria-label="Attempts on this lab">${options}</select>`
     : "";
 
+  const side = helpSide(model.help);
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <style nonce="${nonce}">${CSS}</style></head>
 <body>
+<div class="strip${side ? " two" : ""}">
+<div class="main">
 <div class="kind">${esc(kind)}</div>
 <div class="title">${esc(model.title)}</div>
 <div class="task">${esc(task)}</div>
@@ -214,12 +260,16 @@ ${viewing === undefined ? '<button class="link" data-type="task">Read the whole 
 ${action}
 ${score}
 ${select}
+</div>
+${side}
+</div>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body></html>`;
 }
 
 export type StripMessage =
-  { type: "run" | "task" | "back" } | { type: "view" | "restore"; n: number };
+  | { type: "run" | "task" | "back" | "answer" }
+  | { type: "view" | "restore"; n: number };
 
 /** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
 export function parseStripMessage(
@@ -228,7 +278,8 @@ export function parseStripMessage(
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
   const { type, n } = m as { type?: unknown; n?: unknown };
-  if (type === "run" || type === "task" || type === "back") return { type };
+  if (type === "run" || type === "task" || type === "back" || type === "answer")
+    return { type };
   if (
     (type === "view" || type === "restore") &&
     Number.isInteger(n) &&

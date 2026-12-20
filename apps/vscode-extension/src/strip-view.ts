@@ -7,6 +7,7 @@ import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import { createHelp, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
@@ -36,6 +37,14 @@ export interface StripDeps {
   docs: ReturnType<typeof createAttemptDocs>;
   answerDocs: ReturnType<typeof createAnswerDocs>;
   onCheckState: StateEvent;
+  /** False only while the live stream is reconnecting. */
+  online(site: string): boolean;
+  fetchAnswer(
+    site: string,
+    assignmentId: string,
+  ): ReturnType<typeof fetchAnswer>;
+  /** The paths of the lab's own files, saved copy allowed offline. */
+  labFiles(lab: DocsLab): Promise<string[]>;
 }
 
 const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
@@ -51,6 +60,8 @@ export function createStripView(deps: StripDeps) {
   // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
   let viewing:
     { n: number; who: Account; attemptId: string | null } | undefined;
+  // Why "See the answer" did nothing; shown only for the lab and account it was for.
+  let note: { labKey: string; who: Account; text: string } | undefined;
   const tasks = new Map<string, string>(); // hash -> statement
   // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
   let quiz:
@@ -67,6 +78,38 @@ export function createStripView(deps: StripDeps) {
       showHiddenInputs: suite?.settings.showHiddenInputs ?? false,
     };
   };
+
+  const helpFor = (
+    cur: { state: LabState; folder: string; labKey: string },
+    who: Account,
+  ) =>
+    createHelp({
+      fetchAnswer: () =>
+        deps.fetchAnswer(cur.state.site, cur.state.assignmentId),
+      writeState: (account, s) =>
+        deps.suites.writeState(account, cur.labKey, s),
+      compare: async (files, account) => {
+        const lab = await labFor();
+        return (
+          !!lab &&
+          deps.answerDocs.compare(
+            {
+              labKey: lab.labKey,
+              folder: lab.folder,
+              entry: lab.entry,
+              files: await deps.labFiles(lab),
+            },
+            files,
+            account,
+          )
+        );
+      },
+      show: (text) => {
+        note = { labKey: cur.labKey, who, text };
+        void render();
+      },
+      online: () => deps.online(cur.state.site),
+    });
 
   async function render(): Promise<void> {
     if (quiz) {
@@ -89,8 +132,26 @@ export function createStripView(deps: StripDeps) {
     // Another account is signed in now: the selection (and its Restore) is not theirs.
     if (viewing && viewing.who !== who) viewing = undefined;
     const attempts = await deps.attempts.list(current.labKey, who);
+    const known = who
+      ? await deps.suites.readState(who, current.labKey)
+      : undefined;
+    const help = suite
+      ? {
+          ...helpFor(current, who).model({
+            help: suite.help,
+            hints: suite.hints,
+            attempts,
+            known,
+          }),
+          note:
+            note?.labKey === current.labKey && note.who === who
+              ? note.text
+              : undefined,
+        }
+      : undefined;
     webview.html = stripHtml(
       {
+        help,
         kind: KINDS[current.state.kind],
         position: suite?.position
           ? `Lab ${suite.position.index} of ${suite.position.count}`
@@ -122,8 +183,14 @@ export function createStripView(deps: StripDeps) {
     if (!m) return;
     const lab = await labFor();
     if (!lab) return;
-    if (m.type === "run") {
+    if (m.type === "answer") {
+      const cur = current;
+      note = undefined;
+      await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
+      await render();
+    } else if (m.type === "run") {
       viewing = undefined;
+      note = undefined;
       await vscode.commands.executeCommand(
         id("runCheck"),
         vscode.Uri.file(join(current.folder, current.state.entry)),
@@ -167,7 +234,7 @@ export function createStripView(deps: StripDeps) {
     const found = await deps.labForFile(file);
     if (!found) return;
     const labKey = `${found.state.site}|${found.state.assignmentId}`;
-    if (current?.labKey !== labKey) viewing = undefined;
+    if (current?.labKey !== labKey) viewing = note = undefined;
     current = { ...found, labKey };
     await render();
   }

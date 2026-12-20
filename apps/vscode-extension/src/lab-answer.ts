@@ -1,10 +1,21 @@
 import {
   codingSolutionResponseSchema,
   type CodingFile,
+  type CodingHint,
   type CodingLearnerState,
 } from "@veolms/contracts";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
+import type { Attempt } from "./attempts.ts";
+import {
+  answerState,
+  failedCount,
+  hintRows,
+  labPassed,
+  type AnswerState,
+  type HintRow,
+} from "./lab-help.ts";
+import { pickKnown, type KnownState, type LabSuite } from "./lab-suite.ts";
 
 export type AnswerResult =
   | {
@@ -70,4 +81,52 @@ async function ask(
       };
     return { kind: "message", text: FAILED };
   }
+}
+
+export interface HelpDeps {
+  fetchAnswer(): Promise<AnswerResult | undefined>;
+  writeState(account: string, state: KnownState): Promise<void>;
+  /** false: the answer has no file of this lab. */
+  compare(files: CodingFile[], account: string): Promise<boolean>;
+  show(text: string): void;
+  online(): boolean;
+}
+
+/** What the strip's help column shows, and what its "See the answer" button does. */
+export function createHelp(deps: HelpDeps) {
+  return {
+    /** Pure: never asks the site for the answer. */
+    model(input: {
+      help: LabSuite["help"];
+      hints: CodingHint[];
+      attempts: Pick<Attempt, "passed" | "total" | "status" | "server">[];
+      known?: KnownState;
+    }): { hints: HintRow[]; answer: AnswerState } {
+      const passed = labPassed(input.attempts, input.known);
+      return {
+        hints: hintRows(
+          input.hints,
+          failedCount(input.attempts, input.known),
+          passed,
+        ),
+        // The answer route counts the server's failed attempts only, so the button waits for the same.
+        answer: answerState(
+          input.help,
+          input.known?.failedAttempts ?? 0,
+          passed,
+          input.known,
+          deps.online(),
+        ),
+      };
+    },
+    async click(): Promise<void> {
+      const r = await deps.fetchAnswer();
+      if (!r) return;
+      if (r.kind === "message") return deps.show(r.text);
+      // Under the account the reply was asked for, never whoever is signed in now.
+      await deps.writeState(r.account, pickKnown(r.state));
+      if (!(await deps.compare(r.files, r.account)))
+        deps.show("This answer has no file to compare.");
+    },
+  };
 }

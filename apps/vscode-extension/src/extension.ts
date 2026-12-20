@@ -8,7 +8,8 @@ import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
 import { createAnswerDocs } from "./answer-docs.ts";
-import { createAttemptDocs } from "./attempt-docs.ts";
+import { createAttemptDocs, type DocsLab } from "./attempt-docs.ts";
+import { fetchAnswer } from "./lab-answer.ts";
 import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
@@ -560,6 +561,16 @@ export async function activate(
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
 
+  const readLabFiles = async (lab: DocsLab) => {
+    const found = await labs.labForFile(join(lab.folder, lab.entry));
+    return found
+      ? (
+          await labs.readLabFiles(found.state.assignmentId, {
+            allowOffline: true,
+          })
+        ).files
+      : [];
+  };
   const attemptDocs = createAttemptDocs({
     attempts,
     scheme: `${FLAVOUR.name}-attempt`,
@@ -567,16 +578,7 @@ export async function activate(
     terminal,
     showing,
     saveFiles: (folder) => labs.saveDirty(folder),
-    readFiles: async (lab) => {
-      const found = await labs.labForFile(join(lab.folder, lab.entry));
-      return found
-        ? (
-            await labs.readLabFiles(found.state.assignmentId, {
-              allowOffline: true,
-            })
-          ).files
-        : [];
-    },
+    readFiles: readLabFiles,
     writeFile: writeInsideLab,
     openDiff,
     pickFile: async (paths) =>
@@ -592,6 +594,10 @@ export async function activate(
     docs: attemptDocs,
     answerDocs,
     onCheckState: labs.onCheckState,
+    online: () => streamState !== "reconnecting",
+    fetchAnswer: (site, assignmentId) =>
+      fetchAnswer({ api, flush: labs.flushAttempts }, site, assignmentId),
+    labFiles: async (lab) => (await readLabFiles(lab)).map((f) => f.path),
   });
   stripRef.refresh = strip.refresh;
   context.subscriptions.push(strip.register(), checkItem);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError, WrongAccountError } from "../api.ts";
-import { fetchAnswer } from "../lab-answer.ts";
+import { createHelp, fetchAnswer } from "../lab-answer.ts";
 
 const SITE = "https://learn.example.com";
 const state = {
@@ -99,5 +99,102 @@ describe("fetchAnswer", () => {
       throw new ApiError(403, "x", "C", "locked");
     }, ["A", "B"]);
     assert.equal(await fetchAnswer(e.deps, SITE, "i"), undefined);
+  });
+});
+
+describe("createHelp", () => {
+  const known = {
+    failedAttempts: 0,
+    passed: false,
+    solutionAvailable: false,
+  };
+  const help = {
+    policy: "after_failed_submits" as const,
+    after: 2,
+    hasEditorial: false,
+  };
+  function make(over: {
+    fetch?: () => Promise<Awaited<ReturnType<typeof fetchAnswer>>>;
+    online?: boolean;
+    compare?: boolean;
+  }) {
+    const log: string[] = [];
+    const h = createHelp({
+      fetchAnswer: async () => {
+        log.push("fetch");
+        return over.fetch ? over.fetch() : undefined;
+      },
+      writeState: async (account, s) =>
+        void log.push(`write ${account} ${s.failedAttempts}`),
+      compare: async (files, account) => {
+        log.push(`compare ${files.length} ${account}`);
+        return over.compare ?? true;
+      },
+      show: (t) => void log.push(`show ${t}`),
+      online: () => over.online ?? true,
+    });
+    return { h, log };
+  }
+  const input = (k = known) => ({
+    help,
+    hints: [{ id: "h1", unlockAfterFailedSubmits: 1, body: "b" }],
+    attempts: [],
+    known: k,
+  });
+
+  it("building or refreshing the model never fetches the answer", () => {
+    const { h, log } = make({});
+    const k = { ...known, failedAttempts: 2 };
+    h.model(input(k));
+    h.model(input(k));
+    assert.deepEqual(log, []);
+  });
+  it("the answer is ready on the server's count; local failed runs do not open it, they do open hints", () => {
+    const { h } = make({});
+    const failed = [{ passed: 0, total: 2, status: "confirmed" as const }];
+    const m = h.model({ ...input(), attempts: failed as never });
+    assert.equal(m.answer?.state, "locked");
+    assert.equal(m.hints[0]?.body, "b");
+    assert.equal(
+      h.model(input({ ...known, failedAttempts: 2 })).answer?.state,
+      "ready",
+    );
+  });
+  it("ready and offline gives the offline state", () => {
+    const { h } = make({ online: false });
+    assert.equal(
+      h.model(input({ ...known, failedAttempts: 2 })).answer?.state,
+      "offline",
+    );
+  });
+  it("only a click fetches: it stores under the reply's account, then compares", async () => {
+    const { h, log } = make({
+      fetch: async () => ({
+        kind: "answer",
+        files: reply.files,
+        state: { ...state, failedAttempts: 4 },
+        account: "A",
+      }),
+    });
+    await h.click();
+    assert.deepEqual(log, ["fetch", "write A 4", "compare 1 A"]);
+  });
+  it("says so when the answer has no file to compare, and relays a message", async () => {
+    const a = make({
+      compare: false,
+      fetch: async () => ({ kind: "answer", files: [], state, account: "A" }),
+    });
+    await a.h.click();
+    assert.equal(a.log.at(-1), "show This answer has no file to compare.");
+    const m = make({
+      fetch: async () => ({ kind: "message", text: "locked" }),
+    });
+    await m.h.click();
+    assert.deepEqual(m.log, ["fetch", "show locked"]);
+  });
+  it("a dropped reply (account changed) writes, compares and shows nothing", async () => {
+    const { h, log } = make({ fetch: async () => undefined });
+    await h.click();
+    assert.deepEqual(log, ["fetch"]);
   });
 });
