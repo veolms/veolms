@@ -66,7 +66,7 @@ export function answerState(
     locked = passed ? undefined : "The answer opens when you pass.";
   else if (!passed && failed < help.after) {
     const n = help.after - failed;
-    locked = `The answer opens after ${n} more failed ${n === 1 ? "attempt" : "attempts"}.`;
+    locked = `The answer opens after ${n} more ${n === 1 ? "try" : "tries"}.`;
   }
   if (locked) return { state: "locked", reason: locked };
   return online ? { state: "ready" } : { state: "offline" };

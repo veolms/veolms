@@ -332,6 +332,11 @@
           "group": "inline"
         },
         {
+          "command": "veolms.downloadSection",
+          "when": "view == veolms.courses && viewItem == section",
+          "group": "offline@1"
+        },
+        {
           "command": "veolms.runCheck",
           "when": "view == veolms.courses && viewItem == lab",
           "group": "inline@1"

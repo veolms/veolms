@@ -295,7 +295,7 @@ export function createTreeModel({
           ? [
               message(
                 `${rootId}:continue`,
-                `Continue: ${next.title}`,
+                `▶ Continue: ${next.title}`,
                 id("continue"),
               ),
               ...rows,

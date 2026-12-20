@@ -125,15 +125,19 @@ describe("lab commands in the manifest", () => {
 });
 
 describe("Download for offline in the manifest", () => {
-  it("is on section rows only, and hidden from the palette", () => {
+  it("is on section rows only (hover icon and right-click menu), and hidden from the palette", () => {
     for (const [m, prefix] of [
       [pro, "procodrr"],
       [veo, "veolms"],
     ] as const) {
       const name = `${prefix}.downloadSection`;
       const rows = inMenu(m, "view/item/context", name);
-      assert.equal(rows.length, 1);
-      assert.ok(rows[0].when.endsWith("viewItem == section"));
+      assert.deepEqual(rows.map((r: any) => r.group).sort(), [
+        "inline",
+        "offline@1",
+      ]);
+      for (const row of rows)
+        assert.ok(row.when.endsWith("viewItem == section"));
       assert.equal(inMenu(m, "commandPalette", name)[0].when, "false");
       const cmd = m.contributes.commands.find((c: any) => c.command === name);
       assert.equal(cmd.title, "Download for offline");

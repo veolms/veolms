@@ -47,7 +47,7 @@ export type QuizStripMessage =
   | { type: "fit"; height: number };
 
 const QUIZ_CSS = `
-.prompt{white-space:pre-wrap;margin:0}
+.prompt{white-space:pre-wrap;margin:0;font-size:17px;font-weight:600}
 .prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
 .qgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:12px 28px;align-items:start}
 .qleft,.qright{display:flex;flex-direction:column;gap:12px;min-width:0}

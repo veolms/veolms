@@ -223,16 +223,20 @@ after(async () => {
 describe("downloadLine", () => {
   const r = { labs: 4, notes: 3, failed: [] as string[], stopped: false };
   it("says what is ready", () => {
-    assert.equal(downloadLine(r), "Ready offline · 4 labs, 3 notes");
+    assert.equal(downloadLine(r), "Saved for offline · 4 labs, 3 notes");
     assert.equal(
       downloadLine({ ...r, labs: 1, notes: 1 }),
-      "Ready offline · 1 lab, 1 note",
+      "Saved for offline · 1 lab, 1 note",
     );
   });
   it("counts what could not be downloaded", () => {
     assert.equal(
       downloadLine({ ...r, failed: ["Sum"] }),
-      "Could not download 1",
+      "Could not download 1 item",
+    );
+    assert.equal(
+      downloadLine({ ...r, failed: ["Sum", "Pipe"] }),
+      "Could not download 2 items",
     );
   });
   it("says how to finish a stopped download", () => {

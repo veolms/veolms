@@ -93,8 +93,9 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function downloadLine(result: PackResult): string {
   if (result.stopped)
     return "Download stopped. Press Download for offline again to finish.";
-  if (result.failed.length) return `Could not download ${result.failed.length}`;
-  return `Ready offline · ${count(result.labs, "lab")}, ${count(result.notes, "note")}`;
+  if (result.failed.length)
+    return `Could not download ${count(result.failed.length, "item")}`;
+  return `Saved for offline · ${count(result.labs, "lab")}, ${count(result.notes, "note")}`;
 }
 
 /** Results of the last downloads, shown on the section rows: only the signed-in account's. */

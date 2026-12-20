@@ -113,11 +113,11 @@ describe("answerState", () => {
     const p = help("after_failed_submits");
     assert.deepEqual(answerState(p, 1, false, undefined, true), {
       state: "locked",
-      reason: "The answer opens after 2 more failed attempts.",
+      reason: "The answer opens after 2 more tries.",
     });
     assert.deepEqual(answerState(p, 2, false, undefined, true), {
       state: "locked",
-      reason: "The answer opens after 1 more failed attempt.",
+      reason: "The answer opens after 1 more try.",
     });
     assert.deepEqual(answerState(p, 3, false, undefined, true), {
       state: "ready",

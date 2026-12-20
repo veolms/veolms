@@ -297,7 +297,7 @@ describe("the Continue row", () => {
     const { model } = setup({ continueRow: async () => ({ title: "Loops" }) });
     const [first, second] = await model.children(undefined);
     const view = model.describe(first!);
-    assert.equal(view.label, "Continue: Loops");
+    assert.equal(view.label, "▶ Continue: Loops");
     assert.equal(view.command?.command, "veolms.continue");
     assert.equal(second!.kind, "course");
   });
@@ -339,10 +339,10 @@ describe("a section row and Download for offline", () => {
     const { sectionNode } = await dig(model);
     assert.equal(model.describe(sectionNode).contextValue, "section");
     assert.equal(model.describe(sectionNode).description, "0/1");
-    note = "Ready offline · 4 labs, 3 notes";
+    note = "Saved for offline · 4 labs, 3 notes";
     assert.equal(
       model.describe(sectionNode).description,
-      "0/1 · Ready offline · 4 labs, 3 notes",
+      "0/1 · Saved for offline · 4 labs, 3 notes",
     );
   });
 });
