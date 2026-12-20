@@ -25,12 +25,21 @@ export const todayTooltip = (displayName: string) =>
 
 export function createToday(deps: {
   api: Pick<Api, "get" | "account">;
-  show(text: string | undefined): void;
+  show(text: string | undefined, site?: string): void;
 }) {
+  let latest = 0;
+  // Whose numbers are on screen: an error never keeps another account's.
+  let onScreen: { who: string; site: string } | undefined;
+  const hide = () => {
+    onScreen = undefined;
+    deps.show(undefined);
+  };
   return {
     async refresh(site: string): Promise<void> {
+      const call = ++latest;
       const who = await deps.api.account(site);
-      if (!who) return deps.show(undefined);
+      if (call !== latest) return;
+      if (!who) return hide();
       try {
         const summary = await deps.api.get(
           site,
@@ -38,18 +47,28 @@ export function createToday(deps: {
           learningSummaryResponseSchema,
           who,
         );
-        // A reply for an account that has since gone is never shown.
-        if ((await deps.api.account(site)) === who)
-          deps.show(todayText(summary));
+        // A reply for an account that has since gone, or a newer call's, is never shown.
+        if (call !== latest || (await deps.api.account(site)) !== who) return;
+        const text = todayText(summary);
+        if (!text) return hide();
+        onScreen = { who, site };
+        deps.show(text, site);
       } catch (error) {
-        // Offline keeps what is there; a signed-out or older server hides it.
-        if (
+        if (call !== latest) return;
+        const gone =
           error instanceof ApiError &&
-          (error.status === 401 || error.status === 404)
+          (error.status === 401 || error.status === 404);
+        // Offline keeps the text only when it is this account's.
+        if (
+          gone ||
+          (onScreen && (onScreen.who !== who || onScreen.site !== site))
         )
-          deps.show(undefined);
+          hide();
       }
     },
-    clear: () => deps.show(undefined),
+    clear() {
+      latest++;
+      hide();
+    },
   };
 }

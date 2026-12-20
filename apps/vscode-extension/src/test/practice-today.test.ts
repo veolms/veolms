@@ -115,4 +115,41 @@ describe("createToday", () => {
     today.clear();
     assert.deepEqual(shown, [undefined]);
   });
+
+  it("hides A's numbers when B's read fails offline", async () => {
+    let fail = false;
+    const { today, shown } = setup(async () => {
+      if (fail) throw new ApiError(0, "offline");
+      return summary();
+    }, ["a", "a", "b", "b"]);
+    await today.refresh("https://s.test");
+    fail = true;
+    await today.refresh("https://s.test");
+    assert.equal(shown.length, 2);
+    assert.equal(shown[1], undefined);
+  });
+
+  it("drops a slower earlier reply", async () => {
+    const waits: (() => void)[] = [];
+    let n = 0;
+    const { today, shown } = setup(
+      () =>
+        new Promise((resolve) => {
+          const mine = ++n;
+          waits.push(() =>
+            resolve(summary({ currentStreakDays: mine === 1 ? 1 : 2 })),
+          );
+        }),
+      ["a"],
+    );
+    const first = today.refresh("https://s.test");
+    await new Promise((r) => setImmediate(r));
+    const second = today.refresh("https://s.test");
+    await new Promise((r) => setImmediate(r));
+    waits[1]!();
+    await second;
+    waits[0]!();
+    await first;
+    assert.deepEqual(shown, ["$(flame) 2 days · 12 of 30 min today"]);
+  });
 });

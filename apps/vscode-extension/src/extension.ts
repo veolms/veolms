@@ -95,9 +95,10 @@ export async function activate(
   todayItem.tooltip = todayTooltip(FLAVOUR.displayName);
   const today = createToday({
     api,
-    show: (text) => {
+    show: (text, shownFor) => {
       const site = sites.active();
-      if (!text || !site) return todayItem.hide();
+      if (!text || !site || (shownFor !== undefined && shownFor !== site))
+        return todayItem.hide();
       todayItem.text = text;
       todayItem.command = {
         command: "vscode.open",
@@ -805,7 +806,6 @@ export async function activate(
         dropAnswers();
         for (const site of sites.list()) {
           downloads.accountChanged(site);
-          refreshToday();
           model.redraw();
           void labs.accountChanged(site).catch(() => {});
           void quiz.accountChanged(site);
