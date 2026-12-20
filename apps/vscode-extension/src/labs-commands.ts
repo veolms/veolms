@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import { ApiError, type Api } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
+import type { LastOpened } from "./last-opened.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
 import { createLabReader, LabFilesError } from "./lab-read.ts";
@@ -55,6 +56,8 @@ export interface LabsDeps {
   enterFocus(lab: { folder: string; files: string[] }): Promise<void>;
   /** A lab's checks were downloaded on open: the strip can show its task now. */
   suiteReady?(labKey: string): void;
+  /** A lab was opened: remembered so Continue can offer it. */
+  opened?(site: string, item: Omit<LastOpened, "at">): void;
 }
 
 /** Where Compare shows the online text. */
@@ -301,6 +304,17 @@ export function createLabs(deps: LabsDeps) {
           folder: lab.folder,
           files: Object.keys(state.files).map((f) => join(lab.folder, f)),
         });
+        const title = labLocations(
+          await model.outline(args.site, args.courseId),
+        ).get(args.assignmentId)?.lab.title;
+        if (title)
+          deps.opened?.(args.site, {
+            kind: "lab",
+            courseId: args.courseId,
+            lessonId: args.lessonId,
+            assignmentId: args.assignmentId,
+            title,
+          });
       }
     } catch (error) {
       fail(error);

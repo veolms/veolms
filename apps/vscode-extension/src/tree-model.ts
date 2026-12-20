@@ -139,6 +139,8 @@ export interface TreeDeps {
   saved?: SavedOutlines;
   /** The account signed in to the site now: copies are kept per account. */
   who?(site: string): Promise<string | undefined>;
+  /** The item to pick up where the learner stopped, if any: shown as the first row. */
+  continueRow?(site: string): Promise<{ title: string } | undefined>;
 }
 
 /** Only a server we could not reach or that failed may be answered from the saved copy. */
@@ -168,6 +170,7 @@ export function createTreeModel({
   started,
   saved,
   who,
+  continueRow,
 }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
@@ -181,9 +184,11 @@ export function createTreeModel({
   async function outline(
     site: string,
     courseId: string,
+    /** Skip the remembered copy: a click must see a lock that came after the row was drawn. */
+    reread = false,
   ): Promise<EditorOutline> {
     const key = `${site}|${courseId}`;
-    const cached = outlines.get(key);
+    const cached = reread ? undefined : outlines.get(key);
     if (cached) return cached;
     const account = await who?.(site);
     let fresh: EditorOutline;
@@ -266,7 +271,7 @@ export function createTreeModel({
         }
         if (list.length === 0)
           return [message(`${rootId}:none`, "No courses yet")];
-        return list.map((course) => {
+        const rows = list.map((course) => {
           const row: TreeNode = {
             kind: "course",
             id: `${rootId}/c:${course.id}`,
@@ -276,6 +281,17 @@ export function createTreeModel({
           courseRows.set(`${site}|${course.id}`, row);
           return row;
         });
+        const next = await continueRow?.(site).catch(() => undefined);
+        return next
+          ? [
+              message(
+                `${rootId}:continue`,
+                `Continue: ${next.title}`,
+                id("continue"),
+              ),
+              ...rows,
+            ]
+          : rows;
       } catch (error) {
         return [
           failure(

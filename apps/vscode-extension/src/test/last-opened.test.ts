@@ -3,7 +3,12 @@ import { describe, it } from "node:test";
 
 import { editorOutlineSchema, type EditorOutline } from "@veolms/contracts";
 
-import { continueTarget, createLastOpened } from "../last-opened.ts";
+import {
+  continueAtClick,
+  createContinue,
+  continueTarget,
+  createLastOpened,
+} from "../last-opened.ts";
 
 const uuid = () => crypto.randomUUID();
 const lab = (title: string, done = false) => ({
@@ -144,5 +149,113 @@ describe("createLastOpened", () => {
     assert.equal(l.get("s", "A")?.at, 7);
     assert.equal(l.get("s", "B"), undefined);
     assert.equal(l.get("t", "A"), undefined);
+  });
+});
+
+describe("continueAtClick and createContinue", () => {
+  const SITE = "https://lms.test";
+  const setup = () => {
+    const a = lab("A");
+    const l = lesson("1", [a]);
+    const o = outlineOf(l);
+    const last = {
+      kind: "lab" as const,
+      courseId: o.course.id,
+      lessonId: l.id,
+      assignmentId: a.assignmentId,
+      title: "A",
+      at: 1,
+    };
+    return { a, l, o, last };
+  };
+  it("a lab continues with openLab and its args", () => {
+    const { a, l, o, last } = setup();
+    assert.deepEqual(continueAtClick(last, o, undefined, SITE), {
+      command: "openLab",
+      args: {
+        site: SITE,
+        courseId: o.course.id,
+        lessonId: l.id,
+        assignmentId: a.assignmentId,
+      },
+    });
+  });
+  it("a quiz and notes use their own commands", () => {
+    const { l, o, last } = setup();
+    const quiz = continueAtClick(
+      { ...last, kind: "quiz", assignmentId: l.quizAssignmentId },
+      o,
+      false,
+      SITE,
+    );
+    assert.equal(quiz?.command, "openQuiz");
+    assert.deepEqual(quiz?.args, {
+      site: SITE,
+      courseId: o.course.id,
+      lessonId: l.id,
+      kind: "quiz",
+      quizAssignmentId: l.quizAssignmentId,
+    });
+    const notes = continueAtClick(
+      { ...last, kind: "notes" },
+      o,
+      undefined,
+      SITE,
+    );
+    assert.equal(notes?.command, "openNotes");
+    assert.equal((notes?.args as { kind: string }).kind, "notes");
+  });
+  it("the lesson locked between render and click opens nothing", () => {
+    const { a, l, o, last } = setup();
+    const locked = outlineOf({ ...l, locked: true, labs: [{ ...a }] });
+    assert.equal(continueAtClick(last, locked, undefined, SITE), undefined);
+  });
+  it("nothing stored or no outline gives nothing", () => {
+    const { o, last } = setup();
+    assert.equal(continueAtClick(undefined, o, undefined, SITE), undefined);
+    assert.equal(continueAtClick(last, undefined, undefined, SITE), undefined);
+  });
+
+  const build = (o: EditorOutline, last: ReturnType<typeof setup>["last"]) => {
+    let account = "A";
+    let switchTo: string | undefined;
+    const asked: string[] = [];
+    const c = createContinue({
+      who: async () => account,
+      last: (_s, acc) => (acc === "A" ? last : undefined),
+      outline: async (_s, _c, fresh) => {
+        asked.push(fresh ? "fresh" : "cached");
+        if (switchTo) account = switchTo;
+        return o;
+      },
+      quizPassed: async () => undefined,
+    });
+    return { c, asked, switchOnRead: (acc: string) => (switchTo = acc) };
+  };
+  it("the row shows the title; the click re-reads the outline", async () => {
+    const { o, last } = setup();
+    const t = build(o, last);
+    assert.deepEqual(await t.c.row(SITE), { title: "A" });
+    assert.equal((await t.c.click(SITE))?.command, "openLab");
+    assert.ok(t.asked.includes("fresh"));
+  });
+  it("an account switch while reading shows and opens nothing", async () => {
+    const { o, last } = setup();
+    const t = build(o, last);
+    t.switchOnRead("B");
+    assert.equal(await t.c.row(SITE), undefined);
+    assert.equal(await t.c.click(SITE), undefined);
+  });
+  it("a read that fails gives nothing", async () => {
+    const { last } = setup();
+    const c = createContinue({
+      who: async () => "A",
+      last: () => last,
+      outline: async () => {
+        throw new Error("offline");
+      },
+      quizPassed: async () => undefined,
+    });
+    assert.equal(await c.row(SITE), undefined);
   });
 });

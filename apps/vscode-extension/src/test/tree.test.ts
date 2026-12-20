@@ -29,6 +29,7 @@ function setup(
     lessons?: ReturnType<typeof lesson>[];
     signedIn?: boolean;
     outlineError?: ApiError;
+    continueRow?: () => Promise<{ title: string } | undefined>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -56,6 +57,7 @@ function setup(
         return schema.parse(opts.courses ?? { courses: [course] });
       },
     },
+    continueRow: opts.continueRow,
   } as never);
   return { model, calls };
 }
@@ -283,5 +285,32 @@ describe("tree model", () => {
     await dig(model);
     assert.equal(calls.filter((c) => c.endsWith("/outline")).length, 2);
     assert.equal(calls.filter((c) => c === "/editor/courses").length, 1);
+  });
+});
+
+describe("the Continue row", () => {
+  it("is the first row when there is something to continue", async () => {
+    const { model } = setup({ continueRow: async () => ({ title: "Loops" }) });
+    const [first, second] = await model.children(undefined);
+    const view = model.describe(first!);
+    assert.equal(view.label, "Continue: Loops");
+    assert.equal(view.command?.command, "veolms.continue");
+    assert.equal(second!.kind, "course");
+  });
+  it("is not there when nothing is left", async () => {
+    const { model } = setup({ continueRow: async () => undefined });
+    const rows = await model.children(undefined);
+    assert.deepEqual(
+      rows.map((r) => r.kind),
+      ["course"],
+    );
+  });
+  it("is not there when reading it fails", async () => {
+    const { model } = setup({
+      continueRow: async () => {
+        throw new Error("x");
+      },
+    });
+    assert.equal((await model.children(undefined))[0]!.kind, "course");
   });
 });

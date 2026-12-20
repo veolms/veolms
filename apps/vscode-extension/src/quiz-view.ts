@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import type { Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import type { LastOpened } from "./last-opened.ts";
 import { lessonPagePath } from "./panel.ts";
 import { createQuizController } from "./quiz-client.ts";
 import { questionDoc, type QuestionCode } from "./quiz-model.ts";
@@ -38,6 +39,8 @@ export interface QuizViewDeps {
   showInfo(message: string): void;
   showError(message: string): void;
   log(line: string): void;
+  /** A quiz was opened: remembered so Continue can offer it. */
+  opened?(site: string, item: Omit<LastOpened, "at">): void;
 }
 
 /** A lesson quiz in focus mode: the code in a read-only editor, the choices in the strip. */
@@ -157,6 +160,7 @@ export function createQuizView(deps: QuizViewDeps) {
     // A link names the lesson only; a tree row also carries the quiz.
     let assignmentId = args.quizAssignmentId;
     let pageUrl: string | undefined;
+    let lessonTitle: string | undefined;
     try {
       const outline = await deps.model.outline(args.site, args.courseId);
       const lesson = outline.sections
@@ -164,6 +168,7 @@ export function createQuizView(deps: QuizViewDeps) {
         .find((l) => l.id === args.lessonId);
       if (lesson?.locked) return deps.showInfo(lockMessage(lesson.lockReason));
       assignmentId ??= lesson?.quizAssignmentId ?? undefined;
+      lessonTitle = lesson?.title;
       if (lesson)
         pageUrl = new URL(
           lessonPagePath(outline.course.slug, lesson.slug, "quiz"),
@@ -209,6 +214,14 @@ export function createQuizView(deps: QuizViewDeps) {
       assignmentId,
       ...(pageUrl ? { pageUrl } : {}),
     });
+    if (lessonTitle)
+      deps.opened?.(args.site, {
+        kind: "quiz",
+        courseId: args.courseId,
+        lessonId: args.lessonId,
+        assignmentId,
+        title: `${lessonTitle} quiz`,
+      });
   }
 
   return {

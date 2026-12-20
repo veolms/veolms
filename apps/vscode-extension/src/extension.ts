@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { myQuizAssignmentsResponseSchema } from "@veolms/contracts";
 import * as vscode from "vscode";
 
 import { createApi } from "./api.ts";
@@ -36,6 +37,11 @@ import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
+import {
+  createContinue,
+  createLastOpened,
+  type LastOpened,
+} from "./last-opened.ts";
 import { createSavedOutlines } from "./saved-outline.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
@@ -71,7 +77,14 @@ export async function activate(
   const storageRoot = context.globalStorageUri.fsPath;
   // Each signed-in account keeps its own attempts, so one learner's never show for another.
   const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
+  const lastOpened = createLastOpened(context.globalState, Date.now);
+  // Remembered for the account signed in now; the first Continue row reads it back.
+  const remember = (site: string, item: Omit<LastOpened, "at">) =>
+    void tokens.account(site).then((account) => {
+      if (account) return lastOpened.set(site, account, item);
+    });
   const model = createTreeModel({
+    continueRow: (site) => continuing.row(site),
     sites,
     tokens,
     api,
@@ -81,6 +94,22 @@ export async function activate(
     started: async (site, assignmentId) =>
       labResults.get(assignmentId) !== undefined ||
       (await attempts.list(`${site}|${assignmentId}`)).length > 0,
+  });
+  const continuing = createContinue({
+    who: (site) => tokens.account(site),
+    last: lastOpened.get,
+    outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
+    // Unknown (offline or an error) counts as unfinished.
+    quizPassed: async (site, assignmentId, account) =>
+      (
+        await api.get(
+          site,
+          "/me/quizzes",
+          myQuizAssignmentsResponseSchema,
+          account,
+        )
+      ).assignments.find((a) => a.id === assignmentId)?.latestPassed ??
+      undefined,
   });
   const provider = new CoursesTreeProvider(model);
   const treeView = vscode.window.createTreeView(id("courses"), {
@@ -185,6 +214,7 @@ export async function activate(
       return focus.enter(lab);
     },
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
+    opened: remember,
     check: {
       api,
       attempts,
@@ -620,6 +650,7 @@ export async function activate(
     nodeVersion: execNode,
     showInfo,
     showError,
+    opened: remember,
     log: (line) => output.appendLine(line),
   });
   const notesView = createNotesView({
@@ -634,6 +665,7 @@ export async function activate(
       log: (line) => output.appendLine(line),
     }),
     focus,
+    opened: remember,
     endQuiz: () => quiz.end(),
     registerExamples: (folder) => labs.registerExamples(folder),
     showInfo,
@@ -756,6 +788,12 @@ export async function activate(
     vscode.commands.registerCommand(id("open"), openLessonRow),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
+    vscode.commands.registerCommand(id("continue"), async () => {
+      const site = sites.active();
+      const action = site && (await continuing.click(site));
+      if (!action) return showInfo("There is nothing left to continue.");
+      await vscode.commands.executeCommand(id(action.command), action.args);
+    }),
     vscode.commands.registerCommand(id("openQuiz"), (args: OpenArgs) =>
       quiz.openQuiz(args),
     ),

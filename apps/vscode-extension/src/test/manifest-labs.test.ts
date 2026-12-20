@@ -119,7 +119,7 @@ describe("lab commands in the manifest", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")
       .map((e: any) => e.command);
-    for (const name of ["setupCourse", "openLab"])
+    for (const name of ["setupCourse", "openLab", "continue"])
       assert.ok(hidden.includes(`procodrr.${name}`), name);
   });
 });

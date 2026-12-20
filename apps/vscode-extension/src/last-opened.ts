@@ -3,6 +3,7 @@ import type { EditorOutline } from "@veolms/contracts";
 import { labLocations } from "./lab-layout.ts";
 import { sha256 } from "./local-fs.ts";
 import { nextLab } from "./next-item.ts";
+import type { LabArgs, OpenArgs } from "./tree-model.ts";
 
 export type LastOpened = {
   kind: "lab" | "quiz" | "notes";
@@ -63,6 +64,87 @@ export function createLastOpened(
       memento.get<LastOpened>(key(site, account)),
     async set(site: string, account: string, item: Omit<LastOpened, "at">) {
       await memento.update(key(site, account), { ...item, at: now() });
+    },
+  };
+}
+
+export type ContinueAction =
+  | { command: "openLab"; args: LabArgs }
+  | { command: "openQuiz"; args: OpenArgs }
+  | { command: "openNotes"; args: OpenArgs };
+
+/** What a click on Continue runs, from the outline read at click time (a lesson locked since then opens nothing). */
+export function continueAtClick(
+  last: LastOpened | undefined,
+  outline: EditorOutline | undefined,
+  quizPassed: boolean | undefined,
+  site: string,
+): ContinueAction | undefined {
+  const t = continueTarget(last, outline, quizPassed);
+  return t && actionOf(t, site);
+}
+
+function actionOf(t: Omit<LastOpened, "at">, site: string): ContinueAction {
+  const base = { site, courseId: t.courseId, lessonId: t.lessonId };
+  if (t.kind === "lab")
+    return {
+      command: "openLab",
+      args: { ...base, assignmentId: t.assignmentId ?? "" },
+    };
+  if (t.kind === "quiz")
+    return {
+      command: "openQuiz",
+      args: { ...base, kind: "quiz", quizAssignmentId: t.assignmentId },
+    };
+  return { command: "openNotes", args: { ...base, kind: "notes" } };
+}
+
+export interface ContinueDeps {
+  who(site: string): Promise<string | undefined>;
+  last(site: string, account: string): LastOpened | undefined;
+  /** `fresh` skips the remembered copy: the click must see a lock that came after the row was drawn. */
+  outline(
+    site: string,
+    courseId: string,
+    fresh?: boolean,
+  ): Promise<EditorOutline>;
+  /** True when the learner passed the quiz; undefined when unknown (offline). */
+  quizPassed(
+    site: string,
+    assignmentId: string,
+    account: string,
+  ): Promise<boolean | undefined>;
+}
+
+/** The Continue row and its click. Both drop their answer if the signed-in account changed while reading. */
+export function createContinue(deps: ContinueDeps) {
+  async function read(site: string, fresh: boolean) {
+    const account = await deps.who(site);
+    if (account === undefined) return undefined;
+    const last = deps.last(site, account);
+    if (!last) return undefined;
+    try {
+      const outline = await deps.outline(site, last.courseId, fresh);
+      const passed =
+        last.kind === "quiz" && last.assignmentId
+          ? await deps
+              .quizPassed(site, last.assignmentId, account)
+              .catch(() => undefined)
+          : undefined;
+      if ((await deps.who(site)) !== account) return undefined;
+      const t = continueTarget(last, outline, passed);
+      return t && { title: t.title, action: actionOf(t, site) };
+    } catch {
+      return undefined;
+    }
+  }
+  return {
+    async row(site: string): Promise<{ title: string } | undefined> {
+      const found = await read(site, false);
+      return found && { title: found.title };
+    },
+    async click(site: string): Promise<ContinueAction | undefined> {
+      return (await read(site, true))?.action;
     },
   };
 }

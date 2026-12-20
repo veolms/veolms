@@ -125,6 +125,11 @@
         "category": "VeoLMS"
       },
       {
+        "command": "veolms.continue",
+        "title": "Continue where you stopped",
+        "category": "VeoLMS"
+      },
+      {
         "command": "veolms.runCheck",
         "title": "Run & check",
         "category": "VeoLMS",
@@ -231,6 +236,10 @@
         },
         {
           "command": "veolms.openLab",
+          "when": "false"
+        },
+        {
+          "command": "veolms.continue",
           "when": "false"
         },
         {
