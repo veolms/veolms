@@ -209,4 +209,34 @@ describe("tree with a saved copy", () => {
     assert.equal(kids[0]!.kind, "message");
     assert.equal(saved.kept.size, 0);
   });
+
+  it("a network failure after the account changed shows no saved copy of the old account", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    let account = "a";
+    let fail = false;
+    const model = setup({
+      saved,
+      who: () => account,
+      outline: () => outlineOf([lesson()]),
+      error: () => {
+        if (!fail) return undefined;
+        account = "b"; // B signs in while the request is in flight, then it fails
+        return new ApiError(0, "offline");
+      },
+    });
+    const shown = await model.children(undefined);
+    assert.equal(shown[0]!.kind, "message");
+    // outline path: load the course row while up, then fail
+    account = "a";
+    fail = false;
+    model.refresh();
+    const [row] = await model.children(undefined);
+    model.refresh(course.id);
+    account = "a";
+    fail = true;
+    const kids = await model.children(row!);
+    assert.equal(kids[0]!.kind, "message");
+  });
 });

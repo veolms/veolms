@@ -202,6 +202,8 @@ export function createTreeModel({
           ?.writeOutline(account, site, courseId, fresh)
           .catch(() => {});
     } catch (error) {
+      // The account may have changed while the request was out: A's copy is not for B.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
       const copy =
         account !== undefined && useSaved(error)
           ? await saved?.readOutline(account, site, courseId)
@@ -253,6 +255,8 @@ export function createTreeModel({
             if (account !== undefined)
               await saved?.writeCourses(account, site, list).catch(() => {});
           } catch (error) {
+            if ((await who?.(site)) !== account)
+              throw new WrongAccountError(site);
             list =
               account !== undefined && useSaved(error)
                 ? await saved?.readCourses(account, site)
