@@ -12,7 +12,7 @@ import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
-import { growSteps } from "./quiz-fit.ts";
+import { growSteps, isReading } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
@@ -253,7 +253,8 @@ export function createStripView(deps: StripDeps) {
 
   /** VS Code has no way to set the panel's height; the one thing it allows is "Increase Current View Size" on the focused part. Once per quiz, only when a question is too tight. */
   async function growQuizPanel(height: number): Promise<void> {
-    if (quizFitted) return;
+    // A hidden or half-laid-out panel reads tiny: wait for a real reading.
+    if (quizFitted || !isReading(height) || !quizView?.visible) return;
     quizFitted = true;
     const steps = growSteps(height);
     if (!steps) return;
@@ -263,11 +264,12 @@ export function createStripView(deps: StripDeps) {
         await vscode.commands.executeCommand(
           "workbench.action.increaseViewSize",
         );
-      await vscode.commands.executeCommand(
-        "workbench.action.focusActiveEditorGroup",
-      );
     } catch {
       // A panel that stays short is not worth an error: the question still scrolls.
+    } finally {
+      await vscode.commands
+        .executeCommand("workbench.action.focusActiveEditorGroup")
+        .then(undefined, () => {});
     }
   }
 

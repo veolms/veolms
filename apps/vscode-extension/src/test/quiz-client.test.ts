@@ -563,6 +563,38 @@ describe("quiz controller: answering", () => {
     });
   });
 
+  it("says Saved only once the pick is saved, and not on another question", async () => {
+    const t = setup();
+    await t.open();
+    assert.ok(!t.lastQuestion().saved);
+    let release!: () => void;
+    t.table.set(
+      PUT,
+      () =>
+        new Promise((r) => {
+          release = () => r({ saved: true });
+        }),
+    );
+    const done = t.controller.handle({ type: "pick", n: 2 });
+    await new Promise((r) => setImmediate(r));
+    assert.ok(!t.lastQuestion().saved);
+    release();
+    await done;
+    assert.equal(t.lastQuestion().saved, true);
+    await t.controller.handle({ type: "next" });
+    assert.ok(!t.lastQuestion().saved);
+  });
+
+  it("does not say Saved when the save fails", async () => {
+    const t = setup();
+    await t.open();
+    t.table.set(PUT, () => {
+      throw new ApiError(0, "Could not reach");
+    });
+    await t.controller.handle({ type: "pick", n: 1 });
+    assert.ok(!t.lastQuestion().saved);
+  });
+
   it("keeps the pick and says so when the save fails", async () => {
     const t = setup();
     await t.open();

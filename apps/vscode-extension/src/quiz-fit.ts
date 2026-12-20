@@ -11,3 +11,6 @@ export const growSteps = (height: number): number =>
     MOST_STEPS,
     Math.max(0, Math.ceil((QUIZ_STRIP_MIN_HEIGHT - height) / STEP)),
   );
+
+/** A panel under 40 px is hidden or still being laid out: not a reading to act on. */
+export const isReading = (height: number): boolean => height >= 40;

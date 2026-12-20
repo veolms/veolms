@@ -10,7 +10,7 @@ import {
   quizStripHtml,
   type QuizStripModel,
 } from "../quiz-strip-html.ts";
-import { growSteps, QUIZ_STRIP_MIN_HEIGHT } from "../quiz-fit.ts";
+import { growSteps, isReading, QUIZ_STRIP_MIN_HEIGHT } from "../quiz-fit.ts";
 
 type Question = LearnerQuizAttempt["questions"][number];
 const uid = (n: number) =>
@@ -527,7 +527,7 @@ describe("quiz strip layout", () => {
   it("Run this code shows Ctrl Enter", () => {
     assert.match(
       html(q),
-      /<button class="ghost" data-type="run">Run this code <kbd>Ctrl Enter<\/kbd><\/button>/,
+      /<button class="ghost" data-type="run">▶ Run this code <kbd>Ctrl Enter<\/kbd><\/button>/,
     );
   });
 
@@ -544,7 +544,11 @@ describe("quiz strip layout", () => {
 
   it("four choices sit two by two, and stack in a narrow panel", () => {
     const h = html(q);
-    assert.match(h, /\.opts\{[^}]*grid-template-columns:1fr 1fr/);
+    assert.match(
+      h,
+      /\.opts\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+    );
+    assert.match(h, /\.opt\{[^}]*overflow-wrap:anywhere/);
     assert.match(h, /@media \(max-width:\d+px\)\{[^}]*\.qgrid/);
   });
 
@@ -573,5 +577,40 @@ describe("quiz strip height", () => {
     assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 1), 1);
     assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 61), 2);
     assert.equal(growSteps(0), 5);
+  });
+  it("a height under 40 px is a hidden or half-laid-out panel, not a reading", () => {
+    assert.equal(isReading(0), false);
+    assert.equal(isReading(39), false);
+    assert.equal(isReading(40), true);
+  });
+});
+
+describe("quiz strip picture words", () => {
+  const one = asked(session([question(1)]));
+  const picked = (over: Partial<QuestionModel> = {}) =>
+    asked(
+      session([question(1), question(2)], {
+        answers: {
+          [uid(1)]: { selectedOptionIds: [uid(11)] },
+        } as QuizSession["answers"],
+      }),
+      over,
+    );
+
+  it("kind line, and the keys line only where keys pick", () => {
+    assert.ok(html(one).includes("Quiz · Question 1 of 1"));
+    assert.ok(html(one).includes("Pick one. Keys 1 to 4 also pick."));
+    const written = asked(session([question(1, "short_answer")]));
+    assert.ok(!html(written).includes("Keys 1 to"));
+  });
+
+  it("Saved shows only for a picked, saved question", () => {
+    assert.ok(html(picked({ saved: true })).includes(">Saved<"));
+    assert.ok(!html(picked()).includes(">Saved<"));
+    assert.ok(!html(picked({ saved: true, saving: true })).includes(">Saved<"));
+    assert.ok(!html(picked({ saved: true, notice: "x" })).includes(">Saved<"));
+    assert.ok(
+      !html(asked(session([question(1)]), { saved: true })).includes(">Saved<"),
+    );
   });
 });

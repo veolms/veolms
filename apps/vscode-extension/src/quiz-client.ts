@@ -92,6 +92,8 @@ type State = {
   text?: Message;
   confirming: boolean;
   saving: number;
+  /** The current question's last pick or text is saved; cleared by the next change or move. */
+  saved: boolean;
   notice?: string;
   /** Questions whose last save failed; submit saves them again first. */
   unsaved: Set<string>;
@@ -130,6 +132,7 @@ export function createQuizController(deps: QuizDeps) {
       kind: "question",
       session,
       saving: st.saving > 0,
+      saved: st.saved,
       canRun: code?.runnable ?? false,
       confirming: st.confirming,
       history: st.history,
@@ -274,10 +277,12 @@ export function createQuizController(deps: QuizDeps) {
 
   async function save(st: State, questionId: string) {
     st.saving++;
+    st.saved = false;
+    let ok = false;
     try {
       // Queued before the first await (a submit right behind it must go out after it), and
       // joined at once so a quick failure is never left without a handler.
-      await Promise.all([
+      [ok] = await Promise.all([
         putAnswer(st, questionId),
         paint(st), // the pick is on screen before the save ends
       ]);
@@ -287,6 +292,7 @@ export function createQuizController(deps: QuizDeps) {
     } finally {
       st.saving--;
     }
+    st.saved = ok && !st.notice && st.saving === 0;
     await paint(st);
   }
 
@@ -343,6 +349,7 @@ export function createQuizController(deps: QuizDeps) {
       screen: "message",
       confirming: false,
       saving: 0,
+      saved: false,
       unsaved: new Set(),
       queue: Promise.resolve(),
     };
@@ -440,6 +447,7 @@ export function createQuizController(deps: QuizDeps) {
           if (st.screen !== "question" || !session) return;
           st.session = move(session, m.type === "next" ? 1 : -1);
           st.confirming = false;
+          st.saved = false;
           return await paint(st);
         case "submit":
           if (st.screen !== "question" || !session) return;

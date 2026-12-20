@@ -10,6 +10,8 @@ export type QuizStripModel =
       kind: "question";
       session: QuizSession;
       saving: boolean;
+      /** The pick on this question is saved (set by the controller; cleared by the next change). */
+      saved?: boolean;
       canRun: boolean;
       /** The learner pressed Submit with gaps: ask once more. */
       confirming: boolean;
@@ -49,10 +51,8 @@ const QUIZ_CSS = `
 .prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
 .qgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:12px 28px;align-items:start}
 .qleft,.qright{display:flex;flex-direction:column;gap:12px;min-width:0}
-.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;margin:0;padding:0}
-.opts legend{grid-column:1/-1}
-.opts legend{color:var(--vscode-descriptionForeground);font-size:12px;padding:0;margin-bottom:6px}
-.opt{min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--vscode-button-secondaryBackground);border-radius:4px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);font:inherit;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 10px;cursor:pointer}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border:0;margin:0;padding:0}
+.opt{overflow-wrap:anywhere;min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--vscode-button-secondaryBackground);border-radius:4px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);font:inherit;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 10px;cursor:pointer}
 .opt:hover{background:var(--vscode-button-secondaryHoverBackground)}
 .opt[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-focusBorder)}
 .ghost kbd,.opt kbd{font:12px var(--vscode-font-family);border:1px solid currentColor;border-radius:3px;padding:0 6px;opacity:.85}
@@ -60,8 +60,9 @@ textarea{width:100%;box-sizing:border-box;min-height:90px;background:var(--vscod
 label{color:var(--vscode-descriptionForeground);font-size:12px}
 .nav{display:flex;gap:8px}
 .nav .ghost,.nav .big{flex:1}
+.nav .sent{flex:none;align-self:center;margin-right:auto}
 .ghost{display:flex;justify-content:center;align-items:center;gap:10px}
-@media (max-width:560px){.qgrid,.opts{grid-template-columns:1fr}}
+@media (max-width:560px){.qgrid,.opts{grid-template-columns:minmax(0,1fr)}}
 `;
 
 // A written answer goes out when the box loses focus, and only when it changed. Pressing a button also takes the focus,
@@ -99,11 +100,25 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
   const answer = session.answers[q.id];
   const gaps = unanswered(session);
 
+  const pickWord =
+    q.questionType === "multiple_choice" ? "Pick all that apply" : "Pick one";
+  const hint =
+    q.questionType === "short_answer"
+      ? ""
+      : `<p class="task">${pickWord}. Keys 1 to ${q.options.length} also pick.</p>`;
+  const answered = !!(
+    answer?.selectedOptionIds.length || answer?.textResponse?.trim()
+  );
+  const saved =
+    m.saved && answered && !m.saving && !m.notice
+      ? '<span class="sent" role="status">Saved</span>'
+      : "";
+
   const input =
     q.questionType === "short_answer"
       ? `<label for="answer">Your answer</label>
 <textarea id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
-      : `<fieldset class="opts"><legend>${q.questionType === "multiple_choice" ? "Pick all that apply" : "Pick one"}</legend>${q.options
+      : `<fieldset class="opts" aria-label="${pickWord}">${q.options
           .map(
             (o, i) =>
               `<button class="opt" data-type="pick" data-n="${i + 1}" aria-pressed="${answer?.selectedOptionIds.includes(o.id) ?? false}"><kbd>${i + 1}</kbd><span>${esc(o.text)}</span></button>`,
@@ -118,14 +133,15 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
       : `${gaps ? `<div class="sent wait">${plural(gaps)} not answered</div>` : ""}
 <button class="big" data-type="submit">Submit quiz</button>`;
 
-  return `<div class="qgrid"><div class="qleft"><div class="kind">Question ${session.index + 1} of ${session.questions.length}</div>
+  return `<div class="qgrid"><div class="qleft"><div class="kind">Quiz · Question ${session.index + 1} of ${session.questions.length}</div>
 <p class="prompt">${promptHtml(splitPrompt(q.prompt).text)}</p>
-${m.canRun ? '<button class="ghost" data-type="run">Run this code <kbd>Ctrl Enter</kbd></button>' : ""}</div>
+${hint}
+${m.canRun ? '<button class="ghost" data-type="run">▶ Run this code <kbd>Ctrl Enter</kbd></button>' : ""}</div>
 <div class="qright">
 ${input}
 ${m.saving ? '<div class="sent" role="status">Saving…</div>' : ""}
 ${m.notice ? `<div class="sent wait" role="alert">${esc(m.notice)}</div>` : ""}
-<div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
+<div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${saved}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
 ${submit}
 ${historySelect(m.history)}</div></div>`;
 }
