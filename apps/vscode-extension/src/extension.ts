@@ -198,10 +198,9 @@ export async function activate(
     nodePath: async () => "node",
   }));
   context.subscriptions.push(
-    vscode.window.onDidCloseTerminal(() => {
-      // The terminal cleared itself first when it was ours.
-      if (server.state().running && !terminal.current())
-        server.stopOn("terminalClosed");
+    // Registered before the terminal exists, so this runs before the lazy terminal forgets itself and owns() still says yes.
+    vscode.window.onDidCloseTerminal((t) => {
+      if (terminal.owns?.(t)) strip.terminalClosed();
     }),
     { dispose: () => server.stop() },
   );
@@ -291,6 +290,7 @@ export async function activate(
       showing,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
+      beforeProgram: () => strip.beforeProgram(),
       streamLive: (site) => streamState === "live" && streamSite === site,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: {
@@ -708,7 +708,7 @@ export async function activate(
       hide: () => {
         focusItem.hide();
         // Focus ended (any way out): the learner's server goes with it.
-        if (server.state().running) server.stopOn("leaveFocus");
+        strip.leaveFocus();
       },
     },
     reveal: async () => {

@@ -294,6 +294,22 @@ describe("run & check", () => {
     assert.equal(t.attemptsAdded.length, 1);
   });
 
+  it("the learner's own server is stopped right before the program starts, for node labs only", async () => {
+    const n = setup({ kind: "node" });
+    (n.deps as { beforeProgram?: () => void }).beforeProgram = () =>
+      void n.calls.push("before");
+    await createRunCheck(n.deps).run(lab("node"), "/f");
+    assert.deepEqual(
+      n.calls.filter((c) => c === "before" || c === "program"),
+      ["before", "program"],
+    );
+    const f = setup();
+    (f.deps as { beforeProgram?: () => void }).beforeProgram = () =>
+      void f.calls.push("before");
+    await createRunCheck(f.deps).run(lab("function"), "/f");
+    assert.equal(f.calls.includes("before"), false);
+  });
+
   it("node labs run the program for 1500 ms with PORT before the checks; function labs skip it", async () => {
     const n = setup({ kind: "node" });
     await createRunCheck(n.deps).run(lab("node"), "/f");

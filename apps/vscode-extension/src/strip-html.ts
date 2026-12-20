@@ -45,6 +45,8 @@ export interface StripModel {
     method: "GET" | "POST";
     path: string;
     body: string;
+    /** Set once the learner opened or folded the box; else it opens with the server. */
+    open?: boolean;
     /** Plain lines of the server's reply: shown escaped and cut. */
     reply?: string[];
     busy?: boolean;
@@ -159,11 +161,20 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if
 document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});
 const q=i=>document.getElementById(i);
 const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
+const draft=()=>vs.postMessage({type:"draft",input:input(),open:q("req").open});
 const send=()=>{if(!q("send").disabled)vs.postMessage({type:"send",input:input()})};
 const req=q("req");
 if(req){
 q("send").addEventListener("click",send);
-req.addEventListener("change",()=>{q("body").hidden=q("method").value!=="POST";vs.postMessage({type:"draft",input:input()})});
+req.addEventListener("change",()=>{q("body").hidden=q("method").value!=="POST";draft()});
+req.addEventListener("toggle",draft);
+let t;
+req.addEventListener("input",()=>{clearTimeout(t);t=setTimeout(draft,150)});
+// A redraw (the server came up) must not take the caret away from what is being typed.
+req.addEventListener("focusin",e=>{const f=e.target.id;const typing=f==="path"||f==="body";vs.setState(typing?{f,s:e.target.selectionStart,e:e.target.selectionEnd}:{});});
+req.addEventListener("keyup",e=>{const f=e.target.id;if(f==="path"||f==="body")vs.setState({f,s:e.target.selectionStart,e:e.target.selectionEnd})});
+const was=vs.getState();
+if(was&&was.f&&q(was.f)&&!q(was.f).hidden){q(was.f).focus();q(was.f).setSelectionRange(was.s,was.e)}
 req.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id==="method")return;if(e.target.id==="body"&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();send()});
 }`;
 
@@ -183,7 +194,7 @@ function requestBox(r: NonNullable<StripModel["request"]>): string {
       : text;
   const opt = (m: string) =>
     `<option value="${m}"${r.method === m ? " selected" : ""}>${m}</option>`;
-  return `<details class="req" id="req"${r.running || r.reply?.length || r.note ? " open" : ""}>
+  return `<details class="req" id="req"${(r.open ?? (r.running || r.reply?.length || r.note)) ? " open" : ""}>
 <summary>Send a request</summary>
 <div class="row"><span class="dim">Your server:</span> ${status}</div>
 ${r.note ? `<div class="dim">${esc(r.note)}</div>` : ""}
@@ -364,7 +375,10 @@ export type StripMessage =
     }
   | { type: "view" | "restore"; n: number }
   /** "draft" is what is typed in the request box, kept so a redraw does not lose it. */
-  | { type: "send" | "draft"; input: RequestInput };
+  | { type: "send"; input: RequestInput }
+  | { type: "draft"; input: RequestInput; open?: boolean }
+  /** A send the box cannot make (bad path, too much text): the strip says why. */
+  | { type: "refused" };
 
 /** A message from the strip, or undefined when it is not one we sent (or names an attempt that does not exist). */
 export function parseStripMessage(
@@ -372,14 +386,23 @@ export function parseStripMessage(
   knownAttempts: number[],
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input } = m as {
+  const { type, n, input, open } = m as {
     type?: unknown;
     n?: unknown;
     input?: unknown;
+    open?: unknown;
   };
   if (type === "send" || type === "draft") {
     const parsed = parseRequestInput(input);
-    return parsed && { type, input: parsed };
+    if (type === "send")
+      return parsed ? { type, input: parsed } : { type: "refused" };
+    return (
+      parsed && {
+        type,
+        input: parsed,
+        ...(typeof open === "boolean" ? { open } : {}),
+      }
+    );
   }
   if (
     type === "serverStart" ||

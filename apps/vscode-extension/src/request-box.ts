@@ -147,7 +147,6 @@ export function replyLines(reply: Reply): string[] {
     : reply.body;
   return [
     `${reply.status} ${reply.statusText} · ${reply.ms} ms`,
-    `content-type: ${reply.type}`,
     body,
     ...(reply.truncated ? ["(The reply was cut at 64 KB.)"] : []),
   ];

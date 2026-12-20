@@ -566,6 +566,40 @@ describe("the Send a request box", () => {
     assert.match(out, /type:"send"/);
   });
 
+  it("sends what is typed as it is typed, keeps focus over a redraw, and remembers open or folded", () => {
+    const out = req();
+    assert.match(out, /addEventListener\("input"/);
+    assert.match(out, /getState/);
+    assert.match(out, /addEventListener\("toggle"/);
+    assert.match(req({ open: false, running: true }), /<details(?![^>]*open)/);
+    assert.match(req({ open: true }), /<details[^>]*open/);
+  });
+
+  it("an unsendable request becomes a refused message, not nothing", () => {
+    assert.deepEqual(
+      parseStripMessage({ type: "send", input: { method: "PUT" } }, []),
+      { type: "refused" },
+    );
+    assert.deepEqual(parseStripMessage({ type: "send" }, []), {
+      type: "refused",
+    });
+    assert.deepEqual(
+      parseStripMessage(
+        {
+          type: "draft",
+          input: { method: "GET", path: "/a", body: "" },
+          open: true,
+        },
+        [],
+      ),
+      {
+        type: "draft",
+        input: { method: "GET", path: "/a", body: "" },
+        open: true,
+      },
+    );
+  });
+
   it("accepts a send of a valid request only", () => {
     assert.deepEqual(
       parseStripMessage(
@@ -587,8 +621,12 @@ describe("the Send a request box", () => {
       null,
       "x",
     ])
-      assert.equal(parseStripMessage({ type: "send", input }, []), undefined);
-    assert.equal(parseStripMessage({ type: "send" }, []), undefined);
+      assert.deepEqual(parseStripMessage({ type: "send", input }, []), {
+        type: "refused",
+      });
+    assert.deepEqual(parseStripMessage({ type: "send" }, []), {
+      type: "refused",
+    });
     assert.equal(parseStripMessage({ type: "draft", input: 1 }, []), undefined);
   });
 });

@@ -89,6 +89,8 @@ export interface RunCheckDeps {
   /** Replaceable in tests. */
   runChecks?: typeof realRunChecks;
   freePort?(): Promise<number>;
+  /** Just before a node lab's program starts: the learner's own server must not be running. */
+  beforeProgram?(): void;
 }
 
 export const PROGRAM_MS = 1500;
@@ -489,7 +491,8 @@ export function createRunCheck(deps: RunCheckDeps) {
         emit(labKey, { phase: "running", done: 0, total });
       });
       if (signal.aborted) return;
-      if (suite.kind === "node")
+      if (suite.kind === "node") {
+        deps.beforeProgram?.();
         await deps.terminal.runProgram({
           node,
           folder,
@@ -498,6 +501,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           waitMs: PROGRAM_MS,
           signal,
         });
+      }
       if (signal.aborted) return;
       let done = 0;
       const report = await check(

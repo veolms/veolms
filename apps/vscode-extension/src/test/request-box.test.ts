@@ -294,7 +294,7 @@ describe("replyLines and sendFor", () => {
       ms: 3,
     });
     assert.equal(lines[0], "200 OK · 3 ms");
-    assert.equal(lines[1], "content-type: application/json");
+    assert.doesNotMatch(lines.join("\n"), /content-type/);
     assert.ok(lines.join("\n").includes('"a": 1'));
   });
   it("an error is one line", () =>
