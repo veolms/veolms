@@ -72,7 +72,13 @@ describe("quiz in the manifest", () => {
       const mine = keys.filter((k) => k.command === `${own}.quizRun`);
       assert.deepEqual(
         mine.map((k) => [k.key, k.mac, k.when]),
-        [["ctrl+enter", "cmd+enter", `${own}.inQuiz`]],
+        [
+          [
+            "ctrl+enter",
+            "cmd+enter",
+            `${own}.inQuiz && resourceScheme == ${own}-quiz && editorTextFocus`,
+          ],
+        ],
       );
       assert.ok(
         keys.indexOf(mine[0]) >

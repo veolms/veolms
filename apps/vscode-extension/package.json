@@ -179,7 +179,7 @@
         "command": "veolms.quizRun",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "veolms.inQuiz"
+        "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
       },
       {
         "command": "veolms.quizPick",

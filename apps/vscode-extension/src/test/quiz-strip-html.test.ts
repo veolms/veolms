@@ -291,13 +291,22 @@ describe("page script", () => {
   it("Ctrl+Enter anywhere else in the quiz strip asks to run", () => {
     const { posted, stopped } = press("BODY");
     assert.deepEqual(posted, [{ type: "run" }]);
-    assert.deepEqual(stopped, ["preventDefault"]);
+    assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
   });
 
   it("Ctrl+Enter never submits or moves on", () => {
     for (const tag of ["TEXTAREA", "BODY", "BUTTON"])
       for (const m of press(tag).posted as { type: string }[])
         assert.ok(!["submit", "next"].includes(m.type));
+    const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
+      html(asked(session([question(1)]))),
+    )![1]!;
+    const enterBranch = script.slice(
+      script.indexOf('e.key==="Enter"'),
+      script.indexOf("if(e.ctrlKey"),
+    );
+    assert.ok(enterBranch.includes('"run"'));
+    assert.ok(!/submit|next/.test(enterBranch));
   });
 
   /** A page with a written question, and its handlers by event name. The box was drawn showing `shown`; "my idea" is typed in it. */
