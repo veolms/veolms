@@ -33,6 +33,7 @@ import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
 import { createDownloadNotes, downloadLine } from "./offline-pack.ts";
+import { createToday, todayTooltip } from "./practice-today.ts";
 import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
@@ -86,6 +87,33 @@ export async function activate(
   });
   // The last "Download for offline" result per section: shown on its row until VS Code restarts.
   const downloads = createDownloadNotes();
+  // The website's streak and today's minutes toward its goal; a click opens the page that changes the goal.
+  const todayItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -4,
+  );
+  todayItem.tooltip = todayTooltip(FLAVOUR.displayName);
+  const today = createToday({
+    api,
+    show: (text) => {
+      const site = sites.active();
+      if (!text || !site) return todayItem.hide();
+      todayItem.text = text;
+      todayItem.command = {
+        command: "vscode.open",
+        title: "Change your goal",
+        arguments: [vscode.Uri.parse(`${site}/settings/learning`)],
+      };
+      todayItem.show();
+    },
+  });
+  /** Asks for the active account's numbers; with nobody signed in the item hides. */
+  const refreshToday = () => {
+    const site = sites.active();
+    if (site) void today.refresh(site);
+    else today.clear();
+  };
+  context.subscriptions.push(todayItem);
   const model = createTreeModel({
     sectionNote: (site, sectionId) => {
       const r = downloads.get(site, sectionId);
@@ -255,6 +283,7 @@ export async function activate(
         hide: () => checkItem.hide(),
       },
       reportResult: (lab, passed, total) => {
+        if (passed === total) refreshToday();
         if (lab.lessonId === null) return;
         fromRun = true;
         labResults.set(
@@ -323,17 +352,20 @@ export async function activate(
     // The stream follows the active site.
     onLearningChanged: (courseId) => {
       model.refresh(courseId);
+      refreshToday();
       const site = sites.active();
       if (site) void labs.topUp(site, courseId);
     },
-    onCodingChecked: (event, site) =>
+    onCodingChecked: (event, site) => {
+      refreshToday();
       void labs
         .checked(site, event.assignmentId, event.attemptId)
         .catch((error) =>
           output.appendLine(
             `[${new Date().toISOString()}] live: could not read a verdict — ${String(error)}`,
           ),
-        ),
+        );
+    },
     onReady: () => {
       model.refresh();
       void labs.flushAttempts();
@@ -349,7 +381,10 @@ export async function activate(
     now: Date.now,
   });
   /** The stream follows the active site, and is open only while the learner is signed in to it. */
-  const syncLive = () => live.start(sites.active());
+  const syncLive = () => {
+    live.start(sites.active());
+    refreshToday();
+  };
 
   const saveFile = createFileOpener({
     root: join(homedir(), FLAVOUR.displayName),
@@ -517,6 +552,7 @@ export async function activate(
     live.signedOut(site);
     dropAnswers();
     downloads.accountChanged(site);
+    refreshToday();
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
     model.refresh();
@@ -769,6 +805,7 @@ export async function activate(
         dropAnswers();
         for (const site of sites.list()) {
           downloads.accountChanged(site);
+          refreshToday();
           model.redraw();
           void labs.accountChanged(site).catch(() => {});
           void quiz.accountChanged(site);
@@ -783,6 +820,7 @@ export async function activate(
         live.signedOut(site);
         dropAnswers();
         downloads.accountChanged(site);
+        refreshToday();
         void labs.accountChanged(site).catch(() => {});
         void quiz.accountChanged(site);
         model.refresh();
