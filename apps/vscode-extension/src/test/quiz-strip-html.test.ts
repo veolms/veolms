@@ -10,6 +10,7 @@ import {
   quizStripHtml,
   type QuizStripModel,
 } from "../quiz-strip-html.ts";
+import { growSteps, QUIZ_STRIP_MIN_HEIGHT } from "../quiz-fit.ts";
 
 type Question = LearnerQuizAttempt["questions"][number];
 const uid = (n: number) =>
@@ -506,5 +507,71 @@ describe("parseQuizStripMessage", () => {
   it("refuses anything that is not one of ours", () => {
     for (const raw of [null, undefined, "pick", 3, {}, { type: "nope" }])
       assert.equal(parse(raw), null);
+  });
+
+  it("fit: takes only a sensible page height, and only while a question shows", () => {
+    assert.deepEqual(parse({ type: "fit", height: 180 }), {
+      type: "fit",
+      height: 180,
+    });
+    for (const height of [-1, NaN, Infinity, "180", 99999, undefined])
+      assert.equal(parse({ type: "fit", height }), null);
+    const msg: QuizStripModel = { kind: "message", text: "Hi" };
+    assert.equal(parse({ type: "fit", height: 180 }, msg), null);
+  });
+});
+
+describe("quiz strip layout", () => {
+  const q = asked(session([question(1), question(2)]), { canRun: true });
+
+  it("Run this code shows Ctrl Enter", () => {
+    assert.match(
+      html(q),
+      /<button class="ghost" data-type="run">Run this code <kbd>Ctrl Enter<\/kbd><\/button>/,
+    );
+  });
+
+  it("the question and Run sit left, the choices and Next sit right", () => {
+    const h = html(q);
+    const left = h.indexOf('class="qleft"');
+    const right = h.indexOf('class="qright"');
+    assert.ok(left > 0 && right > left);
+    assert.ok(h.indexOf('data-type="run"') > left);
+    assert.ok(h.indexOf('data-type="run"') < right);
+    assert.ok(h.indexOf('class="opts"') > right);
+    assert.ok(h.indexOf('data-type="next"') > h.indexOf('class="opts"'));
+  });
+
+  it("four choices sit two by two, and stack in a narrow panel", () => {
+    const h = html(q);
+    assert.match(h, /\.opts\{[^}]*grid-template-columns:1fr 1fr/);
+    assert.match(h, /@media \(max-width:\d+px\)\{[^}]*\.qgrid/);
+  });
+
+  it("the page tells the extension how tall it is", () => {
+    const posted: unknown[] = [];
+    const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
+      html(q),
+    )![1]!;
+    runInNewContext(script, {
+      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      window: { innerHeight: 187 },
+      document: { addEventListener: () => {} },
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(posted)), [
+      { type: "fit", height: 187 },
+    ]);
+  });
+});
+
+describe("quiz strip height", () => {
+  it("asks for no growth when the panel is tall enough or unknown", () => {
+    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT), 0);
+    assert.equal(growSteps(600), 0);
+  });
+  it("asks for one step per 60 px short, at most 5", () => {
+    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 1), 1);
+    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 61), 2);
+    assert.equal(growSteps(0), 5);
   });
 });

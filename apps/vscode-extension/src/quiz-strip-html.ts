@@ -40,21 +40,28 @@ export type QuizStripMessage =
       type:
         "next" | "back" | "submit" | "run" | "retry" | "website" | "refresh";
     }
-  | { type: "view"; attemptId: string };
+  | { type: "view"; attemptId: string }
+  /** The page's height in px, so the panel can be grown to fit a question. */
+  | { type: "fit"; height: number };
 
 const QUIZ_CSS = `
 .prompt{white-space:pre-wrap;margin:0}
 .prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
-.opts{display:flex;flex-direction:column;gap:8px;border:0;margin:0;padding:0}
+.qgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:12px 28px;align-items:start}
+.qleft,.qright{display:flex;flex-direction:column;gap:12px;min-width:0}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;margin:0;padding:0}
+.opts legend{grid-column:1/-1}
 .opts legend{color:var(--vscode-descriptionForeground);font-size:12px;padding:0;margin-bottom:6px}
 .opt{min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--vscode-button-secondaryBackground);border-radius:4px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);font:inherit;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 10px;cursor:pointer}
 .opt:hover{background:var(--vscode-button-secondaryHoverBackground)}
 .opt[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-focusBorder)}
-.opt kbd{font:12px var(--vscode-font-family);border:1px solid currentColor;border-radius:3px;padding:0 6px;opacity:.85}
+.ghost kbd,.opt kbd{font:12px var(--vscode-font-family);border:1px solid currentColor;border-radius:3px;padding:0 6px;opacity:.85}
 textarea{width:100%;box-sizing:border-box;min-height:90px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);border-radius:4px;padding:6px;font:inherit}
 label{color:var(--vscode-descriptionForeground);font-size:12px}
 .nav{display:flex;gap:8px}
 .nav .ghost,.nav .big{flex:1}
+.ghost{display:flex;justify-content:center;align-items:center;gap:10px}
+@media (max-width:560px){.qgrid,.opts{grid-template-columns:1fr}}
 `;
 
 // A written answer goes out when the box loses focus, and only when it changed. Pressing a button also takes the focus,
@@ -62,6 +69,7 @@ label{color:var(--vscode-descriptionForeground);font-size:12px}
 // when the button is let go (wherever that is) or clicked, just before the button's own message. A key press ends a press
 // whose release never reached the page.
 const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
+if(typeof window!=="undefined")vs.postMessage({type:"fit",height:window.innerHeight});
 const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
@@ -110,15 +118,16 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
       : `${gaps ? `<div class="sent wait">${plural(gaps)} not answered</div>` : ""}
 <button class="big" data-type="submit">Submit quiz</button>`;
 
-  return `<div class="kind">Question ${session.index + 1} of ${session.questions.length}</div>
+  return `<div class="qgrid"><div class="qleft"><div class="kind">Question ${session.index + 1} of ${session.questions.length}</div>
 <p class="prompt">${promptHtml(splitPrompt(q.prompt).text)}</p>
-${m.canRun ? '<button class="ghost" data-type="run">Run this code</button>' : ""}
+${m.canRun ? '<button class="ghost" data-type="run">Run this code <kbd>Ctrl Enter</kbd></button>' : ""}</div>
+<div class="qright">
 ${input}
 ${m.saving ? '<div class="sent" role="status">Saving…</div>' : ""}
 ${m.notice ? `<div class="sent wait" role="alert">${esc(m.notice)}</div>` : ""}
 <div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
 ${submit}
-${historySelect(m.history)}`;
+${historySelect(m.history)}</div></div>`;
 }
 
 function resultBody(m: Extract<QuizStripModel, { kind: "result" }>) {
@@ -165,7 +174,7 @@ export function parseQuizStripMessage(
   model: QuizStripModel,
 ): QuizStripMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { type, n, value, attemptId } = raw as Record<string, unknown>;
+  const { type, n, value, attemptId, height } = raw as Record<string, unknown>;
   if (model.kind === "message") {
     if (type === "website" && model.website) return { type };
     if (type === "refresh" && model.refresh) return { type };
@@ -205,6 +214,10 @@ export function parseQuizStripMessage(
       return last ? { type } : null;
     case "run":
       return model.canRun ? { type } : null;
+    case "fit":
+      return typeof height === "number" && height >= 0 && height <= 10000
+        ? { type, height }
+        : null;
     default:
       return null;
   }

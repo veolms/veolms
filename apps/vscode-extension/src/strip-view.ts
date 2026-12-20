@@ -12,6 +12,7 @@ import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import { growSteps } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
 import type { LabState } from "./lab-state.ts";
@@ -73,6 +74,8 @@ export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
   // A quiz has a panel tab of its own: VS Code titles a tab by its container, so the Lab tab cannot say Quiz.
   let quizView: vscode.WebviewView | undefined;
+  /** The panel was already measured for this quiz. */
+  let quizFitted = false;
   let current: { state: LabState; folder: string; labKey: string } | undefined;
   const runStates = new Map<string, RunState>();
   // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
@@ -244,7 +247,28 @@ export function createStripView(deps: StripDeps) {
   function handleQuiz(raw: unknown): void {
     if (!quiz) return;
     const m = parseQuizStripMessage(raw, quiz.model);
-    if (m) quiz.send(m);
+    if (m?.type === "fit") void growQuizPanel(m.height);
+    else if (m) quiz.send(m);
+  }
+
+  /** VS Code has no way to set the panel's height; the one thing it allows is "Increase Current View Size" on the focused part. Once per quiz, only when a question is too tight. */
+  async function growQuizPanel(height: number): Promise<void> {
+    if (quizFitted) return;
+    quizFitted = true;
+    const steps = growSteps(height);
+    if (!steps) return;
+    try {
+      await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
+      for (let i = 0; i < steps; i++)
+        await vscode.commands.executeCommand(
+          "workbench.action.increaseViewSize",
+        );
+      await vscode.commands.executeCommand(
+        "workbench.action.focusActiveEditorGroup",
+      );
+    } catch {
+      // A panel that stays short is not worth an error: the question still scrolls.
+    }
   }
 
   async function handle(raw: unknown): Promise<void> {
@@ -441,6 +465,7 @@ export function createStripView(deps: StripDeps) {
     endQuiz(): void {
       if (!quiz) return;
       quiz = undefined;
+      quizFitted = false;
       void render();
     },
     /** Run & check starts the lab's program: the learner's own server must be down. */
