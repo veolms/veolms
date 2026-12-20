@@ -146,6 +146,71 @@ describe("loadSuite", () => {
   });
 });
 
+describe("loadSuite: what opens the answer", () => {
+  const withHelp = (versionId: string) => {
+    const l = lesson(versionId) as any;
+    l.assignment = {
+      solutionPolicy: "after_failed_submits",
+      solutionAfterFailedSubmits: 3,
+    };
+    l.exercise.hasEditorial = true;
+    l.state = {
+      attempts: 4,
+      failedAttempts: 2,
+      passed: false,
+      solutionAvailable: false,
+    };
+    return l;
+  };
+  it("keeps the policy and, per account, the server's counts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const api = {
+        get: async () => withHelp("v1") as never,
+        account: async () => "A",
+      };
+      const suite = await loadSuite({ api, store }, SITE, ID);
+      assert.deepEqual(suite.help, {
+        policy: "after_failed_submits",
+        after: 3,
+        hasEditorial: true,
+      });
+      const key = `${SITE}|${ID}`;
+      assert.deepEqual(await store.readState("A", key), {
+        failedAttempts: 2,
+        passed: false,
+        solutionAvailable: false,
+      });
+      assert.equal(await store.readState("B", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("rewrites a saved suite that has no policy yet, and stores no counts for nobody", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const key = `${SITE}|${ID}`;
+      const old = await loadSuite(
+        { api: apiReturning(lesson("v1")), store },
+        SITE,
+        ID,
+      );
+      await store.write(key, { ...old, help: undefined });
+      const api = {
+        get: async () => withHelp("v1") as never,
+        account: async () => undefined,
+      };
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.help?.after, 3);
+      assert.equal(await store.readState("undefined", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("loadSuite and the sealing key", () => {
   it("a stalled key request does not hold up the suite", async () => {
     const dir = await mkdtemp(join(tmpdir(), "procodrr-keystall-"));

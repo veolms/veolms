@@ -11,11 +11,19 @@ export class ApiError extends Error {
   readonly status: number;
   /** The API's own error code (`error.code` of its answer), when the answer had one. */
   readonly code?: string;
+  /** The API's own words for a refusal (`error.message`), when it sent some. */
+  readonly serverMessage?: string;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    serverMessage?: string,
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    this.serverMessage = serverMessage;
   }
 }
 
@@ -145,12 +153,14 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
   ): Promise<z.infer<S>> {
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => undefined);
-      const code = (body as { error?: { code?: unknown } } | undefined)?.error
-        ?.code;
+      const error = (
+        body as { error?: { code?: unknown; message?: unknown } } | undefined
+      )?.error;
       throw new ApiError(
         response.status,
         `${site} answered ${response.status}.`,
-        typeof code === "string" ? code : undefined,
+        typeof error?.code === "string" ? error.code : undefined,
+        typeof error?.message === "string" ? error.message : undefined,
       );
     }
     return unwrap(site, response, schema);

@@ -26,7 +26,7 @@ import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
 import type { LabState } from "./lab-state.ts";
-import { loadSuite, type SuiteStore } from "./lab-suite.ts";
+import { loadSuite, pickKnown, type SuiteStore } from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
 import { functionLine } from "./jump-target.ts";
 
@@ -290,7 +290,8 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /** What is stored of an attempt, shown: by the run in memory when it is that attempt's, else by the strip. */
-  function show(labKey: string, stored: Attempt): void {
+  /** True when it redrew the strip itself (no run of this attempt in memory). */
+  function show(labKey: string, stored: Attempt): boolean {
     if (stored.status !== "waiting" && stored.status !== "checking")
       unanswered.delete(stored.attemptId!);
     const entry = shown.get(labKey);
@@ -301,7 +302,10 @@ export function createRunCheck(deps: RunCheckDeps) {
         server: stored.server,
       };
       present(labKey);
-    } else deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
+      return false;
+    }
+    deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
+    return true;
   }
 
   /** The server's answer to an attempt: kept on disk, then shown from what the store kept. One mapping for every way it arrives. */
@@ -314,7 +318,7 @@ export function createRunCheck(deps: RunCheckDeps) {
   ): Promise<boolean> {
     const tests = (await deps.suites.read(labKey).catch(() => undefined))
       ?.tests;
-    const { status, server } = answerToStatus(response, tests);
+    const { status, server, state } = answerToStatus(response, tests);
     // A verdict already in is never taken back by a late "still checking": the store decides.
     const stored = await deps.attempts.setStatus(
       labKey,
@@ -323,11 +327,25 @@ export function createRunCheck(deps: RunCheckDeps) {
       server,
       author,
     );
+    // Kept under the attempt's author, never whoever is signed in by the time this runs.
+    if (state) {
+      const who =
+        author ??
+        (await deps.api.account(labKey.slice(0, labKey.indexOf("|"))));
+      if (who)
+        await deps.suites
+          .writeState(who, labKey, pickKnown(state))
+          .catch(() => {});
+    }
     // False: no record of that attempt (e.g. it was dropped), so nothing took the answer.
-    if (!stored) return false;
+    if (!stored) {
+      if (state) deps.refreshStrip?.(labKey);
+      return false;
+    }
     // Kept for its author; the screen and the asking are for whoever is signed in now.
     if (!(await isCurrent(labKey, author))) return true;
-    show(labKey, stored);
+    // The hints and the answer button follow the counts, so the strip redraws.
+    if (!show(labKey, stored) && state) deps.refreshStrip?.(labKey);
     if (stored.status === "checking") poll(labKey, attemptId);
     return true;
   }

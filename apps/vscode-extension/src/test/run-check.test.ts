@@ -113,6 +113,7 @@ function setup(
   const reports: Array<[number, number]> = [];
   let cleared = 0;
   const refreshed: string[] = [];
+  const stateWrites: unknown[][] = [];
   const bar = {
     text: "",
     show: () => calls.push("show"),
@@ -206,6 +207,7 @@ function setup(
     suites: {
       read: async () => (opts.suite === false ? undefined : suiteOf(kind)),
       write: async () => {},
+      writeState: async (...a: unknown[]) => void stateWrites.push(a),
     },
     terminal: {
       show: () => calls.push("terminal.show"),
@@ -267,6 +269,7 @@ function setup(
     timers,
     timerMs,
     refreshed,
+    stateWrites,
     reports,
     cleared: () => cleared,
   };
@@ -611,6 +614,7 @@ const answerOf = (
     results?: CheckResult[];
     node?: string | null;
     rerun?: boolean;
+    state?: object;
   } = {},
 ) => {
   const results = o.results ?? [];
@@ -629,7 +633,7 @@ const answerOf = (
       serverNodeVersion: o.node === undefined ? "v22.1.0" : o.node,
       results,
     },
-    state: {},
+    state: o.state ?? {},
   } as never;
 };
 const settle = async () => {
@@ -640,6 +644,53 @@ const states = (rc: ReturnType<typeof createRunCheck>) => {
   rc.onState((e) => seen.push(e.state));
   return seen;
 };
+
+describe("what the server says about hints and the answer", () => {
+  const known = {
+    attempts: 4,
+    failedAttempts: 3,
+    passed: false,
+    firstPassedAt: null,
+    solutionViewed: false,
+    solutionAvailable: true,
+    bestSolveSeconds: null,
+  };
+  const run = async (opts: Parameters<typeof setup>[0], author?: string) => {
+    const t = setup(opts);
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.refreshed.length = 0;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: true, state: known }),
+      author,
+    );
+    return t;
+  };
+  it("keeps the counts under the attempt's author, not the signed-in account", async () => {
+    const t = await run({}, "acct-B");
+    assert.deepEqual(t.stateWrites, [
+      [
+        "acct-B",
+        keyOf(ID),
+        { failedAttempts: 3, passed: false, solutionAvailable: true },
+      ],
+    ]);
+    // B is not who is signed in: nothing of B's is drawn for A.
+    assert.deepEqual(t.refreshed, []);
+  });
+  it("without an author, keeps them for whoever is signed in and redraws", async () => {
+    const t = await run({});
+    assert.equal(t.stateWrites[0]![0], "acct-A");
+    assert.ok(t.refreshed.includes(keyOf(ID)));
+  });
+  it("nobody signed in: nothing is stored", async () => {
+    const t = await run({ author: null });
+    assert.deepEqual(t.stateWrites, []);
+  });
+});
 
 describe("the server's verdict", () => {
   it("a local pass shows passed on your computer and checking, not a green mark", async () => {

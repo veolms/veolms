@@ -100,6 +100,21 @@ describe("api.get", () => {
     assert.equal(signedOut.length, 1);
   });
 
+  it("a refusal keeps the server's own message", async () => {
+    const message = "The solution opens after 3 attempts, or once you pass.";
+    const { api } = await setup(() =>
+      json(403, { error: { code: "CODING_SOLUTION_LOCKED", message } }),
+    );
+    await assert.rejects(
+      api.get(A, "/editor/courses/x/outline", editorCoursesSchema),
+      (e) =>
+        e instanceof ApiError &&
+        e.serverMessage === message &&
+        e.code === "CODING_SOLUTION_LOCKED" &&
+        e.message === `${A} answered 403.`,
+    );
+  });
+
   it("a 403 keeps the token", async () => {
     const { api, tokens, notices } = await setup(() => json(403, {}));
     await assert.rejects(

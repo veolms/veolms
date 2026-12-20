@@ -9,6 +9,8 @@ import {
   type CodingEntry,
   type CodingFile,
   type CodingHint,
+  type CodingLearnerState,
+  type CodingSolutionPolicy,
   type CodingSettings,
   type CodingTests,
 } from "@veolms/contracts";
@@ -33,9 +35,27 @@ export interface LabSuite {
   readOnlyFiles: CodingFile[];
   hints: CodingHint[];
   settings: CodingSettings;
+  /** When the answer opens, from the assignment; older saved copies lack it. */
+  help?: {
+    policy: CodingSolutionPolicy;
+    after: number;
+    hasEditorial: boolean;
+  };
   /** Filled later from the course outline. */
   position?: { index: number; count: number };
 }
+
+/** What the server last said about this learner and this lab. */
+export type KnownState = Pick<
+  CodingLearnerState,
+  "failedAttempts" | "passed" | "solutionAvailable"
+>;
+
+export const pickKnown = (s: KnownState): KnownState => ({
+  failedAttempts: s.failedAttempts,
+  passed: s.passed,
+  solutionAvailable: s.solutionAvailable,
+});
 
 export interface SuiteStore {
   read(labKey: string): Promise<LabSuite | undefined>;
@@ -43,6 +63,9 @@ export interface SuiteStore {
   /** The site's sealing key, kept beside the suites for offline runs. */
   readKey(site: string): Promise<SealingKeyResponse | undefined>;
   writeKey(site: string, key: SealingKeyResponse): Promise<void>;
+  /** Per account: one learner's counts never answer for another. */
+  readState(account: string, labKey: string): Promise<KnownState | undefined>;
+  writeState(account: string, labKey: string, state: KnownState): Promise<void>;
 }
 
 /** Write to a temp file, then rename: a crash never leaves half a file. */
@@ -71,7 +94,23 @@ export function createSuiteStore(root: string): SuiteStore {
     join(root, "suites", `${sha256(labKey)}.json`);
   const keyFile = (site: string) =>
     join(root, "suites", `key-${sha256(site)}.json`);
+  const stateFile = (account: string, labKey: string) =>
+    join(root, "suites", `state-${sha256(`${account}\n${labKey}`)}.json`);
   return {
+    async readState(account, labKey) {
+      const text = await readIfExists(stateFile(account, labKey));
+      const s = (text === undefined ? undefined : safeJson(text)) as
+        Partial<KnownState> | undefined;
+      return typeof s?.failedAttempts === "number" &&
+        typeof s.passed === "boolean" &&
+        typeof s.solutionAvailable === "boolean"
+        ? pickKnown(s as KnownState)
+        : undefined;
+    },
+    async writeState(account, labKey, state) {
+      await mkdir(join(root, "suites"), { recursive: true });
+      await writeAtomic(stateFile(account, labKey), JSON.stringify(state));
+    },
     async readKey(site) {
       const text = await readIfExists(keyFile(site));
       const parsed = sealingKeyResponseSchema.safeParse(
@@ -133,7 +172,10 @@ export async function loadSealingKey(
 }
 
 export async function loadSuite(
-  deps: { api: Pick<Api, "get">; store: SuiteStore },
+  deps: {
+    api: Pick<Api, "get"> & Partial<Pick<Api, "account">>;
+    store: SuiteStore;
+  },
   site: string,
   assignmentId: string,
 ): Promise<LabSuite> {
@@ -167,13 +209,24 @@ export async function loadSuite(
     readOnlyFiles: exercise.starterFiles.filter((f) => f.readOnly),
     hints: exercise.hints,
     settings: exercise.settings,
+    help: {
+      policy: data.assignment.solutionPolicy,
+      after: data.assignment.solutionAfterFailedSubmits,
+      hasEditorial: exercise.hasEditorial,
+    },
   };
   const cached = await deps.store.read(labKey);
   if (
     cached?.versionId !== suite.versionId ||
-    cached.suiteHash !== suite.suiteHash
+    cached.suiteHash !== suite.suiteHash ||
+    cached.help === undefined
   )
     await deps.store.write(labKey, suite);
+  const who = await deps.api.account?.(site);
+  if (who && data.state)
+    await deps.store
+      .writeState(who, labKey, pickKnown(data.state))
+      .catch(() => {});
   // So an offline run later can still seal its attempt. Not waited for: a stalled
   // key request (15 s at most, see api.ts) must not hold up reading the lab's files or a check.
   // The send path asks for the key itself when it seals.
