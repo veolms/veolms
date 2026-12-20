@@ -90,6 +90,19 @@ describe("nextLab", () => {
       "Z",
     );
   });
+  it("offers an unfinished sibling when the lab id is gone but its lesson stays", () => {
+    const y = lab("Y", true);
+    const z = lab("Z");
+    const w = lab("W", true);
+    const l1 = lesson("1", [y]);
+    const l2 = lesson("2", [z]);
+    const l3 = lesson("3", [w]);
+    const o = outlineOf(l1, l2, l3);
+    assert.equal(
+      nextLab(o, { lessonId: l2.id, assignmentId: uuid() })?.title,
+      "Z",
+    );
+  });
   it("starts from the beginning when the lesson left the outline", () => {
     const a = lab("A");
     const o = outlineOf(lesson("1", [a]));

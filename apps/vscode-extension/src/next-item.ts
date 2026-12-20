@@ -20,15 +20,18 @@ export function nextLab(
   const lessons = outline.sections.flatMap((s) => s.lessons.map((l) => l.id));
   const lessonAt = (lessonId: string) => lessons.indexOf(lessonId);
   let pivot = labs.findIndex((l) => l.assignmentId === from.assignmentId);
+  let keepPivot = false;
   if (pivot < 0) {
     // Its lab is gone or locked: start after that lesson's place, or from the beginning.
+    // Labs of that same lesson are still open to offer, so the place itself is not dropped.
     const at = lessonAt(from.lessonId);
     pivot =
       at < 0 ? -1 : labs.findLastIndex((l) => lessonAt(l.lesson.id) <= at);
+    keepPivot = true;
   }
   const order = [
     ...labs.slice(pivot + 1),
-    ...labs.slice(0, Math.max(pivot, 0)),
+    ...labs.slice(0, keepPivot ? pivot + 1 : Math.max(pivot, 0)),
   ];
   const found = order.find(
     (l) => !l.lab.done && l.assignmentId !== from.assignmentId,

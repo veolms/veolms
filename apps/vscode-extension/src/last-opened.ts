@@ -25,12 +25,12 @@ export function continueTarget(
   const lesson = outline.sections
     .flatMap((s) => s.lessons)
     .find((l) => l.id === last.lessonId);
-  if (lesson && !lesson.locked) {
+  if (lesson && !lesson.locked && last.courseId === outline.course.id) {
     const open =
       last.kind === "lab"
         ? labLocations(outline).get(last.assignmentId ?? "")?.lab.done === false
         : last.kind === "quiz"
-          ? quizPassed !== true
+          ? lesson.quizAssignmentId === last.assignmentId && quizPassed !== true
           : !lesson.done;
     if (open) return item;
   }

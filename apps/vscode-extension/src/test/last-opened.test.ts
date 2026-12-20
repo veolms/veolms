@@ -57,6 +57,27 @@ describe("continueTarget", () => {
     const o2 = outlineOf({ ...l, labs: [{ ...a, done: true }, b] });
     assert.equal(continueTarget(last, o2)?.assignmentId, b.assignmentId);
   });
+  it("falls back when the course differs or the quiz is gone", () => {
+    const l = lesson("1", [lab("A")]);
+    const z = lesson("2", [lab("Z")]);
+    const o = outlineOf(l, z);
+    const base = { courseId: o.course.id, lessonId: l.id, title: "Q", at: 1 };
+    assert.equal(
+      continueTarget({ ...base, kind: "notes", courseId: uuid() }, o)?.title,
+      "Z",
+    );
+    assert.equal(
+      continueTarget({ ...base, kind: "quiz", assignmentId: uuid() }, o)?.kind,
+      "lab",
+    );
+    assert.equal(
+      continueTarget(
+        { ...base, kind: "quiz", assignmentId: l.quizAssignmentId },
+        o,
+      )?.kind,
+      "quiz",
+    );
+  });
   it("gives the next lab, or nothing, when the lesson is locked", () => {
     const a = lab("A");
     const l = lesson("1", [a], { locked: true });
@@ -80,7 +101,7 @@ describe("continueTarget", () => {
     const o = outlineOf(l, z);
     const quiz = {
       kind: "quiz" as const,
-      courseId: "c",
+      courseId: o.course.id,
       lessonId: l.id,
       assignmentId: l.quizAssignmentId,
       title: "Q",
@@ -91,7 +112,7 @@ describe("continueTarget", () => {
     assert.equal(continueTarget(quiz, o, false)?.kind, "quiz");
     const notes = {
       kind: "notes" as const,
-      courseId: "c",
+      courseId: o.course.id,
       lessonId: l.id,
       title: "N",
       at: 1,
