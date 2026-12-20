@@ -108,15 +108,12 @@ function getOptionChoices(
  */
 export function CaptionOptionsMenu({
   onBack,
-  mobileInteraction = false,
 }: CaptionOptionsMenuProps) {
   const { back: BackIcon, disclosure: DisclosureIcon } = usePlayerTheme().icons;
   const style = useCaptionStyle();
   const [activeKey, setActiveKey] = useState<CaptionOptionKey | null>(null);
 
-  const headerClass = `-mx-2 mb-1 flex min-h-10 w-[calc(100%+1rem)] items-center gap-2 rounded-none border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] px-5 pb-2 text-left text-sm font-semibold text-(--video-player-menu-text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--video-player-menu-text) sm:-mx-1.5 sm:w-[calc(100%+0.75rem)] sm:px-4.5 ${
-    mobileInteraction ? "!-mx-2 !w-[calc(100%+1rem)] !px-5" : ""
-  }`;
+  const headerClass = `mb-1 flex min-h-10 w-full items-center gap-2 rounded-lg border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] px-3 py-2 text-left text-sm font-semibold text-(--video-player-menu-text) transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_8%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--video-player-menu-text)`;
 
   if (activeKey) {
     const meta = CAPTION_OPTION_META.find((item) => item.key === activeKey);
@@ -124,7 +121,7 @@ export function CaptionOptionsMenu({
     return (
       <div
         data-video-player-caption-option-picker={activeKey}
-        className="max-h-80 overflow-y-auto"
+        className="max-h-80 overflow-y-auto rounded-lg"
       >
         <button
           type="button"
@@ -159,7 +156,7 @@ export function CaptionOptionsMenu({
   return (
     <div
       data-video-player-caption-options=""
-      className="max-h-80 min-w-68 overflow-y-auto"
+      className="max-h-80 min-w-68 overflow-y-auto rounded-lg"
     >
       <button
         type="button"
