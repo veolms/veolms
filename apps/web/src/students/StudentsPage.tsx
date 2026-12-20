@@ -205,7 +205,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
               type="button"
               onClick={() => setAddingStudent(true)}
               aria-haspopup="dialog"
-              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             >
               <UserPlus size={18} weight="bold" className="shrink-0" />
               <span>Add student</span>
