@@ -210,19 +210,16 @@ export function createTreeModel({
       );
       // A reply for an account that has since signed out is not for the one signed in now.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
-      if (account !== undefined)
-        await saved
-          ?.writeOutline(account, site, courseId, fresh)
-          .catch(() => {});
     } catch (error) {
       // The account may have changed while the request was out: A's copy is not for B.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      // A download wants the site itself: say what went wrong, not "needs the internet".
+      if (needOnline) throw error;
       const copy =
         account !== undefined && useSaved(error)
           ? await saved?.readOutline(account, site, courseId)
           : undefined;
       if (!copy) throw error;
-      if (needOnline) throw new ApiError(0, "Could not reach the site");
       fresh = copy;
       online = false;
     }
@@ -240,6 +237,9 @@ export function createTreeModel({
       const row = courseRows.get(key);
       if (row) for (const listener of listeners) listener(row);
     }
+    // After memory is set: a switch during this write clears the memory, and A's outline is not put back.
+    if (online && account !== undefined)
+      await saved?.writeOutline(account, site, courseId, fresh).catch(() => {});
     return fresh;
   }
 
@@ -555,6 +555,9 @@ export function createTreeModel({
       } else {
         outlines.clear();
         courses.clear();
+        // The account may have changed: the next one starts with its own counts.
+        progressByCourse.clear();
+        hasLabsByCourse.clear();
       }
       for (const listener of listeners) listener();
     },

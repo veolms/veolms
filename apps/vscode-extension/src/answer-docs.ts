@@ -30,17 +30,21 @@ export function createAnswerDocs(deps: AnswerDocsDeps) {
   return {
     scheme: deps.scheme,
     text: (path: string): string => texts.get(path) ?? "",
+    /** Take this when the learner clicks, before any waiting: a clear after it cancels that click's compare. */
+    mark: (): number => generation,
 
     /** Opens the compare view; false when the answer has no file of this lab. */
     async compare(
       lab: AnswerLab,
       answer: CodingFile[],
       who: Account,
+      /** `mark()` from the start of the click. */
+      since: number = generation,
     ): Promise<boolean> {
       // Only files the lab itself has: the answer's notes or support files never open.
       const matches = answer.filter((f) => lab.files.includes(f.path));
       if (matches.length === 0) return false;
-      const started = generation;
+      const started = since;
       const hash = sha256(`${who}\n${lab.labKey}`);
       const diff = async (f: CodingFile) => {
         if (generation !== started) return false;

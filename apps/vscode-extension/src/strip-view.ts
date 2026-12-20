@@ -120,8 +120,10 @@ export function createStripView(deps: StripDeps) {
   const helpFor = (
     cur: { state: LabState; folder: string; labKey: string },
     who: Account,
-  ) =>
-    createHelp({
+  ) => {
+    // Taken when the click starts: a sign-out while the answer is on its way cancels this compare.
+    const since = deps.answerDocs.mark();
+    return createHelp({
       fetchAnswer: () =>
         deps.fetchAnswer(cur.state.site, cur.state.assignmentId),
       writeState: (account, s) =>
@@ -139,6 +141,7 @@ export function createStripView(deps: StripDeps) {
             },
             files,
             account,
+            since,
           )
         );
       },
@@ -149,6 +152,7 @@ export function createStripView(deps: StripDeps) {
       online: () => deps.online(cur.state.site),
       isCurrent: () => current?.labKey === cur.labKey,
     });
+  };
 
   const placeOf = (cur: { state: LabState; labKey: string }): At => ({
     site: cur.state.site,

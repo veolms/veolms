@@ -238,12 +238,14 @@ describe("row menus", () => {
     assert.equal(model.describe(courseNode).contextValue, "course");
   });
 
-  it("keep the button through a refresh, until the outline says otherwise", async () => {
+  it("keep the button through one course's refresh, but not through a refresh of everything (the account may have changed)", async () => {
     const { model } = setup([lesson({ labs: [local] })]);
     const { courseNode } = await dig(model);
     model.refresh(course.id);
     assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.ok(model.describe(courseNode).description);
     model.refresh();
-    assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.notEqual(model.describe(courseNode).contextValue, "course-labs");
+    assert.equal(model.describe(courseNode).description, undefined);
   });
 });

@@ -24,6 +24,8 @@ export function createRequestSession(deps: {
   const entries = new Map<string, Entry>();
   // Bumped when the account changes: a reply that was in flight belongs to the old one.
   let generation = 0;
+  // After an account change the page on screen is the old account's: what it still sends (the typing debounce) is dropped until the box is drawn again.
+  let stale = false;
   const entry = (k: string): Entry =>
     entries.get(k) ?? { method: "GET", path: "/", body: "" };
   const put = (k: string, e: Entry) => void entries.set(k, e);
@@ -31,6 +33,7 @@ export function createRequestSession(deps: {
   return {
     /** What the strip draws for this lab (the server fields only when it is this lab's). */
     view(labKey: string, node: boolean): NonNullable<StripModel["request"]> {
+      stale = false;
       const e = entry(labKey);
       const st = deps.server.state();
       const mine = node && st.running && st.labKey === labKey;
@@ -42,6 +45,7 @@ export function createRequestSession(deps: {
       };
     },
     draft(labKey: string, input: RequestInput, open?: boolean) {
+      if (stale) return;
       put(labKey, {
         ...entry(labKey),
         ...input,
@@ -78,6 +82,7 @@ export function createRequestSession(deps: {
     terminalClosed: () => deps.server.stopOn("terminalClosed"),
     accountChanged() {
       generation++;
+      stale = true;
       entries.clear();
       deps.server.stop();
     },

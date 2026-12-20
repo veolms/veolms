@@ -41,7 +41,8 @@ import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
-import { createTokenStore } from "./tokens.ts";
+import { createAccountWatch } from "./account-watch.ts";
+import { createTokenStore, originOfKey } from "./tokens.ts";
 import {
   createContinue,
   createLastOpened,
@@ -567,17 +568,26 @@ export async function activate(
     void vscode.window.tabGroups.close(tabs);
   };
 
+  // Who each site had when this window last looked: a sign-in or sign-out in another window shows up here too.
+  const accountWatch = createAccountWatch((site) => tokens.account(site));
+  for (const site of sites.list()) void accountWatch.changed(site);
+  /** What an account change clears, whichever window it happened in. */
+  const accountChanged = (site: string) => {
+    dropAnswers();
+    downloads.accountChanged(site);
+    void labs.accountChanged(site).catch(() => {});
+    void quiz.accountChanged(site);
+    model.refresh();
+    refreshToday();
+  };
+
   const signOut = async () => {
     const site = sites.active();
     if (!site) return;
     await api.signOut(site);
     live.signedOut(site);
-    dropAnswers();
-    downloads.accountChanged(site);
-    refreshToday();
-    void labs.accountChanged(site).catch(() => {});
-    void quiz.accountChanged(site);
-    model.refresh();
+    accountWatch.handled(site, undefined);
+    accountChanged(site);
     void vscode.window.showInformationMessage(`Signed out of ${site}`);
   };
 
@@ -815,6 +825,7 @@ export async function activate(
     vscode.window.registerUriHandler({
       handleUri: async (uri) => {
         const parts = { path: uri.path, query: uri.query };
+        // An "Open in VS Code" link must not clear the learner's screen unless the account really changed.
         if (parts.path === "/try") {
           // One example file, opened. Nothing else about the window changes.
           try {
@@ -839,13 +850,8 @@ export async function activate(
         }
         model.refresh();
         syncLive();
-        dropAnswers();
-        for (const site of sites.list()) {
-          downloads.accountChanged(site);
-          model.redraw();
-          void labs.accountChanged(site).catch(() => {});
-          void quiz.accountChanged(site);
-        }
+        for (const site of sites.list())
+          if (await accountWatch.changed(site)) accountChanged(site);
         void labs.syncAll();
         void labs.flushAttempts();
         if (parts.path !== "/open") await deepLink.resume();
@@ -854,14 +860,21 @@ export async function activate(
     {
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
-        dropAnswers();
-        downloads.accountChanged(site);
-        refreshToday();
-        void labs.accountChanged(site).catch(() => {});
-        void quiz.accountChanged(site);
-        model.refresh();
+        accountWatch.handled(site, undefined);
+        accountChanged(site);
       }),
     },
+    // SecretStorage is shared by every window: a sign-in or sign-out elsewhere clears this window's screen too.
+    context.secrets.onDidChange((e) => {
+      const site = originOfKey(e.key);
+      if (!site) return;
+      void accountWatch.changed(site).then(async (moved) => {
+        if (!moved) return;
+        if (await tokens.account(site)) syncLive();
+        else live.signedOut(site);
+        accountChanged(site);
+      });
+    }),
 
     ...(fixedSite
       ? []

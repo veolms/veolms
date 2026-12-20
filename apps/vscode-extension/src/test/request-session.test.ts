@@ -61,6 +61,14 @@ describe("request session: the learner's server is stopped when", () => {
     assert.equal(t.s.view("A", false).path, "/");
     assert.equal(t.s.view("A", false).reply, undefined);
   });
+  it("typing from the old account's page that arrives after the switch is dropped, until the box is drawn again", () => {
+    const t = setup();
+    t.s.accountChanged();
+    t.s.draft("A", { ...get, path: "/secret-of-a" }, true);
+    assert.equal(t.s.view("A", true).path, "/");
+    t.s.draft("A", { ...get, path: "/mine" });
+    assert.equal(t.s.view("A", true).path, "/mine");
+  });
   it("a reply that comes after an account change is dropped", async () => {
     const t = setup(running);
     const p = t.s.send("A", get);
