@@ -115,6 +115,7 @@ interface MessageMenuRow {
   icon?: ReactNode;
   label: ReactNode;
   onClick: () => void;
+  dismissBeforeClick?: boolean;
   className?: string;
   ariaLabel?: string;
   /** The last group holds the actions that change or remove the message. */
@@ -124,6 +125,7 @@ interface MessageMenuRow {
 type MenuRowComponent = ComponentType<{
   children?: ReactNode;
   className?: string;
+  dismissBeforeClick?: boolean;
   onClick?: () => void;
   "aria-label"?: string;
 }>;
@@ -236,6 +238,7 @@ function getMessageMenuRows(
       icon: <ListChecks size={18} aria-hidden="true" />,
       label: message.task ? "Open task" : "Make it a task",
       onClick: () => onAction(message.task ? "task-open" : "task"),
+      dismissBeforeClick: Boolean(message.task),
     });
   }
   if (canReplyPrivately) {
@@ -245,6 +248,7 @@ function getMessageMenuRows(
       icon: <ArrowBendUpLeft size={18} aria-hidden="true" />,
       label: "Reply privately",
       onClick: () => onAction("reply-privately"),
+      dismissBeforeClick: true,
     });
   }
   if (ctx.isGroup && !outgoing && message.sender) {
@@ -253,6 +257,7 @@ function getMessageMenuRows(
       icon: <ChatCircle size={18} aria-hidden="true" />,
       label: `Message ${message.sender.name.split(" ")[0]}`,
       onClick: () => onAction("message-sender"),
+      dismissBeforeClick: true,
     });
   }
   if (canActOnSender && ctx.isGroup) {
@@ -316,11 +321,13 @@ function MessageMenuBody({
     icon,
     label,
     onClick,
+    dismissBeforeClick,
     className,
     ariaLabel,
   }: MessageMenuRow) => (
     <Item
       key={id}
+      dismissBeforeClick={dismissBeforeClick}
       onClick={onClick}
       className={className}
       aria-label={ariaLabel}

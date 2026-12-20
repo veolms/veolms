@@ -259,7 +259,10 @@ export function ChatList({
                 </DropdownMenuItem>
               ) : null}
               {isStaff ? (
-                <DropdownMenuItem onClick={() => void navigate("/tasks")}>
+                <DropdownMenuItem
+                  dismissBeforeClick
+                  onClick={() => void navigate("/tasks")}
+                >
                   <ListChecks size={18} aria-hidden="true" /> Tasks
                 </DropdownMenuItem>
               ) : null}

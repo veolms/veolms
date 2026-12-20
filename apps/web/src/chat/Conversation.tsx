@@ -978,7 +978,9 @@ export function Conversation({
                 Search messages
               </DropdownMenuItem>
               {room.tasksEnabled ? (
-                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
+                  Tasks
+                </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem
                 onClick={() =>

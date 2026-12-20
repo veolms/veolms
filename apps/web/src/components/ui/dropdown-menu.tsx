@@ -146,11 +146,25 @@ function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props) {
 const itemClasses =
   "relative flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-(--text-secondary) outline-none select-none data-highlighted:bg-(--hover) data-highlighted:text-(--text) data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
 
-function DropdownMenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
+function DropdownMenuItem({
+  className,
+  dismissBeforeClick = false,
+  onClick,
+  ...props
+}: MenuPrimitive.Item.Props & {
+  /** Closes the menu and pops its Back entry before running `onClick` (for items that navigate). */
+  dismissBeforeClick?: boolean;
+}) {
+  const dismissThen = useDropdownMenuDismissThen();
   return (
     <MenuPrimitive.Item
       data-slot="dropdown-menu-item"
       className={cn(itemClasses, className)}
+      onClick={
+        dismissBeforeClick && onClick
+          ? (event) => dismissThen(() => onClick(event))
+          : onClick
+      }
       {...props}
     />
   );
