@@ -36,6 +36,15 @@ export interface StripModel {
     /** Why a click did nothing, e.g. "The answer opens when you pass." */
     note?: string;
   };
+  /** "Ask about this check": the folded row, and the post the learner edits once opened. */
+  ask?: {
+    canAsk: boolean;
+    open: boolean;
+    text: string;
+    busy?: boolean;
+    error?: string;
+    posted?: { threadId: string };
+  };
   /** "Send a request", only for a Node lab: the learner's own server and what they typed. */
   request?: {
     running: boolean;
@@ -139,6 +148,11 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .hint small{display:block;margin-bottom:2px;color:var(--vscode-descriptionForeground)}
 .ghost{display:flex;justify-content:space-between;align-items:center;padding:0 10px}
 .arrow{color:var(--vscode-descriptionForeground)}
+.post{width:100%;height:150px;box-sizing:border-box;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-editorWidget-border));border-radius:2px;padding:6px 8px;font:12px/1.5 var(--vscode-editor-font-family);resize:vertical}
+.row{display:flex;gap:14px;align-items:center}
+.small{height:26px;padding:0 12px;border:0;border-radius:2px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:inherit;cursor:pointer}
+.small:disabled{opacity:.6;cursor:default}
+.err{color:var(--vscode-errorForeground)}
 .dim{color:var(--vscode-descriptionForeground)}
 .req{border-top:1px solid var(--vscode-editorWidget-border);padding-top:8px}
 .req summary{cursor:pointer;font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--vscode-descriptionForeground)}
@@ -176,7 +190,19 @@ req.addEventListener("keyup",e=>{const f=e.target.id;if(f==="path"||f==="body")v
 const was=vs.getState();
 if(was&&was.f&&q(was.f)&&!q(was.f).hidden){q(was.f).focus();q(was.f).setSelectionRange(was.s,was.e)}
 req.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id==="method")return;if(e.target.id==="body"&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();send()});
+}
+const a=q("askText");
+if(a){
+const keep=()=>vs.setState({f:"askText",s:a.selectionStart,e:a.selectionEnd});
+let at;
+a.addEventListener("input",()=>{keep();clearTimeout(at);at=setTimeout(()=>vs.postMessage({type:"askText",text:a.value}),150)});
+a.addEventListener("keyup",keep);
+const w=vs.getState();
+if(w&&w.f==="askText"){a.focus();a.setSelectionRange(w.s,w.e)}else a.focus();
 }`;
+
+/** The most the post box takes: a little over what a question can hold. */
+export const ASK_LIMIT = 30_000;
 
 /** The reply box shows at most this many characters of what the learner's server said. */
 const REPLY_SHOWN = 2000;
@@ -208,8 +234,9 @@ function helpSide(
   help: StripModel["help"],
   win?: boolean,
   request?: StripModel["request"],
+  ask?: StripModel["ask"],
 ): string {
-  if (!help && !win && !request) return "";
+  if (!help && !win && !request && !ask?.canAsk) return "";
   const rows = (help?.hints ?? []).map((h) =>
     h.body !== undefined
       ? `<div class="hint"><small>Hint ${h.n} of ${help?.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
@@ -226,6 +253,10 @@ function helpSide(
     );
   else if (a?.state === "locked")
     rows.push(`<div class="dim">${esc(a.reason)}</div>`);
+  if (ask?.canAsk)
+    rows.push(
+      `<button class="ghost" data-type="ask">Ask about this check<span class="arrow">›</span></button>`,
+    );
   if (help?.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
   if (win)
     rows.push(
@@ -235,6 +266,28 @@ function helpSide(
   return rows.length || box
     ? `<div class="side">\n${rows.length ? `<h4>HELP</h4>\n${rows.join("\n")}\n` : ""}${box}\n</div>`
     : "";
+}
+
+/** The open "Ask about this check": the post to edit on the left, who sees it on the right. */
+function askBody(a: NonNullable<StripModel["ask"]>): string {
+  const left = a.posted
+    ? `<div class="kind">Ask the lesson discussion</div>
+<div class="task">Posted on the lesson's discussion.</div>
+<div class="row"><button class="small" data-type="askOpen">Open it</button><button class="link" data-type="askDiscard">Done</button></div>`
+    : `<div class="kind">Ask the lesson discussion</div>
+<label class="dim" for="askText">Your post (you can edit it)</label>
+<textarea class="post" id="askText" maxlength="${ASK_LIMIT}">${esc(a.text)}</textarea>
+${a.error ? `<div class="err" role="alert">${esc(a.error)}</div>` : ""}
+<div class="row"><button class="small" data-type="askSend"${a.busy ? " disabled" : ""}>${a.busy ? "Posting…" : "Post to the discussion"}</button><button class="link" data-type="askDiscard">Cancel</button></div>`;
+  return `<div class="strip two">
+<div class="main">
+${left}
+</div>
+<div class="side">
+<h4>WHO SEES IT</h4>
+<div class="dim">Everyone in this course who opens the lesson's discussion.</div>
+</div>
+</div>`;
 }
 
 export function stripHtml(
@@ -339,14 +392,11 @@ ${line}`;
     ? `<select id="attempts" aria-label="Attempts on this lab">${options}</select>`
     : "";
 
-  const side = helpSide(model.help, model.win, model.request);
+  const side = helpSide(model.help, model.win, model.request, model.ask);
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${policy}">
-<style nonce="${nonce}">${CSS}</style></head>
-<body>
-<div class="strip${side ? " two" : ""}">
+  const body = model.ask?.open
+    ? askBody(model.ask)
+    : `<div class="strip${side ? " two" : ""}">
 <div class="main">
 <div class="kind">${esc(kind)}</div>
 <div class="title">${esc(model.title)}</div>
@@ -357,7 +407,13 @@ ${score}
 ${select}
 </div>
 ${side}
-</div>
+</div>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<style nonce="${nonce}">${CSS}</style></head>
+<body>
+${body}
 <script nonce="${nonce}">${SCRIPT}</script>
 </body></html>`;
 }
@@ -371,8 +427,14 @@ export type StripMessage =
         | "answer"
         | "next"
         | "serverStart"
-        | "serverStop";
+        | "serverStop"
+        | "ask"
+        | "askSend"
+        | "askDiscard"
+        | "askOpen";
     }
+  /** The post as typed, kept so a redraw does not lose it. */
+  | { type: "askText"; text: string }
   | { type: "view" | "restore"; n: number }
   /** "draft" is what is typed in the request box, kept so a redraw does not lose it. */
   | { type: "send"; input: RequestInput }
@@ -386,8 +448,9 @@ export function parseStripMessage(
   knownAttempts: number[],
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open } = m as {
+  const { type, n, input, open, text } = m as {
     type?: unknown;
+    text?: unknown;
     n?: unknown;
     input?: unknown;
     open?: unknown;
@@ -411,9 +474,17 @@ export function parseStripMessage(
     type === "task" ||
     type === "back" ||
     type === "answer" ||
-    type === "next"
+    type === "next" ||
+    type === "ask" ||
+    type === "askSend" ||
+    type === "askDiscard" ||
+    type === "askOpen"
   )
     return { type };
+  if (type === "askText")
+    return typeof text === "string" && text.length <= ASK_LIMIT
+      ? { type, text }
+      : undefined;
   if (
     (type === "view" || type === "restore") &&
     Number.isInteger(n) &&

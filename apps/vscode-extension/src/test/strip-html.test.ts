@@ -630,3 +630,96 @@ describe("the Send a request box", () => {
     assert.equal(parseStripMessage({ type: "draft", input: 1 }, []), undefined);
   });
 });
+
+describe("Ask about this check", () => {
+  const withAsk = (ask: StripModel["ask"], over: Partial<StripModel> = {}) =>
+    html(model({ ask, ...over }));
+  const folded = { canAsk: true, open: false, text: "" };
+  it("is a folded row under Help only when the model can ask", () => {
+    const out = withAsk(folded);
+    assert.match(
+      out,
+      /<button class="ghost" data-type="ask">Ask about this check<span class="arrow">›<\/span><\/button>/,
+    );
+    assert.doesNotMatch(out, /<textarea[^>]*id="askText"/);
+    assert.doesNotMatch(html(model()), /Ask about this check/);
+    assert.doesNotMatch(
+      withAsk({ ...folded, canAsk: false }),
+      /Ask about this check/,
+    );
+  });
+  it("open shows the post to edit, Post, Cancel and who sees it", () => {
+    const out = withAsk({ canAsk: true, open: true, text: "# T\n\nbody" });
+    assert.match(out, /Ask the lesson discussion/);
+    assert.match(out, /Your post \(you can edit it\)/);
+    assert.match(out, /<textarea[^>]*id="askText"[^>]*>[^<]*# T/);
+    assert.match(out, /data-type="askSend"[^>]*>Post to the discussion/);
+    assert.match(out, /data-type="askDiscard"[^>]*>Cancel/);
+    assert.match(out, /WHO SEES IT/);
+    assert.match(
+      out,
+      /Everyone in this course who opens the lesson's discussion\./,
+    );
+    assert.doesNotMatch(out, /Run &amp; check/);
+  });
+  it("sending disables Post; an error shows", () => {
+    const out = withAsk({
+      canAsk: true,
+      open: true,
+      text: "x",
+      busy: true,
+      error: "You switched accounts. Your draft was not sent.",
+    });
+    assert.match(out, /<button[^>]*data-type="askSend"[^>]*disabled/);
+    assert.match(out, /You switched accounts\. Your draft was not sent\./);
+  });
+  it("posted says so and offers Open it and Done", () => {
+    const out = withAsk({
+      canAsk: true,
+      open: true,
+      text: "x",
+      posted: { threadId: "th1" },
+    });
+    assert.match(out, /Posted on the lesson's discussion\./);
+    assert.match(out, /data-type="askOpen"[^>]*>Open it/);
+    assert.match(out, /data-type="askDiscard"[^>]*>Done/);
+    assert.doesNotMatch(out, /<textarea/);
+  });
+  it("escapes the post and the error", () => {
+    const out = withAsk({
+      canAsk: true,
+      open: true,
+      text: "<script>x</script>",
+      error: "<img onerror=1>",
+    });
+    assert.doesNotMatch(out, /<script>x/);
+    assert.doesNotMatch(out, /<img onerror/);
+    assert.match(out, /&lt;script&gt;x/);
+  });
+  it("keeps the nonce and CSP", () => {
+    const out = withAsk({ canAsk: true, open: true, text: "x" });
+    assert.match(out, /default-src 'none'/);
+    assert.equal((out.match(/<script nonce="N0NCE">/g) ?? []).length, 1);
+  });
+  it("the page sends the draft on input and restores the caret", () => {
+    const out = withAsk({ canAsk: true, open: true, text: "x" });
+    assert.match(out, /type:"askText"/);
+    assert.match(out, /setSelectionRange/);
+  });
+  it("the five messages parse; a hostile one does not", () => {
+    for (const type of ["ask", "askSend", "askDiscard", "askOpen"])
+      assert.deepEqual(parseStripMessage({ type }, []), { type });
+    assert.deepEqual(parseStripMessage({ type: "askText", text: "hi" }, []), {
+      type: "askText",
+      text: "hi",
+    });
+    assert.equal(
+      parseStripMessage({ type: "askText", text: 5 }, []),
+      undefined,
+    );
+    assert.equal(
+      parseStripMessage({ type: "askText", text: "x".repeat(30_001) }, []),
+      undefined,
+    );
+  });
+});

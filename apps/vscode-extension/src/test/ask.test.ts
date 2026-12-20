@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError, WrongAccountError } from "../api.ts";
-import { askDraft, postQuestion, readDraft } from "../ask.ts";
+import { askDraft, createAskSession, postQuestion, readDraft } from "../ask.ts";
 
 const check = (over: object = {}) => ({
   id: "c1",
@@ -178,5 +178,92 @@ describe("postQuestion", () => {
   it("drops the reply when the account changed meanwhile", async () => {
     const t = deps(async () => ({ id: "th1" }), ["B"]);
     assert.equal(await postQuestion(t.deps, at, draft), undefined);
+  });
+});
+
+describe("createAskSession", () => {
+  const at = { site: "https://s", courseId: "C", lessonId: "L" };
+  const POST = "# T\n\nbody";
+  function make(accounts: string[], post: () => Promise<unknown>) {
+    let i = 0;
+    let sent = 0;
+    let redraws = 0;
+    const session = createAskSession({
+      api: {
+        account: async () => accounts[Math.min(i++, accounts.length - 1)],
+        post: async () => {
+          sent++;
+          return post() as never;
+        },
+      },
+      changed: () => void redraws++,
+    });
+    return { session, sent: () => sent, redraws: () => redraws };
+  }
+  it("keeps an unposted draft when asked again, and starts fresh for another account", () => {
+    const t = make(["A"], async () => ({ id: "x" }));
+    t.session.begin("lab", "A", POST);
+    t.session.edit("lab", "# T\n\nedited");
+    t.session.begin("lab", "A", POST);
+    assert.equal(t.session.view("lab")?.text, "# T\n\nedited");
+    t.session.begin("lab", "B", POST);
+    assert.equal(t.session.view("lab")?.text, POST);
+  });
+  it("posts the edited text and shows the thread", async () => {
+    const t = make(["A"], async () => ({ id: "th1" }));
+    t.session.begin("lab", "A", "# Old\n\nold");
+    t.session.edit("lab", POST);
+    await t.session.post("lab", at);
+    assert.deepEqual(t.session.view("lab")?.posted, { threadId: "th1" });
+    assert.equal(t.sent(), 1);
+  });
+  it("R-T12: another account at Post sends nothing, says so, and keeps the draft", async () => {
+    const t = make(["B"], async () => ({ id: "th1" }));
+    t.session.begin("lab", "A", POST);
+    await t.session.post("lab", at);
+    assert.equal(t.sent(), 0);
+    assert.equal(
+      t.session.view("lab")?.error,
+      "You switched accounts. Your draft was not sent.",
+    );
+    assert.equal(t.session.view("lab")?.text, POST);
+  });
+  it("a reply after a switch never shows a thread, and the draft is kept", async () => {
+    const t = make(["A", "B"], async () => ({ id: "th1" }));
+    t.session.begin("lab", "A", POST);
+    await t.session.post("lab", at);
+    const v = t.session.view("lab");
+    assert.equal(v?.posted, undefined);
+    assert.equal(v?.text, POST);
+    assert.match(v?.error ?? "", /switched accounts/);
+  });
+  it("a missing title or text is explained and nothing is sent", async () => {
+    const t = make(["A"], async () => ({ id: "th1" }));
+    t.session.begin("lab", "A", "no title");
+    await t.session.post("lab", at);
+    assert.match(t.session.view("lab")?.error ?? "", /title/);
+    assert.equal(t.sent(), 0);
+  });
+  it("a refusal is shown and the draft kept; Cancel throws the draft away", async () => {
+    const t = make(["A"], async () => {
+      throw new ApiError(403, "x", "FORBIDDEN", "Join the course first.");
+    });
+    t.session.begin("lab", "A", POST);
+    await t.session.post("lab", at);
+    assert.equal(t.session.view("lab")?.error, "Join the course first.");
+    assert.equal(t.session.view("lab")?.busy, false);
+    t.session.cancel("lab");
+    assert.equal(t.session.view("lab"), undefined);
+  });
+  it("Cancel while sending: the late reply does not bring the draft back", async () => {
+    let release!: (v: unknown) => void;
+    const t = make(["A"], () => new Promise((r) => (release = r)));
+    t.session.begin("lab", "A", POST);
+    const p = t.session.post("lab", at);
+    await new Promise((r) => setImmediate(r));
+    t.session.cancel("lab");
+    release({ id: "th1" });
+    await p;
+    assert.equal(t.session.view("lab"), undefined);
   });
 });

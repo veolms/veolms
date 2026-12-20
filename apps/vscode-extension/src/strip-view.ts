@@ -5,6 +5,10 @@ import * as vscode from "vscode";
 
 import type { EditorOutline } from "@veolms/contracts";
 
+import { askDraft, createAskSession } from "./ask.ts";
+import type { Api } from "./api.ts";
+import { lessonSitePath } from "./panel.ts";
+
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
@@ -53,6 +57,11 @@ export interface StripDeps {
   outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
+  /** For "Ask about this check": the account and the question post. */
+  api: Pick<Api, "post" | "account">;
+  /** The lab's files with what is in them now. */
+  labFileContents(lab: DocsLab): Promise<{ path: string; content: string }[]>;
+  openExternal(url: string): void;
   /** The learner's own server, started from the "Send a request" box. */
   server: MyServer;
 }
@@ -80,6 +89,11 @@ export function createStripView(deps: StripDeps) {
     server: deps.server,
     send: async (port, input) =>
       replyLines(await sendRequest({ fetch }, port, input)),
+    changed: () => void render(),
+  });
+  // "Ask about this check": the draft of each lab, edited in the strip and sent only on Post.
+  const asks = createAskSession({
+    api: deps.api,
     changed: () => void render(),
   });
   // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
@@ -189,9 +203,22 @@ export function createStripView(deps: StripDeps) {
           note: note.get(current.labKey, who),
         }
       : undefined;
+    const failing =
+      runState.phase === "finished"
+        ? runState.report.results.find((r) => !r.passed)
+        : undefined;
+    const entry = asks.view(current.labKey);
     webview.html = stripHtml(
       {
         help,
+        ask: {
+          canAsk: !!failing && !!current.state.lessonId,
+          open: !!entry,
+          text: entry?.text ?? "",
+          busy: entry?.busy,
+          error: entry?.error,
+          posted: entry?.posted,
+        },
         request:
           current.state.kind === "node"
             ? requests.view(current.labKey, true)
@@ -231,6 +258,48 @@ export function createStripView(deps: StripDeps) {
     if (!lab) return;
     if (m.type === "draft") {
       requests.draft(current.labKey, m.input, m.open);
+    } else if (m.type === "ask") {
+      const cur = current;
+      const run = runStates.get(cur.labKey);
+      const result =
+        run?.phase === "finished"
+          ? run.report.results.find((r) => !r.passed)
+          : undefined;
+      const account = await deps.api.account(cur.state.site);
+      if (!result || !account || !cur.state.lessonId) return;
+      const files = await deps.labFileContents(lab);
+      asks.begin(
+        cur.labKey,
+        account,
+        askDraft({
+          labTitle: (await deps.suites.read(cur.labKey))?.title ?? "",
+          attempt: run?.phase === "finished" ? run.attempt.n : 1,
+          result,
+          showHiddenInputs: lab.showHiddenInputs,
+          files: files.map(({ path, content }) => ({ path, content })),
+        }),
+      );
+    } else if (m.type === "askText") {
+      asks.edit(current.labKey, m.text);
+    } else if (m.type === "askSend") {
+      if (current.state.lessonId)
+        await asks.post(current.labKey, {
+          site: current.state.site,
+          courseId: current.state.courseId,
+          lessonId: current.state.lessonId,
+        });
+    } else if (m.type === "askDiscard") {
+      asks.cancel(current.labKey);
+    } else if (m.type === "askOpen") {
+      const thread = asks.view(current.labKey)?.posted?.threadId;
+      const outline = await outlineOf(placeOf(current));
+      const lesson = outline?.sections
+        .flatMap((x) => x.lessons)
+        .find((l) => l.id === current?.state.lessonId);
+      if (thread && outline && lesson)
+        deps.openExternal(
+          `${current.state.site}${lessonSitePath(outline.course.slug, lesson.slug)}?thread=${encodeURIComponent(thread)}`,
+        );
     } else if (m.type === "serverStart") {
       if (current.state.kind === "node")
         requests.start({

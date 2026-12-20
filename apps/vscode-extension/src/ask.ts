@@ -122,3 +122,74 @@ export async function postQuestion(
   // Someone else is signed in now: A's reply is not shown to them.
   return (await deps.api.account(at.site)) === at.account ? result : undefined;
 }
+
+export const SWITCHED = "You switched accounts. Your draft was not sent.";
+const SWITCHED_SENDING =
+  "You switched accounts while sending. Look in the lesson's discussion before you send again.";
+
+export interface AskEntry {
+  /** Who was signed in when the draft was made: the question goes out as them only. */
+  account: string;
+  text: string;
+  error?: string;
+  posted?: { threadId: string };
+  busy?: boolean;
+}
+
+/** The strip's "Ask about this check": one draft per lab, edited in the strip, sent only on Post. */
+export function createAskSession(deps: {
+  api: Pick<Api, "post" | "account">;
+  changed(): void;
+}) {
+  const entries = new Map<string, AskEntry>();
+  const set = (labKey: string, e: AskEntry) => {
+    entries.set(labKey, e);
+    deps.changed();
+  };
+  return {
+    view: (labKey: string) => entries.get(labKey),
+    /** An unposted draft of the same account is kept, never overwritten. */
+    begin(labKey: string, account: string, text: string) {
+      const old = entries.get(labKey);
+      if (old && !old.posted && old.account === account) return;
+      set(labKey, { account, text });
+    },
+    /** Typing: no redraw (the page is showing it). */
+    edit(labKey: string, text: string) {
+      const e = entries.get(labKey);
+      if (e && !e.posted && !e.busy) e.text = text;
+    },
+    cancel(labKey: string) {
+      if (entries.delete(labKey)) deps.changed();
+    },
+    async post(
+      labKey: string,
+      at: { site: string; courseId: string; lessonId: string },
+    ) {
+      const e = entries.get(labKey);
+      if (!e || e.busy || e.posted) return;
+      const draft = readDraft(e.text);
+      if ("error" in draft) return set(labKey, { ...e, error: draft.error });
+      if ((await deps.api.account(at.site)) !== e.account)
+        return set(labKey, { ...e, error: SWITCHED });
+      const sending = { ...e, busy: true, error: undefined };
+      set(labKey, sending);
+      const result = await postQuestion(
+        { api: deps.api },
+        { ...at, account: e.account },
+        draft,
+      );
+      // Cancelled or replaced meanwhile: the late reply is not shown.
+      if (entries.get(labKey) !== sending) return;
+      const done = { ...sending, busy: false };
+      set(
+        labKey,
+        !result
+          ? { ...done, error: SWITCHED_SENDING }
+          : "error" in result
+            ? { ...done, error: result.error }
+            : { ...done, posted: result },
+      );
+    },
+  };
+}

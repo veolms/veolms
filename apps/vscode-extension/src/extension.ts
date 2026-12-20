@@ -618,6 +618,9 @@ export async function activate(
     fetchAnswer: (site, assignmentId) =>
       fetchAnswer({ api, flush: labs.flushAttempts }, site, assignmentId),
     labFiles: async (lab) => (await readLabFiles(lab)).map((f) => f.path),
+    api,
+    labFileContents: (lab) => readLabFiles(lab),
+    openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     server,
     outline: (site, courseId) => model.outline(site, courseId),
   });
