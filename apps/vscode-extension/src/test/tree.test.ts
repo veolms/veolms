@@ -30,6 +30,7 @@ function setup(
     signedIn?: boolean;
     outlineError?: ApiError;
     continueRow?: () => Promise<{ title: string } | undefined>;
+    sectionNote?: (site: string, sectionId: string) => string | undefined;
   } = {},
 ) {
   const calls: string[] = [];
@@ -58,6 +59,7 @@ function setup(
       },
     },
     continueRow: opts.continueRow,
+    sectionNote: opts.sectionNote,
   } as never);
   return { model, calls };
 }
@@ -325,5 +327,20 @@ describe("cachedOutline", () => {
     assert.equal(calls.length, before);
     await model.children(courseNode!);
     assert.ok(await model.cachedOutline(SITE, c.course.id));
+  });
+});
+
+describe("a section row and Download for offline", () => {
+  it("is a section row, and shows the last download's result", async () => {
+    let note: string | undefined;
+    const { model } = setup({ sectionNote: () => note });
+    const { sectionNode } = await dig(model);
+    assert.equal(model.describe(sectionNode).contextValue, "section");
+    assert.equal(model.describe(sectionNode).description, "0/1");
+    note = "Ready offline · 4 labs, 3 notes";
+    assert.equal(
+      model.describe(sectionNode).description,
+      "0/1 · Ready offline · 4 labs, 3 notes",
+    );
   });
 });

@@ -149,15 +149,36 @@ export function createNotes(deps: NotesDeps) {
           };
     }
     const markdown = render(args, got.doc);
+    await keep(base, got.doc, markdown);
+    return { markdown, name: await nameOf(args) };
+  }
+
+  /** The notes themselves, so Try it works offline; the text is what the learner saw. */
+  async function keep(
+    base: string,
+    doc: LessonNoteDoc,
+    markdown: string,
+  ): Promise<boolean> {
     try {
       await mkdir(dirname(base), { recursive: true });
-      // The notes themselves, so Try it works offline; the text is what the learner saw.
-      await writeFile(`${base}.json`, JSON.stringify(got.doc), "utf8");
+      await writeFile(`${base}.json`, JSON.stringify(doc), "utf8");
       await writeFile(`${base}.md`, markdown, "utf8");
+      return true;
     } catch (error) {
       deps.log(`notes: could not keep a saved copy — ${String(error)}`);
+      return false;
     }
-    return { markdown, name: await nameOf(args) };
+  }
+
+  /** Download for offline: the same saved copy `open` keeps, shown to nobody. False when it could not be had or kept. */
+  async function save(args: NotesArgs): Promise<boolean> {
+    const got = await load(args);
+    if (!got || !("doc" in got)) return false;
+    return keep(
+      copyBase(got.account, args.site, args.lessonId),
+      got.doc,
+      render(args, got.doc),
+    );
   }
 
   async function savedDoc(base: string): Promise<LessonNoteDoc | undefined> {
@@ -226,7 +247,7 @@ export function createNotes(deps: NotesDeps) {
     return placed;
   }
 
-  return { open, tryIt };
+  return { open, save, tryIt };
 }
 
 export type Notes = ReturnType<typeof createNotes>;

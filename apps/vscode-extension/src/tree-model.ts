@@ -70,7 +70,7 @@ export interface NodeView {
   resourceUri?: string;
   collapsible: "none" | "collapsed" | "expanded";
   /** What the view's menus match on (`viewItem == ...`). */
-  contextValue?: "course" | "course-labs" | "lab";
+  contextValue?: "course" | "course-labs" | "section" | "lab";
   command?: { command: string; title: string; arguments?: unknown[] };
 }
 
@@ -141,6 +141,10 @@ export interface TreeDeps {
   who?(site: string): Promise<string | undefined>;
   /** The item to pick up where the learner stopped, if any: shown as the first row. */
   continueRow?(site: string): Promise<{ title: string } | undefined>;
+  /** The last "Download for offline" result for a section (until VS Code restarts), shown on its row. */
+  sectionNote?(site: string, sectionId: string): string | undefined;
+  /** Titles that the last download for that section could not get: the row's tooltip. */
+  sectionFailed?(site: string, sectionId: string): string[];
 }
 
 /** Only a server we could not reach or that failed may be answered from the saved copy. */
@@ -171,6 +175,8 @@ export function createTreeModel({
   saved,
   who,
   continueRow,
+  sectionNote,
+  sectionFailed,
 }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
@@ -396,13 +402,21 @@ export function createTreeModel({
             ? "course-labs"
             : "course",
         };
-      case "section":
+      case "section": {
+        const note = sectionNote?.(node.site, node.section.id);
+        const progress = progressOf(node.section.lessons);
+        const failed = sectionFailed?.(node.site, node.section.id) ?? [];
         return {
+          tooltip: failed.length
+            ? `Could not download: ${failed.join(", ")}`
+            : undefined,
           id: node.id,
           label: node.section.title,
-          description: progressOf(node.section.lessons),
+          description: note ? `${progress} · ${note}` : progress,
           collapsible: "collapsed",
+          contextValue: "section",
         };
+      }
       case "lesson": {
         const { lesson } = node;
         const hasKids =

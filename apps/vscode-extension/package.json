@@ -120,6 +120,12 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "veolms.downloadSection",
+        "title": "Download for offline",
+        "category": "VeoLMS",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "veolms.openLab",
         "title": "Open lab locally",
         "category": "VeoLMS"
@@ -235,6 +241,10 @@
           "when": "false"
         },
         {
+          "command": "veolms.downloadSection",
+          "when": "false"
+        },
+        {
           "command": "veolms.openLab",
           "when": "false"
         },
@@ -314,6 +324,11 @@
         {
           "command": "veolms.setupCourse",
           "when": "view == veolms.courses && viewItem == course-labs",
+          "group": "inline"
+        },
+        {
+          "command": "veolms.downloadSection",
+          "when": "view == veolms.courses && viewItem == section",
           "group": "inline"
         },
         {

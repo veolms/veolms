@@ -123,3 +123,20 @@ describe("lab commands in the manifest", () => {
       assert.ok(hidden.includes(`procodrr.${name}`), name);
   });
 });
+
+describe("Download for offline in the manifest", () => {
+  it("is on section rows only, and hidden from the palette", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      const name = `${prefix}.downloadSection`;
+      const rows = inMenu(m, "view/item/context", name);
+      assert.equal(rows.length, 1);
+      assert.ok(rows[0].when.endsWith("viewItem == section"));
+      assert.equal(inMenu(m, "commandPalette", name)[0].when, "false");
+      const cmd = m.contributes.commands.find((c: any) => c.command === name);
+      assert.equal(cmd.title, "Download for offline");
+    }
+  });
+});

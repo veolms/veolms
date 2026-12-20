@@ -557,3 +557,27 @@ describe("opening the reading view", () => {
     assert.match(t.calls[1]!, /^log .*no/);
   });
 });
+
+describe("saving a lesson's notes for offline", () => {
+  it("writes the copy that opening reads when the site cannot be reached, and shows nothing", async () => {
+    const t = setup();
+    const { notes } = await t.build();
+    assert.equal(await notes.save(args), true);
+    t.state.fail = () => new ApiError(0, "Could not reach");
+    const offline = (await notes.open(args)) as { markdown: string };
+    assert.ok(offline.markdown.startsWith(SAVED_COPY_LINE));
+    assert.ok(offline.markdown.includes("one();"));
+  });
+
+  it("says no, and keeps nothing, when the site cannot be reached or the account changed", async () => {
+    const t = setup({ fail: () => new ApiError(0, "Could not reach") });
+    const first = await t.build();
+    assert.equal(await first.notes.save(args), false);
+    await assert.rejects(stat(join(first.storage, "notes")));
+    let calls = 0;
+    const switched = setup({ account: () => (++calls <= 1 ? "alice" : "bob") });
+    const second = await switched.build();
+    assert.equal(await second.notes.save(args), false);
+    await assert.rejects(stat(join(second.storage, "notes")));
+  });
+});

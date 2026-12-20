@@ -32,6 +32,7 @@ import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
+import { downloadLine, type PackResult } from "./offline-pack.ts";
 import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
@@ -83,7 +84,15 @@ export async function activate(
     who: (site) => tokens.account(site),
     set: lastOpened.set,
   });
+  // The last "Download for offline" result per section: shown on its row until VS Code restarts.
+  const downloads = new Map<string, PackResult>();
   const model = createTreeModel({
+    sectionNote: (site, sectionId) => {
+      const r = downloads.get(`${site}|${sectionId}`);
+      return r && downloadLine(r);
+    },
+    sectionFailed: (site, sectionId) =>
+      downloads.get(`${site}|${sectionId}`)?.failed ?? [],
     continueRow: (site) => continuing.row(site),
     sites,
     tokens,
@@ -217,6 +226,11 @@ export async function activate(
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
     opened: (site, account, item) => void remember(site, account, item),
     who: (site) => tokens.account(site),
+    saveNotes: (args) => notes.save(args),
+    downloaded: (site, sectionId, result) => {
+      downloads.set(`${site}|${sectionId}`, result);
+      model.redraw();
+    },
     check: {
       api,
       attempts,
@@ -655,17 +669,18 @@ export async function activate(
     opened: (site, account, item) => void remember(site, account, item),
     log: (line) => output.appendLine(line),
   });
+  const notes = createNotes({
+    api,
+    who: (site) => tokens.account(site),
+    outline: (site, courseId) => model.outline(site, courseId),
+    courseRoot: (site, courseId) => labs.setupRoot(site, courseId),
+    storageRoot,
+    // The reading view does not run command links: "Try it" comes back through the URI handler.
+    linkBase: `${vscode.env.uriScheme}://${context.extension.id}`,
+    log: (line) => output.appendLine(line),
+  });
   const notesView = createNotesView({
-    notes: createNotes({
-      api,
-      who: (site) => tokens.account(site),
-      outline: (site, courseId) => model.outline(site, courseId),
-      courseRoot: (site, courseId) => labs.setupRoot(site, courseId),
-      storageRoot,
-      // The reading view does not run command links: "Try it" comes back through the URI handler.
-      linkBase: `${vscode.env.uriScheme}://${context.extension.id}`,
-      log: (line) => output.appendLine(line),
-    }),
+    notes,
     focus,
     opened: (site, account, item) => void remember(site, account, item),
     who: (site) => tokens.account(site),
@@ -790,6 +805,10 @@ export async function activate(
     ),
     vscode.commands.registerCommand(id("open"), openLessonRow),
     vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
+    vscode.commands.registerCommand(
+      id("downloadSection"),
+      labs.downloadSection,
+    ),
     vscode.commands.registerCommand(id("openLab"), labs.openLab),
     vscode.commands.registerCommand(id("continue"), async () => {
       const site = sites.active();

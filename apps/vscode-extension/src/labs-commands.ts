@@ -22,6 +22,12 @@ import {
 } from "./lab-run.ts";
 import { OpenFileError } from "./local-fs.ts";
 import { prefetchSuite } from "./lab-suite.ts";
+import {
+  downloadLine,
+  downloadSection,
+  sectionItems,
+  type PackResult,
+} from "./offline-pack.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import { refreshServerHistory } from "./server-history.ts";
@@ -60,6 +66,14 @@ export interface LabsDeps {
   opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
   /** The account signed in to the site now. */
   who?(site: string): Promise<string | undefined>;
+  /** Keeps a lesson's notes as a saved copy, for offline. */
+  saveNotes?(args: {
+    site: string;
+    courseId: string;
+    lessonId: string;
+  }): Promise<boolean>;
+  /** A section's download ended: its row shows the result. */
+  downloaded?(site: string, sectionId: string, result: PackResult): void;
 }
 
 /** Where Compare shows the online text. */
@@ -220,6 +234,75 @@ export function createLabs(deps: LabsDeps) {
           ` in ${join(root, courseFolder(outline.course))}` +
           (skipped.length ? `. Skipped: ${skipped.join(", ")}` : ""),
       );
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** Download for offline: a section's labs, checks and notes, and the outline, so the list works without the internet. */
+  async function downloadSectionOf(
+    site: string,
+    courseId: string,
+    sectionId: string,
+  ): Promise<void> {
+    try {
+      // Read again: a lesson locked since the row was drawn is never downloaded.
+      const outline = await model.outline(site, courseId, true);
+      const items = sectionItems(outline, sectionId);
+      if (items.labs.length + items.notes.length === 0)
+        return showInfo("This section has no labs or notes to download.");
+      const root = await pickRoot(site, courseId, {
+        kind: "course",
+        site,
+        courseId,
+      });
+      if (!root) return;
+      // The account is captured now and asked again before each item.
+      const account = await deps.who?.(site);
+      const result = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: "Downloading for offline…",
+          cancellable: true,
+        },
+        (progress, token) =>
+          serial(() =>
+            downloadSection(
+              {
+                ensureLab: async (location) =>
+                  known.add(
+                    (await setup.ensureLab(site, root, location)).folder,
+                  ),
+                prefetchSuite: (assignmentId) =>
+                  prefetchSuite(
+                    {
+                      api: { get: deps.api.get, account: deps.who },
+                      store: deps.check.suites,
+                    },
+                    site,
+                    assignmentId,
+                  ),
+                sealingKey: () => deps.check.sealingKey(site),
+                saveNotes: async (lessonId) =>
+                  (await deps.saveNotes?.({ site, courseId, lessonId })) ??
+                  false,
+                saveOutline: async () => {
+                  await model.outline(site, courseId, true);
+                },
+                report: (message) => progress.report({ message }),
+                cancelled: () => token.isCancellationRequested,
+                sameAccount: async () => (await deps.who?.(site)) === account,
+              },
+              items,
+            ),
+          ),
+      );
+      updateRunnable();
+      // Another account is signed in now: this result is not theirs to see.
+      if ((await deps.who?.(site)) !== account)
+        return showInfo("You switched accounts. The download was stopped.");
+      deps.downloaded?.(site, sectionId, result);
+      showInfo(downloadLine(result));
     } catch (error) {
       fail(error);
     }
@@ -608,6 +691,10 @@ export function createLabs(deps: LabsDeps) {
     setupCourse: (node: TreeNode) =>
       node.kind === "course"
         ? setupCourseOf(node.site, node.course.id)
+        : Promise.resolve(),
+    downloadSection: (node: TreeNode) =>
+      node.kind === "section"
+        ? downloadSectionOf(node.site, node.courseId, node.section.id)
         : Promise.resolve(),
     openLab,
     runFile,
