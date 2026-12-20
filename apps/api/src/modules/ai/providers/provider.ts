@@ -109,8 +109,57 @@ export interface AiScoreResult {
   usage: AiUsageCounts;
 }
 
+/** What a decision is about. Jev reads text only: files come as words. */
+export interface AiDecisionPart {
+  kind: "text";
+  text: string;
+}
+
+/**
+ * A closed-set question about the input. The model answers with a pick or
+ * a level and how sure it is, never with text (Jev).
+ */
+export type AiDecisionQuestion =
+  | {
+      type: "choice";
+      instructions: string;
+      /** Option id -> what it means. */
+      options: Record<string, string>;
+    }
+  | {
+      type: "score";
+      instructions: string;
+      /** The levels, lowest first. */
+      levels: string[];
+    };
+
+export type AiDecisionAnswer =
+  | {
+      type: "choice";
+      choice: string;
+      probabilities: Record<string, number>;
+      confidence: number;
+    }
+  | { type: "score"; score: number; confidence: number };
+
+export interface AiDecideRequest {
+  model: string;
+  input: AiDecisionPart[];
+  /** Question id -> question. All are answered against the same input. */
+  questions: Record<string, AiDecisionQuestion>;
+  signal?: AbortSignal;
+}
+
+export interface AiDecideResult {
+  answers: Record<string, AiDecisionAnswer>;
+  model: string;
+  usage: AiUsageCounts;
+}
+
 export interface AiProvider {
   generateJson(request: AiJsonRequest): Promise<AiJsonResult>;
   /** Only scoring providers (TypeSafe's Jev) have it. */
   score?(request: AiScoreRequest): Promise<AiScoreResult>;
+  /** Only scoring providers (Jev) have it: text in, closed answers out. */
+  decide?(request: AiDecideRequest): Promise<AiDecideResult>;
 }

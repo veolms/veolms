@@ -1,0 +1,18 @@
+# VeoLMS setup helper
+
+On-server AI setup and interactive feature settings for self-hosted [VeoLMS](https://veolms.org).
+Bundled into `deploy/veolms-setup.mjs` at release time and started by `deploy/helper.sh` (`./veolms ai`, `./veolms settings`).
+
+Guide: https://veolms.org/docs/self-host/ai · How it works: [ARCHITECTURE.md](ARCHITECTURE.md)
+
+## Develop
+
+```bash
+pnpm --filter veolms-deploy test        # unit tests, no network
+pnpm --filter veolms-deploy typecheck
+pnpm --filter veolms-deploy bundle      # dist/veolms-setup.mjs
+pnpm --filter veolms-deploy start -- --help
+```
+
+For a test server, `VEOLMS_INSTALL_COMMAND` replaces
+`curl -fsSL https://veolms.org/install | sh -s --`.

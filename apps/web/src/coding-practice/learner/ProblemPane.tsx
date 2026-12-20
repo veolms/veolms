@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/BookOpenText";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
@@ -18,8 +18,6 @@ import type {
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { TimeAgo } from "../../components/TimeAgo";
-import { DiscussionMarkdown } from "../../learning/discussion-editor/DiscussionMarkdown";
-import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import {
   useCodingSolution,
@@ -35,15 +33,16 @@ import {
   MONO,
   PanelTabs,
 } from "../shared/ui";
+import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
+import {
+  CHECKING_TEXT,
+  COULD_NOT_CHECK_TEXT,
+  DIFFERENT_TEXT,
+} from "./serverCheck";
 import { clock } from "./usePracticeTimer";
 
 export type ProblemTab = "problem" | "editorial" | "submissions" | "result";
-
-function Markdown({ text, label }: { text: string; label: string }) {
-  const content = useMemo(() => createDiscussionDraft(text), [text]);
-  return <DiscussionMarkdown content={content} label={label} />;
-}
 
 function Examples({ lesson }: { lesson: CodingLesson }) {
   const { tests, entry } = lesson.exercise;
@@ -174,7 +173,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
                 : `after ${left} more failed submit${left === 1 ? "" : "s"}`
             }
           >
-            <Markdown text={hint.body} label={`Hint ${index + 1}`} />
+            <PracticeMarkdown text={hint.body} label={`Hint ${index + 1}`} />
           </Disclosure>
         );
       })}
@@ -273,7 +272,7 @@ function EditorialPanel({ lesson }: { lesson: CodingLesson }) {
     <article className="grid gap-4">
       {solution.data.editorial.trim() ? (
         <div className="text-[0.9375rem]">
-          <Markdown text={solution.data.editorial} label="Editorial" />
+          <PracticeMarkdown text={solution.data.editorial} label="Editorial" />
         </div>
       ) : null}
       {solution.data.files.length ? (
@@ -295,6 +294,22 @@ function runtimeOf(submission: CodingSubmissionSummary): number | null {
   if (timed.length)
     return timed.reduce((sum, result) => sum + (result.ms ?? 0), 0);
   return submission.durationMs;
+}
+
+/** A submission's verdict word. A row the server is still checking, or could not check, is not a Wrong Answer. */
+function rowVerdict(
+  row: Pick<CodingSubmissionSummary, "status" | "passed" | "totalCount">,
+) {
+  if (row.status === "checking")
+    return { text: CHECKING_TEXT, className: "text-(--text)" };
+  if (row.status === "error")
+    return { text: COULD_NOT_CHECK_TEXT, className: "text-(--text)" };
+  if (!row.passed)
+    return { text: "Wrong Answer", className: "text-(--code-fail)" };
+  return {
+    text: row.totalCount === 0 ? "Done" : "Accepted",
+    className: "text-(--code-pass)",
+  };
 }
 
 function SubmissionDetail({
@@ -326,14 +341,8 @@ function SubmissionDetail({
         All submissions
       </button>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3
-          className={`text-lg font-bold ${submission.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
-        >
-          {submission.passed
-            ? submission.totalCount === 0
-              ? "Done"
-              : "Accepted"
-            : "Wrong Answer"}
+        <h3 className={`text-lg font-bold ${rowVerdict(submission).className}`}>
+          {rowVerdict(submission).text}
         </h3>
         <span className="text-sm text-(--text-secondary)">
           {submission.passedCount} / {submission.totalCount} tests passed
@@ -470,13 +479,9 @@ function SubmissionsList({
             className={`flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 text-left hover:bg-(--hover) ${FOCUS_RING}`}
           >
             <span
-              className={`min-w-28 text-sm! font-bold! ${row.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
+              className={`min-w-28 text-sm! font-bold! ${rowVerdict(row).className}`}
             >
-              {row.passed
-                ? row.totalCount === 0
-                  ? "Done"
-                  : "Accepted"
-                : "Wrong Answer"}
+              {rowVerdict(row).text}
             </span>
             <span className="text-xs text-(--text-secondary) tabular-nums">
               {row.passedCount}/{row.totalCount}
@@ -509,6 +514,13 @@ export interface SubmitResult {
   attempts: number;
   /** Still being sent (offline): shown from the run on this device. */
   pending: boolean;
+  /**
+   * Node and function labs, a run that passed on this device: "sending"
+   * (no reply yet, counts from this device), "checking" (the server is
+   * re-running it), "different" (the server's counts and failure) or
+   * "error" (it could not check).
+   */
+  serverState?: "sending" | "checking" | "different" | "error";
 }
 
 function ResultPanel({ result }: { result: SubmitResult | null }) {
@@ -517,6 +529,7 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
       <p className="text-sm text-(--muted)">Submit to see your result here.</p>
     );
   const done = result.totalCount === 0;
+  const state = result.serverState;
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -528,12 +541,24 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
             aria-hidden="true"
           />
         ) : null}
-        <h3
-          className={`text-xl font-bold ${result.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
-        >
-          {done ? "Done" : result.passed ? "Accepted" : "Wrong Answer"}
-        </h3>
-        {!done ? (
+        {state === "error" ? (
+          <p className="text-sm font-semibold text-(--text)">
+            {COULD_NOT_CHECK_TEXT}
+          </p>
+        ) : state === "sending" ? null : (
+          <h3
+            className={`text-xl font-bold ${state === "checking" ? "text-(--text)" : result.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
+          >
+            {state === "checking"
+              ? CHECKING_TEXT
+              : done
+                ? "Done"
+                : result.passed
+                  ? "Accepted"
+                  : "Wrong Answer"}
+          </h3>
+        )}
+        {!done && state !== "error" ? (
           <span className="text-sm text-(--text-secondary)">
             {result.passedCount} / {result.totalCount} tests passed
           </span>
@@ -542,6 +567,9 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
           <span className="text-xs text-(--muted)">Sending…</span>
         ) : null}
       </div>
+      {state === "different" ? (
+        <p className="text-sm text-(--text-secondary)">{DIFFERENT_TEXT}</p>
+      ) : null}
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         {!done ? (
           <div className="rounded-lg bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3 py-2">
@@ -701,7 +729,7 @@ export function ProblemPane({
               ) : null}
             </div>
             <div className="mt-4 text-[0.9375rem]">
-              <Markdown text={exercise.statement} label="Problem" />
+              <PracticeMarkdown text={exercise.statement} label="Problem" />
             </div>
             <Examples lesson={lesson} />
             {exercise.settings.bestOnDesktop ? (

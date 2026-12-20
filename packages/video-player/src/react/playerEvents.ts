@@ -4,7 +4,13 @@ export type PlayerPresentationEvent =
   | { type: "fullscreenchange"; detail: { active: boolean } }
   | { type: "pictureinpicturechange"; detail: { active: boolean } }
   | { type: "theaterchange"; detail: { active: boolean } }
-  | { type: "controlsvisibilitychange"; detail: { visible: boolean } };
+  | { type: "controlsvisibilitychange"; detail: { visible: boolean } }
+  | { type: "brightnesschange"; detail: { brightness: number } }
+  /**
+   * The person's volume became the phone's media volume (`active`), or went
+   * back to being the element's (`setSystemVolumeHandler`).
+   */
+  | { type: "systemvolumechange"; detail: { active: boolean } };
 
 /**
  * The video's speed was changed from outside the player (a browser

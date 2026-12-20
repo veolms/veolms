@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import {
@@ -66,6 +67,7 @@ import {
   stripLoginDialogParams,
 } from "../routing/routeAccess";
 import { useCurrentUser } from "../services/auth";
+import { useLearningProgressResumeContext } from "../services/learning-progress";
 import { useLearningCourse } from "../learning/useLearningCourse";
 import { staticCurriculumUrl } from "../courses/staticCurriculum";
 import type { AcademyStaticPageData } from "./academyStaticPageData";
@@ -75,6 +77,7 @@ import type { AcademyOutletContext } from "./academy-layout";
 import type { LearningMiniPlayerRequest } from "../learning/player/learningMiniPlayerTypes";
 import { getVideoPlaybackApiOrigin } from "../learning/videoPlaybackBootstrap";
 import { useMyQuizAssignments } from "../services/quizzes";
+import { LessonEditorTargetContext } from "../learning/lessonEditorTarget";
 
 export function meta({ location, matches, params }: Route.MetaArgs) {
   const descriptors = Object.entries(
@@ -262,6 +265,63 @@ export default function LearningRoute() {
   }, [targetLessonUuid, allApiLessons]);
 
   const lessonId = resolvedFromUuid ?? routeLessonId;
+
+  // The course's own address on a browser that has not opened the course
+  // (a new device, a new Chrome profile) has no lesson of its own to go to
+  // and opened the first. The server knows the one played last on any
+  // device: go there. Decided on arrival, by what this browser held then:
+  // the address is rewritten to the first lesson at once (below), and the
+  // lesson the server names comes a moment later. The number kept is the
+  // lesson this browser fell back to; if the learner has opened another
+  // by the time the server answers, they are left where they chose.
+  const arrivalLessonRef = useRef(new Map<string, number | false>());
+  if (courseSlug && typeof window !== "undefined") {
+    const arrivals = arrivalLessonRef.current;
+    if (!arrivals.has(courseSlug)) {
+      let held = true;
+      try {
+        held =
+          window.localStorage.getItem(
+            `veolms-last-lesson-${encodeURIComponent(courseSlug)}`,
+          ) !== null;
+      } catch {
+        // No storage to tell by: leave the lesson as it was.
+      }
+      arrivals.set(
+        courseSlug,
+        !hasExplicitLectureSlug && !targetLessonUuid && !held
+          ? routeLessonId
+          : false,
+      );
+    }
+  }
+  const arrivalLesson = courseSlug
+    ? (arrivalLessonRef.current.get(courseSlug) ?? false)
+    : false;
+  const resumeForFreshBrowser = useLearningProgressResumeContext(courseSlug, {
+    enabled: arrivalLesson !== false && Boolean(activeUser),
+  });
+  const resumeLessonNumber =
+    resumeForFreshBrowser.data?.resumeLesson?.lessonNumber ?? null;
+  useEffect(() => {
+    if (!courseSlug || arrivalLesson === false || !resumeLessonNumber) return;
+    // Only the first answer decides: later visits go by this browser.
+    arrivalLessonRef.current.set(courseSlug, false);
+    if (resumeLessonNumber === routeLessonId || routeLessonId !== arrivalLesson)
+      return;
+    void navigate(
+      `${getCoursePlayerPath(courseSlug, resumeLessonNumber)}${location.hash}`,
+      { replace: true, state: withKeepScroll(location.state) },
+    );
+  }, [
+    courseSlug,
+    arrivalLesson,
+    resumeLessonNumber,
+    routeLessonId,
+    location.hash,
+    location.state,
+    navigate,
+  ]);
   // Any link that names its lesson by id — a discussion deep link or a quiz
   // link from the Quizzes page or a notification — has to wait for the course
   // to load. Canonicalising earlier rewrote the address to the last-watched
@@ -307,6 +367,16 @@ export default function LearningRoute() {
           assignment.lessonId === apiLesson?.id,
       )
     : undefined;
+  // The open lesson's ids, for its card's "Open in VS Code" button.
+  const editorCourseId = courseOverview?.course?.id;
+  const editorLessonId = apiLesson?.id;
+  const editorTarget = useMemo(
+    () =>
+      editorCourseId && editorLessonId
+        ? { courseId: editorCourseId, lessonId: editorLessonId }
+        : null,
+    [editorCourseId, editorLessonId],
+  );
 
   useLayoutEffect(() => {
     if (!courseSlug) return;
@@ -494,37 +564,39 @@ export default function LearningRoute() {
         <link key={href} rel="modulepreload" href={href} />
       ))}
       <ChunkStylesheets hrefs={LEARNING_PLAYER_HOST_CSS_URLS} />
-      <LearningWorkspace
-        key={courseSlug}
-        courseSlug={courseSlug}
-        userId={learnerId}
-        lessonId={lessonId}
-        initialLessonView={requestedLessonView ?? "video"}
-        mobileBottomNavigation={mobileBottomNavigation}
-        onSelectLesson={selectLesson}
-        onOpenCourseOverview={openCourseOverview}
-        onOpenEditor={navigateTo}
-        onUnlockCourse={unlockCourse}
-        onOpenLogin={openLogin}
-        onMinimizeGestureChange={onLearningPlayerMinimizeGestureChange}
-        onMiniPlayerRestoreReady={onMiniPlayerRestoreReady}
-        persistentPlayerCourseRouteKey={courseSlug}
-        persistentPlayerLessonPath={`${location.pathname}${location.search}`}
-        persistentPlayerReturnPath={playerReturnPath}
-        courseNavigationActionLabel={
-          hasDiscussionReturnPath ? "Back to Discussions" : undefined
-        }
-        persistentPlayerMounted={persistentPlayerMounted}
-        registerPersistentPlayer={registerPersistentPlayer}
-        onMinimizePlayer={minimizePlayer}
-        deepLinkLessonUuid={deepLinkLessonUuid}
-        isDiscussionDeepLink={hasDiscussionDeepLink}
-        deepLinkRouteSettled={isDeepLinkRouteSettled}
-        noteDeepLinkId={noteDeepLinkId}
-        quizAssignment={quizAssignment ?? null}
-        quizAssignments={myQuizAssignments?.assignments ?? null}
-        quizAssignmentLoading={myQuizAssignmentsLoading}
-      />
+      <LessonEditorTargetContext.Provider value={editorTarget}>
+        <LearningWorkspace
+          key={courseSlug}
+          courseSlug={courseSlug}
+          userId={learnerId}
+          lessonId={lessonId}
+          initialLessonView={requestedLessonView ?? "video"}
+          mobileBottomNavigation={mobileBottomNavigation}
+          onSelectLesson={selectLesson}
+          onOpenCourseOverview={openCourseOverview}
+          onOpenEditor={navigateTo}
+          onUnlockCourse={unlockCourse}
+          onOpenLogin={openLogin}
+          onMinimizeGestureChange={onLearningPlayerMinimizeGestureChange}
+          onMiniPlayerRestoreReady={onMiniPlayerRestoreReady}
+          persistentPlayerCourseRouteKey={courseSlug}
+          persistentPlayerLessonPath={`${location.pathname}${location.search}`}
+          persistentPlayerReturnPath={playerReturnPath}
+          courseNavigationActionLabel={
+            hasDiscussionReturnPath ? "Back to Discussions" : undefined
+          }
+          persistentPlayerMounted={persistentPlayerMounted}
+          registerPersistentPlayer={registerPersistentPlayer}
+          onMinimizePlayer={minimizePlayer}
+          deepLinkLessonUuid={deepLinkLessonUuid}
+          isDiscussionDeepLink={hasDiscussionDeepLink}
+          deepLinkRouteSettled={isDeepLinkRouteSettled}
+          noteDeepLinkId={noteDeepLinkId}
+          quizAssignment={quizAssignment ?? null}
+          quizAssignments={myQuizAssignments?.assignments ?? null}
+          quizAssignmentLoading={myQuizAssignmentsLoading}
+        />
+      </LessonEditorTargetContext.Provider>
     </>
   );
 }

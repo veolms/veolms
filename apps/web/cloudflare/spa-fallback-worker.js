@@ -14,6 +14,10 @@ import {
   withCertificateMeta,
 } from "./certificate-meta.js";
 import { handleShortLink } from "./short-links.js";
+import {
+  allowEditorFraming,
+  isEditorEmbed,
+} from "../src/routing/securityHeaders.ts";
 
 // Without ".html": the asset server redirects the .html path to this one,
 // which cost a second fetch on every such page.
@@ -35,6 +39,13 @@ export default {
     // does not publish has to be a 404, not an HTML page with status 200
     // that the prober then tries to parse as that resource.
     if (url.pathname.startsWith("/.well-known/")) {
+      return new Response("Not found", { status: 404 });
+    }
+
+    // The build writes /editor/site.json (where the API is) for the VS Code
+    // extension. If it is missing the extension has to be told so: HTML here
+    // would be read as an answer that is not one.
+    if (url.pathname === "/editor/site.json") {
       return new Response("Not found", { status: 404 });
     }
 
@@ -71,6 +82,8 @@ export default {
       status: response.ok ? 200 : response.status,
       headers: response.headers,
     });
+    // A page shown inside the VS Code extension's panel may be framed by it.
+    if (isEditorEmbed(url)) allowEditorFraming(shell.headers);
     // A certificate's page gets its own title and link-preview tags.
     return isPageNavigation
       ? await withCertificateMeta(request, env, shell)

@@ -135,7 +135,11 @@ export function ConfirmDeleteModal({
       aria-labelledby="delete-modal-title"
       aria-describedby="delete-modal-description"
     >
-      <div className="delete-modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="delete-modal-card"
+        data-fixed-radius
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Close Button */}
         <button
           ref={closeBtnRef}

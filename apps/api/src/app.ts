@@ -10,6 +10,7 @@ import type { ApiPlugin } from "@veolms/api-core";
 import { config } from "./config.ts";
 import { registerAppHooks } from "./app-hooks.ts";
 import { registerBackgroundJobs } from "./background-jobs.ts";
+import { systemClock, type Clock } from "./lib/clock.ts";
 import { createServices, type AppServices } from "./services/index.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 
@@ -24,6 +25,12 @@ interface CreateAppOptions {
   logger?: FastifyServerOptions["logger"];
   /** Overridable so tests can supply stubs instead of real gateways. */
   services?: AppServices;
+  /**
+   * The clock the API reads. Every caller uses the system clock; the tests
+   * inject a mutable one so a learning day can be moved without touching
+   * the machine's clock.
+   */
+  clock?: Clock;
   /** Cloud-only plugins (passed from cloud's thin app). */
   plugins?: ApiPlugin<Database>[];
 }
@@ -40,8 +47,12 @@ export async function createApp({
   database,
   logger = true,
   services,
+  clock = systemClock,
   plugins,
 }: CreateAppOptions): Promise<FastifyInstance> {
+  if (config.NODE_ENV === "production" && clock !== systemClock) {
+    throw new Error("A non-system clock may only be used in tests.");
+  }
   return createVeoLMSApi({
     database,
     logger,
@@ -53,12 +64,14 @@ export async function createApp({
       registerBackgroundJobs(app, {
         database: opts.database,
         services: opts.services,
+        clock,
       }),
     routePluginOptions: (paymentEventQueue, appServices) =>
       ({
         prefix: "/v1",
         database,
         services: appServices,
+        clock,
         paymentEventQueue,
       }) satisfies RoutePluginOptions,
     plugins,

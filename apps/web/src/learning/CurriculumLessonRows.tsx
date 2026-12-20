@@ -147,6 +147,17 @@ interface CurriculumLessonRowsProps {
   lessonPractice?: LessonPracticeMarks;
   /** Lessons with published notes, and opening them. */
   lessonNotes?: LessonNotesMarks;
+  /**
+   * "Edit lesson" in a lesson card's More menu, for staff who may edit the
+   * course's lessons. Left out, or null for a lesson, and the row is not
+   * there.
+   */
+  editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
+  /**
+   * Someone is signed in (or remembered). Without it a lesson card has no
+   * More menu: its rows are for signed-in learners. Left out counts as yes.
+   */
+  viewerSignedIn?: boolean;
   portalContainer?: RefObject<HTMLElement | null>;
 }
 
@@ -262,6 +273,11 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
         : null,
     [hasNotes, notesActive, openNotes, number],
   );
+  const editLessonOf = rows.editLessonOf;
+  const editLesson = useMemo(
+    () => editLessonOf?.(number) ?? null,
+    [editLessonOf, number],
+  );
   const shared = {
     lesson,
     displayNumber: number - (rows.lessonNumberBase ?? 0),
@@ -287,6 +303,8 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
       resources={rows.lessonResources?.get(number)}
       resourceCourseKey={rows.resourceCourseKey}
       notes={notes}
+      editLesson={editLesson}
+      viewerSignedIn={rows.viewerSignedIn ?? true}
       hasQuiz={rows.quizLessonNumbers?.has(number) ?? false}
       quizActive={rows.activeQuizLesson === number}
       onOpenQuiz={rows.onOpenLessonQuiz}

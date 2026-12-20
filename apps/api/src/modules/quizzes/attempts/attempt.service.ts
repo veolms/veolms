@@ -13,6 +13,7 @@ import { cacheTags, createCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
 import { scopeOpensSection } from "../../access/index.ts";
 import { createAiService } from "../../ai/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import { createWrittenGradingService } from "../grading/written-grading.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
@@ -20,6 +21,7 @@ import { resolveQuizCharge } from "../../commerce/pricing/quiz-pricing.amount.ts
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import { isAdmin, type QuizServiceOptions } from "../shared/quiz.types.ts";
 import { cleanQuizTextAnswer } from "../shared/quiz.text.ts";
+import { stableShuffle } from "../shared/stable-shuffle.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import {
   ANSWER_SAVE_GRACE_MS,
@@ -66,23 +68,6 @@ function toIso(value: Date | null | undefined) {
   return value?.toISOString() ?? null;
 }
 
-function stableHash(value: string) {
-  let hash = 2_166_136_261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  return hash >>> 0;
-}
-
-function stableShuffle<T extends { id: string }>(items: T[], seed: string) {
-  return [...items].sort((left, right) => {
-    const hashDifference =
-      stableHash(`${seed}:${left.id}`) - stableHash(`${seed}:${right.id}`);
-    return hashDifference || left.id.localeCompare(right.id);
-  });
-}
-
 function isUniqueViolation(error: unknown) {
   return (
     typeof error === "object" &&
@@ -125,6 +110,8 @@ function checkRateLimit(
 
 export function createAttemptService(options: QuizServiceOptions) {
   const { database, accessService, courseService } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
   const findCourse = (courseId: string) =>
     courseService.findCourseById(courseId);
   const grading = createWrittenGradingService({
@@ -172,6 +159,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         "ASSIGNMENT_NOT_FOUND",
         "Quiz assignment not found.",
       );
+    // Raw findAssignment stays for the grading of attempts already submitted.
+    if (assignment.deleted_at)
+      throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
     return assignment;
   }
 
@@ -365,12 +355,24 @@ export function createAttemptService(options: QuizServiceOptions) {
   ) {
     const assignment = await getAssignment(assignmentId);
     const placement = await loadPlacement(assignment);
-    await assertAssignmentReleased(
-      placement,
-      userId,
-      roles,
-      assignment.quiz_id,
-    );
+    try {
+      await assertAssignmentReleased(
+        placement,
+        userId,
+        roles,
+        assignment.quiz_id,
+      );
+    } catch (error) {
+      // The quiz may have been deleted after the link was read live: that is
+      // "removed" (410), not "not found".
+      if (
+        error instanceof AppError &&
+        error.statusCode === 404 &&
+        (await repo.findAssignment(database, assignmentId))?.deleted_at
+      )
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+      throw error;
+    }
     await assertAssignmentAccess(
       assignment,
       placement,
@@ -400,24 +402,12 @@ export function createAttemptService(options: QuizServiceOptions) {
         now,
         ANSWER_SAVE_GRACE_MS,
       );
-      if (stillOpen && existing.quiz_version_id === version.id)
-        return buildAttempt(existing, assignment);
-      if (stillOpen) {
-        // Open on a version the assignment has since moved away from. The
-        // move clears these out; this one was started while it happened.
-        // It goes the same way, and a fresh attempt on the current version
-        // is opened below under the same attempt number.
-        await repo.deleteOpenAttemptsOnOtherVersions(
-          database,
-          assignmentId,
-          version.id,
-          now,
-        );
-      } else {
-        // Time ran out on the previous attempt: grade what was saved
-        // before a new attempt is opened.
-        await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
-      }
+      // An attempt keeps the version it was started on, even when the
+      // assignment has moved on: the learner finishes what they began.
+      if (stillOpen) return buildAttempt(existing, assignment);
+      // Time ran out on the previous attempt: grade what was saved before
+      // a new attempt is opened.
+      await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
     }
     // The last attempt's written answers are still with the AI: its result
     // (and whether a new attempt is needed at all) is not known yet.
@@ -456,24 +446,30 @@ export function createAttemptService(options: QuizServiceOptions) {
         "You have used all allowed Quiz attempts.",
       );
     try {
-      const attempt = await repo.insertAttempt(database, {
-        id: crypto.randomUUID(),
-        assignment_id: assignmentId,
-        quiz_version_id: version.id,
-        user_id: userId,
-        attempt_number: attemptNumber,
-        status: "in_progress",
-        started_at: now,
-        expires_at: assignment.time_limit_seconds
-          ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
-          : null,
-        submitted_at: null,
-        score_obtained: null,
-        max_score: null,
-        score_percentage: null,
-        is_passed: null,
-        created_at: now,
-        updated_at: now,
+      // Locked live while the attempt is added: a removal waits for it, so no
+      // open attempt can appear after the removal has closed the open ones.
+      const attempt = await database.transaction().execute(async (trx) => {
+        if (!(await repo.lockLiveAssignment(trx, assignmentId)))
+          throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+        return await repo.insertAttempt(trx, {
+          id: crypto.randomUUID(),
+          assignment_id: assignmentId,
+          quiz_version_id: version.id,
+          user_id: userId,
+          attempt_number: attemptNumber,
+          status: "in_progress",
+          started_at: now,
+          expires_at: assignment.time_limit_seconds
+            ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
+            : null,
+          submitted_at: null,
+          score_obtained: null,
+          max_score: null,
+          score_percentage: null,
+          is_passed: null,
+          created_at: now,
+          updated_at: now,
+        });
       });
       return buildAttempt(attempt, assignment);
     } catch (error) {
@@ -667,7 +663,12 @@ export function createAttemptService(options: QuizServiceOptions) {
       );
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const locked = await repo.findAttemptForUpdate(trx, attemptId);
+      // Link first, then attempt: a removal waits for this save, or this
+      // save finds the link removed and writes nothing.
+      const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+      const locked = lockedRow?.attempt;
+      if (lockedRow && locked?.user_id === userId && !lockedRow.linkLive)
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
       if (
         !locked ||
         locked.user_id !== userId ||
@@ -733,6 +734,7 @@ export function createAttemptService(options: QuizServiceOptions) {
           repo.listKeyOptions(
             database,
             questions.map((question) => question.id),
+            { feedback: scope.revealAnswers },
           ),
           repo.listAnswers(database, attempt.id),
         ])
@@ -789,8 +791,9 @@ export function createAttemptService(options: QuizServiceOptions) {
     const graded = await database
       .transaction()
       .execute(async (trx): Promise<GradedAttempt | null> => {
-        const locked = await repo.findAttemptForUpdate(trx, attemptId);
-        if (!locked || locked.user_id !== userId)
+        const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+        const locked = lockedRow?.attempt;
+        if (!lockedRow || !locked || locked.user_id !== userId)
           throw new AppError(
             404,
             "ATTEMPT_NOT_FOUND",
@@ -804,6 +807,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         return await gradeLockedAttempt(trx, {
           attempt: locked,
           assignment,
+          linkLive: lockedRow.linkLive,
           // Closed now, after the AI check and the lock: the worker's wait
           // counts from here, so it never scores while this request does.
           now: new Date(),
@@ -818,8 +822,10 @@ export function createAttemptService(options: QuizServiceOptions) {
     if (!graded) return result(userId, attemptId);
     if (graded.outcome === "submitted") {
       await scoreNow(attemptId);
+      learningSignal.changed(userId, assignment.course_id);
       return result(userId, attemptId);
     }
+    learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
     return presentAttemptResult({ ...graded, assignment });
   }

@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Set up your academy · VeoLMS</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --canvas: #171b22;
+        --surface: #282f39;
+        --field: #1e242d;
+        --text: #f4f8ff;
+        --muted: #a6b9d4;
+        --accent: #7193ff;
+        --accent-hover: #5f82ee;
+        --on-accent: #07102a;
+        --danger: #fb7185;
+        --success: #4ade80;
+        --depth:
+          inset 0 1px 0 rgb(255 255 255 / 15%),
+          inset 1px 0 0 rgb(255 255 255 / 7%), 0 2px 6px rgb(0 0 0 / 50%),
+          0 14px 32px rgb(0 0 0 / 54%), 0 28px 56px rgb(0 0 0 / 30%);
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --canvas: #e9eef4;
+          --surface: #fbfdff;
+          --field: #f2f6fa;
+          --text: #111827;
+          --muted: #5f6f87;
+          --accent: #3154c8;
+          --accent-hover: #2945a6;
+          --on-accent: #fff;
+          --danger: #be123c;
+          --success: #15803d;
+          --depth:
+            inset 0 1px 0 #fff, 0 1px 2px rgb(15 23 42 / 6%),
+            0 8px 24px rgb(15 23 42 / 8%);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background:
+          radial-gradient(
+            60rem 30rem at 50% -10%,
+            color-mix(in srgb, var(--accent) 16%, transparent),
+            transparent
+          ),
+          var(--canvas);
+        color: var(--text);
+        font:
+          15px/1.6 Manrope,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        width: min(440px, 100%);
+        padding: 32px;
+        border-radius: 18px;
+        background: var(--surface);
+        box-shadow: var(--depth);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 18px;
+        margin-bottom: 24px;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        display: block;
+      }
+      h1 {
+        font-size: 22px;
+        line-height: 1.3;
+        margin: 0 0 6px;
+      }
+      p {
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .steps {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 22px;
+      }
+      .steps span {
+        flex: 1;
+        height: 4px;
+        border-radius: 99px;
+        background: var(--field);
+      }
+      .steps span.on {
+        background: var(--accent);
+      }
+      label {
+        display: block;
+        font-weight: 700;
+        font-size: 13px;
+        margin: 14px 0 6px;
+      }
+      input {
+        width: 100%;
+        padding: 11px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--field);
+        color: var(--text);
+        font: inherit;
+        box-shadow: inset 0 0 0 1px
+          color-mix(in srgb, var(--text) 9%, transparent);
+      }
+      input:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      button {
+        width: 100%;
+        margin-top: 22px;
+        padding: 12px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--accent);
+        color: var(--on-accent);
+        font: inherit;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button[disabled] {
+        opacity: 0.6;
+        cursor: progress;
+      }
+      .error {
+        color: var(--danger);
+        font-size: 13.5px;
+        margin-top: 12px;
+        min-height: 1em;
+      }
+      .done {
+        color: var(--success);
+        font-weight: 700;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      code {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="/setup/logo.svg" alt="" width="28" height="28" />VeoLMS
+      </div>
+      <div class="steps" aria-hidden="true">
+        <span id="s1"></span><span id="s2"></span>
+      </div>
+
+      <form id="step-token">
+        <h1>Set up your academy</h1>
+        <p>
+          Enter the setup key that the installer printed. You only do this once.
+        </p>
+        <label for="token">Setup key</label>
+        <input
+          id="token"
+          name="token"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+        <div class="hint">
+          Lost it? On your server run <code>./veolms setup-key</code>.
+        </div>
+        <button type="submit">Continue</button>
+        <div class="error" role="alert"></div>
+      </form>
+
+      <form id="step-admin" hidden>
+        <h1>Create your admin account</h1>
+        <p>This is you, the owner. You sign in with this email.</p>
+        <label for="name">Your name</label>
+        <input
+          id="name"
+          name="name"
+          autocomplete="name"
+          required
+          maxlength="100"
+        />
+        <label for="email">Email</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          required
+        />
+        <button type="submit">Create account and finish</button>
+        <div class="error" role="alert"></div>
+      </form>
+
+      <section id="step-done" hidden>
+        <h1 class="done">Your academy is ready</h1>
+        <p>
+          You are signed in as the admin. Next, the admin panel asks you to turn
+          on two-step sign-in.
+        </p>
+        <button type="button" id="open">Open my academy</button>
+      </section>
+    </main>
+
+    <script>
+      const steps = ["step-token", "step-admin", "step-done"];
+      function show(id) {
+        steps.forEach((s) => (document.getElementById(s).hidden = s !== id));
+        const index = steps.indexOf(id);
+        ["s1", "s2"].forEach((bar, i) =>
+          document
+            .getElementById(bar)
+            .classList.toggle("on", i <= index - (index === 2 ? 1 : 0)),
+        );
+        const first = document.querySelector("#" + id + " input");
+        if (first) first.focus();
+      }
+
+      async function call(path, body) {
+        const response = await fetch("/v1" + path, {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body ?? {}),
+        });
+        let data = null;
+        try {
+          data = await response.json();
+        } catch {}
+        if (!response.ok) {
+          const message = data?.error?.message || data?.message;
+          if (response.status === 403)
+            throw new Error(
+              "Setup is already finished. Sign in at the home page instead.",
+            );
+          if (response.status === 429)
+            throw new Error("Too many tries. Wait one minute and try again.");
+          if (response.status === 401 && path === "/auth/verify-token")
+            throw new Error(
+              "That setup key is not right. Copy it again from the installer.",
+            );
+          if (response.status === 401)
+            throw new Error(
+              "Your setup session expired. Reload this page and enter the key again.",
+            );
+          throw new Error(
+            message ||
+              "Something went wrong (" + response.status + "). Try again.",
+          );
+        }
+        return data;
+      }
+
+      function bind(formId, run, next) {
+        const form = document.getElementById(formId);
+        const error = form.querySelector(".error");
+        const button = form.querySelector("button");
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          error.textContent = "";
+          button.disabled = true;
+          try {
+            await run(new FormData(form));
+            show(next);
+          } catch (e) {
+            error.textContent = e.message;
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+
+      bind(
+        "step-token",
+        (f) =>
+          call("/auth/verify-token", { token: String(f.get("token")).trim() }),
+        "step-admin",
+      );
+      // The academy name was given to the installer; the server uses it when
+      // none is sent, so the page does not ask for it again.
+      let registered = false; // a retry after a later failure must not register twice
+      bind(
+        "step-admin",
+        async (f) => {
+          if (!registered) {
+            await call("/auth/creator/register", {
+              name: String(f.get("name")).trim(),
+              email: String(f.get("email")).trim(),
+            });
+            registered = true;
+          }
+          await call("/auth/academy", {});
+          await call("/auth/setup/finish");
+        },
+        "step-done",
+      );
+      document
+        .getElementById("open")
+        .addEventListener("click", () => location.assign("/"));
+
+      // The installer may print the key in the link's #fragment (never sent
+      // to the server). Take it, then remove it from the address bar.
+      const key = new URLSearchParams(location.hash.slice(1)).get("key");
+      if (key) {
+        document.getElementById("token").value = key;
+        history.replaceState(null, "", location.pathname);
+      }
+      show("step-token");
+    </script>
+  </body>
+</html>

@@ -1,0 +1,681 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import * as vscode from "vscode";
+
+import { createApi } from "./api.ts";
+import { createAttemptDocs } from "./attempt-docs.ts";
+import { createAttempts } from "./attempts.ts";
+import { createCheckMarks } from "./check-marks.ts";
+import { createMarksPort } from "./check-marks-port.ts";
+import { createCheckTerminal } from "./check-terminal.ts";
+import { createFocusMode, normPath } from "./focus-mode.ts";
+import { createLazyTerminal } from "./lazy-terminal.ts";
+import { createAuth } from "./auth.ts";
+import { platformOf } from "./bridge-host.ts";
+import { createDeepLink } from "./deeplink.ts";
+import { createDiscovery } from "./discovery.ts";
+import { FLAVOUR, id, siteFor } from "./flavour.ts";
+import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
+import { createLabSetup } from "./lab-setup.ts";
+import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
+import { createOutbox } from "./outbox.ts";
+import { createLabs } from "./labs-commands.ts";
+import { createLive, describeStatus, type LiveStatus } from "./live.ts";
+import { OpenFileError, createFileOpener } from "./open-file.ts";
+import { createPanel } from "./panel.ts";
+import { createPendingSetup } from "./pending-setup.ts";
+import { createWebviewView } from "./panel-view.ts";
+import { createStripView, writeInsideLab } from "./strip-view.ts";
+import { SiteList, normaliseSite } from "./sites.ts";
+import { createTokenStore } from "./tokens.ts";
+import { createTreeModel, type OpenArgs } from "./tree-model.ts";
+import { CoursesTreeProvider } from "./tree.ts";
+
+export async function activate(
+  context: vscode.ExtensionContext,
+): Promise<void> {
+  const fixedSite = siteFor(FLAVOUR, {
+    development: context.extensionMode === vscode.ExtensionMode.Development,
+    devSite: process.env.VEOLMS_DEV_SITE,
+  });
+  const sites = new SiteList(context.globalState, fixedSite);
+  const tokens = createTokenStore(context.secrets);
+  const discovery = createDiscovery({
+    fetch: (url, init) => fetch(url, init),
+    sites,
+  });
+  const api = createApi({
+    fetch: (url, init) => fetch(url, init),
+    tokens,
+    apiBase: (site) => discovery.apiBaseOf(site),
+    notify: (message) => void vscode.window.showInformationMessage(message),
+  });
+  const labResults = createLabResults();
+  const storageRoot = context.globalStorageUri.fsPath;
+  // Each signed-in account keeps its own attempts, so one learner's never show for another.
+  const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
+  const model = createTreeModel({
+    sites,
+    tokens,
+    api,
+    // A saved attempt survives a window reload; a result from this session counts too.
+    started: async (site, assignmentId) =>
+      labResults.get(assignmentId) !== undefined ||
+      (await attempts.list(`${site}|${assignmentId}`)).length > 0,
+  });
+  const provider = new CoursesTreeProvider(model);
+  const treeView = vscode.window.createTreeView(id("courses"), {
+    treeDataProvider: provider,
+  });
+  const syncDescription = () =>
+    void model.viewDescription().then((text) => {
+      treeView.description = text;
+    });
+  // Every refresh (start, sign in or out, site switch) can change who is shown.
+  const stopDescription = model.onDidChange(syncDescription);
+  syncDescription();
+  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
+  const confirm = async (message: string) =>
+    (await vscode.window.showWarningMessage(
+      message,
+      { modal: true },
+      "Yes",
+    )) === "Yes";
+  const showError = (message: string) =>
+    void vscode.window.showErrorMessage(message);
+  const showInfo = (message: string) =>
+    void vscode.window.showInformationMessage(message);
+  const auth = createAuth({
+    api,
+    tokens,
+    sites,
+    openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+    confirm,
+    showError,
+    showInfo,
+    now: Date.now,
+    fixedSite,
+  });
+
+  // Our own terminal, made the first time a lab is checked.
+  const terminal = createLazyTerminal(() =>
+    createCheckTerminal(FLAVOUR.displayName),
+  );
+  // Run & check has its own status bar item: page results never touch it.
+  const checkItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -2,
+  );
+  let fromRun = false;
+  const suites = createSuiteStore(storageRoot);
+  // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
+  const markPort = createMarksPort(() => {
+    const entry = checkMarks.entryFile();
+    if (entry)
+      void vscode.commands.executeCommand(
+        id("runCheck"),
+        vscode.Uri.file(entry),
+      );
+  });
+  const checkMarks = createCheckMarks(markPort);
+  const stripRef: { refresh?(labKey: string): void } = {};
+  // The outbox is made before the labs that own the run-check.
+  const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
+  // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
+  let streamState: LiveStatus["state"] = "off";
+  let streamSite: string | undefined;
+  const outbox = createOutbox({
+    root: storageRoot,
+    api,
+    now: Date.now,
+    log: (line) => output.appendLine(line),
+    // False (no window ready, or no local record): the outbox keeps the outcome and tells again.
+    onAnswer: async (labKey, attemptId, response, author) =>
+      (await labsRef.labs?.answer(labKey, attemptId, response, author)) ??
+      false,
+    // Through the run-check, so what the strip shows follows the stored status.
+    onRefused: async (labKey, attemptId, author) =>
+      (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
+  });
+  const labs = createLabs({
+    api,
+    signedInSite: async () => {
+      const site = sites.active();
+      return site && (await tokens.get(site)) ? site : undefined;
+    },
+    model,
+    setup: createLabSetup({ api }),
+    // Global storage: the window reloads onto a new folder, and workspace storage would not follow.
+    pending: createPendingSetup(context.globalState, Date.now),
+    workspaceState: context.workspaceState,
+    showInfo,
+    showError,
+    log: (line) => output.appendLine(line),
+    openRunTests: (args) => panel.open(args),
+    enterFocus: (lab) => focus.enter(lab),
+    suiteReady: (labKey) => stripRef.refresh?.(labKey),
+    check: {
+      api,
+      attempts,
+      outbox,
+      sealingKey: (site) => loadSealingKey({ api, store: suites }, site),
+      nodeVersion: (node) =>
+        new Promise<string>((resolve, reject) =>
+          execFile(node, ["-v"], { timeout: 5000 }, (error, stdout) =>
+            error ? reject(error) : resolve(stdout),
+          ),
+        ),
+      suites,
+      terminal,
+      harness: context.asAbsolutePath("check-harness.js"),
+      nodePath: async () => "node",
+      streamLive: (site) => streamState === "live" && streamSite === site,
+      refreshStrip: (labKey) => stripRef.refresh?.(labKey),
+      statusBar: {
+        get text() {
+          return checkItem.text;
+        },
+        set text(text: string) {
+          checkItem.text = text;
+        },
+        show: () => checkItem.show(),
+        hide: () => checkItem.hide(),
+      },
+      reportResult: (lab, passed, total) => {
+        if (lab.lessonId === null) return;
+        fromRun = true;
+        labResults.set(
+          {
+            site: lab.site,
+            courseId: lab.courseId,
+            lessonId: lab.lessonId,
+            assignmentId: lab.assignmentId,
+          },
+          passed,
+          total,
+        );
+        fromRun = false;
+      },
+      clearResult: (lab) => labResults.clear(lab.assignmentId),
+    },
+  });
+  labsRef.labs = labs;
+
+  // The status bar: the live stream's state, and where to look when it is not live.
+  const statusItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    0,
+  );
+  statusItem.command = id("showView");
+  const showStatus = (status: LiveStatus) => {
+    streamState = status.state;
+    streamSite = status.site;
+    if (status.reason)
+      output.appendLine(
+        `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
+      );
+    const view = describeStatus(status, undefined, FLAVOUR.displayName);
+    if (!view) return statusItem.hide();
+    statusItem.text = view.text;
+    statusItem.tooltip = view.tooltip;
+    statusItem.show();
+  };
+  // What the lab pages reported: a badge on the lab's row, and a status bar item.
+  const decorationsChanged = new vscode.EventEmitter<undefined>();
+  const resultItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -1, // just after the live item
+  );
+  const showResult = () => {
+    const latest = labResults.latest();
+    const view = statusFor(latest, FLAVOUR.displayName);
+    if (!latest || !view) return resultItem.hide();
+    resultItem.text = view.text;
+    resultItem.tooltip = view.tooltip;
+    resultItem.command = {
+      command: id("openLab"),
+      title: "Open lab",
+      arguments: [latest.args],
+    };
+    resultItem.show();
+  };
+  const stopResults = labResults.onChange(() => {
+    // A run's result shows in its own item, not in this one.
+    if (!fromRun) showResult();
+    decorationsChanged.fire(undefined);
+    model.redraw();
+  });
+  const live = createLive({
+    api,
+    // The stream follows the active site.
+    onLearningChanged: (courseId) => {
+      model.refresh(courseId);
+      const site = sites.active();
+      if (site) void labs.topUp(site, courseId);
+    },
+    onCodingChecked: (event, site) =>
+      void labs
+        .checked(site, event.assignmentId, event.attemptId)
+        .catch((error) =>
+          output.appendLine(
+            `[${new Date().toISOString()}] live: could not read a verdict — ${String(error)}`,
+          ),
+        ),
+    onReady: () => {
+      model.refresh();
+      void labs.flushAttempts();
+      // A verdict sent while the stream was down is asked for now.
+      void labs.reaskChecking();
+    },
+    onStatus: showStatus,
+    timers: {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    random: Math.random,
+    now: Date.now,
+  });
+  /** The stream follows the active site, and is open only while the learner is signed in to it. */
+  const syncLive = () => live.start(sites.active());
+
+  const saveFile = createFileOpener({
+    root: join(homedir(), FLAVOUR.displayName),
+    confirmOverwrite: async (file) =>
+      (
+        await vscode.window.showWarningMessage(
+          `${file} already exists with different text. Replace it with the page's version?`,
+          { modal: true },
+          { title: "Overwrite" },
+          { title: "Keep mine", isCloseAffordance: true },
+        )
+      )?.title === "Overwrite",
+    open: (file) =>
+      vscode.window.showTextDocument(vscode.Uri.file(file), {
+        viewColumn: vscode.ViewColumn.Beside,
+        preview: false,
+      }),
+  });
+  const panel = createPanel({
+    api,
+    createView: () => createWebviewView(context.extensionUri),
+    nonce: () => randomBytes(16).toString("hex"),
+    platform: () => platformOf(vscode.env.appName, vscode.version),
+    openFile: async (folder, path, content) => {
+      try {
+        await saveFile(folder, path, content);
+      } catch (error) {
+        showError(
+          error instanceof OpenFileError
+            ? error.message
+            : "The file could not be saved.",
+        );
+        throw error;
+      }
+    },
+    readLabFiles: (assignmentId) => labs.readLabFiles(assignmentId),
+    reportLabResult: (args, passed, total) =>
+      labResults.set(args, passed, total),
+    runLab: (args) => labs.runLab(args),
+    labResults,
+    openLab: (args) => labs.openLab(args),
+    openSite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
+    showInfo,
+  });
+  // A site a link names is added only once it has said where its API is.
+  const linkSites = {
+    list: () => sites.list(),
+    setActive: (origin: string) => sites.setActive(origin),
+    add: async (origin: string) => {
+      await discovery.discover(origin);
+      await sites.add(origin);
+    },
+  };
+  const deepLink = createDeepLink({
+    fixedSite,
+    sites: linkSites,
+    tokens,
+    startSignIn: (origin) => auth.startSignIn(origin),
+    confirm,
+    showError,
+    open: (args) => panel.open(args),
+    now: Date.now,
+  });
+
+  const signIn = async () => {
+    const site = sites.active();
+    if (!site) return addSite();
+    try {
+      // Asked again: a site can move its API.
+      await discovery.discover(site);
+    } catch (error) {
+      return showError((error as Error).message);
+    }
+    await auth.startSignIn(site);
+  };
+
+  const addSite = async () => {
+    const input = await vscode.window.showInputBox({
+      title: "Add a site",
+      prompt: `The address of your ${FLAVOUR.displayName} site, for example https://learn.example.com`,
+      validateInput: (value) => {
+        try {
+          normaliseSite(value);
+          return undefined;
+        } catch (error) {
+          return (error as Error).message;
+        }
+      },
+    });
+    if (!input) return;
+    const origin = normaliseSite(input);
+    try {
+      await discovery.discover(origin);
+    } catch (error) {
+      return showError((error as Error).message);
+    }
+    await sites.add(origin);
+    await sites.setActive(origin);
+    model.refresh();
+    syncLive();
+    await auth.startSignIn(origin);
+  };
+
+  const switchSite = async () => {
+    const list = sites.list();
+    if (list.length === 0) return addSite();
+    const picked = await vscode.window.showQuickPick(list, {
+      title: "Switch site",
+      placeHolder: sites.active(),
+    });
+    if (!picked) return;
+    await sites.setActive(picked);
+    model.refresh();
+    syncLive();
+  };
+
+  const signOut = async () => {
+    const site = sites.active();
+    if (!site) return;
+    await api.signOut(site);
+    live.signedOut(site);
+    void labs.accountChanged(site).catch(() => {});
+    model.refresh();
+    void vscode.window.showInformationMessage(`Signed out of ${site}`);
+  };
+
+  const attemptDocs = createAttemptDocs({
+    attempts,
+    scheme: `${FLAVOUR.name}-attempt`,
+    displayName: FLAVOUR.displayName,
+    terminal,
+    saveFiles: (folder) => labs.saveDirty(folder),
+    readFiles: async (lab) => {
+      const found = await labs.labForFile(join(lab.folder, lab.entry));
+      return found
+        ? (
+            await labs.readLabFiles(found.state.assignmentId, {
+              allowOffline: true,
+            })
+          ).files
+        : [];
+    },
+    writeFile: writeInsideLab,
+    openDiff: (left, right, title) =>
+      Promise.resolve(
+        vscode.commands.executeCommand(
+          "vscode.diff",
+          vscode.Uri.from({ scheme: `${FLAVOUR.name}-attempt`, path: left }),
+          vscode.Uri.file(right),
+          title,
+        ),
+      ).then(() => undefined),
+    pickFile: async (paths) =>
+      vscode.window.showQuickPick(paths, {
+        title: "Compare another file with attempt",
+      }),
+  });
+  const strip = createStripView({
+    nonce: () => randomBytes(16).toString("hex"),
+    labForFile: labs.labForFile,
+    suites,
+    attempts,
+    docs: attemptDocs,
+    onCheckState: labs.onCheckState,
+  });
+  stripRef.refresh = strip.refresh;
+  context.subscriptions.push(strip.register(), checkItem);
+  // The status bar shows the result of the lab on screen, not of another one.
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(async (e) => {
+      if (e?.document.uri.scheme !== "file") return;
+      const found = await labs.labForFile(e.document.uri.fsPath);
+      if (found)
+        labs.showStatusFor(`${found.state.site}|${found.state.assignmentId}`);
+    }),
+  );
+  const focusItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    -3,
+  );
+  focusItem.text = `${FLAVOUR.displayName} focus · Esc Esc to leave`;
+  focusItem.command = id("leaveFocus");
+  const focus = createFocusMode({
+    commands: vscode.commands,
+    state: context.globalState,
+    tabs: {
+      open: () =>
+        vscode.window.tabGroups.all.flatMap((g) =>
+          g.tabs.flatMap((t) =>
+            // Only real files: untitled, git: and settings tabs are neither saved nor closed.
+            t.input instanceof vscode.TabInputText &&
+            t.input.uri.scheme === "file"
+              ? [
+                  {
+                    path: t.input.uri.fsPath,
+                    dirty: t.isDirty,
+                    active: g.isActive && t.isActive,
+                  },
+                ]
+              : [],
+          ),
+        ),
+      close: async (paths) => {
+        const wanted = new Set(paths.map((p) => normPath(p)));
+        const tabs = vscode.window.tabGroups.all
+          .flatMap((g) => g.tabs)
+          .filter(
+            (t) =>
+              t.input instanceof vscode.TabInputText &&
+              t.input.uri.scheme === "file" &&
+              wanted.has(normPath(t.input.uri.fsPath)),
+          );
+        await vscode.window.tabGroups.close(tabs);
+      },
+      show: async (paths, active) => {
+        for (const p of paths)
+          if (p !== active)
+            await vscode.window.showTextDocument(vscode.Uri.file(p), {
+              preview: false,
+              preserveFocus: true,
+            });
+        if (active)
+          await vscode.window.showTextDocument(vscode.Uri.file(active), {
+            preview: false,
+          });
+      },
+    },
+    activityBar: {
+      saved: () =>
+        vscode.workspace
+          .getConfiguration("workbench")
+          .inspect("activityBar.location")?.globalValue,
+      // Global, never Workspace: that would write .vscode/settings.json into the lab folder.
+      set: async (value) => {
+        await vscode.workspace
+          .getConfiguration("workbench")
+          .update(
+            "activityBar.location",
+            value,
+            vscode.ConfigurationTarget.Global,
+          );
+      },
+    },
+    folders: () =>
+      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    status: {
+      show: () => focusItem.show(),
+      hide: () => focusItem.hide(),
+    },
+    reveal: async () => {
+      terminal.show();
+      await vscode.commands.executeCommand(`${id("strip")}.focus`);
+      await vscode.commands.executeCommand(
+        "workbench.action.focusActiveEditorGroup",
+      );
+    },
+  });
+  context.subscriptions.push(focusItem);
+  try {
+    // Before labs.resume(), so a resumed openLab cannot race the restore.
+    await focus.restoreIfLeftOpen();
+  } catch (error) {
+    output.appendLine(
+      `Could not restore the layout after focus mode: ${String(error)}`,
+    );
+  }
+  syncLive();
+  labs.updateRunnable();
+  void labs.resume();
+  void labs.syncAll();
+  void labs.flushAttempts();
+  void labs.reaskChecking();
+  // Sealed attempts that could not be sent yet are tried again every minute.
+  const attemptsTimer = setInterval(() => {
+    void (async () => {
+      if ((await labs.pendingAttempts()) > 0) await labs.flushAttempts();
+    })().catch(() => {});
+  }, 60_000);
+  context.subscriptions.push(
+    { dispose: () => clearInterval(attemptsTimer) },
+    provider,
+    labs,
+    statusItem,
+    resultItem,
+    decorationsChanged,
+    { dispose: stopResults },
+    vscode.window.registerFileDecorationProvider({
+      onDidChangeFileDecorations: decorationsChanged.event,
+      provideFileDecoration: (uri) => {
+        const found = decorationFor(uri.toString(), labResults);
+        return (
+          found &&
+          new vscode.FileDecoration(
+            found.badge,
+            found.tooltip,
+            new vscode.ThemeColor(found.color),
+          )
+        );
+      },
+    }),
+    output,
+    { dispose: () => live.stop() },
+    vscode.workspace.onDidSaveTextDocument((doc) => labs.saved(doc.uri.fsPath)),
+    treeView,
+    { dispose: stopDescription },
+    vscode.window.registerUriHandler({
+      handleUri: async (uri) => {
+        const parts = { path: uri.path, query: uri.query };
+        try {
+          if (parts.path === "/open") {
+            await deepLink.handleUri(parts);
+          } else {
+            await auth.handleUri(parts);
+          }
+        } catch (error) {
+          showError(
+            error instanceof Error ? error.message : "The link did not work.",
+          );
+        }
+        model.refresh();
+        syncLive();
+        for (const site of sites.list())
+          void labs.accountChanged(site).catch(() => {});
+        void labs.syncAll();
+        void labs.flushAttempts();
+        if (parts.path !== "/open") await deepLink.resume();
+      },
+    }),
+    {
+      dispose: api.onSignedOut(({ site }) => {
+        live.signedOut(site);
+        void labs.accountChanged(site).catch(() => {});
+        model.refresh();
+      }),
+    },
+
+    ...(fixedSite
+      ? []
+      : [
+          vscode.commands.registerCommand(id("addSite"), addSite),
+          vscode.commands.registerCommand(id("switchSite"), switchSite),
+        ]),
+    vscode.commands.registerCommand(id("signIn"), signIn),
+    vscode.commands.registerCommand(id("signOut"), signOut),
+
+    vscode.commands.registerCommand(id("refresh"), () => {
+      model.refresh();
+      // A site that had live updates off is asked again.
+      syncLive();
+    }),
+    vscode.commands.registerCommand(
+      id("lockedInfo"),
+      (text: string) => void vscode.window.showInformationMessage(text),
+    ),
+    vscode.commands.registerCommand(id("open"), async (args: OpenArgs) => {
+      await panel.open(args);
+      // After the quiz is on screen; never delays or fails it.
+      void labs.quizOpened(args);
+    }),
+    vscode.commands.registerCommand(id("setupCourse"), labs.setupCourse),
+    vscode.commands.registerCommand(id("openLab"), labs.openLab),
+    vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
+    vscode.commands.registerCommand(id("enterFocus"), async () => {
+      const file = vscode.window.activeTextEditor?.document.uri;
+      const found =
+        file?.scheme === "file"
+          ? await labs.labForFile(file.fsPath)
+          : undefined;
+      if (found)
+        await focus.enter({
+          folder: found.folder,
+          files: Object.keys(found.state.files).map((f) =>
+            join(found.folder, f),
+          ),
+        });
+    }),
+    vscode.commands.registerCommand(id("leaveFocus"), () => focus.leave()),
+    { dispose: () => terminal.dispose() },
+    markPort,
+    labs.onCheckState((e) => {
+      if (e.state.phase === "finished")
+        checkMarks.finished({
+          folder: e.state.folder,
+          entry: e.state.entry,
+          showHiddenInputs: e.state.showHiddenInputs,
+          results: e.state.report.results,
+        });
+    }),
+    vscode.commands.registerCommand(id("runFile"), labs.runFile),
+    vscode.commands.registerCommand(id("reload"), () => panel.reload()),
+    vscode.commands.registerCommand(id("showView"), () =>
+      vscode.commands.executeCommand(
+        `workbench.view.extension.${FLAVOUR.name}`,
+      ),
+    ),
+  );
+}
+
+export function deactivate(): void {}

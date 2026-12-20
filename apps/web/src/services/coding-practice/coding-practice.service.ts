@@ -1,5 +1,6 @@
 import {
   codingAiStreamEventSchema,
+  codingAssignmentSchema,
   codingAssignmentAnalyticsSchema,
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
@@ -12,12 +13,16 @@ import {
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   lecturePracticeResponseSchema,
+  restoreResultSchema,
   saveCodingDraftResponseSchema,
   submitCodingResponseSchema,
   type CreateCodingExerciseRequest,
   type PublishCodingExerciseRequest,
+  type RestoreCodingExerciseRequest,
+  type RestoreResult,
   type SaveCodingDraftRequest,
   type SubmitCodingRequest,
+  type UpdateCodingAssignmentPlacementRequest,
   type UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { api, getApiError, getApiRequestUrl } from "../../lib/api-client";
@@ -122,9 +127,30 @@ export const codingPracticeService = {
         payload,
       ),
     ),
+  /** Moves a lab between the lesson's lab list and its notes only. */
+  updatePlacement: async (
+    assignmentId: string,
+    payload: UpdateCodingAssignmentPlacementRequest,
+  ) =>
+    codingAssignmentSchema.parse(
+      await api.patch<unknown>(
+        `/coding-assignments/${id(assignmentId)}/placement`,
+        payload,
+      ),
+    ),
   deleteExercise: async (exerciseId: string) => {
     await api.delete<unknown>(`/coding-exercises/${id(exerciseId)}`);
   },
+  restoreExercise: async (
+    exerciseId: string,
+    payload: RestoreCodingExerciseRequest,
+  ): Promise<RestoreResult> =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/coding-exercises/${id(exerciseId)}/restore`,
+        payload,
+      ),
+    ),
   getAnalytics: async (assignmentId: string) =>
     codingAssignmentAnalyticsSchema.parse(
       await api.get<unknown>(

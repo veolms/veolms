@@ -1,6 +1,7 @@
-import type { ChatSenderRole } from "@veolms/contracts";
+import type { ChatSenderRole, ChatStartDirectRequest } from "@veolms/contracts";
 import { isAssistantUserId, isSystemNoticesUserId } from "@veolms/database";
 
+import { createMessagesService } from "../messages/messages.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { directKey } from "../shared/chat.access.ts";
 import { listPlatformPermissionHolders } from "../../authorization/index.ts";
@@ -15,12 +16,42 @@ const CANDIDATE_COURSES = 10;
 /** People a New chat search checks (each against the private-chat rules). */
 const SEARCH_LIMIT = 25;
 
+type FirstMessage = NonNullable<ChatStartDirectRequest["message"]>;
+
+/**
+ * Sends the first message into a chat just opened. When the send fails, a
+ * chat this request created is removed again if it is still empty, so a
+ * refused message leaves no empty chat (or request) behind, while a message
+ * another request sent into it meanwhile is kept; an existing chat is left
+ * as it was. `removeIfEmpty` must check emptiness itself, atomically.
+ */
+export async function sendIntoOpenedRoom<T>(
+  created: boolean,
+  send: () => Promise<T>,
+  removeIfEmpty: () => Promise<unknown>,
+  onCleanupFailed: (error: unknown) => void,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (created) await removeIfEmpty().catch(onCleanupFailed);
+    throw error;
+  }
+}
+
 /**
  * Private chats (CHAT_ROOM_PLAN.md §4.3, decision 1: "course peers").
  * Learner → learner chats start as a request the other person accepts,
  * declines or blocks; anything involving staff opens straight away.
  */
-export function createDirectService(runtime: ChatRuntime) {
+export function createDirectService(
+  runtime: ChatRuntime,
+  // The normal send path: same checks, realtime, pushes and receipts.
+  messages: Pick<
+    ReturnType<typeof createMessagesService>,
+    "send"
+  > = createMessagesService(runtime),
+) {
   const { database, repository, access } = runtime;
   const views = createRoomViews(runtime);
 
@@ -30,6 +61,20 @@ export function createDirectService(runtime: ChatRuntime) {
     } catch {
       // Best effort.
     }
+  }
+
+  /**
+   * Tells both people's open streams about a chat, once, before its first
+   * message is published, so the other person has joined it when it comes.
+   * Only once a message is saved: a refused one announces nothing.
+   */
+  function announcer(roomId: string, userIds: [string, string]) {
+    let announced = false;
+    return async () => {
+      if (announced) return;
+      announced = true;
+      await publish({ type: "added", roomId, userIds });
+    };
   }
 
   async function staffRole(userId: string): Promise<ChatSenderRole> {
@@ -46,10 +91,13 @@ export function createDirectService(runtime: ChatRuntime) {
   async function newChatBlocker(
     userId: string,
     peerId: string,
+    teamToTeam = false,
   ): Promise<"blocked" | "staffFirst" | "notAllowed" | null> {
     if ((await repository.blocksBetween(database, userId, peerId)).length > 0) {
       return "blocked";
     }
+    // Two team members (a task being forwarded) need no learner rules.
+    if (teamToTeam) return null;
     // Learners don't open chats with their instructors or admins: staff
     // write first (the chat then exists and the learner can reply).
     if (
@@ -95,7 +143,7 @@ export function createDirectService(runtime: ChatRuntime) {
     async card(userId: string, peerId: string) {
       if (
         isAssistantUserId(peerId) &&
-        !(await access.canUseAssistant(database, userId))
+        !(await access.canUseAssistant(database, userId, peerId))
       ) {
         throw ChatErrors.userNotFound();
       }
@@ -163,6 +211,13 @@ export function createDirectService(runtime: ChatRuntime) {
         },
         directRoomId,
         messageBlocked,
+        // Same privacy rule as a chat's header, which only exists where a
+        // private chat does or may: null when either hides it, or when you
+        // may not message them.
+        peerPresence:
+          self || (messageBlocked !== null && !directRoomId)
+            ? null
+            : await views.presenceBetween(database, userId, peerId),
         blockedByMe: blocks.some((b) => b.blocker_id === userId),
         commonGroups: groups.slice(0, 20).map((row) => ({
           id: row.id,
@@ -175,8 +230,16 @@ export function createDirectService(runtime: ChatRuntime) {
       };
     },
 
-    /** Opens (or returns) the private chat with `peerId`. */
-    async start(userId: string, peerId: string) {
+    /**
+     * Opens (or returns) the private chat with `peerId`, and sends `first`
+     * into it when given.
+     */
+    async start(
+      userId: string,
+      peerId: string,
+      first?: FirstMessage,
+      options: { teamToTeam?: boolean } = {},
+    ) {
       if (peerId === userId) throw ChatErrors.self();
       // Assistant chats open only through the assistant's own route, which
       // checks who may use it; here the assistant does not exist.
@@ -205,14 +268,26 @@ export function createDirectService(runtime: ChatRuntime) {
             deleted_at: null,
           });
         }
+        // A chat with no messages yet may be one another request just
+        // opened and has not announced: announce it before this message.
+        const message = first
+          ? (
+              await messages.send(userId, existing.id, first, {
+                ...(existing.last_message_at === null && {
+                  beforePublish: announcer(existing.id, [userId, peerId]),
+                }),
+              })
+            ).message
+          : undefined;
         const ctx = await views.assertCanRead(database, userId, existing.id);
         return {
           room: await views.detail(database, userId, ctx),
           created: false,
+          ...(message && { message }),
         };
       }
 
-      const blocker = await newChatBlocker(userId, peerId);
+      const blocker = await newChatBlocker(userId, peerId, options.teamToTeam);
       if (blocker === "blocked") throw ChatErrors.blocked();
       if (blocker === "staffFirst") throw ChatErrors.staffFirst();
       if (blocker === "notAllowed") throw ChatErrors.directNotAllowed();
@@ -221,7 +296,7 @@ export function createDirectService(runtime: ChatRuntime) {
       const settings = await repository.getSettings(database);
 
       // Learner ↔ learner: a request, limited per day.
-      const isRequest = !userStaff && !peerStaff;
+      const isRequest = !options.teamToTeam && !userStaff && !peerStaff;
       if (isRequest) {
         const sent = await repository.countDirectRequestsSince(
           database,
@@ -250,15 +325,39 @@ export function createDirectService(runtime: ChatRuntime) {
           state: isRequest ? "pending" : "active",
         },
       ]);
-      if (created) {
-        await publish({
-          type: "added",
-          roomId: roomRow.id,
-          userIds: [userId, peerId],
-        });
-      }
+      // Announced only once the first message is saved (a refused one
+      // removes the chat unseen), and before that message is published, so
+      // the other person's stream has joined the chat when it arrives.
+      // Also when another request won the insert and has not announced yet:
+      // a chat with no messages is announced by whoever sends into it.
+      const announce =
+        created || roomRow.last_message_at === null
+          ? announcer(roomRow.id, [userId, peerId])
+          : async () => {};
+      const message = first
+        ? (
+            await sendIntoOpenedRoom(
+              created,
+              () =>
+                messages.send(userId, roomRow.id, first, {
+                  beforePublish: announce,
+                }),
+              () => repository.deleteRoomIfEmpty(database, roomRow.id),
+              (error) =>
+                runtime.logger.warn(
+                  { err: error, roomId: roomRow.id },
+                  "Chat left empty by a refused first message could not be removed",
+                ),
+            )
+          ).message
+        : undefined;
+      await announce();
       const ctx = await views.assertCanRead(database, userId, roomRow.id);
-      return { room: await views.detail(database, userId, ctx), created };
+      return {
+        room: await views.detail(database, userId, ctx),
+        created,
+        ...(message && { message }),
+      };
     },
 
     async accept(userId: string, roomId: string) {

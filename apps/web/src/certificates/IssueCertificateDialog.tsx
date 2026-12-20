@@ -11,6 +11,7 @@ import {
   useIssueCertificate,
 } from "../services/certificates";
 import { certificateInputClass } from "./certificateUi";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 /** The most learners the search answers with at once. */
 const SHOWN = 30;
@@ -64,15 +65,17 @@ export function IssueCertificateDialog({
   const items = candidates.data?.items ?? [];
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out] max-[480px]:items-end max-[480px]:p-0"
+    <ModalOverlay
+      tone="editor"
+      bottomBelow="480"
+      flushBelow="480"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
     >
       <div
-        className="relative flex max-h-[min(640px,calc(100dvh-2rem))] w-full max-w-[520px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[88dvh] max-[480px]:rounded-b-none"
+        className="relative flex max-h-[min(640px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[520px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[min(88dvh,calc(100dvh-var(--app-inset-top)))] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 p-5 pb-3">
@@ -229,7 +232,7 @@ export function IssueCertificateDialog({
           ) : null}
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

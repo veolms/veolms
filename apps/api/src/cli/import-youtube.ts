@@ -22,7 +22,6 @@ import {
 } from "../modules/auth/shared/auth.constants.ts";
 import { slugify } from "../modules/courses/shared/courses.utils.ts";
 import * as courseRepo from "../modules/courses/course/course.repository.ts";
-import { seedDefaultIncludes } from "../modules/courses/includes/includes.service.ts";
 import * as configRepo from "../modules/courses/configuration/configuration.repository.ts";
 import * as mediaRepo from "../modules/media/media.repository.ts";
 import {
@@ -45,7 +44,11 @@ import {
   assertEnoughDiskSpace,
   resolveImportScratchRoot,
 } from "../lib/media-tools/disk.ts";
-import { readAvc1CodecString, toFfmpegPath } from "../lib/media-tools/fmp4.ts";
+import {
+  FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
+  readAvc1CodecString,
+  toFfmpegPath,
+} from "../lib/media-tools/fmp4.ts";
 
 // ANSI colors
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -1130,6 +1133,7 @@ async function packageDirectHls(
         "independent_segments",
         "-hls_fmp4_init_filename",
         initSegmentName,
+        ...FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
         // ffmpeg writes the init segment next to the playlist only when it
         // can split the playlist path on "/": with Windows backslashes it
         // lands in the working directory instead.
@@ -1879,7 +1883,6 @@ ${bold("Examples:")}
         created_at: now,
         updated_at: now,
       });
-      await seedDefaultIncludes(database, courseId);
 
       // If requested published, update status and published_at
       if (cliArgs.status === "published") {

@@ -14,5 +14,6 @@ export {
   isPlainRead,
   isReadCopyPreferred,
   preferReadCopy,
+  withPrimary,
   withReadCopy,
 } from "./routing.ts";

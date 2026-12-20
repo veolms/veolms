@@ -296,7 +296,8 @@ export function createThreadsService(
 
   const normalizeNotesWorkspaceSort = (
     sort: ListLearningThreadsQuery["sort"] | undefined,
-  ): "latest" | "activity" => (sort === "activity" ? "activity" : "latest");
+  ): "latest" | "oldest" | "activity" =>
+    sort === "activity" ? "activity" : sort === "oldest" ? "oldest" : "latest";
 
   function mapThreadRow(
     row: ThreadRowWithAuthor,
@@ -810,6 +811,18 @@ export function createThreadsService(
         roles: query.roles || [],
       };
       const tab = query.tab || "q-and-a";
+      // The course filter may pick several courses; one is the usual
+      // single-course case.
+      const pickedCourseIds = query.courseIds?.length
+        ? [...new Set(query.courseIds)]
+        : null;
+      if (pickedCourseIds?.length === 1 && !query.courseId) {
+        query = { ...query, courseId: pickedCourseIds[0] };
+      }
+      const severalCourses =
+        pickedCourseIds && pickedCourseIds.length > 1 && !query.courseId
+          ? pickedCourseIds
+          : null;
       // Anyone on the team may have something to moderate; which courses,
       // if any, is the permission check in listStaffReadableCourseIds.
       const isStaff = actor.roles.some((r) => r.toLowerCase() !== "student");
@@ -835,6 +848,14 @@ export function createThreadsService(
           await courseAccess.assertCanAccessCourse(db, actor, query.courseId);
         }
       }
+      for (const courseId of severalCourses ?? []) {
+        if (!(await discussionRepo.findActiveCourseId(db, courseId))) {
+          throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
+        }
+        if (tab !== "saved") {
+          await courseAccess.assertCanAccessCourse(db, actor, courseId);
+        }
+      }
 
       // The staff view (everyone's threads, read-only) covers the courses
       // the actor reads as staff: every course with "View discussions" (or
@@ -849,12 +870,14 @@ export function createThreadsService(
         isStaff &&
         (staffCourseIds === "all" ||
           (staffCourseIds.length > 0 &&
-            (!query.courseId || staffCourseIds.includes(query.courseId))));
+            (!query.courseId || staffCourseIds.includes(query.courseId)) &&
+            (!severalCourses ||
+              severalCourses.every((id) => staffCourseIds.includes(id)))));
       const effectiveMine =
         isAuthorRestrictedTab && !hasStaffView ? true : query.mine;
 
       // Notes use the canonical course-access policy for every role.
-      const accessibleCourseIds =
+      let accessibleCourseIds =
         tab === "saved" ||
         tab === "following" ||
         tab === "notes" ||
@@ -868,7 +891,12 @@ export function createThreadsService(
         accessibleCourseIds.length === 0 &&
         tab !== "saved"
       ) {
-        return { items: [], courses: [], nextCursor: null };
+        return {
+          items: [],
+          courses: [],
+          nextCursor: null,
+          ...(query.page ? { total: 0 } : {}),
+        };
       }
 
       // The course options feed the filter dropdown, which the client fills
@@ -883,6 +911,15 @@ export function createThreadsService(
           accessibleCourseIds,
         );
       }
+      // Several courses picked: every tab filters by this set (the filter
+      // above still lists all the courses the actor reads).
+      if (severalCourses) {
+        const readable = accessibleCourseIds;
+        accessibleCourseIds =
+          readable === "all"
+            ? severalCourses
+            : severalCourses.filter((id) => readable.includes(id));
+      }
 
       const academyId = await resolveAcademyId(db);
       const limit = query.limit || 20;
@@ -892,7 +929,19 @@ export function createThreadsService(
           : tab === "mentions"
             ? MENTIONS_WORKSPACE_SORT
             : normalizeThreadSort(query.sort);
-      const pageCursor = decodeDiscussionCursor(query.cursor);
+      // A numbered page (the Discussions page's page bar) skips rows by
+      // offset, sends the list's total, and has no cursor to a next page;
+      // otherwise the cursor pages on as before.
+      const pageNumber = query.page;
+      const offset = pageNumber ? (pageNumber - 1) * limit : undefined;
+      const pageCursor = pageNumber
+        ? undefined
+        : decodeDiscussionCursor(query.cursor);
+      const paged = <T extends { nextCursor: string | null }>(
+        response: T,
+        total: number | undefined,
+      ): T & { total?: number } =>
+        pageNumber ? { ...response, nextCursor: null, total } : response;
 
       if (
         tab === "saved" &&
@@ -928,7 +977,7 @@ export function createThreadsService(
             "The pagination cursor does not match the requested Note sort.",
           );
         }
-        const noteRows = await threadsRepo.listWorkspaceNotes(db, {
+        const noteOptions = {
           academyId,
           userId: actor.userId,
           courseId: query.courseId,
@@ -940,7 +989,14 @@ export function createThreadsService(
           pageCursor,
           sort: noteSort,
           limit,
-        });
+          offset,
+        };
+        const [noteRows, noteTotal] = await Promise.all([
+          threadsRepo.listWorkspaceNotes(db, noteOptions),
+          pageNumber
+            ? threadsRepo.countWorkspaceNotes(db, noteOptions)
+            : undefined,
+        ]);
         const { page, hasMore } = takePage(noteRows, limit);
 
         const noteIds = page.map((n) => n.id);
@@ -990,27 +1046,31 @@ export function createThreadsService(
           });
         }
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, noteTotal);
       }
 
       // Tab: Mentions (one workspace item per exact mention source)
       if (tab === "mentions") {
-        const mentionRows = await threadsRepo.listMentionItems(db, {
+        const mentionOptions = {
           academyId,
           currentUserId: actor.userId,
           pageCursor,
           limit,
+          offset,
+          oldestFirst: Boolean(pageNumber) && query.sort === "oldest",
           ...(accessibleCourseIds !== "all" ? { accessibleCourseIds } : {}),
           ...(query.courseId ? { courseId: query.courseId } : {}),
           ...(query.lessonId ? { lessonId: query.lessonId } : {}),
           ...(query.kind ? { kind: query.kind } : {}),
           ...(query.search ? { search: query.search } : {}),
           ...(query.visibility ? { visibility: query.visibility } : {}),
-        });
+        };
+        const [mentionRows, mentionTotal] = await Promise.all([
+          threadsRepo.listMentionItems(db, mentionOptions),
+          pageNumber
+            ? threadsRepo.countMentionItems(db, mentionOptions)
+            : undefined,
+        ]);
 
         const { page, hasMore } = takePage(mentionRows, limit);
         const threadIds = page
@@ -1128,17 +1188,13 @@ export function createThreadsService(
               })
             : null;
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, mentionTotal);
       }
 
       // Tab: Saved / Bookmarks. The bookmark relationship is the driving
       // dataset so threads and notes share one globally ordered stream.
       if (tab === "saved") {
-        const bookmarkRows = await bookmarksRepo.listWorkspaceBookmarks(db, {
+        const bookmarkOptions = {
           academyId,
           currentUserId: actor.userId,
           accessibleCourseIds,
@@ -1149,7 +1205,15 @@ export function createThreadsService(
           visibility: query.visibility,
           pageCursor,
           limit,
-        });
+          offset,
+          oldestFirst: Boolean(pageNumber) && query.sort === "oldest",
+        };
+        const [bookmarkRows, bookmarkTotal] = await Promise.all([
+          bookmarksRepo.listWorkspaceBookmarks(db, bookmarkOptions),
+          pageNumber
+            ? bookmarksRepo.countWorkspaceBookmarks(db, bookmarkOptions)
+            : undefined,
+        ]);
 
         const { page, hasMore } = takePage(bookmarkRows, limit);
         const threadIds = page
@@ -1194,11 +1258,7 @@ export function createThreadsService(
               })
             : null;
 
-        return {
-          items,
-          courses,
-          nextCursor,
-        };
+        return paged({ items, courses, nextCursor }, bookmarkTotal);
       }
 
       if (
@@ -1230,10 +1290,14 @@ export function createThreadsService(
         academyId,
         currentUserId: actor.userId,
         pageCursor,
+        offset,
         ...(accessibleCourseIds !== "all" ? { accessibleCourseIds } : {}),
       };
 
-      const threadRows = await threadsRepo.listThreads(db, threadOptions);
+      const [threadRows, threadTotal] = await Promise.all([
+        threadsRepo.listThreads(db, threadOptions),
+        pageNumber ? threadsRepo.countThreads(db, threadOptions) : undefined,
+      ]);
 
       const { page, hasMore } = takePage(threadRows, limit);
 
@@ -1289,11 +1353,7 @@ export function createThreadsService(
         });
       }
 
-      return {
-        items,
-        courses,
-        nextCursor,
-      };
+      return paged({ items, courses, nextCursor }, threadTotal);
     },
   };
 

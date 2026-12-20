@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>J: Add a quiz window</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+            background: #1b212a;
+            color: #eef2f8;
+            border: 1px solid #2d3644;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1000px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 1000px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            J. "Add a quiz" window
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            The brown box read like a warning and was hard to read. It becomes a
+            calm blue note with an icon, a short bold first line, and the reason
+            after it. The window uses the same frame, close button and rows as
+            every other pop-up.
+          </p>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 600px 560px;
+            gap: 48px;
+            align-items: start;
+          "
+        >
+          <div>
+            <p class="lbl">Before (screenshot 97)</p>
+            <img
+              src="/_blob/13955afd21b9926bf24ce8d532e86b47"
+              alt="Old Add a quiz window with brown notice"
+              style="
+                width: 600px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+          </div>
+          <div>
+            <p class="lbl">After</p>
+            <div
+              role="dialog"
+              aria-label="Add a quiz"
+              style="
+                border-radius: 16px;
+                border: 1px solid #3b4759;
+                background: #232a35;
+                box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+                padding: 22px;
+                display: flex;
+                flex-direction: column;
+                gap: 18px;
+              "
+            >
+              <div style="display: flex; align-items: center; gap: 12px">
+                <span
+                  style="
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: #a48ce6;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex: none;
+                    color: #0d1219;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10 6h10M10 12h10M10 18h10M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"
+                    /></svg></span
+                ><span style="font-size: 18px; font-weight: 700"
+                  >Add a quiz</span
+                ><button
+                  aria-label="Close"
+                  style="
+                    margin-left: auto;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    border: 0;
+                    background: rgba(238, 242, 248, 0.05);
+                    color: #a3b3ca;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                  "
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 12px;
+                  align-items: flex-start;
+                  background: #1f2b40;
+                  border: 1px solid #34476b;
+                  border-radius: 12px;
+                  padding: 12px 14px;
+                "
+              >
+                <svg
+                  style="flex: none; margin-top: 1px"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#9db4ff"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 11v5M12 8h.01" />
+                </svg>
+                <div>
+                  <div
+                    style="font-size: 14px; font-weight: 700; color: #eef2f8"
+                  >
+                    This quiz is for practice
+                  </div>
+                  <p
+                    style="
+                      margin: 3px 0 0;
+                      font-size: 13px;
+                      line-height: 1.5;
+                      color: #cdd8ea;
+                    "
+                  >
+                    Learners can check their answers as often as they like, so
+                    don't reuse questions from a graded quiz.
+                  </p>
+                </div>
+              </div>
+              <button
+                class="btn"
+                style="
+                  align-self: flex-start;
+                  background: #7193ff;
+                  color: #0f1420;
+                  border: 0;
+                "
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" /></svg
+                >New quiz
+              </button>
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <div style="font-size: 14px; font-weight: 700">
+                  Or pick an existing quiz
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    padding: 12px;
+                    border-radius: 12px;
+                    border: 1px solid #2d3644;
+                    background: #1b212a;
+                  "
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div style="font-size: 14px; font-weight: 700">
+                      Modules: check yourself
+                    </div>
+                    <div class="cap">2 questions</div>
+                  </div>
+                  <button class="btn">Add</button>
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    padding: 12px;
+                    border-radius: 12px;
+                    border: 1px solid #2d3644;
+                    background: #1b212a;
+                  "
+                >
+                  <div style="flex: 1; min-width: 0">
+                    <div style="font-size: 14px; font-weight: 700">
+                      Event loop warm-up
+                    </div>
+                    <div class="cap">5 questions</div>
+                  </div>
+                  <button class="btn">Add</button>
+                </div>
+              </div>
+            </div>
+            <p class="cap" style="margin-top: 12px">
+              Note text contrast is about 10 to 1, well above the 4.5 to 1
+              minimum. Rows have 12px padding and a border so each one reads as
+              one thing.
+            </p>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1000}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,164 @@
+/**
+ * A page whose app never starts recovers by itself, and says why.
+ *
+ * Sometimes a normal Chrome tab on Android stayed on the built page for good:
+ * the placeholders, the header's clock stopped at the second the page opened,
+ * no error anywhere, while an incognito tab opened the same page at once.
+ * One such tab was caught (Vivo X300 Ultra, 26 Nov 2026): the page and the
+ * files it had timings for were all in within 0.5 s, but the module that
+ * starts the app never ran, so one of its files was still on its way. A file
+ * that never arrives has no timing, and nothing in the page has a time limit:
+ * a start file read from the offline worker's storage, or asked for on a
+ * connection that stopped answering, kept the app from starting forever.
+ * Incognito has neither the worker nor the same connections.
+ *
+ * This runs first in the head, as plain old JavaScript like the outdated
+ * browser check (it is source text for the same reason). When the app has
+ * not started after `limitMs` of the tab being shown (longer on a slow line),
+ * it:
+ * 1. sends a report of what was still on its way (the start files with no
+ *    timing, the slowest ones, the worker) to the API's
+ *    `/diagnostics/boot-stalls`, logged there;
+ * 2. the first time in the tab, removes the site's service worker (its
+ *    stored files and stored pages are no longer used, nor its routes) and
+ *    loads the page again. The app registers the worker again, and the chat
+ *    notifications' subscription, on its next start;
+ * 3. if it is stuck again within `retryWindowMs`, shows a short message with
+ *    a Reload button instead of placeholders for good, and reports again.
+ *
+ * A tab in the background is not counted: Chrome may freeze it, and its page
+ * is not being waited on. A page shown the "please update your browser" page
+ * is left alone. The app marks that it started (`markAppStarted`, the first
+ * thing entry.client does once its files are in).
+ */
+export const APP_STARTED_FLAG = "__veoAppStarted";
+const RETRY_KEY = "veolms-boot-stall-retry";
+
+const SCRIPT = `(function (c) {
+  try {
+    if (!("noModule" in document.createElement("script"))) return;
+    if (/bot|crawl|spider|slurp/i.test(navigator.userAgent || "")) return;
+    var w = window, d = document;
+    var line = navigator.connection;
+    var type = (line && line.effectiveType) || "";
+    var limit = c.limitMs * (line && (line.saveData || /2g$/.test(type)) ? 3 : type === "3g" ? 2 : 1);
+    var shown = 0, since = d.visibilityState === "visible" ? Date.now() : 0;
+    d.addEventListener("visibilitychange", function () {
+      if (d.visibilityState === "visible") { if (!since) since = Date.now(); }
+      else if (since) { shown += Date.now() - since; since = 0; }
+    });
+    var waited = function () { return shown + (since ? Date.now() - since : 0); };
+    var started = function () { return !!w[c.flag]; };
+
+    var report = function (retry) {
+      try {
+        var timed = {}, slow = [], entries = performance.getEntriesByType("resource");
+        for (var i = 0; i < entries.length; i++) {
+          var e = entries[i];
+          timed[e.name] = 1;
+          if (/\\/assets\\//.test(e.name)) slow.push(e);
+        }
+        slow.sort(function (a, b) { return b.responseEnd - a.responseEnd; });
+        var wanted = {}, links = d.querySelectorAll('link[rel="modulepreload"]');
+        for (var j = 0; j < links.length; j++) wanted[links[j].href] = links[j].getAttribute("media") || "";
+        var scripts = d.querySelectorAll('script[type="module"]');
+        for (var k = 0; k < scripts.length; k++) {
+          var text = scripts[k].textContent || "", m, found = /["'](\\/assets\\/[^"']+\\.js)["']/g;
+          while ((m = found.exec(text))) wanted[new URL(m[1], location.href).href] = wanted[new URL(m[1], location.href).href] || "";
+        }
+        var missing = [];
+        for (var url in wanted) if (!timed[url]) missing.push(url.replace(location.origin, "") + (wanted[url] ? " (" + wanted[url] + ")" : ""));
+        var short = function (x) { return x.name.replace(location.origin, "") + " " + Math.round(x.startTime) + "/" + Math.round(x.workerStart) + "/" + Math.round(x.requestStart) + "/" + Math.round(x.responseStart) + "/" + Math.round(x.responseEnd); };
+        var nav = performance.getEntriesByType("navigation")[0];
+        var workers = navigator.serviceWorker;
+        var body = {
+          path: location.pathname,
+          waitedMs: Math.round(waited()),
+          sinceOpenMs: Math.round(performance.now()),
+          retry: retry,
+          readyState: d.readyState,
+          routerManifest: !!w.__reactRouterManifest,
+          routeModules: !!w.__reactRouterRouteModules,
+          worker: workers && workers.controller ? workers.controller.state : "none",
+          page: nav ? Math.round(nav.workerStart) + "/" + Math.round(nav.responseStart) + "/" + Math.round(nav.responseEnd) + "/" + Math.round(nav.domContentLoadedEventStart) : "",
+          files: entries.length,
+          missing: missing.slice(0, 30),
+          slowest: slow.slice(0, 8).map(short),
+          connection: type + (line && line.saveData ? " save-data" : ""),
+          ua: (navigator.userAgent || "").slice(0, 200)
+        };
+        var data = JSON.stringify(body);
+        if (navigator.sendBeacon) navigator.sendBeacon(c.reportUrl, data);
+        else fetch(c.reportUrl, { method: "POST", body: data, keepalive: true, credentials: "include" });
+      } catch (error) {}
+    };
+
+    var notice = function () {
+      if (d.getElementById("veo-boot-stall")) return;
+      var box = d.createElement("div");
+      box.id = "veo-boot-stall";
+      box.setAttribute("role", "alert");
+      box.style.cssText = "position:fixed;left:16px;right:16px;bottom:24px;z-index:2147483647;margin:0 auto;max-width:420px;padding:14px 16px;border-radius:14px;background:#1c2333;color:#eef2fa;font:15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35);display:flex;gap:12px;align-items:center";
+      var words = d.createElement("span");
+      words.style.flex = "1";
+      words.appendChild(d.createTextNode("This page is taking longer than usual."));
+      var button = d.createElement("button");
+      button.type = "button";
+      button.style.cssText = "flex:none;border:0;border-radius:10px;padding:9px 14px;background:#7193ff;color:#07102a;font:inherit;font-weight:600;cursor:pointer";
+      button.appendChild(d.createTextNode("Reload"));
+      button.onclick = function () { location.reload(); };
+      box.appendChild(words);
+      box.appendChild(button);
+      (d.body || d.documentElement).appendChild(box);
+    };
+
+    var recover = function () {
+      var retry = false;
+      try {
+        var at = Number(w.sessionStorage.getItem(c.retryKey)) || 0;
+        retry = at > 0 && Date.now() - at < c.retryWindowMs;
+        if (!retry) w.sessionStorage.setItem(c.retryKey, String(Date.now()));
+      } catch (error) {
+        // Without the tab's storage a reload could loop: only the message.
+        retry = true;
+      }
+      report(retry);
+      if (retry) { notice(); return; }
+      var gone = false;
+      var reload = function () { if (!gone) { gone = true; location.reload(); } };
+      var workers = navigator.serviceWorker;
+      if (workers && workers.getRegistrations) {
+        workers.getRegistrations().then(function (all) {
+          return Promise.all(all.map(function (r) { return r.unregister(); }));
+        }).then(reload, reload);
+        setTimeout(reload, 1500);
+      } else reload();
+    };
+
+    var check = function () {
+      if (started() || d.querySelector("main.ob")) return;
+      if (waited() < limit) { setTimeout(check, 500); return; }
+      recover();
+    };
+    setTimeout(check, 500);
+  } catch (error) {}
+})(__CONFIG__);`;
+
+/** For the first scripts in the document head (see root.tsx). */
+export function getBootWatchdogScript(apiBaseUrl: string): string {
+  return SCRIPT.replace(
+    "__CONFIG__",
+    JSON.stringify({
+      flag: APP_STARTED_FLAG,
+      retryKey: RETRY_KEY,
+      limitMs: 6000,
+      retryWindowMs: 2 * 60 * 1000,
+      reportUrl: `${apiBaseUrl.replace(/\/+$/, "")}/diagnostics/boot-stalls`,
+    }),
+  );
+}
+
+/** The app's files are in and it is starting: the watchdog stands down. */
+export function markAppStarted(): void {
+  (window as unknown as Record<string, unknown>)[APP_STARTED_FLAG] = true;
+}

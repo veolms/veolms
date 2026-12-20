@@ -1,0 +1,2990 @@
+<!doctype html>
+<html lang="en" style="color-scheme: dark">
+  <head>
+    <meta charset="utf-8" />
+    <title>Practice lab, round 3</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css"
+    />
+    <style>
+      :root {
+        /* depth: four clear steps instead of four near-equal greys */
+        --rail: #151920;
+        --work: #1a1f27;
+        --card: #232a35;
+        --well: #161b22;
+        --code: #0e1218;
+        --line: rgba(255, 255, 255, 0.07);
+        --line2: #2d3644;
+        --line3: #3b4759;
+        --selected: #293b58;
+        --help: #2c3a52;
+        --main: #4a6be0;
+        --text: #f4f8ff;
+        --text2: #cdd8ea;
+        --muted: #93a5c0;
+        --accent: #7193ff;
+        --ink: #92acff;
+        /* the family of colours: the six part colours plus rose for danger */
+        --sky: #6fa6dc;
+        --slate: #9babc2;
+        --teal: #4fb5a5;
+        --amber: #dfb04e;
+        --violet: #a48ce6;
+        --green: #62bd82;
+        --orchid: #d98bc4;
+        --rose: #e5675f;
+        --indigo: #8c9cf7;
+        --field: #1b212a;
+        --live: #4ade80;
+        --warn: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0c0f14;
+        color: var(--text);
+        font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+        font-size: 13px;
+      }
+      .mono {
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+      }
+      i[class^="ph"] {
+        font-size: 16px;
+        line-height: 1;
+        flex: none;
+      }
+
+      /* ---- review chrome (not part of the design) ---- */
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: #0c0f14ee;
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line);
+        padding: 12px 28px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .bar h1 {
+        font-size: 16px;
+        margin: 0 14px 0 0;
+      }
+      .nav {
+        font: inherit;
+        font-weight: 600;
+        font-size: 13px;
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--line2);
+        background: transparent;
+        color: var(--text2);
+        cursor: pointer;
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .nav.on {
+        background: var(--text);
+        color: #0c0f14;
+        border-color: var(--text);
+      }
+      .nav:focus-visible,
+      .app button:focus-visible,
+      .app [tabindex]:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .sp {
+        flex: 1;
+      }
+      .sw {
+        display: inline-flex;
+        border: 1px solid var(--line2);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .sw button {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        height: 32px;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .sw button.on {
+        background: var(--help);
+        color: var(--text);
+      }
+      .wrap {
+        padding: 22px 28px 70px;
+        max-width: 1500px;
+        margin: 0 auto;
+      }
+      .screen {
+        display: none;
+      }
+      .screen.on {
+        display: block;
+      }
+      .lead {
+        color: var(--text2);
+        font-size: 14px;
+        line-height: 1.6;
+        max-width: 92ch;
+        margin: 0 0 6px;
+      }
+      .changes {
+        margin: 10px 0 18px;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 8px 22px;
+      }
+      .changes li {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
+        padding-left: 18px;
+        position: relative;
+      }
+      .changes li::before {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 8px;
+        width: 6px;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--accent);
+      }
+      .changes b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .cap {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin: 26px 0 10px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .cap b {
+        color: var(--text);
+        font-size: 14px;
+      }
+      .rule {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 10px;
+        margin: 12px 0 22px;
+      }
+      .chip {
+        border-radius: 12px;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .chip b {
+        display: block;
+        color: var(--text);
+        font-size: 13px;
+        margin-bottom: 2px;
+      }
+
+      /* ---- the design ---- */
+      .app {
+        border-radius: 16px;
+        overflow: hidden;
+        background: var(--work);
+        border: 1px solid var(--line);
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--rail);
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .top .ttl {
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--live);
+        display: inline-block;
+        flex: none;
+      }
+      .dot.amber {
+        background: var(--warn);
+      }
+      .dot.ring {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--muted);
+      }
+      .app button {
+        font: inherit;
+        font-weight: 600;
+        font-size: 13px;
+        border: 0;
+        border-radius: 10px;
+        height: 34px;
+        padding: 0 13px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background-color 0.15s,
+          border-color 0.15s;
+      }
+      .p {
+        background: var(--main);
+        color: #fff;
+      }
+      .p:hover {
+        background: #5577ea;
+      }
+      .e {
+        background: var(--help);
+        color: var(--text);
+      }
+      .e i {
+        color: #b4c6ff;
+      }
+      .e:hover {
+        background: #35476a;
+      }
+      .saved {
+        background: transparent;
+        color: var(--muted);
+        padding: 0 6px;
+        cursor: default;
+      }
+      .ib {
+        width: 34px;
+        padding: 0;
+        justify-content: center;
+        background: transparent;
+        color: var(--text2);
+      }
+      .ib:hover {
+        background: var(--help);
+      }
+      .danger {
+        background: transparent;
+        color: var(--rose);
+        box-shadow: inset 0 0 0 1px
+          color-mix(in srgb, var(--rose) 45%, transparent);
+      }
+      .danger:hover {
+        background: color-mix(in srgb, var(--rose) 14%, transparent);
+      }
+      .cols {
+        display: grid;
+      }
+      .railc {
+        background: var(--rail);
+        padding: 12px 10px;
+        display: grid;
+        gap: 3px;
+        align-content: start;
+        border-right: 1px solid var(--line);
+      }
+      .ri {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 8px;
+        border-radius: 10px;
+        color: var(--text2);
+        font-size: 13.5px;
+      }
+      .ri.on {
+        background: var(--selected);
+        color: var(--text);
+      }
+      .ri small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .tile {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        color: #0d1219;
+        background: var(--c);
+        flex: none;
+      }
+      .tile i {
+        font-size: 14px;
+      }
+      .tile.big {
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+      }
+      .tile.big i {
+        font-size: 22px;
+      }
+      .grp {
+        color: var(--muted);
+        font-size: 11.5px;
+        padding: 10px 8px 4px;
+      }
+      /* soft tile: a section inside a part. Solid tile: the part itself. */
+      .st {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        background: color-mix(in srgb, var(--c) 22%, transparent);
+        color: color-mix(in srgb, var(--c) 82%, #fff);
+      }
+      .st i,
+      .tab i {
+        font-family: "Phosphor-Bold" !important;
+      }
+      .st.sm {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+      }
+      .st.sm i {
+        font-size: 13px;
+      }
+      body.solid .st {
+        background: var(--c);
+        color: #0d1219;
+      }
+      body.plain .st {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text2);
+      }
+      body.plain .tab i,
+      body.plain .ct i {
+        color: var(--muted) !important;
+      }
+      .ph-head {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--work);
+      }
+      .ph-head h2 {
+        margin: 0;
+        font-size: 17px;
+      }
+      .facts {
+        color: var(--muted);
+        font-size: 12px;
+        display: flex;
+        gap: 12px;
+        margin-top: 2px;
+      }
+      .purpose {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin-top: 3px;
+      }
+      .panel {
+        background: var(--rail);
+        border-right: 1px solid var(--line);
+        padding: 12px;
+        display: grid;
+        gap: 6px;
+        align-content: start;
+      }
+      .panel.r {
+        border-right: 0;
+        border-left: 1px solid var(--line);
+        padding: 0;
+        gap: 0;
+      }
+      .ptitle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 13.5px;
+        padding: 2px 2px 8px;
+      }
+      .k {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 3px 11px;
+        padding: 11px;
+        border-radius: 12px;
+        align-items: center;
+      }
+      .k.on {
+        background: var(--selected);
+      }
+      .num {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: #303843;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .k.on .num {
+        background: var(--main);
+        color: #fff;
+      }
+      .k .t {
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .k .s {
+        grid-column: 2/4;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .work {
+        padding: 20px 22px 26px;
+        display: grid;
+        gap: 14px;
+        align-content: start;
+        min-width: 0;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      .sec {
+        display: flex;
+        gap: 11px;
+        align-items: center;
+      }
+      .sec h3 {
+        margin: 0;
+        font-size: 14px;
+      }
+      .sec p {
+        margin: 1px 0 0;
+        color: var(--muted);
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        padding: 6px 8px 0;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+      .tab {
+        background: transparent !important;
+        color: var(--muted);
+        height: 38px !important;
+        border-radius: 9px 9px 0 0 !important;
+        padding: 0 12px !important;
+        position: relative;
+        font-weight: 600;
+      }
+      .tab i {
+        color: var(--c);
+        opacity: 0.85;
+      }
+      .tab:hover {
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.04) !important;
+      }
+      .tab.on {
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.05) !important;
+      }
+      .tab.on i {
+        opacity: 1;
+      }
+      .tab.on::after {
+        content: "";
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 0;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--c);
+      }
+      .tab .cnt {
+        font-size: 11px;
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.07);
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .tp {
+        display: none;
+        padding: 18px;
+        gap: 14px;
+      }
+      .tp.on {
+        display: grid;
+        animation: in 0.18s ease-out;
+      }
+      @keyframes in {
+        from {
+          opacity: 0;
+          transform: translateY(3px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tp.on {
+          animation: none;
+        }
+        .app button {
+          transition: none;
+        }
+      }
+      label.f {
+        display: grid;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--text2);
+        font-weight: 600;
+        min-width: 0;
+      }
+      label.f small {
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .in {
+        background: var(--well);
+        border: 1px solid var(--line2);
+        border-radius: 10px;
+        min-height: 38px;
+        padding: 8px 12px;
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .in:hover {
+        border-color: var(--line3);
+      }
+      .in.focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(113, 147, 255, 0.22);
+      }
+      .sel {
+        cursor: pointer;
+      }
+      .sel .car {
+        margin-left: auto;
+        color: var(--muted);
+        width: 22px;
+        height: 22px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .sel .car i {
+        font-size: 12px;
+      }
+      .pop {
+        background: #1c232d;
+        border: 1px solid var(--line3);
+        border-radius: 12px;
+        padding: 5px;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+        display: grid;
+        gap: 2px;
+      }
+      .opt {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 1px 10px;
+        align-items: center;
+        padding: 8px 10px;
+        border-radius: 8px;
+      }
+      .opt.on {
+        background: var(--selected);
+      }
+      .opt:hover {
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .opt.on:hover {
+        background: var(--selected);
+      }
+      .opt b {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .opt span.d {
+        grid-column: 2;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .opt .ck {
+        grid-row: 1/3;
+        grid-column: 3;
+        color: var(--ink);
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--well);
+        border: 1px solid var(--line2);
+        border-radius: 10px;
+        padding: 3px;
+        gap: 2px;
+      }
+      .seg > span {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 7px;
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .seg > span.on {
+        background: var(--help);
+        color: var(--text);
+      }
+      .tog {
+        width: 38px;
+        height: 22px;
+        border-radius: 11px;
+        background: #3a4658;
+        position: relative;
+        flex: none;
+      }
+      .tog::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      .tog.on {
+        background: var(--main);
+      }
+      .tog.on::after {
+        left: 19px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .g2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .g3 {
+        display: grid;
+        grid-template-columns: 2fr 1fr 1fr;
+        gap: 14px;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 12.5px;
+        line-height: 1.5;
+        margin: 0;
+      }
+      .call {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--text2);
+        background: color-mix(in srgb, var(--c) 10%, transparent);
+        border: 1px solid color-mix(in srgb, var(--c) 26%, transparent);
+      }
+      .call i {
+        color: var(--c);
+        margin-top: 1px;
+      }
+      /* the code editor: the darkest, sharpest thing on the screen */
+      .ed {
+        background: var(--code);
+        border: 1px solid var(--line2);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .ed.focus {
+        border-color: rgba(113, 147, 255, 0.6);
+        box-shadow: 0 0 0 3px rgba(113, 147, 255, 0.16);
+      }
+      .ed-top {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        background: #141a22;
+        border-bottom: 1px solid var(--line2);
+        padding: 0 8px 0 0;
+      }
+      .ft {
+        height: 36px;
+        padding: 0 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        border-right: 1px solid var(--line2);
+        position: relative;
+      }
+      .ft.on {
+        color: var(--text);
+        background: var(--code);
+      }
+      .ft.on::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 2px;
+        background: var(--teal);
+      }
+      .ft i {
+        color: var(--warn);
+      }
+      .ed-opts {
+        display: flex;
+        gap: 18px;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--line2);
+        color: var(--text2);
+        font-size: 12px;
+        background: #11161d;
+      }
+      .ed-opts span {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .bx {
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        border: 1.5px solid var(--line3);
+        display: inline-block;
+      }
+      pre {
+        margin: 0;
+        padding: 12px 0;
+        font-size: 12.5px;
+        line-height: 1.75;
+        color: #d6deeb;
+        counter-reset: l;
+      }
+      pre span.l {
+        display: block;
+        padding: 0 14px 0 0;
+      }
+      pre span.l::before {
+        counter-increment: l;
+        content: counter(l);
+        display: inline-block;
+        width: 38px;
+        text-align: right;
+        margin-right: 16px;
+        color: #465469;
+      }
+      pre span.l.cur {
+        background: rgba(113, 147, 255, 0.07);
+      }
+      pre span.l.cur::before {
+        color: var(--ink);
+      }
+      .kw {
+        color: #c792ea;
+      }
+      .fn {
+        color: #82aaff;
+      }
+      .str {
+        color: #c3e88d;
+      }
+      .nm {
+        color: #f78c6c;
+      }
+      .cm {
+        color: #5f6f87;
+      }
+      .pr {
+        color: #7fdbca;
+      }
+      .md {
+        background: var(--well);
+        border: 1px solid var(--line2);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .md.focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(113, 147, 255, 0.2);
+      }
+      .md-top {
+        display: flex;
+        gap: 2px;
+        align-items: center;
+        padding: 5px 8px;
+        border-bottom: 1px solid var(--line2);
+        background: #1a2029;
+        color: var(--text2);
+      }
+      .md-top .b {
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 7px;
+      }
+      .md-top .b:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .md-top .cnt {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+      }
+      .md-body {
+        padding: 14px 16px;
+        min-height: 96px;
+        font-size: 13.5px;
+        line-height: 1.65;
+        color: var(--text);
+      }
+      .md-body code {
+        background: rgba(113, 147, 255, 0.13);
+        color: #b9c8ff;
+        padding: 1px 6px;
+        border-radius: 5px;
+        font-size: 12.5px;
+      }
+      .plh {
+        color: #62738c;
+      }
+      .tcard {
+        background: #1d242e;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .hint {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 12px;
+        align-items: start;
+        background: #1d242e;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .grpc {
+        background: #1d242e;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 14px;
+        display: grid;
+        gap: 13px;
+        align-content: start;
+      }
+      .srow {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 9px 0;
+      }
+      .srow + .srow {
+        border-top: 1px solid var(--line);
+      }
+      .srow div {
+        flex: 1;
+      }
+      .srow b {
+        font-weight: 600;
+        font-size: 13px;
+        display: block;
+      }
+      .srow span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tagc {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        background: rgba(113, 147, 255, 0.13);
+        color: #b9c8ff;
+        border-radius: 7px;
+        padding: 3px 8px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      /* notes */
+      .doc {
+        padding: 26px 0 40px;
+        display: grid;
+        justify-items: center;
+      }
+      .doc > div {
+        width: min(640px, 92%);
+      }
+      .doc h4 {
+        font-size: 18px;
+        margin: 4px 0 10px;
+      }
+      .doc .meta {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .doc p {
+        font-size: 14.5px;
+        line-height: 1.65;
+        color: var(--text);
+        margin: 10px 0;
+      }
+      .emb {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 13px;
+        align-items: center;
+        padding: 12px 14px;
+        border-radius: 13px;
+        background: color-mix(in srgb, var(--c) 7%, var(--card));
+        border: 1px solid color-mix(in srgb, var(--c) 24%, transparent);
+        margin: 12px 0;
+      }
+      .emb .tile {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+      }
+      .emb .tile i {
+        font-size: 18px;
+      }
+      .emb b {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .emb .k2 {
+        color: color-mix(in srgb, var(--c) 75%, #fff);
+        font-size: 11.5px;
+        font-weight: 700;
+      }
+      .emb .m {
+        color: var(--muted);
+        font-size: 12px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 1px;
+      }
+      .old {
+        background: #282f39;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 11px 14px;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 12px;
+        align-items: center;
+        margin: 8px 0;
+        opacity: 0.9;
+      }
+      .old .cap2 {
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        color: #a6b9d4;
+      }
+      .old a {
+        color: #92acff;
+        font-size: 13px;
+      }
+      .psec {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        gap: 11px;
+      }
+      .psec:last-child {
+        border-bottom: 0;
+      }
+      .phd {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 13.5px;
+      }
+      .swatches {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .swt {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        background: color-mix(in srgb, var(--c) 30%, var(--well));
+        border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+      }
+      .swt.on {
+        box-shadow:
+          0 0 0 2px var(--rail),
+          0 0 0 4px var(--accent);
+      }
+      .swt.none {
+        background: var(--well);
+        border: 1px dashed var(--line3);
+        color: var(--muted);
+      }
+      .ol {
+        display: grid;
+        gap: 2px;
+      }
+      .ol .o {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 7px 8px;
+        border-radius: 9px;
+        color: var(--text2);
+      }
+      .ol .o.on {
+        background: var(--selected);
+        color: var(--text);
+      }
+      .ol .o.sub {
+        padding-left: 42px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .ol .o small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      /* content settings */
+      .ctg {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .ct {
+        background: var(--well);
+        border: 1px solid var(--line2);
+        border-radius: 12px;
+        padding: 11px 12px;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 10px;
+        align-items: center;
+        cursor: pointer;
+        position: relative;
+      }
+      .ct:hover {
+        border-color: var(--line3);
+      }
+      .ct b {
+        font-weight: 600;
+        font-size: 13px;
+        display: block;
+      }
+      .ct span {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .ct.on {
+        background: var(--selected);
+        border-color: rgba(113, 147, 255, 0.6);
+      }
+      .ct .ck {
+        color: var(--ink);
+      }
+      .drop {
+        border: 1.5px dashed var(--line3);
+        border-radius: 14px;
+        background: var(--well);
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 16px 18px;
+      }
+      .drop div {
+        flex: 1;
+      }
+      .drop b {
+        font-size: 14px;
+        display: block;
+      }
+      .drop span {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .file {
+        display: grid;
+        grid-template-columns: auto 1fr 90px 110px auto;
+        gap: 14px;
+        align-items: center;
+        padding: 10px 14px;
+      }
+      .file + .file {
+        border-top: 1px solid var(--line);
+      }
+      .file b {
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .file span {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 330px 330px 1fr;
+        gap: 18px;
+        align-items: start;
+      }
+
+      /* ---- round 3: Practice lab, calmer and like the rail ---- */
+      .tabs {
+        gap: 4px;
+        padding: 8px;
+      }
+      .tab {
+        height: 36px !important;
+        border-radius: 10px !important;
+        padding: 0 12px 0 7px !important;
+        color: var(--text2);
+        gap: 9px !important;
+      }
+      .tab .tile {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+      }
+      .tab .tile i {
+        color: #0d1219;
+        opacity: 1;
+        font-size: 13px;
+      }
+      .tab.on {
+        background: var(--selected) !important;
+        color: var(--text);
+      }
+      .tab.on::after {
+        display: none;
+      }
+      .tab:hover {
+        background: rgba(255, 255, 255, 0.05) !important;
+      }
+      .tab.on:hover {
+        background: var(--selected) !important;
+      }
+      .tp {
+        padding: 0;
+        gap: 0;
+        font-size: 13.5px;
+      }
+      .thead {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        padding: 15px 18px;
+        border-bottom: 1px solid var(--line);
+      }
+      .thead .tile {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+      }
+      .thead .tile i {
+        font-size: 18px;
+      }
+      .thead h3 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .thead p {
+        margin: 2px 0 0;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--text2);
+      }
+      .tbody {
+        padding: 18px;
+        display: grid;
+        gap: 16px;
+      }
+      .tp .in,
+      .tp .md,
+      .tp .ed,
+      .tp .seg {
+        background: var(--field);
+      }
+      .tp .ed-top {
+        background: #202733;
+      }
+      .tp .ed-opts {
+        background: var(--field);
+      }
+      .tp .ft.on {
+        background: var(--field);
+      }
+      .tp .md-top {
+        background: #202733;
+      }
+      .tp .ed.focus {
+        box-shadow: 0 0 0 3px rgba(113, 147, 255, 0.14);
+      }
+      .tp pre span.l.cur {
+        background: rgba(255, 255, 255, 0.035);
+      }
+      .item {
+        border: 1px solid var(--line2);
+        border-radius: 12px;
+        padding: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      .item.h {
+        grid-template-columns: auto 1fr auto;
+        align-items: start;
+      }
+      .neutral {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        color: var(--text2);
+        font-size: 13.5px;
+      }
+      .sgroup {
+        display: grid;
+      }
+      .sgroup + .sgroup {
+        margin-top: 26px;
+      }
+      .shead {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        padding-bottom: 12px;
+      }
+      .shead .tile {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+      }
+      .shead .tile i {
+        font-size: 18px;
+      }
+      .shead h3 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .shead p {
+        margin: 2px 0 0;
+        font-size: 13.5px;
+        color: var(--text2);
+      }
+      .set {
+        display: grid;
+        grid-template-columns: minmax(220px, 340px) minmax(0, 460px);
+        gap: 28px;
+        align-items: center;
+        padding: 15px 0 15px 45px;
+        border-top: 1px solid var(--line);
+      }
+      .set b {
+        display: block;
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .set .sl span {
+        color: #a3b3ca;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+      .set .sc {
+        display: flex;
+        justify-content: flex-start;
+      }
+      .set .sc > .in {
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body class="solid">
+    <div class="bar">
+      <h1>Round 3: Practice lab redrawn</h1>
+      <button class="nav on" data-s="s1">
+        <i class="ph ph-code"></i>1. Practice lab
+      </button>
+      <button class="nav" data-s="s2">
+        <i class="ph ph-notepad"></i>2. Notes
+      </button>
+      <button class="nav" data-s="s3">
+        <i class="ph ph-sliders-horizontal"></i>3. Content settings, Resources,
+        dropdowns
+      </button>
+    </div>
+
+    <div class="wrap">
+      <p class="lead">
+        Screens 2 and 3 are as you approved them, now with solid tiles. Screen 1
+        is redrawn. Why the page looked washed out: the page, the cards, the
+        fields and the code box are four greys that are almost the same, and the
+        helper text is nearly as bright as the titles. The only strong colours
+        are on the left, so your eye stays there.
+      </p>
+      <div class="rule">
+        <div class="chip" style="background: var(--rail)">
+          <b>1. Rail and panels</b>Darkest frame. The left rail stays exactly as
+          it is.
+        </div>
+        <div class="chip" style="background: var(--work)">
+          <b>2. Work area</b>A little darker than today, so cards lift off it.
+        </div>
+        <div class="chip" style="background: var(--card)">
+          <b>3. Card</b>One thin outline. Holds one job.
+        </div>
+        <div class="chip" style="background: var(--well)">
+          <b>4. Field</b>Sunk into the card. Blue ring when you type.
+        </div>
+        <div class="chip" style="background: var(--field)">
+          <b>5. Field on a card</b>Fields and code boxes sit one small step
+          below their card. No near-black.
+        </div>
+      </div>
+
+      <!-- ===================== 1. PRACTICE ===================== -->
+      <section class="screen on" id="s1">
+        <ul class="changes">
+          <li>
+            <b>Tabs now look like the left rail.</b> Each tab has a solid
+            coloured tile, and the open tab is filled blue like the open lesson
+            part.
+          </li>
+          <li>
+            <b>Each tab opens with its name and what it is for</b>, in the same
+            bar style as "Try it", in text big enough to read.
+          </li>
+          <li>
+            <b>Calmer boxes.</b> Fields and the code box are one small step
+            darker than the card. The near-black code box is gone.
+          </li>
+          <li>
+            <b>No pink, no yellow number boxes.</b> Editorial is indigo. Hint
+            and test numbers use the grey number tile from the lab list.
+          </li>
+          <li>
+            <b>Settings has room.</b> One setting per line: its name and a short
+            reason on the left, the control on the right.
+          </li>
+        </ul>
+        <div class="app">
+          <div class="top">
+            <i class="ph ph-arrow-left"></i
+            ><span style="color: var(--text2)">Curriculum</span
+            ><span
+              style="width: 1px; height: 18px; background: var(--line2)"
+            ></span
+            ><span class="ttl">Modules: sharing code</span
+            ><i class="ph ph-pencil-simple-line" style="color: var(--muted)"></i
+            ><span class="row" style="gap: 7px; color: var(--text2)"
+              ><span class="dot"></span>Published</span
+            ><span class="sp"></span
+            ><button class="e">
+              <i class="ph ph-arrow-square-out"></i>Preview as learner</button
+            ><button class="saved"><i class="ph ph-check"></i>All saved</button>
+          </div>
+          <div class="cols" style="grid-template-columns: 190px 1fr">
+            <div class="railc">
+              <div class="ri" style="color: var(--muted); font-size: 12.5px">
+                <i class="ph ph-sidebar-simple"></i>Lesson parts
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--sky)"
+                  ><i class="ph-bold ph-play-circle"></i></span
+                >Content<small>Video</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--slate)"
+                  ><i class="ph-bold ph-text-align-left"></i></span
+                >Description<small>✓</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--teal)"
+                  ><i class="ph-bold ph-paperclip"></i></span
+                >Resources
+              </div>
+              <div class="grp">Learn and practise</div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--amber)"
+                  ><i class="ph-bold ph-notepad"></i></span
+                >Notes<small>2 ideas</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--violet)"
+                  ><i class="ph-bold ph-list-checks"></i></span
+                >Quiz<small>1</small>
+              </div>
+              <div class="ri on">
+                <span class="tile" style="--c: var(--green)"
+                  ><i class="ph-bold ph-code"></i></span
+                >Practice<small>2 labs</small>
+              </div>
+            </div>
+            <div>
+              <div class="ph-head">
+                <span class="tile big" style="--c: var(--green)"
+                  ><i class="ph-bold ph-code"></i
+                ></span>
+                <div>
+                  <h2>Practice</h2>
+                  <div class="purpose">
+                    Coding labs learners solve in this lesson. 2 labs, 2 live.
+                  </div>
+                </div>
+              </div>
+              <div class="cols" style="grid-template-columns: 250px 1fr">
+                <div class="panel">
+                  <div class="ptitle">
+                    <i
+                      class="ph ph-sidebar-simple"
+                      style="color: var(--muted)"
+                    ></i
+                    >Labs in this lesson<span class="sp"></span
+                    ><i class="ph ph-x" style="color: var(--muted)"></i>
+                  </div>
+                  <button
+                    class="e"
+                    style="justify-content: center; margin-bottom: 4px"
+                  >
+                    <i class="ph ph-plus"></i>New lab
+                  </button>
+                  <div class="k on">
+                    <span class="num">1</span
+                    ><span class="t">Find a file's extension</span
+                    ><span class="dot"></span><span></span
+                    ><span class="s">Function · Easy</span>
+                  </div>
+                  <div class="k">
+                    <span class="num">2</span
+                    ><span class="t">Share an add function</span
+                    ><span class="dot amber"></span><span></span
+                    ><span class="s"
+                      >Function · Easy ·
+                      <span style="color: var(--warn)"
+                        >Only in notes</span
+                      ></span
+                    >
+                  </div>
+                </div>
+                <div class="work">
+                  <div class="row" style="align-items: flex-start">
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 19px; font-weight: 700">
+                        Find a file's extension
+                      </div>
+                      <div class="facts" style="margin-top: 5px">
+                        <span class="row" style="gap: 6px; color: var(--text2)"
+                          ><span class="dot"></span>Live</span
+                        ><span>Version 1</span
+                        ><span>Function (tested with calls)</span
+                        ><span>JavaScript</span>
+                      </div>
+                    </div>
+                    <button class="saved">
+                      <i class="ph ph-check"></i>All changes saved
+                    </button>
+                    <button class="e">
+                      <i class="ph ph-eye"></i>Try as student
+                    </button>
+                    <button class="e">
+                      <i class="ph ph-checks"></i>Check tests
+                    </button>
+                    <button class="saved">
+                      <i class="ph ph-rocket-launch"></i>Published
+                    </button>
+                  </div>
+                  <div class="card" style="padding: 11px 14px">
+                    <div class="sec">
+                      <span class="st" style="--c: var(--green)"
+                        ><i class="ph ph-list-bullets"></i
+                      ></span>
+                      <div style="flex: 1">
+                        <h3 style="font-size: 13.5px">
+                          Show in the lesson's lab list
+                        </h3>
+                        <p>On: learners also find it in the lesson's labs.</p>
+                      </div>
+                      <span class="tog on"></span>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <div class="tabs" role="tablist" id="labtabs">
+                      <button class="tab on" data-t="problem">
+                        <span class="tile" style="--c: var(--sky)"
+                          ><i class="ph-bold ph-article"></i></span
+                        >Problem</button
+                      ><button class="tab" data-t="starter">
+                        <span class="tile" style="--c: var(--teal)"
+                          ><i class="ph-bold ph-code"></i></span
+                        >Starter code</button
+                      ><button class="tab" data-t="answer">
+                        <span class="tile" style="--c: var(--green)"
+                          ><i class="ph-bold ph-key"></i></span
+                        >Answer</button
+                      ><button class="tab" data-t="tests">
+                        <span class="tile" style="--c: var(--violet)"
+                          ><i class="ph-bold ph-test-tube"></i></span
+                        >Tests<span class="cnt">2</span></button
+                      ><button class="tab" data-t="hints">
+                        <span class="tile" style="--c: var(--amber)"
+                          ><i class="ph-bold ph-lightbulb"></i></span
+                        >Hints<span class="cnt">2</span></button
+                      ><button class="tab" data-t="editorial">
+                        <span class="tile" style="--c: var(--indigo)"
+                          ><i class="ph-bold ph-book-open-text"></i></span
+                        >Editorial</button
+                      ><button class="tab" data-t="settings">
+                        <span class="tile" style="--c: var(--slate)"
+                          ><i class="ph-bold ph-sliders-horizontal"></i></span
+                        >Settings
+                      </button>
+                    </div>
+                    <div class="tp on" data-p="problem">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--sky)"
+                          ><i class="ph-bold ph-article"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Problem</h3>
+                          <p>
+                            What the learner is asked to do. They read this
+                            first.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <div class="md focus">
+                          <div class="md-top">
+                            <span class="b"><i class="ph ph-text-b"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-text-italic"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-code-simple"></i></span
+                            ><span class="b"><i class="ph ph-link"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-list-bullets"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-list-numbers"></i></span
+                            ><span class="cnt">116 / 20,000</span>
+                          </div>
+                          <div class="md-body">
+                            Write
+                            <code class="mono">fileExtension(fileName)</code>.
+                            It returns the letters after the last dot, or an
+                            empty string when there is no dot.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="starter">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--teal)"
+                          ><i class="ph-bold ph-code"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Starter code</h3>
+                          <p>The code learners start from.</p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <div class="g2">
+                          <label class="f"
+                            >File with the function<span class="in sel"
+                              ><i
+                                class="ph ph-file-js"
+                                style="color: var(--warn)"
+                              ></i
+                              ><span class="mono">index.js</span
+                              ><span class="car"
+                                ><i
+                                  class="ph-bold ph-caret-down"
+                                ></i></span></span></label
+                          ><label class="f"
+                            >Function the tests call<span class="in mono"
+                              ><i
+                                class="ph ph-function"
+                                style="color: var(--teal)"
+                              ></i
+                              >fileExtension</span
+                            ></label
+                          >
+                        </div>
+                        <div class="ed focus">
+                          <div class="ed-top">
+                            <span class="ft on mono"
+                              ><i class="ph ph-file-js"></i>index.js</span
+                            ><span class="sp"></span
+                            ><span
+                              class="in mono"
+                              style="
+                                min-height: 26px;
+                                padding: 3px 10px;
+                                font-size: 11.5px;
+                                color: var(--muted);
+                                width: 130px;
+                              "
+                              >new-file.js</span
+                            ><button
+                              class="ib"
+                              style="height: 28px; width: 28px"
+                            >
+                              <i class="ph ph-plus"></i>
+                            </button>
+                          </div>
+                          <div class="ed-opts">
+                            <span
+                              ><span class="bx"></span>Read-only for
+                              learners</span
+                            ><span
+                              ><span class="bx"></span>Hidden (used by tests
+                              only)</span
+                            >
+                          </div>
+                          <pre
+                            class="mono"
+                          ><span class="l cur"><span class="kw">function</span> <span class="fn">fileExtension</span>(fileName) {</span><span class="l">}</span><span class="l"></span></pre>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="answer">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--green)"
+                          ><i class="ph-bold ph-key"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Answer</h3>
+                          <p>
+                            A correct answer. Only you see this; learners never
+                            receive it.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <div class="neutral">
+                          <i
+                            class="ph ph-lock-key"
+                            style="color: var(--green)"
+                          ></i
+                          ><span
+                            >Write it here, not in the starter code. Your tests
+                            must pass on it and fail on the starter code.</span
+                          >
+                        </div>
+                        <div class="ed">
+                          <div class="ed-top">
+                            <span
+                              class="ft on mono"
+                              style="--teal: var(--green)"
+                              ><i class="ph ph-file-js"></i>index.js</span
+                            ><span class="sp"></span
+                            ><span
+                              class="in mono"
+                              style="
+                                min-height: 26px;
+                                padding: 3px 10px;
+                                font-size: 11.5px;
+                                color: var(--muted);
+                                width: 130px;
+                              "
+                              >new-file.js</span
+                            ><button
+                              class="ib"
+                              style="height: 28px; width: 28px"
+                            >
+                              <i class="ph ph-plus"></i>
+                            </button>
+                          </div>
+                          <pre
+                            class="mono"
+                          ><span class="l"><span class="kw">function</span> <span class="fn">fileExtension</span>(fileName) {</span><span class="l cur">  <span class="kw">const</span> dot = fileName.<span class="pr">lastIndexOf</span>(<span class="str">"."</span>);</span><span class="l">  <span class="kw">return</span> dot === -<span class="nm">1</span> ? <span class="str">""</span> : fileName.<span class="pr">slice</span>(dot + <span class="nm">1</span>);</span><span class="l">}</span></pre>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="tests">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--violet)"
+                          ><i class="ph-bold ph-test-tube"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Tests</h3>
+                          <p>
+                            Each test calls
+                            <span class="mono" style="color: var(--text)"
+                              >fileExtension(…)</span
+                            >
+                            with your arguments and checks what comes back.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <p class="note" style="font-size: 13px; color: #a3b3ca">
+                          Write arguments as JSON, separated by commas. With no
+                          tests, learners just run their code and mark it done.
+                        </p>
+                        <div class="item">
+                          <div class="row">
+                            <span class="num">1</span
+                            ><span class="in" style="flex: 1"
+                              >A simple file name</span
+                            ><span
+                              class="row"
+                              style="
+                                gap: 8px;
+                                color: var(--text2);
+                                font-size: 13px;
+                              "
+                              ><i
+                                class="ph ph-eye-slash"
+                                style="color: var(--muted)"
+                              ></i
+                              >Hidden<span class="tog"></span></span
+                            ><button class="ib">
+                              <i
+                                class="ph ph-trash"
+                                style="color: var(--rose)"
+                              ></i>
+                            </button>
+                          </div>
+                          <div class="g3">
+                            <label class="f"
+                              >Arguments<span
+                                class="in mono"
+                                style="color: #c3e88d"
+                                >"notes.txt"</span
+                              ></label
+                            ><label class="f"
+                              >Expected<span
+                                class="in mono"
+                                style="color: #c3e88d"
+                                >"txt"</span
+                              ></label
+                            ><label class="f"
+                              >Compare<span class="seg"
+                                ><span class="on">Exactly</span
+                                ><span>Number ±0.000001</span></span
+                              ></label
+                            >
+                          </div>
+                        </div>
+                        <div class="item">
+                          <div class="row">
+                            <span class="num">2</span
+                            ><span class="in" style="flex: 1"
+                              >No dot at all</span
+                            ><span
+                              class="row"
+                              style="
+                                gap: 8px;
+                                color: var(--text2);
+                                font-size: 13px;
+                              "
+                              ><i
+                                class="ph ph-eye-slash"
+                                style="color: var(--muted)"
+                              ></i
+                              >Hidden<span class="tog on"></span></span
+                            ><button class="ib">
+                              <i
+                                class="ph ph-trash"
+                                style="color: var(--rose)"
+                              ></i>
+                            </button>
+                          </div>
+                          <div class="g3">
+                            <label class="f"
+                              >Arguments<span
+                                class="in mono"
+                                style="color: #c3e88d"
+                                >"README"</span
+                              ></label
+                            ><label class="f"
+                              >Expected<span
+                                class="in mono"
+                                style="color: #c3e88d"
+                                >""</span
+                              ></label
+                            ><label class="f"
+                              >Compare<span class="seg"
+                                ><span class="on">Exactly</span
+                                ><span>Number ±0.000001</span></span
+                              ></label
+                            >
+                          </div>
+                        </div>
+                        <div>
+                          <button class="e">
+                            <i class="ph ph-plus"></i>Add a test
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="hints">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--amber)"
+                          ><i class="ph-bold ph-lightbulb"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Hints</h3>
+                          <p>
+                            Learners open hints one at a time. Write them from a
+                            nudge to a near-answer. Markdown works.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <div class="item h">
+                          <span class="num">1</span>
+                          <div>
+                            <div
+                              style="
+                                color: var(--amber);
+                                font-size: 12px;
+                                font-weight: 700;
+                                margin-bottom: 3px;
+                              "
+                            >
+                              A nudge
+                            </div>
+                            <div style="font-size: 14px; line-height: 1.55">
+                              Where is the last dot in the name?
+                            </div>
+                          </div>
+                          <div class="row" style="gap: 2px">
+                            <button class="ib">
+                              <i
+                                class="ph ph-dots-six-vertical"
+                                style="color: var(--muted)"
+                              ></i></button
+                            ><button class="ib">
+                              <i
+                                class="ph ph-trash"
+                                style="color: var(--rose)"
+                              ></i>
+                            </button>
+                          </div>
+                        </div>
+                        <div class="item h">
+                          <span class="num">2</span>
+                          <div>
+                            <div
+                              style="
+                                color: var(--amber);
+                                font-size: 12px;
+                                font-weight: 700;
+                                margin-bottom: 3px;
+                              "
+                            >
+                              Nearly the answer
+                            </div>
+                            <div style="font-size: 14px; line-height: 1.55">
+                              Use
+                              <code
+                                class="mono"
+                                style="
+                                  background: rgba(113, 147, 255, 0.13);
+                                  color: #b9c8ff;
+                                  padding: 1px 6px;
+                                  border-radius: 5px;
+                                "
+                                >lastIndexOf(".")</code
+                              >, then cut the string after it.
+                            </div>
+                          </div>
+                          <div class="row" style="gap: 2px">
+                            <button class="ib">
+                              <i
+                                class="ph ph-dots-six-vertical"
+                                style="color: var(--muted)"
+                              ></i></button
+                            ><button class="ib">
+                              <i
+                                class="ph ph-trash"
+                                style="color: var(--rose)"
+                              ></i>
+                            </button>
+                          </div>
+                        </div>
+                        <div>
+                          <button class="e">
+                            <i class="ph ph-plus"></i>Add a hint
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="editorial">
+                      <div class="thead">
+                        <span class="tile" style="--c: var(--indigo)"
+                          ><i class="ph-bold ph-book-open-text"></i
+                        ></span>
+                        <div style="flex: 1">
+                          <h3>Editorial</h3>
+                          <p>
+                            How the answer works: the idea, the steps, the code,
+                            its cost, common mistakes.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="tbody">
+                        <div class="neutral">
+                          <i
+                            class="ph ph-lock-key-open"
+                            style="color: var(--muted)"
+                          ></i
+                          ><span
+                            >Learners can open it
+                            <b style="color: var(--text)"
+                              >after 3 failed submits, or a pass</b
+                            >.</span
+                          ><span
+                            style="
+                              color: var(--ink);
+                              font-weight: 600;
+                              margin-left: auto;
+                            "
+                            >Change in Settings</span
+                          >
+                        </div>
+                        <div class="md">
+                          <div class="md-top">
+                            <span class="b"
+                              ><i class="ph ph-text-h-two"></i></span
+                            ><span class="b"><i class="ph ph-text-b"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-text-italic"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-code-simple"></i></span
+                            ><span class="b"><i class="ph ph-link"></i></span
+                            ><span class="b"
+                              ><i class="ph ph-list-bullets"></i></span
+                            ><span class="sp"></span
+                            ><span
+                              class="seg"
+                              style="padding: 2px; background: var(--card)"
+                              ><span class="on" style="height: 24px">Write</span
+                              ><span style="height: 24px">Preview</span></span
+                            ><span class="cnt" style="margin-left: 10px"
+                              >0 / 20,000</span
+                            >
+                          </div>
+                          <div class="md-body plh" style="min-height: 150px">
+                            ## Approach<br />Explain the idea step by step, then
+                            show the code.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tp" data-p="settings">
+                      <div
+                        class="tbody"
+                        style="gap: 0; padding: 20px 22px 24px"
+                      >
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--sky)"
+                              ><i class="ph-bold ph-info"></i
+                            ></span>
+                            <div>
+                              <h3>About this lab</h3>
+                              <p>What learners see on the lab’s card.</p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Title</b><span>The lab’s name.</span>
+                            </div>
+                            <div class="sc">
+                              <span class="in">Find a file’s extension</span>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Difficulty</b
+                              ><span>Shown as a label on the card.</span>
+                            </div>
+                            <div class="sc">
+                              <span class="seg"
+                                ><span class="on"
+                                  ><span
+                                    class="dot"
+                                    style="background: var(--green)"
+                                  ></span
+                                  >Easy</span
+                                ><span
+                                  ><span
+                                    class="dot"
+                                    style="background: var(--amber)"
+                                  ></span
+                                  >Medium</span
+                                ><span
+                                  ><span
+                                    class="dot"
+                                    style="background: var(--rose)"
+                                  ></span
+                                  >Hard</span
+                                ></span
+                              >
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Minutes it takes</b
+                              ><span>A rough guess for one learner.</span>
+                            </div>
+                            <div class="sc">
+                              <span class="in" style="flex: 0 0 150px"
+                                ><i
+                                  class="ph ph-clock"
+                                  style="color: var(--muted)"
+                                ></i
+                                >5<span
+                                  style="
+                                    margin-left: auto;
+                                    color: var(--muted);
+                                    font-weight: 400;
+                                  "
+                                  >min</span
+                                ></span
+                              >
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Topics</b
+                              ><span
+                                >Learners filter the lab list by these. Up to
+                                8.</span
+                              >
+                            </div>
+                            <div class="sc">
+                              <span class="in" style="flex-wrap: wrap"
+                                ><span class="tagc"
+                                  >Strings<i
+                                    class="ph ph-x"
+                                    style="font-size: 11px"
+                                  ></i></span
+                                ><span class="tagc"
+                                  >Functions<i
+                                    class="ph ph-x"
+                                    style="font-size: 11px"
+                                  ></i></span
+                                ><span class="plh" style="font-weight: 400"
+                                  >Add a topic…</span
+                                ></span
+                              >
+                            </div>
+                          </div>
+                        </div>
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--amber)"
+                              ><i class="ph-bold ph-timer"></i
+                            ></span>
+                            <div>
+                              <h3>How it runs</h3>
+                              <p>Free practice, or a timed round.</p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Format</b
+                              ><span
+                                >Practice has no clock. A machine coding round
+                                is timed.</span
+                              >
+                            </div>
+                            <div class="sc">
+                              <span class="seg"
+                                ><span class="on">Practice</span
+                                ><span>Machine coding round (timed)</span></span
+                              >
+                            </div>
+                          </div>
+                        </div>
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--indigo)"
+                              ><i class="ph-bold ph-lock-key-open"></i
+                            ></span>
+                            <div>
+                              <h3>Editorial and answer</h3>
+                              <p>When learners may open them.</p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Learners can open them</b
+                              ><span>Pick the rule that unlocks both.</span>
+                            </div>
+                            <div class="sc">
+                              <span class="in sel"
+                                >After a few failed submits, or a pass<span
+                                  class="car"
+                                  ><i class="ph-bold ph-caret-down"></i></span
+                              ></span>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Failed submits first</b
+                              ><span
+                                >How many failed tries before they unlock.</span
+                              >
+                            </div>
+                            <div class="sc">
+                              <span class="in" style="flex: 0 0 150px"
+                                ><i
+                                  class="ph ph-minus"
+                                  style="color: var(--muted)"
+                                ></i
+                                ><span style="flex: 1; text-align: center"
+                                  >3</span
+                                ><i
+                                  class="ph ph-plus"
+                                  style="color: var(--muted)"
+                                ></i
+                              ></span>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--teal)"
+                              ><i class="ph-bold ph-lifebuoy"></i
+                            ></span>
+                            <div>
+                              <h3>Help for learners</h3>
+                              <p>Small aids while they work.</p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Show what hidden tests check</b
+                              ><span>After a failed submit.</span>
+                            </div>
+                            <div class="sc"><span class="tog"></span></div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Suggest a bigger screen</b
+                              ><span
+                                >Tell phone learners it is easier there.</span
+                              >
+                            </div>
+                            <div class="sc"><span class="tog"></span></div>
+                          </div>
+                        </div>
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--violet)"
+                              ><i class="ph-bold ph-globe-hemisphere-west"></i
+                            ></span>
+                            <div>
+                              <h3>Network requests</h3>
+                              <p>
+                                Code in this lab has no internet. List the
+                                requests it may make and what they answer.
+                              </p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Allowed requests</b
+                              ><span
+                                >None yet. Anything not listed fails with a
+                                clear message.</span
+                              >
+                            </div>
+                            <div class="sc">
+                              <button class="e">
+                                <i class="ph ph-plus"></i>Add a route
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="sgroup">
+                          <div class="shead">
+                            <span class="tile" style="--c: var(--rose)"
+                              ><i class="ph-bold ph-trash"></i
+                            ></span>
+                            <div>
+                              <h3>Delete this lab</h3>
+                              <p>You are asked to confirm first.</p>
+                            </div>
+                          </div>
+                          <div class="set">
+                            <div class="sl">
+                              <b>Delete</b
+                              ><span
+                                >Removes the lab and learners’ attempts on
+                                it.</span
+                              >
+                            </div>
+                            <div class="sc">
+                              <button class="danger">Delete lab</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <div
+                      class="row"
+                      style="
+                        padding: 11px 14px;
+                        border-bottom: 1px solid var(--line);
+                      "
+                    >
+                      <span class="st" style="--c: var(--green)"
+                        ><i class="ph ph-play"></i></span
+                      ><b style="font-size: 14px">Try it</b
+                      ><span class="seg"
+                        ><span>Starter code</span
+                        ><span class="on">Your answer</span></span
+                      ><span class="sp"></span
+                      ><button class="e">
+                        <i class="ph ph-play" style="color: var(--live)"></i>Run
+                        all tests
+                      </button>
+                    </div>
+                    <div style="padding: 16px; color: var(--muted)">
+                      Press Run to check your code against the examples.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 2. NOTES ===================== -->
+      <section class="screen" id="s2">
+        <ul class="changes">
+          <li>
+            <b>The quiz and lab cards wear their part's colour.</b> Purple tile
+            for a quiz, green tile for a lab: the same tiles as the left rail,
+            so you know at once where each one lives.
+          </li>
+          <li>
+            <b>No more shouting labels.</b> "CHECK YOURSELF" in capitals becomes
+            a small coloured word. The link becomes a real button with an icon.
+          </li>
+          <li>
+            <b>The top-right bar is fixed.</b> Today the Publish button spills
+            over its pill. Now status, button and panel icon sit on one line,
+            the same height.
+          </li>
+          <li>
+            <b>The right panel has icons and sections</b> like the left rail.
+            Block colour is a row of swatches, not a dropdown.
+          </li>
+        </ul>
+        <div class="app">
+          <div class="top">
+            <i class="ph ph-arrow-left"></i
+            ><span style="color: var(--text2)">Curriculum</span
+            ><span
+              style="width: 1px; height: 18px; background: var(--line2)"
+            ></span
+            ><span class="ttl">Modules: sharing code</span
+            ><i class="ph ph-pencil-simple-line" style="color: var(--muted)"></i
+            ><span class="row" style="gap: 7px; color: var(--text2)"
+              ><span class="dot"></span>Published</span
+            ><span class="sp"></span
+            ><button class="e">
+              <i class="ph ph-arrow-square-out"></i>Preview as learner</button
+            ><button class="saved"><i class="ph ph-check"></i>All saved</button>
+          </div>
+          <div class="cols" style="grid-template-columns: 190px 1fr 300px">
+            <div class="railc">
+              <div class="ri" style="color: var(--muted); font-size: 12.5px">
+                <i class="ph ph-sidebar-simple"></i>Lesson parts
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--sky)"
+                  ><i class="ph-bold ph-play-circle"></i></span
+                >Content<small>Video</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--slate)"
+                  ><i class="ph-bold ph-text-align-left"></i></span
+                >Description<small>✓</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--teal)"
+                  ><i class="ph-bold ph-paperclip"></i></span
+                >Resources
+              </div>
+              <div class="grp">Learn and practise</div>
+              <div class="ri on">
+                <span class="tile" style="--c: var(--amber)"
+                  ><i class="ph-bold ph-notepad"></i></span
+                >Notes<small>2 ideas</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--violet)"
+                  ><i class="ph-bold ph-list-checks"></i></span
+                >Quiz<small>1</small>
+              </div>
+              <div class="ri">
+                <span class="tile" style="--c: var(--green)"
+                  ><i class="ph-bold ph-code"></i></span
+                >Practice<small>2 labs</small>
+              </div>
+            </div>
+            <div style="min-width: 0">
+              <div class="ph-head">
+                <span class="tile big" style="--c: var(--amber)"
+                  ><i class="ph-bold ph-notepad"></i
+                ></span>
+                <div style="flex: 1">
+                  <h2>Notes</h2>
+                  <div class="purpose">
+                    What learners read beside the video. 2 ideas, 1 quiz, 1 lab.
+                  </div>
+                </div>
+                <span class="row" style="gap: 7px; color: var(--text2)"
+                  ><span class="dot amber"></span>Unpublished changes</span
+                ><button class="p">
+                  <i class="ph ph-upload-simple"></i>Publish note</button
+                ><button class="ib">
+                  <i
+                    class="ph ph-sidebar-simple"
+                    style="transform: scaleX(-1)"
+                  ></i>
+                </button>
+              </div>
+              <div class="doc">
+                <div>
+                  <p>One file can use code that another file shares.</p>
+                  <div class="meta" style="margin-top: 22px">
+                    Idea 1 of 2 · 35 words
+                  </div>
+                  <h4>How does a file share a function?</h4>
+                  <div class="ed" style="margin: 10px 0">
+                    <div
+                      class="ed-top"
+                      style="
+                        padding: 7px 12px;
+                        color: var(--muted);
+                        font-size: 11.5px;
+                      "
+                    >
+                      JavaScript
+                    </div>
+                    <pre
+                      class="mono"
+                    ><span class="l"><span class="cm">// math.js</span></span><span class="l"><span class="kw">function</span> <span class="fn">add</span>(a, b) {</span><span class="l">  <span class="kw">return</span> a + b;</span><span class="l">}</span><span class="l">module.exports = { add };</span></pre>
+                  </div>
+                  <p>
+                    Whatever a file puts in
+                    <code
+                      class="mono"
+                      style="
+                        background: rgba(113, 147, 255, 0.13);
+                        color: #b9c8ff;
+                        padding: 1px 6px;
+                        border-radius: 5px;
+                        font-size: 13px;
+                      "
+                      >module.exports</code
+                    >
+                    is what other files can use.
+                  </p>
+
+                  <div class="cap" style="margin-top: 18px"><b>Today</b></div>
+                  <div class="old">
+                    <i
+                      class="ph ph-list-checks"
+                      style="color: #a6b9d4; font-size: 18px"
+                    ></i>
+                    <div>
+                      <div class="cap2">CHECK YOURSELF</div>
+                      <div style="font-size: 14px">
+                        <b>Modules: check yourself</b> · 2 questions
+                      </div>
+                    </div>
+                    <a>Open in quiz builder</a>
+                  </div>
+                  <div class="old">
+                    <i
+                      class="ph ph-code"
+                      style="color: #a6b9d4; font-size: 18px"
+                    ></i>
+                    <div>
+                      <div class="cap2">LAB</div>
+                      <div style="font-size: 14px">
+                        <b>Share an add function</b> · Function lab
+                      </div>
+                    </div>
+                    <a>Open in Practice</a>
+                  </div>
+
+                  <div class="cap"><b>New</b></div>
+                  <div class="emb" style="--c: var(--violet)">
+                    <span class="tile"
+                      ><i class="ph-bold ph-list-checks"></i
+                    ></span>
+                    <div>
+                      <div class="k2">Check yourself</div>
+                      <b>Modules: check yourself</b>
+                      <div class="m">
+                        <span>2 questions</span
+                        ><span class="row" style="gap: 6px"
+                          ><span class="dot"></span>Published</span
+                        >
+                      </div>
+                    </div>
+                    <button class="e">
+                      <i class="ph ph-pencil-simple"></i>Edit quiz
+                    </button>
+                  </div>
+                  <div class="emb" style="--c: var(--green)">
+                    <span class="tile"><i class="ph-bold ph-code"></i></span>
+                    <div>
+                      <div class="k2">Lab</div>
+                      <b>Share an add function</b>
+                      <div class="m">
+                        <span>Function · Easy</span
+                        ><span class="row" style="gap: 6px"
+                          ><span class="dot amber"></span>Unpublished
+                          changes</span
+                        >
+                      </div>
+                    </div>
+                    <button class="e">
+                      <i class="ph ph-arrow-right"></i>Open in Practice
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="panel r">
+              <div class="psec">
+                <div class="phd">
+                  <span class="st" style="--c: var(--amber)"
+                    ><i class="ph ph-notepad"></i></span
+                  >This note<span class="sp"></span
+                  ><i class="ph ph-x" style="color: var(--muted)"></i>
+                </div>
+                <div class="row" style="gap: 7px; color: var(--text2)">
+                  <span class="dot amber"></span>Unpublished changes
+                </div>
+                <button class="p" style="justify-content: center; height: 38px">
+                  <i class="ph ph-upload-simple"></i>Publish note
+                </button>
+                <div class="row" style="gap: 8px">
+                  <button
+                    class="saved"
+                    style="flex: 1; justify-content: center"
+                  >
+                    <i class="ph ph-check"></i>All saved</button
+                  ><button class="e" style="flex: 1; justify-content: center">
+                    <i class="ph ph-eye"></i>Preview</button
+                  ><button class="e ib" style="background: var(--help)">
+                    <i class="ph ph-dots-three" style="color: var(--text)"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="psec">
+                <div class="seg" style="display: flex">
+                  <span class="on" style="flex: 1; justify-content: center"
+                    ><i class="ph ph-cube"></i>Block</span
+                  ><span style="flex: 1; justify-content: center"
+                    ><i class="ph ph-list-dashes"></i>Outline</span
+                  >
+                </div>
+                <div class="phd" style="margin-top: 4px">
+                  <span class="st" style="--c: var(--sky)"
+                    ><i class="ph ph-paragraph"></i
+                  ></span>
+                  <div>
+                    Paragraph
+                    <div
+                      style="
+                        font-weight: 400;
+                        color: var(--muted);
+                        font-size: 12px;
+                      "
+                    >
+                      The block your cursor is in.
+                    </div>
+                  </div>
+                </div>
+                <label class="f"
+                  >Colour<span class="swatches"
+                    ><span class="swt none on"
+                      ><i
+                        class="ph ph-prohibit"
+                        style="font-size: 14px"
+                      ></i></span
+                    ><span class="swt" style="--c: var(--sky)"></span
+                    ><span class="swt" style="--c: var(--green)"></span
+                    ><span class="swt" style="--c: var(--amber)"></span
+                    ><span class="swt" style="--c: var(--rose)"></span
+                    ><span class="swt" style="--c: var(--violet)"></span></span
+                ></label>
+              </div>
+              <div class="psec">
+                <div class="cap" style="margin: 0">
+                  The Outline tab, for comparison
+                </div>
+                <div class="ol">
+                  <div class="o on">
+                    <span
+                      class="num"
+                      style="
+                        width: 22px;
+                        height: 22px;
+                        font-size: 11px;
+                        background: var(--main);
+                        color: #fff;
+                      "
+                      >1</span
+                    >How does a file share a function?<small>35</small>
+                  </div>
+                  <div class="o sub">
+                    <i
+                      class="ph ph-list-checks"
+                      style="color: var(--violet)"
+                    ></i
+                    >Modules: check yourself
+                  </div>
+                  <div class="o sub">
+                    <i class="ph ph-code" style="color: var(--green)"></i>Share
+                    an add function
+                  </div>
+                  <div class="o">
+                    <span
+                      class="num"
+                      style="width: 22px; height: 22px; font-size: 11px"
+                      >2</span
+                    >How does another file use it?<small>28</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 3. CONTENT / RESOURCES / DROPDOWNS ===================== -->
+      <section class="screen" id="s3">
+        <ul class="changes">
+          <li>
+            <b>Content type gets room.</b> Four tiles in two rows, each with its
+            own colour, replace four words squeezed on one line. The green dot
+            still marks a type that has content.
+          </li>
+          <li>
+            <b>Dropdowns look current.</b> The closed box shows the state dot.
+            The open list explains each choice in a second line and ticks the
+            one in use.
+          </li>
+          <li>
+            <b>Short choices stop being dropdowns.</b> Two to four fixed choices
+            become buttons side by side (Difficulty, Compare) or swatches (note
+            colour).
+          </li>
+          <li>
+            <b>Resources uses the full width</b>, empty or full. Each file gets
+            a coloured icon by kind.
+          </li>
+        </ul>
+        <div class="two">
+          <div>
+            <div class="cap" style="margin-top: 0">
+              <b>Content settings</b> closed dropdown
+            </div>
+            <div class="app">
+              <div class="panel r" style="border: 0">
+                <div class="psec">
+                  <div class="phd">
+                    <span class="st" style="--c: var(--sky)"
+                      ><i class="ph ph-sliders-horizontal"></i></span
+                    >Content settings<span class="sp"></span
+                    ><i class="ph ph-x" style="color: var(--muted)"></i>
+                  </div>
+                </div>
+                <div class="psec">
+                  <div class="phd" style="font-size: 13px">
+                    <i class="ph ph-shapes" style="color: var(--sky)"></i
+                    >Content type
+                  </div>
+                  <div class="ctg">
+                    <div class="ct on">
+                      <span class="st" style="--c: var(--sky)"
+                        ><i class="ph ph-video-camera"></i
+                      ></span>
+                      <div>
+                        <b>Video</b
+                        ><span class="row" style="gap: 5px"
+                          ><span class="dot"></span>Added</span
+                        >
+                      </div>
+                      <i class="ph-bold ph-check ck"></i>
+                    </div>
+                    <div class="ct">
+                      <span class="st" style="--c: var(--violet)"
+                        ><i class="ph ph-headphones"></i
+                      ></span>
+                      <div><b>Audio</b><span>Empty</span></div>
+                    </div>
+                    <div class="ct">
+                      <span class="st" style="--c: var(--teal)"
+                        ><i class="ph ph-image"></i
+                      ></span>
+                      <div><b>Image</b><span>Empty</span></div>
+                    </div>
+                    <div class="ct">
+                      <span class="st" style="--c: var(--amber)"
+                        ><i class="ph ph-file-text"></i
+                      ></span>
+                      <div><b>Doc</b><span>Empty</span></div>
+                    </div>
+                  </div>
+                  <p class="note">
+                    Add as many types as you like. Learners see the one
+                    selected.
+                  </p>
+                </div>
+                <div class="psec">
+                  <div class="phd" style="font-size: 13px">
+                    <i class="ph ph-eye" style="color: var(--green)"></i
+                    >Visibility
+                  </div>
+                  <span class="in sel"
+                    ><span class="dot"></span>Published<span class="car"
+                      ><i class="ph-bold ph-caret-down"></i></span
+                  ></span>
+                  <p class="note">
+                    Learners see the lesson only while it is published.
+                  </p>
+                </div>
+                <div class="psec">
+                  <div class="row">
+                    <i class="ph ph-gift" style="color: var(--amber)"></i>
+                    <div style="flex: 1">
+                      <b style="font-size: 13px">Free preview</b>
+                      <div class="note">
+                        People can watch it before they join the course.
+                      </div>
+                    </div>
+                    <span class="tog"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="cap" style="margin-top: 0">
+              <b>The new dropdown</b> open
+            </div>
+            <div
+              class="app"
+              style="
+                padding: 16px;
+                display: grid;
+                gap: 8px;
+                background: var(--rail);
+              "
+            >
+              <div class="phd" style="font-size: 13px">
+                <i class="ph ph-eye" style="color: var(--green)"></i>Visibility
+              </div>
+              <span class="in sel focus"
+                ><span class="dot"></span>Published<span class="car"
+                  ><i class="ph-bold ph-caret-up"></i></span
+              ></span>
+              <div class="pop">
+                <div class="opt on">
+                  <span class="dot"></span><b>Published</b
+                  ><span class="d">Learners can open this lesson.</span
+                  ><i class="ph-bold ph-check ck"></i>
+                </div>
+                <div class="opt">
+                  <span class="dot ring"></span><b>Draft</b
+                  ><span class="d">Only staff can see it.</span>
+                </div>
+              </div>
+            </div>
+            <div class="cap"><b>Short choices</b> buttons, not dropdowns</div>
+            <div
+              class="app"
+              style="
+                padding: 16px;
+                display: grid;
+                gap: 14px;
+                background: var(--rail);
+              "
+            >
+              <label class="f"
+                >Difficulty<span class="seg" style="justify-self: start"
+                  ><span class="on"
+                    ><span class="dot" style="background: var(--green)"></span
+                    >Easy</span
+                  ><span
+                    ><span class="dot" style="background: var(--amber)"></span
+                    >Medium</span
+                  ><span
+                    ><span class="dot" style="background: var(--rose)"></span
+                    >Hard</span
+                  ></span
+                ></label
+              >
+              <label class="f"
+                >Block colour<span class="swatches"
+                  ><span class="swt none"
+                    ><i
+                      class="ph ph-prohibit"
+                      style="font-size: 14px"
+                    ></i></span
+                  ><span class="swt on" style="--c: var(--sky)"></span
+                  ><span class="swt" style="--c: var(--green)"></span
+                  ><span class="swt" style="--c: var(--amber)"></span
+                  ><span class="swt" style="--c: var(--rose)"></span
+                  ><span class="swt" style="--c: var(--violet)"></span></span
+              ></label>
+            </div>
+          </div>
+          <div>
+            <div class="cap" style="margin-top: 0">
+              <b>Resources</b> full width, with files
+            </div>
+            <div class="app">
+              <div class="ph-head">
+                <span class="tile big" style="--c: var(--teal)"
+                  ><i class="ph-bold ph-paperclip"></i
+                ></span>
+                <div>
+                  <h2>Resources</h2>
+                  <div class="purpose">
+                    Files learners can download with this lesson. 3 files.
+                  </div>
+                </div>
+              </div>
+              <div class="work">
+                <div class="drop">
+                  <span
+                    class="st"
+                    style="
+                      --c: var(--teal);
+                      width: 40px;
+                      height: 40px;
+                      border-radius: 11px;
+                    "
+                    ><i class="ph ph-upload-simple" style="font-size: 20px"></i
+                  ></span>
+                  <div>
+                    <b>Drop files here</b
+                    ><span>Any file type, up to 50&nbsp;MB each.</span>
+                  </div>
+                  <button class="e">
+                    <i class="ph ph-folder-open"></i>Choose files
+                  </button>
+                </div>
+                <div class="card">
+                  <div class="file">
+                    <span class="st" style="--c: var(--rose)"
+                      ><i class="ph ph-file-pdf"></i></span
+                    ><b>modules-cheat-sheet.pdf</b><span>240&nbsp;KB</span
+                    ><span>Added 3 Dec</span
+                    ><span class="row" style="gap: 2px"
+                      ><button class="ib">
+                        <i class="ph ph-download-simple"></i></button
+                      ><button class="ib">
+                        <i
+                          class="ph ph-trash"
+                          style="color: var(--rose)"
+                        ></i></button
+                    ></span>
+                  </div>
+                  <div class="file">
+                    <span class="st" style="--c: var(--amber)"
+                      ><i class="ph ph-file-zip"></i></span
+                    ><b>starter-project.zip</b><span>1.2&nbsp;MB</span
+                    ><span>Added 3 Dec</span
+                    ><span class="row" style="gap: 2px"
+                      ><button class="ib">
+                        <i class="ph ph-download-simple"></i></button
+                      ><button class="ib">
+                        <i
+                          class="ph ph-trash"
+                          style="color: var(--rose)"
+                        ></i></button
+                    ></span>
+                  </div>
+                  <div class="file">
+                    <span class="st" style="--c: var(--sky)"
+                      ><i class="ph ph-file-js"></i></span
+                    ><b>math.js</b><span>312&nbsp;B</span
+                    ><span>Added 4 Dec</span
+                    ><span class="row" style="gap: 2px"
+                      ><button class="ib">
+                        <i class="ph ph-download-simple"></i></button
+                      ><button class="ib">
+                        <i
+                          class="ph ph-trash"
+                          style="color: var(--rose)"
+                        ></i></button
+                    ></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="cap"><b>Resources</b> empty</div>
+            <div class="app">
+              <div class="work">
+                <div
+                  class="drop"
+                  style="
+                    flex-direction: column;
+                    text-align: center;
+                    padding: 46px 18px;
+                    gap: 12px;
+                  "
+                >
+                  <span
+                    class="st"
+                    style="
+                      --c: var(--teal);
+                      width: 48px;
+                      height: 48px;
+                      border-radius: 13px;
+                    "
+                    ><i class="ph ph-upload-simple" style="font-size: 24px"></i
+                  ></span>
+                  <div>
+                    <b>Drop files here</b
+                    ><span>Any file type, up to 50&nbsp;MB each.</span>
+                  </div>
+                  <button class="e">
+                    <i class="ph ph-folder-open"></i>Choose files
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      document.querySelectorAll(".nav").forEach((b) =>
+        b.addEventListener("click", () => {
+          document
+            .querySelectorAll(".nav")
+            .forEach((x) => x.classList.toggle("on", x === b));
+          document
+            .querySelectorAll(".screen")
+            .forEach((s) => s.classList.toggle("on", s.id === b.dataset.s));
+          window.scrollTo({ top: 0 });
+        }),
+      );
+      document.querySelectorAll("#labtabs .tab").forEach((b) =>
+        b.addEventListener("click", () => {
+          document
+            .querySelectorAll("#labtabs .tab")
+            .forEach((x) => x.classList.toggle("on", x === b));
+          document
+            .querySelectorAll(".tp")
+            .forEach((p) =>
+              p.classList.toggle("on", p.dataset.p === b.dataset.t),
+            );
+        }),
+      );
+      document.querySelectorAll("#strength button").forEach((b) =>
+        b.addEventListener("click", () => {
+          document
+            .querySelectorAll("#strength button")
+            .forEach((x) => x.classList.toggle("on", x === b));
+          document.body.classList.remove("solid", "plain");
+          if (b.dataset.m) document.body.classList.add(b.dataset.m);
+        }),
+      );
+    </script>
+  </body>
+</html>

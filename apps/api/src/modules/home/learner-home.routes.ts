@@ -12,6 +12,7 @@ import { createCourseService } from "../courses/index.ts";
 import { createLearningProgressService } from "../learning-progress/learning-progress.service.ts";
 import { createLearnerHomeController } from "./learner-home.controller.ts";
 import { createLearnerHomeService } from "./learner-home.service.ts";
+import { learnerHomeWorkshop } from "../workshops/workshop-home.ts";
 
 const learnerHomeRoutes: RoutePlugin = async (app, options) => {
   const middleware = createAuthMiddleware(
@@ -35,7 +36,10 @@ const learnerHomeRoutes: RoutePlugin = async (app, options) => {
     learningProgressService: createLearningProgressService({
       database: options.database,
       services: options.services,
+      clock: options.clock,
     }),
+    homeWorkshop: (userId, now) =>
+      learnerHomeWorkshop(options.database, userId, now),
   });
   const controller = createLearnerHomeController({ service });
 

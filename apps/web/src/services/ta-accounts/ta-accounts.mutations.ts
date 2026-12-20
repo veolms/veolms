@@ -3,13 +3,14 @@ import type {
   CreateTaAccountRequest,
   NoticesSender,
   TaAccountResponse,
+  TaAdminSignInResponse,
   UpdateNoticesSenderRequest,
   UpdateTaAccountRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { chatKeys } from "../chat/chat.keys";
 import { teamKeys } from "../team/team.keys";
-import { noticesSenderKeys } from "./ta-accounts.keys";
+import { noticesSenderKeys, taAccountKeys } from "./ta-accounts.keys";
 import { noticesSenderService, taAccountsService } from "./ta-accounts.service";
 
 /** A TA account change shows in the team's lists (its roles, its tag). */
@@ -44,6 +45,18 @@ export function useRemoveTaAccount() {
   return useMutation<{ message: string }, ApiError, string>({
     mutationFn: (userId) => taAccountsService.remove(userId),
     onSuccess: refresh,
+  });
+}
+
+/** "Sign in as this TA"; the request shows in the account's activity. */
+export function useRequestTaAdminSignIn() {
+  const queryClient = useQueryClient();
+  return useMutation<TaAdminSignInResponse, ApiError, string>({
+    mutationFn: (userId) => taAccountsService.requestAdminSignIn(userId),
+    onSuccess: (_data, userId) =>
+      queryClient.invalidateQueries({
+        queryKey: taAccountKeys.activity(userId),
+      }),
   });
 }
 

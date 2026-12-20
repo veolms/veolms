@@ -96,7 +96,10 @@ function loadAcademyPaletteStylesheet(
     link.addEventListener("load", () => resolve(), { once: true });
     link.addEventListener(
       "error",
-      () => reject(new Error(`Could not load the ${palette} ${mode} palette`)),
+      () => {
+        link.remove();
+        reject(new Error(`Could not load the ${palette} ${mode} palette`));
+      },
       { once: true },
     );
     link.rel = "stylesheet";
@@ -144,8 +147,10 @@ export function ensureAcademyPaletteCatalogStylesheet(): Promise<void> {
   paletteCatalogLoad = new Promise<void>((resolve, reject) => {
     const link = existing ?? document.createElement("link");
     const finish = () => resolve();
-    const fail = () =>
+    const fail = () => {
+      link.remove();
       reject(new Error("Could not load academy theme palettes"));
+    };
     link.addEventListener("load", finish, { once: true });
     link.addEventListener("error", fail, { once: true });
     link.rel = "stylesheet";

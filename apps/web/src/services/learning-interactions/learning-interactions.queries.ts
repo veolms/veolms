@@ -853,7 +853,31 @@ export function useDiscussionsWorkspace(
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: options?.enabled ?? true,
     staleTime: 30 * 1000,
+    // Moving to another numbered page (or page size) of the same list keeps
+    // the page in view until the next one is in, rather than a skeleton.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery &&
+      sameWorkspaceListOtherPage(previousQuery.queryKey[3], query)
+        ? previous
+        : undefined,
   });
+}
+
+function sameWorkspaceListOtherPage(
+  previous: unknown,
+  next: DiscussionsWorkspaceQuery | undefined,
+): boolean {
+  if (!previous || typeof previous !== "object" || !next) return false;
+  const withoutPaging = (value: Record<string, unknown>) => {
+    const { page: _page, limit: _limit, ...rest } = value;
+    void _page;
+    void _limit;
+    return JSON.stringify(rest);
+  };
+  return (
+    withoutPaging(previous as Record<string, unknown>) ===
+    withoutPaging(next as Record<string, unknown>)
+  );
 }
 
 export function useDashboardRecentDiscussions(options?: {

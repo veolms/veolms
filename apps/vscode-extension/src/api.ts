@@ -1,0 +1,282 @@
+import {
+  editorExchangeResponseSchema,
+  type EditorExchangeResponse,
+} from "@veolms/contracts";
+import { z } from "zod";
+
+import { accountOf, type TokenStore } from "./tokens.ts";
+
+/** A call that did not give data. `status` is 0 when no answer came. */
+export class ApiError extends Error {
+  readonly status: number;
+  /** The API's own error code (`error.code` of its answer), when the answer had one. */
+  readonly code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The site is signed in as someone else than the call was made for: nothing was sent. */
+export class WrongAccountError extends ApiError {
+  constructor(site: string) {
+    super(401, `${site} is signed in as a different account.`);
+  }
+}
+
+export interface ApiDeps {
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  tokens: TokenStore;
+  /**
+   * Where the site's API is, as the site itself published it (discovery.ts).
+   * Every call goes there, and the bearer goes nowhere else.
+   */
+  apiBase(site: string): Promise<string>;
+  /** Tell the learner something (a notification). */
+  notify: (message: string) => void;
+}
+
+export type SignedOutListener = (event: { site: string }) => void;
+
+const TIMEOUT_MS = 15_000;
+
+/**
+ * `work`, or a rejection once `signal` aborts. VS Code's own fetch can hang
+ * and ignore its signal when the editor's network layer is stuck; without
+ * this a request would wait forever and the learner would see no reason.
+ */
+export function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+/** The one way the extension talks to a site: its API, with that site's bearer. */
+export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
+  const listeners = new Set<SignedOutListener>();
+
+  async function send(
+    site: string,
+    path: string,
+    init: RequestInit,
+    signal: AbortSignal = AbortSignal.timeout(TIMEOUT_MS),
+  ): Promise<Response> {
+    const base = await apiBase(site).catch(() => {
+      throw new ApiError(0, `Could not reach ${site}.`);
+    });
+    try {
+      // A redirect is never followed: the bearer and one-time codes go to this site's API only.
+      return await untilAborted(
+        fetch(`${base}${path}`, { ...init, redirect: "error", signal }),
+        signal,
+      );
+    } catch {
+      throw new ApiError(0, `Could not reach ${site}.`);
+    }
+  }
+
+  /** A call with the site's bearer. A 401 signs the site out here, once, and throws. */
+  async function authed(
+    site: string,
+    path: string,
+    init: RequestInit,
+    signal?: AbortSignal,
+    /** Only with the token of this account (see `accountOf`); otherwise nothing is sent. */
+    account?: string,
+  ): Promise<Response> {
+    const stored = await tokens.get(site);
+    if (!stored) throw new ApiError(401, `Not signed in to ${site}.`);
+    if (account !== undefined && accountOf(stored) !== account)
+      throw new WrongAccountError(site);
+    const response = await send(
+      site,
+      path,
+      {
+        ...init,
+        headers: {
+          ...(init.headers as Record<string, string> | undefined),
+          authorization: `Bearer ${stored.token}`,
+        },
+      },
+      signal,
+    );
+    if (response.status === 401) {
+      // No retry: the token is dead. Only the call that removes it speaks.
+      if (await tokens.dropIfSame(site, stored.token)) {
+        notify(`Signed out of ${site}`);
+        for (const listener of listeners) listener({ site });
+      }
+      throw new ApiError(401, `Signed out of ${site}.`);
+    }
+    return response;
+  }
+
+  /** The API wraps every JSON success as { success, statusCode, data }: check it and return `data`. */
+  async function unwrap<S extends z.ZodType>(
+    site: string,
+    response: Response,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    const parsed = z
+      .object({ success: z.literal(true), data: schema })
+      .safeParse(await response.json().catch(() => undefined));
+    if (!parsed.success)
+      throw new ApiError(
+        response.status,
+        `${site} sent an answer this extension does not understand.`,
+      );
+    return (parsed.data as { data: z.infer<S> }).data;
+  }
+
+  async function read<S extends z.ZodType>(
+    site: string,
+    response: Response,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => undefined);
+      const code = (body as { error?: { code?: unknown } } | undefined)?.error
+        ?.code;
+      throw new ApiError(
+        response.status,
+        `${site} answered ${response.status}.`,
+        typeof code === "string" ? code : undefined,
+      );
+    }
+    return unwrap(site, response, schema);
+  }
+
+  async function get<S extends z.ZodType>(
+    site: string,
+    path: string,
+    schema: S,
+    /** Read only if the site is signed in as this account. */
+    account?: string,
+  ): Promise<z.infer<S>> {
+    return read(site, await authed(site, path, {}, undefined, account), schema);
+  }
+
+  async function put<S extends z.ZodType>(
+    site: string,
+    path: string,
+    body: unknown,
+    schema: S,
+  ): Promise<z.infer<S>> {
+    return read(
+      site,
+      await authed(site, path, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      schema,
+    );
+  }
+
+  async function post<S extends z.ZodType>(
+    site: string,
+    path: string,
+    schema: S,
+    body?: unknown,
+    /** Send only if the site is signed in as this account. */
+    account?: string,
+  ): Promise<z.infer<S>> {
+    return read(
+      site,
+      await authed(
+        site,
+        path,
+        body === undefined
+          ? { method: "POST" }
+          : {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            },
+        undefined,
+        account,
+      ),
+      schema,
+    );
+  }
+
+  /** A long-lived text/event-stream: ends only when `signal` aborts or the site closes it. */
+  async function stream(
+    site: string,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array>> {
+    const response = await authed(
+      site,
+      path,
+      { headers: { accept: "text/event-stream" } },
+      signal,
+    );
+    if (!response.ok || !response.body)
+      throw new ApiError(
+        response.status,
+        `${site} answered ${response.status}.`,
+      );
+    return response.body;
+  }
+
+  async function exchangeCode(
+    site: string,
+    code: string,
+  ): Promise<EditorExchangeResponse> {
+    const response = await send(site, "/auth/editor/exchange", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    if (!response.ok)
+      throw new ApiError(response.status, `${site} refused the sign-in code.`);
+    return unwrap(site, response, editorExchangeResponseSchema);
+  }
+
+  /** Revoke the token on the site if we can, and forget it either way. */
+  async function signOut(site: string): Promise<void> {
+    const stored = await tokens.get(site);
+    if (!stored) return;
+    try {
+      await send(
+        site,
+        `/auth/editor/tokens/${encodeURIComponent(stored.tokenId)}`,
+        {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${stored.token}` },
+        },
+      );
+    } catch {
+      // Offline: the local sign-out still happens.
+    }
+    await tokens.delete(site);
+  }
+
+  return {
+    get,
+    put,
+    post,
+    account: (site: string) => tokens.account(site),
+    stream,
+    apiBase,
+    exchangeCode,
+    signOut,
+    onSignedOut(listener: SignedOutListener): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

@@ -45,6 +45,11 @@ export interface CourseTable {
    * placed, listed after the placed courses in each list's own order.
    */
   sort_position: number | null;
+  /**
+   * Veo Media marks every viewer's copy of the course's videos. Set while
+   * the course has no video; fixed from its first one.
+   */
+  forensic_watermark: Generated<boolean>;
 }
 
 export interface CategoryTable {
@@ -79,6 +84,8 @@ export interface CourseLessonTable {
   position: number;
   is_preview: Generated<boolean>;
   is_published: Generated<boolean>;
+  /** Saves of the lesson's details so far; see the lesson-details-version migration. */
+  details_version: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;
@@ -171,6 +178,21 @@ export interface CourseSettingsTable {
   updated_at: Generated<Date>;
 }
 
+/**
+ * A creator's own "This course includes" option, offered on every course they
+ * edit (see 20261211120000). Picking it copies it into `course_includes`.
+ */
+export interface CourseIncludeOptionTable {
+  id: string;
+  owner_id: string;
+  text: string;
+  detail: string | null;
+  icon: string | null;
+  color: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface CourseIncludeTable {
   id: string;
   course_id: string;
@@ -185,6 +207,8 @@ export interface CourseIncludeTable {
   position: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the line is deleted; Restore clears it. Null: shown. */
+  deleted_at: Date | null;
 }
 
 /** Whoever holds `course_id` also holds `linked_course_id`. */

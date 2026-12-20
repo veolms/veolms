@@ -120,7 +120,7 @@ export function contactChangedEmail({
         ]
       : []),
   ].join(" ");
-  const notYou = `If you did not make this change, contact the ${academyName} team straight away.`;
+  const notYou = `If you did not request this change, contact the ${academyName} team straight away.`;
 
   return {
     subject: title,

@@ -4,6 +4,7 @@ import type {
   TaAccountOfMainResponse,
   TaActivityQuery,
   TaActivityResponse,
+  TaAdminSignInResponse,
   UpdateTaAccountRequest,
 } from "@veolms/contracts";
 import {
@@ -23,6 +24,7 @@ import { evictCachedUserSessions } from "../auth/index.ts";
 import type { TeamMembersService } from "../team/index.ts";
 import { findNoticesSender } from "../notices/index.ts";
 import * as repository from "./ta-accounts.repository.ts";
+import { ADMIN_SIGN_IN_WINDOW_MINUTES } from "./ta-sign-in.service.ts";
 
 /** Who asked, for the audit log. */
 export interface TaRequestMeta {
@@ -370,6 +372,44 @@ export function createTaAccountsService({
         row.main_user_id,
         `The TA account ${row.email ?? ""} was removed. You can't sign in to it any more.`,
       );
+    },
+
+    /**
+     * "Sign in as this TA": an admin checks what a TA account did by
+     * signing in to it. For the next few minutes the account's codes go to
+     * that admin's own notices chat, and its sign-in is logged as theirs.
+     * Only plain TA accounts: one holding another role keeps its codes with
+     * its learner, so nobody gains a role through this.
+     */
+    async requestAdminSignIn(
+      userId: string,
+      meta: TaRequestMeta,
+    ): Promise<TaAdminSignInResponse> {
+      const row = await requireAccount(userId);
+      if (row.status !== "active" || !row.main_user_id || !row.email) {
+        throw new AppError(
+          409,
+          "TA_SIGN_IN_UNAVAILABLE",
+          "This TA account can't sign in right now. Resume or link it first.",
+        );
+      }
+      const roles = await repository.listTeamRoles(database, userId);
+      if (repository.holdsRoleBeyondTa(roles)) {
+        throw new AppError(
+          409,
+          "TA_HAS_EXTRA_ROLES",
+          "This account has more than the TA role, so only its learner can sign in to it.",
+        );
+      }
+      await repository.insertAuditEvent(database, {
+        subjectUserId: userId,
+        actorUserId: meta.actorUserId,
+        action: "sign_in.admin_requested",
+        ipAddress: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+        details: { minutes: ADMIN_SIGN_IN_WINDOW_MINUTES },
+      });
+      return { email: row.email, minutes: ADMIN_SIGN_IN_WINDOW_MINUTES };
     },
 
     async activity(

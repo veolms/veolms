@@ -3,6 +3,8 @@ import { api } from "../../lib/api-client";
 import { staticCurriculumUrl } from "../../courses/staticCurriculum";
 import type { HeroVideoPlayback, VideoPlaybackToken } from "@veolms/contracts";
 import type {
+  CourseForensicWatermark,
+  UpdateCourseForensicWatermarkRequest,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
@@ -28,8 +30,11 @@ import type {
   LessonMediaLinkResponse,
   SetLessonContentRequest,
   CourseIncludeItem,
+  CourseIncludeOption,
+  CourseIncludeOptionsListResponse,
   CourseIncludesListResponse,
   CreateCategoryRequest,
+  CreateCourseIncludeOptionRequest,
   CreateCourseIncludeRequest,
   CreateCourseLessonRequest,
   CreateLessonResourceRequest,
@@ -53,13 +58,17 @@ import type {
   ReorderLessonsRequest,
   ReorderSectionsRequest,
   RestoreCourseResponse,
+  RestoreResult,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
+  UpdateCourseIncludeOptionRequest,
   UpdateCourseIncludeRequest,
   UpdateCourseLessonRequest,
   UpdateCoursePricingRequest,
   UpdateCourseSectionRequest,
   UpdateCourseSettingsRequest,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 
 /** The most courses the API returns in one catalogue request. */
@@ -205,6 +214,16 @@ export const coursesService = {
     return api.get<CourseValidationResponse>(`/courses/${courseId}/validation`);
   },
 
+  /** What uses a quiz, lab, section, lesson or question, for its delete question. */
+  getThingUses: (
+    courseId: string,
+    kind: ThingUsesKind,
+    id: string,
+  ): Promise<ThingUses> =>
+    api.get<ThingUses>(`/courses/${encodeURIComponent(courseId)}/uses`, {
+      params: { kind, id },
+    }),
+
   /** `notifyLearners`: the admin ticked "Send notification" (off: nobody is told). */
   publishCourse: (
     courseId: string,
@@ -323,8 +342,8 @@ export const coursesService = {
     courseId: string,
     lessonId: string,
     payload: UpdateCourseLessonRequest,
-  ): Promise<{ success: boolean }> => {
-    return api.patch<{ success: boolean }>(
+  ): Promise<{ success: boolean; detailsVersion: number }> => {
+    return api.patch<{ success: boolean; detailsVersion: number }>(
       `/courses/${courseId}/lessons/${lessonId}`,
       payload,
     );
@@ -411,6 +430,16 @@ export const coursesService = {
     );
   },
 
+  restoreLessonResource: (
+    courseId: string,
+    resourceId: string,
+  ): Promise<RestoreResult> => {
+    return api.post<RestoreResult>(
+      `/courses/${courseId}/resources/${resourceId}/restore`,
+      {},
+    );
+  },
+
   /**
    * Resolves the short-lived link that downloads one resource of a lesson.
    * `courseKey` is the course slug or id; the lesson is its public number.
@@ -493,6 +522,32 @@ export const coursesService = {
     );
   },
 
+  listIncludeOptions: (): Promise<CourseIncludeOptionsListResponse> => {
+    return api.get<CourseIncludeOptionsListResponse>("/course-include-options");
+  },
+
+  createIncludeOption: (
+    payload: CreateCourseIncludeOptionRequest,
+  ): Promise<CourseIncludeOption> => {
+    return api.post<CourseIncludeOption>("/course-include-options", payload);
+  },
+
+  updateIncludeOption: (
+    optionId: string,
+    payload: UpdateCourseIncludeOptionRequest,
+  ): Promise<CourseIncludeOption> => {
+    return api.patch<CourseIncludeOption>(
+      `/course-include-options/${optionId}`,
+      payload,
+    );
+  },
+
+  deleteIncludeOption: (optionId: string): Promise<{ success: boolean }> => {
+    return api.delete<{ success: boolean }>(
+      `/course-include-options/${optionId}`,
+    );
+  },
+
   listLinkedCourses: (courseId: string): Promise<LinkedCoursesListResponse> => {
     return api.get<LinkedCoursesListResponse>(
       `/courses/${courseId}/linked-courses`,
@@ -531,6 +586,24 @@ export const coursesService = {
   /** Every partial access, for a coupon to be limited to. */
   listPartialAccessOptions: (): Promise<PartialAccessOptionsResponse> => {
     return api.get<PartialAccessOptionsResponse>("/course-offers");
+  },
+
+  getForensicWatermark: (
+    courseId: string,
+  ): Promise<CourseForensicWatermark> => {
+    return api.get<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+    );
+  },
+
+  setForensicWatermark: (
+    courseId: string,
+    payload: UpdateCourseForensicWatermarkRequest,
+  ): Promise<CourseForensicWatermark> => {
+    return api.put<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+      payload,
+    );
   },
 
   listPartialAccess: (courseId: string): Promise<PartialAccessListResponse> => {

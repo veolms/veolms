@@ -72,6 +72,10 @@ import {
   InvitePage,
   CouponBuilderPage,
   CouponsAccessDenied,
+  WorkshopBuilderPage,
+  WorkshopsAccessDenied,
+  WorkshopsHome,
+  WorkshopDetailPage,
 } from "../academyLazyPages";
 import {
   CourseEditorRouteFallback,
@@ -90,6 +94,8 @@ import type { ExtensionPageOutletContext } from "../extensionPageOutlet";
 export interface UseAcademyPageContentArgs {
   assignmentId: string | undefined;
   couponId: string | undefined;
+  workshopId: string | undefined;
+  workshopSlug: string | undefined;
   courseSlug: string | undefined;
   discussionTab: string;
   initialCourseCurriculum: CourseCurriculumPreview | undefined;
@@ -97,6 +103,7 @@ export interface UseAcademyPageContentArgs {
   initialGuestHomePage: GuestHomePageResponse | undefined;
   initialPublishedCoursePage:
     { courses: CourseSummary[]; nextCursor?: string | undefined } | undefined;
+  navigateBackPath?: string;
   navigateBackSection: string | undefined;
   onExitSettings: (() => void) | undefined;
   onNavigateBack: (() => void) | undefined;
@@ -225,11 +232,14 @@ export function useAcademyPageContent({
   assignmentId,
   couponId,
   courseSlug,
+  workshopId,
+  workshopSlug,
   discussionTab,
   initialCourseCurriculum,
   initialGuestHomeCopy,
   initialGuestHomePage,
   initialPublishedCoursePage,
+  navigateBackPath,
   navigateBackSection,
   onExitSettings,
   onNavigateBack,
@@ -517,6 +527,7 @@ export function useAcademyPageContent({
             onExitSettings={onExitSettings}
             showBackButton={showPageBackButton}
             theme={theme}
+            resolvedTheme={resolvedTheme}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => void toggleFullscreen()}
             onThemeChange={(next, origin) => {
@@ -591,6 +602,7 @@ export function useAcademyPageContent({
             onNavigateCourses={
               onNavigateBack ?? (() => onNavigatePage("/courses"))
             }
+            backHref={onNavigateBack ? navigateBackPath : "/courses"}
             backSection={onNavigateBack ? navigateBackSection : "Courses"}
             onNavigatePage={onNavigatePage}
             role={role}
@@ -683,6 +695,46 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <InvitePage onNavigatePage={onNavigatePage} />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "workshop-builder") {
+      if (!isAuthReady) return <AcademyPageFallback />;
+      if (!activeUser || !isStaffRole(userRoles)) {
+        return (
+          <Suspense fallback={<AcademyPageFallback />}>
+            <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />
+          </Suspense>
+        );
+      }
+      return (
+        <Suspense fallback={<AcademyPageFallback />}>
+          <WorkshopBuilderPage
+            workshopId={workshopId}
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "workshop-detail") {
+      return (
+        <Suspense fallback={<AcademyPageFallback />}>
+          <WorkshopDetailPage
+            slug={workshopSlug}
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "workshops-browse" || isSectionPage("Live")) {
+      return (
+        <Suspense fallback={<AcademyPageFallback />}>
+          <WorkshopsHome
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }

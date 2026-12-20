@@ -85,6 +85,17 @@ export interface MessageRow {
   reply_to_room_id?: string | null;
   /** "Reply privately": the quoted group's name. */
   reply_room_name?: string | null;
+  /** Set when the message is a task (the tasks table). */
+  task_seq?: string | null;
+  task_row_id?: string | null;
+  task_title?: string | null;
+  task_status?: "todo" | "doing" | "done" | null;
+  task_due_on?: string | null;
+  task_status_changed_at?: Date | null;
+  task_assignee_id?: string | null;
+  task_assignee_name?: string | null;
+  task_assignee_avatar?: string | null;
+  task_assignee_deleted?: boolean | null;
 }
 
 export interface RoomListRow extends ChatRoomRow {
@@ -166,7 +177,23 @@ export function createChatRepository() {
       .leftJoin("users as ru", "ru.id", "rm.sender_id")
       .leftJoin("chat_rooms as rr", "rr.id", "m.reply_to_room_id")
       .leftJoin("courses as rc", "rc.id", "rr.course_id")
+      .leftJoin("tasks as tk", (join) =>
+        join
+          .onRef("tk.source_room_id", "=", "m.room_id")
+          .onRef("tk.source_message_seq", "=", "m.seq"),
+      )
+      .leftJoin("users as au", "au.id", "tk.assignee_id")
       .select([
+        "tk.source_message_seq as task_seq",
+        "tk.id as task_row_id",
+        "tk.title as task_title",
+        "tk.status as task_status",
+        sql<string | null>`to_char(tk.due_on, 'YYYY-MM-DD')`.as("task_due_on"),
+        "tk.status_changed_at as task_status_changed_at",
+        "tk.assignee_id as task_assignee_id",
+        "au.display_name as task_assignee_name",
+        "au.avatar_data_url as task_assignee_avatar",
+        "au.is_deleted as task_assignee_deleted",
         "m.room_id",
         "m.seq",
         "m.id",
@@ -245,6 +272,9 @@ export function createChatRepository() {
           course_retention_months: 120,
           max_direct_requests_per_day: 10,
           max_helpers_per_room: 10,
+          speech_to_text_enabled: true,
+          speech_minutes_per_day: 60,
+          speech_keyterms: [] as string[],
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -258,6 +288,9 @@ export function createChatRepository() {
         course_retention_months?: number;
         max_direct_requests_per_day?: number;
         max_helpers_per_room?: number;
+        speech_to_text_enabled?: boolean;
+        speech_minutes_per_day?: number;
+        speech_keyterms?: string[];
       },
       userId: string,
     ) {
@@ -373,6 +406,28 @@ export function createChatRepository() {
         .returningAll()
         .executeTakeFirst();
       return { room: inserted, created: Boolean(inserted) };
+    },
+
+    /**
+     * Removes a room (and, cascade, its members) only while it has no
+     * messages, in one statement: a message someone sent into it meanwhile
+     * is never deleted with it. True when the room was removed.
+     */
+    async deleteRoomIfEmpty(db: Executor, roomId: string) {
+      const result = await db
+        .deleteFrom("chat_rooms")
+        .where("id", "=", roomId)
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("chat_messages")
+                .select(sql`1`.as("one"))
+                .where("room_id", "=", roomId),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+      return result.numDeletedRows > 0n;
     },
 
     async updateRoom(
@@ -1569,7 +1624,9 @@ export function createChatRepository() {
         | { kind: "restore" }
         | { kind: "pin"; by: string }
         | { kind: "unpin" }
-        | { kind: "recount_reactions" },
+        | { kind: "recount_reactions" }
+        /** Nothing changes but the change number (a task was set or done). */
+        | { kind: "touch" },
     ) {
       const set = (() => {
         switch (change.kind) {
@@ -1583,6 +1640,8 @@ export function createChatRepository() {
             return sql`pinned_at = now(), pinned_by = ${change.by}::uuid`;
           case "unpin":
             return sql`pinned_at = null, pinned_by = null`;
+          case "touch":
+            return sql`seq = seq`;
           case "recount_reactions":
             return sql`reaction_counts = coalesce((
               select jsonb_object_agg(emoji, n) from (
@@ -1842,6 +1901,78 @@ export function createChatRepository() {
           room_kind: string;
         }
       >;
+    },
+
+    // ---------------------------------------------------------------- tasks
+    /** People who are active members of a chat. */
+    async listActiveMemberIds(db: Executor, roomId: string) {
+      const rows = await db
+        .selectFrom("chat_members")
+        .select("user_id")
+        .where("room_id", "=", roomId)
+        .where("state", "=", "active")
+        .execute();
+      return rows.map((row) => row.user_id);
+    },
+
+    /**
+     * To do and doing tasks per chat for one person: tasks made from a message
+     * here or forwarded into this chat, while that message is still there and
+     * not cleared for them. Chats without any are left out.
+     */
+    async countOpenTasks(
+      db: Executor,
+      userId: string,
+      roomIds: readonly string[],
+    ) {
+      if (roomIds.length === 0) return [];
+      const fromSource = db
+        .selectFrom("tasks as t")
+        .innerJoin("chat_messages as m", (join) =>
+          join
+            .onRef("m.room_id", "=", "t.source_room_id")
+            .onRef("m.seq", "=", "t.source_message_seq"),
+        )
+        .leftJoin("chat_members as cm", (join) =>
+          join
+            .onRef("cm.room_id", "=", "t.source_room_id")
+            .on("cm.user_id", "=", userId),
+        )
+        .select(["t.source_room_id as room_id", "t.id as task_id"])
+        .where("t.source_room_id", "in", [...roomIds])
+        .where("t.status", "<>", "done")
+        .where("m.deleted_at", "is", null)
+        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`);
+
+      const fromForward = db
+        .selectFrom("task_forward_cards as tfc")
+        .innerJoin("tasks as t", "t.id", "tfc.task_id")
+        .innerJoin("chat_messages as m", (join) =>
+          join
+            .onRef("m.room_id", "=", "tfc.room_id")
+            .onRef("m.seq", "=", "tfc.message_seq"),
+        )
+        .leftJoin("chat_members as cm", (join) =>
+          join
+            .onRef("cm.room_id", "=", "tfc.room_id")
+            .on("cm.user_id", "=", userId),
+        )
+        .select(["tfc.room_id as room_id", "t.id as task_id"])
+        .where("tfc.room_id", "in", [...roomIds])
+        .where("t.status", "<>", "done")
+        .where("m.deleted_at", "is", null)
+        .where(sql<boolean>`m.seq > coalesce(cm.cleared_seq, 0)`);
+
+      const rows = await db
+        .with("room_tasks", () => fromSource.union(fromForward))
+        .selectFrom("room_tasks")
+        .select(["room_id", sql<string>`count(*)`.as("n")])
+        .groupBy("room_id")
+        .execute();
+      return rows.map((row) => ({
+        roomId: row.room_id!,
+        count: Number(row.n),
+      }));
     },
 
     // -------------------------------------------------------------- uploads
@@ -2144,7 +2275,8 @@ export function createChatRepository() {
      * copy locks its source) and is then refused, and a copy made earlier
      * is counted here, so an object a forwarded message shows is never
      * deleted. Two rows sharing an object, both removed together, now free
-     * it (before, each kept it for the other).
+     * it (before, each kept it for the other). A task file that points at the
+     * object keeps it as well.
      */
     async deleteUploadsKeepingShared(
       db: Executor,
@@ -2163,7 +2295,15 @@ export function createChatRepository() {
         .select("storage_key")
         .where("storage_key", "in", keys)
         .execute();
-      const stillUsed = new Set(used.map((row) => row.storage_key));
+      // A task keeps a chat file by reference, so a task using it keeps it too.
+      const usedByTasks = await db
+        .selectFrom("task_attachments")
+        .select("storage_key")
+        .where("storage_key", "in", keys)
+        .execute();
+      const stillUsed = new Set(
+        [...used, ...usedByTasks].map((row) => row.storage_key),
+      );
       return keys.filter((key) => !stillUsed.has(key));
     },
 

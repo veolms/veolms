@@ -42,6 +42,13 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "course-edit",
       caseSensitive: true,
     }),
+    // One lesson on its own full page (opened in a new tab from the
+    // curriculum). The page renders its own route inside the shell.
+    route(
+      "courses/:courseId/edit/lessons/:lessonId",
+      "routes/course-lesson-edit.tsx",
+      { id: "course-lesson-edit", caseSensitive: true },
+    ),
     route("wishlist", marker, { id: "wishlist", caseSensitive: true }),
     route("students", marker, { id: "students", caseSensitive: true }),
     route("students/:username", marker, {
@@ -85,6 +92,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
     // Chat: course groups, team groups and private chats (WhatsApp-style).
     route("chat/:roomId?", "routes/chat/chat.tsx", {
       id: "chat",
+      caseSensitive: true,
+    }),
+    route("tasks/:taskId?", "routes/tasks/tasks.tsx", {
+      id: "tasks",
       caseSensitive: true,
     }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {
@@ -152,6 +163,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "notifications",
       caseSensitive: true,
     }),
+    route("settings/settings.json", marker, {
+      id: "settings-json",
+      caseSensitive: true,
+    }),
     route("settings/:settingsTab?", "routes/settings-marker.tsx", {
       id: "settings",
       caseSensitive: true,
@@ -178,6 +193,19 @@ export function getAcademyRoutes(): RouteConfigEntry {
     }),
     route("coupons/:couponId", marker, {
       id: "coupon-edit",
+      caseSensitive: true,
+    }),
+    route("workshops", marker, { id: "workshops", caseSensitive: true }),
+    route("workshops/new", marker, {
+      id: "workshop-create",
+      caseSensitive: true,
+    }),
+    route("workshops/:workshopId/edit", marker, {
+      id: "workshop-edit",
+      caseSensitive: true,
+    }),
+    route("workshops/:workshopSlug", marker, {
+      id: "workshop-detail",
       caseSensitive: true,
     }),
     route("logout", marker, { id: "logout", caseSensitive: true }),

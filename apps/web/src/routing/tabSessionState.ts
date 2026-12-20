@@ -13,6 +13,7 @@ export type SettingsTab =
 export type PlatformTab =
   | "home"
   | "appearance"
+  | "learning"
   | "security"
   | "general"
   | "invoice"
@@ -60,6 +61,7 @@ export const isSignedInSettingsTab = (tab: SettingsTab) =>
 export const PLATFORM_TABS: readonly PlatformTab[] = [
   "home",
   "appearance",
+  "learning",
   "security",
   "general",
   "invoice",
@@ -141,7 +143,7 @@ export const rememberSettingsTab = (tab: SettingsTab) => {
   }
 };
 
-export const rememberPlatformTab = (tab: PlatformTab) => {
+export const rememberPlatformTab = (tab: string) => {
   try {
     getSessionStorage()?.setItem(PLATFORM_TAB_SESSION_KEY, tab);
   } catch {

@@ -140,6 +140,8 @@ function blockNode(block: NoteBlock): TiptapNode {
             language: block.language,
             wrap: block.wrap,
             caption: block.caption,
+            fileName: block.fileName ?? null,
+            lineNumbers: block.lineNumbers === true,
           },
         },
         block.code ? [{ type: N.text, text: block.code }] : [],
@@ -199,6 +201,39 @@ function blockNode(block: NoteBlock): TiptapNode {
       return { type: N.math, attrs: { latex: block.latex } };
     case "toc":
       return { type: N.toc };
+    case "quiz":
+      return { type: N.quiz, attrs: { quizId: block.quizId } };
+    case "lab":
+      return { type: N.lab, attrs: { assignmentId: block.assignmentId } };
+    case "idea":
+      return {
+        type: N.idea,
+        attrs: { id: block.id },
+        content: [
+          withContent({ type: N.ideaQuestion }, inlineNodes(block.question)),
+          ...atLeastOne(block.children),
+          ...(block.deeper
+            ? [{ type: N.ideaDeeper, content: atLeastOne(block.deeper) }]
+            : []),
+        ],
+      };
+    case "timeline":
+      return {
+        type: N.timeline,
+        content: block.events.map((event) =>
+          withContent(
+            {
+              type: N.timelineEvent,
+              attrs: {
+                when: event.when,
+                icon: event.icon,
+                picture: event.picture ?? null,
+              },
+            },
+            inlineNodes(event.content),
+          ),
+        ),
+      };
   }
 }
 

@@ -170,9 +170,9 @@ test("an administrator opens a lesson and moves between course editing steps", a
   ).toBeVisible();
   const expandSection = page.getByRole("button", { name: "Expand section" });
   if (await expandSection.count()) await expandSection.first().click();
-  await expect(
-    page.getByText("First lesson", { exact: true }).first(),
-  ).toBeVisible();
+  // The curriculum row shows the lesson's number before its title
+  // ("1. First lesson"), so the title is matched inside the row's text.
+  await expect(page.getByText("First lesson").first()).toBeVisible();
   await page
     .getByRole("button", { name: "Expand lesson editor" })
     .first()

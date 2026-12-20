@@ -121,8 +121,8 @@ export async function findPeople(
     .execute();
 }
 
-/** An internal note on this ticket that is not deleted, locked. */
-export async function lockNote(
+/** A staff message (note or reply) on this ticket that is not deleted, locked. */
+export async function lockMessage(
   database: DatabaseExecutor,
   ticketId: string,
   messageId: string,
@@ -132,13 +132,13 @@ export async function lockNote(
     .select(["id", "author_id", "internal", "pinned", "content"])
     .where("id", "=", messageId)
     .where("ticket_id", "=", ticketId)
-    .where("internal", "=", true)
+    .where("author_role", "=", "staff")
     .where("deleted_at", "is", null)
     .forUpdate()
     .executeTakeFirst();
 }
 
-export async function editNote(
+export async function editMessage(
   database: DatabaseExecutor,
   messageId: string,
   input: { content: string; plainText: string; editorId: string; at: Date },
@@ -168,7 +168,7 @@ export async function pinNote(
     .execute();
 }
 
-export async function deleteNote(
+export async function deleteMessage(
   database: DatabaseExecutor,
   messageId: string,
   deletedBy: string,

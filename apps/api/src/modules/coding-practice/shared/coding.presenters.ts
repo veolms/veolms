@@ -10,16 +10,19 @@ import type {
   CodingSubmissionSummary,
   CodingTestResult,
   CodingTests,
+  SubmitCodingResponse,
 } from "@veolms/contracts";
 import type {
   CodingExerciseVersionTable,
   CodingLearnerStateTable,
+  CodingSubmissionTable,
 } from "@veolms/database";
 import type { Selectable } from "kysely";
 import { DEFAULT_CODING_SETTINGS, type CodingContent } from "./coding.suite.ts";
 
 export type VersionRow = Selectable<CodingExerciseVersionTable>;
 export type StateRow = Selectable<CodingLearnerStateTable>;
+export type SubmissionRow = Selectable<CodingSubmissionTable>;
 export interface AssignmentRow {
   id: string;
   exercise_id: string;
@@ -27,6 +30,7 @@ export interface AssignmentRow {
   course_id: string;
   lesson_id: string | null;
   required: boolean;
+  note_only: boolean;
   solution_policy: CodingSolutionPolicy;
   solution_after_failed_submits: number;
   version_number: number | null;
@@ -93,6 +97,7 @@ export function presentAssignment(row: AssignmentRow): CodingAssignment {
     courseId: row.course_id,
     lessonId: row.lesson_id,
     required: row.required,
+    noteOnly: row.note_only,
     solutionPolicy: row.solution_policy,
     solutionAfterFailedSubmits: row.solution_after_failed_submits,
   };
@@ -175,6 +180,10 @@ export function presentSubmission(row: {
   results: unknown;
   duration_ms: number | null;
   solve_seconds: number | null;
+  status: "checking" | "checked" | "error";
+  attempt_id: string | null;
+  source: "website" | "editor";
+  server_rerun: boolean;
 }): CodingSubmissionSummary {
   return {
     id: row.id,
@@ -188,5 +197,44 @@ export function presentSubmission(row: {
     results: readResults(row.results),
     durationMs: row.duration_ms,
     solveSeconds: row.solve_seconds,
+    status: row.status,
+    attemptId: row.attempt_id,
+    source: row.source,
+    rerun: row.server_rerun,
+  };
+}
+
+/**
+ * One stored submission as the submit answer: the server's verdict once
+ * checked, and nothing counted (all false or 0) while checking or on error.
+ * A re-read says "first pass" when this very row set the learner's first pass.
+ */
+export function presentChecked(
+  assignment: Pick<
+    AssignmentRow,
+    "solution_policy" | "solution_after_failed_submits"
+  >,
+  row: SubmissionRow,
+  state: StateRow | null | undefined,
+): SubmitCodingResponse {
+  const checked = row.status === "checked";
+  const clientPassed = row.client_passed ?? row.passed;
+  return {
+    submissionId: row.id,
+    attemptId: row.attempt_id,
+    passed: checked && row.passed,
+    passedCount: checked ? row.passed_count : 0,
+    totalCount: checked ? row.total_count : 0,
+    firstPass:
+      checked && row.passed && state?.first_pass_submission_id === row.id,
+    check: {
+      status: row.status,
+      clientPassed,
+      agreed: checked ? clientPassed === row.passed : null,
+      serverNodeVersion: checked ? row.server_node_version : null,
+      results: checked ? readResults(row.results) : [],
+    },
+    rerun: checked && row.server_rerun,
+    state: presentState(assignment, state),
   };
 }

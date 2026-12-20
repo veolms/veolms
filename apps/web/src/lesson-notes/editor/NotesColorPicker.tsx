@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover";
 import { noteColorClass } from "../blocks";
-import { notesToolClass } from "./NotesToolButton";
+import { notesToolClass, useNotesToolPopoverSide } from "./NotesToolButton";
 
 const COLOR_NAMES: Record<(typeof NOTE_BASE_COLORS)[number], string> = {
   default: "Default",
@@ -62,6 +62,7 @@ function Swatch({
  */
 export function NotesColorPicker({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
+  const side = useNotesToolPopoverSide();
   // The colours the selected words have now ("default" when none).
   const current = useEditorState({
     editor,
@@ -100,6 +101,7 @@ export function NotesColorPicker({ editor }: { editor: Editor }) {
       {open ? (
         <PopoverContent
           align="start"
+          side={side}
           className="lesson-note flex flex-col gap-2 p-3"
         >
           <p className="text-xs font-semibold text-(--muted)">Text colour</p>

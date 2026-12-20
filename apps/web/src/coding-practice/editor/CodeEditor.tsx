@@ -48,6 +48,7 @@ import {
   rectangularSelection,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { LAB_CODE_COLOURS } from "../../components/code/labCodePalette";
 
 /**
  * Code colours made from the app's own tokens, mixed with the text colour
@@ -62,35 +63,35 @@ const highlight = HighlightStyle.define([
       tags.moduleKeyword,
       tags.operatorKeyword,
     ],
-    color: "var(--accent-ink, var(--accent))",
+    color: LAB_CODE_COLOURS.keyword,
     fontWeight: "600",
   },
   {
     tag: [tags.string, tags.special(tags.string), tags.regexp],
-    color: "color-mix(in srgb, var(--success, #22c55e) 55%, var(--text))",
+    color: LAB_CODE_COLOURS.string,
   },
   {
     tag: [tags.number, tags.bool, tags.null, tags.atom],
-    color: "color-mix(in srgb, #f59e0b 55%, var(--text))",
+    color: LAB_CODE_COLOURS.number,
   },
   {
     tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
-    color: "color-mix(in srgb, #38bdf8 55%, var(--text))",
+    color: LAB_CODE_COLOURS.function,
   },
   {
     tag: [tags.typeName, tags.className, tags.tagName],
-    color: "color-mix(in srgb, #f472b6 55%, var(--text))",
+    color: LAB_CODE_COLOURS.type,
   },
   {
     tag: [tags.attributeName, tags.propertyName],
-    color: "color-mix(in srgb, #a78bfa 55%, var(--text))",
+    color: LAB_CODE_COLOURS.property,
   },
   {
     tag: [tags.comment, tags.lineComment, tags.blockComment],
-    color: "var(--muted)",
+    color: LAB_CODE_COLOURS.comment,
     fontStyle: "italic",
   },
-  { tag: tags.invalid, color: "var(--danger, #f43f5e)" },
+  { tag: tags.invalid, color: LAB_CODE_COLOURS.invalid },
 ]);
 
 /** CodeMirror's panel words in the app's wording and capitals. */

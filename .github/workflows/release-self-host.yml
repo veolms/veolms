@@ -1,0 +1,159 @@
+name: Release self-host image and kit
+
+# Makes everything the one-command install downloads:
+#   ghcr.io/veolms/veolms:<tag> (and :latest)   the ready-made image, amd64 + arm64
+#   veolms-deploy.tar.gz (+ .sha256)            the deploy kit (deploy/ folder)
+#   get.sh                                      the one-command installer
+#
+# Runs when a version tag (v1.2.3) is pushed, or by hand for an existing tag.
+# Tags with a "-" (v1.3.0-rc.1) are pre-releases: they never become "latest".
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, for example v1.2.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-self-host-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  image:
+    name: Image (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: VEOLMS_RELEASE=${{ env.TAG }}
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}-${{ matrix.arch }}
+          push: true
+          provenance: false
+          cache-from: type=gha,scope=self-host-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=self-host-${{ matrix.arch }}
+
+  manifest:
+    name: One image name for both processors
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join the amd64 and arm64 images
+        run: |
+          tags=(-t "$IMAGE:$TAG")
+          case "$TAG" in *-*) ;; *) tags+=(-t "$IMAGE:latest") ;; esac
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+
+  kit:
+    name: Deploy kit and installer
+    needs: manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 11.18.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Build the setup helper (AI and settings, one file)
+        run: |
+          pnpm install --frozen-lockfile --filter veolms-deploy...
+          pnpm --filter veolms-deploy test
+          pnpm --filter veolms-deploy bundle
+          cp packages/deploy-agent/dist/veolms-setup.mjs deploy/veolms-setup.mjs
+
+      - name: Check the scripts
+        run: |
+          bash -n deploy/install.sh
+          bash -n deploy/veolms
+          bash -n deploy/admin.sh
+          sh -n deploy/get.sh
+          sh -n deploy/helper.sh
+          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh deploy/admin.sh
+
+      - name: Pack the kit
+        run: |
+          mkdir -p dist
+          tar -czf dist/veolms-deploy.tar.gz -C deploy \
+            compose.yaml Caddyfile setup install.sh admin.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
+          (cd dist && sha256sum veolms-deploy.tar.gz > veolms-deploy.tar.gz.sha256)
+          cp deploy/get.sh dist/get.sh
+          cat dist/veolms-deploy.tar.gz.sha256
+
+      - name: Publish on the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --verify-tag --generate-notes "${prerelease[@]}"
+          gh release upload "$TAG" --clobber \
+            dist/veolms-deploy.tar.gz dist/veolms-deploy.tar.gz.sha256 dist/get.sh

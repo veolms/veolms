@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>C: quiz settings</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .panel {
+            width: 340px;
+            box-sizing: border-box;
+            background: #202733;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 16px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          .tile {
+            width: 24px;
+            height: 24px;
+            border-radius: 7px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            color: #0d1219;
+          }
+          .row {
+            all: unset;
+            box-sizing: border-box;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 44px;
+            padding: 0 10px;
+            border-radius: 10px;
+            width: 100%;
+          }
+          .row:hover {
+            background: rgba(238, 242, 248, 0.04);
+          }
+          .rl {
+            font-size: 14px;
+            font-weight: 600;
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .rv {
+            font-size: 13px;
+            color: #a3b3ca;
+            white-space: nowrap;
+          }
+          .sw {
+            width: 36px;
+            height: 20px;
+            border-radius: 999px;
+            background: #7193ff;
+            position: relative;
+            flex: none;
+          }
+          .sw span {
+            position: absolute;
+            right: 2px;
+            top: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #10151c;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1100px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 1040px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            C. Quiz settings: one main switch, the rest as a tidy list
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            "Required course assessment to complete lesson" stays in view. The
+            other six live under "Additional settings", closed by default. Open,
+            they read like phone settings: a coloured icon, the name, and its
+            current value on the right. Click a row and the Visibility-style
+            menu opens. "Where it's used" is removed.
+          </p>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 260px 340px 340px minmax(0, 1fr);
+            gap: 32px;
+            align-items: start;
+          "
+        >
+          <div>
+            <p class="lbl">Before (screenshot 89)</p>
+            <img
+              src="/_blob/a33f5db29af28d895f4fe039d6c019d6"
+              alt="Old quiz settings sidebar"
+              style="
+                width: 260px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+          </div>
+
+          <div>
+            <p class="lbl">After: closed</p>
+            <aside class="panel" aria-label="Quiz settings">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span
+                  class="tile"
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #a48ce6;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+                    <circle cx="16" cy="6" r="2" />
+                    <circle cx="10" cy="12" r="2" />
+                    <circle cx="18" cy="18" r="2" /></svg></span
+                ><span style="font-size: 16px; font-weight: 700"
+                  >Quiz settings</span
+                ><button
+                  aria-label="Close quiz settings"
+                  style="
+                    margin-left: auto;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    border: 0;
+                    background: rgba(238, 242, 248, 0.05);
+                    color: #a3b3ca;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                  "
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 12px;
+                  align-items: flex-start;
+                  background: #1b212a;
+                  border: 1px solid #2d3644;
+                  border-radius: 12px;
+                  padding: 12px;
+                "
+              >
+                <span class="sw" style="margin-top: 2px"><span></span></span>
+                <div>
+                  <div style="font-size: 14px; font-weight: 600">
+                    Required course assessment to complete lesson
+                  </div>
+                  <p class="cap" style="margin-top: 3px">
+                    Learners must pass it to finish the lesson.
+                  </p>
+                </div>
+              </div>
+              <button
+                class="row"
+                style="
+                  border: 1px solid #2d3644;
+                  border-radius: 12px;
+                  padding: 10px 12px;
+                "
+                aria-expanded="false"
+              >
+                <span class="tile" style="background: #8c9cf7"
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="12" r="1.5" />
+                    <circle cx="12" cy="12" r="1.5" />
+                    <circle cx="19" cy="12" r="1.5" /></svg></span
+                ><span style="flex: 1; min-width: 0"
+                  ><span
+                    style="display: block; font-size: 14px; font-weight: 700"
+                    >Additional settings</span
+                  ><span class="cap" style="display: block; margin-top: 2px"
+                    >Version 2, after submission, any time, shuffle on</span
+                  ></span
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#a3b3ca"
+                  stroke-width="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <div
+                style="
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  padding-top: 14px;
+                  display: flex;
+                  gap: 10px;
+                "
+              >
+                <button
+                  class="btn"
+                  style="
+                    background: #1b212a;
+                    color: #eef2f8;
+                    border: 1px solid #2d3644;
+                  "
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" /></svg
+                  >Preview</button
+                ><button
+                  class="btn"
+                  style="
+                    flex: 1;
+                    background: #7193ff;
+                    color: #0f1420;
+                    border: 0;
+                  "
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 256 256"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M224 144v64a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8v-64a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0ZM93.66 77.66 120 51.31V144a8 8 0 0 0 16 0V51.31l26.34 26.35a8 8 0 0 0 11.32-11.32l-40-40a8 8 0 0 0-11.32 0l-40 40a8 8 0 0 0 11.32 11.32Z"
+                    /></svg
+                  >Publish changes
+                </button>
+              </div>
+            </aside>
+          </div>
+
+          <div>
+            <p class="lbl">After: Additional settings open</p>
+            <aside class="panel" aria-label="Quiz settings, open">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span
+                  class="tile"
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #a48ce6;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+                    <circle cx="16" cy="6" r="2" />
+                    <circle cx="10" cy="12" r="2" />
+                    <circle cx="18" cy="18" r="2" /></svg></span
+                ><span style="font-size: 16px; font-weight: 700"
+                  >Quiz settings</span
+                >
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 12px;
+                  align-items: flex-start;
+                  background: #1b212a;
+                  border: 1px solid #2d3644;
+                  border-radius: 12px;
+                  padding: 12px;
+                "
+              >
+                <span class="sw" style="margin-top: 2px"><span></span></span>
+                <div>
+                  <div style="font-size: 14px; font-weight: 600">
+                    Required course assessment to complete lesson
+                  </div>
+                  <p class="cap" style="margin-top: 3px">
+                    Learners must pass it to finish the lesson.
+                  </p>
+                </div>
+              </div>
+              <div
+                style="
+                  border: 1px solid #3b4759;
+                  border-radius: 12px;
+                  padding: 6px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 2px;
+                "
+              >
+                <button class="row" aria-expanded="true">
+                  <span class="tile" style="background: #8c9cf7"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <circle cx="5" cy="12" r="1.5" />
+                      <circle cx="12" cy="12" r="1.5" />
+                      <circle cx="19" cy="12" r="1.5" /></svg></span
+                  ><span class="rl" style="font-weight: 700"
+                    >Additional settings</span
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#a3b3ca"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 15 6-6 6 6" />
+                  </svg>
+                </button>
+                <div
+                  style="
+                    height: 1px;
+                    background: rgba(255, 255, 255, 0.07);
+                    margin: 2px 8px;
+                  "
+                ></div>
+                <button class="row">
+                  <span class="tile" style="background: #62bd82"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"
+                      /></svg></span
+                  ><span class="rl">Published version</span
+                  ><span
+                    class="rv"
+                    style="display: flex; align-items: center; gap: 6px"
+                    ><span
+                      style="
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 50%;
+                        background: #4ade80;
+                      "
+                    ></span
+                    >Version 2</span
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#93a5c0"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </button>
+                <button class="row" style="background: #293b58">
+                  <span class="tile" style="background: #6fa6dc"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                      <circle cx="12" cy="12" r="3" /></svg></span
+                  ><span class="rl">Show answers</span
+                  ><span class="rv">After submission</span
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#93a5c0"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </button>
+                <button class="row">
+                  <span class="tile" style="background: #4fb5a5"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="5" width="18" height="16" rx="3" />
+                      <path d="M3 10h18M8 3v4M16 3v4" /></svg></span
+                  ><span class="rl">Available from</span
+                  ><span class="rv">Any time</span
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#93a5c0"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </button>
+                <button class="row">
+                  <span class="tile" style="background: #4fb5a5"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="5" width="18" height="16" rx="3" />
+                      <path d="M3 10h18M8 3v4M16 3v4" /></svg></span
+                  ><span class="rl">Available until</span
+                  ><span class="rv">No end</span
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#93a5c0"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </button>
+                <div class="row" style="cursor: default">
+                  <span class="tile" style="background: #dfb04e"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"
+                      /></svg></span
+                  ><span class="rl">Shuffle questions</span
+                  ><span class="sw"><span></span></span>
+                </div>
+                <div class="row" style="cursor: default">
+                  <span class="tile" style="background: #dfb04e"
+                    ><svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.6"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"
+                      /></svg></span
+                  ><span class="rl">Shuffle answer options</span
+                  ><span class="sw"><span></span></span>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 18px">
+            <div>
+              <p class="lbl">
+                Clicking "Show answers" opens this (Visibility style)
+              </p>
+              <div
+                style="
+                  max-width: 340px;
+                  border-radius: 12px;
+                  border: 1px solid #3b4759;
+                  background: #1a2029;
+                  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+                  padding: 6px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 2px;
+                "
+              >
+                <div
+                  style="
+                    border-radius: 8px;
+                    background: #293b58;
+                    padding: 9px 10px;
+                    display: flex;
+                    gap: 12px;
+                    align-items: flex-start;
+                  "
+                >
+                  <svg
+                    style="flex: none; margin-top: 2px"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#9db4ff"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <div>
+                    <div style="font-size: 14px; font-weight: 600">
+                      After submission
+                    </div>
+                    <div style="font-size: 13px; color: #a3b3ca">
+                      Learners see the right answers when they finish.
+                    </div>
+                  </div>
+                  <svg
+                    style="margin-left: auto; flex: none"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#9db4ff"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 5 5 9-10" />
+                  </svg>
+                </div>
+                <div
+                  style="
+                    border-radius: 8px;
+                    padding: 9px 10px;
+                    display: flex;
+                    gap: 12px;
+                    align-items: flex-start;
+                  "
+                >
+                  <svg
+                    style="flex: none; margin-top: 2px"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#a3b3ca"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.8 9.8 0 0 0 5.4-1.6"
+                    />
+                  </svg>
+                  <div>
+                    <div style="font-size: 14px; font-weight: 600">Never</div>
+                    <div style="font-size: 13px; color: #a3b3ca">
+                      Learners only see their score.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                background: #232a35;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 14px;
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+            >
+              <div style="font-size: 15px; font-weight: 700">
+                Shuffle starts on
+              </div>
+              <p class="cap" style="color: #cdd8ea">
+                A new quiz starts with both shuffles on. A quiz you already made
+                keeps what it has saved, so nothing changes for learners
+                mid-course.
+              </p>
+            </div>
+            <div
+              style="
+                background: #232a35;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 14px;
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+            >
+              <div style="font-size: 15px; font-weight: 700">
+                Names on the rows
+              </div>
+              <p class="cap" style="color: #cdd8ea">
+                Two names get shorter so they fit one line: "Assigned published
+                version" becomes "Published version", "Result feedback mode"
+                becomes "Show answers". Say if you want the old names kept.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1100}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

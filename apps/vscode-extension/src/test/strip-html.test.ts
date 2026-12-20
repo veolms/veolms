@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { CheckReport } from "@veolms/code-checker";
+
+import type { Attempt } from "../attempts.ts";
+import {
+  parseStripMessage,
+  plainTask,
+  stripHtml,
+  type StripModel,
+} from "../strip-html.ts";
+
+const report = (passed: number, total: number): CheckReport => ({
+  durationMs: 1,
+  results: Array.from({ length: total }, (_, i) => ({
+    id: `t${i}`,
+    name: `t${i}`,
+    hidden: false,
+    passed: i < passed,
+    ms: 1,
+  })),
+});
+const row = (n: number, status: Attempt["status"]) => ({
+  n,
+  at: "2026-12-17T10:00:00.000Z",
+  passed: 5,
+  total: 8,
+  status,
+});
+const finished = (
+  status: Attempt["status"] = "confirmed",
+  over: { report?: CheckReport; server?: Attempt["server"] } = {},
+): StripModel["state"] => ({
+  phase: "finished",
+  attempt: row(7, status) as Attempt,
+  report: over.report ?? report(6, 8),
+  status,
+  server: over.server,
+  folder: "/lab",
+  entry: "server.js",
+  showHiddenInputs: false,
+});
+const model = (over: Partial<StripModel> = {}): StripModel => ({
+  kind: "Node.js",
+  title: "Answer /health with JSON",
+  task: "Reply to GET /health.",
+  state: finished(),
+  attempts: [row(7, "confirmed"), row(6, "waiting")],
+  now: Date.parse("2026-12-17T10:00:30.000Z"),
+  ...over,
+});
+const html = (m: StripModel) => stripHtml(m, "N0NCE", "vscode-resource:");
+
+describe("strip html", () => {
+  it('the strip shows "Run & check", "6 of 8 checks passed" and one bar segment per check', () => {
+    const out = html(model());
+    assert.match(out, /Run &amp; check/);
+    assert.match(out, /Ctrl Enter/);
+    assert.match(out, /<b>6 of 8<\/b><span>checks passed<\/span>/);
+    assert.equal(out.match(/<i class="seg /g)?.length, 8);
+    assert.equal(out.match(/class="seg x"/g)?.length, 2);
+  });
+
+  it('while running the button reads "Checking… 3 of 8" and is disabled', () => {
+    const out = html(model({ state: { phase: "running", done: 3, total: 8 } }));
+    assert.match(out, /<button[^>]*id="run"[^>]*disabled/);
+    assert.match(out, /Checking… 3 of 8/);
+    assert.equal(out.match(/<i class="seg /g)?.length, 8);
+  });
+
+  it('viewing an attempt shows "Restore attempt 5" and "Back to my code"', () => {
+    const out = html(model({ viewing: 5 }));
+    assert.match(out, /Restore attempt 5/);
+    assert.match(out, /Back to my code/);
+    assert.match(out, /Looking at attempt 5/);
+    assert.doesNotMatch(out, /Run &amp; check/);
+  });
+
+  it("says plainly how far ProCodrr's check got", () => {
+    const server = {
+      passed: 8,
+      total: 8,
+      nodeVersion: null,
+      rerun: true,
+      results: report(8, 8).results,
+    };
+    assert.match(
+      html(model({ state: finished("confirmed", { server }) })),
+      /Confirmed by ProCodrr/,
+    );
+    // A pass the server only took on trust is saved, not confirmed.
+    const saved = html(
+      model({
+        state: finished("confirmed", { server: { ...server, rerun: false } }),
+      }),
+    );
+    assert.match(saved, /Saved on ProCodrr/);
+    assert.doesNotMatch(saved, /Confirmed by/);
+    const off = html(model({ state: finished("waiting") }));
+    assert.match(
+      off,
+      /Waiting to send\. It is sent when you are back online\./,
+    );
+    assert.match(
+      html(model({ state: finished("not-checked") })),
+      /ProCodrr could not check this attempt\. Run &amp; check again\./,
+    );
+    assert.match(
+      html(model({ state: finished("different") })),
+      /ProCodrr got a different result/,
+    );
+  });
+
+  it("a local pass shows passed on your computer and checking, not a green mark", () => {
+    const pass = finished("checking", { report: report(8, 8) });
+    const out = html(model({ state: pass }));
+    assert.match(out, /Passed on your computer\. ProCodrr is checking…/);
+    assert.doesNotMatch(out, /sent good/);
+    assert.match(
+      html(model({ state: finished("checking") })),
+      /ProCodrr is checking…/,
+    );
+  });
+
+  it("only a confirmed pass gets the green line", () => {
+    const pass = {
+      passed: 8,
+      total: 8,
+      nodeVersion: null,
+      results: report(8, 8).results,
+    };
+    const green = html(
+      model({
+        state: finished("confirmed", { report: report(8, 8), server: pass }),
+      }),
+    );
+    assert.match(green, /sent good/);
+    // The tick follows the server's verdict, not the learner's own run.
+    const noServer = html(
+      model({ state: finished("confirmed", { report: report(8, 8) }) }),
+    );
+    assert.doesNotMatch(noServer, /sent good/);
+    // An agreed fail is a fail: no confirmed line at all.
+    const fail = {
+      passed: 6,
+      total: 8,
+      nodeVersion: null,
+      results: report(6, 8).results,
+    };
+    const failed = html(
+      model({ state: finished("confirmed", { server: fail }) }),
+    );
+    assert.doesNotMatch(failed, /Confirmed by/);
+    assert.doesNotMatch(failed, /sent good/);
+  });
+
+  it("after a disagreement the bar shows the server's checks", () => {
+    const server = {
+      passed: 3,
+      total: 4,
+      nodeVersion: null,
+      results: report(3, 4).results,
+    };
+    const out = html(
+      model({
+        state: finished("different", { report: report(4, 4), server }),
+      }),
+    );
+    assert.match(out, /<b>3 of 4<\/b>/);
+    assert.equal(out.match(/class="seg x"/g)?.length, 1);
+  });
+
+  it("whenever the server has a result, the bar, the score and the attempt's line use its counts", () => {
+    // Both failed, so the server "agreed", yet it counted differently from the laptop.
+    const server = {
+      passed: 4,
+      total: 5,
+      nodeVersion: null,
+      results: report(4, 5).results,
+      rerun: true,
+    };
+    const out = html(
+      model({
+        state: finished("confirmed", { report: report(6, 8), server }),
+        attempts: [{ ...row(7, "confirmed"), server }],
+      }),
+    );
+    assert.match(out, /<b>4 of 5<\/b>/);
+    assert.equal(out.match(/class="seg ok"/g)?.length, 4);
+    assert.match(out, /Attempt 7 · 4\/5 · just now · confirmed</);
+    // No server result yet: the local count stays.
+    const local = html(
+      model({
+        state: finished("checking", { report: report(6, 8) }),
+        attempts: [row(7, "checking")],
+      }),
+    );
+    assert.match(local, /<b>6 of 8<\/b>/);
+    assert.match(local, /Attempt 7 · 5\/8 /);
+  });
+
+  it("a server result with its check details pruned still shows its score, not 0 of 0", () => {
+    const server = { passed: 3, total: 5, nodeVersion: null, results: [] };
+    const out = html(
+      model({ state: finished("different", { report: report(6, 8), server }) }),
+    );
+    assert.match(out, /<b>3 of 5<\/b>/);
+    assert.match(out, /aria-label="3 of 5 checks passed"/);
+    assert.equal(out.match(/<i class="seg /g)?.length ?? 0, 0);
+  });
+
+  it("the attempts list shows waiting, checking, confirmed, different, not checked", () => {
+    const out = html(
+      model({
+        attempts: [
+          row(5, "waiting"),
+          row(4, "checking"),
+          {
+            ...row(3, "confirmed"),
+            server: {
+              passed: 5,
+              total: 8,
+              nodeVersion: null,
+              results: report(5, 8).results,
+              rerun: true,
+            },
+          },
+          row(2, "different"),
+          row(1, "not-checked"),
+        ],
+      }),
+    );
+    for (const [n, suffix] of [
+      [5, "waiting"],
+      [4, "checking"],
+      [3, "confirmed"],
+      [2, "different"],
+      [1, "not checked"],
+    ] as const)
+      assert.match(
+        out,
+        new RegExp(`Attempt ${n} · 5/8 · just now · ${suffix}<`),
+      );
+    assert.ok(out.indexOf("Attempt 5 ·") < out.indexOf("Attempt 1 ·"));
+    // A result the server took on trust without running it is "saved", not "confirmed".
+    const trusted = html(model({ attempts: [row(3, "confirmed")] }));
+    assert.match(trusted, /Attempt 3 · 5\/8 · just now · saved</);
+  });
+
+  it("after a window reload the score is the server's when it has answered, else the local one", () => {
+    const server = { passed: 2, total: 8, results: [], nodeVersion: null };
+    const idle = { phase: "idle" } as const;
+    const out = html(
+      model({
+        state: idle,
+        attempts: [{ ...row(3, "different"), server }, row(2, "confirmed")],
+      }),
+    );
+    assert.match(out, /<b>2 of 8<\/b>/);
+    assert.match(
+      html(model({ state: idle, attempts: [row(3, "waiting")] })),
+      /<b>5 of 8<\/b>/,
+    );
+  });
+
+  it("a restored copy has no status suffix", () => {
+    assert.match(
+      html(model({ attempts: [row(2, "local")] })),
+      /Attempt 2 · 5\/8 · just now<\/option>/,
+    );
+  });
+
+  it("the HTML has no remote URLs and a nonce on its only script", () => {
+    const out = html(model({ title: "<b>x</b>" }));
+    assert.doesNotMatch(out, /https?:\/\//);
+    assert.match(out, /default-src 'none'/);
+    assert.equal(out.match(/<script/g)?.length, 1);
+    assert.match(out, /<script nonce="N0NCE">/);
+    assert.doesNotMatch(out, /<b>x<\/b>/);
+    assert.doesNotMatch(out, /style="/);
+  });
+
+  it("task text is plain: markdown symbols go, two lines stay", () => {
+    assert.equal(
+      plainTask("# Health\n\nReply to **GET** `/health`.\n- one\n- two"),
+      "Health\nReply to GET /health.",
+    );
+  });
+
+  it("an unknown or malformed attempt number from the strip is ignored", () => {
+    const known = [1, 2];
+    assert.deepEqual(parseStripMessage({ type: "view", n: 2 }, known), {
+      type: "view",
+      n: 2,
+    });
+    assert.deepEqual(parseStripMessage({ type: "run" }, known), {
+      type: "run",
+    });
+    for (const bad of [
+      null,
+      "x",
+      5,
+      {},
+      { type: "boom" },
+      { type: "view" },
+      { type: "view", n: 9 },
+      { type: "restore", n: 1.5 },
+      { type: "restore", n: "1" },
+      { type: "view", n: NaN },
+    ])
+      assert.equal(parseStripMessage(bad, known), undefined);
+  });
+});

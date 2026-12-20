@@ -13,6 +13,8 @@ export interface QuizBuilderOptionDraft {
   id?: string;
   text: string;
   isCorrect: boolean;
+  /** A one-line reason shown on a graded result; "" means none. */
+  feedback: string;
 }
 
 export interface QuizBuilderQuestionDraft {
@@ -148,6 +150,7 @@ export function parseQuizBuilderBrowserDraft(
               ...(typeof rawOption.id === "string" ? { id: rawOption.id } : {}),
               text: asText(rawOption.text),
               isCorrect: rawOption.isCorrect === true,
+              feedback: asText(rawOption.feedback),
             },
           ];
         });
@@ -222,7 +225,7 @@ export function sendableQuizOptions(
 export function quizQuestionProblem(question: {
   questionType: QuizQuestionType;
   prompt: string;
-  options: readonly QuizBuilderOptionDraft[];
+  options: readonly Pick<QuizBuilderOptionDraft, "text" | "isCorrect">[];
   answerLimits?: QuizAnswerLimits | null;
 }): string | null {
   if (!question.prompt.trim()) return "write the question";
@@ -275,6 +278,7 @@ export function toCreateQuizQuestionRequest(
       (option, optionPosition) => ({
         text: option.text.trim(),
         isCorrect: option.isCorrect,
+        feedback: option.feedback.trim() || null,
         position: optionPosition,
       }),
     ),

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import {
@@ -52,7 +52,7 @@ function Chip({
   };
   return (
     <span
-      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[0.6875rem] font-bold ${tones[tone]}`}
+      className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[calc(0.6875rem*var(--le-scale,1))] font-bold ${tones[tone]}`}
     >
       {children}
     </span>
@@ -93,7 +93,7 @@ function ItemRow({
       </span>
       {item.quiz ? (
         <span className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)">
-          <ListChecks size={14} weight="bold" aria-hidden="true" />
+          <Lightbulb size={14} weight="bold" aria-hidden="true" />
           {item.quiz.questionCount} questions
           <Chip tone={item.quiz.status === "published" ? "live" : "draft"}>
             {item.quiz.status === "published" ? "Published" : "Draft"}
@@ -394,8 +394,8 @@ export function CourseQuestionAiCard({
                 {confirmPublish ? (
                   <p className="m-0 text-xs text-(--muted)">
                     Students will see these quizzes on their lectures. Coding
-                    questions are checked and published one by one in each
-                    lecture&apos;s Practice tab.
+                    questions are checked and published one by one on each
+                    lecture&apos;s Edit lesson page, in Practice.
                   </p>
                 ) : null}
                 {publish.error ? (

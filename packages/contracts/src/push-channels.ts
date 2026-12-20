@@ -164,6 +164,31 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "workshop.registered": {
+    androidChannelId: "course_updates",
+    ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
+  "workshop.reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: 6 * HOUR,
+    collapse: true,
+  },
+  "workshop.recording_ready": {
+    androidChannelId: "course_updates",
+    ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
+  "workshop.updated": {
+    androidChannelId: "course_updates",
+    ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
+  "workshop.announced": {
+    androidChannelId: "course_updates",
+    ttlSeconds: 3 * DAY,
+    collapse: false,
+  },
   "quiz.assigned": {
     androidChannelId: "study_reminders",
     ttlSeconds: 3 * DAY,
@@ -233,6 +258,36 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     androidChannelId: "moderation_updates",
     ttlSeconds: 7 * DAY,
     collapse: false,
+  },
+  "chat.task_reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: true,
+  },
+  "chat.task_assigned": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.assigned": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.commented": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.done": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: true,
   },
   "chat.platform_restriction": {
     androidChannelId: "moderation_updates",

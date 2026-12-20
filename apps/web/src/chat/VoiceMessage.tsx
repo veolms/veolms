@@ -1,6 +1,8 @@
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { useEffect, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { setActiveVoice, setActiveVoiceVisible } from "./voicePlayback";
 
 import { whenNear } from "../lib/whenNear";
 import { cn } from "../lib/utils";
@@ -131,6 +133,7 @@ export function VoiceMessage({
   /** The file's bytes, to work out a waveform when none was stored. */
   readBlob?: () => Promise<Blob>;
 }) {
+  const { roomId } = useParams<{ roomId?: string }>();
   const [decoded, setDecoded] = useState<number[] | null>(null);
   const blank = isBlankWaveform(waveform);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -239,6 +242,25 @@ export function VoiceMessage({
     };
   }, []);
 
+  // While it plays, the chat's bar needs to know whether this message is
+  // on the screen (see `VoiceMiniBar`).
+  useEffect(() => {
+    const element = rootRef.current;
+    const audio = audioRef.current;
+    if (!element || !audio || typeof IntersectionObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setActiveVoiceVisible(audio, entry.isIntersecting);
+    });
+    observer.observe(element);
+    // Gone from the list altogether (scrolled far out and unmounted).
+    return () => {
+      observer.disconnect();
+      setActiveVoiceVisible(audio, false);
+    };
+  }, []);
+
   function start(how: "tap" | "auto" = "tap") {
     const audio = audioRef.current;
     if (!audio) return;
@@ -251,6 +273,14 @@ export function VoiceMessage({
     }
     if (playing && playing !== audio) playing.pause();
     playing = audio;
+    // The message row says which message this is (its id carries the number).
+    const row = rootRef.current?.closest<HTMLElement>('[id^="chat-message-"]');
+    const seq = Number(row?.id.slice("chat-message-".length));
+    setActiveVoice(
+      audio,
+      durationRef.current,
+      roomId && Number.isInteger(seq) && seq > 0 ? { roomId, seq } : null,
+    );
     wantRef.current = how;
     // Both: some browsers reset playbackRate when the file loads.
     audio.defaultPlaybackRate = speedRef.current;

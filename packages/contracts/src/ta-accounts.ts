@@ -128,6 +128,7 @@ export const taActivityActionSchema = z.enum([
   "ta.resumed",
   "ta.removed",
   "ta.roles_changed",
+  "sign_in.admin_requested",
   "sign_in.code_sent",
   "sign_in.code_refused",
   "sign_in.succeeded",
@@ -141,6 +142,16 @@ export const taActivityActionSchema = z.enum([
   "discussion.thread_deleted",
 ]);
 export type TaActivityAction = z.infer<typeof taActivityActionSchema>;
+
+/**
+ * "Sign in as this TA": for the next few minutes this account's sign-in
+ * codes go to the asking admin's own notices chat, not the learner's.
+ */
+export const taAdminSignInResponseSchema = z.strictObject({
+  email: z.string(),
+  minutes: z.number().int().positive(),
+});
+export type TaAdminSignInResponse = z.infer<typeof taAdminSignInResponseSchema>;
 
 export const taActivityEventSchema = z.strictObject({
   id: z.string().uuid(),
@@ -173,17 +184,18 @@ export type TaActivityResponse = z.infer<typeof taActivityResponseSchema>;
 export const noticesSenderSchema = z.strictObject({
   name: z.string(),
   avatarUrl: z.string().nullable(),
-  /** The academy's own name and logo, for "Use academy brand". */
+  /** The academy's name, the chat's name until an admin changes it. */
   academyName: z.string(),
-  academyLogoUrl: z.string().nullable(),
+  /** The app's square icon (the "P"), the chat's picture by default. */
+  appIconUrl: z.string(),
 });
 export type NoticesSender = z.infer<typeof noticesSenderSchema>;
 
 export const updateNoticesSenderRequestSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(NOTICES_SENDER_NAME_MAX_LENGTH),
-    /** Sets the picture back to the academy's logo. */
-    useAcademyLogo: z.literal(true),
+    /** Sets the picture back to the app's square icon. */
+    useAppIcon: z.literal(true),
   })
   .partial();
 export type UpdateNoticesSenderRequest = z.infer<

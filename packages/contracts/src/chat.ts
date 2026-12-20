@@ -25,6 +25,7 @@ export const CHAT_MAX_PINNED_MESSAGES = 3;
 export const CHAT_MAX_PINNED_CHATS = 3;
 export const CHAT_RECEIPTS_MAX = 50;
 export const CHAT_TEAM_ROOM_MAX_MEMBERS = 256;
+export const CHAT_TEAM_ROOM_TITLE_MAX = 120;
 /** Helpers may mute for at most this long. */
 export const CHAT_HELPER_MAX_MUTE_MINUTES = 24 * 60;
 
@@ -119,7 +120,17 @@ export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
   video: ["video/mp4", "video/webm", "video/quicktime"],
-  audio: ["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac"],
+  audio: [
+    "audio/webm",
+    "audio/ogg",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/aac",
+    "audio/wav",
+    "audio/x-wav",
+  ],
   file: [
     "application/pdf",
     "application/zip",
@@ -133,8 +144,49 @@ export const CHAT_UPLOAD_MIME_TYPES = {
     "text/csv",
     "text/markdown",
     "application/json",
+    // Code and markup (SVG, HTML, JS...): stored under this neutral type, so
+    // they are only ever downloaded, never shown in a page where they run.
+    "application/octet-stream",
   ],
 } as const;
+/** Extensions sent as that download-only file (the browser's type for them varies). */
+export const CHAT_UPLOAD_CODE_EXTENSIONS = [
+  "svg",
+  "html",
+  "htm",
+  "xhtml",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "ts",
+  "tsx",
+  "css",
+  "scss",
+  "xml",
+  "php",
+  "py",
+  "java",
+  "c",
+  "cpp",
+  "h",
+  "cs",
+  "go",
+  "rs",
+  "rb",
+  "sql",
+  "sh",
+  "bat",
+  "ps1",
+  "yml",
+  "yaml",
+  "toml",
+  "ini",
+  "env",
+  "vue",
+  "svelte",
+  "ipynb",
+] as const;
 export const chatUploadKindSchema = z.enum(["image", "video", "audio", "file"]);
 export type ChatUploadKind = z.infer<typeof chatUploadKindSchema>;
 
@@ -240,6 +292,24 @@ export const chatSenderSchema = chatPersonSchema.extend({
   title: z.string().nullable().optional(),
 });
 
+/** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
+/** A day, as `yyyy-mm-dd`. */
+const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const chatTaskSchema = z.object({
+  /** The task's own number: it keeps it when forwarded to another chat. */
+  id: z.string(),
+  status: chatTaskStatusSchema,
+  title: z.string(),
+  /** A current member of the chat, or null while nobody has it. */
+  assignee: chatPersonSchema.nullable(),
+  dueOn: taskDaySchema.nullable(),
+  /** When the status last changed (the task's age in its status). */
+  statusChangedAt: z.string(),
+});
+export type ChatTask = z.infer<typeof chatTaskSchema>;
+
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   roomId: z.uuid(),
@@ -308,6 +378,8 @@ export const chatMessageSchema = z.object({
     .array(z.object({ kind: chatUploadKindSchema, name: z.string() }))
     .optional(),
   pinned: z.boolean(),
+  /** Marked as a task (staff-only chats). Absent when not a task. */
+  task: chatTaskSchema.nullable().optional(),
   createdAt: isoDate,
   editedAt: isoDate.nullable(),
   /** "This message was deleted" / "…deleted by admin X". */
@@ -388,6 +460,8 @@ export const chatRoomSummarySchema = z.object({
     .nullable()
     .optional(),
   unreadCount: z.number().int(),
+  /** Open tasks (only in chats where tasks are allowed, only when above 0). */
+  openTaskCount: z.number().int().optional(),
   /**
    * How far the others have received and read your messages (the ticks).
    * Private chats: the other person (read is null when either of you turned
@@ -452,6 +526,8 @@ export const chatRoomListResponseSchema = z.object({
 });
 
 export const chatRoomDetailSchema = chatRoomSummarySchema.extend({
+  /** Messages here can be made tasks (every active member is chat staff). */
+  tasksEnabled: z.boolean().optional(),
   description: z.string().nullable(),
   directMessagesAllowed: z.boolean(),
   attachmentsAllowed: z.boolean(),
@@ -663,10 +739,13 @@ export const chatRoomSettingsRequestSchema = z
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
 
 export const chatCreateTeamRoomRequestSchema = z.strictObject({
-  title: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(CHAT_TEAM_ROOM_TITLE_MAX),
   description: z.string().trim().max(1_000).optional(),
   memberIds: z.array(z.uuid()).max(CHAT_TEAM_ROOM_MAX_MEMBERS).default([]),
 });
+export type ChatCreateTeamRoomRequest = z.input<
+  typeof chatCreateTeamRoomRequestSchema
+>;
 export const chatTeamMembersRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).min(1).max(CHAT_TEAM_ROOM_MAX_MEMBERS),
 });
@@ -694,11 +773,29 @@ export const chatMemberListResponseSchema = z.object({
 
 export const chatStartDirectRequestSchema = z.strictObject({
   userId: z.uuid(),
+  /**
+   * A first text message: opens the chat and sends it in one request.
+   * Idempotent by `clientId`, as POST /chat/rooms/:roomId/messages.
+   */
+  message: z
+    .strictObject({
+      clientId: z.uuid(),
+      body: z.string().trim().min(1).max(CHAT_BODY_MAX_CHARS),
+    })
+    .optional(),
 });
+export type ChatStartDirectRequest = z.infer<
+  typeof chatStartDirectRequestSchema
+>;
 export const chatStartDirectResponseSchema = z.object({
   room: chatRoomDetailSchema,
   created: z.boolean(),
+  /** The first message, when one was sent with the request. */
+  message: chatMessageSchema.optional(),
 });
+export type ChatStartDirectResponse = z.infer<
+  typeof chatStartDirectResponseSchema
+>;
 
 export const chatCandidatesQuerySchema = z.strictObject({
   search: z.string().trim().max(80).optional(),
@@ -734,6 +831,11 @@ export const chatPersonCardResponseSchema = z.object({
   messageBlocked: z
     .enum(["self", "deleted", "blocked", "staffFirst", "notAllowed"])
     .nullable(),
+  /** "online" / "last seen", as in a chat's header; null when hidden. */
+  peerPresence: z
+    .object({ online: z.boolean(), lastSeenAt: isoDate.nullable() })
+    .nullable()
+    .optional(),
   /** You blocked them. */
   blockedByMe: z.boolean(),
   commonGroups: z.array(
@@ -876,11 +978,56 @@ export const chatStarListResponseSchema = z.object({
   ),
 });
 
+/**
+ * Speak to text (staff only): record, get English, Hindi (Devanagari) or
+ * Hinglish (Hindi written in English letters) text in the box,
+ * edit, send as a normal message. No audio is kept.
+ *
+ * The browser cuts the recording into parts of at most
+ * CHAT_SPEECH_PART_MAX_SECONDS (16 kHz mono 16-bit WAV, cut at a pause)
+ * and sends them side by side; the text of each comes back separately.
+ */
+export const CHAT_SPEECH_MAX_SECONDS = 180;
+export const CHAT_SPEECH_PART_MAX_SECONDS = 29;
+export const CHAT_SPEECH_SAMPLE_RATE = 16_000;
+/** A 29 s part at 16 kHz mono 16-bit, plus its WAV header, with room. */
+export const CHAT_SPEECH_PART_MAX_BYTES = 1_000_000;
+export const CHAT_SPEECH_KEYTERMS_MAX = 50;
+
+export const chatSpeechOutputSchema = z.enum(["en", "hi", "hinglish"]);
+export type ChatSpeechOutput = z.infer<typeof chatSpeechOutputSchema>;
+
+export const chatSpeechQuerySchema = z.strictObject({
+  output: chatSpeechOutputSchema,
+});
+export const chatSpeechResponseSchema = z.object({
+  text: z.string(),
+  /** Seconds of speech in this part (counted against the daily allowance). */
+  seconds: z.number(),
+  secondsLeftToday: z.number().int(),
+});
+export type ChatSpeechResponse = z.infer<typeof chatSpeechResponseSchema>;
+export const chatSpeechStatusResponseSchema = z.object({
+  /** Off when the server has no key, the academy turned it off, or you aren't staff. */
+  available: z.boolean(),
+  maxSeconds: z.number().int(),
+  partSeconds: z.number().int(),
+  secondsLeftToday: z.number().int(),
+});
+export type ChatSpeechStatus = z.infer<typeof chatSpeechStatusResponseSchema>;
+
+const speechKeytermSchema = z.string().trim().min(1).max(60);
+
 export const chatSettingsSchema = z.object({
   directPolicy: chatDirectPolicySchema,
   courseRetentionMonths: z.number().int(),
   maxDirectRequestsPerDay: z.number().int(),
   maxHelpersPerRoom: z.number().int(),
+  speechToTextEnabled: z.boolean(),
+  /** Speak to text minutes each staff member may use in 24 hours. */
+  speechMinutesPerDay: z.number().int(),
+  /** Names and words the speech service should spell right (ProCodrr, Claude…). */
+  speechKeyterms: z.array(z.string()),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export const chatUpdateSettingsRequestSchema = z
@@ -889,11 +1036,26 @@ export const chatUpdateSettingsRequestSchema = z
     courseRetentionMonths: z.number().int().min(1).max(120).optional(),
     maxDirectRequestsPerDay: z.number().int().min(0).max(1_000).optional(),
     maxHelpersPerRoom: z.number().int().min(0).max(100).optional(),
+    speechToTextEnabled: z.boolean().optional(),
+    speechMinutesPerDay: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 60)
+      .optional(),
+    speechKeyterms: z
+      .array(speechKeytermSchema)
+      .max(CHAT_SPEECH_KEYTERMS_MAX)
+      .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
+export type ChatUpdateSettingsRequest = z.infer<
+  typeof chatUpdateSettingsRequestSchema
+>;
 export const chatSettingsResponseSchema = z.object({
   settings: chatSettingsSchema,
 });
+export type ChatSettingsResponse = z.infer<typeof chatSettingsResponseSchema>;
 
 /**
  * Events on GET /chat/stream (`event:` name → `data:` JSON). The stream

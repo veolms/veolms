@@ -401,3 +401,38 @@ export async function closeAccount(
     .where("id", "=", userId)
     .execute();
 }
+
+/**
+ * An admin's open request to sign in as a TA account ("Sign in as this
+ * TA"): the newest one after `since` that no sign-in has used yet. While
+ * it is open, the account's codes go to that admin's chats.
+ */
+export async function findAdminSignInClaim(
+  database: Executor,
+  taUserId: string,
+  since: Date,
+): Promise<{ adminUserId: string; createdAt: Date } | null> {
+  const row = await database
+    .selectFrom("staff_audit_events as e")
+    .select(["e.actor_user_id", "e.created_at"])
+    .where("e.subject_user_id", "=", taUserId)
+    .where("e.action", "=", "sign_in.admin_requested")
+    .where("e.actor_user_id", "is not", null)
+    .where("e.created_at", ">", since)
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("staff_audit_events as s")
+            .select(sql`1`.as("one"))
+            .whereRef("s.subject_user_id", "=", "e.subject_user_id")
+            .where("s.action", "=", "sign_in.succeeded")
+            .whereRef("s.created_at", ">", "e.created_at"),
+        ),
+      ),
+    )
+    .orderBy("e.created_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (!row?.actor_user_id) return null;
+  return { adminUserId: row.actor_user_id, createdAt: row.created_at };
+}

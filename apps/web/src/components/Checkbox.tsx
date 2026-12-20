@@ -9,6 +9,8 @@ export interface CheckboxProps {
   ariaLabel?: string;
   disabled?: boolean;
   className?: string;
+  /** The id of words that say more, such as why the box is off. */
+  describedBy?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ export function CheckboxIndicator({
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex size-4.5 shrink-0 items-center justify-center rounded-[4px] border transition-[background-color,border-color,color] ${checked ? "border-(--accent) bg-(--accent) text-(--on-accent)" : "[border-color:color-mix(in_srgb,var(--text)_30%,transparent)] bg-(--canvas) text-transparent"} ${className}`}
+      className={`inline-flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-[background-color,border-color,color] ${checked ? "border-(--accent) bg-(--accent) text-(--on-accent)" : "[border-color:color-mix(in_srgb,var(--text)_30%,transparent)] bg-(--canvas) text-transparent"} ${className}`}
     >
       <Check size={11} weight="bold" />
     </span>
@@ -41,6 +43,7 @@ export function Checkbox({
   ariaLabel,
   disabled = false,
   className = "",
+  describedBy,
 }: CheckboxProps) {
   // `relative` keeps the visually hidden input inside its label: placed
   // against a far ancestor instead, focusing it scrolled that ancestor
@@ -57,6 +60,7 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onCheckedChange(event.target.checked)}
+        aria-describedby={describedBy}
         aria-label={
           ariaLabel ?? (typeof label === "string" ? label : undefined)
         }
@@ -65,7 +69,7 @@ export function Checkbox({
       <span
         data-checkbox-indicator
         aria-hidden="true"
-        className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-[4px] border [border-color:color-mix(in_srgb,var(--text)_30%,transparent)] bg-(--canvas) text-transparent transition-[background-color,border-color,color] peer-checked:border-(--accent) peer-checked:bg-(--accent) peer-checked:text-(--on-accent) peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--accent) group-hover:[border-color:color-mix(in_srgb,var(--accent)_62%,var(--text-secondary))]"
+        className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border [border-color:color-mix(in_srgb,var(--text)_30%,transparent)] bg-(--canvas) text-transparent transition-[background-color,border-color,color] peer-checked:border-(--accent) peer-checked:bg-(--accent) peer-checked:text-(--on-accent) peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--accent) group-hover:[border-color:color-mix(in_srgb,var(--accent)_62%,var(--text-secondary))]"
       >
         <Check size={11} weight="bold" />
       </span>

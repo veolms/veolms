@@ -255,7 +255,13 @@ export function useCurriculumModel({
   const hasQuizContent =
     Boolean(currentQuizAssignment) ||
     (isDedicatedQuizLesson && !currentLessonUuid);
-  const showingQuiz = activeLessonView === "quiz";
+  // A quiz lesson has no video, so it opens on its quiz (unless the notes are
+  // open). Clicking it in the list already did; a link straight to it (no
+  // `?view=quiz`) used to land on the video view and say "No video".
+  const showingQuiz =
+    activeLessonView === "quiz" ||
+    (activeLessonView !== "notes" &&
+      curriculumLessonsById.get(selectedLesson)?.[5] === "quiz");
   const showingNotes = activeLessonView === "notes";
   const isQuizLesson = showingQuiz;
 

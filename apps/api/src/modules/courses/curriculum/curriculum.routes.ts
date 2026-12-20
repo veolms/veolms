@@ -10,6 +10,10 @@ import {
   importNotionImageRequestSchema,
   importNotionImageResponseSchema,
   lessonNoteDraftResponseSchema,
+  restoreNotesRequestSchema,
+  restoreResultSchema,
+  noteLinkOptionsSchema,
+  noteLinksSchema,
   lessonResourceSchema,
   lessonContentKindSchema,
   lessonContentsResponseSchema,
@@ -141,12 +145,15 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         tags: ["Course Curriculum"],
         summary: "Remove the lesson notes",
         description:
-          "Removes the draft and the published copy: learners no longer see notes on the lesson. Succeeds when there are none.",
+          "Removes the draft and the published copy: learners no longer see notes on the lesson. Succeeds when there are none. The notes are kept so Restore can bring them back.",
         params: notesParams,
         response: {
           200: jsonResponse(
-            "Notes removed",
-            z.object({ success: z.boolean() }),
+            "Notes removed; `deletedAt` is what Restore needs (null when there were none)",
+            z.object({
+              success: z.literal(true),
+              deletedAt: z.iso.datetime().nullable(),
+            }),
           ),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
@@ -155,6 +162,33 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
     },
     notes.deleteNotes,
+  );
+
+  app.post(
+    "/courses/:id/lessons/:lessonId/notes/restore",
+    {
+      schema: {
+        operationId: "restoreLessonNotes",
+        tags: ["Course Curriculum"],
+        summary: "Bring back removed lesson notes",
+        description:
+          "Brings back the draft and the published copy removed at `deletedAt` (as the delete answered). Notes written since are new notes and are not restored over (409 CHANGED_SINCE).",
+        params: notesParams,
+        body: restoreNotesRequestSchema,
+        response: {
+          200: jsonResponse("Notes restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse(
+            "No such lesson, or it has no removed notes (NOTES_NOT_FOUND)",
+          ),
+          409: errorResponse(
+            "Notes were written since the delete (CHANGED_SINCE)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.restoreNotes,
   );
 
   app.post(
@@ -172,7 +206,7 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
             lessonNoteDraftResponseSchema,
           ),
           400: errorResponse(
-            "The saved draft is no longer valid (NOTES_INVALID)",
+            "The saved draft is no longer valid (NOTES_INVALID), or a quiz or lab it links to cannot be shown (NOTE_LINK_INVALID, one issue per block)",
           ),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse(
@@ -183,6 +217,51 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
     },
     notes.publish,
+  );
+
+  app.get(
+    "/courses/:id/lessons/:lessonId/notes/link-options",
+    {
+      schema: {
+        operationId: "getLessonNoteLinkOptions",
+        tags: ["Course Curriculum"],
+        summary: "Quizzes and labs a lesson's notes can point at",
+        description:
+          "Published quizzes anyone on staff made that no lesson grades, have only choice questions and at most 5 questions; and this lesson's published labs. Never cached.",
+        params: notesParams,
+        response: {
+          200: jsonResponse("What the pickers offer", noteLinkOptionsSchema),
+          403: errorResponse("Forbidden - not permitted"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.linkOptions,
+  );
+
+  app.get(
+    "/courses/:id/lessons/:lessonId/notes/links",
+    {
+      schema: {
+        operationId: "getLessonNoteLinks",
+        tags: ["Course Curriculum"],
+        summary: "The cards for the quizzes and labs a draft points at",
+        description:
+          "Title, size or kind and a problem (or null) for each id, in the order asked; a repeated id is a duplicate from its second appearance. Ids are comma-separated, at most 10 per list.",
+        params: notesParams,
+        querystring: z.object({
+          quizIds: z.string().max(400).optional(),
+          assignmentIds: z.string().max(400).optional(),
+        }),
+        response: {
+          200: jsonResponse("The cards", noteLinksSchema),
+          400: errorResponse("Too many ids, or one is not an id"),
+          403: errorResponse("Forbidden - not permitted"),
+        },
+      },
+      preHandler: ctx.authorize("lesson.content.update", "lesson"),
+    },
+    notes.links,
   );
 
   app.post(
@@ -281,6 +360,28 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.post(
+    "/courses/:id/sections/:sectionId/restore",
+    {
+      schema: {
+        operationId: "restoreCourseSection",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a deleted section",
+        description:
+          "Brings back the section with the lessons and resources deleted together with it, not ones removed before. A section that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), sectionId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Section not found"),
+          409: errorResponse("The course is deleted (PARENT_DELETED)"),
+        },
+      },
+      preHandler: ctx.authorize("course.curriculum.update", "course"),
+    },
+    controller.restoreCourseSection,
+  );
+
+  app.post(
     "/courses/:id/sections/reorder",
     {
       schema: {
@@ -336,15 +437,24 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         response: {
           200: jsonResponse(
             "Lesson details updated",
-            z.object({ success: z.boolean() }),
+            z.object({
+              success: z.boolean(),
+              detailsVersion: z.number().int(),
+            }),
           ),
           202: jsonResponse(
             "Video processing accepted",
-            z.object({ success: z.boolean() }),
+            z.object({
+              success: z.boolean(),
+              detailsVersion: z.number().int(),
+            }),
           ),
           400: errorResponse("Invalid media asset or type mismatch"),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The lesson was saved since this copy (LESSON_CHANGED)",
+          ),
         },
       },
       preHandler: ctx.authorizeEach(lessonUpdatePermissions, "lesson"),
@@ -379,6 +489,9 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Wrong file for this kind, or not uploaded"),
           403: errorResponse("Forbidden - not permitted"),
           404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The lesson was saved since this copy (LESSON_CHANGED)",
+          ),
         },
       },
       preHandler: ctx.authorize("lesson.content.update", "lesson"),
@@ -465,6 +578,30 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.post(
+    "/courses/:id/lessons/:lessonId/restore",
+    {
+      schema: {
+        operationId: "restoreCourseLesson",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a deleted lesson",
+        description:
+          "Brings back the lesson with the resources deleted together with it, not ones removed before. Refused while its section or course is deleted. A lesson that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), lessonId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Lesson not found"),
+          409: errorResponse(
+            "The section or course is deleted (PARENT_DELETED)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("lesson.delete", "lesson"),
+    },
+    controller.restoreCourseLesson,
+  );
+
+  app.post(
     "/courses/:id/sections/:sectionId/lessons/reorder",
     {
       schema: {
@@ -532,6 +669,30 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
       preHandler: ctx.authorize("course.curriculum.update", "course"),
     },
     controller.removeLessonResource,
+  );
+
+  app.post(
+    "/courses/:id/resources/:resourceId/restore",
+    {
+      schema: {
+        operationId: "restoreLessonResource",
+        tags: ["Course Curriculum"],
+        summary: "Bring back a removed resource",
+        description:
+          "Refused while its lesson or course is deleted. A resource that is not removed is left as it is.",
+        params: z.object({ id: z.uuid(), resourceId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          403: errorResponse("Forbidden - not permitted"),
+          404: errorResponse("Resource not found"),
+          409: errorResponse(
+            "The lesson or course is deleted (PARENT_DELETED)",
+          ),
+        },
+      },
+      preHandler: ctx.authorize("course.curriculum.update", "course"),
+    },
+    controller.restoreLessonResource,
   );
 };
 

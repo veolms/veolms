@@ -10,6 +10,7 @@ import {
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
+import { config } from "../../../config.ts";
 import { errorResponse } from "../../../lib/errors.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
@@ -41,6 +42,13 @@ const noticesRoutes: RoutePlugin = async (app, options) => {
     }),
     getAcademyBrand: createAcademyBrandService({ database: options.database })
       .getBrand,
+    // The square "P" icon the web app ships (its home-screen icon).
+    appIconUrl: new URL("/static/app-icon-192.png", config.WEB_URL).href,
+  });
+  // Not awaited: the API starts even if this fails; it is tried again at
+  // the next start.
+  void service.useAppIconByDefault().catch((error: unknown) => {
+    app.log.warn({ err: error }, "Could not give the notices chat its icon");
   });
   const { requires } = createPermissionPreHandlers(options.database);
   const preHandler = requires("chat.manage");
@@ -58,7 +66,7 @@ const noticesRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "The notices chat's name and picture",
         description:
-          "The name and picture account notices (a TA account's sign-in codes) are sent under. They start as the academy's name and logo.",
+          "The name and picture account notices (a TA account's sign-in codes) are sent under. They start as the academy's name and the app's square icon.",
         response: {
           200: jsonResponse("The notices chat", noticesSenderSchema),
           ...common,
@@ -75,7 +83,7 @@ const noticesRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateChatNoticesSender",
         tags,
-        summary: "Rename the notices chat, or give it the academy logo again",
+        summary: "Rename the notices chat, or give it the app icon again",
         body: updateNoticesSenderRequestSchema,
         response: {
           200: jsonResponse("The notices chat", noticesSenderSchema),

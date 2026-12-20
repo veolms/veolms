@@ -6,6 +6,7 @@ import {
   taAccountResponseSchema,
   taActivityQuerySchema,
   taActivityResponseSchema,
+  taAdminSignInResponseSchema,
   taMainParamsSchema,
   updateTaAccountRequestSchema,
 } from "@veolms/contracts";
@@ -177,6 +178,28 @@ const taAccountsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.remove,
+  );
+
+  app.post(
+    "/team/ta-accounts/:userId/admin-sign-in",
+    {
+      preHandler: requires("role.assign"),
+      schema: {
+        operationId: "requestTaAdminSignIn",
+        tags,
+        summary: "Sign in as this TA",
+        description:
+          "For the next 15 minutes this TA account's sign-in codes go to your own notices chat instead of its learner's, so you can sign in to it and see what it did. Logged in its activity. Not for accounts with more than the TA role.",
+        params: taAccountParamsSchema,
+        response: {
+          200: jsonResponse("Where to sign in.", taAdminSignInResponseSchema),
+          ...denied,
+          404: errorResponse("Not found"),
+          409: errorResponse("Suspended, unlinked or more than a TA"),
+        },
+      },
+    },
+    controller.requestAdminSignIn,
   );
 
   app.get(

@@ -266,12 +266,36 @@ export interface StorageReclaimer {
   reclaim(bytesNeeded: number): Promise<void>;
 }
 
+/** What a plugin's Platform tab is handed. */
+export interface PlatformTabProps {
+  /** Shows a short message as the page's own notices. */
+  setNotice?(message: string): void;
+}
+
+/** A tab a plugin adds to the admin's Platform page, after core's own. */
+export interface PlatformTabContribution {
+  /** The `/platform/<id>` segment; letters, digits and dashes. */
+  id: string;
+  label: string;
+  order?: number;
+  /** Drawn as the Platform page draws its tab icons (a Phosphor icon fits). */
+  Icon: ComponentType<{
+    size?: number;
+    weight?: "duotone" | "fill" | "regular";
+  }>;
+  tone: "blue" | "cyan" | "gold" | "green" | "orange" | "rose" | "violet";
+  component: ComponentType<PlatformTabProps>;
+  /** Shown only to holders of this permission (default "platform.settings.update"). */
+  permission?: string;
+}
+
 export interface WebContributions {
   lessonCardActions: readonly LessonCardActionContribution[];
   profileMenuLinks: readonly ProfileMenuLinkContribution[];
   analyticsTabs: readonly AnalyticsTabContribution[];
   courseEditorSections: readonly CourseEditorSectionContribution[];
   settingsRows: readonly SettingsRowContribution[];
+  platformTabs: readonly PlatformTabContribution[];
 }
 
 /**
@@ -537,6 +561,7 @@ function getStore(): ContributionStore {
       analyticsTabs: [],
       courseEditorSections: [],
       settingsRows: [],
+      platformTabs: [],
     },
     listeners: new Set(),
   };
@@ -608,6 +633,25 @@ export function registerAnalyticsTab(
   return () =>
     update({
       analyticsTabs: getStore().snapshot.analyticsTabs.filter(
+        (entry) => entry !== contribution,
+      ),
+    });
+}
+
+/**
+ * Adds (or replaces, by id) a tab on the Platform page.
+ * Returns a function that removes it again.
+ */
+export function registerPlatformTab(
+  contribution: PlatformTabContribution,
+): () => void {
+  const others = (getStore().snapshot.platformTabs ?? []).filter(
+    (entry) => entry.id !== contribution.id,
+  );
+  update({ platformTabs: [...others, contribution].sort(byOrder) });
+  return () =>
+    update({
+      platformTabs: getStore().snapshot.platformTabs.filter(
         (entry) => entry !== contribution,
       ),
     });

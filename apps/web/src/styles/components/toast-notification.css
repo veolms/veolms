@@ -58,8 +58,8 @@
 
 .toast-notification {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: calc(24px + var(--app-inset-right));
+  bottom: calc(24px + var(--app-inset-bottom));
   z-index: 9999;
   display: flex;
   min-height: 58px;
@@ -214,7 +214,7 @@
 /* Smaller Screens: Top-Center Position with Safe Inset */
 @media (max-width: 768px) {
   .toast-notification {
-    top: max(16px, env(safe-area-inset-top, 16px));
+    top: max(16px, var(--app-inset-top));
     bottom: auto;
     left: 50%;
     right: auto;

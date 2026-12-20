@@ -3,14 +3,22 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
 
 function Popover({
   open: openProp,
   defaultOpen = false,
   onOpenChange,
   actionsRef: externalActionsRef,
+  backDismiss = true,
   ...props
-}: PopoverPrimitive.Root.Props) {
+}: PopoverPrimitive.Root.Props & {
+  /**
+   * Adds a history entry so the phone's Back closes it. Off for a small
+   * list that outside click and Escape close well enough.
+   */
+  backDismiss?: boolean;
+}) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const open = openProp ?? uncontrolledOpen;
   const popoverActionsRef = React.useRef<PopoverPrimitive.Root.Actions | null>(
@@ -18,6 +26,7 @@ function Popover({
   );
 
   useBackDismiss({
+    enabled: backDismiss,
     open,
     onDismiss: () => popoverActionsRef.current?.close(),
   });
@@ -82,6 +91,10 @@ function PopoverContent({
     arrow?: boolean;
     portalContainer?: PopoverPrimitive.Portal.Props["container"];
   }) {
+  // The given margin plus the screen's safe-area insets, current after a turn.
+  const edgePadding = useScreenEdgePadding(
+    typeof collisionPadding === "number" ? collisionPadding : 0,
+  );
   return (
     <PopoverPrimitive.Portal
       container={portalContainer}
@@ -91,7 +104,9 @@ function PopoverContent({
         className="isolate z-220 outline-none"
         align={align}
         alignOffset={alignOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={
+          typeof collisionPadding === "number" ? edgePadding : collisionPadding
+        }
         side={side}
         sideOffset={sideOffset}
       >

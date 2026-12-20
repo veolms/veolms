@@ -65,6 +65,7 @@ import type { CourseSection, Lesson } from "../courseContent";
 
 import { courseRouteKeyFromLessonPath } from "./persistentMiniPlayerLesson";
 import { getVideoPlaybackBootstrap } from "../videoPlaybackBootstrap";
+import { isAnyDrawerOpen } from "@/components/ui/drawerPresence";
 
 const EMPTY_CURRICULUM_SECTIONS: CourseSection[] = [];
 // The mini window's colours are scoped to the mini presentation in legacy
@@ -610,6 +611,11 @@ export function PersistentLearningPlayerHost({
     if (presentation !== "full" || rectFrameRef.current !== 0) return;
     rectFrameRef.current = window.requestAnimationFrame(() => {
       rectFrameRef.current = 0;
+      // Under an open sheet the player stays where it is. The sheet opening
+      // had laid the page out anew, and this measure made it lay out again
+      // in the tap's frame (160 ms at phone speed, 9 Dec 2026); the first
+      // render after it closes measures again.
+      if (isAnyDrawerOpen()) return;
       rememberFullPlayerRect();
     });
   });

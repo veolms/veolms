@@ -49,6 +49,7 @@ export function SupportComposer({
   autoFocus = false,
   minHeightClassName = "min-h-36",
   actions,
+  allowAttach = true,
   className = "",
 }: {
   state: SupportDraftState;
@@ -60,6 +61,8 @@ export function SupportComposer({
   minHeightClassName?: string;
   /** Buttons at the end of the toolbar row (Send…). */
   actions?: ReactNode;
+  /** False when only the text can change (editing a sent message). */
+  allowAttach?: boolean;
   className?: string;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
@@ -122,30 +125,34 @@ export function SupportComposer({
         ) : (
           <span aria-hidden="true" className="min-w-0 flex-1" />
         )}
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={!editor}
-          aria-label="Attach files"
-          title="Attach files: images, videos or documents, up to 10 files of 50 MB. You can also paste or drop them in."
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
-        >
-          <Paperclip size={19} weight="bold" aria-hidden="true" />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept={ATTACH_ACCEPT}
-          tabIndex={-1}
-          aria-hidden="true"
-          className="hidden"
-          onChange={async (event) => {
-            const files = [...(event.target.files ?? [])];
-            event.target.value = "";
-            for (const file of files) await editor?.attach(file);
-          }}
-        />
+        {allowAttach ? (
+          <>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!editor}
+              aria-label="Attach files"
+              title="Attach files: images, videos or documents, up to 10 files of 50 MB. You can also paste or drop them in."
+              className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
+            >
+              <Paperclip size={19} weight="bold" aria-hidden="true" />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ATTACH_ACCEPT}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="hidden"
+              onChange={async (event) => {
+                const files = [...(event.target.files ?? [])];
+                event.target.value = "";
+                for (const file of files) await editor?.attach(file);
+              }}
+            />
+          </>
+        ) : null}
         {actions ? (
           <>
             <span

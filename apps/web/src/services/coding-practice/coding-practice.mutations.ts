@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type {
   CodingAiStreamEvent,
   CodingExercise,
@@ -9,11 +14,15 @@ import type {
   LecturePracticeResponse,
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
+  RestoreCodingExerciseRequest,
   SubmitCodingRequest,
+  UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
+import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
+import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
@@ -74,6 +83,32 @@ export function usePublishCodingExercise() {
   });
 }
 
+/** "Show in the lesson's lab list": a note-only lab becomes a normal one, or back. */
+export function useUpdateCodingAssignmentPlacement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assignmentId,
+      payload,
+    }: {
+      assignmentId: string;
+      payload: UpdateCodingAssignmentPlacementRequest;
+    }) => codingPracticeService.updatePlacement(assignmentId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "exercise"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
 export function useDeleteCodingExercise() {
   const qc = useQueryClient();
   return useMutation({
@@ -87,7 +122,50 @@ export function useDeleteCodingExercise() {
       void qc.invalidateQueries({
         queryKey: [...codingKeys.all, "course-practice"],
       });
+      // Notes that hold the lab now say it is gone, and count it no more.
+      void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
     },
+  });
+}
+
+export function useRestoreCodingExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      exerciseId,
+      payload,
+    }: {
+      exerciseId: string;
+      payload: RestoreCodingExerciseRequest;
+    }) => codingPracticeService.restoreExercise(exerciseId, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({
+        queryKey: codingKeys.exercise(vars.exerciseId),
+      });
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
+/** What changes for the learner once a submit has an answer. */
+function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
+  void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
+  void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
+  void qc.invalidateQueries({
+    queryKey: codingKeys.submissions(lesson.assignment.id),
+  });
+  // The same exercise may be listed in the course and under lectures.
+  void qc.invalidateQueries({
+    queryKey: codingKeys.coursePractice(lesson.assignment.courseId),
+  });
+  void qc.invalidateQueries({
+    queryKey: [...codingKeys.all, "lecture-practice"],
   });
 }
 
@@ -97,11 +175,14 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
   return useMutation({
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
-    // The list shows the new status at once (from the run on this device);
-    // the server's answer confirms it.
+    // The list shows the new status at once. For a node or function lab
+    // "done" comes only with the server's answer, never from the run on this
+    // device; other labs are shown from the run, as before.
     onMutate: (payload) => {
       if (!lesson) return;
-      const passed = payload.results.every((result) => result.passed);
+      const passed =
+        !serverChecksLab(lesson.exercise.kind) &&
+        payload.results.every((result) => result.passed);
       qc.setQueryData<LecturePracticeResponse["items"]>(
         codingKeys.coursePractice(lesson.assignment.courseId),
         (items) =>
@@ -117,24 +198,27 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
     },
     onSuccess: (data) => {
       if (!lesson) return;
-      void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
-      void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
       qc.setQueryData<CodingLesson>(
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
-      void qc.invalidateQueries({
-        queryKey: codingKeys.submissions(lesson.assignment.id),
-      });
-      // The same exercise may be listed in the course and under lectures.
-      void qc.invalidateQueries({
-        queryKey: codingKeys.coursePractice(lesson.assignment.courseId),
-      });
-      void qc.invalidateQueries({
-        queryKey: [...codingKeys.all, "lecture-practice"],
-      });
+      refreshAfterAnswer(qc, lesson);
     },
   });
+}
+
+/**
+ * A node or function lab's check finished after its submit was answered
+ * (found by polling): the learner's state and the lists are read again.
+ */
+export function useRefreshAfterCodingCheck(lesson: CodingLesson) {
+  const qc = useQueryClient();
+  return useCallback(() => {
+    void qc.invalidateQueries({
+      queryKey: codingKeys.practice(lesson.assignment.id),
+    });
+    refreshAfterAnswer(qc, lesson);
+  }, [qc, lesson]);
 }
 
 /**

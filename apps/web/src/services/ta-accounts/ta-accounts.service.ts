@@ -7,6 +7,7 @@ import type {
   TaAccountOfMainResponse,
   TaAccountResponse,
   TaActivityResponse,
+  TaAdminSignInResponse,
   UpdateNoticesSenderRequest,
   UpdateTaAccountRequest,
 } from "@veolms/contracts";
@@ -40,6 +41,13 @@ export const taAccountsService = {
 
   remove: (userId: string) =>
     api.delete<{ message: string }>(`/team/ta-accounts/${encode(userId)}`),
+
+  /** For a few minutes its sign-in codes go to the asking admin's chats. */
+  requestAdminSignIn: (userId: string) =>
+    api.post<TaAdminSignInResponse>(
+      `/team/ta-accounts/${encode(userId)}/admin-sign-in`,
+      {},
+    ),
 
   activity: (userId: string, before?: string) =>
     api.get<TaActivityResponse>(

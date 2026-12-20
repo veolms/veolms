@@ -115,8 +115,13 @@ export const learningInteractionsService = {
   listDiscussionsWorkspace(
     query?: ListLearningThreadsQuery,
   ): Promise<DiscussionsWorkspaceResponse> {
+    // Several courses go as one comma-separated value (?courseIds=a,b),
+    // not the client's array form (courseIds[]=a&courseIds[]=b).
+    const params = query?.courseIds
+      ? { ...query, courseIds: query.courseIds.join(",") }
+      : query;
     return api.get<DiscussionsWorkspaceResponse>("/discussions/workspace", {
-      params: query,
+      params,
     });
   },
 

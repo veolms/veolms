@@ -1,0 +1,196 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+  codingLessonSchema,
+  sealingKeyResponseSchema,
+  type SealingKeyResponse,
+  type CodingEntry,
+  type CodingFile,
+  type CodingHint,
+  type CodingSettings,
+  type CodingTests,
+} from "@veolms/contracts";
+
+import { ApiError, type Api } from "./api.ts";
+import { readIfExists, sha256 } from "./local-fs.ts";
+
+export const NOT_DOWNLOADED =
+  "Open this lab once while online to download its checks.";
+const SITE_ONLY = "This lab runs on the website.";
+
+export interface LabSuite {
+  assignmentId: string;
+  versionId: string;
+  suiteHash: string;
+  title: string;
+  statement: string;
+  kind: "function" | "node";
+  entry: CodingEntry;
+  tests: CodingTests;
+  supportFiles: CodingFile[];
+  readOnlyFiles: CodingFile[];
+  hints: CodingHint[];
+  settings: CodingSettings;
+  /** Filled later from the course outline. */
+  position?: { index: number; count: number };
+}
+
+export interface SuiteStore {
+  read(labKey: string): Promise<LabSuite | undefined>;
+  write(labKey: string, suite: LabSuite): Promise<void>;
+  /** The site's sealing key, kept beside the suites for offline runs. */
+  readKey(site: string): Promise<SealingKeyResponse | undefined>;
+  writeKey(site: string, key: SealingKeyResponse): Promise<void>;
+}
+
+/** Write to a temp file, then rename: a crash never leaves half a file. */
+export async function writeAtomic(file: string, text: string): Promise<void> {
+  // Unique per write: two writes of one file (the same blob) in a window cannot share a temp file.
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, text, "utf8");
+    await rename(temp, file);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+const safeJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+export function createSuiteStore(root: string): SuiteStore {
+  const fileFor = (labKey: string) =>
+    join(root, "suites", `${sha256(labKey)}.json`);
+  const keyFile = (site: string) =>
+    join(root, "suites", `key-${sha256(site)}.json`);
+  return {
+    async readKey(site) {
+      const text = await readIfExists(keyFile(site));
+      const parsed = sealingKeyResponseSchema.safeParse(
+        text === undefined ? undefined : safeJson(text),
+      );
+      return parsed.success ? parsed.data : undefined;
+    },
+    async writeKey(site, key) {
+      await mkdir(join(root, "suites"), { recursive: true });
+      await writeAtomic(keyFile(site), JSON.stringify(key));
+    },
+    async read(labKey) {
+      const text = await readIfExists(fileFor(labKey));
+      if (text === undefined) return undefined;
+      try {
+        return JSON.parse(text) as LabSuite;
+      } catch {
+        return undefined;
+      }
+    },
+    async write(labKey, suite) {
+      await mkdir(join(root, "suites"), { recursive: true });
+      await writeAtomic(fileFor(labKey), JSON.stringify(suite));
+    },
+  };
+}
+
+/**
+ * Offline (ApiError status 0, or any non-ApiError), a 5xx, or signed out (401): the cache
+ * may stand in, so a downloaded lab still runs here (it is never sent signed out).
+ * 403/404 are the site's own refusals and must show.
+ */
+const mayUseCache = (error: unknown) =>
+  !(error instanceof ApiError) ||
+  error.status === 0 ||
+  error.status === 401 ||
+  error.status >= 500;
+
+/**
+ * The key attempts are sealed to. Asks the site and keeps the answer; with no
+ * answer (offline, or the site has no key) the kept copy stands in. Never throws.
+ */
+export async function loadSealingKey(
+  deps: { api: Pick<Api, "get">; store: SuiteStore },
+  site: string,
+): Promise<SealingKeyResponse | undefined> {
+  try {
+    const key = await deps.api.get(
+      site,
+      "/coding-attempts/sealing-key",
+      sealingKeyResponseSchema,
+    );
+    // A key that could not be kept is still good for this send.
+    await deps.store.writeKey(site, key).catch(() => {});
+    return key;
+  } catch {
+    return deps.store.readKey(site).catch(() => undefined);
+  }
+}
+
+export async function loadSuite(
+  deps: { api: Pick<Api, "get">; store: SuiteStore },
+  site: string,
+  assignmentId: string,
+): Promise<LabSuite> {
+  const labKey = `${site}|${assignmentId}`;
+  let data;
+  try {
+    data = await deps.api.get(
+      site,
+      `/coding-assignments/${encodeURIComponent(assignmentId)}`,
+      codingLessonSchema,
+    );
+  } catch (error) {
+    if (!mayUseCache(error)) throw error;
+    const cached = await deps.store.read(labKey);
+    if (cached) return cached;
+    throw new Error(NOT_DOWNLOADED);
+  }
+  const { exercise } = data;
+  if (exercise.kind !== "function" && exercise.kind !== "node")
+    throw new Error(SITE_ONLY);
+  const suite: LabSuite = {
+    assignmentId,
+    versionId: exercise.versionId,
+    suiteHash: exercise.suiteHash,
+    title: exercise.title,
+    statement: exercise.statement,
+    kind: exercise.kind,
+    entry: exercise.entry,
+    tests: exercise.tests,
+    supportFiles: exercise.supportFiles,
+    readOnlyFiles: exercise.starterFiles.filter((f) => f.readOnly),
+    hints: exercise.hints,
+    settings: exercise.settings,
+  };
+  const cached = await deps.store.read(labKey);
+  if (
+    cached?.versionId !== suite.versionId ||
+    cached.suiteHash !== suite.suiteHash
+  )
+    await deps.store.write(labKey, suite);
+  // So an offline run later can still seal its attempt. Not waited for: a stalled
+  // key request (15 s at most, see api.ts) must not hold up reading the lab's files or a check.
+  // The send path asks for the key itself when it seals.
+  void loadSealingKey(deps, site);
+  return suite;
+}
+
+/** Downloads a lab's checks when it opens, so the strip and offline runs have them. Never throws. */
+export async function prefetchSuite(
+  deps: Parameters<typeof loadSuite>[0],
+  site: string,
+  assignmentId: string,
+): Promise<boolean> {
+  try {
+    await loadSuite(deps, site, assignmentId);
+    return true;
+  } catch {
+    return false; // the strip stays as it is; Run & check says why
+  }
+}

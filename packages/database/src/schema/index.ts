@@ -1,4 +1,8 @@
 import type { Kysely, Transaction } from "kysely";
+import type {
+  EditorEmbedCodeTable,
+  EditorTokenTable,
+} from "./editor-tokens.schema.ts";
 
 // Re-export all domain schema types
 export * from "./auth.schema.ts";
@@ -23,13 +27,18 @@ export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./tasks.schema.ts";
+export * from "./workshops.schema.ts";
 export * from "./chat.schema.ts";
+export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
+export * from "./veo-agent.schema.ts";
 export * from "./storage.schema.ts";
 export * from "./ta-accounts.schema.ts";
+export * from "./user-themes.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -72,6 +81,7 @@ import type {
   CoursePricingTable,
   CourseSettingsTable,
   CourseIncludeTable,
+  CourseIncludeOptionTable,
   CourseLinkTable,
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
@@ -134,6 +144,7 @@ import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationPreferenceTable,
+  EmailSuppressionTable,
   PushDeviceTable,
   PushDeliveryTable,
   PushActionTokenTable,
@@ -154,6 +165,7 @@ import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
   UserLearningSettingsTable,
+  UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
 import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
@@ -165,6 +177,12 @@ import type {
   WhatsAppMessageTable,
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
+import type {
+  SupportRouteTable,
+  VeoAgentAuditTable,
+  VeoAgentConversationTable,
+  VeoAgentProposalTable,
+} from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
   AssistantConversationTable,
@@ -180,6 +198,8 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -200,6 +220,20 @@ import type {
   SupportTicketTable,
 } from "./support.schema.ts";
 import type {
+  TaskAttachmentTable,
+  TaskCommentTable,
+  TaskEventTable,
+  TaskForwardCardTable,
+  TaskReminderRunTable,
+  TaskTable,
+} from "./tasks.schema.ts";
+import type {
+  WorkshopRegistrationTable,
+  LiveAttendanceTable,
+  WorkshopSessionTable,
+  WorkshopTable,
+} from "./workshops.schema.ts";
+import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
   ChatMessageTable,
@@ -211,7 +245,11 @@ import type {
   ChatRestrictionTable,
   ChatRoomTable,
   ChatSettingsTable,
+  ChatSpeechUsageTable,
   ChatStarTable,
+  ChatTaskReminderRunTable,
+  ChatTaskEventTable,
+  ChatTaskTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
@@ -249,6 +287,8 @@ export interface Database {
   team_invitations: TeamInvitationTable;
   team_invitation_roles: TeamInvitationRoleTable;
   sessions: SessionTable;
+  editor_tokens: EditorTokenTable;
+  editor_embed_codes: EditorEmbedCodeTable;
   pending_device_sign_ins: PendingDeviceSignInTable;
   oauth_accounts: OauthAccountTable;
   otp_codes: OtpCodeTable;
@@ -272,6 +312,7 @@ export interface Database {
   course_pricing: CoursePricingTable;
   course_settings: CourseSettingsTable;
   course_includes: CourseIncludeTable;
+  course_include_options: CourseIncludeOptionTable;
   course_links: CourseLinkTable;
   course_deletion_jobs: CourseDeletionJobTable;
   course_deletion_storage_items: CourseDeletionStorageItemTable;
@@ -328,6 +369,7 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
   push_action_tokens: PushActionTokenTable;
@@ -347,6 +389,7 @@ export interface Database {
   learning_progress: LearningProgressTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
+  user_learning_streaks: UserLearningStreakTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
   legal_pages: LegalPageTable;
@@ -373,10 +416,24 @@ export interface Database {
   support_attachments: SupportAttachmentTable;
   support_events: SupportEventTable;
 
+  // Tasks
+  tasks: TaskTable;
+  task_events: TaskEventTable;
+  task_comments: TaskCommentTable;
+  task_attachments: TaskAttachmentTable;
+  task_reminder_runs: TaskReminderRunTable;
+  task_forward_cards: TaskForwardCardTable;
+
   // Assistants (chat members backed by an outside agent)
   assistant_conversations: AssistantConversationTable;
   assistant_cards: AssistantCardTable;
   assistant_heartbeats: AssistantHeartbeatTable;
+
+  // The VeoLMS Agent (tasks and tickets in plain words)
+  veo_agent_conversations: VeoAgentConversationTable;
+  veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_audit: VeoAgentAuditTable;
+  support_routes: SupportRouteTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;
@@ -388,6 +445,18 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Learners' custom themes (per-owner, private)
+  user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
+
+  // Workshops
+  workshops: WorkshopTable;
+  workshop_sessions: WorkshopSessionTable;
+  workshop_registrations: WorkshopRegistrationTable;
+  live_attendance: LiveAttendanceTable;
+
   // Chat
   chat_settings: ChatSettingsTable;
   chat_rooms: ChatRoomTable;
@@ -398,6 +467,10 @@ export interface Database {
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_tasks: ChatTaskTable;
+  chat_task_events: ChatTaskEventTable;
+  chat_task_reminder_runs: ChatTaskReminderRunTable;
+  chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;
   chat_user_blocks: ChatUserBlockTable;

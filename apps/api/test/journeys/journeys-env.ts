@@ -11,6 +11,7 @@ import "./journeys-database.ts";
 // plays the agent).
 import "../flows/setup/assistant-env.ts";
 import "../flows/setup/flow-env.ts";
+import { FakeLiveKit } from "../flows/setup/fake-livekit.ts";
 
 export const JOURNEY_PORTS = {
   /** The API itself, as the web app calls it. */
@@ -19,6 +20,8 @@ export const JOURNEY_PORTS = {
   cdn: Number(process.env.JOURNEY_CDN_PORT ?? 4190),
   /** Test helpers only the tests call (see control-server.ts). */
   control: Number(process.env.JOURNEY_CONTROL_PORT ?? 4191),
+  /** Stands in for LiveKit, the live class server (see fake-livekit.ts). */
+  livekit: Number(process.env.JOURNEY_LIVEKIT_PORT ?? 4192),
 };
 
 const webOrigin = process.env.JOURNEY_WEB_ORIGIN ?? "http://127.0.0.1:43917";
@@ -34,3 +37,11 @@ Object.assign(process.env, {
   // and the per-address limits (5 sign-in codes a minute) would trip.
   TRUST_PROXY: "true",
 });
+
+// Live classes run on a stand-in LiveKit (the flow tests' fake), so the
+// workshop page offers Join for a live session and the class page can ask
+// for its state. The API reads LIVE_NODES once, when its config is first
+// imported, so it is set here; server.ts starts the fake on that port.
+export const journeyLiveKit = new FakeLiveKit();
+journeyLiveKit.url = `http://127.0.0.1:${JOURNEY_PORTS.livekit}`;
+process.env.LIVE_NODES = journeyLiveKit.nodesEnv();

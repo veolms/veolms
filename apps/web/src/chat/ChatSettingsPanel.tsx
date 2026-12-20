@@ -8,6 +8,7 @@ import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
+import { SubtitlesIcon as Subtitles } from "@phosphor-icons/react/Subtitles";
 import { formatStorageBytes } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -36,6 +37,7 @@ import { VOICE_TYPING_ENABLED } from "./useDictation";
 import { BlockedPeople } from "./BlockedPeople";
 import { ChatNotificationSettings } from "./ChatNotificationSettings";
 import { NoticesSenderSettings } from "./NoticesSenderSettings";
+import { SpeechToTextSettings } from "./SpeechToTextSettings";
 import {
   ChatSelect,
   ChatToggle,
@@ -56,7 +58,8 @@ type Page =
   | "wallpaper"
   | "notifications"
   | "storage"
-  | "notices";
+  | "notices"
+  | "speech";
 
 /** The page Back (or the arrow) returns to. */
 const PARENT: Record<Page, Page> = {
@@ -68,6 +71,7 @@ const PARENT: Record<Page, Page> = {
   notifications: "root",
   storage: "root",
   notices: "root",
+  speech: "root",
 };
 
 const chevron = (
@@ -432,6 +436,14 @@ export function ChatSettingsPanel({
     );
   }
 
+  if (page === "speech") {
+    return panel(
+      "Speak to text",
+      "root",
+      <SpeechToTextSettings onToast={onToast} />,
+    );
+  }
+
   if (page === "storage") {
     return panel(
       "Media storage",
@@ -548,6 +560,16 @@ export function ChatSettingsPanel({
             note="Name and picture of the chat that sends sign-in codes"
             icon={<Megaphone size={22} />}
             onClick={() => setPage("notices")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
+        {canManageChat ? (
+          <SettingsRow
+            title="Speak to text"
+            note="On or off for the team, minutes a day, names to spell right"
+            icon={<Subtitles size={22} />}
+            onClick={() => setPage("speech")}
           >
             {chevron}
           </SettingsRow>

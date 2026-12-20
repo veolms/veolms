@@ -10,6 +10,7 @@ import {
 } from "../auth/LoginCardParts";
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type ModalIconWeight = "bold" | "duotone" | "fill" | "regular";
 
@@ -39,6 +40,8 @@ export interface ConfirmActionModalProps {
   confirmLabel: string;
   pendingLabel: string;
   tone?: "accent" | "danger";
+  /** A question that must be answered before going on: `alertdialog`. */
+  alert?: boolean;
   /**
    * Which button is the highlighted one: last in the default look, first
    * (on top) in the login card's. Defaults to the confirming button;
@@ -54,6 +57,18 @@ export interface ConfirmActionModalProps {
    */
   closeOnConfirm?: boolean;
   /**
+   * With `closeOnConfirm`: runs at the confirming click, before `onClose`,
+   * so the close can tell a confirm from a cancel.
+   */
+  onConfirmStart?: () => void;
+  /**
+   * Shows the cancelling button only, highlighted: for a question whose
+   * only answer is no (the action would be refused). `cancelLabel` names it.
+   * Kept in the same list as the two buttons, so a dialog that turns into
+   * this one keeps focus on its cancelling button.
+   */
+  cancelOnly?: boolean;
+  /**
    * Form fields under the description, for an action that needs a few
    * values. The first field takes focus when the dialog opens, and Enter in
    * a field confirms.
@@ -66,7 +81,17 @@ export interface ConfirmActionModalProps {
    * For a short question that needs no fields.
    */
   appearance?: "default" | "loginCard";
+  /**
+   * Larger, clearer buttons for a warning that must not be missed: both at
+   * least 44px tall, the confirming one in the danger style and Cancel the
+   * quiet one. Only in the default look.
+   */
+  emphasizedActions?: boolean;
 }
+
+/** The default frame's own close button: 32px square, 8px corners. */
+const CONFIRM_CLOSE_BUTTON_CLASS =
+  "flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50";
 
 const ACTION_BUTTON_CLASS =
   "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:w-full";
@@ -89,10 +114,14 @@ export function ConfirmActionModal({
   confirmLabel,
   pendingLabel,
   tone = "accent",
+  alert = false,
   emphasis = "confirm",
   closeOnConfirm = false,
+  onConfirmStart,
+  cancelOnly = false,
   children,
   appearance = "default",
+  emphasizedActions = false,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fieldsRef = useRef<HTMLFormElement | null>(null);
@@ -102,7 +131,7 @@ export function ConfirmActionModal({
   const titleId = `${id}-title`;
   const descriptionId = `${id}-description`;
   const isDanger = tone === "danger";
-  const cancelEmphasized = emphasis === "cancel";
+  const cancelEmphasized = emphasis === "cancel" || cancelOnly;
 
   const dismissThen = useBackDismiss({
     enabled: !isPending,
@@ -178,7 +207,13 @@ export function ConfirmActionModal({
       key="cancel"
       ref={cancelBtnRef}
       motion="static"
-      className={`${ACTION_BUTTON_CLASS}${cancelEmphasized ? "" : ` ${QUIET_ACTION_BUTTON_CLASS}`}`}
+      variant={emphasizedActions ? "quiet" : undefined}
+      className={cn(
+        ACTION_BUTTON_CLASS,
+        emphasizedActions
+          ? "min-h-11"
+          : !cancelEmphasized && QUIET_ACTION_BUTTON_CLASS,
+      )}
       onClick={dismissModal}
       disabled={isPending}
     >
@@ -190,8 +225,20 @@ export function ConfirmActionModal({
       key="confirm"
       ref={confirmBtnRef}
       motion="static"
-      className={`${ACTION_BUTTON_CLASS}${cancelEmphasized ? ` ${QUIET_ACTION_BUTTON_CLASS}` : ""}`}
-      onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
+      variant={emphasizedActions && isDanger ? "danger" : undefined}
+      className={cn(
+        ACTION_BUTTON_CLASS,
+        emphasizedActions && "min-h-11",
+        cancelEmphasized && QUIET_ACTION_BUTTON_CLASS,
+      )}
+      onClick={
+        closeOnConfirm
+          ? () => {
+              onConfirmStart?.();
+              dismissThen(onConfirm);
+            }
+          : onConfirm
+      }
       disabled={isPending || confirmDisabled}
       aria-busy={isPending}
     >
@@ -214,7 +261,14 @@ export function ConfirmActionModal({
               ? "border-0 bg-(--danger) text-white hover:bg-[color-mix(in_srgb,var(--danger)_88%,black)] disabled:opacity-70"
               : loginButtonClasses.primary,
         )}
-        onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
+        onClick={
+          closeOnConfirm
+            ? () => {
+                onConfirmStart?.();
+                dismissThen(onConfirm);
+              }
+            : onConfirm
+        }
         disabled={isPending || confirmDisabled}
         aria-busy={isPending}
       >
@@ -247,10 +301,10 @@ export function ConfirmActionModal({
       </button>
     );
     return createPortal(
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+      <ModalOverlay
+        tone="page"
         onClick={dismissModal}
-        role="dialog"
+        role={alert ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
@@ -295,28 +349,30 @@ export function ConfirmActionModal({
             {description}
           </p>
           <div className="mt-7 flex flex-col gap-2.5">
-            {cancelEmphasized
-              ? [loginCancelButton, loginConfirmButton]
-              : [loginConfirmButton, loginCancelButton]}
+            {cancelOnly
+              ? [loginCancelButton]
+              : cancelEmphasized
+                ? [loginCancelButton, loginConfirmButton]
+                : [loginConfirmButton, loginCancelButton]}
           </div>
         </div>
-      </div>,
+      </ModalOverlay>,
       document.body,
     );
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+    <ModalOverlay
+      tone="page"
       onClick={dismissModal}
-      role="dialog"
+      role={alert ? "alertdialog" : "dialog"}
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-[20px] border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-md rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -339,7 +395,7 @@ export function ConfirmActionModal({
           <button
             ref={closeBtnRef}
             type="button"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50"
+            className={CONFIRM_CLOSE_BUTTON_CLASS}
             onClick={dismissModal}
             disabled={isPending}
             aria-label="Close dialog"
@@ -372,12 +428,14 @@ export function ConfirmActionModal({
         ) : null}
 
         <div className="mt-6 flex items-center justify-end gap-2.5 max-[480px]:flex-col-reverse">
-          {cancelEmphasized
-            ? [confirmButton, cancelButton]
-            : [cancelButton, confirmButton]}
+          {cancelOnly
+            ? [cancelButton]
+            : cancelEmphasized
+              ? [confirmButton, cancelButton]
+              : [cancelButton, confirmButton]}
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

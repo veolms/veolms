@@ -95,7 +95,17 @@ function toWaveform(samples: number[]): number[] {
   return bars.map((bar) => Math.max(4, Math.round((bar / peak) * 100)));
 }
 
-export function useVoiceRecorder() {
+export function useVoiceRecorder({
+  maxSeconds = CHAT_VOICE_MAX_SECONDS,
+  onLimit,
+}: {
+  /** Longest recording; at it the recording stops (or onLimit is called). */
+  maxSeconds?: number;
+  /** Called once at the limit instead of stopping, so the caller can stop() and keep it. */
+  onLimit?: () => void;
+} = {}) {
+  const onLimitRef = useRef(onLimit);
+  onLimitRef.current = onLimit;
   const [state, setState] = useState<"idle" | "recording" | "error">("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
@@ -243,8 +253,9 @@ export function useVoiceRecorder() {
           samplesRef.current.push(level);
           setLevels((current) => [...current.slice(-47), level]);
         }
-        if (now - startedAtRef.current >= CHAT_VOICE_MAX_SECONDS * 1000) {
-          recorder.stop();
+        if (now - startedAtRef.current >= maxSeconds * 1000) {
+          if (onLimitRef.current) onLimitRef.current();
+          else recorder.stop();
           return;
         }
         frameRef.current = requestAnimationFrame(tick);
@@ -262,7 +273,7 @@ export function useVoiceRecorder() {
       setState("error");
       return message;
     }
-  }, [cleanup]);
+  }, [cleanup, maxSeconds]);
 
   /** Stops and returns the recording (null if cancelled or too short). */
   const stop = useCallback(

@@ -31,6 +31,8 @@ import {
 import {
   createInitialPlayerUiState,
   createInitialPlayerZoomState,
+  MAX_PLAYER_BRIGHTNESS,
+  MIN_PLAYER_BRIGHTNESS,
   type PlayerHudOptions,
   type PlayerSettingsView,
   type PlayerSnapshot,
@@ -182,6 +184,7 @@ export class PlayerController {
   #media: HTMLVideoElement | null = null;
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
+  #systemBrightnessHandler: ((brightness: number) => void) | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -231,6 +234,8 @@ export class PlayerController {
   #scrubLessonTime: number | null = null;
   readonly #activeMediaListeners = new Set<ActiveMediaListener>();
   readonly #controlsRevealListeners = new Set<() => void>();
+  #systemVolumeHandler: ((level: number) => void) | null = null;
+  #userVolumeChanges = 0;
 
   constructor(engine: VideoEngine) {
     this.engine = engine;
@@ -927,6 +932,96 @@ export class PlayerController {
     if (volume > 0 && this.#snapshot.media.muted) this.engine.setMuted(false);
   }
 
+  /**
+   * Gives the player the phone's media volume (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, the person's volume
+   * (`setUserVolume`, `useVolume`) is the phone's, and the element's own
+   * volume rests at 1: it multiplies on top of the phone's, so anything else
+   * would turn the sound down twice. Mute stays the element's.
+   */
+  setSystemVolumeHandler(handler: ((level: number) => void) | null): void {
+    const wasActive = this.#systemVolumeHandler !== null;
+    this.#systemVolumeHandler = handler;
+    if (handler) {
+      // Not `setVolume`: that also brings a muted video's sound back.
+      if (this.isMediaReady()) this.engine.setVolume(1);
+      else this.#pendingMediaProperties.volume = 1;
+    } else if (this.#snapshot.ui.systemVolume !== null) {
+      this.updateUi({ systemVolume: null });
+    }
+    if (wasActive !== (handler !== null)) {
+      // The page may keep a volume of its own for the element (a saved
+      // one) to apply again once the phone's is taken away.
+      this.emit({
+        type: "systemvolumechange",
+        detail: { active: handler !== null },
+      });
+    }
+  }
+
+  /**
+   * The phone's media volume as the phone says it is (read, changed outside
+   * the page, or set by `setUserVolume`), 0 to 1. Ignored while no handler
+   * is set.
+   */
+  setSystemVolumeLevel(level: number): void {
+    if (!this.#systemVolumeHandler || !Number.isFinite(level)) return;
+    const clamped = Math.min(1, Math.max(0, level));
+    if (this.#snapshot.ui.systemVolume === clamped) return;
+    this.updateUi({ systemVolume: clamped });
+  }
+
+  /**
+   * How many times the person changed the volume (`setUserVolume`); the
+   * phone's answers and changes outside the page do not count.
+   */
+  getUserVolumeChanges(): number {
+    return this.#userVolumeChanges;
+  }
+
+  /** Whether the person's volume is the phone's (see `setSystemVolumeHandler`). */
+  usesSystemVolume(): boolean {
+    return this.#systemVolumeHandler !== null;
+  }
+
+  /**
+   * The volume the person sees and changes: the phone's media volume while
+   * the player has it, otherwise the element's.
+   */
+  getUserVolume(): number {
+    return this.#snapshot.ui.systemVolume ?? this.#snapshot.media.volume;
+  }
+
+  /**
+   * Sets the volume the person chose (a slider, a swipe, the keys): the
+   * phone's media volume while the player has it, otherwise the element's
+   * (`setVolume`). A level above 0 brings a muted video's sound back, as
+   * `setVolume` does.
+   */
+  setUserVolume(volume: number): void {
+    this.#userVolumeChanges += 1;
+    const handler = this.#systemVolumeHandler;
+    if (!handler) {
+      this.setVolume(volume);
+      return;
+    }
+    if (!Number.isFinite(volume)) {
+      throw new VideoEngineError({
+        category: "PLAYER",
+        code: "INVALID_VOLUME",
+        message: "Volume must be a finite number.",
+      });
+    }
+    const level = Math.min(1, Math.max(0, volume));
+    if (this.#snapshot.ui.systemVolume !== level) {
+      this.updateUi({ systemVolume: level });
+    }
+    handler(level);
+    const muted =
+      this.#pendingMediaProperties.muted ?? this.#snapshot.media.muted;
+    if (level > 0 && muted) this.setMuted(false);
+  }
+
   setMuted(muted: boolean): void {
     if (!this.isMediaReady()) {
       this.#pendingMediaProperties.muted = muted;
@@ -1030,6 +1125,47 @@ export class PlayerController {
 
   setControlsLocked(controlsLocked: boolean): void {
     this.updateUi({ controlsLocked });
+  }
+
+  setBrightness(brightness: number): void {
+    if (!Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
+    this.#systemBrightnessHandler?.(clamped);
+    this.emit({ type: "brightnesschange", detail: { brightness: clamped } });
+  }
+
+  /**
+   * Gives the player the screen's brightness (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, `setBrightness` dims
+   * the screen and the player draws no scrim (`ui.systemBrightness`).
+   */
+  setSystemBrightnessHandler(
+    handler: ((brightness: number) => void) | null,
+  ): void {
+    this.#systemBrightnessHandler = handler;
+    const systemBrightness = handler !== null;
+    if (this.#snapshot.ui.systemBrightness !== systemBrightness) {
+      this.updateUi({ systemBrightness });
+    }
+  }
+
+  /**
+   * The screen's brightness as the screen says it is, without sending it
+   * back. Ignored while no handler is set.
+   */
+  setSystemBrightnessLevel(brightness: number): void {
+    if (!this.#systemBrightnessHandler || !Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
@@ -1175,7 +1311,16 @@ export class PlayerController {
     this.updateUi({ strainNotice: null });
   }
 
-  async enterFullscreen(): Promise<void> {
+  /**
+   * Full screen for the player. A browser's own full screen is granted only
+   * to a finger lifted or a click, so a swipe the system took over before
+   * the finger lifted (up at the phone's top edge, where the notification
+   * shade starts) is refused. `pageFallback` then covers the screen with
+   * the page's own full screen instead of doing nothing.
+   */
+  async enterFullscreen(
+    options: { pageFallback?: boolean } = {},
+  ): Promise<void> {
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;
@@ -1204,19 +1349,30 @@ export class PlayerController {
           // press works.
         }
       } else {
-        this.#pageFullscreenShell = container;
-        enterPageFullscreen(container, {
-          contentLandscape: () => this.isContentLandscape(),
-          onExitRequest: () =>
-            void this.exitFullscreen().catch(() => undefined),
-        });
+        this.enterPageFullscreenShell(container);
       }
-    } else if (container.requestFullscreen) {
-      await container.requestFullscreen();
     } else {
-      await container.webkitRequestFullscreen?.();
+      try {
+        if (container.requestFullscreen) await container.requestFullscreen();
+        else await container.webkitRequestFullscreen?.();
+      } catch (error) {
+        if (!options.pageFallback) throw error;
+        this.enterPageFullscreenShell(container, true);
+      }
     }
     this.syncFullscreen();
+  }
+
+  private enterPageFullscreenShell(
+    container: HTMLElement,
+    turnWhenUpright = false,
+  ): void {
+    this.#pageFullscreenShell = container;
+    enterPageFullscreen(container, {
+      turnWhenUpright,
+      contentLandscape: () => this.isContentLandscape(),
+      onExitRequest: () => void this.exitFullscreen().catch(() => undefined),
+    });
   }
 
   async exitFullscreen(): Promise<void> {

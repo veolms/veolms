@@ -1,6 +1,8 @@
 import { createCache } from "@veolms/api-core";
 import type { ChatSenderRole } from "@veolms/contracts";
 import {
+  CLAUDE_ASSISTANT_USER_ID,
+  VEO_AGENT_USER_ID,
   isAssistantUserId,
   type DatabaseExecutor as Executor,
 } from "@veolms/database";
@@ -46,6 +48,17 @@ const courseGateCache = createCache<CourseGateRow | null>({
 });
 const chatStaffCache = createCache<boolean>({
   name: "chat.staff",
+  ttlMs: 60_000,
+  maxBytes: 1024 * 1024,
+});
+/**
+ * The ProCodrr "VeoLMS" team group: everyone in it gives and takes tasks,
+ * whatever their role (owner, 18 Dec). Only this group, not other groups.
+ */
+const OPEN_TASK_ROOM_IDS = new Set(["95365303-9f52-4a85-abea-f3d2d58a162f"]);
+
+const teamMemberCache = createCache<boolean>({
+  name: "chat.team-member",
   ttlMs: 60_000,
   maxBytes: 1024 * 1024,
 });
@@ -110,7 +123,7 @@ export function createChatAccess(repository: ChatRepository) {
       if (course.status === "published" && isOpenFreeCourse(course)) {
         return true;
       }
-      return access.hasActiveAccess(db, userId, courseId, { grantsOnly: true });
+      return access.hasActiveAccess(db, userId, courseId);
     });
   }
 
@@ -130,7 +143,7 @@ export function createChatAccess(repository: ChatRepository) {
       if (!course || course.deleted_at !== null)
         return course?.creator_id === userId;
       if (course.creator_id === userId) return true;
-      return access.hasActiveAccess(db, userId, courseId, { grantsOnly: true });
+      return access.hasActiveAccess(db, userId, courseId);
     });
   }
 
@@ -150,7 +163,7 @@ export function createChatAccess(repository: ChatRepository) {
 
   /**
    * Courses whose groups a person sees in their chat list: every course for
-   * platform moderators; otherwise the courses they hold and created. (Open
+   * platform moderators; otherwise the courses they hold (a TA: every published one) and created. (Open
    * free courses they never joined are readable but not listed.)
    */
   async function listedCourseIds(
@@ -160,7 +173,7 @@ export function createChatAccess(repository: ChatRepository) {
     return accessibleCoursesCache.fetch(userId, async () => {
       if (await isPlatformModerator(db, userId)) return "all";
       const [scopes, created] = await Promise.all([
-        access.listAccessScopes(db, userId, { grantsOnly: true }),
+        access.listAccessScopes(db, userId),
         repository.listCreatedCourseIds(db, userId),
       ]);
       return [...new Set([...scopes.keys(), ...created])];
@@ -211,6 +224,8 @@ export function createChatAccess(repository: ChatRepository) {
     a: string,
     b: string,
   ): Promise<boolean> {
+    // The VeoLMS Agent is open to everyone, whatever the private-chat policy.
+    if (a === VEO_AGENT_USER_ID || b === VEO_AGENT_USER_ID) return true;
     const [aStaff, bStaff] = await Promise.all([
       isPlatformModerator(db, a),
       isPlatformModerator(db, b),
@@ -292,9 +307,42 @@ export function createChatAccess(repository: ChatRepository) {
     return off;
   }
 
+  /**
+   * On the team: chat staff, or anyone holding a platform role other than
+   * student (a TA, an editor, a reviewer...).
+   */
+  async function isTeamMember(db: Executor, userId: string) {
+    return teamMemberCache.fetch(
+      userId,
+      async () =>
+        (await isChatStaff(db, userId)) ||
+        (await listPlatformRoleNames(db, userId)).some(
+          (role) => role !== "student",
+        ),
+    );
+  }
+
+  /**
+   * Tasks live only in private and team chats where every active member is
+   * on the team (CHAT_TASKS_PLAN.md D-3): learners never see the feature.
+   * It once asked for chat staff, which left out TAs and editors (18 Dec).
+   */
+  async function allowsTasks(db: Executor, room: { id: string; kind: string }) {
+    if (room.kind === "course") return false;
+    if (OPEN_TASK_ROOM_IDS.has(room.id)) return true;
+    const memberIds = await repository.listActiveMemberIds(db, room.id);
+    if (memberIds.length === 0) return false;
+    for (const memberId of memberIds) {
+      if (!(await isTeamMember(db, memberId))) return false;
+    }
+    return true;
+  }
+
   return {
     receiptsOff,
     receiptsOffIn,
+    allowsTasks,
+    isTeamMember,
     isPlatformModerator,
     isChatStaff,
     isManager,
@@ -342,8 +390,15 @@ export function createChatAccess(repository: ChatRepository) {
      * they hold an allowed platform role, and (during a test phase) they
      * are on the exact list of allowed people. Never the assistant itself.
      */
-    async canUseAssistant(db: Executor, userId: string): Promise<boolean> {
-      if (!config.ASSISTANT_ENABLED || isAssistantUserId(userId)) return false;
+    async canUseAssistant(
+      db: Executor,
+      userId: string,
+      assistantId: string = CLAUDE_ASSISTANT_USER_ID,
+    ): Promise<boolean> {
+      if (isAssistantUserId(userId)) return false;
+      // The VeoLMS Agent is for everyone who is signed in.
+      if (assistantId === VEO_AGENT_USER_ID) return config.VEO_AGENT_ENABLED;
+      if (!config.ASSISTANT_ENABLED) return false;
       return assistantAccessCache.fetch(userId, async () => {
         const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
         if (

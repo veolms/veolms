@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit lesson: Quiz (mock-up)</title>
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="split.css" />
+    <style>
+      .qhead {
+        display: flex;
+        align-items: flex-start;
+        gap: 16px;
+        padding: 22px 28px 18px;
+      }
+      .qhead .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .qhead h3 {
+        font-size: 22px;
+        line-height: 1.3;
+        padding: 2px 8px;
+        margin: -2px -8px 0;
+        border-radius: 8px;
+        outline: none;
+        display: inline-block;
+      }
+      .qhead h3:hover,
+      .qhead h3:focus {
+        background: var(--track);
+      }
+      .qhead .facts {
+        margin-top: 6px;
+      }
+      .qhead .actions {
+        display: flex;
+        gap: 8px;
+        flex: none;
+        padding-top: 2px;
+      }
+
+      .qbody {
+        padding: 0 28px 80px;
+        max-width: 920px;
+      }
+      .sec-title {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        margin: 10px 0 12px;
+      }
+      .sec-title h4 {
+        font-size: 15px;
+      }
+      .q {
+        background: var(--card);
+        border-radius: 12px;
+      }
+      .q + .q {
+        margin-top: 8px;
+      }
+      .q-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 56px;
+        padding: 8px 8px 8px 6px;
+      }
+      .q-row .grip {
+        color: #66768d;
+        cursor: grab;
+        width: 20px;
+        display: grid;
+        place-items: center;
+      }
+      .q-num {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--raised);
+        font-size: 13px;
+        font-weight: 700;
+        flex: none;
+      }
+      .q-text {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text);
+        border: 0;
+        background: transparent;
+        text-align: left;
+        padding: 4px 0;
+      }
+      .q-row .fact {
+        min-width: 34px;
+      }
+      .q-row .caret {
+        transition: transform 240ms var(--ease);
+      }
+      .q[data-open="true"] .q-row .caret {
+        transform: rotate(180deg);
+      }
+      .q-edit {
+        display: none;
+        padding: 4px 20px 18px 72px;
+      }
+      .q[data-open="true"] .q-edit {
+        display: block;
+      }
+      .choices {
+        display: grid;
+        gap: 6px;
+        margin: 4px 0 12px;
+      }
+      .choice {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        padding: 0 6px 0 12px;
+        border-radius: 10px;
+        background: var(--track);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .choice .mark {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 2px #66768d;
+        flex: none;
+        display: grid;
+        place-items: center;
+        border: 0;
+        background: transparent;
+        padding: 0;
+      }
+      .choice.right .mark {
+        box-shadow: none;
+        background: var(--success);
+        color: var(--ink);
+      }
+      .choice.right .mark .ic {
+        width: 12px;
+        height: 12px;
+      }
+      .choice input {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        height: 100%;
+        font-size: 14px;
+        outline: none;
+      }
+      .choice .right-word {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--success);
+      }
+      .q-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .q-foot .spacer {
+        flex: 1;
+      }
+      .pts {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .pts .input {
+        width: 64px;
+        height: 32px;
+        text-align: center;
+      }
+
+      .add-q {
+        margin-top: 22px;
+      }
+      .add-q h4 {
+        font-size: 15px;
+        margin-bottom: 10px;
+      }
+      .types {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 8px;
+      }
+      .type-btn {
+        display: grid;
+        gap: 4px;
+        justify-items: start;
+        text-align: left;
+        padding: 14px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--card);
+        color: var(--text);
+        transition: background-color 120ms linear;
+      }
+      .type-btn:hover {
+        background: var(--hover);
+      }
+      .type-btn .ic {
+        width: 18px;
+        height: 18px;
+        color: var(--c-quiz);
+        margin-bottom: 4px;
+      }
+      .type-btn strong {
+        font-size: 14px;
+      }
+      .type-btn span {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      details.fold {
+        margin-top: 26px;
+        border-top: 1px solid var(--line);
+      }
+      details.fold summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 16px 0;
+        cursor: pointer;
+        border-radius: 8px;
+      }
+      details.fold summary::-webkit-details-marker {
+        display: none;
+      }
+      details.fold summary strong {
+        font-size: 15px;
+      }
+      details.fold summary span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      details.fold summary .ic {
+        transition: transform 240ms var(--ease);
+        color: var(--muted);
+      }
+      details.fold[open] summary .ic {
+        transform: rotate(90deg);
+      }
+      details.fold .fields {
+        display: grid;
+        gap: 14px;
+        padding-bottom: 8px;
+      }
+
+      .where {
+        display: grid;
+        gap: 6px;
+      }
+      .where label {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--track);
+        cursor: pointer;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .where label:has(input:checked) {
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      .where input {
+        accent-color: var(--accent);
+        margin: 3px 0 0;
+      }
+      .where strong {
+        display: block;
+        font-size: 13.5px;
+      }
+      .where span {
+        display: block;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .used-in {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .used-in .tile {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+      }
+      .used-in .tile .ic {
+        width: 12px;
+        height: 12px;
+      }
+
+      @media (max-width: 1199px) {
+        .qhead,
+        .qbody {
+          padding-left: 20px;
+          padding-right: 20px;
+        }
+        .q-edit {
+          padding-left: 20px;
+        }
+        .qhead {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="btn quiet" href="curriculum-card.html"
+        ><i data-i="ArrowLeft"></i>Curriculum</a
+      >
+      <span class="sep"></span>
+      <div class="title-edit">
+        <h1 contenteditable="true" spellcheck="false" aria-label="Lesson title">
+          Modules: sharing code
+        </h1>
+        <button
+          class="icon-btn"
+          aria-label="Rename lesson"
+          title="Rename lesson"
+          onclick="this.previousElementSibling.focus()"
+        >
+          <i data-i="PencilSimple"></i>
+        </button>
+      </div>
+      <span class="status">Published</span>
+      <span class="spacer"></span>
+      <a class="btn quiet" href="learner-entry.html"
+        ><i data-i="ArrowSquareOut"></i>Preview as learner</a
+      >
+      <button class="btn primary">
+        <i data-i="FloppyDisk"></i>Save lesson
+      </button>
+    </header>
+
+    <div class="editor" id="ed" data-auto-rail data-auto-panel>
+      <nav class="rail" aria-label="Lesson parts">
+        <div class="rail-head">
+          <button class="side-toggle" data-toggle-rail="#ed"></button>
+          <span class="label">Lesson parts</span>
+        </div>
+        <a class="rail-item" href="edit-content.html#content"
+          ><span class="tile t-content"><i data-i="PlayCircle"></i></span
+          ><span class="name">Content</span><span class="count">Video</span></a
+        >
+        <a class="rail-item" href="edit-content.html#description"
+          ><span class="tile t-description"><i data-i="TextAlignLeft"></i></span
+          ><span class="name">Description</span></a
+        >
+        <a class="rail-item" href="edit-content.html#resources"
+          ><span class="tile t-resources"><i data-i="Paperclip"></i></span
+          ><span class="name">Resources</span><span class="count">2</span></a
+        >
+        <div class="rail-group">Learn and practise</div>
+        <a class="rail-item" href="edit-notes.html"
+          ><span class="tile t-notes"><i data-i="Notepad"></i></span
+          ><span class="name">Notes</span><span class="count">2 ideas</span></a
+        >
+        <a class="rail-item" href="edit-quiz.html" aria-current="page"
+          ><span class="tile t-quiz"><i data-i="ListChecks"></i></span
+          ><span class="name">Quiz</span
+          ><span class="dot" title="Unpublished changes"></span
+          ><span class="count">2</span></a
+        >
+        <a class="rail-item" href="edit-practice.html"
+          ><span class="tile t-practice"><i data-i="Code"></i></span
+          ><span class="name">Practice</span
+          ><span class="count">3 labs</span></a
+        >
+      </nav>
+
+      <main class="work">
+        <div class="part-head">
+          <span class="tile lg t-quiz"><i data-i="ListChecks"></i></span>
+          <div class="who">
+            <h2>Quiz</h2>
+            <div class="facts">
+              <span class="fact"><b>2</b> quizzes</span
+              ><span class="fact"><b>1</b> published</span>
+            </div>
+          </div>
+          <div class="actions">
+            <button
+              class="btn quiet"
+              data-list="open"
+              data-list-host="#split"
+              data-show-when="closed"
+            >
+              <i data-i="ListDashes"></i>Quiz list
+            </button>
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              aria-label="Quiz settings"
+              title="Quiz settings"
+            >
+              <i data-i="Sliders"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="split" id="split" data-list-state="open">
+          <section class="inner-list" aria-label="Quizzes in this lesson">
+            <div class="il-inner">
+              <div class="il-head">
+                <button
+                  class="side-toggle"
+                  data-list="toggle-strip"
+                  data-list-host="#split"
+                ></button>
+                <h3>Quizzes in this lesson</h3>
+                <button
+                  class="icon-btn"
+                  data-list="closed"
+                  data-list-host="#split"
+                  aria-label="Close the list"
+                  title="Close the list"
+                >
+                  <i data-i="X"></i>
+                </button>
+              </div>
+              <button class="btn lg block new-btn" aria-label="New quiz">
+                <i data-i="Plus"></i><span>New quiz</span>
+              </button>
+              <div class="il-items" data-select-group="#quizmain">
+                <button class="il-item" data-select="q1" aria-current="true">
+                  <span class="badge">1</span>
+                  <span class="il-text"
+                    ><strong>Modules: check yourself</strong
+                    ><span class="facts"
+                      ><span class="fact">2 questions</span
+                      ><span class="status">Published</span></span
+                    ></span
+                  >
+                </button>
+                <button class="il-item" data-select="q2" aria-current="false">
+                  <span class="badge">2</span>
+                  <span class="il-text"
+                    ><strong>Untitled quiz</strong
+                    ><span class="facts"
+                      ><span class="fact">No questions</span
+                      ><span class="status draft">Draft</span></span
+                    ></span
+                  >
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="split-main" id="quizmain">
+            <div data-view="q1">
+              <div class="qhead">
+                <div class="who">
+                  <h3
+                    contenteditable="true"
+                    spellcheck="false"
+                    aria-label="Quiz title"
+                  >
+                    Modules: check yourself
+                  </h3>
+                  <div class="facts">
+                    <span class="status">Published</span>
+                    <span class="fact"><b>2</b> questions</span>
+                    <span class="fact"><b>2</b> points</span>
+                    <span class="status changes">Unpublished changes</span>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn"><i data-i="Eye"></i>Preview</button>
+                  <button class="btn primary">
+                    <i data-i="UploadSimple"></i>Publish changes
+                  </button>
+                </div>
+              </div>
+
+              <div class="qbody">
+                <div class="sec-title"><h4>Questions</h4></div>
+
+                <div class="q" data-row data-open="true">
+                  <div class="q-row">
+                    <span class="grip" title="Drag to reorder"
+                      ><i data-i="DotsSixVertical"></i
+                    ></span>
+                    <span class="q-num">1</span>
+                    <button class="q-text" data-expand aria-expanded="true">
+                      What does require('./math') give you?
+                    </button>
+                    <span class="pill">Single choice</span>
+                    <span class="fact">1 pt</span>
+                    <button
+                      class="icon-btn"
+                      data-expand
+                      aria-expanded="true"
+                      aria-label="Fold question 1"
+                    >
+                      <i data-i="CaretDown" class="caret"></i>
+                    </button>
+                  </div>
+                  <div class="q-edit">
+                    <div class="field">
+                      <label for="q1t">Question</label
+                      ><input
+                        class="input"
+                        id="q1t"
+                        value="What does require('./math') give you?"
+                      />
+                    </div>
+                    <div class="field">
+                      <span class="label">Choices</span>
+                      <div class="choices">
+                        <div class="choice right">
+                          <button class="mark" aria-label="Right answer">
+                            <i data-i="Check"></i></button
+                          ><input
+                            value="The object that math.js put on module.exports"
+                            aria-label="Choice 1"
+                          /><span class="right-word">Right answer</span
+                          ><button
+                            class="icon-btn"
+                            aria-label="Remove choice 1"
+                          >
+                            <i data-i="X" class="s14"></i>
+                          </button>
+                        </div>
+                        <div class="choice">
+                          <button
+                            class="mark"
+                            aria-label="Mark as right answer"
+                          ></button
+                          ><input
+                            value="The text of math.js as a string"
+                            aria-label="Choice 2"
+                          /><button
+                            class="icon-btn"
+                            aria-label="Remove choice 2"
+                          >
+                            <i data-i="X" class="s14"></i>
+                          </button>
+                        </div>
+                        <div class="choice">
+                          <button
+                            class="mark"
+                            aria-label="Mark as right answer"
+                          ></button
+                          ><input
+                            value="A new copy of the add function each time"
+                            aria-label="Choice 3"
+                          /><button
+                            class="icon-btn"
+                            aria-label="Remove choice 3"
+                          >
+                            <i data-i="X" class="s14"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <button class="btn quiet">
+                          <i data-i="Plus"></i>Add choice
+                        </button>
+                      </div>
+                    </div>
+                    <div class="q-foot">
+                      <span class="pts"
+                        ><label for="q1p">Points</label
+                        ><input class="input" id="q1p" value="1"
+                      /></span>
+                      <span class="spacer"></span>
+                      <button class="btn quiet">
+                        <i data-i="Copy"></i>Duplicate
+                      </button>
+                      <button class="btn danger-text">
+                        <i data-i="Trash"></i>Delete question
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="q" data-row data-open="false">
+                  <div class="q-row">
+                    <span class="grip" title="Drag to reorder"
+                      ><i data-i="DotsSixVertical"></i
+                    ></span>
+                    <span class="q-num">2</span>
+                    <button class="q-text" data-expand aria-expanded="false">
+                      Node runs a file's code again every time you require it.
+                    </button>
+                    <span class="pill">True or false</span>
+                    <span class="fact">1 pt</span>
+                    <button
+                      class="icon-btn"
+                      data-expand
+                      aria-expanded="false"
+                      aria-label="Open question 2"
+                    >
+                      <i data-i="CaretDown" class="caret"></i>
+                    </button>
+                  </div>
+                  <div class="q-edit">
+                    <div class="field">
+                      <label for="q2t">Statement</label
+                      ><input
+                        class="input"
+                        id="q2t"
+                        value="Node runs a file's code again every time you require it."
+                      />
+                    </div>
+                    <div class="field">
+                      <span class="label">Right answer</span>
+                      <div class="seg" data-single>
+                        <button aria-pressed="false">True</button
+                        ><button aria-pressed="true">False</button>
+                      </div>
+                    </div>
+                    <div class="q-foot">
+                      <span class="pts"
+                        ><label for="q2p">Points</label
+                        ><input class="input" id="q2p" value="1"
+                      /></span>
+                      <span class="spacer"></span>
+                      <button class="btn quiet">
+                        <i data-i="Copy"></i>Duplicate
+                      </button>
+                      <button class="btn danger-text">
+                        <i data-i="Trash"></i>Delete question
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="add-q">
+                  <h4>Add question</h4>
+                  <div class="types">
+                    <button class="type-btn">
+                      <i data-i="RadioButton"></i><strong>Single choice</strong
+                      ><span>One right answer</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="CheckSquare"></i
+                      ><strong>Multiple choice</strong
+                      ><span>One or more right answers</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="ToggleLeft"></i><strong>True or false</strong
+                      ><span>A statement to judge</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="TextT"></i><strong>Short answer</strong
+                      ><span>Learner types a word</span>
+                    </button>
+                  </div>
+                </div>
+
+                <details class="fold">
+                  <summary>
+                    <i data-i="CaretRight"></i><strong>Quiz details</strong
+                    ><span>Description and instructions for learners</span>
+                  </summary>
+                  <div class="fields">
+                    <div class="field">
+                      <label for="qd">Description</label
+                      ><textarea
+                        class="input"
+                        id="qd"
+                        rows="2"
+                        placeholder="What this quiz checks, in one line"
+                      ></textarea>
+                    </div>
+                    <div class="field">
+                      <label for="qi">Instructions</label
+                      ><textarea
+                        class="input"
+                        id="qi"
+                        rows="3"
+                        placeholder="How to take it, for example: choose one answer for each question"
+                      ></textarea>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <div data-view="q2" hidden>
+              <div class="qhead">
+                <div class="who">
+                  <h3
+                    contenteditable="true"
+                    spellcheck="false"
+                    aria-label="Quiz title"
+                  >
+                    Untitled quiz
+                  </h3>
+                  <div class="facts">
+                    <span class="status draft">Draft</span
+                    ><span class="fact"><b>0</b> questions</span>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn"><i data-i="Eye"></i>Preview</button
+                  ><button
+                    class="btn primary"
+                    disabled
+                    style="opacity: 0.5; cursor: not-allowed"
+                  >
+                    <i data-i="UploadSimple"></i>Publish quiz
+                  </button>
+                </div>
+              </div>
+              <div class="qbody">
+                <div class="empty">
+                  <strong>Start with a question</strong>
+                  <span>Pick a type. You can change the order later.</span>
+                </div>
+                <div class="add-q">
+                  <div class="types">
+                    <button class="type-btn">
+                      <i data-i="RadioButton"></i><strong>Single choice</strong
+                      ><span>One right answer</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="CheckSquare"></i
+                      ><strong>Multiple choice</strong
+                      ><span>One or more right answers</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="ToggleLeft"></i><strong>True or false</strong
+                      ><span>A statement to judge</span>
+                    </button>
+                    <button class="type-btn">
+                      <i data-i="TextT"></i><strong>Short answer</strong
+                      ><span>Learner types a word</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <aside class="panel" aria-label="Quiz settings">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <h3>Quiz settings</h3>
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              data-panel-action="close"
+              data-keep-label
+              aria-label="Close settings"
+              title="Close settings"
+            >
+              <i data-i="X"></i>
+            </button>
+          </div>
+          <div class="panel-sec">
+            <h4>Visibility</h4>
+            <div class="seg full" data-single>
+              <button aria-pressed="true">
+                <i data-i="Eye" class="s14"></i>Visible</button
+              ><button aria-pressed="false">
+                <i data-i="EyeSlash" class="s14"></i>Hidden
+              </button>
+            </div>
+          </div>
+          <div class="panel-sec">
+            <div class="switch-row" style="padding: 0">
+              <div class="txt">
+                <strong>Free preview</strong
+                ><span>People who have not joined the course can take it.</span>
+              </div>
+              <button
+                class="switch"
+                aria-checked="false"
+                aria-label="Free preview"
+              ></button>
+            </div>
+          </div>
+          <div class="panel-sec">
+            <h4>Where it is used</h4>
+            <div class="where">
+              <label
+                ><input type="radio" name="where" />
+                <div>
+                  <strong>In this lesson</strong
+                  ><span>Listed with the lesson's quizzes.</span>
+                </div></label
+              >
+              <label
+                ><input type="radio" name="where" checked />
+                <div>
+                  <strong>In a note</strong
+                  ><span
+                    >Shown inside the note as Check yourself. Up to 5 choice
+                    questions.</span
+                  >
+                </div></label
+              >
+            </div>
+            <div class="used-in">
+              <span class="tile t-notes"><i data-i="Notepad"></i></span>Notes,
+              idea 1<a
+                class="btn quiet"
+                style="margin-left: auto; height: 28px"
+                href="edit-notes.html"
+                >Open</a
+              >
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

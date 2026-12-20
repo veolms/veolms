@@ -11,9 +11,17 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatSpeechOutput,
+  ChatSpeechStatus,
+  ChatStartDirectRequest,
+  ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
-import { applyMessages, type ChatThread } from "./chat.cache";
+import {
+  applyMessages,
+  applyStartedDirect,
+  type ChatThread,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService, type ChatRoomList } from "./chat.service";
 
@@ -273,9 +281,67 @@ export function useClearChat() {
 export function useStartDirect() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (userId: string) => chatService.startDirect(userId),
+    mutationFn: (userId: string) => chatService.startDirect({ userId }),
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+export function useCreateTeamRoom() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: chatService.createTeamRoom,
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/** Group admins: add people to a team group, or take one out. */
+export function useAddTeamMembers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userIds: string[] }) =>
+      chatService.addTeamMembers(v.roomId, v.userIds),
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", room.id],
+      });
+    },
+  });
+}
+
+export function useRemoveTeamMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userId: string }) =>
+      chatService.removeTeamMember(v.roomId, v.userId),
+    onSuccess: (_d, v) => {
+      void client.invalidateQueries({ queryKey: chatKeys.room(v.roomId) });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", v.roomId],
+      });
+    },
+  });
+}
+
+/**
+ * The first message of a draft private chat: opens the chat and sends it
+ * in one request, then fills the cache so the real chat shows at once.
+ */
+export function useSendFirstDirectMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Required<ChatStartDirectRequest>) =>
+      chatService.startDirect(input),
+    onSuccess: (result) => {
+      applyStartedDirect(client, result);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     },
   });
@@ -389,5 +455,98 @@ export function useLiftRestriction() {
       void client.invalidateQueries({
         queryKey: [...chatKeys.all, "restrictions"],
       }),
+  });
+}
+
+/** How many parts of a Speak to text recording are converted at once. */
+const SPEECH_PARALLEL = 4;
+
+/** A blip worth one more try: no answer, or the speech service down. */
+function isRetryable(error: unknown) {
+  const status = (error as { status?: number }).status ?? 0;
+  return status === 0 || status === 502 || status === 503 || status >= 504;
+}
+
+/**
+ * Speak to text: the parts of one recording to text, side by side (a
+ * 3-minute recording is 7 parts, back in about the time of one), each
+ * tried a second time after a blip. Their texts are joined in order.
+ */
+export function useConvertSpeech() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      parts,
+      output,
+      signal,
+    }: {
+      parts: Blob[];
+      output: ChatSpeechOutput;
+      signal?: AbortSignal;
+    }) => {
+      const texts = new Array<string>(parts.length).fill("");
+      let next = 0;
+      let secondsLeft: number | null = null;
+      const worker = async () => {
+        while (next < parts.length) {
+          const index = next;
+          next += 1;
+          const convert = () =>
+            chatService.speechToText(parts[index]!, output, signal);
+          const answer = await convert().catch(async (error: unknown) => {
+            if (signal?.aborted || !isRetryable(error)) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            return convert();
+          });
+          texts[index] = answer.text;
+          secondsLeft =
+            secondsLeft === null
+              ? answer.secondsLeftToday
+              : Math.min(secondsLeft, answer.secondsLeftToday);
+        }
+      };
+      try {
+        await Promise.all(
+          Array.from(
+            { length: Math.min(SPEECH_PARALLEL, parts.length) },
+            worker,
+          ),
+        );
+      } finally {
+        if (secondsLeft !== null) {
+          const left: number = secondsLeft;
+          client.setQueryData<ChatSpeechStatus>(chatKeys.speech(), (status) =>
+            status ? { ...status, secondsLeftToday: left } : status,
+          );
+        }
+      }
+      return texts
+        .map((text) => text.trim())
+        .filter(Boolean)
+        .join(" ");
+    },
+    onError: (error) => {
+      // Used up today, or turned off: the button reflects it.
+      const status = (error as { status?: number }).status;
+      if (status === 429 || status === 403) {
+        void client.invalidateQueries({ queryKey: chatKeys.speech() });
+      }
+    },
+  });
+}
+
+/**
+ * Saves academy chat settings. Speak to text's on/off and minutes change
+ * what the button shows, so its status is fetched again.
+ */
+export function useUpdateChatPlatformSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: ChatUpdateSettingsRequest) =>
+      (await chatService.updatePlatformSettings(patch)).settings,
+    onSuccess: (settings) => {
+      client.setQueryData(chatKeys.platformSettings(), settings);
+      void client.invalidateQueries({ queryKey: chatKeys.speech() });
+    },
   });
 }

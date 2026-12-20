@@ -77,6 +77,8 @@ type DrawerContextProps = {
   showSwipeHandle: boolean;
   swipeHandleClassName?: string;
   swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
+  /** Open, or still sliding closed: what counts as on screen. */
+  shown: boolean;
 };
 
 export type DrawerDismissThen = (afterDismiss: () => void) => void;
@@ -105,6 +107,7 @@ function Drawer({
   onSnapPointChange,
   actionsRef: externalActionsRef,
   dismissThenRef,
+  onOpenChangeComplete,
   ...props
 }: DrawerPrimitive.Root.Props & {
   showSwipeHandle?: boolean;
@@ -125,6 +128,19 @@ function Drawer({
   // The owner has caught up with the close.
   if (swipeDismissed && openProp === false) setSwipeDismissed(false);
   const rootOpen = swipeDismissed ? false : openProp;
+  // Open, or still sliding closed. A sheet kept mounted while closed
+  // (`keepMounted` on DrawerContent) is not on screen for all that time.
+  const [shown, setShown] = React.useState(open);
+  if (open && !shown) setShown(true);
+  const handleOpenChangeComplete = React.useCallback<
+    NonNullable<DrawerPrimitive.Root.Props["onOpenChangeComplete"]>
+  >(
+    (nextOpen) => {
+      if (!nextOpen) setShown(false);
+      onOpenChangeComplete?.(nextOpen);
+    },
+    [onOpenChangeComplete],
+  );
 
   const deferredCallsRef = React.useRef<(() => void)[]>([]);
   const deferredFrameRef = React.useRef<number | null>(null);
@@ -224,6 +240,7 @@ function Drawer({
       showSwipeHandle,
       swipeHandleClassName,
       swipeDirection,
+      shown,
     }),
     [
       hasSnapPoints,
@@ -231,6 +248,7 @@ function Drawer({
       showSwipeHandle,
       swipeHandleClassName,
       swipeDirection,
+      shown,
     ],
   );
 
@@ -242,6 +260,7 @@ function Drawer({
         open={rootOpen}
         defaultOpen={defaultOpen}
         onOpenChange={handleOpenChange}
+        onOpenChangeComplete={handleOpenChangeComplete}
         onSnapPointChange={
           onSnapPointChange ? handleSnapPointChange : undefined
         }
@@ -300,14 +319,23 @@ function DrawerSwipeHandle({
 }
 
 type DrawerContentProps = DrawerPrimitive.Popup.Props & {
+  /**
+   * Keeps the sheet and what it holds in the page while closed (hidden), so
+   * that opening it does not build it first. The phone's "You" sheet, built
+   * on the tap that opened it, stood still for 0.8 s at phone speed the
+   * first time (8 Dec 2026). Turn it on once the page has settled
+   * (useMountWhenSettled), not with the page.
+   */
+  keepMounted?: boolean;
   viewportClassName?: string;
   viewportStyle?: React.CSSProperties;
   floatingContent?: React.ReactNode;
 };
 
-/** Counts this sheet as on screen for as long as its portal is mounted. */
+/** Counts this sheet as on screen while it is open or sliding closed. */
 function DrawerPresenceMark() {
-  React.useLayoutEffect(() => markDrawerOpen(), []);
+  const { shown } = useDrawer();
+  React.useLayoutEffect(() => (shown ? markDrawerOpen() : undefined), [shown]);
   return null;
 }
 
@@ -317,6 +345,7 @@ function DrawerContent({
   viewportClassName,
   viewportStyle,
   floatingContent,
+  keepMounted = false,
   ...props
 }: DrawerContentProps) {
   const {
@@ -330,7 +359,7 @@ function DrawerContent({
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
   return (
-    <DrawerPortal data-slot="drawer-portal">
+    <DrawerPortal data-slot="drawer-portal" keepMounted={keepMounted}>
       {modal === true && (
         <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
       )}
@@ -361,10 +390,15 @@ function DrawerContent({
             "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
             // Transitions.
             "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)]",
-            // Axis: y.
-            "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
-            // Axis: x.
-            "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
+            // Axis: y. Full width: its content keeps clear of the cutout on
+            // an iPhone held sideways (0 elsewhere). A transparent side
+            // border its background paints under, so each sheet keeps its
+            // own side padding.
+            "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:border-l-(length:--app-inset-left) data-[swipe-axis=y]:border-r-(length:--app-inset-right) data-[swipe-axis=y]:border-x-transparent data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
+            // Axis: x. Its content keeps clear of the cutout on the screen
+            // edge it opens from (an iPhone held sideways; 0 elsewhere): a
+            // transparent border its background paints under.
+            "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row data-[swipe-direction=left]:border-l-(length:--app-inset-left) data-[swipe-direction=left]:border-l-transparent data-[swipe-direction=right]:border-r-(length:--app-inset-right) data-[swipe-direction=right]:border-r-transparent",
             // Direction: down.
             "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)] data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
             // Direction: up.

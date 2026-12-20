@@ -4,18 +4,27 @@ import {
   notificationIdParamsSchema,
   notificationListQuerySchema,
   notificationListResponseSchema,
+  emailUnsubscribeParamsSchema,
+  emailUnsubscribeResponseSchema,
   notificationPreferencesResponseSchema,
   notificationReadStateSchema,
   notificationSummarySchema,
   updateNotificationPreferencesSchema,
 } from "@veolms/contracts";
 
+import { withPrimary } from "@veolms/database";
+import { z } from "zod";
+
 import { errorResponse } from "../../../lib/errors.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
-import { createAuthMiddleware } from "../../../middlewares/auth.middleware.ts";
+import {
+  createAuthMiddleware,
+  editorBearerToken,
+} from "../../../middlewares/auth.middleware.ts";
 import { createSessionService } from "../../auth/index.ts";
 import { config } from "../../../config.ts";
+import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
@@ -28,6 +37,9 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
     middleware.requireAuthenticated,
     middleware.requireMfaVerified,
   ];
+  // The stream is also the VS Code extension's: it opens it with its editor
+  // token, which no other route here takes.
+  const streamAuth = [middleware.authenticate, middleware.requireUserOrEditor];
   const service = createNotificationService({ database: options.database });
   // One LISTEN connection for this process's open streams, opened when the
   // first stream is (an app built for tests opens none). DATABASE_URL is
@@ -35,6 +47,10 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   const hub = createNotificationStreamHub({
     connectionString: config.DATABASE_URL,
     logger: app.log,
+    // The first stream's request opens the hub inside its read-copy context;
+    // a lagging copy would miss the rows and the window would be cleared.
+    settledCodingChecks: (userIds, since) =>
+      withPrimary(() => settledChecksSince(options.database, userIds, since)),
   });
   app.addHook("onClose", async () => {
     await hub.stop();
@@ -45,13 +61,19 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
       hub,
       enabled: config.NOTIFICATION_STREAM_ENABLED,
       maxStreamsPerUser: config.NOTIFICATION_STREAM_MAX_PER_USER,
+      async editorStillSignedIn(request) {
+        const raw = editorBearerToken(request);
+        if (!raw) return false;
+        const found = await sessionService.authenticateEditorBearer(raw);
+        return found?.tokenId === request.editorBearer?.tokenId;
+      },
     },
   });
 
   app.get(
     "/notifications/stream",
     {
-      preHandler: requireAuthenticated,
+      preHandler: streamAuth,
       schema: {
         operationId: "streamMyNotificationChanges",
         tags: ["Notifications"],
@@ -60,8 +82,12 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
           "A text/event-stream that never carries notifications, only " +
           "`event: ready` once open and `event: changed` when the signed-in " +
           "user's notifications change (refetch the summary and list), with " +
+          "`event: learning.changed` with `{ courseId }` when the signed-in " +
+          "learner finishes a lesson or submits a quiz, and " +
           "a `: ping` comment every 25 seconds. Ends after about 15 minutes; " +
-          "EventSource reconnects by itself.",
+          "EventSource reconnects by itself. The VS Code extension may open " +
+          "it with its editor token (`Authorization: Bearer veo_ed_...`); " +
+          "the token is checked again every 5 minutes.",
         response: {
           401: errorResponse("Authentication required"),
           429: errorResponse("Too many open notification streams"),
@@ -237,6 +263,60 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.updatePreferences,
+  );
+
+  // One-click unsubscribe (RFC 8058). Mail clients POST to the address in
+  // the List-Unsubscribe header without showing a page; the footer link
+  // opens the GET page, whose button POSTs the same address. No sign-in:
+  // the signed token is the proof (see email-unsubscribe.ts).
+  if (!app.hasContentTypeParser("application/x-www-form-urlencoded")) {
+    app.addContentTypeParser(
+      "application/x-www-form-urlencoded",
+      { parseAs: "string" },
+      (_request, body, done) => {
+        done(null, body);
+      },
+    );
+  }
+
+  app.get(
+    "/email/unsubscribe/:token",
+    {
+      schema: {
+        operationId: "showEmailUnsubscribePage",
+        tags: ["Notification Preferences"],
+        summary: "The page behind an email's unsubscribe link",
+        description:
+          "HTML. Shows which emails the link turns off and a button that " +
+          "POSTs to the same address; `?done=1` shows the confirmation.",
+        params: emailUnsubscribeParamsSchema,
+        querystring: z.object({ done: z.enum(["1"]).optional() }),
+      },
+    },
+    controller.showUnsubscribePage,
+  );
+
+  app.post(
+    "/email/unsubscribe/:token",
+    {
+      schema: {
+        operationId: "unsubscribeByEmailLink",
+        tags: ["Notification Preferences"],
+        summary: "Turn off the emails an unsubscribe link names",
+        description:
+          "One-click unsubscribe: the body, if any, is ignored. A browser " +
+          "(Accept: text/html) is sent back to the page's confirmation.",
+        params: emailUnsubscribeParamsSchema,
+        response: {
+          200: jsonResponse(
+            "Emails of that group are turned off for the person the link names",
+            emailUnsubscribeResponseSchema,
+          ),
+          404: errorResponse("The link is invalid or has expired"),
+        },
+      },
+    },
+    controller.unsubscribe,
   );
 };
 

@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>H: quiz panel close and resize</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .page {
+            position: relative;
+            width: 620px;
+            height: 340px;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #1a1f27;
+            border: 1px solid #2d3644;
+          }
+          .rail {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 100px;
+            background: #202733;
+            border-right: 1px solid rgba(255, 255, 255, 0.07);
+            padding: 12px 10px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .ln {
+            height: 8px;
+            border-radius: 4px;
+            background: #2d3644;
+          }
+          .drawer {
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            background: #232a35;
+            border-left: 1px solid #3b4759;
+            box-shadow: -18px 0 40px rgba(0, 0, 0, 0.4);
+            box-sizing: border-box;
+            display: flex;
+          }
+          .grip {
+            width: 12px;
+            flex: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: col-resize;
+          }
+          .ib {
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+            border: 0;
+            background: rgba(238, 242, 248, 0.06);
+            color: #cdd8ea;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1500px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 1040px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            H. The quiz panel on the right: close it, reopen it, make it wider
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            Two panels could be the one you meant, so both are shown. My guess
+            is the first: the "Edit quiz" panel that slides in from the right
+            when you edit a quiz inside Notes. It can grow left until it reaches
+            the "Lesson parts" list, never over it.
+          </p>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="font-size: 20px; font-weight: 700">
+            1. "Edit quiz" panel in Notes (most likely)
+          </div>
+          <div
+            style="
+              display: grid;
+              grid-template-columns: repeat(2, 620px);
+              gap: 36px;
+            "
+          >
+            <div>
+              <p class="lbl">Open, normal width, with its new buttons</p>
+              <div class="page">
+                <div class="rail">
+                  <div class="ln" style="width: 60px"></div>
+                  <div class="ln"></div>
+                  <div class="ln"></div>
+                  <div class="ln" style="width: 50px"></div>
+                </div>
+                <div
+                  style="
+                    position: absolute;
+                    left: 116px;
+                    top: 14px;
+                    right: 14px;
+                  "
+                >
+                  <div class="ln" style="width: 200px; height: 12px"></div>
+                  <div class="ln" style="width: 150px; margin-top: 10px"></div>
+                </div>
+                <div class="drawer" style="width: 380px">
+                  <div
+                    class="grip"
+                    role="separator"
+                    aria-label="Resize quiz panel"
+                    aria-orientation="vertical"
+                  >
+                    <span
+                      style="
+                        width: 4px;
+                        height: 36px;
+                        border-radius: 2px;
+                        background: #5d6b80;
+                      "
+                    ></span>
+                  </div>
+                  <div
+                    style="
+                      flex: 1;
+                      padding: 12px 12px 12px 4px;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 10px;
+                    "
+                  >
+                    <div style="display: flex; align-items: center; gap: 6px">
+                      <span style="font-size: 14px; font-weight: 700"
+                        >Edit quiz</span
+                      >
+                      <button
+                        class="ib"
+                        style="margin-left: auto"
+                        aria-label="Make wider"
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          aria-hidden="true"
+                        >
+                          <path d="M9 6 3 12l6 6M15 6l6 6-6 6" />
+                        </svg>
+                      </button>
+                      <button
+                        class="ib"
+                        aria-label="Close panel, keep my place"
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="m9 6 6 6-6 6M15 6l6 6-6 6"
+                            transform="translate(-3 0)"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        style="
+                          height: 26px;
+                          border-radius: 7px;
+                          border: 0;
+                          background: #7193ff;
+                          color: #0f1420;
+                          font:
+                            700 12px Manrope,
+                            sans-serif;
+                          padding: 0 10px;
+                        "
+                      >
+                        Done
+                      </button>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex: 1">
+                      <div
+                        style="
+                          flex: 1;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 8px;
+                        "
+                      >
+                        <div
+                          class="ln"
+                          style="height: 28px; border-radius: 7px"
+                        ></div>
+                        <div
+                          class="ln"
+                          style="
+                            height: 28px;
+                            border-radius: 7px;
+                            background: #293b58;
+                          "
+                        ></div>
+                        <div
+                          class="ln"
+                          style="height: 28px; border-radius: 7px"
+                        ></div>
+                      </div>
+                      <div
+                        style="
+                          width: 90px;
+                          border-left: 1px solid rgba(255, 255, 255, 0.07);
+                          padding-left: 8px;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 8px;
+                        "
+                      >
+                        <div class="ln"></div>
+                        <div class="ln"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="cap" style="margin-top: 8px">
+                Drag the grip on the left edge, or focus it and use the arrow
+                keys. Double-click the grip to go back to normal width.
+              </p>
+            </div>
+
+            <div>
+              <p class="lbl">Grown to the "Lesson parts" list (widest)</p>
+              <div class="page">
+                <div class="rail">
+                  <div class="ln" style="width: 60px"></div>
+                  <div class="ln"></div>
+                  <div class="ln"></div>
+                  <div class="ln" style="width: 50px"></div>
+                </div>
+                <div class="drawer" style="width: 518px">
+                  <div class="grip">
+                    <span
+                      style="
+                        width: 4px;
+                        height: 36px;
+                        border-radius: 2px;
+                        background: #7193ff;
+                      "
+                    ></span>
+                  </div>
+                  <div
+                    style="
+                      flex: 1;
+                      padding: 12px 12px 12px 4px;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 10px;
+                    "
+                  >
+                    <div style="display: flex; align-items: center; gap: 6px">
+                      <span style="font-size: 14px; font-weight: 700"
+                        >Edit quiz</span
+                      ><button
+                        class="ib"
+                        style="margin-left: auto"
+                        aria-label="Back to normal width"
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          aria-hidden="true"
+                        >
+                          <path d="m3 6 6 6-6 6M21 6l-6 6 6 6" />
+                        </svg></button
+                      ><button class="ib" aria-label="Close panel">
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 6 6 6-6 6M12 6l6 6-6 6" />
+                        </svg></button
+                      ><button
+                        style="
+                          height: 26px;
+                          border-radius: 7px;
+                          border: 0;
+                          background: #7193ff;
+                          color: #0f1420;
+                          font:
+                            700 12px Manrope,
+                            sans-serif;
+                          padding: 0 10px;
+                        "
+                      >
+                        Done
+                      </button>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex: 1">
+                      <div
+                        style="
+                          flex: 1;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 8px;
+                        "
+                      >
+                        <div
+                          class="ln"
+                          style="height: 28px; border-radius: 7px"
+                        ></div>
+                        <div
+                          class="ln"
+                          style="
+                            height: 28px;
+                            border-radius: 7px;
+                            background: #293b58;
+                          "
+                        ></div>
+                        <div
+                          class="ln"
+                          style="height: 28px; border-radius: 7px"
+                        ></div>
+                      </div>
+                      <div
+                        style="
+                          width: 120px;
+                          border-left: 1px solid rgba(255, 255, 255, 0.07);
+                          padding-left: 8px;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 8px;
+                        "
+                      >
+                        <div class="ln"></div>
+                        <div class="ln"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="cap" style="margin-top: 8px">
+                Stops at the edge of "Lesson parts" (232px, or 64px when that
+                list is icons only). The page remembers your width.
+              </p>
+            </div>
+          </div>
+
+          <div
+            style="
+              display: grid;
+              grid-template-columns: 620px minmax(0, 1fr);
+              gap: 36px;
+              margin-top: 8px;
+            "
+          >
+            <div>
+              <p class="lbl">Closed: a slim tab stays on the right edge</p>
+              <div class="page" style="height: 240px">
+                <div class="rail">
+                  <div class="ln" style="width: 60px"></div>
+                  <div class="ln"></div>
+                  <div class="ln"></div>
+                </div>
+                <div
+                  style="
+                    position: absolute;
+                    left: 116px;
+                    top: 14px;
+                    right: 60px;
+                  "
+                >
+                  <div class="ln" style="width: 240px; height: 12px"></div>
+                  <div class="ln" style="margin-top: 12px"></div>
+                  <div class="ln" style="margin-top: 8px; width: 80%"></div>
+                </div>
+                <button
+                  style="
+                    position: absolute;
+                    right: 0;
+                    top: 60px;
+                    width: 40px;
+                    height: 120px;
+                    border-radius: 10px 0 0 10px;
+                    border: 1px solid #3b4759;
+                    border-right: 0;
+                    background: #232a35;
+                    color: #eef2f8;
+                    font:
+                      700 12px Manrope,
+                      sans-serif;
+                    writing-mode: vertical-rl;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 8px;
+                  "
+                  aria-label="Reopen Edit quiz"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <path d="m15 6-6 6 6 6" /></svg
+                  >Edit quiz
+                </button>
+              </div>
+            </div>
+            <div
+              style="
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                padding-top: 26px;
+              "
+            >
+              <p class="cap" style="color: #cdd8ea">
+                Closing does not throw away anything: the quiz and your place
+                stay. You can read the note behind it, then click the tab to
+                come back. "Done" still finishes editing as today.
+              </p>
+              <p class="cap" style="color: #cdd8ea">
+                Motion: slides in 0.25 s, out a little faster. With "reduce
+                motion" on, it appears and disappears without sliding.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.07);
+            padding-top: 24px;
+          "
+        >
+          <div style="font-size: 20px; font-weight: 700">
+            2. "Quiz settings" panel on the Quiz tab (if you meant this one)
+          </div>
+          <div
+            style="
+              display: grid;
+              grid-template-columns: 620px minmax(0, 1fr);
+              gap: 36px;
+            "
+          >
+            <div class="page" style="height: 240px">
+              <div class="rail">
+                <div class="ln" style="width: 60px"></div>
+                <div class="ln"></div>
+                <div class="ln"></div>
+              </div>
+              <div
+                style="position: absolute; left: 116px; top: 14px; right: 220px"
+              >
+                <div class="ln" style="width: 140px; height: 12px"></div>
+                <div class="ln" style="margin-top: 12px"></div>
+                <div class="ln" style="margin-top: 8px; width: 70%"></div>
+              </div>
+              <div
+                style="
+                  position: absolute;
+                  right: 0;
+                  top: 0;
+                  bottom: 0;
+                  width: 206px;
+                  background: #202733;
+                  border-left: 1px solid rgba(255, 255, 255, 0.07);
+                  display: flex;
+                "
+              >
+                <div class="grip">
+                  <span
+                    style="
+                      width: 4px;
+                      height: 36px;
+                      border-radius: 2px;
+                      background: #5d6b80;
+                    "
+                  ></span>
+                </div>
+                <div
+                  style="
+                    flex: 1;
+                    padding: 12px 10px 12px 2px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 8px;
+                  "
+                >
+                  <div style="display: flex; align-items: center">
+                    <span style="font-size: 13px; font-weight: 700"
+                      >Quiz settings</span
+                    ><button
+                      class="ib"
+                      style="margin-left: auto; width: 22px; height: 22px"
+                      aria-label="Close quiz settings"
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.4"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 6l12 12M18 6 6 18" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div
+                    class="ln"
+                    style="height: 26px; border-radius: 7px"
+                  ></div>
+                  <div
+                    class="ln"
+                    style="height: 26px; border-radius: 7px"
+                  ></div>
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                padding-top: 6px;
+              "
+            >
+              <p class="cap" style="color: #cdd8ea">
+                It already opens and closes (the sliders button and the X). What
+                is new: the same grip on its left edge, from 320px up to 560px,
+                so the question editor never gets too narrow.
+              </p>
+              <p class="cap" style="color: #cdd8ea">
+                Please tell me which panel you meant; I can do both.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1500}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

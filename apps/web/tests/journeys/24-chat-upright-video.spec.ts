@@ -102,7 +102,10 @@ test("an upright phone video sent in a chat plays with all its controls on a lap
       contentType: "video/mp4",
       body: UPRIGHT_VIDEO,
     });
-  await page.route(/:4190\/protected\/chat\/.+\.mp4/u, serveVideo);
+  await page.route(
+    new RegExp(`:${PORTS.cdn}/protected/chat/.+\\.mp4`, "u"),
+    serveVideo,
+  );
   await page.route(/\/v1\/chat\/uploads\/[^/?]+(\?.*)?$/u, async (route) => {
     const response = await route.fetch({ maxRedirects: 0 });
     const location = response.headers().location ?? "";

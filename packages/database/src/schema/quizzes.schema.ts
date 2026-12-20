@@ -46,6 +46,8 @@ export interface QuizQuestionOptionTable {
   question_id: string;
   option_text: string;
   is_correct: boolean;
+  /** A one-line reason shown on a graded result; null when none. */
+  feedback: string | null;
   weight: number;
   position: number;
   created_at: Generated<Date>;
@@ -72,6 +74,8 @@ export interface QuizAssignmentTable {
   available_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the quiz was taken off the lesson; attempts are kept. */
+  deleted_at: Date | null;
 }
 
 /**

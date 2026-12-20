@@ -440,6 +440,34 @@ export async function lockVideoJobStateById(
 }
 
 /** Identity and state of a video's latest job, without its dispatch details. */
+/**
+ * Whether Veo Media marks this video: true when the course it was uploaded
+ * for (`metadata.courseId`, sent with the upload) or a course whose lesson
+ * holds it has the forensic watermark on. A video for no course is never
+ * marked. The lessons count for videos sent before uploads named a course.
+ */
+export async function findForensicWatermarkForMedia(
+  database: Kysely<Database>,
+  mediaId: string,
+): Promise<boolean> {
+  const { rows } = await sql<{ forensic_watermark: boolean | null }>`
+    select bool_or(c.forensic_watermark) as forensic_watermark
+    from courses c
+    where c.id in (
+        -- A uuid already: the upload's courseId is checked as one.
+        select (m.metadata->>'courseId')::uuid from media_assets m
+        where m.id = ${mediaId} and m.metadata ? 'courseId'
+        union
+        select l.course_id from course_lessons l
+        where l.content_media_id = ${mediaId}
+        union
+        select l.course_id from course_lesson_contents k
+        join course_lessons l on l.id = k.lesson_id
+        where k.media_id = ${mediaId}
+      )`.execute(database);
+  return rows[0]?.forensic_watermark === true;
+}
+
 export async function findVideoJobStateByVideoId(
   database: Kysely<Database>,
   videoId: string,
@@ -492,6 +520,7 @@ export async function findVideoJobProgress(
       "video_jobs.id as job_id",
       "video_jobs.status as job_status",
       "video_jobs.progress_percent as progress_percent",
+      "video_jobs.started_at as started_at",
       "video_jobs.error_message as error_message",
     ])
     .where("media_assets.id", "=", videoId);
@@ -572,6 +601,8 @@ export async function findPlaybackLessonContext(
       "courses.slug as course_slug",
       "courses.status as course_status",
       "courses.creator_id as course_creator_id",
+      // Each signed-in viewer gets their own watermarked mix (CDN token).
+      "courses.forensic_watermark as forensic_watermark",
       "course_pricing.pricing_type as pricing_type",
       "course_access_rules.access_type as access_type",
       "course_lessons.id as lesson_id",

@@ -1,0 +1,1009 @@
+import { extname } from "node:path";
+import type { Readable } from "node:stream";
+
+import {
+  TASK_ATTACHMENT_MAX_BYTES,
+  TASKS_PAGE_SIZE,
+  type TaskCommentRequest,
+  type TaskCreateRequest,
+  type TaskDetailResponse,
+  type TaskForwardRequest,
+  type TaskFromMessageRequest,
+  type TaskListQuery,
+  type TaskListResponse,
+  type TaskPriority,
+  type TaskStatsResponse,
+  type TaskStatus,
+  type TaskTeamResponse,
+  type TaskUpdateRequest,
+} from "@veolms/contracts";
+import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Kysely } from "kysely";
+
+import { config } from "../../config.ts";
+import { httpError } from "../../lib/errors.ts";
+import type { AppServices } from "../../services/index.ts";
+import {
+  DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
+  createDiscussionUploadStore,
+  getDiscussionAttachmentDisposition,
+  isAllowedExtensionForMimeType,
+  isSupportedDiscussionUploadMimeType,
+} from "../discussion-uploads/index.ts";
+import { createStorageGuard } from "../storage/index.ts";
+import { markdownToPlainText, snippetFrom } from "../support/support.text.ts";
+import { createTasksAccess } from "./tasks.access.ts";
+import { assertRealDay, indiaClock } from "./tasks.dates.ts";
+import {
+  STATUS_WORDS,
+  peopleIn,
+  peopleMap,
+  presentAttachment,
+  presentComment,
+  presentEvent,
+  presentPerson,
+  presentSummary,
+  stuckBefore,
+  type PeopleById,
+} from "./tasks.presenters.ts";
+import type { TaskChange } from "./tasks.chat-sync.ts";
+import { taskNotes } from "./tasks.notify.ts";
+import * as repository from "./tasks.repository.ts";
+
+const OBJECT_PREFIX = "protected/task-uploads";
+const DAILY_UPLOAD_BYTES = 500 * 1024 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A signed link to a file is good for this long, then asked for again. */
+const FILE_LINK_SECONDS = 15 * 60;
+
+/** A file as the route receives it, before it is stored. */
+export interface IncomingTaskFile {
+  filename: string;
+  mimetype: string;
+  stream: Readable;
+  isTruncated: () => boolean;
+  /** Fields sent after the file are only readable once it is stored. */
+  dimensions: () => { width: number | null; height: number | null };
+}
+
+function resolveExtension(fileName: string, mimeType: string): string {
+  const ext = extname(fileName).toLowerCase();
+  if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
+  return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
+}
+
+const hasObjectStorage = () =>
+  Boolean(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY);
+
+/** `bytes=a-b`, `bytes=a-` or `bytes=-n` on a file of `size` bytes. */
+function parseByteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
+  if (!match || (!match[1] && !match[2])) return null;
+  const start = match[1]
+    ? Number(match[1])
+    : Math.max(0, size - Number(match[2]));
+  const end =
+    match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start > end || start >= size ? "unsatisfiable" : { start, end };
+}
+
+const notFound = () =>
+  httpError(404, "TASK_NOT_FOUND", "We couldn't find this task.");
+const notFound404 = () =>
+  httpError(404, "TASK_ATTACHMENT_NOT_FOUND", "File not found.");
+const forbidden = () =>
+  httpError(403, "TASK_FORBIDDEN", "You can't do that with this task.");
+
+/** The cursor is the offset of the next page (see `listTasks`). */
+function decodeOffset(cursor: string | undefined): number {
+  return cursor && /^\d{1,9}$/.test(cursor) ? Number(cursor) : 0;
+}
+
+const PRIORITY_WORDS: Record<TaskPriority, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+};
+
+/**
+ * Tasks (TASK_MODULE_PLAN.md): make, list, change, forward and discuss a
+ * task. A task is its own record; who may see and change it is in
+ * `tasks.access.ts`.
+ */
+export function createTasksService({
+  database,
+  services,
+  onChange,
+}: {
+  database: Kysely<Database>;
+  services: AppServices;
+  /** Told after a change is saved (chat catches up); never fails the change. */
+  onChange?: (change: TaskChange) => Promise<void>;
+}) {
+  const announce = async (
+    kind: TaskChange["kind"],
+    done: TaskDetailResponse,
+    actorId: string,
+    extra: Partial<TaskChange> = {},
+  ) => {
+    await onChange?.({
+      kind,
+      taskId: done.task.id,
+      title: done.task.title,
+      actorId,
+      roomId: done.task.source.roomId,
+      seq: done.task.source.seq,
+      ...extra,
+    });
+    return done;
+  };
+  const access = createTasksAccess(database);
+  const storageGuard = createStorageGuard();
+  const uploadStore = createDiscussionUploadStore(services.storage, {
+    objectPrefix: OBJECT_PREFIX,
+    diskDirectory: `${process.cwd()}/.data/task-uploads`,
+  });
+  // Files that came from chat are read where chat keeps them.
+  const chatStore = createDiscussionUploadStore(services.storage, {
+    objectPrefix: "protected/chat",
+    diskDirectory: `${process.cwd()}/.data/chat-uploads`,
+  });
+  const fileNameOf = (storageKey: string) => storageKey.split("/").pop() ?? "";
+
+  /** The person's own unsent uploads become the task's (or comment's) files. */
+  async function claimFiles(
+    db: DatabaseExecutor,
+    userId: string,
+    ids: readonly string[] | undefined,
+    target: { taskId: string; commentId?: string },
+  ) {
+    const wanted = [...new Set(ids ?? [])];
+    if (wanted.length === 0) return;
+    const claimed = await repository.claimAttachments(
+      db,
+      userId,
+      wanted,
+      target,
+    );
+    if (claimed !== wanted.length) {
+      throw httpError(
+        400,
+        "TASK_ATTACHMENT_INVALID",
+        "One of the files can't be attached. Upload it again.",
+      );
+    }
+  }
+
+  async function peopleFor(
+    db: DatabaseExecutor,
+    ids: readonly (string | null)[],
+  ): Promise<PeopleById> {
+    const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+    return peopleMap(await repository.getPeople(db, wanted));
+  }
+
+  /** The task, if the viewer may see it; "not found" for anyone else. */
+  async function loadVisible(
+    db: DatabaseExecutor,
+    viewerId: string,
+    taskId: string,
+    options: { forUpdate?: boolean } = {},
+  ) {
+    const task = await repository.findTask(db, taskId, options);
+    if (!task) throw notFound();
+    if (
+      !access.isInvolved(viewerId, task) &&
+      !(await access.canReadAll(viewerId))
+    ) {
+      throw notFound();
+    }
+    return task;
+  }
+
+  /** The assignee must be on the team (or nobody). */
+  async function assertAssignable(assigneeId: string | null | undefined) {
+    if (!assigneeId) return;
+    if (!(await access.isTeamMember(assigneeId))) {
+      throw httpError(
+        400,
+        "TASK_ASSIGNEE_NOT_TEAM",
+        "Tasks can only be given to people on the team.",
+      );
+    }
+  }
+
+  async function powers(
+    viewerId: string,
+    task: Parameters<typeof access.isOwner>[1],
+  ) {
+    const manage = await access.canManage(viewerId);
+    const owner = access.isOwner(viewerId, task);
+    return {
+      canManage: manage,
+      canChange: manage || owner,
+      canForward: manage || owner,
+    };
+  }
+
+  async function detail(
+    viewerId: string,
+    taskId: string,
+  ): Promise<TaskDetailResponse> {
+    const task = await loadVisible(database, viewerId, taskId);
+    const [events, comments, attachments, can] = await Promise.all([
+      repository.listEvents(database, taskId),
+      repository.listComments(database, taskId),
+      repository.listAttachments(database, taskId),
+      powers(viewerId, task),
+    ]);
+    const people = await peopleFor(database, [
+      ...peopleIn([task]),
+      ...events.map((event) => event.actor_id),
+      ...comments.map((comment) => comment.author_id),
+    ]);
+    const roomTitles = task.source_room_id
+      ? await repository.listRoomTitles(database, viewerId, [
+          task.source_room_id,
+        ])
+      : new Map<string, string>();
+    const byComment = new Map<string, ReturnType<typeof presentAttachment>[]>();
+    for (const row of attachments) {
+      if (!row.comment_id) continue;
+      const list = byComment.get(row.comment_id) ?? [];
+      list.push(presentAttachment(row));
+      byComment.set(row.comment_id, list);
+    }
+    return {
+      task: presentSummary(task, people, roomTitles),
+      description: task.description,
+      attachments: attachments
+        .filter((row) => !row.comment_id)
+        .map(presentAttachment),
+      comments: comments.map((comment) =>
+        presentComment(
+          comment,
+          people,
+          byComment.get(comment.id) ?? [],
+          can.canManage || comment.author_id === viewerId,
+        ),
+      ),
+      events: events.map((event) => presentEvent(event, people)),
+      canChange: can.canChange,
+      canForward: can.canForward,
+      canManage: can.canManage,
+    };
+  }
+
+  async function create(
+    userId: string,
+    body: TaskCreateRequest,
+  ): Promise<TaskDetailResponse> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    assertRealDay(body.dueOn);
+    // Left out: the maker. Null: nobody.
+    const assigneeId = body.assigneeId === undefined ? userId : body.assigneeId;
+    await assertAssignable(assigneeId);
+    const description = body.description?.trim() ?? "";
+    const taskId = await database.transaction().execute(async (trx) => {
+      const created = await repository.insertTask(trx, {
+        title: body.title,
+        description,
+        plainText: markdownToPlainText(description),
+        priority: body.priority ?? "medium",
+        category: body.category ?? null,
+        dueOn: body.dueOn ?? null,
+        assigneeId,
+        createdBy: userId,
+        sourceKind: "manual",
+      });
+      const id = String(created.id);
+      await repository.addEvent(trx, {
+        taskId: id,
+        actorId: userId,
+        kind: "created",
+        to: body.title,
+      });
+      if (assigneeId && assigneeId !== userId) {
+        const people = await peopleFor(trx, [assigneeId]);
+        await repository.addEvent(trx, {
+          taskId: id,
+          actorId: userId,
+          kind: "assigned",
+          to: people.get(assigneeId)?.name ?? null,
+        });
+      }
+      await claimFiles(trx, userId, body.attachmentIds, { taskId: id });
+      await taskNotes.assigned(trx, {
+        taskId: id,
+        title: body.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: assigneeId,
+        forwarded: false,
+      });
+      return id;
+    });
+    return await detail(userId, taskId);
+  }
+
+  async function list(
+    userId: string,
+    query: TaskListQuery,
+  ): Promise<TaskListResponse> {
+    if (query.scope === "team" && !(await access.canReadAll(userId))) {
+      throw forbidden();
+    }
+    const now = new Date();
+    const offset = decodeOffset(query.cursor);
+    const limit = query.limit ?? TASKS_PAGE_SIZE;
+    const rows = await repository.listTasks(
+      database,
+      {
+        viewerId: userId,
+        scope: query.scope,
+        status: query.status,
+        assignee: query.assignee === "me" ? userId : query.assignee,
+        creatorId: query.creator,
+        priority: query.priority,
+        category: query.category,
+        roomId: query.roomId,
+        overdueBefore: query.overdue ? indiaClock(now).date : undefined,
+        stuckBefore: query.stuck ? stuckBefore(now) : undefined,
+        search: query.search || undefined,
+      },
+      query.sort,
+      offset,
+      limit,
+    );
+    const page = rows.slice(0, limit);
+    const [people, roomTitles] = await Promise.all([
+      peopleFor(database, peopleIn(page)),
+      repository.listRoomTitles(database, userId, [
+        ...new Set(
+          page
+            .map((row) => row.source_room_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]),
+    ]);
+    return {
+      items: page.map((row) => presentSummary(row, people, roomTitles, now)),
+      nextCursor: rows.length > limit ? String(offset + limit) : null,
+    };
+  }
+
+  async function stats(
+    userId: string,
+    scope: TaskListQuery["scope"],
+    roomId?: string,
+  ): Promise<TaskStatsResponse> {
+    if (scope === "team" && !(await access.canReadAll(userId))) {
+      throw forbidden();
+    }
+    const now = new Date();
+    const today = indiaClock(now).date;
+    const stuck = stuckBefore(now);
+    const counts = await repository.countTasks(
+      database,
+      { viewerId: userId, scope, roomId },
+      today,
+      stuck,
+    );
+    if (scope !== "team" || roomId) return counts;
+    const perPerson = await repository.countOpenTasksByPerson(
+      database,
+      today,
+      stuck,
+    );
+    const people = await peopleFor(
+      database,
+      perPerson.map((row) => row.assignee_id),
+    );
+    return {
+      ...counts,
+      people: perPerson.flatMap((row) => {
+        const person = row.assignee_id
+          ? people.get(row.assignee_id)
+          : undefined;
+        return person
+          ? [
+              {
+                person,
+                todo: row.todo,
+                doing: row.doing,
+                overdue: row.overdue,
+                stuck: row.stuck,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /** Change a task by its number; giving it to someone else is a forward. */
+  async function update(
+    userId: string,
+    taskId: string,
+    body: TaskUpdateRequest,
+  ): Promise<TaskDetailResponse> {
+    assertRealDay(body.dueOn);
+    await assertAssignable(body.assigneeId);
+    await database.transaction().execute(async (trx) => {
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const can = await powers(userId, task);
+      if (!can.canChange) throw forbidden();
+      if (body.assigneeId !== undefined && !can.canManage) throw forbidden();
+
+      const patch: repository.TaskPatch = {};
+      const events: Parameters<typeof repository.addEvent>[1][] = [];
+      const log = (
+        kind: Parameters<typeof repository.addEvent>[1]["kind"],
+        from: string | null,
+        to: string | null,
+      ) => events.push({ taskId, actorId: userId, kind, from, to });
+
+      if (body.status !== undefined && body.status !== task.status) {
+        patch.status = body.status;
+        patch.statusChangedBy = userId;
+        log(
+          "status",
+          STATUS_WORDS[task.status],
+          STATUS_WORDS[body.status as TaskStatus],
+        );
+      }
+      if (body.title !== undefined && body.title !== task.title) {
+        patch.title = body.title;
+        log("title", task.title, body.title);
+      }
+      if (
+        body.description !== undefined &&
+        body.description !== task.description
+      ) {
+        patch.description = body.description;
+        patch.plainText = markdownToPlainText(body.description);
+        log("description", null, null);
+      }
+      if (body.dueOn !== undefined) {
+        const was = task.due_on ? String(task.due_on).slice(0, 10) : null;
+        if (body.dueOn !== was) {
+          patch.dueOn = body.dueOn;
+          log("due", was, body.dueOn);
+        }
+      }
+      if (body.category !== undefined && body.category !== task.category) {
+        patch.category = body.category;
+      }
+      if (body.priority !== undefined && body.priority !== task.priority) {
+        patch.priority = body.priority;
+        log(
+          "priority",
+          PRIORITY_WORDS[task.priority],
+          PRIORITY_WORDS[body.priority],
+        );
+      }
+      if (
+        body.assigneeId !== undefined &&
+        body.assigneeId !== task.assignee_id
+      ) {
+        patch.assignee = { id: body.assigneeId, by: userId };
+        const people = await peopleFor(trx, [
+          task.assignee_id,
+          body.assigneeId,
+        ]);
+        log(
+          "assigned",
+          task.assignee_id
+            ? (people.get(task.assignee_id)?.name ?? null)
+            : null,
+          body.assigneeId ? (people.get(body.assigneeId)?.name ?? null) : null,
+        );
+      }
+      if (events.length === 0) return;
+      await repository.updateTask(trx, taskId, patch);
+      for (const event of events) await repository.addEvent(trx, event);
+      const actorName =
+        (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
+      if (patch.status === "done") {
+        await taskNotes.done(trx, {
+          taskId,
+          title: task.title,
+          actorId: userId,
+          actorName,
+          recipientIds: [task.created_by, task.assigned_by, task.forwarded_by],
+        });
+      }
+      if (patch.assignee) {
+        await taskNotes.assigned(trx, {
+          taskId,
+          title: task.title,
+          actorId: userId,
+          actorName,
+          recipientId: patch.assignee.id,
+          forwarded: false,
+        });
+      }
+    });
+    return await announce("updated", await detail(userId, taskId), userId);
+  }
+
+  /**
+   * Forward a task: it moves to this person and the previous assignee keeps
+   * tracking it (it stays in their "Given by me"). A task manager forwards
+   * any task; a member forwards their own.
+   */
+  async function forward(
+    userId: string,
+    taskId: string,
+    body: TaskForwardRequest,
+  ): Promise<TaskDetailResponse> {
+    await assertAssignable(body.assigneeId);
+    await database.transaction().execute(async (trx) => {
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const can = await powers(userId, task);
+      if (!can.canForward) throw forbidden();
+      if (task.assignee_id === body.assigneeId) {
+        throw httpError(
+          400,
+          "TASK_FORWARD_SAME",
+          "This task is already with that person.",
+        );
+      }
+      const people = await peopleFor(trx, [task.assignee_id, body.assigneeId]);
+      await repository.updateTask(trx, taskId, {
+        forward: { to: body.assigneeId, by: userId },
+      });
+      await repository.addEvent(trx, {
+        taskId,
+        actorId: userId,
+        kind: "forwarded",
+        from: task.assignee_id
+          ? (people.get(task.assignee_id)?.name ?? null)
+          : null,
+        to: people.get(body.assigneeId)?.name ?? null,
+      });
+      await taskNotes.assigned(trx, {
+        taskId,
+        title: task.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: body.assigneeId,
+        forwarded: true,
+      });
+      if (body.note) {
+        await repository.insertComment(trx, {
+          id: crypto.randomUUID(),
+          taskId,
+          authorId: userId,
+          content: body.note,
+          plainText: markdownToPlainText(body.note),
+        });
+      }
+    });
+    return await announce("forwarded", await detail(userId, taskId), userId, {
+      assigneeId: body.assigneeId,
+    });
+  }
+
+  async function addComment(
+    userId: string,
+    taskId: string,
+    body: TaskCommentRequest,
+  ): Promise<TaskDetailResponse> {
+    await database.transaction().execute(async (trx) => {
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const plainText = markdownToPlainText(body.content);
+      const commentId = crypto.randomUUID();
+      await repository.insertComment(trx, {
+        id: commentId,
+        taskId,
+        authorId: userId,
+        content: body.content,
+        plainText,
+      });
+      await claimFiles(trx, userId, body.attachmentIds, { taskId, commentId });
+      await repository.addEvent(trx, {
+        taskId,
+        actorId: userId,
+        kind: "comment",
+        to: snippetFrom(plainText, 80),
+      });
+      await repository.touchTask(trx, taskId);
+      await taskNotes.commented(trx, {
+        taskId,
+        title: task.title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        snippet: snippetFrom(plainText, 120),
+        recipientIds: [
+          task.assignee_id,
+          task.created_by,
+          task.assigned_by,
+          task.forwarded_by,
+        ],
+      });
+    });
+    return await detail(userId, taskId);
+  }
+
+  async function loadOwnComment(
+    userId: string,
+    taskId: string,
+    commentId: string,
+  ) {
+    await loadVisible(database, userId, taskId);
+    const comment = await repository.findComment(database, taskId, commentId);
+    if (!comment) {
+      throw httpError(
+        404,
+        "TASK_COMMENT_NOT_FOUND",
+        "We couldn't find this comment.",
+      );
+    }
+    if (comment.author_id !== userId && !(await access.canManage(userId))) {
+      throw forbidden();
+    }
+    return comment;
+  }
+
+  async function editComment(
+    userId: string,
+    taskId: string,
+    commentId: string,
+    content: string,
+  ): Promise<TaskDetailResponse> {
+    await loadOwnComment(userId, taskId, commentId);
+    await repository.editComment(database, commentId, {
+      content,
+      plainText: markdownToPlainText(content),
+      editedBy: userId,
+    });
+    return await detail(userId, taskId);
+  }
+
+  async function deleteComment(
+    userId: string,
+    taskId: string,
+    commentId: string,
+  ): Promise<TaskDetailResponse> {
+    await loadOwnComment(userId, taskId, commentId);
+    await repository.deleteComment(database, commentId, userId);
+    return await detail(userId, taskId);
+  }
+
+  /**
+   * Makes a task from a chat message the person is in: its text becomes the
+   * description, its files come along by reference. A message has one task:
+   * asking again answers the existing one.
+   */
+  async function createFromMessage(
+    userId: string,
+    body: TaskFromMessageRequest,
+  ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    assertRealDay(body.dueOn);
+    const message = await repository.findChatMessageFor(
+      database,
+      userId,
+      body.roomId,
+      body.seq,
+    );
+    if (!message) {
+      throw httpError(
+        404,
+        "TASK_MESSAGE_NOT_FOUND",
+        "We couldn't find that message.",
+      );
+    }
+    const existing = await repository.findTaskBySource(
+      database,
+      body.roomId,
+      body.seq,
+    );
+    if (existing) {
+      return {
+        detail: await detail(userId, String(existing.id)),
+        created: false,
+      };
+    }
+    const description = message.body.trim();
+    const title =
+      body.title ?? snippetFrom(markdownToPlainText(description), 120);
+    if (!title) {
+      throw httpError(
+        400,
+        "TASK_TITLE_REQUIRED",
+        "This message has only files. Give the task a title.",
+      );
+    }
+    // Left out: the other person in a private chat, else the maker.
+    const assigneeId =
+      body.assigneeId === undefined
+        ? message.isDirect && message.onlyOtherId
+          ? message.onlyOtherId
+          : userId
+        : body.assigneeId;
+    await assertAssignable(assigneeId);
+    const taskId = await database.transaction().execute(async (trx) => {
+      const created = await repository.insertTask(trx, {
+        title,
+        description,
+        plainText: markdownToPlainText(description),
+        priority: body.priority ?? "medium",
+        category: body.category ?? null,
+        dueOn: body.dueOn ?? null,
+        assigneeId,
+        createdBy: userId,
+        sourceKind: "chat",
+        sourceRoomId: body.roomId,
+        sourceMessageSeq: body.seq,
+      });
+      const id = String(created.id);
+      await repository.addEvent(trx, {
+        taskId: id,
+        actorId: userId,
+        kind: "created",
+        to: title,
+      });
+      if (assigneeId && assigneeId !== userId) {
+        const people = await peopleFor(trx, [assigneeId]);
+        await repository.addEvent(trx, {
+          taskId: id,
+          actorId: userId,
+          kind: "assigned",
+          to: people.get(assigneeId)?.name ?? null,
+        });
+      }
+      await repository.copyChatFilesToTask(trx, id, body.roomId, body.seq);
+      await taskNotes.assigned(trx, {
+        taskId: id,
+        title,
+        actorId: userId,
+        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+        recipientId: assigneeId,
+        forwarded: false,
+      });
+      return id;
+    });
+    return {
+      detail: await announce("created", await detail(userId, taskId), userId),
+      created: true,
+    };
+  }
+
+  /**
+   * Deletes a task (a mistake, or no longer wanted): its maker, or a task
+   * manager. The timeline, comments and files go with it.
+   */
+  async function remove(userId: string, taskId: string): Promise<void> {
+    const gone = await database.transaction().execute(async (trx) => {
+      const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
+      const can = await powers(userId, task);
+      if (!can.canManage && task.created_by !== userId) throw forbidden();
+      const forwardRoomIds = await repository.listForwardCardRooms(trx, taskId);
+      await repository.deleteTask(trx, taskId);
+      return { task, forwardRoomIds };
+    });
+    await onChange?.({
+      kind: "deleted",
+      taskId,
+      title: gone.task.title,
+      actorId: userId,
+      roomId: gone.task.source_room_id,
+      seq:
+        gone.task.source_message_seq === null
+          ? null
+          : Number(gone.task.source_message_seq),
+      forwardRoomIds: gone.forwardRoomIds,
+    });
+  }
+
+  /** Removes this person's uploads they never sent, a day after they were made. */
+  async function tidyAbandonedUploads(userId: string) {
+    const abandoned = await repository.listAbandonedAttachments(
+      database,
+      userId,
+      new Date(Date.now() - DAY_MS),
+    );
+    if (abandoned.length === 0) return;
+    const removed = await repository.deleteUnclaimedAttachments(
+      database,
+      abandoned.map((row) => row.id),
+    );
+    await Promise.all(
+      removed.map((row) => uploadStore.remove(fileNameOf(row.storage_key))),
+    );
+  }
+
+  /** Stores a file to send with a task or comment (by its id, afterwards). */
+  async function uploadAttachment(
+    userId: string,
+    file: IncomingTaskFile,
+    roles: readonly string[] = [],
+  ) {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    if (!isSupportedDiscussionUploadMimeType(file.mimetype)) {
+      throw httpError(
+        415,
+        "UNSUPPORTED_MEDIA_TYPE",
+        "Choose an image, a video, a PDF or a document.",
+      );
+    }
+    const usedBytes = await repository.uploadedBytesSince(
+      database,
+      userId,
+      new Date(Date.now() - DAY_MS),
+    );
+    if (usedBytes >= DAILY_UPLOAD_BYTES) {
+      throw httpError(
+        429,
+        "UPLOAD_QUOTA_EXCEEDED",
+        "You've added a lot of files today. Try again tomorrow.",
+      );
+    }
+    await storageGuard.precheck(database, { userId, roles, bytes: 0 });
+    const id = crypto.randomUUID();
+    const fileName = `${id}${resolveExtension(file.filename, file.mimetype)}`;
+    const stored = await uploadStore.putNamedFromStream({
+      fileName,
+      mimeType: file.mimetype,
+      stream: file.stream,
+    });
+    if (stored.size > TASK_ATTACHMENT_MAX_BYTES || file.isTruncated()) {
+      await uploadStore.remove(fileName);
+      throw httpError(413, "PAYLOAD_TOO_LARGE", "Files can be up to 50 MB.");
+    }
+    if (stored.size === 0) {
+      await uploadStore.remove(fileName);
+      throw httpError(400, "EMPTY_FILE", "This file is empty.");
+    }
+    const row = {
+      id,
+      ownerId: userId,
+      kind: file.mimetype.startsWith("image/")
+        ? "image"
+        : file.mimetype.startsWith("video/")
+          ? "video"
+          : file.mimetype.startsWith("audio/")
+            ? "audio"
+            : "file",
+      storageKey: `${OBJECT_PREFIX}/${fileName}`,
+      fileName: file.filename.slice(0, 255) || fileName,
+      mimeType: file.mimetype,
+      fileSize: stored.size,
+      ...file.dimensions(),
+    };
+    try {
+      await database.transaction().execute(async (trx) => {
+        await storageGuard.assertCanStore(trx, {
+          userId,
+          roles,
+          bytes: row.fileSize,
+        });
+        await repository.insertAttachment(trx, row);
+      });
+    } catch (error) {
+      await uploadStore.remove(fileName);
+      throw error;
+    }
+    void tidyAbandonedUploads(userId).catch(() => undefined);
+    return presentAttachment({
+      id,
+      comment_id: null,
+      kind: row.kind,
+      file_name: row.fileName,
+      mime_type: row.mimeType,
+      file_size: String(row.fileSize),
+      width: row.width,
+      height: row.height,
+      duration_ms: null,
+    });
+  }
+
+  /**
+   * A file for its uploader while unsent; once sent, for anyone who may see
+   * the task. A signed link when files are in object storage.
+   */
+  async function openAttachment(
+    viewerId: string,
+    attachmentId: string,
+    rangeHeader?: string,
+  ) {
+    const file = await repository.findAttachment(database, attachmentId);
+    if (!file) throw notFound404();
+    const allowed = file.task_id
+      ? access.isInvolved(viewerId, file) || (await access.canReadAll(viewerId))
+      : file.owner_id === viewerId;
+    if (!allowed) throw notFound404();
+    const disposition = getDiscussionAttachmentDisposition(
+      file.mime_type,
+      file.file_name,
+    );
+    if (hasObjectStorage()) {
+      const url = await services.storage.getPresignedGetUrl(
+        file.storage_key,
+        FILE_LINK_SECONDS,
+        { responseContentDisposition: disposition },
+      );
+      return { kind: "redirect" as const, url, maxAge: FILE_LINK_SECONDS - 60 };
+    }
+    const store = file.chat_upload_id ? chatStore : uploadStore;
+    const name = fileNameOf(file.storage_key);
+    const whole = await store.get(name);
+    if (!whole) throw notFound404();
+    // A video seeks by asking for byte ranges; without them it restarts at 0.
+    const range = parseByteRange(rangeHeader, whole.size);
+    if (range === "unsatisfiable") {
+      whole.stream.destroy();
+      throw httpError(
+        416,
+        "RANGE_NOT_SATISFIABLE",
+        "That part is not in the file.",
+      );
+    }
+    let stored = whole;
+    if (range) {
+      whole.stream.destroy();
+      stored = (await store.get(name, range)) ?? whole;
+    }
+    return {
+      kind: "stream" as const,
+      stream: stored.stream,
+      size: stored.size,
+      range: range && stored !== whole ? range : null,
+      mimeType: file.mime_type,
+      disposition,
+    };
+  }
+
+  /** The people a task can be given or forwarded to. */
+  async function team(
+    userId: string,
+    search?: string,
+  ): Promise<TaskTeamResponse> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    const rows = await repository.listTeamPeople(database, search?.trim());
+    return {
+      people: rows.map((row) => presentPerson({ ...row, is_deleted: false })),
+    };
+  }
+
+  /** An open task of the assignee that looks like `title` (the agent's duplicate check). */
+  async function similarOpen(
+    userId: string,
+    assigneeId: string | null,
+    title: string,
+  ): Promise<{ id: string; title: string } | null> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    return await repository.findSimilarOpen(database, assigneeId, title);
+  }
+
+  /** Whether this person is on the team (may make and be given tasks). */
+  async function isTeamMember(userId: string): Promise<boolean> {
+    return await access.isTeamMember(userId);
+  }
+
+  return {
+    create,
+    createFromMessage,
+    similarOpen,
+    isTeamMember,
+    uploadAttachment,
+    openAttachment,
+    list,
+    stats,
+    detail,
+    update,
+    forward,
+    remove,
+    addComment,
+    editComment,
+    deleteComment,
+    team,
+  };
+}
+
+export type TasksService = ReturnType<typeof createTasksService>;

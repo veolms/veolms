@@ -142,7 +142,7 @@ export function LessonReadingEditor({
   }, [pendingFile]);
 
   const tabClass = (active: boolean) =>
-    `flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[0.80rem] sm:text-[0.82rem] font-bold cursor-pointer transition-colors ${
+    `flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[calc(0.80rem*var(--le-scale,1))] sm:text-[calc(0.82rem*var(--le-scale,1))] font-bold cursor-pointer transition-colors ${
       active
         ? "border-(--accent) text-(--accent)"
         : "border-transparent text-(--muted) hover:text-(--text)"
@@ -178,7 +178,7 @@ export function LessonReadingEditor({
           disabled={disabled}
           onClick={() => importInputRef.current?.click()}
           title="Import a Markdown, text or HTML file"
-          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3 text-[0.74rem] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-3 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--text) shadow-sm transition-all hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface))] active:scale-95 cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileArrowUp size={15} weight="bold" />
           <span>Import file</span>
@@ -204,7 +204,7 @@ export function LessonReadingEditor({
         {replaced ? (
           <div
             role="status"
-            className="mb-2.5 flex items-center justify-between gap-2 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[0.74rem] text-(--text)"
+            className="mb-2.5 flex items-center justify-between gap-2 rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2 text-[calc(0.74rem*var(--le-scale,1))] text-(--text)"
           >
             <span className="min-w-0 truncate">
               Imported {replaced.fileName} in place of your text.
@@ -247,7 +247,7 @@ export function LessonReadingEditor({
             />
           </div>
         ) : (
-          <p className="m-0 rounded-[10px] border border-dashed border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-4 py-8 text-center text-[0.80rem] text-(--muted)">
+          <p className="m-0 rounded-[10px] border border-dashed border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-4 py-8 text-center text-[calc(0.80rem*var(--le-scale,1))] text-(--muted)">
             Nothing to preview yet. Write the reading in the Write tab.
           </p>
         )}

@@ -1,9 +1,13 @@
 import { cacheTags, invalidateCache } from "@veolms/api-core";
-import type { Permission } from "@veolms/contracts";
+import {
+  RESTORE_REFUSALS,
+  type Permission,
+  type RestoreResult,
+} from "@veolms/contracts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely, Transaction } from "kysely";
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 import {
   isLessonContentMimeType,
   LESSON_CONTENT_MEDIA_TYPE,
@@ -29,6 +33,7 @@ import { createLessonProgressResetService } from "../../learning-progress/index.
 import { createChapterSyncService } from "../chapters/chapters.service.ts";
 import {
   assertOptimisticUpdate,
+  getCourseForRestore,
   mayManageCourse,
   getCourseAndVerifyOwner as verifyCourseOwner,
 } from "../shared/courses.utils.ts";
@@ -120,6 +125,19 @@ export function createCurriculumService({
     }
   }
 
+  /**
+   * A restore's last look at its course, under a lock held to the end of the
+   * transaction: a course delete in flight is waited for, and then seen.
+   */
+  async function requireLiveCourse(trx: Kysely<Database>, courseId: string) {
+    if (!(await curriculumRepo.lockLiveCourse(trx, courseId)))
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This course was deleted, so nothing in it can be restored.",
+      );
+  }
+
   function getCourseAndVerifyOwner(
     courseId: string,
     creatorId: string,
@@ -200,6 +218,32 @@ export function createCurriculumService({
       );
     }
     return media;
+  }
+
+  /**
+   * Counts a save of the lesson's details, refusing one made from an older
+   * copy than `expected` (409 `LESSON_CHANGED`). Returns the new count.
+   */
+  async function bumpLessonDetails(
+    trx: Transaction<Database>,
+    courseId: string,
+    lessonId: string,
+    expected: number | undefined,
+  ): Promise<number> {
+    const version = await curriculumRepo.bumpDetailsVersion(
+      trx,
+      lessonId,
+      courseId,
+      expected,
+    );
+    if (version === null) {
+      throw new AppError(
+        409,
+        "LESSON_CHANGED",
+        "This lesson was changed in another tab or by someone else. Reload to see it.",
+      );
+    }
+    return version;
   }
 
   /**
@@ -326,7 +370,12 @@ export function createCurriculumService({
 
     await database.transaction().execute(async (trx) => {
       const now = new Date();
-      await curriculumRepo.softDeleteSection(trx, sectionId, courseId, now);
+      // Already deleted by a delete that has just finished: nothing more to do,
+      // and its time stays, so a restore finds what that delete took.
+      if (
+        !(await curriculumRepo.softDeleteSection(trx, sectionId, courseId, now))
+      )
+        return;
 
       const lessons = await curriculumRepo.findLessonsBySectionId(
         trx,
@@ -342,6 +391,60 @@ export function createCurriculumService({
           now,
         );
       }
+    });
+
+    return { success: true };
+  }
+
+  /**
+   * Brings a deleted section back with the lessons (and their resources)
+   * deleted together with it, not ones removed before. A section that is not
+   * deleted is left as it is.
+   */
+  async function restoreCourseSection(
+    courseId: string,
+    sectionId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "course.curriculum.update",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      // Course, then the section itself, read under its lock: the delete time
+      // it shows is the current one, so what is restored with it matches.
+      await requireLiveCourse(trx, courseId);
+      const section = await curriculumRepo.findSectionIncludingDeleted(
+        trx,
+        sectionId,
+        courseId,
+        true,
+      );
+      if (!section) {
+        throw new AppError(404, "SECTION_NOT_FOUND", "Section not found.");
+      }
+      const deletedAt = section.deleted_at;
+      if (!deletedAt) return;
+
+      const now = new Date();
+      const lessonIds = await curriculumRepo.findLessonIdsDeletedAt(
+        trx,
+        sectionId,
+        deletedAt,
+      );
+      await curriculumRepo.restoreSection(trx, sectionId, courseId, now);
+      await curriculumRepo.restoreLessonsDeletedAt(
+        trx,
+        sectionId,
+        deletedAt,
+        now,
+      );
+      await curriculumRepo.restoreResourcesDeletedAt(trx, lessonIds, deletedAt);
     });
 
     return { success: true };
@@ -574,7 +677,24 @@ export function createCurriculumService({
       !lesson.content_media_id &&
       payload.description === undefined &&
       Boolean(lesson.description?.trim());
-    await database.transaction().execute(async (trx) => {
+    // A picture alone is saved at once, apart from the lesson's other
+    // changes, so like a file it is not a save of the details: an open Edit
+    // lesson page's copy stays current and its next save goes through.
+    const pictureOnly = Object.entries(payload).every(
+      ([field, value]) =>
+        value === undefined ||
+        field === "thumbnailMediaId" ||
+        field === "expectedDetailsVersion",
+    );
+    const detailsVersion = await database.transaction().execute(async (trx) => {
+      const version = pictureOnly
+        ? lesson.details_version
+        : await bumpLessonDetails(
+            trx,
+            courseId,
+            lessonId,
+            payload.expectedDetailsVersion,
+          );
       await assertLessonUnchanged(trx, lesson);
       // The kind switched away from keeps its file, even one attached
       // without passing here (an import, a lesson older than kinds).
@@ -626,6 +746,7 @@ export function createCurriculumService({
         // learners had already seen, and keeps their progress.
         await lessonProgressResetService.clearLessonProgress(trx, lessonId);
       }
+      return version;
     });
 
     if (payload.description !== undefined || mediaChanged || typeChanged) {
@@ -659,7 +780,7 @@ export function createCurriculumService({
       );
     }
 
-    return { accepted: Boolean(transcodeJobInfo?.should202) };
+    return { accepted: Boolean(transcodeJobInfo?.should202), detailsVersion };
   }
 
   /**
@@ -721,6 +842,7 @@ export function createCurriculumService({
     id: string;
     content_type: LessonContentsResponse["contentType"];
     content_media_id: string | null;
+    details_version: number;
   }): Promise<LessonContentsResponse> {
     const rows = await listLessonContents(database, [lesson.id]);
     return {
@@ -728,6 +850,7 @@ export function createCurriculumService({
       contentType: lesson.content_type,
       contentMediaId: lesson.content_media_id,
       contents: rows.map(presentLessonContent),
+      detailsVersion: lesson.details_version,
     };
   }
 
@@ -780,6 +903,17 @@ export function createCurriculumService({
     const isSelected = lesson.content_type === kind;
     const now = new Date();
     const result = await database.transaction().execute(async (trx) => {
+      // Only a text save counts as a save of the details: a file alone does
+      // not, so attaching one never makes an open editor's copy older.
+      const detailsVersion =
+        payload.body !== undefined
+          ? await bumpLessonDetails(
+              trx,
+              courseId,
+              lessonId,
+              payload.expectedDetailsVersion,
+            )
+          : lesson.details_version;
       await assertLessonUnchanged(trx, lesson);
       // The selected kind's file attached before kinds existed becomes its
       // kind's content, so the editor lists it beside the one set here.
@@ -838,7 +972,7 @@ export function createCurriculumService({
       ) {
         await lessonProgressResetService.clearLessonProgress(trx, lessonId);
       }
-      return { mediaId, pointerChanges, movesLegacyReading };
+      return { mediaId, pointerChanges, movesLegacyReading, detailsVersion };
     });
 
     let accepted = false;
@@ -866,6 +1000,7 @@ export function createCurriculumService({
       content_media_id: result.pointerChanges
         ? result.mediaId
         : lesson.content_media_id,
+      details_version: result.detailsVersion,
     });
     return { ...contents, accepted };
   }
@@ -894,7 +1029,11 @@ export function createCurriculumService({
 
     await database.transaction().execute(async (trx) => {
       const now = new Date();
-      await curriculumRepo.softDeleteLesson(trx, lessonId, courseId, now);
+      // As with a section: a lesson already deleted keeps its time.
+      if (
+        !(await curriculumRepo.softDeleteLesson(trx, lessonId, courseId, now))
+      )
+        return;
       await curriculumRepo.softDeleteResourcesByLessonId(trx, lessonId, now);
     });
     // An unfinished YouTube import into the lesson has nowhere to go now.
@@ -902,6 +1041,75 @@ export function createCurriculumService({
     await cancelLessonYoutubeImports(database, services, lessonId).catch(
       () => undefined,
     );
+
+    return { success: true };
+  }
+
+  /**
+   * Brings a deleted lesson back with the resources deleted together with it,
+   * not ones removed before. Refused while its section is deleted. A lesson
+   * that is not deleted is left as it is. A YouTube import cancelled by the
+   * delete stays cancelled.
+   */
+  async function restoreCourseLesson(
+    courseId: string,
+    lessonId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "lesson.delete",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      const lesson = await curriculumRepo.findLessonIncludingDeleted(
+        trx,
+        lessonId,
+        courseId,
+      );
+      if (!lesson) {
+        throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+      }
+      if (!lesson.deleted_at) return;
+
+      // Course, then section: held until this commits, so a delete of either
+      // that is in flight is waited for and then seen.
+      await requireLiveCourse(trx, courseId);
+      if (
+        !(await curriculumRepo.lockLiveSection(
+          trx,
+          lesson.section_id,
+          courseId,
+        ))
+      ) {
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This lesson's section was deleted, so the lesson cannot be restored.",
+        );
+      }
+
+      // The lesson itself last, under its lock: the delete time it shows is
+      // the current one, so the resources restored with it match.
+      const current = await curriculumRepo.findLessonIncludingDeleted(
+        trx,
+        lessonId,
+        courseId,
+        true,
+      );
+      const deletedAt = current?.deleted_at;
+      if (!deletedAt) return;
+      await curriculumRepo.restoreLesson(trx, lessonId, courseId, new Date());
+      await curriculumRepo.restoreResourcesDeletedAt(
+        trx,
+        [lessonId],
+        deletedAt,
+      );
+    });
 
     return { success: true };
   }
@@ -1123,6 +1331,54 @@ export function createCurriculumService({
     return { success: true };
   }
 
+  /**
+   * Brings a removed resource back. Refused while its lesson is deleted. A
+   * resource that is not removed is left as it is.
+   */
+  async function restoreLessonResource(
+    courseId: string,
+    resourceId: string,
+    creatorId: string,
+    userRoles?: readonly string[],
+  ): Promise<RestoreResult> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      creatorId,
+      userRoles,
+      "course.curriculum.update",
+    );
+
+    await database.transaction().execute(async (trx) => {
+      const resource = await curriculumRepo.findResourceIncludingDeleted(
+        trx,
+        resourceId,
+        courseId,
+      );
+      if (!resource) {
+        throw new AppError(404, "RESOURCE_NOT_FOUND", "Resource not found.");
+      }
+      if (!resource.deleted_at) return;
+      // Course, then lesson: held until this commits (see the lesson restore).
+      await requireLiveCourse(trx, courseId);
+      if (
+        !(await curriculumRepo.lockLiveLesson(
+          trx,
+          resource.lesson_id,
+          courseId,
+        ))
+      ) {
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This resource's lesson was deleted, so the resource cannot be restored.",
+        );
+      }
+      await curriculumRepo.restoreResource(trx, resourceId);
+    });
+    return { success: true };
+  }
+
   // --- Curriculum Read/Query Methods ---
 
   async function findSectionsByCourseId(courseId: string) {
@@ -1148,8 +1404,12 @@ export function createCurriculumService({
     );
   }
 
-  async function findLessonById(lessonId: string, courseId: string) {
-    return await curriculumRepo.findLessonById(database, lessonId, courseId);
+  async function findLessonById(
+    lessonId: string,
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return await curriculumRepo.findLessonById(executor, lessonId, courseId);
   }
 
   /**
@@ -1240,6 +1500,7 @@ export function createCurriculumService({
     createCourseSection,
     updateCourseSection,
     deleteCourseSection,
+    restoreCourseSection,
     reorderCourseSections,
     createCourseLesson,
     updateCourseLesson,
@@ -1249,9 +1510,11 @@ export function createCurriculumService({
     listLessonContents: (lessonIds: readonly string[]) =>
       listLessonContents(database, lessonIds),
     deleteCourseLesson,
+    restoreCourseLesson,
     reorderSectionLessons,
     addLessonResource,
     removeLessonResource,
+    restoreLessonResource,
     findSectionsByCourseId,
     findLessonsByCourseId,
     listResourcesByCourseId,

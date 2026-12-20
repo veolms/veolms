@@ -181,6 +181,25 @@ export class Academy {
     });
   }
 
+  /**
+   * A course workshop with one live class (our own room) open for joining
+   * now, and a learner who has the course and registered for it. The class
+   * runs on a stand-in LiveKit: its page works up to the lobby.
+   */
+  createLiveClass(label = "liveclass"): Promise<{
+    workshopId: string;
+    workshopSlug: string;
+    sessionId: string;
+    learner: TestLearner;
+  }> {
+    return callTestServer("POST", "/live-classes", { label });
+  }
+
+  /** The host presses Start class. */
+  startLiveClass(live: { workshopId: string; sessionId: string }) {
+    return callTestServer("POST", "/live-classes/start", live);
+  }
+
   /** The video files of lesson N the test CDN was asked for. */
   videoFilesRequested(course: TestCourse, lessonNumber: number) {
     const mediaId = course.lessons[lessonNumber - 1]?.mediaId;

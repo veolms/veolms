@@ -15,14 +15,17 @@ import {
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
-import type { Database } from "@veolms/database";
+import type { Database, SupportTicketPriority } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import type { AppServices } from "../../services/index.ts";
-import { hasAcademyPermission } from "../authorization/index.ts";
+import {
+  hasAcademyPermission,
+  listPlatformPermissionHolders,
+} from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
 import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
@@ -31,6 +34,8 @@ import {
   isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import * as staffRepository from "./support-staff.repository.ts";
+import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { createSupportStaffService } from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
@@ -176,14 +181,28 @@ export function createSupportService({
     return { ticket, isStaff };
   }
 
+  /**
+   * `options` is for the VeoLMS Agent only (it is no part of the HTTP
+   * body): it sets the priority and has the ticket routed to a support
+   * person by its category, logged as `actorId`'s doing.
+   */
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-  ): Promise<{ id: string; number: number }> {
+    options: {
+      priority?: SupportTicketPriority | null;
+      route?: { actorId: string };
+    } = {},
+  ): Promise<{
+    id: string;
+    number: number;
+    assignment: { assigneeId: string; reason: string } | null;
+  }> {
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
     const fallbackTitle = kind === "problem" ? "Problem report" : "Feedback";
+    const title = titleFrom(plainText, fallbackTitle);
     const courseId =
       body.courseId &&
       (await supportRepository.courseExists(database, body.courseId))
@@ -200,7 +219,7 @@ export function createSupportService({
         category: body.category,
         rating: kind === "feedback" ? (body.rating ?? null) : null,
         status: kind === "problem" ? "open" : "new",
-        title: titleFrom(plainText, fallbackTitle),
+        title,
         content,
         plainText,
         pagePath: body.pagePath?.trim() || null,
@@ -222,9 +241,131 @@ export function createSupportService({
           "One of the files is no longer available. Remove it and add it again.",
         );
       }
-      return ticket;
+      const routed = options.route
+        ? await routeTicket(trx, body.category)
+        : null;
+      if (options.route && (routed || options.priority)) {
+        const now = new Date();
+        await staffRepository.updateTicketFields(trx, id, {
+          ...(options.priority ? { priority: options.priority } : {}),
+          ...(routed
+            ? {
+                assignee: { id: routed.id, by: options.route.actorId, at: now },
+              }
+            : {}),
+        });
+        if (options.priority) {
+          await staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: options.route.actorId,
+            type: "priority_changed",
+            data: { from: null, to: options.priority, auto: true },
+          });
+        }
+        if (routed) {
+          await staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: options.route.actorId,
+            type: "assigned",
+            data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+          });
+          await outbox.publish(trx, {
+            type: "support.assigned",
+            version: 1,
+            dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
+            occurredAt: now,
+            payload: {
+              recipientUserId: routed.id,
+              ticketId: id,
+              ticketNumber: Number(ticket.number),
+              ticketKind: kind,
+              ticketTitle: title.slice(0, 200),
+              assignedByName: "VeoLMS Agent",
+            },
+          });
+        }
+      }
+      const recipientUserIds = await listPlatformPermissionHolders(
+        trx,
+        "support.manage",
+        200,
+      );
+      if (recipientUserIds.length > 0) {
+        await outbox.publish(trx, {
+          type: "support.ticket_created",
+          version: 1,
+          dedupeKey: "support.ticket_created:" + id,
+          occurredAt: new Date(),
+          payload: {
+            recipientUserIds,
+            ticketId: id,
+            ticketNumber: Number(ticket.number),
+            ticketKind: kind,
+            ticketTitle: title,
+          },
+        });
+      }
+      return { ticket, routed };
     });
-    return { id: created.id, number: Number(created.number) };
+    return {
+      id: created.ticket.id,
+      number: Number(created.ticket.number),
+      assignment: created.routed
+        ? { assigneeId: created.routed.id, reason: created.routed.reason }
+        : null,
+    };
+  }
+
+  /**
+   * The sender takes back a ticket made a moment ago (the agent's Undo): it
+   * must be theirs, still unanswered, and is closed as resolved, with its
+   * Activity saying so. Nothing is deleted.
+   */
+  async function withdrawTicket(
+    userId: string,
+    ticketId: string,
+  ): Promise<void> {
+    await database.transaction().execute(async (trx) => {
+      const ticket = await staffRepository.lockTicket(trx, ticketId);
+      const owner = await trx
+        .selectFrom("support_tickets")
+        .select(["user_id"])
+        .where("id", "=", ticketId)
+        .executeTakeFirst();
+      if (!ticket || owner?.user_id !== userId) {
+        throw httpError(
+          404,
+          "SUPPORT_TICKET_NOT_FOUND",
+          "We couldn't find this.",
+        );
+      }
+      const answered = await trx
+        .selectFrom("support_messages")
+        .select("id")
+        .where("ticket_id", "=", ticketId)
+        .where("author_role", "=", "staff")
+        .limit(1)
+        .executeTakeFirst();
+      if (answered) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_ANSWERED",
+          "The team has already answered this, so it can't be taken back.",
+        );
+      }
+      const finished = ticket.kind === "problem" ? "resolved" : "planned";
+      if (ticket.status === finished) return;
+      await staffRepository.updateTicketFields(trx, ticketId, {
+        status: finished,
+        resolvedAt: new Date(),
+      });
+      await staffRepository.insertEvent(trx, {
+        ticketId,
+        actorId: userId,
+        type: "status_changed",
+        data: { from: ticket.status, to: finished, withdrawn: true },
+      });
+    });
   }
 
   async function listMine(userId: string): Promise<SupportTicketListResponse> {
@@ -281,7 +422,9 @@ export function createSupportService({
       isStaff ? staff.staffSection(ticket, viewerId) : null,
     ]);
 
-    const visibleMessageIds = new Set(messages.map((message) => message.id));
+    const visibleMessageIds = new Set(
+      messages.filter((message) => !message.deleted_at).map((m) => m.id),
+    );
     const byMessage = new Map<string, SupportAttachment[]>();
     const onTicket: SupportAttachment[] = [];
     for (const attachment of attachments) {
@@ -294,7 +437,10 @@ export function createSupportService({
       }
     }
     const staffReplies = messages.filter(
-      (message) => message.author_role === "staff" && !message.internal,
+      (message) =>
+        message.author_role === "staff" &&
+        !message.internal &&
+        !message.deleted_at,
     );
 
     return {
@@ -333,9 +479,10 @@ export function createSupportService({
         id: message.id,
         authorRole: message.author_role,
         internal: message.internal,
-        content: message.content,
+        content: message.deleted_at ? "" : message.content,
         createdAt: iso(message.created_at),
         editedAt: message.updated_at ? iso(message.updated_at) : null,
+        deletedAt: message.deleted_at ? iso(message.deleted_at) : null,
         pinned: message.internal && message.pinned,
         author: {
           id: message.author_id,
@@ -472,13 +619,13 @@ export function createSupportService({
     return await getTicket(staffId, ticketId, true);
   }
 
-  async function editNote(
+  async function editMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
     content: string,
   ): Promise<SupportTicketDetail> {
-    await staff.editNote(staffId, ticketId, messageId, content);
+    await staff.editMessage(staffId, ticketId, messageId, content);
     return await getTicket(staffId, ticketId, true);
   }
 
@@ -492,12 +639,12 @@ export function createSupportService({
     return await getTicket(staffId, ticketId, true);
   }
 
-  async function deleteNote(
+  async function deleteMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
   ): Promise<SupportTicketDetail> {
-    await staff.deleteNote(staffId, ticketId, messageId);
+    await staff.deleteMessage(staffId, ticketId, messageId);
     return await getTicket(staffId, ticketId, true);
   }
 
@@ -738,10 +885,10 @@ export function createSupportService({
       httpError(404, "SUPPORT_ATTACHMENT_NOT_FOUND", "File not found.");
     if (!attachment) throw notFound();
     // An internal note's file is for staff only, its uploader included.
-    const isUploader =
-      attachment.owner_id === viewerId && !attachment.message_internal;
-    const isTicketOwner =
-      attachment.ticket_user_id === viewerId && !attachment.message_internal;
+    const hidden =
+      attachment.message_internal || Boolean(attachment.message_deleted_at);
+    const isUploader = attachment.owner_id === viewerId && !hidden;
+    const isTicketOwner = attachment.ticket_user_id === viewerId && !hidden;
     if (!isUploader && !isTicketOwner && !(await canRead(viewerId))) {
       throw notFound();
     }
@@ -775,16 +922,34 @@ export function createSupportService({
     return removed.map((row) => row.id);
   }
 
+  /** An unfinished ticket of this person that looks like this text. */
+  async function similarOpenTicket(userId: string, content: string) {
+    const title = titleFrom(
+      markdownToPlainText(content.trim()),
+      "Problem report",
+    );
+    const found = await supportRepository.findSimilarOpenTicket(
+      database,
+      userId,
+      title,
+    );
+    return found
+      ? { id: found.id, number: Number(found.number), title: found.title }
+      : null;
+  }
+
   return {
     createTicket,
+    withdrawTicket,
+    similarOpenTicket,
     listMine,
     unreadCount,
     getTicket,
     postMessage,
     updateTicket,
-    editNote,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     listTeam: staff.listTeam,
     listForStaff,
     statsForStaff,

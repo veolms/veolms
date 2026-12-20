@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { LessonNoteDoc, NoteBlock, NoteInline } from "@veolms/contracts";
+import { notePlainText } from "./doc.ts";
 import { cutText, noteMarkdownDigest } from "./markdownDigest.ts";
 
 const allBlocks = JSON.parse(
@@ -210,4 +211,53 @@ test("cutText cuts long text to the limit with an ellipsis and never splits a su
   const cut = cutText("a".repeat(18) + "😀😀😀", 20);
   assert.ok(cut.length <= 20 && cut.endsWith("…"));
   assert.ok(!/[\uD800-\uDBFF]$/u.test(cut.slice(0, -1)));
+});
+
+test("quiz and lab blocks add nothing to the digest or the plain text", () => {
+  const plain: LessonNoteDoc = { schemaVersion: 1, blocks: [para("Hello")] };
+  const withLinks: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      para("Hello"),
+      { type: "quiz", quizId: "6f1c2a0e-3b4d-4c5e-9f60-718293a4b5c6" },
+      { type: "lab", assignmentId: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" },
+    ],
+  };
+  assert.equal(
+    noteMarkdownDigest(withLinks, 50_000),
+    noteMarkdownDigest(plain, 50_000),
+  );
+  assert.equal(notePlainText(withLinks), notePlainText(plain));
+});
+
+test("an idea digests as ## question, its blocks, then Go deeper: and the fold; a timeline as - items", () => {
+  const doc: LessonNoteDoc = {
+    schemaVersion: 1,
+    blocks: [
+      {
+        type: "idea",
+        id: "what-is-a-server",
+        question: [text("What is a server?")],
+        children: [para("A computer that answers.")],
+        deeper: [para("More detail.")],
+      },
+      {
+        type: "timeline",
+        events: [
+          { when: "2009", icon: "start", content: [text("Node.js is born")] },
+          { when: "2010", icon: "package", content: [text("npm arrives")] },
+        ],
+      },
+    ],
+  };
+  assert.equal(
+    noteMarkdownDigest(doc, 10_000),
+    [
+      "## What is a server?",
+      "A computer that answers.",
+      "Go deeper:",
+      "More detail.",
+      "- 2009: Node.js is born\n- 2010: npm arrives",
+    ].join("\n\n"),
+  );
 });

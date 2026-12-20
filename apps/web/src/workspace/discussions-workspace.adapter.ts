@@ -87,12 +87,8 @@ export function adaptDiscussionWorkspaceItem(
     (isBookmark && !isQuestion)
       ? undefined
       : isBookmark
-        ? item.status && item.status !== "all"
-          ? item.status
-          : undefined
-        : item.status && item.status !== "all"
-          ? item.status
-          : "open";
+        ? item.status
+        : (item.status ?? "open");
 
   return {
     workspaceItem: item,

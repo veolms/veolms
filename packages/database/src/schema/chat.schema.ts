@@ -33,8 +33,27 @@ export interface ChatSettingsTable {
   course_retention_months: Generated<number>;
   max_direct_requests_per_day: Generated<number>;
   max_helpers_per_room: Generated<number>;
+  /** Speak to text (migration 20261209160000-chat-speech-to-text). */
+  speech_to_text_enabled: Generated<boolean>;
+  speech_minutes_per_day: Generated<number>;
+  speech_keyterms: ColumnType<string[], string[] | undefined, string[]>;
   updated_by: string | null;
   updated_at: Generated<Date>;
+}
+
+/** One converted part of a Speak to text recording: who, how long, result. */
+export interface ChatSpeechUsageTable {
+  id: GeneratedBigInt;
+  user_id: string;
+  /** "en" | "hi" | "hinglish". */
+  output: string;
+  /** Seconds of audio in the part. */
+  seconds: ColumnType<number, number, number>;
+  ok: boolean;
+  /** The provider's error code when not ok. */
+  error: string | null;
+  duration_ms: number;
+  created_at: Generated<Date>;
 }
 
 export interface ChatRoomTable {
@@ -190,6 +209,45 @@ export interface ChatStarTable {
   room_id: string;
   seq: BigIntColumn;
   created_at: Generated<Date>;
+}
+
+export interface ChatTaskTable {
+  room_id: string;
+  message_seq: BigIntColumn;
+  created_by: string;
+  created_at: Generated<Date>;
+  done_at: Date | null;
+  done_by: string | null;
+  /** Counts tasks across chats (the all-tasks list pages by it). */
+  id: Generated<string>;
+  title: string;
+  assignee_id: string | null;
+  status: Generated<"todo" | "doing" | "done">;
+  /** `yyyy-mm-dd`. */
+  due_on: string | null;
+  status_changed_at: Generated<Date>;
+  status_changed_by: string | null;
+  /** Who gave it to the current assignee (the first giver, or the forwarder). */
+  assigned_by: string | null;
+  forwarded_by: string | null;
+  forwarded_at: Date | null;
+}
+
+/** What happened to a task, oldest first (task management v3). */
+export interface ChatTaskEventTable {
+  id: Generated<string>;
+  task_id: string;
+  actor_id: string | null;
+  kind: "created" | "assigned" | "status" | "title" | "due" | "forwarded";
+  /** Status words, a person's name, a title or a day, as shown. */
+  from_value: string | null;
+  to_value: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface ChatTaskReminderRunTable {
+  run_date: string;
+  ran_at: Generated<Date>;
 }
 
 export interface ChatHiddenMessageTable {

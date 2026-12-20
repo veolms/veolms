@@ -9,6 +9,13 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { resolveLearningBackgroundSurface } from "../learningPagePreview";
+import { getLearningReturnLocation } from "../learningReturnLocation";
+import {
+  VideoProcessingGears,
+  describeTimeLeft,
+  type VideoProcessing,
+} from "./VideoProcessingNotice";
 import {
   PlayerErrorNotice,
   PlayerThemeProvider,
@@ -26,6 +33,10 @@ import type {
   VideoPlaybackToken,
 } from "@veolms/contracts";
 import type { CourseVideo } from "../courseContent";
+import {
+  useNativeMediaScreenHandlers,
+  useNativeMediaVolume,
+} from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
@@ -345,6 +356,8 @@ export interface LessonVideoPlayerProps {
      * the one for things not found. Without it the message stands alone.
      */
     illustration?: OctopusKind;
+    /** A video still being prepared: turning gears and the time left. */
+    processing?: VideoProcessing;
     /**
      * A reading lesson's text (Markdown). The full player shows it where the
      * video would be, in place of the title and message.
@@ -588,6 +601,17 @@ export function LessonVideoPlayer({
   refreshPlaybackToken,
   protectedPlayback = false,
 }: LessonVideoPlayerProps) {
+  const nativeScreenHandlers = useNativeMediaScreenHandlers();
+  // Inside the app, the player's volume is the phone's media volume (see
+  // useNativeMediaVolume) and the element's volume rests at 1. The saved
+  // volume is then neither applied (it would change the phone's volume on
+  // every lesson) nor written, and other tabs' volumes are not followed;
+  // mute is still the element's, saved and followed as before.
+  const nativeVolume = useNativeMediaVolume();
+  const nativeVolumeRef = useRef(false);
+  useLayoutEffect(() => {
+    nativeVolumeRef.current = nativeVolume !== undefined;
+  }, [nativeVolume]);
   const playerRef = useRef<VideoPlayerHandle>(null);
   // Sharp drag frames from the kept segments, on a mouse or trackpad only.
   const latestPositionRef = useRef(0);
@@ -1077,6 +1101,27 @@ export function LessonVideoPlayer({
       if (event.type === "fullscreenchange") {
         setPlayerFullscreen(event.detail.active);
       }
+      if (event.type === "systemvolumechange") {
+        // The player gives the volume back to the element when the phone's
+        // cannot be read: the saved volume is the viewer's again.
+        nativeVolumeRef.current = event.detail.active;
+        if (!event.detail.active && playbackPrefsAppliedRef.current) {
+          applyingPlaybackPrefsRef.current = true;
+          try {
+            playerRef.current?.setVolume(playerPrefsRef.current.volume);
+            // `setVolume` brings a muted video's sound back: the mute is
+            // the viewer's, as on loading a lesson.
+            playerRef.current?.setMuted(
+              restoreAutoplayRef.current !== null
+                ? true
+                : playerPrefsRef.current.muted,
+            );
+          } finally {
+            applyingPlaybackPrefsRef.current = false;
+          }
+        }
+        return;
+      }
       // The quality picked in the menu is kept for every lesson. One the
       // connection could not carry goes to Auto for this lesson only (the
       // player's own fallback); the choice stays saved, so the next lesson
@@ -1172,7 +1217,9 @@ export function LessonVideoPlayer({
           playerRef.current?.setPlaybackRate(
             playerPrefsRef.current.playbackRate,
           );
-          playerRef.current?.setVolume(playerPrefsRef.current.volume);
+          if (!nativeVolumeRef.current) {
+            playerRef.current?.setVolume(playerPrefsRef.current.volume);
+          }
           playerRef.current?.setMuted(
             restoreAutoplayRef.current !== null
               ? true
@@ -1373,12 +1420,19 @@ export function LessonVideoPlayer({
         const volumeFromAnotherTab = remoteVolumesRef.current.some(
           (entry) => Math.abs(entry.volume - event.detail.volume) < 0.001,
         );
-        if (playbackPrefsAppliedRef.current) {
+        // Inside the app the element's volume is not the viewer's (see
+        // `nativeVolume`): only its mute is kept.
+        const elementVolumeIsViewers = !nativeVolumeRef.current;
+        if (playbackPrefsAppliedRef.current && elementVolumeIsViewers) {
           playerPrefsRef.current.volume = event.detail.volume;
         }
         if (preferencesReadyRef.current && thisTabInUse) {
           writeMutedPreference(event.detail.muted);
-          if (playbackPrefsAppliedRef.current && !volumeFromAnotherTab) {
+          if (
+            playbackPrefsAppliedRef.current &&
+            !volumeFromAnotherTab &&
+            elementVolumeIsViewers
+          ) {
             writeVolumePreference(event.detail.volume);
             publishLearningPlayerBootstrap({
               muted: event.detail.muted,
@@ -1558,8 +1612,15 @@ export function LessonVideoPlayer({
         return;
       }
     }
+    // The shrink reveals the page behind the video. A page with no preview
+    // (the chat) is black there: the video shrank over nothing and the page
+    // came a second later, after it had been built. Go straight to it.
+    if (!resolveLearningBackgroundSurface(getLearningReturnLocation().path)) {
+      minimizePlayer();
+      return;
+    }
     minimizeGesture.animateMinimize();
-  }, [minimizeGesture, onMinimize]);
+  }, [minimizeGesture, minimizePlayer, onMinimize]);
 
   // A reading lesson stands where the video would, on the surface of a
   // lesson with no video, and goes full screen on its own.
@@ -1669,7 +1730,7 @@ export function LessonVideoPlayer({
     if (!player) return;
     applyingPlaybackPrefsRef.current = true;
     try {
-      player.setVolume(prefs.volume);
+      if (!nativeVolumeRef.current) player.setVolume(prefs.volume);
       player.setMuted(prefs.muted);
       player.setPlaybackRate(prefs.playbackRate);
     } finally {
@@ -1705,7 +1766,7 @@ export function LessonVideoPlayer({
         ...remoteVolumesRef.current.filter((entry) => entry.until > now),
         { volume: nextVolume, until: now + REMOTE_VOLUME_ECHO_MS },
       ];
-      if (playbackPrefsAppliedRef.current) {
+      if (playbackPrefsAppliedRef.current && !nativeVolumeRef.current) {
         playerRef.current?.setVolume(nextVolume);
       }
     };
@@ -2075,11 +2136,23 @@ export function LessonVideoPlayer({
         ) : reading || miniReading ? null : isReadingPending ? (
           <LessonReadingPlaceholder compact={presentation === "mini"} />
         ) : (
-          <div className="[container-type:size] pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-white">
+          <div
+            className={cn(
+              "[container-type:size] pointer-events-none absolute inset-0 grid place-items-center text-center text-white",
+              playbackAccessError?.processing ? "p-2" : "p-6",
+            )}
+          >
             {isPending ? (
               <VideoLoadingSpinner />
             ) : (
-              <div className="relative z-20 max-w-md space-y-4">
+              <div
+                className={cn(
+                  "relative z-20 max-w-md space-y-4",
+                  // A phone's player is short: tighter until it is tall.
+                  playbackAccessError.processing &&
+                    "space-y-2 [@container_(min-height:17rem)]:space-y-4",
+                )}
+              >
                 {/* Drawn only where the player is tall enough to keep the
                     message and its action whole under it. A notice has no
                     action, so it keeps the drawing in a shorter player. */}
@@ -2104,11 +2177,27 @@ export function LessonVideoPlayer({
                     </div>
                   )
                 ) : null}
+                {playbackAccessError.processing ? (
+                  <VideoProcessingGears />
+                ) : null}
                 <div className="space-y-1">
                   <h2 className="text-base font-semibold">{gateTitle}</h2>
-                  <p className="text-sm text-white/70">
+                  <p
+                    className={cn(
+                      "text-sm text-white/70",
+                      playbackAccessError.processing &&
+                        "hidden [@container_(min-height:15rem)]:block",
+                    )}
+                  >
                     {playbackAccessError.message}
                   </p>
+                  {playbackAccessError.processing ? (
+                    <p role="status" className="text-sm font-medium text-white">
+                      {describeTimeLeft(
+                        playbackAccessError.processing.secondsLeft,
+                      )}
+                    </p>
+                  ) : null}
                 </div>
                 {playbackAccessError.onAction ? (
                   <button
@@ -2235,6 +2324,9 @@ export function LessonVideoPlayer({
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
+      swipeAdjustments={presentation === "full" ? "fullscreen" : "off"}
+      {...nativeScreenHandlers}
+      systemVolume={nativeVolume}
       zoomOverflowBoundary={
         presentation === "full" && mobileLandscapeFullscreen
           ? "shell"
@@ -2293,6 +2385,8 @@ export function LessonVideoPlayer({
             // is in the middle, so its room starts a little above their
             // lower edge.
             contentClassName="z-40 top-9! bottom-20!"
+            // Nothing of the full player's is in the room's top corners.
+            fullWidth
             // The drawing takes whatever height the title and the action
             // leave in that room (`cqh` is the room's own height), so it is
             // as large as the player allows at every size: 5rem to 10rem

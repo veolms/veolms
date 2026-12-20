@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Polish for the other parts</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --canvas: #171b22;
+        --header: #161a20;
+        --surface: #282f39;
+        --track: #1d232c;
+        --main: #1e242d;
+        --strong: #303843;
+        --selected: #293b58;
+        --text: #f4f8ff;
+        --text2: #dce6f6;
+        --muted: #a6b9d4;
+        --accent: #7193ff;
+        --ink: #92acff;
+        --green: #4ade80;
+        --amber: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0f1217;
+        color: var(--text);
+        font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+        padding: 28px 32px 60px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 6px;
+      }
+      .lead {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.55;
+        max-width: 80ch;
+        margin: 0 0 24px;
+      }
+      .block {
+        background: #13171d;
+        border-radius: 18px;
+        padding: 20px;
+        margin-bottom: 24px;
+      }
+      .block > h2 {
+        font-size: 16px;
+        margin: 0 0 6px;
+      }
+      .changes {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.55;
+        margin: 0 0 14px;
+        padding-left: 18px;
+        max-width: 95ch;
+      }
+      .changes b {
+        color: var(--text2);
+        font-weight: 600;
+      }
+      .app {
+        border-radius: 14px;
+        overflow: hidden;
+        background: var(--main);
+        font-size: 13px;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--header);
+        padding: 10px 14px;
+      }
+      .sp {
+        flex: 1;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        display: inline-block;
+      }
+      .dot.amber {
+        background: var(--amber);
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        border: 0;
+        border-radius: 9px;
+        height: 32px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      button svg {
+        width: 15px;
+        height: 15px;
+      }
+      .p {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .e {
+        background: #2c3a52;
+        color: var(--text);
+      }
+      .e svg {
+        color: #b4c6ff;
+      }
+      .saved {
+        background: transparent;
+        color: var(--muted);
+        padding-left: 6px;
+      }
+      .ph {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 18px;
+        border-bottom: 1px solid #262e39;
+      }
+      .tile {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-weight: 700;
+      }
+      .h {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .purpose {
+        color: var(--text2);
+        font-size: 12.5px;
+        margin-top: 2px;
+      }
+      .facts {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 3px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .body {
+        padding: 18px;
+        display: grid;
+        gap: 12px;
+      }
+      .row2 {
+        display: grid;
+        grid-template-columns: 1fr 260px;
+      }
+      .side {
+        background: var(--canvas);
+        padding: 16px;
+        display: grid;
+        gap: 16px;
+        align-content: start;
+        border-left: 1px solid #262e39;
+      }
+      .side h4 {
+        margin: 0 0 6px;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .small {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .seg {
+        display: flex;
+        background: var(--track);
+        border-radius: 9px;
+        padding: 3px;
+        gap: 2px;
+      }
+      .seg b {
+        font-weight: 600;
+        font-size: 12px;
+        padding: 5px 8px;
+        border-radius: 7px;
+        color: var(--muted);
+        flex: 1;
+        text-align: center;
+      }
+      .seg b.on {
+        background: var(--strong);
+        color: var(--text);
+      }
+      .sw {
+        width: 30px;
+        height: 17px;
+        border-radius: 99px;
+        background: #3a4656;
+        position: relative;
+        flex: none;
+      }
+      .sw:after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 2px;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      .line {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .video {
+        height: 150px;
+        border-radius: 10px;
+        background: linear-gradient(
+          90deg,
+          #e11d48 0 14%,
+          #16a34a 14% 28%,
+          #facc15 28% 42%,
+          #2563eb 42% 56%,
+          #c026d3 56% 70%,
+          #06b6d4 70%
+        );
+        opacity: 0.85;
+      }
+      .file {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: var(--canvas);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .ficon {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        background: #24324d;
+      }
+      .editor {
+        background: var(--canvas);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .tools {
+        display: flex;
+        gap: 4px;
+        padding: 7px 10px;
+        border-bottom: 1px solid #262e39;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tools span {
+        width: 26px;
+        height: 24px;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+      }
+      .tools span:hover {
+        background: var(--track);
+      }
+      .drop {
+        border-radius: 12px;
+        padding: 22px;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        box-shadow: inset 0 0 0 1.5px rgba(113, 147, 255, 0.3);
+        background: rgba(113, 147, 255, 0.04);
+      }
+      .lab {
+        display: flex;
+        gap: 10px;
+        padding: 9px;
+        border-radius: 9px;
+      }
+      .lab.on {
+        background: var(--selected);
+      }
+      .num {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        background: var(--strong);
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        flex: none;
+      }
+      .lvl {
+        background: #4ade80;
+        color: #0b2615;
+        border-radius: 6px;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Small fixes for the other parts</h1>
+    <p class="lead">
+      Same buttons as agreed (E), same top bar as today. Three fixes apply to
+      every part: each header gets one plain line saying what the part is for,
+      "Save lesson" turns into "All saved" with a tick when there is nothing to
+      save (today it is a faded blue that looks broken), and button words use
+      normal sentence case ("Change video", not "Change Video"). The changes for
+      each part are listed above its picture. Tell me in the chat what to keep
+      or drop.
+    </p>
+
+    <!-- Content -->
+    <div class="block">
+      <h2>Content</h2>
+      <ul class="changes">
+        <li>
+          <b>Header line:</b> "The video, audio, image or document learners open
+          first."
+        </li>
+        <li>
+          <b>File rows:</b> "Change video" and "Add thumbnail" become helper
+          buttons (E) in sentence case.
+        </li>
+        <li>
+          <b>Settings panel:</b> Content type becomes a tidy four-way switch;
+          "Free preview" gets its switch on the same line as its name, with the
+          line under it.
+        </li>
+      </ul>
+      <div class="app">
+        <div class="top">
+          <span>← Curriculum</span><b>Modules: sharing code ✎</b
+          ><span class="dot"></span
+          ><span style="color: var(--text2)">Published</span
+          ><span class="sp"></span
+          ><button class="e">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+            >Preview as learner</button
+          ><button class="saved">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+            >
+              <path d="m3 8.5 3 3 7-7" /></svg
+            >All saved
+          </button>
+        </div>
+        <div class="row2">
+          <div>
+            <div class="ph">
+              <span class="tile" style="background: #3b82f6">▶</span>
+              <div>
+                <div class="h">Content</div>
+                <div class="purpose">
+                  The video, audio, image or document learners open first.
+                </div>
+                <div class="facts">
+                  Video · 10:00 <span><span class="dot"></span> Published</span>
+                </div>
+              </div>
+            </div>
+            <div class="body">
+              <div class="video"></div>
+              <div class="file">
+                <span class="ficon"></span>
+                <div>
+                  <b>lesson-2.mp4</b>
+                  <div class="small">1.0 MB · 10:00</div>
+                </div>
+                <span class="sp"></span><button class="e">Change video</button>
+              </div>
+              <div class="file">
+                <span class="ficon"></span>
+                <div>
+                  <b>No thumbnail</b>
+                  <div class="small">Best size: 1280 × 720</div>
+                </div>
+                <span class="sp"></span><button class="e">Add thumbnail</button>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <div>
+              <h4>Content type</h4>
+              <div class="seg">
+                <b class="on">Video</b><b>Audio</b><b>Image</b><b>Doc</b>
+              </div>
+              <div class="small" style="margin-top: 6px">
+                Learners see the one selected.
+              </div>
+            </div>
+            <div>
+              <h4>Visibility</h4>
+              <div class="seg"><b class="on">Published</b><b>Draft</b></div>
+            </div>
+            <div>
+              <div class="line">
+                <b style="font-weight: 600">Free preview</b
+                ><span class="sw"></span>
+              </div>
+              <div class="small">
+                People can watch it before they join the course.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Description -->
+    <div class="block">
+      <h2>Description</h2>
+      <ul class="changes">
+        <li><b>Header line:</b> "What learners read under the lesson."</li>
+        <li>
+          <b>Editor:</b> the formatting tools sit visibly at the top (today they
+          hide behind a small arrow at the bottom), and the box grows with the
+          text instead of a tall empty box.
+        </li>
+      </ul>
+      <div class="app">
+        <div class="ph">
+          <span class="tile" style="background: #64748b">≡</span>
+          <div>
+            <div class="h">Description</div>
+            <div class="purpose">What learners read under the lesson.</div>
+            <div class="facts">4 words · Saved</div>
+          </div>
+        </div>
+        <div class="body" style="max-width: 720px">
+          <div class="editor">
+            <div class="tools">
+              <span><b>B</b></span
+              ><span><i>I</i></span
+              ><span>🔗</span><span>•</span><span>1.</span><span>{ }</span
+              ><span class="sp" style="width: auto"></span
+              ><span style="width: auto">22 / 10000</span>
+            </div>
+            <div style="padding: 14px; min-height: 90px">
+              What lesson 2 teaches.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Resources -->
+    <div class="block">
+      <h2>Resources</h2>
+      <ul class="changes">
+        <li>
+          <b>Header line:</b> "Files learners can download, like slides or
+          starter code."
+        </li>
+        <li>
+          <b>Drop area:</b> full width, with a clear "Choose files" helper
+          button, instead of a narrow empty box.
+        </li>
+      </ul>
+      <div class="app">
+        <div class="ph">
+          <span class="tile" style="background: #14b8a6">⎘</span>
+          <div>
+            <div class="h">Resources</div>
+            <div class="purpose">
+              Files learners can download, like slides or starter code.
+            </div>
+            <div class="facts">No files yet</div>
+          </div>
+        </div>
+        <div class="body">
+          <div class="drop">
+            <span class="ficon" style="background: #24324d"></span>
+            <div>
+              <b>Drop files here</b>
+              <div class="small">Any file type. They are saved at once.</div>
+            </div>
+            <span class="sp"></span><button class="e">Choose files</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Notes -->
+    <div class="block">
+      <h2>Notes</h2>
+      <ul class="changes">
+        <li><b>Header line:</b> "The written lesson, one idea at a time."</li>
+        <li>
+          <b>Panel buttons:</b> "Publish note" uses the deep blue main button;
+          "Save" and "Preview" use helpers (E); "Save" becomes "All saved" with
+          a tick when nothing changed, instead of a faded grey box.
+        </li>
+        <li>
+          <b>Quiz card in the note:</b> "Open in quiz builder" becomes "Edit
+          quiz", which opens the same reading sheet as the Quiz part.
+        </li>
+      </ul>
+      <div class="app">
+        <div class="row2" style="grid-template-columns: 1fr 280px">
+          <div>
+            <div class="ph">
+              <span class="tile" style="background: #f59e0b">✎</span>
+              <div>
+                <div class="h">Notes</div>
+                <div class="purpose">
+                  The written lesson, one idea at a time.
+                </div>
+                <div class="facts">2 ideas · 1 quiz · 1 lab</div>
+              </div>
+            </div>
+            <div class="body" style="max-width: 560px">
+              <div class="small">Idea 1 of 2 · 35 words</div>
+              <div style="font-size: 16px; font-weight: 700">
+                How does a file share a function?
+              </div>
+              <div class="file">
+                <span class="small">CHECK YOURSELF</span
+                ><b>Modules: check yourself</b
+                ><span class="small">2 questions</span><span class="sp"></span
+                ><button class="e">Edit quiz</button>
+              </div>
+            </div>
+          </div>
+          <div class="side">
+            <div class="line"><b>This note</b></div>
+            <div class="small"><span class="dot"></span> Published</div>
+            <button class="p" style="justify-content: center">
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              >
+                <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+              >Publish note
+            </button>
+            <div style="display: flex; gap: 8px">
+              <button class="saved" style="flex: 1; justify-content: center">
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                >
+                  <path d="m3 8.5 3 3 7-7" /></svg
+                >All saved</button
+              ><button class="e" style="flex: 1; justify-content: center">
+                Preview</button
+              ><button class="e">⋯</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Practice -->
+    <div class="block">
+      <h2>Practice</h2>
+      <ul class="changes">
+        <li>
+          <b>Header line:</b> "Coding labs learners solve after the lesson."
+        </li>
+        <li>
+          <b>Opening:</b> the first lab opens by itself instead of an empty
+          "Choose a lab" area.
+        </li>
+        <li><b>"New lab":</b> uses the helper button (E).</li>
+      </ul>
+      <div class="app">
+        <div class="ph">
+          <span class="tile" style="background: #22c55e">&lt;/&gt;</span>
+          <div>
+            <div class="h">Practice</div>
+            <div class="purpose">
+              Coding labs learners solve after the lesson.
+            </div>
+            <div class="facts">2 labs · 2 live</div>
+          </div>
+        </div>
+        <div class="row2" style="grid-template-columns: 240px 1fr">
+          <div
+            style="
+              background: var(--canvas);
+              padding: 12px;
+              display: grid;
+              gap: 4px;
+              align-content: start;
+            "
+          >
+            <button class="e" style="justify-content: center">+ New lab</button>
+            <div class="lab on">
+              <span class="num">1</span>
+              <div>
+                <b>Find a file's extension</b>
+                <div class="small">
+                  Function <span class="lvl">Easy</span>
+                  <span class="dot"></span> Live
+                </div>
+              </div>
+            </div>
+            <div class="lab">
+              <span class="num">2</span>
+              <div>
+                <b>Share an add function</b>
+                <div class="small">
+                  Function <span class="lvl">Easy</span>
+                  <span class="dot"></span> Live
+                </div>
+                <div class="small" style="color: var(--amber)">
+                  Only in notes
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="body">
+            <div style="font-size: 16px; font-weight: 700">
+              Find a file's extension
+            </div>
+            <div class="small">
+              <span class="dot"></span> Live · Version 1 · Function · JavaScript
+            </div>
+            <div style="display: flex; gap: 8px">
+              <button class="e">Try as student</button
+              ><button class="e">Check tests</button><span class="sp"></span
+              ><button class="p">Publish version 2</button>
+            </div>
+            <div
+              style="
+                height: 110px;
+                border-radius: 10px;
+                background: var(--canvas);
+              "
+            ></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

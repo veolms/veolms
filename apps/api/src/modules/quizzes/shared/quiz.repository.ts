@@ -27,6 +27,7 @@ const ASSIGNMENT_COLUMNS = [
   "feedback_mode",
   "available_from",
   "available_until",
+  "deleted_at",
 ] as const;
 
 export async function findQuiz(database: DatabaseExecutor, quizId: string) {
@@ -35,6 +36,18 @@ export async function findQuiz(database: DatabaseExecutor, quizId: string) {
     .select(QUIZ_COLUMNS)
     .where("id", "=", quizId)
     .where("deleted_at", "is", null)
+    .executeTakeFirst();
+}
+
+/** As `findQuiz`, a deleted quiz included: what a restore starts from. */
+export async function findQuizWithDeleted(
+  database: DatabaseExecutor,
+  quizId: string,
+) {
+  return await database
+    .selectFrom("quizzes")
+    .select([...QUIZ_COLUMNS, "deleted_at"])
+    .where("id", "=", quizId)
     .executeTakeFirst();
 }
 
@@ -145,7 +158,30 @@ export async function listQuizSummaries(
   scope: QuizOwnerScope,
 ) {
   let query = database
+    // Every quiz a published note links: a quiz block anywhere in the copy
+    // learners read (inside toggles, ideas and their folds too). Read once
+    // for the whole list, not once per quiz. A deleted lesson's or course's
+    // notes stay in the table but no learner reaches them, so they don't count.
+    .with("note_quizzes", (db) =>
+      db
+        .selectFrom("course_lesson_notes as n")
+        .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+        .innerJoin("courses as c", "c.id", "l.course_id")
+        .select(
+          sql<string>`jsonb_path_query(n.published_doc, 'lax $.** ? (@.type == "quiz").quizId') #>> '{}'`.as(
+            "quiz_id",
+          ),
+        )
+        .where("n.published_doc", "is not", null)
+        .where("n.deleted_at", "is", null)
+        .where("l.deleted_at", "is", null)
+        .where("c.deleted_at", "is", null)
+        .distinct(),
+    )
     .selectFrom("quizzes as q")
+    .leftJoin("note_quizzes as nq", (join) =>
+      join.on(sql<boolean>`nq.quiz_id = q.id::text`),
+    )
     .select((eb) => [
       "q.id",
       "q.title",
@@ -174,6 +210,8 @@ export async function listQuizSummaries(
           ),
         )
         .as("question_count"),
+      // A published note links it (the set is found once, above).
+      sql<boolean>`nq.quiz_id is not null`.as("in_note"),
     ])
     .where("q.deleted_at", "is", null);
   query =
@@ -249,18 +287,66 @@ export async function updateQuiz(
     .executeTakeFirstOrThrow();
 }
 
+/**
+ * Takes the quiz's row for this transaction. Publish and hide take it first,
+ * so they work one at a time per quiz and each reads what the other left.
+ */
+export async function lockQuiz(database: DatabaseExecutor, quizId: string) {
+  return await database
+    .selectFrom("quizzes")
+    .select("id")
+    .where("id", "=", quizId)
+    .where("deleted_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
 export async function softDeleteQuiz(
+  database: DatabaseExecutor,
+  quizId: string,
+  deletedAt: Date,
+) {
+  // The status is kept (`deleted_at` hides the quiz), so a restore brings it
+  // back shown or hidden as it was. Quizzes deleted before that are
+  // "archived".
+  return await database
+    .updateTable("quizzes")
+    .set({ deleted_at: deletedAt, updated_at: deletedAt })
+    .where("id", "=", quizId)
+    // A quiz a delete has just finished with keeps that delete's time, which
+    // its links and lessons carry, so a restore finds them.
+    .where("deleted_at", "is", null)
+    .execute();
+}
+
+/**
+ * The deleted quiz, locked until the restore commits; undefined when it is
+ * not deleted, so a restore sent twice finds nothing the second time.
+ */
+export async function lockDeletedQuiz(
   database: DatabaseExecutor,
   quizId: string,
 ) {
   return await database
-    .updateTable("quizzes")
-    .set({
-      status: "archived",
-      deleted_at: new Date(),
-      updated_at: new Date(),
-    })
+    .selectFrom("quizzes")
+    .select(["status", "deleted_at"])
     .where("id", "=", quizId)
+    .where("deleted_at", "is not", null)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+/** Brings a deleted quiz back, shown to learners or kept as a draft. */
+export async function restoreQuiz(
+  database: DatabaseExecutor,
+  quizId: string,
+  status: "draft" | "published",
+) {
+  await database
+    .updateTable("quizzes")
+    .set({ status, deleted_at: null, updated_at: new Date() })
+    .where("id", "=", quizId)
+    .where("deleted_at", "is not", null)
     .execute();
 }
 
@@ -429,6 +515,7 @@ export async function listOptions(
       "question_id",
       "option_text",
       "is_correct",
+      "feedback",
       "weight",
       "position",
     ])
@@ -464,15 +551,20 @@ export async function listOptionRefs(
     .execute();
 }
 
-/** Options with the answer key, for grading and for a closed attempt's result. */
+/**
+ * Options with the answer key, for grading and for a closed attempt's
+ * result. Each option's reason is read only when the result will show it.
+ */
 export async function listKeyOptions(
   database: DatabaseExecutor,
   questionIds: readonly string[],
+  include: { feedback: boolean } = { feedback: false },
 ) {
   if (questionIds.length === 0) return [];
   return await database
     .selectFrom("quiz_question_options")
     .select(["id", "question_id", "option_text", "is_correct"])
+    .$if(include.feedback, (qb) => qb.select("feedback"))
     .where("question_id", "in", questionIds)
     .orderBy("position", "asc")
     .execute();
@@ -518,6 +610,97 @@ export async function softDeleteQuestion(
     .execute();
 }
 
+/** A question of this quiz, deleted or not, with its version. */
+export async function findQuestionWithDeleted(
+  database: DatabaseExecutor,
+  quizId: string,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .innerJoin(
+      "quiz_versions",
+      "quiz_versions.id",
+      "quiz_questions.quiz_version_id",
+    )
+    .select([
+      "quiz_questions.id",
+      "quiz_questions.quiz_version_id",
+      "quiz_questions.position",
+      "quiz_questions.prompt",
+      "quiz_questions.deleted_at",
+      "quiz_versions.published_at",
+    ])
+    .where("quiz_versions.quiz_id", "=", quizId)
+    .where("quiz_questions.id", "=", questionId)
+    .executeTakeFirst();
+}
+
+/**
+ * The copies made of a question in this quiz's later versions (a copy
+ * records the id it was made from), deleted ones included, each with
+ * whether its version is published.
+ */
+export async function listQuestionCopies(
+  database: DatabaseExecutor,
+  quizId: string,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .innerJoin(
+      "quiz_versions",
+      "quiz_versions.id",
+      "quiz_questions.quiz_version_id",
+    )
+    .select([
+      "quiz_questions.id",
+      "quiz_questions.deleted_at",
+      "quiz_versions.published_at",
+    ])
+    .where("quiz_versions.quiz_id", "=", quizId)
+    .where(
+      sql<string>`quiz_questions.configuration->>'sourceQuestionId'`,
+      "=",
+      questionId,
+    )
+    .execute();
+}
+
+/** A version's questions, deleted ones included, in authored order. */
+export async function listQuestionsWithDeleted(
+  database: DatabaseExecutor,
+  versionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions")
+    .select(["id", "position", "prompt", "configuration", "deleted_at"])
+    .where("quiz_version_id", "=", versionId)
+    .orderBy("position", "asc")
+    .execute();
+}
+
+/**
+ * Keeps the question's place, unless a live question took it since: then it
+ * goes after the last one (the same rule as a restored section or lesson).
+ */
+export async function restoreQuestion(
+  database: DatabaseExecutor,
+  questionId: string,
+) {
+  await sql`
+    update quiz_questions q set deleted_at = null, updated_at = ${new Date()},
+      position = case
+        when exists (select 1 from quiz_questions o
+          where o.quiz_version_id = q.quiz_version_id and o.deleted_at is null
+            and o.id <> q.id and o.position = q.position)
+        then (select coalesce(max(o.position), -1) + 1 from quiz_questions o
+          where o.quiz_version_id = q.quiz_version_id and o.deleted_at is null
+            and o.id <> q.id)
+        else q.position end
+    where q.id = ${questionId}`.execute(database);
+}
+
 export async function insertOptions(
   database: DatabaseExecutor,
   values: Insertable<Database["quiz_question_options"]>[],
@@ -547,6 +730,24 @@ export async function findAssignment(
     .executeTakeFirst();
 }
 
+/**
+ * Locks a live assignment against removal until the transaction ends, and
+ * says whether it is still live. A removal waits for the lock holder.
+ */
+export async function lockLiveAssignment(
+  database: DatabaseExecutor,
+  assignmentId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("quiz_assignments")
+    .select("id")
+    .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 export async function lessonHasAssignment(
   database: DatabaseExecutor,
   lessonId: string,
@@ -555,6 +756,7 @@ export async function lessonHasAssignment(
     .selectFrom("quiz_assignments")
     .select("id")
     .where("lesson_id", "=", lessonId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
   return Boolean(row);
 }
@@ -567,6 +769,7 @@ export async function listAssignmentsForCourse(
     .selectFrom("quiz_assignments")
     .select(ASSIGNMENT_COLUMNS)
     .where("course_id", "=", courseId)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -589,6 +792,7 @@ export async function listAssignmentsForCourses(
       "available_until",
     ])
     .where("course_id", "in", courseIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -661,6 +865,7 @@ export async function listAssignmentsForQuizzes(
     .selectFrom("quiz_assignments")
     .select(ASSIGNMENT_COLUMNS)
     .where("quiz_id", "in", quizIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -675,6 +880,7 @@ export async function listAssignmentRefsForQuizzes(
     .selectFrom("quiz_assignments")
     .select(["id", "quiz_id", "lesson_id", "course_id"])
     .where("quiz_id", "in", quizIds)
+    .where("deleted_at", "is", null)
     .orderBy("created_at", "asc")
     .execute();
 }
@@ -699,16 +905,18 @@ export async function updateAssignment(
     .updateTable("quiz_assignments")
     .set({ ...values, updated_at: new Date() })
     .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
     .returning(ASSIGNMENT_COLUMNS)
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
 }
 
 /**
- * Attempts on these assignments made by learners — everyone except the
- * acting author and the owner of the course the quiz sits in, whose own
- * trial runs should not stand in the way of removing a quiz.
+ * How many different learners have attempted these assignments: everyone
+ * except the acting author and the owner of the course the quiz sits in,
+ * whose own trial runs are not "learners". Only live (not removed) links are
+ * counted, whatever ids are passed.
  */
-export async function countLearnerAttempts(
+export async function countLearnerAttemptingUsers(
   database: DatabaseExecutor,
   input: { assignmentIds: readonly string[]; actorId: string },
 ): Promise<number> {
@@ -721,58 +929,207 @@ export async function countLearnerAttempts(
       "quiz_attempts.assignment_id",
     )
     .innerJoin("courses", "courses.id", "quiz_assignments.course_id")
-    .select(({ fn }) => fn.countAll<string>().as("count"))
+    .select(({ fn }) =>
+      fn.count<string>("quiz_attempts.user_id").distinct().as("count"),
+    )
     .where("quiz_attempts.assignment_id", "in", [...input.assignmentIds])
+    .where("quiz_assignments.deleted_at", "is", null)
     .where("quiz_attempts.user_id", "<>", input.actorId)
     .whereRef("quiz_attempts.user_id", "<>", "courses.creator_id")
     .executeTakeFirst();
   return Number(row?.count ?? 0);
 }
 
-export async function deleteAssignment(
+/**
+ * Takes a quiz off a lesson without erasing anything: the link is marked
+ * removed and its attempts, answers and scores stay. Removing a removed link
+ * does nothing and returns 0, so a second concurrent remove can stop.
+ */
+export async function removeAssignment(
   database: DatabaseExecutor,
   assignmentId: string,
-) {
-  return await database
-    .deleteFrom("quiz_assignments")
+): Promise<number> {
+  const now = new Date();
+  const result = await database
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: now, updated_at: now })
     .where("id", "=", assignmentId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
+  return Number(result.numUpdatedRows);
 }
 
-export async function deleteAssignmentsByQuizId(
+/**
+ * As `removeAssignment`, for every live link of one quiz. Returns exactly the
+ * links this statement removed, so callers clean up those and no others.
+ */
+export async function removeAssignmentsByQuizId(
   database: DatabaseExecutor,
   quizId: string,
+  now: Date = new Date(),
 ) {
   return await database
-    .deleteFrom("quiz_assignments")
+    .updateTable("quiz_assignments")
+    .set({ deleted_at: now, updated_at: now })
     .where("quiz_id", "=", quizId)
+    .where("deleted_at", "is", null)
+    .returning(["id", "lesson_id", "course_id"])
     .execute();
 }
 
-/** Turns a quiz lesson back into a video lesson; other lessons are left alone. */
-export async function revertQuizLessonToVideo(
+/**
+ * Undoes `removeAssignmentsByQuizId` for the links removed at `removedAt`:
+ * each comes back, unless its lesson has another link now. Returns the
+ * lesson ids it brought back.
+ */
+export async function reviveRemovedAssignments(
   database: DatabaseExecutor,
-  lessonId: string,
-) {
+  quizId: string,
+  removedAt: Date,
+): Promise<{ lesson_id: string; course_id: string }[]> {
+  const rows = await sql<{ lesson_id: string; course_id: string }>`
+    update quiz_assignments a set deleted_at = null, updated_at = now()
+    where a.quiz_id = ${quizId} and a.deleted_at = ${removedAt}
+      and a.lesson_id is not null
+      and not exists (select 1 from quiz_assignments o
+        where o.lesson_id = a.lesson_id and o.deleted_at is null)
+    returning a.lesson_id, a.course_id`.execute(database);
+  return rows.rows;
+}
+
+/**
+ * Closes every in-progress attempt on these assignments as expired. No score
+ * is written and the saved answers stay, so a removed quiz is never graded
+ * and the overdue reaper never meets it.
+ */
+export async function expireOpenAttemptsOnAssignments(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+  now: Date,
+): Promise<void> {
+  if (assignmentIds.length === 0) return;
   await database
-    .updateTable("course_lessons")
-    .set({ content_type: "video", updated_at: new Date() })
-    .where("id", "=", lessonId)
-    .where("content_type", "=", "quiz")
+    .updateTable("quiz_attempts")
+    .set({ status: "expired", updated_at: now })
+    .where("assignment_id", "in", [...assignmentIds])
+    .where("status", "=", "in_progress")
     .execute();
 }
 
-/** As `revertQuizLessonToVideo`, for several lessons in one statement. */
-export async function revertQuizLessonsToVideo(
+/**
+ * Drops the notices about these assignments that are still waiting in the
+ * queue: "new quiz" for the assignment, and the pass or fail result of each
+ * attempt on it. Once a notice has been turned into an in-app notice, email
+ * or push, it is out of the queue and cannot be taken back.
+ */
+export async function cancelQueuedQuizNotices(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<void> {
+  if (assignmentIds.length === 0) return;
+  await sql`
+    delete from outbox_events e
+    using quiz_attempts a
+    where a.assignment_id in (${sql.join([...assignmentIds])})
+      and e.status = 'pending'
+      and e.dedupe_key in ('quiz:passed:' || a.id, 'quiz:failed_final:' || a.id)`.execute(
+    database,
+  );
+  await database
+    .deleteFrom("outbox_events")
+    .where("status", "=", "pending")
+    .where(
+      "dedupe_key",
+      "in",
+      assignmentIds.map((id) => `quiz:assigned:${id}`),
+    )
+    .execute();
+}
+
+/**
+ * Takes a taken-off quiz out of its lessons: a quiz lesson becomes a video
+ * lesson (other lessons are left alone), and one left with nothing in it is
+ * hidden from learners. Staff still see it in the editor, unpublished.
+ * "Nothing" is no video, no reading text, no file, no note text. The
+ * description only says what the lesson is about, so it does not count. A
+ * learner's finished lesson keeps its stored progress, and the course's
+ * counts leave a hidden lesson out of both sides.
+ *
+ * The lessons changed are stamped `revertedAt` (a lesson that was hidden too,
+ * one millisecond later), so a restore of the quiz can tell them from lessons
+ * that were video lessons all along, and which of them it hid.
+ */
+export async function takeQuizOutOfLessons(
   database: DatabaseExecutor,
   lessonIds: string[],
+  revertedAt: Date = new Date(),
 ) {
-  await database
+  if (lessonIds.length === 0) return;
+  const reverted = await database
     .updateTable("course_lessons")
-    .set({ content_type: "video", updated_at: new Date() })
+    .set({ content_type: "video", updated_at: revertedAt })
     .where("id", "in", lessonIds)
     .where("content_type", "=", "quiz")
+    .returning("id")
     .execute();
+  if (reverted.length === 0) return;
+  await sql`
+    update course_lessons l set is_published = false,
+      updated_at = ${new Date(revertedAt.getTime() + 1)},
+      details_version = l.details_version + 1
+    where l.id in (${sql.join(reverted.map((row) => row.id))})
+      and l.is_published
+      and l.content_media_id is null
+      and not exists (select 1 from course_lesson_contents c
+        where c.lesson_id = l.id
+          and (c.media_id is not null or coalesce(c.body, '') !~ '^\\s*$'))
+      and not exists (select 1 from lesson_resources r
+        where r.lesson_id = l.id and r.deleted_at is null)
+      and not exists (select 1 from course_lesson_notes n
+        where n.lesson_id = l.id and n.published_doc is not null
+          and n.deleted_at is null)
+      and not exists (select 1 from coding_assignments a
+        join coding_exercises e on e.id = a.exercise_id
+          and e.deleted_at is null
+        where a.lesson_id = l.id)`.execute(database);
+}
+
+/**
+ * Undoes `takeQuizOutOfLessons`: of these lessons, those it turned into video
+ * lessons at `revertedAt` and that were not changed since become quiz lessons
+ * again, and those it also hid (stamped one millisecond later) are shown to
+ * learners again. A lesson whose link came back (`linkedLessonIds`) and that
+ * is still a video lesson with no video becomes a quiz lesson even when it
+ * was changed since (renamed, say); it stays hidden, since nothing says
+ * whether the person hid it.
+ */
+export async function restoreRevertedQuizLessons(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+  revertedAt: Date,
+  linkedLessonIds: ReadonlySet<string> = new Set(),
+) {
+  if (lessonIds.length === 0) return;
+  // Relies on `deleteQuiz` writing one stamp to both quizzes.deleted_at and
+  // course_lessons.updated_at.
+  const hiddenAt = new Date(revertedAt.getTime() + 1);
+  await sql`
+    update course_lessons set content_type = 'quiz',
+      is_published = is_published or updated_at = ${hiddenAt},
+      updated_at = now(), details_version = details_version + 1
+    where id in (${sql.join([...lessonIds])})
+      and content_type = 'video'
+      and (updated_at in (${revertedAt}, ${hiddenAt})
+        ${
+          linkedLessonIds.size > 0
+            ? // Changed since the delete (renamed, say): its stamp is gone, so
+              // a link that came back stands in for it. A lesson not touched
+              // since the delete has no stamp because the delete left it as
+              // it was (a video lesson with a quiz beside it), and stays so.
+              sql`or (updated_at > ${hiddenAt} and content_media_id is null
+                and id in (${sql.join([...linkedLessonIds])}))`
+            : sql``
+        })`.execute(database);
 }
 
 /** The learner's most recent attempts, newest first, for their history. */
@@ -784,15 +1141,21 @@ export async function listAttemptHistory(
   return await database
     .selectFrom("quiz_attempts")
     .select([
-      "id",
-      "attempt_number",
-      "status",
-      "score_percentage",
-      "is_passed",
-      "submitted_at",
+      "quiz_attempts.id",
+      "quiz_attempts.attempt_number",
+      "quiz_attempts.status",
+      "quiz_attempts.score_percentage",
+      "quiz_attempts.is_passed",
+      "quiz_attempts.submitted_at",
     ])
-    .where("user_id", "=", userId)
-    .orderBy("created_at", "desc")
+    .where("quiz_attempts.user_id", "=", userId)
+    .where("quiz_attempts.assignment_id", "in", (eb) =>
+      eb
+        .selectFrom("quiz_assignments")
+        .select("quiz_assignments.id")
+        .where("quiz_assignments.deleted_at", "is", null),
+    )
+    .orderBy("quiz_attempts.created_at", "desc")
     .limit(limit)
     .execute();
 }
@@ -869,36 +1232,23 @@ export async function findAttemptForUpdate(
 }
 
 /**
- * Removes the attempts on an assignment that are still open on a version the
- * assignment no longer uses, and says how many there were.
- *
- * An attempt keeps the questions it was started with. When the assignment
- * moves to a newer version, a learner who has not handed their attempt in
- * would otherwise finish, and be graded on, the questions the author has
- * just replaced. Their open attempt goes (its saved answers with it, by
- * cascade), and the next time they open the quiz they start on the current
- * version without having used up an attempt.
- *
- * Attempts that are handed in, graded or expired are never touched, and
- * neither is one whose own time has already run out: that one is closed and
- * graded as it stands.
+ * Locks an attempt for update, taking its link's share lock first (lock order
+ * is always link before attempt, as in a removal). `linkLive` says whether the
+ * link was still live when locked; a removed link is not locked.
  */
-export async function deleteOpenAttemptsOnOtherVersions(
+export async function lockAttemptForUpdate(
   database: DatabaseExecutor,
-  assignmentId: string,
-  currentVersionId: string,
-  now: Date,
+  attemptId: string,
 ) {
-  const result = await database
-    .deleteFrom("quiz_attempts")
-    .where("assignment_id", "=", assignmentId)
-    .where("status", "=", "in_progress")
-    .where("quiz_version_id", "<>", currentVersionId)
-    .where((eb) =>
-      eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]),
-    )
+  const head = await database
+    .selectFrom("quiz_attempts")
+    .select("assignment_id")
+    .where("id", "=", attemptId)
     .executeTakeFirst();
-  return Number(result.numDeletedRows);
+  if (!head) return undefined;
+  const linkLive = await lockLiveAssignment(database, head.assignment_id);
+  const attempt = await findAttemptForUpdate(database, attemptId);
+  return attempt ? { attempt, linkLive } : undefined;
 }
 
 export async function findActiveAttempt(
@@ -1296,6 +1646,25 @@ export async function listVersionPointTotals(
     .execute();
 }
 
+/** How many questions each of these versions has, in one query. */
+export async function countQuestionsByVersion(
+  database: DatabaseExecutor,
+  versionIds: readonly string[],
+) {
+  if (versionIds.length === 0) return new Map<string, number>();
+  const rows = await database
+    .selectFrom("quiz_questions")
+    .select(({ fn }) => [
+      "quiz_version_id as versionId",
+      fn.countAll<string>().as("total"),
+    ])
+    .where("quiz_version_id", "in", [...versionIds])
+    .where("deleted_at", "is", null)
+    .groupBy("quiz_version_id")
+    .execute();
+  return new Map(rows.map((row) => [row.versionId, Number(row.total)]));
+}
+
 /**
  * Passed attempts, each with the lesson its quiz is assigned to. The one
  * place "passed a lesson's quiz" is defined: a graded attempt marked passed.
@@ -1324,20 +1693,57 @@ export async function listPassedLessonIds(
     .distinct()
     .where("quiz_attempts.user_id", "=", userId)
     .where("quiz_assignments.lesson_id", "in", [...lessonIds])
+    .where("quiz_assignments.deleted_at", "is", null)
     .execute();
   return rows.map((row) => row.lessonId);
 }
 
-/** The learners who have a passed attempt on the quiz of this lesson. */
+/**
+ * Records a quiz lesson as finished for a learner who passed its quiz, and
+ * says whether this is the first time. A lesson that is not a quiz lesson
+ * (a video lesson with a quiz beside it) is left alone: its progress is the
+ * video's. Stored progress only rises, so a repeat changes nothing.
+ */
+export async function finishQuizLesson(
+  database: DatabaseExecutor,
+  input: { userId: string; courseId: string; lessonId: string; now: Date },
+): Promise<boolean> {
+  const result = await sql<{ newly_finished: boolean }>`
+    insert into learning_progress
+      (id, user_id, course_id, lesson_id, progress_percent, created_at, updated_at)
+    select gen_random_uuid(), ${input.userId}::uuid, ${input.courseId}::uuid, l.id, 100, ${input.now}::timestamptz, ${input.now}::timestamptz
+    from course_lessons l
+    where l.id = ${input.lessonId}::uuid and l.content_type = 'quiz'
+      -- Only someone who holds the course: a free-preview quiz can be taken by anyone.
+      and exists (select 1 from access_grants g
+        where g.user_id = ${input.userId}::uuid and g.course_id = ${input.courseId}::uuid
+          and g.status = 'active' and (g.valid_until is null or g.valid_until >= ${input.now}::timestamptz))
+    on conflict (user_id, course_id, lesson_id) do update set
+      progress_percent = GREATEST(learning_progress.progress_percent, 100),
+      updated_at = EXCLUDED.updated_at
+    -- A lesson already at 100 is left alone: its time stamp feeds the watch-time allowance.
+    where learning_progress.progress_percent < 100
+    returning (old.progress_percent is null or old.progress_percent < 99.5) as newly_finished`.execute(
+    database,
+  );
+  return result.rows[0]?.newly_finished === true;
+}
+
+/**
+ * The learners who have a passed attempt on the quiz of this lesson.
+ * `liveOnly` counts only the quiz the lesson holds now, not one taken off.
+ */
 export async function listLearnerIdsWhoPassedLesson(
   database: DatabaseExecutor,
   lessonId: string,
+  liveOnly = false,
 ): Promise<string[]> {
-  const rows = await passedAttemptsWithLesson(database)
+  let query = passedAttemptsWithLesson(database)
     .select("quiz_attempts.user_id as userId")
     .distinct()
-    .where("quiz_assignments.lesson_id", "=", lessonId)
-    .execute();
+    .where("quiz_assignments.lesson_id", "=", lessonId);
+  if (liveOnly) query = query.where("quiz_assignments.deleted_at", "is", null);
+  const rows = await query.execute();
   return rows.map((row) => row.userId);
 }
 
@@ -1354,6 +1760,12 @@ export async function listOverdueAttempts(
     .selectFrom("quiz_attempts")
     .select(["id", "user_id", "assignment_id", "attempt_number"])
     .where("status", "=", "in_progress")
+    .where("assignment_id", "in", (eb) =>
+      eb
+        .selectFrom("quiz_assignments")
+        .select("quiz_assignments.id")
+        .where("quiz_assignments.deleted_at", "is", null),
+    )
     .where((eb) =>
       eb.or([
         eb.and([
@@ -1374,4 +1786,233 @@ export async function listOverdueAttempts(
     .orderBy("started_at", "asc")
     .limit(limit)
     .execute();
+}
+
+/**
+ * The quizzes a note can use, in one query: the academy's live, published
+ * quizzes with a published version, no assignment, no short-answer question
+ * and at most `maxQuestions` questions in that version. Newest first. Must
+ * agree with `noteQuizProblem`.
+ */
+export async function listNoteUsableQuizzes(
+  database: DatabaseExecutor,
+  academyId: string,
+  maxQuestions: number,
+  limit: number,
+) {
+  return await database
+    .selectFrom("quizzes as q")
+    .innerJoin("quiz_versions as v", (join) =>
+      join.onRef("v.quiz_id", "=", "q.id").on("v.published_at", "is not", null),
+    )
+    .where((eb) =>
+      eb(
+        "v.version_number",
+        "=",
+        eb
+          .selectFrom("quiz_versions as pv")
+          .select((inner) => inner.fn.max("pv.version_number").as("latest"))
+          .whereRef("pv.quiz_id", "=", "q.id")
+          .where("pv.published_at", "is not", null),
+      ),
+    )
+    .select((eb) => [
+      "q.id",
+      "q.title",
+      "q.creator_id",
+      eb
+        .selectFrom("quiz_questions as qq")
+        .select(({ fn }) => fn.countAll<string>().as("count"))
+        .whereRef("qq.quiz_version_id", "=", "v.id")
+        .where("qq.deleted_at", "is", null)
+        .as("question_count"),
+    ])
+    .where("q.academy_id", "=", academyId)
+    .where("q.deleted_at", "is", null)
+    .where("q.status", "=", "published")
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_assignments as qa")
+            .select("qa.id")
+            .whereRef("qa.quiz_id", "=", "q.id")
+            .where("qa.deleted_at", "is", null),
+        ),
+      ),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("quiz_questions as sq")
+            .select("sq.id")
+            .whereRef("sq.quiz_version_id", "=", "v.id")
+            .where("sq.deleted_at", "is", null)
+            .where("sq.question_type", "=", "short_answer"),
+        ),
+      ),
+    )
+    .where(
+      sql<boolean>`(select count(*) from quiz_questions cq where cq.quiz_version_id = v.id and cq.deleted_at is null) <= ${maxQuestions}`,
+    )
+    .orderBy("q.updated_at", "desc")
+    .limit(limit)
+    .execute();
+}
+
+/* ------------------------------------------------------------------- uses */
+
+/** Lessons the quiz is attached to; deleted lessons and courses left out. */
+export async function countQuizLessons(
+  database: DatabaseExecutor,
+  quizId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("quiz_assignments as qa")
+    .innerJoin("course_lessons as l", "l.id", "qa.lesson_id")
+    .innerJoin("courses as c", "c.id", "l.course_id")
+    .select(sql<number>`count(distinct qa.lesson_id)::int`.as("count"))
+    .where("qa.quiz_id", "=", quizId)
+    // A link taken off the lesson is no longer a use.
+    .where("qa.deleted_at", "is", null)
+    .where("l.deleted_at", "is", null)
+    .where("c.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/**
+ * Whether the course uses the quiz: attached to one of its lessons, or shown
+ * in the notes (draft or published copy) of one of its live lessons.
+ */
+export async function isQuizInCourse(
+  database: DatabaseExecutor,
+  quizId: string,
+  courseId: string,
+): Promise<boolean> {
+  const vars = sql`jsonb_build_object('id', ${quizId}::text)`;
+  const path = sql`'lax $.** ? (@.type == "quiz" && @.quizId == $id)'`;
+  const row = await database
+    .selectNoFrom((eb) => [
+      eb
+        .or([
+          eb.exists(
+            eb
+              .selectFrom("quiz_assignments as qa")
+              .select("qa.id")
+              .where("qa.quiz_id", "=", quizId)
+              .where("qa.course_id", "=", courseId)
+              .where("qa.deleted_at", "is", null),
+          ),
+          eb.exists(
+            eb
+              .selectFrom("course_lesson_notes as n")
+              .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+              .select("n.lesson_id")
+              .where("l.course_id", "=", courseId)
+              .where("l.deleted_at", "is", null)
+              .where("n.deleted_at", "is", null)
+              .where(
+                sql<boolean>`(jsonb_path_exists(n.doc, ${path}, ${vars}) or coalesce(jsonb_path_exists(n.published_doc, ${path}, ${vars}), false))`,
+              ),
+          ),
+        ])
+        .as("found"),
+    ])
+    .executeTakeFirst();
+  return Boolean(row?.found);
+}
+
+/**
+ * Learners who sent an attempt at the quiz. Like `countLearnerAttempts`,
+ * the one asking and the course's creator are not learners here.
+ */
+export async function countQuizLearnersAnswered(
+  database: DatabaseExecutor,
+  quizId: string,
+  actorId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("quiz_attempts as a")
+    .innerJoin("quiz_assignments as qa", "qa.id", "a.assignment_id")
+    .innerJoin("courses as c", "c.id", "qa.course_id")
+    .select(sql<number>`count(distinct a.user_id)::int`.as("count"))
+    .where("qa.quiz_id", "=", quizId)
+    .where("a.submitted_at", "is not", null)
+    .where("a.user_id", "<>", actorId)
+    .where(sql<boolean>`a.user_id is distinct from c.creator_id`)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** A question that is not deleted, of a quiz that is not deleted. */
+export async function findLiveQuestion(
+  database: DatabaseExecutor,
+  questionId: string,
+) {
+  return await database
+    .selectFrom("quiz_questions as qq")
+    .innerJoin("quiz_versions as v", "v.id", "qq.quiz_version_id")
+    .innerJoin("quizzes as q", "q.id", "v.quiz_id")
+    .select(["qq.id", "q.id as quiz_id"])
+    .where("qq.id", "=", questionId)
+    .where("qq.deleted_at", "is", null)
+    .where("q.deleted_at", "is", null)
+    .executeTakeFirst();
+}
+
+/**
+ * Learners who answered the question: in this version, or in the published
+ * versions it was copied from (a draft's copy keeps `sourceQuestionId`, so
+ * the copies are followed back to the first). Like `countLearnerAttempts`,
+ * the one asking and the course's creator are not learners here.
+ */
+export async function countQuestionLearnersAnswered(
+  database: DatabaseExecutor,
+  questionId: string,
+  actorId: string,
+): Promise<number> {
+  const { rows } = await sql<{ count: number }>`
+    with recursive copied_from(id) as (
+      select ${questionId}::uuid
+      union
+      select (qq.configuration->>'sourceQuestionId')::uuid
+      from quiz_questions qq
+      join copied_from on qq.id = copied_from.id
+      where qq.configuration->>'sourceQuestionId' is not null
+    )
+    select count(distinct a.user_id)::int as count
+    from quiz_attempt_answers ans
+    join quiz_attempts a on a.id = ans.attempt_id
+    join quiz_assignments qa on qa.id = a.assignment_id
+    join courses c on c.id = qa.course_id
+    where ans.question_id in (select id from copied_from)
+      -- "Submit anyway" writes a blank row for a question with nothing saved:
+      -- the same test as hasQuizAnswer.
+      and (coalesce(jsonb_array_length(
+            case when jsonb_typeof(ans.response_value::jsonb->'selectedOptionIds') = 'array'
+              then ans.response_value::jsonb->'selectedOptionIds' end), 0) > 0
+        or ans.response_value::jsonb->>'textResponse' ~ '\\S')
+      and a.user_id <> ${actorId}::uuid
+      and a.user_id is distinct from c.creator_id
+  `.execute(database);
+  return rows[0]?.count ?? 0;
+}
+
+/** Quizzes, not deleted, attached to any of these lessons. */
+export async function countLessonQuizzes(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+): Promise<number> {
+  if (lessonIds.length === 0) return 0;
+  const row = await database
+    .selectFrom("quiz_assignments as qa")
+    .innerJoin("quizzes as q", "q.id", "qa.quiz_id")
+    .select(sql<number>`count(distinct qa.quiz_id)::int`.as("count"))
+    .where("qa.lesson_id", "in", [...lessonIds])
+    .where("qa.deleted_at", "is", null)
+    .where("q.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
 }

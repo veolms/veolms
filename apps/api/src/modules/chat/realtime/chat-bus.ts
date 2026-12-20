@@ -28,6 +28,9 @@
  *   s|<roomId>|<deliveredSeq>|<readSeq>            a group's "everyone has
  *                                                  received / read up to"
  *   l|<userId>|<1|0>|<lastSeenMs>|<roomId>,…       presence, to their private chats
+ *   c|<roomId>|<json>                              an assistant card changed
+ *                                                  (assistant.card SSE data;
+ *                                                  change null when too big)
  *   d|-|<json [[roomId,userId,readSeq,deliveredSeq,isDirect,hideRead],…]>
  *                                                  receipts (hideRead: read
  *                                                  receipts off, private chat)
@@ -51,6 +54,14 @@ export type ChatBusEvent =
   | { type: "room"; roomId: string; eventSeq: number }
   | { type: "added" | "removed"; roomId: string; userIds: string[] }
   | { type: "opened"; roomId: string }
+  | {
+      type: "assistant_card";
+      roomId: string;
+      cardId: string;
+      version: number;
+      /** The SSE data, already serialised; null when too big to send. */
+      json: string | null;
+    }
   | {
       type: "group_read";
       roomId: string;
@@ -103,6 +114,24 @@ export function encodeChatEvent(event: ChatBusEvent): string[] {
       return [`g|${event.roomId}|${event.eventSeq}`];
     case "opened":
       return [`o|${event.roomId}`];
+    case "assistant_card": {
+      const full = `c|${event.roomId}|${event.json ?? ""}`;
+      if (
+        event.json !== null &&
+        Buffer.byteLength(full) <= MAX_CHAT_PAYLOAD_BYTES
+      ) {
+        return [full];
+      }
+      // Too big: the change is left out and the app loads the card.
+      return [
+        `c|${event.roomId}|${JSON.stringify({
+          roomId: event.roomId,
+          cardId: event.cardId,
+          version: event.version,
+          change: null,
+        })}`,
+      ];
+    }
     case "group_read":
       return [`s|${event.roomId}|${event.deliveredSeq}|${event.readSeq}`];
     case "presence": {
@@ -203,6 +232,26 @@ export function decodeChatEvent(payload: string): ChatBusEvent | null {
       }
       case "o":
         return UUID.test(roomId) ? { type: "opened", roomId } : null;
+      case "c": {
+        if (!UUID.test(roomId)) return null;
+        const json = payload.slice(2 + roomId.length + 1);
+        const head = JSON.parse(json) as {
+          cardId?: unknown;
+          version?: unknown;
+        };
+        if (typeof head.cardId !== "string" || !UUID.test(head.cardId)) {
+          return null;
+        }
+        const version = Number(head.version);
+        if (!Number.isSafeInteger(version)) return null;
+        return {
+          type: "assistant_card",
+          roomId,
+          cardId: head.cardId,
+          version,
+          json,
+        };
+      }
       case "s": {
         const [, , delivered, read] = parts(4);
         const numbers = [Number(delivered), Number(read)];

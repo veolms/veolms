@@ -19,6 +19,7 @@ import { useReviewsFilter } from "./useReviewsFilter";
 import { WriteReviewModal } from "./WriteReviewModal";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 export interface ReviewsPageProps {
   onNavigatePage?: NavigateTo;
@@ -304,11 +305,7 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
 
       {/* Contact Support Dialog Modal */}
       {isSupportModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150"
-          role="dialog"
-          aria-modal="true"
-        >
+        <ModalOverlay tone="page" role="dialog" aria-modal="true">
           <div
             className="w-full max-w-md rounded-[18px] border border-(--border) bg-(--card-surface) p-6 shadow-2xl animate-in zoom-in-95 duration-150"
             style={{
@@ -336,7 +333,7 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
               </button>
             </div>
           </div>
-        </div>
+        </ModalOverlay>
       )}
     </div>
   );

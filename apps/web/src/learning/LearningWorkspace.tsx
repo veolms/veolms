@@ -12,6 +12,7 @@ import {
 import { useLessonPractice } from "../coding-practice/learner/useLessonPractice";
 import type { MyQuizAssignment } from "@veolms/contracts";
 import { FloatingScrollbar } from "../shell/FloatingScrollbar";
+import { useEmbedMode } from "../shell/embedMode";
 import type {
   LessonPlayerMinimizeGestureState,
   RegisterPersistentLearningPlayer,
@@ -45,7 +46,10 @@ import { useFloatingLessonDrawerResize } from "./workspace/hooks/useFloatingLess
 import { useCurriculumResize } from "./workspace/hooks/useCurriculumResize";
 import { usePlayerCourseLessons } from "./workspace/hooks/usePlayerCourseLessons";
 import { useLessonPlayerProps } from "./workspace/hooks/useLessonPlayerProps";
-import { useLessonEditPath } from "./workspace/hooks/useLessonEditPath";
+import {
+  useLessonEditHrefOf,
+  useLessonEditPath,
+} from "./workspace/hooks/useLessonEditPath";
 import { useLessonHeader } from "./workspace/hooks/useLessonHeader";
 import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPaint";
 import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
@@ -137,6 +141,8 @@ export function LearningWorkspace({
   const holdsPartOfCourse = Boolean(
     courseAccessQuery.data?.openSectionIds?.length,
   );
+  // The editor's panel shows the lesson's content only: no description, no discussion.
+  const embedded = useEmbedMode();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   // Stable: the locked lesson's prompt is built from it and handed up to
   // the page header, which a new function every render kept updating.
@@ -506,7 +512,6 @@ export function LearningWorkspace({
     setLocalLessonProgress,
     setAutoPlayOnLessonChange,
     setAutoplayEnabled,
-    lessonDrawer,
     setLessonDrawer,
     phoneLessonDrawer,
     playerWrapRef,
@@ -771,14 +776,27 @@ export function LearningWorkspace({
       fullscreenCoursePanel,
     });
 
-  const lessonEditPath = useLessonEditPath({
+  const lessonEditHref = useLessonEditPath({
     user: resolvedAuthUser,
     course: courseOverview?.course,
-    sectionId: curriculumSections.find((section) =>
-      section.lessons.some(([lessonNumber]) => lessonNumber === selectedLesson),
-    )?.sectionId,
     lessonId: backendLessonId,
   });
+  // "Edit lesson" in each lesson card's More menu: the lesson's Edit lesson
+  // page on Content, in the same tab. The same gate as the header's "Edit".
+  const lessonEditHrefOf = useLessonEditHrefOf({
+    user: resolvedAuthUser,
+    course: courseOverview?.course,
+  });
+  const editLessonOf = useMemo(() => {
+    if (!onOpenEditor || !lessonEditHrefOf) return undefined;
+    return (lessonNumber: number) => {
+      const lessonUuid = getLessonUuid(lessonNumber);
+      if (!lessonUuid) return null;
+      return {
+        onOpen: () => onOpenEditor(lessonEditHrefOf(lessonUuid, "content")),
+      };
+    };
+  }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -838,7 +856,8 @@ export function LearningWorkspace({
     selectLesson,
     openLessonDrawerInPlace,
     lessonPlayerProps,
-    lessonEditPath: onOpenEditor ? lessonEditPath : null,
+    lessonEditHref: onOpenEditor ? lessonEditHref : null,
+    notesOpen: notesStageShown,
     onOpenLessonEditor: onOpenEditor,
   });
 
@@ -886,6 +905,7 @@ export function LearningWorkspace({
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
             courseId={courseId}
+            courseSlug={courseSlug}
             resumeLessonVideoPlayback={resumeLessonVideoPlayback}
             updateSelectedLessonProgress={updateSelectedLessonProgress}
             nextLessonId={nextLessonId}
@@ -906,39 +926,43 @@ export function LearningWorkspace({
             readingGrowable={readingGrowable}
           />
 
-          <LessonContentPanel
-            lessonContentRef={lessonContentRef}
-            desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
-            courseUnavailable={courseUnavailable}
-            phoneLessonDrawerViewport={phoneLessonDrawerViewport}
-            lessonHeader={lessonHeader}
-            isLearningBootstrapLoading={isLearningBootstrapLoading}
-            isLearningDeepLinkReady={isLearningDeepLinkReady}
-            discussionPersistenceKey={discussionPersistenceKey}
-            courseSlug={courseSlug}
-            courseId={courseId}
-            courseCreatorId={courseOverview?.course?.creatorId}
-            backendLessonId={backendLessonId}
-            noteDeepLinkId={noteDeepLinkId}
-            mobileBottomNavigation={mobileBottomNavigation}
-            selectedLessonReading={selectedLessonReading}
-            selectedLessonDescription={selectedLessonDescription}
-            videoDurationSeconds={videoDurationSeconds}
-            isApiRoute={isApiRoute}
-            isCourseOverviewLoading={isCourseOverviewLoading}
-            isLessonDescriptionPending={isLessonDescriptionPending}
-            interactionCapabilities={interactionCapabilities}
-            lessonContentAccess={lessonContentAccess}
-            lessonContentAccessReason={lessonContentAccessReason}
-            canParticipateInLessonDiscussion={canParticipateInLessonDiscussion}
-            lessonParticipationState={lessonParticipationState}
-            isAuthenticated={isAuthenticated}
-            onOpenCourseOverview={onOpenCourseOverview}
-            onOpenLogin={onOpenLogin}
-            seekCurrentLessonToTimestamp={seekCurrentLessonToTimestamp}
-            isLearningDeepLinkError={isLearningDeepLinkError}
-            refetchCourseOverview={refetchCourseOverview}
-          />
+          {embedded ? null : (
+            <LessonContentPanel
+              lessonContentRef={lessonContentRef}
+              desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
+              courseUnavailable={courseUnavailable}
+              phoneLessonDrawerViewport={phoneLessonDrawerViewport}
+              lessonHeader={lessonHeader}
+              isLearningBootstrapLoading={isLearningBootstrapLoading}
+              isLearningDeepLinkReady={isLearningDeepLinkReady}
+              discussionPersistenceKey={discussionPersistenceKey}
+              courseSlug={courseSlug}
+              courseId={courseId}
+              courseCreatorId={courseOverview?.course?.creatorId}
+              backendLessonId={backendLessonId}
+              noteDeepLinkId={noteDeepLinkId}
+              mobileBottomNavigation={mobileBottomNavigation}
+              selectedLessonReading={selectedLessonReading}
+              selectedLessonDescription={selectedLessonDescription}
+              videoDurationSeconds={videoDurationSeconds}
+              isApiRoute={isApiRoute}
+              isCourseOverviewLoading={isCourseOverviewLoading}
+              isLessonDescriptionPending={isLessonDescriptionPending}
+              interactionCapabilities={interactionCapabilities}
+              lessonContentAccess={lessonContentAccess}
+              lessonContentAccessReason={lessonContentAccessReason}
+              canParticipateInLessonDiscussion={
+                canParticipateInLessonDiscussion
+              }
+              lessonParticipationState={lessonParticipationState}
+              isAuthenticated={isAuthenticated}
+              onOpenCourseOverview={onOpenCourseOverview}
+              onOpenLogin={onOpenLogin}
+              seekCurrentLessonToTimestamp={seekCurrentLessonToTimestamp}
+              isLearningDeepLinkError={isLearningDeepLinkError}
+              refetchCourseOverview={refetchCourseOverview}
+            />
+          )}
         </section>
 
         {/* On desktop this is the second card of the page. Theater mode hides
@@ -946,6 +970,7 @@ export function LearningWorkspace({
         <CurriculumColumn
           lessonPractice={lessonPractice.marks}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           splitPaneRef={splitPaneRef}
           theaterMode={theaterMode}
           curriculumCollapsed={curriculumCollapsed}
@@ -990,7 +1015,7 @@ export function LearningWorkspace({
         />
       </main>
 
-      <PrerenderedMobileCommentComposer />
+      {embedded ? null : <PrerenderedMobileCommentComposer />}
 
       <FloatingScrollbar
         // The list it scrolls comes and goes with the column.
@@ -1029,6 +1054,7 @@ export function LearningWorkspace({
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           lessonDrawerSurfaceRef={lessonDrawerSurfaceRef}
           lessonDrawerSkipFinalFocusRef={lessonDrawerSkipFinalFocusRef}
           previousFocusRef={previousFocusRef}

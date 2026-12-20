@@ -53,6 +53,10 @@ export function createTaAccountsController(service: TaAccountsService) {
       return { message: "TA account removed." };
     },
 
+    requestAdminSignIn: async (
+      request: FastifyRequest<{ Params: AccountParams }>,
+    ) => await service.requestAdminSignIn(request.params.userId, meta(request)),
+
     activity: async (
       request: FastifyRequest<{
         Params: AccountParams;

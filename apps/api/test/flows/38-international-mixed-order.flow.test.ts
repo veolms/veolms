@@ -144,4 +144,35 @@ await test("a buyer on Tor is charged the dollar price", async () => {
   });
 });
 
+await test("the Orders screen lists buyer countries, tidied, without failing", async () => {
+  // A stored code in lowercase and a placeholder ("XX") must not break
+  // the list (it once failed with a ZodEncodeError on every load).
+  const [latest] = await flow.database
+    .selectFrom("orders")
+    .select("id")
+    .orderBy("created_at", "desc")
+    .limit(1)
+    .execute();
+  assert.ok(latest, "an order exists");
+  await flow.database
+    .updateTable("orders")
+    .set({ country: "us" })
+    .where("id", "=", latest.id)
+    .execute();
+
+  const response = await admin.get<{
+    countries: { code: string; orderCount: number }[];
+  }>("/v1/orders/country-options");
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const codes = response.body.data!.countries.map((country) => country.code);
+  assert.ok(codes.includes("US"), JSON.stringify(codes));
+  assert.equal(new Set(codes).size, codes.length, "one entry per code");
+  for (const code of codes) {
+    assert.ok(code === "unknown" || /^[A-Z]{2}$/.test(code), code);
+    assert.notEqual(code, "XX");
+  }
+  const unknownAt = codes.indexOf("unknown");
+  assert.ok(unknownAt === -1 || unknownAt === codes.length - 1);
+});
+
 await flow.close();

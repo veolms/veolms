@@ -1,6 +1,6 @@
 import type {
   DiscussionAuthor,
-  QuestionFilterStatus,
+  QuestionState,
   WorkspaceDiscussionAuthor,
 } from "@veolms/contracts";
 import { mapAuthorRole, toDate } from "./discussion.utils.ts";
@@ -54,7 +54,7 @@ export function threadQaStatus(row: {
   kind: string;
   acceptedAnswerId: string | null;
   repliesCount: number | null;
-}): QuestionFilterStatus | undefined {
+}): QuestionState | undefined {
   if (row.kind !== "question" && row.kind !== "qna") return undefined;
   if (row.acceptedAnswerId) return "solved";
   return Number(row.repliesCount || 0) > 0 ? "answered" : "open";

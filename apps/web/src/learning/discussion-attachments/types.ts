@@ -10,7 +10,7 @@ export interface DiscussionAttachmentItem {
   mimeType: string;
   fileSize: number;
   kind?: "image" | "screenshot" | "code" | "document";
-  mediaType?: "image" | "video" | "code" | "document";
+  mediaType?: "image" | "video" | "audio" | "code" | "document";
   uploadState?: AttachmentUploadState;
   uploadProgress?: number;
   width?: number | null;
@@ -75,7 +75,7 @@ export function formatFileSize(bytes: number): string {
 export function getAttachmentCategory(
   mimeType: string,
   kind?: string,
-): "image" | "video" | "code" | "document" {
+): "image" | "video" | "audio" | "code" | "document" {
   if (
     mimeType.startsWith("image/") ||
     kind === "image" ||
@@ -85,6 +85,9 @@ export function getAttachmentCategory(
   }
   if (mimeType.startsWith("video/")) {
     return "video";
+  }
+  if (mimeType.startsWith("audio/")) {
+    return "audio";
   }
   if (
     mimeType === "application/json" ||

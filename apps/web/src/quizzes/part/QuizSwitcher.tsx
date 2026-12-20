@@ -1,0 +1,125 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
+import { InnerListItem } from "../../components/lesson-editor/InnerListItem";
+
+/**
+ * A drop-down of rows on the Quiz part: a button showing the current row
+ * with a non-modal popover of the rows. It picks between the quizzes of a
+ * lesson, and (with `triggerLabel`) jumps to a question of the quiz.
+ */
+export function QuizSwitcher({
+  quizzes,
+  currentId,
+  onSelect,
+  triggerLabel,
+  listLabel = "Quizzes in this lesson",
+}: {
+  quizzes: {
+    id: string;
+    title: string;
+    status: { tone: "live" | "draft" | "changes"; label: string };
+    line: string;
+  }[];
+  currentId: string | null;
+  onSelect: (id: string) => void;
+  /** Words on the button in place of the current row's title and dot. */
+  triggerLabel?: string;
+  /** Names the list of rows for screen readers. */
+  listLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const popoverId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const current =
+    quizzes.find((item) => item.id === currentId) ?? quizzes[0] ?? null;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && containerRef.current?.contains(target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex flex-wrap items-center gap-2.5"
+    >
+      {current ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-expanded={open}
+          aria-controls={popoverId}
+          // Pressed while a question is open, it must not close that question.
+          data-keeps-question-open=""
+          onClick={() => setOpen((was) => !was)}
+          className="le-field inline-flex h-9 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+        >
+          {triggerLabel ? null : (
+            <>
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS[current.status.tone]}`}
+              />
+              <span className="sr-only">{current.status.label}</span>
+            </>
+          )}
+          <span className="truncate">{triggerLabel ?? current.title}</span>
+          <CaretDown
+            size={14}
+            weight="bold"
+            aria-hidden="true"
+            className={`shrink-0 text-(--le-text-3) transition-transform duration-150 motion-reduce:transition-none ${
+              open ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+      ) : null}
+
+      {open && quizzes.length > 0 ? (
+        <div
+          id={popoverId}
+          role="region"
+          aria-label={listLabel}
+          data-keeps-question-open=""
+          className="lesson-editor-chrome absolute top-full left-0 z-20 mt-1.5 grid max-h-80 w-84 max-w-[calc(100vw-2.5rem)] gap-1 overflow-y-auto overscroll-contain rounded-xl border border-(--border) bg-(--canvas) p-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+        >
+          {quizzes.map((item, index) => (
+            <InnerListItem
+              key={item.id}
+              number={index + 1}
+              title={item.title}
+              line={item.line}
+              status={item.status}
+              selected={item.id === currentId}
+              onSelect={() => {
+                onSelect(item.id);
+                setOpen(false);
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -6,15 +6,38 @@ import {
 import type {
   AssignQuizRequest,
   CreateQuizQuestionRequest,
+  CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
+  RestoreQuizRequest,
   SetQuizCoursePricingRequest,
   UpdateQuizAssignmentRequest,
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
+import { courseKeys } from "../courses";
+import { lessonNotesKeys } from "../lesson-notes";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";
+/**
+ * Notes ask what each quiz they hold is now (published, deleted, on a
+ * lesson). After a quiz changed, every such answer is asked again, so the
+ * Edit lesson page's counts and the notes' cards follow.
+ */
+function refreshNoteLinks(qc: ReturnType<typeof useQueryClient>) {
+  void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
+}
+
+export function useCreateQuiz() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateQuizRequest) => quizzesService.create(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(quizKeys.detail(data.id), data);
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+    },
+  });
+}
 export function useCreateQuizWithQuestions() {
   const qc = useQueryClient();
   return useMutation({
@@ -96,6 +119,7 @@ export function usePublishQuiz() {
       const id = typeof target === "string" ? target : target.id;
       void qc.invalidateQueries({ queryKey: quizKeys.detail(id) });
       void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -107,6 +131,7 @@ export function useSetQuizStatus() {
     onSuccess: (quiz) => {
       qc.setQueryData(quizKeys.detail(quiz.id), quiz);
       void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -184,6 +209,7 @@ export function useAssignQuiz() {
       void qc.invalidateQueries({
         queryKey: quizKeys.all,
       });
+      refreshNoteLinks(qc);
     },
   });
 }
@@ -197,8 +223,11 @@ export function useUpdateQuizAssignment() {
       id: string;
       payload: UpdateQuizAssignmentRequest;
     }) => quizzesService.updateAssignment(id, payload),
-    onSuccess: () =>
-      void qc.invalidateQueries({ queryKey: quizKeys.assignments() }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+      // A quiz carries its assignments: a copy read before this change is stale.
+      void qc.invalidateQueries({ queryKey: quizKeys.details() });
+    },
   });
 }
 
@@ -236,6 +265,44 @@ export function useDeleteQuiz() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      // The lesson is a video lesson now.
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
+      refreshNoteLinks(qc);
+    },
+  });
+}
+
+export function useRestoreQuiz() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: RestoreQuizRequest;
+    }) => quizzesService.restoreQuiz(id, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.id) });
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      void qc.invalidateQueries({ queryKey: quizKeys.assignments() });
+      void qc.invalidateQueries({ queryKey: quizKeys.all });
+    },
+  });
+}
+
+export function useRestoreQuizQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      quizId,
+      questionId,
+    }: {
+      quizId: string;
+      questionId: string;
+    }) => quizzesService.restoreQuestion(quizId, questionId),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.quizId) });
     },
   });
 }
@@ -270,6 +337,8 @@ export function useDeleteQuizAssignment() {
         },
       );
       void qc.invalidateQueries({ queryKey: quizKeys.all });
+      void qc.invalidateQueries({ queryKey: courseKeys.all });
+      refreshNoteLinks(qc);
     },
   });
 }

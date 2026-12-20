@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type {
+  CourseForensicWatermark,
   Category,
   LessonContentKind,
   LessonContentsResponse,
@@ -17,11 +18,13 @@ import type {
   CourseSettings,
   CourseStatusResponse,
   CourseIncludeItem,
+  CourseIncludeOption,
   LinkedCoursesListResponse,
   PartialAccessListResponse,
   CreatePartialAccessRequest,
   UpdatePartialAccessRequest,
   CreateCategoryRequest,
+  CreateCourseIncludeOptionRequest,
   CreateCourseIncludeRequest,
   CreateCourseLessonRequest,
   CreateLessonResourceRequest,
@@ -32,10 +35,12 @@ import type {
   ReorderCoursesResponse,
   ReorderLessonsRequest,
   ReorderSectionsRequest,
+  RestoreResult,
   RestoreCourseResponse,
   LessonResource,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
+  UpdateCourseIncludeOptionRequest,
   UpdateCourseIncludeRequest,
   UpdateCourseLessonRequest,
   UpdateCoursePricingRequest,
@@ -337,7 +342,7 @@ export function useUpdateCourseLesson() {
   const queryClient = useQueryClient();
 
   return useMutation<
-    { success: boolean },
+    { success: boolean; detailsVersion: number },
     ApiError,
     {
       courseId: string;
@@ -457,6 +462,28 @@ export function useDeleteLessonResource() {
   >({
     mutationFn: ({ courseId, resourceId }) =>
       coursesService.deleteLessonResource(courseId, resourceId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.editor(variables.courseId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.preview(variables.courseId),
+      });
+      invalidateCoursePublicViews(queryClient, variables.courseId);
+    },
+  });
+}
+
+export function useRestoreLessonResource() {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    RestoreResult,
+    ApiError,
+    { courseId: string; resourceId: string }
+  >({
+    mutationFn: ({ courseId, resourceId }) =>
+      coursesService.restoreLessonResource(courseId, resourceId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: courseKeys.editor(variables.courseId),
@@ -805,6 +832,25 @@ export function useReorderCourseIncludes() {
   });
 }
 
+/** Turns the course's forensic watermark on or off (before its first video). */
+export function useSetCourseForensicWatermark(courseId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<CourseForensicWatermark, ApiError, boolean>({
+    mutationFn: (enabled) =>
+      coursesService.setForensicWatermark(courseId, { enabled }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(courseKeys.forensicWatermark(courseId), data);
+    },
+    // Refused: the course got a video or Veo Media went away; show why.
+    onError: () => {
+      void queryClient.invalidateQueries({
+        queryKey: courseKeys.forensicWatermark(courseId),
+      });
+    },
+  });
+}
+
 /** Links or unlinks a course; the response is the course's new list. */
 /**
  * Creates, changes or deletes a part of a course sold on its own. A change
@@ -931,5 +977,48 @@ export function useReorderCourses() {
       void queryClient.invalidateQueries({ queryKey: courseKeys.lists() });
       void queryClient.invalidateQueries({ queryKey: homeKeys.all });
     },
+  });
+}
+
+/** A creator's own options: every change refreshes their list. */
+export function useCreateCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CourseIncludeOption,
+    ApiError,
+    CreateCourseIncludeOptionRequest
+  >({
+    mutationFn: (payload) => coursesService.createIncludeOption(payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
+  });
+}
+
+export function useUpdateCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    CourseIncludeOption,
+    ApiError,
+    { optionId: string; payload: UpdateCourseIncludeOptionRequest }
+  >({
+    mutationFn: ({ optionId, payload }) =>
+      coursesService.updateIncludeOption(optionId, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
+  });
+}
+
+export function useDeleteCourseIncludeOption() {
+  const queryClient = useQueryClient();
+  return useMutation<{ success: boolean }, ApiError, string>({
+    mutationFn: (optionId) => coursesService.deleteIncludeOption(optionId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: courseKeys.includeOptionsAll(),
+      }),
   });
 }

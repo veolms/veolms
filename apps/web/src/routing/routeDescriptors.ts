@@ -17,6 +17,7 @@ import {
 import {
   isCourseCreateEditorPath,
   isCourseEditEditorPath,
+  isCourseLessonEditPath,
 } from "../courses/courseEditorRouting";
 import { getCatalogueRouteIdFromPath } from "../courses/catalogueRoutes";
 import { getShellPageContribution } from "../lib/web-contributions";
@@ -28,6 +29,10 @@ export type ShellPage =
   | "courses"
   | "coupons"
   | "coupon-builder"
+  | "workshops"
+  | "workshop-builder"
+  | "workshops-browse"
+  | "workshop-detail"
   | "home-page-settings"
   | "platform"
   | "team"
@@ -191,9 +196,16 @@ export const routeDescriptors = {
   "course-edit": {
     kind: "shell",
     page: "course-create",
-    section: "Edit Course",
-    title: "Edit Course",
+    section: "Edit course",
+    title: "Edit course",
     description: "Edit and publish a ProCodrr course.",
+  },
+  // One lesson on its own full page; it renders its own route.
+  "course-lesson-edit": {
+    kind: "shell",
+    page: "extension",
+    title: "Edit lesson",
+    description: "Edit every part of one lesson.",
   },
   // course-overview is now handled by a dedicated RouteDescriptor kind;
   // the shell descriptor entry is kept only for routeId lookup / meta.
@@ -358,6 +370,14 @@ export const routeDescriptors = {
     title: "Settings",
     description: "Manage your personal preferences and interface experience.",
   },
+  "settings-json": {
+    kind: "shell",
+    page: "settings",
+    section: "Settings",
+    settingsTab: "appearance",
+    title: "settings.json",
+    description: "Edit your settings as JSON.",
+  },
   "settings-sidebar": {
     kind: "shell",
     page: "settings",
@@ -403,7 +423,7 @@ export const routeDescriptors = {
     page: "settings",
     section: "Settings",
     settingsTab: "links",
-    title: "Links",
+    title: "Links \u00B7 Settings",
     description: "Short links on this site's address.",
   },
   "settings-student-storage": {
@@ -474,6 +494,37 @@ export const routeDescriptors = {
     title: "Edit Coupon",
     description: "Maintain coupon parameters, limits, and validity.",
   },
+
+  "workshop-create": {
+    kind: "shell",
+    page: "workshop-builder",
+    section: "Live",
+    title: "Create workshop",
+    description: "Schedule a new live workshop for your learners.",
+  },
+  "workshop-edit": {
+    kind: "shell",
+    page: "workshop-builder",
+    section: "Live",
+    title: "Edit workshop",
+    description: "Change a workshop's sessions, links and details.",
+  },
+  workshops: {
+    kind: "shell",
+    page: "workshops-browse",
+    section: "Live",
+    title: "Live",
+    description:
+      "Your meetings and the academy's workshops, in your calendar, joined from here.",
+  },
+  "workshop-detail": {
+    kind: "shell",
+    page: "workshop-detail",
+    section: "Live",
+    title: "Live",
+    description:
+      "A meeting or workshop: when it is, who hosts it, and how to join.",
+  },
   // Help and feedback: pages that render their own route inside the shell.
   support: {
     kind: "shell",
@@ -506,6 +557,13 @@ export const routeDescriptors = {
     title: "Verify a certificate",
     description:
       "Enter a certificate ID to check who earned it and whether it is valid.",
+  },
+  "workshop-live": {
+    kind: "shell",
+    page: "extension",
+    section: "Live",
+    title: "Live class",
+    description: "Join a live class: the call, or the class stream.",
   },
   "certificate-verify": {
     kind: "shell",
@@ -555,6 +613,13 @@ export const routeDescriptors = {
     title: "Support",
     description: "Problems reported by learners, and their feedback.",
   },
+  tasks: {
+    kind: "shell",
+    page: "extension",
+    section: "Tasks",
+    title: "Tasks",
+    description: "Tasks given to the team, and who is on what.",
+  },
   // An address no page answers to. It used to render Home under the wrong
   // address; it now says the page was not found.
   "home-fallback": notFoundRouteDescriptor,
@@ -582,6 +647,10 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   team: "/team",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  "workshop-create": "/workshops/new",
+  "workshop-edit": "/workshops/:workshopId/edit",
+  workshops: "/workshops",
+  "workshop-detail": "/workshops/:workshopSlug",
   "create-course": "/courses/create",
   "edit-course": "/courses/:courseId/edit/basics",
   students: "/students",
@@ -590,6 +659,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-inbox": "/support-inbox",
+  tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
   "public-profile": "/:username",
@@ -618,6 +688,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   Students: "/students",
   Progress: "/progress",
   Support: "/support-inbox",
+  Tasks: "/tasks",
   Reviews: "/reviews",
   Discussions: "/discussions",
   Analytics: "/analytics",
@@ -648,6 +719,10 @@ const canonicalPathsByRouteId = {
   "platform-legal": "/platform/legal",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  "workshop-create": "/workshops/new",
+  "workshop-edit": "/workshops/:workshopId/edit",
+  workshops: "/workshops",
+  "workshop-detail": "/workshops/:workshopSlug",
   "course-create": "/courses/create",
   "course-create-tab": "/courses/create/:editTab",
   "course-edit": "/courses/:courseId/edit/:editTab",
@@ -686,6 +761,7 @@ const canonicalPathsByRouteId = {
   settings: "/settings",
   "settings-profile": "/settings/profile",
   "settings-appearance": "/settings/appearance",
+  "settings-json": "/settings/settings.json",
   "settings-sidebar": "/settings/sidebar",
   "settings-notifications": "/settings/notifications",
   "settings-learning": "/settings/learning",
@@ -704,8 +780,13 @@ const hasOwn = <ObjectType extends object>(
   key: PropertyKey,
 ): key is keyof ObjectType => Object.prototype.hasOwnProperty.call(value, key);
 
+/**
+ * `/platform/<tab>`: core's tabs, or an id-shaped one a plugin may add; the
+ * page falls back to its first tab for one it does not have, as Analytics does.
+ */
 const isPlatformTab = (value: string) =>
-  (PLATFORM_TABS as readonly string[]).includes(value);
+  (PLATFORM_TABS as readonly string[]).includes(value) ||
+  /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /**
  * `/analytics/<tab>`: the analytics page with that section open. The
@@ -737,10 +818,18 @@ export const getEffectiveRouteId = (
   if (routeId === "settings") {
     if (normalizedPath === "/settings") return routeId;
     const match =
-      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|student-storage)$/.exec(
+      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|links|student-storage)$/.exec(
         normalizedPath,
       );
     return match?.[1] ? `settings-${match[1]}` : "home-fallback";
+  }
+
+  // settings.json is a file-shaped address under Settings, not a settings
+  // tab, so it is matched by its canonical path rather than the tab pattern.
+  if (routeId === "settings-json") {
+    return normalizedPath === "/settings/settings.json"
+      ? routeId
+      : "home-fallback";
   }
 
   if (routeId === "platform") {
@@ -756,7 +845,9 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "team") {
-    return /^\/team(?:\/(?:members|roles|invitations))?$/.test(normalizedPath)
+    return /^\/team(?:\/(?:members|ta-accounts|roles|invitations))?$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }
@@ -797,6 +888,26 @@ export const getEffectiveRouteId = (
 
   if (routeId === "quiz-edit") {
     return /^\/quizzes\/[^/]+$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-detail") {
+    return /^\/workshops\/(?!new$)[a-z0-9][a-z0-9-]*$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-live") {
+    return /^\/workshops\/[a-z0-9][a-z0-9-]*\/live\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-edit") {
+    return /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }
@@ -861,6 +972,12 @@ export const getEffectiveRouteId = (
       : "home-fallback";
   }
 
+  if (routeId === "tasks") {
+    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
   if (routeId === "support-inbox") {
     return /^\/support-inbox(?:\/feedback)?$/.test(normalizedPath)
       ? routeId
@@ -891,6 +1008,10 @@ export const getEffectiveRouteId = (
 
   if (routeId === "course-edit") {
     return isCourseEditEditorPath(normalizedPath) ? routeId : "home-fallback";
+  }
+
+  if (routeId === "course-lesson-edit") {
+    return isCourseLessonEditPath(normalizedPath) ? routeId : "home-fallback";
   }
 
   const canonicalPath = hasOwn(canonicalPathsByRouteId, routeId)

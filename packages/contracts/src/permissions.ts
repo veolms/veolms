@@ -126,6 +126,9 @@ export const permissions = [
   "chat.moderate",
   "chat.manage",
   "chat.restrict_platform",
+  // Workshops: live sessions with registration, reminders and recordings.
+  "workshop.read",
+  "workshop.manage",
 
   // Short links on the site's own domain (Settings > Links).
   "link.manage",
@@ -145,6 +148,11 @@ export const permissions = [
   // posts in published courses (no moderation).
   "learning.browse",
   "discussion.respond",
+
+  // Tasks: see every person's tasks, and assign, forward and change any task.
+  // Anyone on the team always sees the tasks they own, made or were given.
+  "tasks.read",
+  "tasks.manage",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

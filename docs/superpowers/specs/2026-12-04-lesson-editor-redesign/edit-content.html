@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit lesson: Content, Description, Resources (mock-up)</title>
+    <link rel="stylesheet" href="base.css" />
+    <style>
+      .body {
+        padding: 24px 28px 80px;
+      }
+      .narrow {
+        max-width: 880px;
+      }
+
+      /* Video */
+      .player {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        border-radius: 14px;
+        overflow: hidden;
+        background: #0e1217;
+        max-width: 960px;
+      }
+      .poster {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        align-items: center;
+        gap: 14%;
+        padding: 0 6%;
+      }
+      .poster .big {
+        font-size: clamp(22px, 3.4vw, 44px);
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: #e9effa;
+      }
+      .poster .big span {
+        color: var(--c-content);
+      }
+      .poster pre {
+        margin: 0;
+        font-family: var(--mono);
+        font-size: clamp(10px, 1.1vw, 14px);
+        line-height: 1.7;
+        color: #e6edf3;
+        padding: 14px 16px;
+        border-radius: 10px;
+        background: #161b23;
+      }
+      .play-big {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        translate: -50% -50%;
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        border: 0;
+        display: grid;
+        place-items: center;
+        background: var(--text);
+        color: var(--ink);
+      }
+      .play-big .ic {
+        width: 24px;
+        height: 24px;
+        margin-left: 3px;
+      }
+      .controls {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 10px;
+        background: rgba(10, 13, 17, 0.82);
+      }
+      .controls .icon-btn {
+        color: #e9effa;
+        width: 30px;
+        height: 30px;
+      }
+      .controls .time {
+        font-size: 12.5px;
+        color: #dce6f6;
+        font-variant-numeric: tabular-nums;
+        margin: 0 6px;
+      }
+      .controls .track {
+        flex: 1;
+        height: 4px;
+        border-radius: 4px;
+        background: rgba(244, 248, 255, 0.2);
+        position: relative;
+      }
+      .controls .track::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 0%;
+        background: var(--accent);
+        border-radius: 4px;
+      }
+
+      .rows {
+        max-width: 960px;
+        margin-top: 14px;
+        display: grid;
+        gap: 8px;
+      }
+      .frow {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 10px 10px 12px;
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .frow .ficon {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        background: var(--raised);
+        color: var(--text-2);
+        flex: none;
+      }
+      .frow .ficon .ic {
+        width: 18px;
+        height: 18px;
+      }
+      .frow .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .frow strong {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .frow .facts {
+        gap: 4px 14px;
+      }
+      .thumb {
+        width: 72px;
+        height: 40px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #0e1217;
+        flex: none;
+        display: grid;
+        grid-template-columns: 1.2fr 1fr;
+        align-items: center;
+        gap: 4px;
+        padding: 0 6px;
+      }
+      .thumb b {
+        font-size: 7px;
+        line-height: 1.1;
+        font-weight: 800;
+        color: #e9effa;
+      }
+      .thumb b span {
+        color: var(--c-content);
+      }
+      .thumb i {
+        display: block;
+        height: 18px;
+        border-radius: 3px;
+        background: #1d2430;
+      }
+      .frow .grip {
+        color: #66768d;
+        cursor: grab;
+      }
+
+      /* Content settings panel */
+      .types {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .types button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 44px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--track);
+        color: var(--text-2);
+        font-size: 13.5px;
+        font-weight: 600;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .types button:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+      .types button[aria-pressed="true"] {
+        box-shadow: inset 0 0 0 2px var(--accent);
+        color: var(--text);
+        background: var(--track);
+      }
+      .types button .has {
+        margin-left: auto;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--success);
+      }
+      .note {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+
+      /* Description editor */
+      .rte {
+        max-width: 72ch;
+        border-radius: 12px;
+        background: var(--track);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .rte:focus-within {
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      .rte-bar {
+        display: flex;
+        gap: 2px;
+        padding: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      .rte-bar .icon-btn {
+        width: 30px;
+        height: 30px;
+        color: var(--muted);
+      }
+      .rte-bar .sep {
+        width: 1px;
+        margin: 6px 4px;
+        background: var(--line);
+      }
+      .rte-body {
+        padding: 16px 18px 20px;
+        font-size: 15.5px;
+        line-height: 1.7;
+        color: var(--text-2);
+        outline: none;
+        min-height: 220px;
+      }
+      .rte-body p + p,
+      .rte-body p + ul {
+        margin-top: 12px;
+      }
+      .rte-body ul {
+        margin: 8px 0 0;
+        padding-left: 22px;
+      }
+      .rte-body strong {
+        color: var(--text);
+      }
+      .saved-line {
+        margin-top: 10px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      /* Resources */
+      .drop {
+        max-width: 880px;
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        padding: 30px 20px;
+        border-radius: 14px;
+        text-align: center;
+        background: var(--track);
+        box-shadow: inset 0 0 0 1px var(--line-strong);
+        transition:
+          box-shadow 160ms linear,
+          background-color 160ms linear;
+      }
+      .drop.over {
+        box-shadow: inset 0 0 0 2px var(--c-resources);
+        background: #1b2a2b;
+      }
+      .drop .big-ic {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        background: var(--c-resources);
+        color: var(--ink);
+        margin-bottom: 6px;
+      }
+      .drop .big-ic .ic {
+        width: 22px;
+        height: 22px;
+      }
+      .drop strong {
+        font-size: 15px;
+      }
+      .drop span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .drop .btn {
+        margin-top: 8px;
+      }
+      .res-list {
+        max-width: 880px;
+        margin-top: 16px;
+        display: grid;
+        gap: 8px;
+      }
+      .sec-label {
+        font-size: 13px;
+        font-weight: 700;
+        margin: 22px 0 0;
+      }
+      .view-sec[hidden] {
+        display: none;
+      }
+      @media (max-width: 1199px) {
+        .body {
+          padding: 20px 20px 80px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="btn quiet" href="curriculum-card.html"
+        ><i data-i="ArrowLeft"></i>Curriculum</a
+      >
+      <span class="sep"></span>
+      <div class="title-edit">
+        <h1 contenteditable="true" spellcheck="false" aria-label="Lesson title">
+          Modules: sharing code
+        </h1>
+        <button
+          class="icon-btn"
+          aria-label="Rename lesson"
+          title="Rename lesson"
+          onclick="this.previousElementSibling.focus()"
+        >
+          <i data-i="PencilSimple"></i>
+        </button>
+      </div>
+      <span class="status">Published</span>
+      <span class="spacer"></span>
+      <a class="btn quiet" href="learner-entry.html"
+        ><i data-i="ArrowSquareOut"></i>Preview as learner</a
+      >
+      <button class="btn primary">
+        <i data-i="FloppyDisk"></i>Save lesson
+      </button>
+    </header>
+
+    <div class="editor" id="ed" data-auto-rail>
+      <nav class="rail" aria-label="Lesson parts">
+        <div class="rail-head">
+          <button class="side-toggle" data-toggle-rail="#ed"></button>
+          <span class="label">Lesson parts</span>
+        </div>
+        <a class="rail-item" href="#content" data-part="content"
+          ><span class="tile t-content"><i data-i="PlayCircle"></i></span
+          ><span class="name">Content</span><span class="count">Video</span></a
+        >
+        <a class="rail-item" href="#description" data-part="description"
+          ><span class="tile t-description"><i data-i="TextAlignLeft"></i></span
+          ><span class="name">Description</span></a
+        >
+        <a class="rail-item" href="#resources" data-part="resources"
+          ><span class="tile t-resources"><i data-i="Paperclip"></i></span
+          ><span class="name">Resources</span><span class="count">2</span></a
+        >
+        <div class="rail-group">Learn and practise</div>
+        <a class="rail-item" href="edit-notes.html"
+          ><span class="tile t-notes"><i data-i="Notepad"></i></span
+          ><span class="name">Notes</span><span class="count">2 ideas</span></a
+        >
+        <a class="rail-item" href="edit-quiz.html"
+          ><span class="tile t-quiz"><i data-i="ListChecks"></i></span
+          ><span class="name">Quiz</span><span class="count">2</span></a
+        >
+        <a class="rail-item" href="edit-practice.html"
+          ><span class="tile t-practice"><i data-i="Code"></i></span
+          ><span class="name">Practice</span
+          ><span class="count">3 labs</span></a
+        >
+      </nav>
+
+      <main class="work">
+        <!-- Content -->
+        <section class="view-sec" data-part-view="content">
+          <div class="part-head">
+            <span class="tile lg t-content"><i data-i="PlayCircle"></i></span>
+            <div class="who">
+              <h2>Content</h2>
+              <div class="facts">
+                <span class="fact">Video</span><span class="fact">10:00</span
+                ><span class="status">Published</span>
+              </div>
+            </div>
+            <div class="actions">
+              <button
+                class="icon-btn"
+                data-toggle-panel="#ed"
+                aria-label="Content settings"
+                title="Content settings"
+              >
+                <i data-i="Sliders"></i>
+              </button>
+            </div>
+          </div>
+          <div class="body">
+            <div class="player">
+              <div class="poster" aria-hidden="true">
+                <div class="big">Modules:<br /><span>sharing code</span></div>
+                <pre><span class="c">// math.js</span>
+<span class="k">function</span> <span class="f">add</span>(a, b) {
+  <span class="k">return</span> a <span class="k">+</span> b;
+}
+<span class="n">module</span>.<span class="n">exports</span> <span class="k">=</span> { add };</pre>
+              </div>
+              <button class="play-big" aria-label="Play video">
+                <i data-i="Play"></i>
+              </button>
+              <div class="controls">
+                <button class="icon-btn" aria-label="Play">
+                  <i data-i="Play"></i>
+                </button>
+                <button class="icon-btn" aria-label="Volume">
+                  <i data-i="SpeakerHigh"></i>
+                </button>
+                <span class="time">0:00 / 10:00</span>
+                <span class="track" aria-hidden="true"></span>
+                <button class="icon-btn" aria-label="Player settings">
+                  <i data-i="Gear"></i>
+                </button>
+                <button class="icon-btn" aria-label="Full screen">
+                  <i data-i="ArrowsOut"></i>
+                </button>
+              </div>
+            </div>
+            <div class="rows">
+              <div class="frow">
+                <span class="ficon"><i data-i="VideoCamera"></i></span>
+                <div class="who">
+                  <strong>lesson-2.mp4</strong>
+                  <div class="facts">
+                    <span class="fact">1.0 MB</span
+                    ><span class="fact">10:00</span>
+                  </div>
+                </div>
+                <button class="btn">
+                  <i data-i="UploadSimple"></i>Replace video
+                </button>
+              </div>
+              <div class="frow">
+                <span class="thumb" aria-hidden="true"
+                  ><b>Modules:<br /><span>sharing code</span></b
+                  ><i></i
+                ></span>
+                <div class="who">
+                  <strong>Thumbnail</strong>
+                  <div class="facts">
+                    <span class="fact">thumbnail.png</span
+                    ><span class="fact">1280 × 720</span>
+                  </div>
+                </div>
+                <button class="btn">
+                  <i data-i="Image"></i>Change thumbnail
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Description -->
+        <section class="view-sec" data-part-view="description" hidden>
+          <div class="part-head">
+            <span class="tile lg t-description"
+              ><i data-i="TextAlignLeft"></i
+            ></span>
+            <div class="who">
+              <h2>Description</h2>
+              <div class="facts">
+                <span class="fact"><b>54</b> words</span
+                ><span class="fact">Saved</span>
+              </div>
+            </div>
+          </div>
+          <div class="body">
+            <div class="rte">
+              <div class="rte-bar" role="toolbar" aria-label="Format">
+                <button class="icon-btn" aria-label="Bold" title="Bold">
+                  <i data-i="TextB"></i>
+                </button>
+                <button class="icon-btn" aria-label="Italic" title="Italic">
+                  <i data-i="TextItalic"></i>
+                </button>
+                <button
+                  class="icon-btn"
+                  aria-label="Inline code"
+                  title="Inline code"
+                >
+                  <i data-i="Code"></i>
+                </button>
+                <span class="sep"></span>
+                <button
+                  class="icon-btn"
+                  aria-label="Bulleted list"
+                  title="Bulleted list"
+                >
+                  <i data-i="ListBullets"></i>
+                </button>
+                <button
+                  class="icon-btn"
+                  aria-label="Numbered list"
+                  title="Numbered list"
+                >
+                  <i data-i="ListNumbers"></i>
+                </button>
+                <button class="icon-btn" aria-label="Link" title="Link">
+                  <i data-i="Link"></i>
+                </button>
+              </div>
+              <div
+                class="rte-body"
+                contenteditable="true"
+                spellcheck="false"
+                aria-label="Description"
+              >
+                <p>
+                  Split your code across files. In this lesson you share a
+                  function from <code class="inl">math.js</code> and use it in
+                  <code class="inl">app.js</code>.
+                </p>
+                <p><strong>You will learn</strong></p>
+                <ul>
+                  <li>
+                    how a file shares code with
+                    <code class="inl">module.exports</code>
+                  </li>
+                  <li>
+                    how another file gets it with
+                    <code class="inl">require</code>
+                  </li>
+                  <li>
+                    why Node runs a file only once, however often you require it
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p class="saved-line">Learners see this under the video.</p>
+          </div>
+        </section>
+
+        <!-- Resources -->
+        <section class="view-sec" data-part-view="resources" hidden>
+          <div class="part-head">
+            <span class="tile lg t-resources"><i data-i="Paperclip"></i></span>
+            <div class="who">
+              <h2>Resources</h2>
+              <div class="facts">
+                <span class="fact"><b>2</b> files</span
+                ><span class="fact">1.4 MB</span>
+              </div>
+            </div>
+          </div>
+          <div class="body">
+            <div class="drop" id="drop">
+              <span class="big-ic"><i data-i="CloudArrowUp"></i></span>
+              <strong>Drop files here</strong>
+              <span>PDF, ZIP, pictures or code, up to 50 MB each</span>
+              <button class="btn"><i data-i="Plus"></i>Choose files</button>
+            </div>
+            <p class="sec-label">In this lesson</p>
+            <div class="res-list">
+              <div class="frow">
+                <span class="grip" title="Drag to reorder"
+                  ><i data-i="DotsSixVertical"></i></span
+                ><span class="ficon"><i data-i="FilePdf"></i></span>
+                <div class="who">
+                  <strong>modules-cheatsheet.pdf</strong>
+                  <div class="facts">
+                    <span class="fact">PDF</span
+                    ><span class="fact">220 KB</span>
+                  </div>
+                </div>
+                <button class="icon-btn" aria-label="Rename" title="Rename">
+                  <i data-i="PencilSimple"></i></button
+                ><button
+                  class="icon-btn"
+                  aria-label="Download"
+                  title="Download"
+                >
+                  <i data-i="DownloadSimple"></i></button
+                ><button
+                  class="icon-btn danger"
+                  aria-label="Remove"
+                  title="Remove"
+                >
+                  <i data-i="Trash"></i>
+                </button>
+              </div>
+              <div class="frow">
+                <span class="grip" title="Drag to reorder"
+                  ><i data-i="DotsSixVertical"></i></span
+                ><span class="ficon"><i data-i="FileZip"></i></span>
+                <div class="who">
+                  <strong>math-starter.zip</strong>
+                  <div class="facts">
+                    <span class="fact">ZIP</span
+                    ><span class="fact">1.2 MB</span>
+                  </div>
+                </div>
+                <button class="icon-btn" aria-label="Rename" title="Rename">
+                  <i data-i="PencilSimple"></i></button
+                ><button
+                  class="icon-btn"
+                  aria-label="Download"
+                  title="Download"
+                >
+                  <i data-i="DownloadSimple"></i></button
+                ><button
+                  class="icon-btn danger"
+                  aria-label="Remove"
+                  title="Remove"
+                >
+                  <i data-i="Trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="panel" aria-label="Content settings">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <h3>Content settings</h3>
+            <button
+              class="icon-btn"
+              data-toggle-panel="#ed"
+              data-panel-action="close"
+              data-keep-label
+              aria-label="Close settings"
+              title="Close settings"
+            >
+              <i data-i="X"></i>
+            </button>
+          </div>
+          <div class="panel-sec">
+            <h4>Content type</h4>
+            <div class="types" data-single>
+              <button aria-pressed="true">
+                <i data-i="VideoCamera"></i>Video<span
+                  class="has"
+                  title="Has a file"
+                ></span>
+              </button>
+              <button aria-pressed="false">
+                <i data-i="Headphones"></i>Audio
+              </button>
+              <button aria-pressed="false"><i data-i="Image"></i>Image</button>
+              <button aria-pressed="false"><i data-i="FileText"></i>Doc</button>
+            </div>
+            <p class="note">
+              Add as many types as you like. Learners see the one selected.
+            </p>
+          </div>
+          <div class="panel-sec">
+            <div class="field">
+              <label for="vis">Visibility</label
+              ><select class="select" id="vis">
+                <option>Published</option>
+                <option>Draft</option>
+                <option>Hidden</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel-sec">
+            <div class="switch-row" style="padding: 0">
+              <div class="txt">
+                <strong>Free preview</strong
+                ><span>People can watch it before they join the course.</span>
+              </div>
+              <button
+                class="switch"
+                aria-checked="false"
+                aria-label="Free preview"
+              ></button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+    <script>
+      // The three parts share this file; the rail switches between them.
+      var ed = document.getElementById("ed");
+      function show() {
+        var part = (location.hash || "#content").slice(1);
+        if (["content", "description", "resources"].indexOf(part) < 0)
+          part = "content";
+        document.querySelectorAll("[data-part-view]").forEach(function (s) {
+          s.hidden = s.getAttribute("data-part-view") !== part;
+        });
+        document
+          .querySelectorAll(".rail-item[data-part]")
+          .forEach(function (a) {
+            if (a.getAttribute("data-part") === part)
+              a.setAttribute("aria-current", "page");
+            else a.removeAttribute("aria-current");
+          });
+        // Only Content has settings; the other two parts have no right panel.
+        ed.classList.toggle("no-panel", part !== "content");
+        document.querySelector(".work").scrollTop = 0;
+      }
+      window.addEventListener("hashchange", show);
+      show();
+      document.querySelectorAll(".types button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          document.querySelectorAll(".types button").forEach(function (o) {
+            o.setAttribute("aria-pressed", String(o === b));
+          });
+        });
+      });
+      var drop = document.getElementById("drop");
+      ["dragenter", "dragover"].forEach(function (e) {
+        drop.addEventListener(e, function (ev) {
+          ev.preventDefault();
+          drop.classList.add("over");
+        });
+      });
+      ["dragleave", "drop"].forEach(function (e) {
+        drop.addEventListener(e, function (ev) {
+          ev.preventDefault();
+          drop.classList.remove("over");
+        });
+      });
+    </script>
+  </body>
+</html>

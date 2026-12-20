@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import {
   PlaybackStrainDetector,
   STRAIN_GRACE_MS,
+  STRAIN_LAYOUT_GRACE_MS,
   STRAIN_WINDOW_MS,
   type PlaybackStrainReport,
   type PlaybackStrainSample,
@@ -71,6 +72,14 @@ const twoStops: [number, number][] = [
 ];
 
 describe("a fast video that keeps standing still", () => {
+  it("is reported at 1.5x too", () => {
+    const detector = new PlaybackStrainDetector();
+    assert.equal(
+      play(detector, { seconds: 20, stills: twoStops, rate: 1.5 }).length,
+      1,
+    );
+  });
+
   it("is reported at the second stop within 30 s", () => {
     const detector = new PlaybackStrainDetector();
     const said = play(detector, { seconds: 20, stills: twoStops });
@@ -163,8 +172,8 @@ describe("what is not reported", () => {
     );
   });
 
-  it("stops at normal speeds", () => {
-    for (const rate of [1, 1.5, 2]) {
+  it("stops at normal speed or slower", () => {
+    for (const rate of [1, 0.75]) {
       for (const ahead of [300, 1]) {
         const detector = new PlaybackStrainDetector();
         assert.deepEqual(
@@ -219,5 +228,19 @@ describe("starting over", () => {
       play(detector, { seconds: 20, startAt: 20_000, stills: twoStops }).length,
       1,
     );
+  });
+
+  it("stops of a picture that has just changed size (full screen, the mini window) are not the device's", () => {
+    const detector = new PlaybackStrainDetector();
+    detector.reset(0, STRAIN_LAYOUT_GRACE_MS);
+    // Two stops, both inside the longer wait after the change.
+    const said = play(detector, {
+      seconds: 8,
+      stills: [
+        [2_200, 700],
+        [3_800, 700],
+      ],
+    });
+    assert.deepEqual(said, []);
   });
 });

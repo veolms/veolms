@@ -13,7 +13,6 @@ import {
   type BasicsFormState,
   normalizeBasicsState,
 } from "../basicsState";
-import { readLessonEditorDraft } from "../lessonEditorDraft";
 import {
   type CurriculumSectionItem,
   getSavedReadingBody,
@@ -25,6 +24,7 @@ import {
   type AccessRulesFormState,
   initialAccessRulesState,
   normalizeAccessRulesState,
+  sameFixedLength,
 } from "../accessRulesState";
 import {
   type PricingFormState,
@@ -98,6 +98,7 @@ export interface UseEditorHydrationArgs {
                 contents?:
                   import("@veolms/contracts").LessonContent[] | undefined;
                 durationSeconds?: number | undefined;
+                detailsVersion?: number | undefined;
                 resources?:
                   | {
                       id: string;
@@ -250,6 +251,7 @@ export function useEditorHydration({
             ? editorData.settings.showInstructorName
             : true,
       });
+      const serverBasicsBeforeReload = serverBasicsRef.current;
       const previouslyConfirmedCategoryId = serverBasicsRef.current.categoryId;
       const previouslyConfirmedDifficulty = serverBasicsRef.current.difficulty;
       setServerBasics(confirmedBasics);
@@ -282,7 +284,41 @@ export function useEditorHydration({
         setBasicsDraft(confirmedBasics);
         basicsDraftRef.current = confirmedBasics;
       } else {
-        // The draft is kept for its unsaved edit. A category the creator
+        // The draft is kept for its unsaved edit. A text field the person
+        // has not touched follows the course, so "Try again" after a
+        // conflict sends only their own words over the other change.
+        const previouslyConfirmed = serverBasicsBeforeReload;
+        const followed = {
+          title: draftValueAfterReload(
+            basicsDraftRef.current.title,
+            previouslyConfirmed.title,
+            confirmedBasics.title,
+          ),
+          shortDescription: draftValueAfterReload(
+            basicsDraftRef.current.shortDescription,
+            previouslyConfirmed.shortDescription,
+            confirmedBasics.shortDescription,
+          ),
+          description: draftValueAfterReload(
+            basicsDraftRef.current.description,
+            previouslyConfirmed.description,
+            confirmedBasics.description,
+          ),
+          instructorAlias: draftValueAfterReload(
+            basicsDraftRef.current.instructorAlias,
+            previouslyConfirmed.instructorAlias,
+            confirmedBasics.instructorAlias,
+          ),
+        };
+        if (
+          (Object.keys(followed) as (keyof typeof followed)[]).some(
+            (key) => followed[key] !== basicsDraftRef.current[key],
+          )
+        ) {
+          setBasicsDraft((prev) => ({ ...prev, ...followed }));
+          basicsDraftRef.current = { ...basicsDraftRef.current, ...followed };
+        }
+        // A category the creator
         // has not touched still follows the course, so a later save cannot
         // send an outdated (or empty) one as if they had chosen it.
         const categoryId = draftCategoryAfterReload(
@@ -324,20 +360,10 @@ export function useEditorHydration({
         ar?.durationDays &&
         ar.durationDays > 0
       ) {
-        const days = ar.durationDays;
-        if (days % 365 === 0 && days >= 365) {
-          fixedVal = days / 365;
-          fixedUnit = "Years";
-        } else if (days % 30 === 0 && days >= 30) {
-          fixedVal = days / 30;
-          fixedUnit = "Months";
-        } else if (days % 7 === 0 && days >= 7) {
-          fixedVal = days / 7;
-          fixedUnit = "Weeks";
-        } else {
-          fixedVal = days;
-          fixedUnit = "Days";
-        }
+        // What is saved is a number of days, and that is what shows: 30
+        // stays "30 Days", never "1 Months". The unit menu is a typing aid.
+        fixedVal = ar.durationDays;
+        fixedUnit = "Days";
       }
 
       const confirmedAccessRules: AccessRulesFormState =
@@ -371,12 +397,16 @@ export function useEditorHydration({
         durationMode: isAccessControlSaving("durationMode")
           ? prev.durationMode
           : confirmedAccessRules.durationMode,
-        fixedDurationValue: isAccessControlSaving("fixedDuration")
-          ? prev.fixedDurationValue
-          : confirmedAccessRules.fixedDurationValue,
-        fixedDurationUnit: isAccessControlSaving("fixedDuration")
-          ? prev.fixedDurationUnit
-          : confirmedAccessRules.fixedDurationUnit,
+        fixedDurationValue:
+          isAccessControlSaving("fixedDuration") ||
+          sameFixedLength(prev, confirmedAccessRules)
+            ? prev.fixedDurationValue
+            : confirmedAccessRules.fixedDurationValue,
+        fixedDurationUnit:
+          isAccessControlSaving("fixedDuration") ||
+          sameFixedLength(prev, confirmedAccessRules)
+            ? prev.fixedDurationUnit
+            : confirmedAccessRules.fixedDurationUnit,
         enableQA: isAccessControlSaving("enableQA")
           ? prev.enableQA
           : confirmedAccessRules.enableQA,
@@ -403,12 +433,16 @@ export function useEditorHydration({
             durationMode: isAccessControlSaving("durationMode")
               ? prev.durationMode
               : confirmedAccessRules.durationMode || prev.durationMode,
-            fixedDurationValue: isAccessControlSaving("fixedDuration")
-              ? prev.fixedDurationValue
-              : confirmedAccessRules.fixedDurationValue,
-            fixedDurationUnit: isAccessControlSaving("fixedDuration")
-              ? prev.fixedDurationUnit
-              : confirmedAccessRules.fixedDurationUnit,
+            fixedDurationValue:
+              isAccessControlSaving("fixedDuration") ||
+              sameFixedLength(prev, confirmedAccessRules)
+                ? prev.fixedDurationValue
+                : confirmedAccessRules.fixedDurationValue,
+            fixedDurationUnit:
+              isAccessControlSaving("fixedDuration") ||
+              sameFixedLength(prev, confirmedAccessRules)
+                ? prev.fixedDurationUnit
+                : confirmedAccessRules.fixedDurationUnit,
             enableQA: isAccessControlSaving("enableQA")
               ? prev.enableQA
               : confirmedAccessRules.enableQA,
@@ -495,32 +529,23 @@ export function useEditorHydration({
                 const existingLesson = existing?.lessons.find(
                   (l) => l.id === les.id,
                 );
-                const storedLessonDraft = readLessonEditorDraft(
-                  currentCourseIdRef.current,
-                  les.id,
-                );
                 const isDirty = existingLesson
                   ? isLessonDirty(existingLesson)
                   : false;
                 const title =
-                  isDirty && existingLesson
-                    ? existingLesson.title
-                    : (storedLessonDraft?.title ?? les.title);
+                  isDirty && existingLesson ? existingLesson.title : les.title;
                 const description =
                   isDirty && existingLesson
                     ? existingLesson.description || ""
-                    : (storedLessonDraft?.description ??
-                      (les.description || ""));
+                    : les.description || "";
                 const contentType =
                   isDirty && existingLesson
                     ? existingLesson.contentType
-                    : (storedLessonDraft?.contentType ?? les.contentType);
+                    : les.contentType;
                 const contentMediaId =
                   isDirty && existingLesson
                     ? (existingLesson.contentMediaId ?? null)
-                    : (storedLessonDraft?.contentMediaId ??
-                      les.contentMediaId ??
-                      null);
+                    : (les.contentMediaId ?? null);
                 const durationSeconds =
                   isDirty && existingLesson
                     ? existingLesson.durationSeconds
@@ -530,15 +555,17 @@ export function useEditorHydration({
                     ? existingLesson.isPublished !== undefined
                       ? existingLesson.isPublished
                       : true
-                    : (storedLessonDraft?.isPublished ??
-                      (les.isPublished !== undefined ? les.isPublished : true));
+                    : les.isPublished !== undefined
+                      ? les.isPublished
+                      : true;
                 const isPrev =
                   isDirty && existingLesson
                     ? existingLesson.isPreview !== undefined
                       ? existingLesson.isPreview
                       : false
-                    : (storedLessonDraft?.isPreview ??
-                      (les.isPreview !== undefined ? les.isPreview : false));
+                    : les.isPreview !== undefined
+                      ? les.isPreview
+                      : false;
                 const desc = les.description || "";
                 const savedReadingBody = getSavedReadingBody(les);
                 const readingBody =
@@ -549,6 +576,12 @@ export function useEditorHydration({
                   id: les.id,
                   contents: les.contents ?? [],
                   readingBody,
+                  // Unsaved edits keep the version they started from, so a
+                  // change made elsewhere meanwhile is still refused.
+                  detailsVersion:
+                    isDirty && existingLesson
+                      ? (existingLesson.detailsVersion ?? les.detailsVersion)
+                      : les.detailsVersion,
                   title,
                   isEditingTitle: existingLesson?.isEditingTitle ?? false,
                   contentTypeSelected:
@@ -564,7 +597,10 @@ export function useEditorHydration({
                     : false,
                   isPublished: isPub,
                   isPreview: isPrev,
-                  initialState: existingLesson?.initialState || {
+                  // A lesson with unsaved edits is measured against what it
+                  // was loaded with; any other takes the server's values,
+                  // which may have been saved in another tab meanwhile.
+                  initialState: (isDirty && existingLesson?.initialState) || {
                     title: les.title,
                     description: desc,
                     contentType: les.contentType,

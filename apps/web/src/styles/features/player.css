@@ -4,10 +4,18 @@ html:has(.learning-session-dialog[open]) {
 
 .learning-session-dialog {
   position: fixed;
-  inset: 0;
-  width: min(calc(100vw - 32px), 520px);
+  /* centred inside the screen's safe area */
+  inset: var(--app-inset-top) var(--app-inset-right) var(--app-inset-bottom)
+    var(--app-inset-left);
+  width: min(
+    calc(100vw - 32px - var(--app-inset-left) - var(--app-inset-right)),
+    520px
+  );
   max-width: none;
-  max-height: min(720px, calc(100dvh - 32px));
+  max-height: min(
+    720px,
+    calc(100dvh - 32px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
   margin: auto;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);

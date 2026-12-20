@@ -1,5 +1,6 @@
 import { LessonContentPlaceholderBars } from "./LessonPagePlaceholders";
 import { useLessonOpening } from "./lessonOpeningState";
+import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 /**
  * The lesson page as it looks while it loads, on a phone: the video's black
@@ -28,8 +29,11 @@ export function LessonOpeningOverlay({
   const opening = useLessonOpening();
   if (!opening || suppressed) return null;
   return (
-    <div
-      className="fixed inset-0 z-130 hidden flex-col overflow-hidden bg-(--canvas) max-[640px]:flex"
+    <FullScreenLayer
+      // As on the lesson page it opens: the strip under the status bar is
+      // the video band's black, and the skeleton starts below it.
+      insets="none"
+      className="z-130 hidden flex-col overflow-hidden border-t-(length:--app-inset-top) border-t-black bg-(--canvas) max-[640px]:flex"
       role="status"
       aria-label="Opening lesson"
       data-lesson-opening=""
@@ -40,9 +44,9 @@ export function LessonOpeningOverlay({
           className="size-12 animate-spin rounded-full border-[3.5px] border-white/20 border-t-white border-r-white motion-reduce:animate-none"
         />
       </div>
-      <div className="grid content-start gap-4 px-4 pt-4">
+      <div className="grid content-start gap-4 pt-4 pr-[max(1rem,var(--app-inset-right))] pl-[max(1rem,var(--app-inset-left))]">
         <LessonContentPlaceholderBars />
       </div>
-    </div>
+    </FullScreenLayer>
   );
 }

@@ -257,6 +257,8 @@ export function MessageList({
     knownPerson: (id: string) => liveRef.current.ctx.knownPerson?.(id) ?? null,
     onAssistantError: (message: string) =>
       liveRef.current.ctx.onAssistantError?.(message),
+    onAgentError: (message: string) =>
+      liveRef.current.ctx.onAgentError?.(message),
   }));
   const bubbleCtx: BubbleContext = {
     ...ctx,
@@ -264,12 +266,34 @@ export function MessageList({
     onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
     knownPerson: ctx.knownPerson && calls.knownPerson,
     onAssistantError: ctx.onAssistantError && calls.onAssistantError,
+    onAgentError: ctx.onAgentError && calls.onAgentError,
   };
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const firstSeqRef = useRef<number | null>(null);
   const heightBeforeRef = useRef(0);
+  /**
+   * The message at the top of the view, and how far down it sat, as the list
+   * stood just before older history was added above it (see below).
+   */
+  const placeBeforeRef = useRef<{ seq: number; offset: number } | null>(null);
+  const headInRenderRef = useRef<number | null>(
+    thread.messages[0]?.seq ?? null,
+  );
+  /** The messages a requested message was centred in (see below). */
+  const focusCentredInRef = useRef<unknown>(null);
   const initialisedRef = useRef(false);
+  // The list as the reader sees it, read while the new messages are being
+  // drawn (the screen still shows the old ones): older history can arrive
+  // from the scroll, and from the media viewer, which loads earlier files
+  // for its swipe with no scroll at all.
+  const headNow = thread.messages[0]?.seq ?? null;
+  if (headInRenderRef.current !== headNow) {
+    headInRenderRef.current = headNow;
+    const box = scrollRef.current;
+    placeBeforeRef.current = box ? topRow(box) : null;
+    if (box) heightBeforeRef.current = box.scrollHeight;
+  }
   /**
    * Where the view is held while rows settle: rows render at a guessed
    * height (content-visibility) and photos load after the first paint, so
@@ -469,6 +493,7 @@ export function MessageList({
     atBottomRef.current = false;
     drawRowsNow(box, row);
     centre(box, row);
+    focusCentredInRef.current = thread.messages;
     flash(row);
     setReturnSeq(focus.from ?? null);
     setSeenMentions((seen) =>
@@ -476,7 +501,12 @@ export function MessageList({
     );
   }, [focus, thread.messages]);
 
-  // Older history loaded above: keep the reader where they were.
+  // Older history loaded above: keep the reader where they were. The
+  // message that was at the top is put back at the same place. Counting the
+  // height added instead was out by the rows that had grown since the last
+  // count (and by the browser's own scroll anchoring), so opening a photo or
+  // video, whose viewer loads earlier files, threw the list far from where
+  // the reader was.
   useLayoutEffect(() => {
     const box = scrollRef.current;
     const first = thread.messages[0]?.seq ?? null;
@@ -484,9 +514,19 @@ export function MessageList({
       box &&
       firstSeqRef.current !== null &&
       first !== null &&
-      first < firstSeqRef.current
+      first < firstSeqRef.current &&
+      // The message asked for was just centred: that place stands.
+      focusCentredInRef.current !== thread.messages
     ) {
-      box.scrollTop += box.scrollHeight - heightBeforeRef.current;
+      const place = placeBeforeRef.current;
+      const row = place
+        ? document.getElementById(`chat-message-${place.seq}`)
+        : null;
+      if (place && row) {
+        box.scrollTop = Math.max(0, row.offsetTop - place.offset);
+      } else {
+        box.scrollTop += box.scrollHeight - heightBeforeRef.current;
+      }
     }
     firstSeqRef.current = first;
     if (box) heightBeforeRef.current = box.scrollHeight;
@@ -711,17 +751,10 @@ export function MessageList({
                 .map((message, offset) => {
                   const index = day.start + offset;
                   const previous = rows[index - 1];
-                  const newDay =
-                    !previous ||
-                    !sameDay(previous.createdAt, message.createdAt);
-                  const firstOfRun =
-                    newDay ||
-                    !previous ||
-                    previous.kind === "system" ||
-                    previous.sender?.id !== message.sender?.id ||
-                    new Date(message.createdAt).getTime() -
-                      new Date(previous.createdAt).getTime() >
-                      RUN_GAP_MS;
+                  const next = rows[index + 1];
+                  // One person's run: same sender, same day, close in time.
+                  const firstOfRun = startsRun(previous, message);
+                  const lastOfRun = !next || startsRun(message, next);
                   const showUnread =
                     unreadCount > 0 &&
                     message.seq > unreadAfterSeq &&
@@ -754,6 +787,7 @@ export function MessageList({
                         message={message}
                         ctx={bubbleCtx}
                         firstOfRun={firstOfRun}
+                        lastOfRun={lastOfRun}
                         rightClickMenu={rightClickMenu}
                         onAction={calls.onAction}
                         onOpenMedia={calls.onOpenMedia}
@@ -773,7 +807,7 @@ export function MessageList({
             </section>
           ))}
           {typing.length > 0 ? (
-            <div className="mt-2.5 flex px-[4%]" aria-live="polite">
+            <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
               <div
                 className="relative rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-2.5 shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]"
                 role="status"
@@ -869,7 +903,7 @@ function PendingStatus({
     return (
       <>
         {storageCode ? (
-          <div className="flex justify-end px-[4%] pt-1">
+          <div className="flex justify-end px-2 pt-1 sm:px-3">
             <StorageFullNotice
               code={storageCode}
               message={outgoing.error}
@@ -877,7 +911,7 @@ function PendingStatus({
             />
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.75rem] text-red-500">
+        <div className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.75rem] text-red-500 sm:px-3">
           <FailedMark />
           <span>
             {storageCode ? "Not sent." : (outgoing.error ?? "Not sent.")}
@@ -905,7 +939,7 @@ function PendingStatus({
     // connection is back (or the app is opened again). Not sent yet.
     return (
       <div
-        className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+        className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
         aria-live="polite"
       >
         <span>Waiting for connection. It sends when you’re back online.</span>
@@ -926,12 +960,30 @@ function PendingStatus({
     uploading.reduce((sum, f) => sum + f.progress, 0) / uploading.length;
   return (
     <div
-      className="flex justify-end px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+      className="flex justify-end px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
       aria-live="polite"
     >
       {preparing
         ? `Preparing ${Math.round((preparing.preparing ?? 0) * 100)}%`
         : `Uploading ${Math.round(progress * 100)}%`}
     </div>
+  );
+}
+
+/** Whether `message` begins a new run after `previous` (a new person, a new
+ * day, a system line between, or a long pause). */
+function startsRun(
+  previous: ChatMessage | undefined,
+  message: ChatMessage,
+): boolean {
+  return (
+    !previous ||
+    !sameDay(previous.createdAt, message.createdAt) ||
+    previous.kind === "system" ||
+    message.kind === "system" ||
+    previous.sender?.id !== message.sender?.id ||
+    new Date(message.createdAt).getTime() -
+      new Date(previous.createdAt).getTime() >
+      RUN_GAP_MS
   );
 }

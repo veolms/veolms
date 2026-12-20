@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Everyday commands for a self-hosted VeoLMS. Run ./veolms help
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -f .env ] || { echo "No .env here. Run ./install.sh first." >&2; exit 1; }
+dc() { docker compose --env-file .env "$@"; }
+env_value() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+
+backup() {
+  mkdir -p backups
+  local file
+  file="backups/veolms-$(date +%Y%m%d-%H%M%S).sql.gz"
+  dc exec -T postgres pg_dump -U veolms -d veolms --no-owner | gzip > "$file"
+  chmod 600 "$file"
+  echo "Database saved to $PWD/$file ($(du -h "$file" | cut -f1))."
+  echo "Copy it off this server too: a backup on the same disk is lost with the disk."
+}
+
+case "${1:-help}" in
+  status)
+    dc ps -a
+    printf '\nAPI readiness: '
+    dc exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(async r=>{console.log(r.status, await r.text())}).catch(e=>console.log('down', e.message))"
+    ;;
+  logs)
+    shift; dc logs --tail="${TAIL:-200}" -f "${@:-api}" ;;
+  start) dc up -d ;;
+  stop) dc stop ;;
+  restart)
+    # Re-reads .env (email, storage, payment settings).
+    dc up -d --force-recreate api caddy ;;
+  codes)
+    # Sign-in codes while email is not set up yet (EMAIL_TRANSPORT=console).
+    dc logs --no-log-prefix --tail=2000 api 2>/dev/null \
+      | grep 'console transport' \
+      | dc exec -T api node -e "
+        const lines=require('fs').readFileSync(0,'utf8').trim().split('\n').filter(Boolean).slice(-10);
+        if(!lines.length){console.log('No emails yet. Ask for a sign-in code on your site, then run this again.');process.exit(0)}
+        for(const l of lines){try{const j=JSON.parse(l);const code=(j.body||'').match(/\b\d{6}\b/);console.log(new Date(j.time).toLocaleString(),'|',j.to,'|',j.subject,code?'| CODE: '+code[0]:'')}catch{}}"
+    ;;
+  login)
+    # The first sign-in code, before email is set up (the code would otherwise
+    # only go to the log). Open the sign-in page and enter your email: the code
+    # appears here. Press Enter to stop waiting. With --now it sends a code
+    # itself and prints it.
+    email="${2:-}"; [ -n "$email" ] || { echo "Usage: ./veolms login you@example.com [--now]" >&2; exit 1; }
+    last_code() {
+      { "$0" codes 2>/dev/null || true; } | awk -v e="| $email |" 'index(tolower($0), tolower(e)) && /CODE: / {c=$0} END {sub(/.*CODE: /, "", c); print c}'
+    }
+    if [ "$(env_value EMAIL_TRANSPORT)" = "smtp" ]; then
+      echo "Email is set up, so your sign-in code is emailed to $email when you sign in."
+      exit 0
+    fi
+    if [ "${3:-}" = "--now" ]; then
+      dc exec -T -e EMAIL="$email" api node -e "fetch('http://127.0.0.1:4000/v1/auth/otp/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.EMAIL})}).then(r=>{if(!r.ok)console.log('Could not send a code (status '+r.status+'). Wait a minute and try again.')}).catch(e=>console.log('Could not send a code: '+e.message))"
+      sleep 2
+      code="$(last_code)"
+      if [ -n "$code" ]; then echo "Your sign-in code for $email: $code (valid for 10 minutes)"; else echo "A code was sent to $email."; fi
+      exit 0
+    fi
+    site="https://$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
+    [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
+    before="$(last_code)"
+    printf '  Open %s, choose Sign in and enter %s.\n  Your code appears here. Press Enter to skip.\n\n    Waiting' "$site" "$email"
+    for _ in $(seq 1 200); do
+      code="$(last_code)"
+      if [ -n "$code" ] && [ "$code" != "$before" ]; then
+        printf '\n\n    Your sign-in code: %s%s%s (valid for 10 minutes)\n\n' "$(printf '\033[1m')" "$code" "$(printf '\033[0m')"
+        exit 0
+      fi
+      printf '.'
+      if read -r -t 3 _; then printf '\n  Skipped. Run ./veolms login %s any time for your code.\n' "$email"; exit 0; fi
+    done
+    printf '\n  No code was asked for. Run ./veolms login %s when you are ready.\n' "$email"
+    ;;
+  first-login)
+    # The installer calls this at the end: the owner's first code, if they have not set up email.
+    if [ -s .first-login ]; then
+      email="$(cat .first-login)"
+      bash "$0" login "$email" || true
+      rm -f .first-login
+    fi
+    ;;
+  done)
+    # What is set up and what is left, after the install.
+    domain="$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
+    site="https://$domain"; [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
+    bold=$'\e[1m'; green=$'\e[32m'; dim=$'\e[2m'; reset=$'\e[0m'
+    mark() { if [ -n "$2" ]; then printf '    %s✓%s %s\n' "$green" "$reset" "$1"; else printf '    %s·%s %s  %s%s%s\n' "$dim" "$reset" "$1" "$dim" "$3" "$reset"; fi; }
+    printf '\n  %s%sThank you for choosing VeoLMS!%s\n\n' "$green" "$bold" "$reset"
+    printf '  Your academy is live:  %s%s%s\n\n' "$bold" "$site" "$reset"
+    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage"
+    mark "Email for sign-in codes" "$([ "$(env_value EMAIL_TRANSPORT)" = smtp ] && echo 1)" "not set up: ./veolms settings email"
+    mark "Sign in with Google for learners" "$(env_value GOOGLE_CLIENT_ID)" "not set up: ./veolms settings google_sign_in"
+    mark "Razorpay payments" "$(env_value RAZORPAY_KEY_ID)" "not set up: ./veolms settings payments"
+    printf '\n  Guides: https://veolms.org/docs     Everyday commands: cd %s && ./veolms help\n\n' "$PWD"
+    ;;
+  settings)
+    # Email, Google sign-in, storage, payments, Cloudflare DNS: asks for the
+    # keys (hidden), saves them, restarts and tests. No AI involved.
+    shift; sh ./helper.sh server settings "$@" ;;
+  ai)
+    # Your AI (Claude, ChatGPT, Gemini or Grok key) checks and repairs this
+    # install, or sets up more. The key is used for this run only.
+    shift
+    image="$(env_value VEOLMS_IMAGE)"
+    VEOLMS_INSTALL_COMMAND="cd $(printf '%q' "$PWD") && bash ./install.sh${image:+ --image $(printf '%q' "$image")}" \
+      sh ./helper.sh server ai "$@" ;;
+  setup-key)
+    echo "https://$(env_value VEOLMS_DOMAIN)/setup#key=$(env_value SETUP_TOKEN)" ;;
+  backup) backup ;;
+  restore)
+    file="${2:-}"; [ -f "$file" ] || { echo "Usage: ./veolms restore backups/<file>.sql.gz" >&2; exit 1; }
+    read -r -p "This REPLACES the whole database with $file. Type RESTORE to continue: " answer
+    [ "$answer" = "RESTORE" ] || { echo "Cancelled."; exit 1; }
+    dc stop api
+    dc exec -T postgres psql -U veolms -d postgres -c "DROP DATABASE IF EXISTS veolms WITH (FORCE);" -c "CREATE DATABASE veolms OWNER veolms;"
+    gunzip -c "$file" | dc exec -T postgres psql -q -U veolms -d veolms
+    dc up -d
+    echo "Restored."
+    ;;
+  update)
+    echo "1/4 Saving a database backup first"; backup
+    echo "2/4 Getting the new version"
+    image="$(env_value VEOLMS_IMAGE)"
+    if [ -n "$image" ] && [ -f get.sh ] && ! git -C .. rev-parse >/dev/null 2>&1; then
+      # Installed with the one command: refresh these files from the release,
+      # then the installer pulls the new image. With no version it takes the
+      # newest release; ./veolms update v1.2.0 picks one (also to go back).
+      if [ -n "${2:-}" ]; then
+        sh ./get.sh --yes --dir "$PWD" --version "$2"
+      else
+        sh ./get.sh --yes --dir "$PWD"
+      fi
+      exit 0
+    elif [ -n "$image" ]; then
+      dc pull
+    else
+      git -C .. pull --ff-only && dc build
+      git -C .. rev-parse --short HEAD > ../.release 2>/dev/null || true
+    fi
+    echo "3/4 Restarting (the database is updated automatically)"
+    dc up -d --remove-orphans
+    echo "4/4 Done. Check: ./veolms status"
+    ;;
+  rebuild-web)
+    # The website pre-builds public course pages for search engines. Run
+    # this after publishing courses so their pages are indexed.
+    dc run --rm -e FORCE_WEB_BUILD=1 web-build && dc restart caddy ;;
+  uninstall)
+    read -r -p "This deletes VeoLMS and ALL its data (database, uploads, certificates). Type DELETE to continue: " answer
+    [ "$answer" = "DELETE" ] || { echo "Cancelled."; exit 1; }
+    dc down --volumes --remove-orphans
+    echo "Removed. Your .env and backups/ folder are still here; delete them yourself if you want."
+    ;;
+  help|*)
+    cat <<'EOF'
+VeoLMS commands (run from the deploy folder):
+
+  ./veolms status        Is everything running?
+  ./veolms logs [svc]    Live logs (api, caddy, postgres, web-build). Ctrl+C to stop.
+  ./veolms codes         Sign-in codes, while email is not set up yet
+  ./veolms setup-key     The one-time admin setup link again
+  ./veolms settings     Set up email, Google sign-in, storage or payments (asks, tests)
+  ./veolms ai            Let your AI check, repair or finish this install
+  ./veolms restart       Apply changes you made in .env
+  ./veolms start | stop  Start or stop VeoLMS
+  ./veolms backup        Save the database to deploy/backups/
+  ./veolms restore FILE  Put a saved database back (asks first)
+  ./veolms update        Backup, get the new version, restart
+  ./veolms rebuild-web   Rebuild public course pages after publishing courses
+  ./veolms uninstall     Delete VeoLMS and all data (asks first)
+EOF
+    ;;
+esac

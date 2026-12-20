@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   chatPreviewText,
+  type AssistantCardEvent,
   type ChatMessage,
   type ChatRoomSummary,
   type ChatStreamGroupReadEvent,
@@ -13,6 +14,8 @@ import {
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
 import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
+import { assistantKeys } from "../assistant/assistant.keys";
+import { applyAssistantCardEvent } from "../assistant/assistant.live";
 import { notificationKeys } from "../notifications";
 import {
   closeChatNotifications,
@@ -28,6 +31,7 @@ import {
   isRoomMuted,
   type ChatThread,
 } from "./chat.cache";
+import { taskKeys } from "../tasks/tasks.keys";
 import { chatKeys } from "./chat.keys";
 import { restoreChatCache, startChatCachePersistence } from "./chat.persist";
 import { forgetSentReceipts, queueReceipt } from "./chat.receipts";
@@ -515,6 +519,11 @@ function attach(next: EventSource) {
       // sent again: the chats' details (ticks, "last seen", online) are
       // asked for afresh. Only the open ones reload now.
       void client.invalidateQueries({ queryKey: [...chatKeys.all, "room"] });
+      // Claude's replies changed while the stream was away (or finished):
+      // the open chat's cards load again.
+      void client.invalidateQueries({
+        queryKey: [...assistantKeys.all, "cards"],
+      });
     }
     readyBefore = true;
   });
@@ -525,6 +534,10 @@ function attach(next: EventSource) {
   next.addEventListener("chat.message_updated", (event) => {
     const data = parse<ChatMessage>(event as MessageEvent<string>);
     if (data) onMessage(data, false);
+  });
+  next.addEventListener("assistant.card", (event) => {
+    const data = parse<AssistantCardEvent>(event as MessageEvent<string>);
+    if (data && client) applyAssistantCardEvent(client, data);
   });
   next.addEventListener("chat.read", (event) => {
     const data = parse<ChatStreamReadEvent>(event as MessageEvent<string>);
@@ -550,6 +563,12 @@ function attach(next: EventSource) {
     if (!data || !client) return;
     void client.invalidateQueries({ queryKey: chatKeys.room(data.roomId) });
     void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    // Someone was added or removed.
+    void client.invalidateQueries({
+      queryKey: [...chatKeys.all, "members", data.roomId],
+    });
+    // A task made from a message here was made, finished or forwarded.
+    void client.invalidateQueries({ queryKey: taskKeys.all });
   });
   next.addEventListener("chat.room_added", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);

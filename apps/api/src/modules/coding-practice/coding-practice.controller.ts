@@ -51,8 +51,20 @@ export function createCodingPracticeController({
         params<{ id: string }>(request).id,
         request.body as never,
       ),
+    updatePlacement: async (request: FastifyRequest) =>
+      authoring.updatePlacement(
+        actor(request),
+        params<{ assignmentId: string }>(request).assignmentId,
+        request.body as never,
+      ),
     remove: async (request: FastifyRequest) =>
       authoring.remove(actor(request), params<{ id: string }>(request).id),
+    restore: async (request: FastifyRequest) =>
+      authoring.restore(
+        actor(request),
+        params<{ id: string }>(request).id,
+        request.body as never,
+      ),
     stats: async (request: FastifyRequest) =>
       learner.stats(
         actor(request),
@@ -90,10 +102,25 @@ export function createCodingPracticeController({
         params<{ assignmentId: string }>(request).assignmentId,
         request.body as never,
       ),
+    sendAttempt: async (request: FastifyRequest) =>
+      learner.sendAttempt(
+        actor(request),
+        params<{ assignmentId: string }>(request).assignmentId,
+        request.body as never,
+      ),
+    getAttempt: async (request: FastifyRequest) => {
+      const { assignmentId, attemptId } = params<{
+        assignmentId: string;
+        attemptId: string;
+      }>(request);
+      return learner.getAttempt(actor(request), assignmentId, attemptId);
+    },
+    sealingKey: async () => learner.sealingKey(),
     listSubmissions: async (request: FastifyRequest) =>
       learner.listSubmissions(
         actor(request),
         params<{ assignmentId: string }>(request).assignmentId,
+        (request.query as { source?: "editor" | "website" }).source,
       ),
     solution: async (request: FastifyRequest) =>
       learner.solution(

@@ -107,9 +107,9 @@ async function codeFromChat(): Promise<string> {
   const texts = await noticeTexts(main.client);
   const latest = [...texts]
     .reverse()
-    .find((text) => /sign-in code for .+ is \d{6}/u.test(text));
+    .find((text) => /^\d{6} is your sign-in code for /u.test(text));
   assert.ok(latest, `a code is in the chat: ${JSON.stringify(texts)}`);
-  return /is (\d{6})/u.exec(latest)![1]!;
+  return /^(\d{6})/u.exec(latest)![1]!;
 }
 
 async function signInTa(): Promise<FlowClient> {
@@ -294,6 +294,14 @@ test("the TA reads a learner's question and answers it, with its TA badge", asyn
     workspace.items.some((item) => item.id === thread.id),
     "the question is in the TA's Discussions",
   );
+  // The All tab, every course: what the Discussions page opens on.
+  const everyCourse = ok<{ items: { id: string }[] }>(
+    await taClient.get(`/v1/discussions/workspace?tab=all`),
+  );
+  assert.ok(
+    everyCourse.items.some((item) => item.id === thread.id),
+    "the question is in the TA's All tab",
+  );
 
   const reply = ok<{ id: string }>(
     await taClient.post(`/v1/threads/${thread.id}/replies`, {
@@ -339,6 +347,34 @@ test("the TA reads a learner's question and answers it, with its TA badge", asyn
   assert.notEqual(draftPost.status, 201);
 });
 
+test("the TA has every published course's group in its chats, never a draft's", async () => {
+  const group = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${paid.id}/room`),
+  ).room.id;
+  const { rooms } = ok<{ rooms: Room[] }>(await taClient.get("/v1/chat/rooms"));
+  assert.ok(
+    rooms.some((room) => room.id === group),
+    "the paid course's group is in the TA's chat list",
+  );
+  ok(await taClient.get(`/v1/chat/rooms/${group}/messages`));
+
+  const draftGroup = await admin.post(`/v1/chat/courses/${draft.id}/room`);
+  if (draftGroup.status === 200) {
+    const draftRoomId = (draftGroup.body.data as { room: { id: string } }).room
+      .id;
+    const again = ok<{ rooms: Room[] }>(await taClient.get("/v1/chat/rooms"));
+    assert.ok(!again.rooms.some((room) => room.id === draftRoomId));
+  }
+});
+
+test("the notices chat shows the app icon, not the wide academy logo", async () => {
+  const sender = ok<{ avatarUrl: string | null; appIconUrl: string }>(
+    await admin.get("/v1/chat/notices-sender"),
+  );
+  assert.match(sender.appIconUrl, /\/static\/app-icon-192\.png$/u);
+  assert.equal(sender.avatarUrl, sender.appIconUrl);
+});
+
 test("the TA's activity shows its sign-ins and answers", async () => {
   const { events } = ok<{ events: { action: string }[] }>(
     await admin.get(`/v1/team/ta-accounts/${ta.userId}/activity`),
@@ -353,6 +389,90 @@ test("the TA's activity shows its sign-ins and answers", async () => {
   ]) {
     assert.ok(actions.includes(action), `${action} in ${actions.join(", ")}`);
   }
+});
+
+function latestCode(texts: string[]): string | null {
+  const latest = [...texts]
+    .reverse()
+    .find((text) => /^\d{6} is your sign-in code for /u.test(text));
+  return latest ? /^(\d{6})/u.exec(latest)![1]! : null;
+}
+
+test("an admin signs in as the TA: the code goes to the admin's chats, never the learner's", async () => {
+  refused(
+    await main.client.post(
+      `/v1/team/ta-accounts/${ta.userId}/admin-sign-in`,
+      {},
+    ),
+    403,
+    "PERMISSION_DENIED",
+  );
+  const learnerBefore = (await noticeTexts(main.client)).length;
+  const asked = ok<{ email: string; minutes: number }>(
+    await admin.post(`/v1/team/ta-accounts/${ta.userId}/admin-sign-in`, {}),
+  );
+  assert.deepEqual(asked, { email: taEmail, minutes: 15 });
+
+  const client = flow.visitor();
+  assert.equal(
+    ok<{ channel: string }>(await askForCode(client)).channel,
+    "chat",
+  );
+  const code = latestCode(await noticeTexts(admin));
+  assert.ok(code, "the code is in the admin's own notices chat");
+  assert.equal(
+    (await noticeTexts(main.client)).length,
+    learnerBefore,
+    "nothing new in the learner's chat",
+  );
+  ok(await client.post("/v1/auth/login", { email: taEmail, code }));
+  assert.ok(await client.whoAmI(), "the admin is in as the TA");
+  assert.ok(
+    (await noticeTexts(admin)).some((text) =>
+      text.startsWith(`New sign-in to ${taEmail}`),
+    ),
+    "the admin is told of the sign-in",
+  );
+
+  const { events } = ok<{
+    events: {
+      action: string;
+      actor: { userId: string } | null;
+      details: Record<string, unknown>;
+    }[];
+  }>(await admin.get(`/v1/team/ta-accounts/${ta.userId}/activity`));
+  const requested = events.find(
+    (event) => event.action === "sign_in.admin_requested",
+  );
+  assert.ok(requested?.actor, "the request names the admin");
+  const signedIn = events.find((event) => event.action === "sign_in.succeeded");
+  assert.equal(signedIn?.details.byAdminUserId, requested.actor.userId);
+
+  // Used once: the next code goes to the learner again.
+  ok(await askForCode(flow.visitor()));
+  assert.equal(
+    (await noticeTexts(main.client)).length,
+    learnerBefore + 1,
+    "the next code is the learner's",
+  );
+});
+
+test("an account with more than the TA role can't be signed in to by an admin", async () => {
+  ok(
+    await admin.put(`/v1/team/members/${ta.userId}/roles`, {
+      roleIds: [ta.roles[0]!.id, SYSTEM_ROLES.instructor.id],
+    }),
+  );
+  refused(
+    await admin.post(`/v1/team/ta-accounts/${ta.userId}/admin-sign-in`, {}),
+    409,
+    "TA_HAS_EXTRA_ROLES",
+  );
+  ok(
+    await admin.put(`/v1/team/members/${ta.userId}/roles`, {
+      roleIds: [ta.roles[0]!.id],
+    }),
+  );
 });
 
 /** Staff two-factor on, as in production (the flow tests skip it). */
@@ -455,8 +575,8 @@ test("relinking sends the codes to the new learner and signs the TA out", async 
   const client = flow.visitor();
   ok(await askForCode(client));
   const texts = await noticeTexts(other.client);
-  const code = /is (\d{6})/u.exec(
-    [...texts].reverse().find((text) => /is \d{6}/u.test(text)) ?? "",
+  const code = /^(\d{6}) is/u.exec(
+    [...texts].reverse().find((text) => /^\d{6} is/u.test(text)) ?? "",
   )?.[1];
   assert.ok(code, "the new learner got the code");
   ok(await client.post("/v1/auth/login", { email: taEmail, code }));
@@ -471,7 +591,7 @@ test("relinking sends the codes to the new learner and signs the TA out", async 
 
 test("removing the TA account closes it, frees its email, and tells the learner", async () => {
   const countCodes = async () =>
-    (await noticeTexts(main.client)).filter((text) => /is \d{6}/u.test(text))
+    (await noticeTexts(main.client)).filter((text) => /^\d{6} is/u.test(text))
       .length;
   const codesBefore = await countCodes();
   ok(await admin.delete(`/v1/team/ta-accounts/${ta.userId}`));

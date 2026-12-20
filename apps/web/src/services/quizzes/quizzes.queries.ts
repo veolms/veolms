@@ -10,11 +10,17 @@ export function useMyQuizzes(options?: { enabled?: boolean }) {
     staleTime: 30_000,
   });
 }
-export function useQuiz(id: string | null | undefined) {
+export function useQuiz(
+  id: string | null | undefined,
+  options?: {
+    /** False only reads a quiz the builder already loaded (no request). */
+    enabled?: boolean;
+  },
+) {
   return useQuery({
     queryKey: id ? quizKeys.detail(id) : [...quizKeys.all, "detail", null],
     queryFn: () => quizzesService.get(id!),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 }
@@ -63,7 +69,11 @@ export function useCourseQuizPricing(courseId: string | null | undefined) {
 }
 export function useCourseQuizAssignments(
   courseId: string | null | undefined,
-  options?: { enabled?: boolean },
+  options?: {
+    enabled?: boolean;
+    /** Ask again on coming back to the tab (a quiz deleted in another). */
+    refetchOnWindowFocus?: boolean;
+  },
 ) {
   return useQuery({
     queryKey: courseId
@@ -72,6 +82,7 @@ export function useCourseQuizAssignments(
     queryFn: () => quizzesService.listCourseAssignments(courseId!),
     enabled: Boolean(courseId) && (options?.enabled ?? true),
     staleTime: 15_000,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ? "always" : false,
   });
 }
 export function useQuizHistory(options?: { enabled?: boolean }) {

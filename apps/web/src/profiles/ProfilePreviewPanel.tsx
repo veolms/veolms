@@ -375,7 +375,7 @@ function ProfilePreviewCard({
           <SealCheck size={21} weight="fill" aria-label="Verified profile" />
         }
         footer={
-          <div className="border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] [[data-profile-sheet]_&]:pb-[env(safe-area-inset-bottom)]">
+          <div className="border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_6%,transparent)] [[data-profile-sheet]_&]:pb-(--app-inset-bottom)">
             {directMessage.hint && (
               <p
                 role="status"

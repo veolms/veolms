@@ -116,6 +116,8 @@ export function createServices({
     user: config.SMTP_USER,
     pass: config.SMTP_PASS,
     from: config.EMAIL_FROM,
+    replyTo: config.EMAIL_REPLY_TO,
+    ratePerSecond: config.EMAIL_RATE_PER_SECOND,
   };
 
   const smsConfig: SmsTransportConfig = {
@@ -168,6 +170,8 @@ export function createServices({
       accessKeyId: config.STORAGE_ACCESS_KEY_ID,
       secretAccessKey: config.STORAGE_SECRET_ACCESS_KEY,
       bucket: config.STORAGE_BUCKET,
+      secondaryBucket: config.STORAGE_BUCKET_V2,
+      secondaryBucketPrefixes: config.CDN_V2_PREFIXES,
       forcePathStyle: config.STORAGE_FORCE_PATH_STYLE,
     }),
     videoDispatch: createVideoDispatchService({

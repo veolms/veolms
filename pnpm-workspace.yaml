@@ -4,6 +4,9 @@ packages:
 
 allowBuilds:
   "@firebase/util": false
+  # ssh2 (packages/deploy-agent) works without its optional native speed-ups.
+  cpu-features: false
+  ssh2: false
   esbuild: true
   protobufjs: false
   sharp: true
@@ -23,6 +26,8 @@ catalog:
 #   lookbehinds in the e-mail regex; 2.0.0 has none.
 patchedDependencies:
   "@atomic-editor/editor@0.6.2": patches/@atomic-editor__editor@0.6.2.patch
+  shaka-player@5.2.7: patches/shaka-player@5.2.7.patch
+  monaco-editor@0.58.0: patches/monaco-editor@0.58.0.patch
 
 overrides:
   mdast-util-gfm-autolink-literal: 2.0.0

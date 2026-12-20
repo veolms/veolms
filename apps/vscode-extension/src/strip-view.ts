@@ -1,0 +1,206 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import * as vscode from "vscode";
+
+import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
+import type { Account, Attempts } from "./attempts.ts";
+import { FLAVOUR, id } from "./flavour.ts";
+import { META_DIR } from "./lab-layout.ts";
+import type { LabState } from "./lab-state.ts";
+import type { LabSuite, SuiteStore } from "./lab-suite.ts";
+import { placeFile, sha256 } from "./local-fs.ts";
+import type { RunState, StateEvent } from "./run-check.ts";
+import {
+  parseStripMessage,
+  plainTask,
+  stripHtml,
+  type StripMessage,
+} from "./strip-html.ts";
+
+export interface StripDeps {
+  nonce(): string;
+  /** The lab a file belongs to, if any. */
+  labForFile(
+    file: string,
+  ): Promise<{ state: LabState; folder: string } | undefined>;
+  suites: SuiteStore;
+  attempts: Attempts;
+  docs: ReturnType<typeof createAttemptDocs>;
+  onCheckState: StateEvent;
+}
+
+const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
+export const TASK_SCHEME = `${FLAVOUR.name}-task`;
+
+/** The small view in the panel area: task, Run & check, score, attempts. */
+export function createStripView(deps: StripDeps) {
+  let view: vscode.WebviewView | undefined;
+  let current: { state: LabState; folder: string; labKey: string } | undefined;
+  const runStates = new Map<string, RunState>();
+  // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
+  let viewing:
+    { n: number; who: Account; attemptId: string | null } | undefined;
+  const tasks = new Map<string, string>(); // hash -> statement
+
+  const labFor = async (): Promise<DocsLab | undefined> => {
+    if (!current) return;
+    const suite = await deps.suites.read(current.labKey);
+    return {
+      labKey: current.labKey,
+      folder: current.folder,
+      entry: current.state.entry,
+      versionId: suite?.versionId ?? current.state.versionId,
+      showHiddenInputs: suite?.settings.showHiddenInputs ?? false,
+    };
+  };
+
+  async function render(): Promise<void> {
+    if (!view) return;
+    const webview = view.webview;
+    if (!current) {
+      webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
+      return;
+    }
+    const suite: LabSuite | undefined = await deps.suites.read(current.labKey);
+    const who = await deps.attempts.who(current.labKey);
+    // Another account is signed in now: the selection (and its Restore) is not theirs.
+    if (viewing && viewing.who !== who) viewing = undefined;
+    const attempts = await deps.attempts.list(current.labKey, who);
+    webview.html = stripHtml(
+      {
+        kind: KINDS[current.state.kind],
+        position: suite?.position
+          ? `Lab ${suite.position.index} of ${suite.position.count}`
+          : undefined,
+        title: suite?.title ?? "",
+        task: plainTask(suite?.statement ?? ""),
+        state: runStates.get(current.labKey) ?? { phase: "idle" },
+        attempts,
+        viewing: viewing?.n,
+        displayName: FLAVOUR.displayName,
+      },
+      deps.nonce(),
+      webview.cspSource,
+    );
+  }
+
+  async function handle(raw: unknown): Promise<void> {
+    if (!current) return;
+    const m = parseStripMessage(
+      raw,
+      (await deps.attempts.list(current.labKey)).map((a) => a.n),
+    );
+    if (!m) return;
+    const lab = await labFor();
+    if (!lab) return;
+    if (m.type === "run") {
+      viewing = undefined;
+      await vscode.commands.executeCommand(
+        id("runCheck"),
+        vscode.Uri.file(join(current.folder, current.state.entry)),
+      );
+    } else if (m.type === "task") {
+      const suite = await deps.suites.read(current.labKey);
+      const hash = sha256(current.labKey);
+      tasks.set(hash, suite?.statement ?? "");
+      await vscode.commands.executeCommand(
+        "markdown.showPreview",
+        vscode.Uri.from({ scheme: TASK_SCHEME, path: `/${hash}/Task.md` }),
+      );
+    } else if (m.type === "view") {
+      const who = await deps.attempts.who(current.labKey);
+      const attemptId =
+        (await deps.attempts.list(current.labKey, who)).find((a) => a.n === m.n)
+          ?.attemptId ?? null;
+      viewing = { n: m.n, who, attemptId };
+      await render();
+      await deps.docs.compare(lab, m.n, who);
+    } else if (m.type === "restore") {
+      // Only what was chosen, for the account it was chosen under; a stale click writes nothing.
+      const chosen = viewing?.n === m.n ? viewing : undefined;
+      if (chosen)
+        await deps.docs.restore(lab, m.n, {
+          who: chosen.who,
+          attemptId: chosen.attemptId,
+        });
+      viewing = undefined;
+      await render();
+    } else if (m.type === "back") {
+      viewing = undefined;
+      await render();
+      await vscode.window.showTextDocument(
+        vscode.Uri.file(join(lab.folder, lab.entry)),
+      );
+    }
+  }
+
+  async function retarget(file: string): Promise<void> {
+    const found = await deps.labForFile(file);
+    if (!found) return;
+    const labKey = `${found.state.site}|${found.state.assignmentId}`;
+    if (current?.labKey !== labKey) viewing = undefined;
+    current = { ...found, labKey };
+    await render();
+  }
+
+  async function resolve(v: vscode.WebviewView): Promise<void> {
+    view = v;
+    v.webview.options = { enableScripts: true, localResourceRoots: [] };
+    v.webview.onDidReceiveMessage((m: unknown) => void handle(m));
+    v.onDidDispose(() => (view = undefined));
+    const file = vscode.window.activeTextEditor?.document.uri;
+    if (file?.scheme === "file") await retarget(file.fsPath);
+    await render();
+  }
+
+  return {
+    retarget,
+    /** The lab's checks arrived: show them if that lab is the one on screen. */
+    refresh(labKey: string): void {
+      if (current?.labKey === labKey) void render();
+    },
+    /** Register everything with VS Code. */
+    register(): vscode.Disposable {
+      const changed = deps.onCheckState(({ labKey, state }) => {
+        runStates.set(labKey, state);
+        if (state.phase === "running") viewing = undefined;
+        if (current?.labKey === labKey) void render();
+      });
+      return vscode.Disposable.from(
+        changed,
+        vscode.window.registerWebviewViewProvider(id("strip"), {
+          resolveWebviewView: (v) => resolve(v),
+        }),
+        vscode.workspace.registerTextDocumentContentProvider(TASK_SCHEME, {
+          provideTextDocumentContent: (uri) =>
+            tasks.get(uri.path.split("/")[1] ?? "") ?? "",
+        }),
+        vscode.workspace.registerTextDocumentContentProvider(deps.docs.scheme, {
+          provideTextDocumentContent: (uri) => deps.docs.text(uri.path),
+        }),
+        vscode.window.onDidChangeActiveTextEditor((e) => {
+          if (e?.document.uri.scheme === "file")
+            void retarget(e.document.uri.fsPath);
+        }),
+      );
+    },
+  };
+}
+
+/** Writes a restored file inside the lab folder only (placeFile checks links out of it). */
+export async function writeInsideLab(
+  folder: string,
+  path: string,
+  content: string,
+): Promise<void> {
+  const parts = path.split(/[\\/]/);
+  if (
+    parts.some(
+      (p) =>
+        p === ".." || p === "" || p.toLowerCase() === META_DIR.toLowerCase(),
+    )
+  )
+    throw new Error("That file would be outside the lab folder.");
+  await writeFile(await placeFile(folder, parts), content, "utf8");
+}

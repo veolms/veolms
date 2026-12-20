@@ -164,7 +164,9 @@ export function LinkDetailsPanel({
             {link.mode === "rewrite" && (
               <p className="-mt-2 text-xs text-(--muted)">
                 Visitors see the destination&apos;s page at the short address;
-                it runs sandboxed, apart from this site.
+                {link.keepStorage
+                  ? "it keeps its own settings, so it shares this site's storage and sign-in."
+                  : "it runs sandboxed, apart from this site."}
               </p>
             )}
 

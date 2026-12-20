@@ -28,6 +28,8 @@ export type { DecodeRecoveryReport } from "./core/errors";
 export {
   VideoEngineError,
   decodeRecoveryOf,
+  lessonLimitNotice,
+  lessonLimitRefusal,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
@@ -269,3 +271,38 @@ export {
   PlayerThemeSwatch,
   type PlayerThemeSwatchProps,
 } from "./themes/PlayerThemeSwatch";
+export {
+  PlaybackWakeLockManager,
+  usePlaybackWakeLock,
+  type PlaybackWakeLockEnvironment,
+  type PlaybackWakeLockSentinel,
+} from "./hooks/usePlaybackWakeLock";
+export {
+  SystemBrightnessSync,
+  usePlayerSystemBrightness,
+  type PlayerSystemBrightness,
+  type SystemBrightnessSyncOptions,
+  type SystemBrightnessSyncPlayer,
+} from "./hooks/usePlayerSystemBrightness";
+export {
+  usePlayerSwipeAdjustments,
+  resolveSwipeAdjustmentZone,
+  computeSwipeAdjustmentValue,
+  canAdjustElementVolume,
+  SWIPE_EDGE_ZONE_RATIO,
+  type SwipeAdjustmentMode,
+  type SwipeAdjustmentKind,
+  type SwipeAdjustmentHandlers,
+  type UsePlayerSwipeAdjustmentsOptions,
+} from "./hooks/usePlayerSwipeAdjustments";
+export {
+  SystemVolumeSync,
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+  type SystemVolumeSyncOptions,
+  type SystemVolumeSyncPlayer,
+} from "./hooks/usePlayerSystemVolume";
+export {
+  MIN_PLAYER_BRIGHTNESS,
+  MAX_PLAYER_BRIGHTNESS,
+} from "./react/playerState";

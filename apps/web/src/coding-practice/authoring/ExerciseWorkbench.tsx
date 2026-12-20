@@ -6,48 +6,58 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { RocketIcon as Rocket } from "@phosphor-icons/react/Rocket";
+import type { Icon } from "@phosphor-icons/react";
+import { ArticleIcon } from "@phosphor-icons/react/Article";
+import { BookOpenTextIcon } from "@phosphor-icons/react/BookOpenText";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
+import { CodeIcon } from "@phosphor-icons/react/Code";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
-import {
-  CODING_LIMITS,
-  type CodingExercise,
-  type CodingDifficulty,
-} from "@veolms/contracts";
+import { FunctionIcon } from "@phosphor-icons/react/Function";
+import { KeyIcon } from "@phosphor-icons/react/Key";
+import { SignpostIcon } from "@phosphor-icons/react/Signpost";
+import { PlayIcon as Play } from "@phosphor-icons/react/Play";
+import { RocketIcon as Rocket } from "@phosphor-icons/react/Rocket";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
+import { TestTubeIcon } from "@phosphor-icons/react/TestTube";
+import { CODING_LIMITS, type CodingExercise } from "@veolms/contracts";
 import { Button } from "../../components/Button";
-import { Checkbox } from "../../components/Checkbox";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
+import type { TileColour } from "../../components/lesson-editor/partIdentity";
+import { SectionBar } from "../../components/lesson-editor/SectionBar";
+import { StateButton } from "../../components/StateButton";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { ThemedSelect } from "../../ThemedSelect";
 import { getApiError } from "../../lib/api-error";
 import { LessonDescriptionEditor } from "../../courses/CourseDescriptionEditor";
 import { useAiAvailability } from "../../services/ai";
 import {
   useCodingAiWriter,
-  useDeleteCodingExercise,
   usePublishCodingExercise,
 } from "../../services/coding-practice";
 import { CodeEditor } from "../editor/CodeEditor";
 import { createRunner, type RunReport } from "../runner/runner";
 import {
   CODE_TONES,
-  FIELD,
   HAIRLINE,
   KIND_LABELS,
+  LAB_FIELD,
+  LAB_LABEL,
   languageOf,
   MONO,
   PanelTabs,
-  SELECT_TRIGGER,
 } from "../shared/ui";
 import { TestResultList, ProblemNotice } from "../learner/TestResults";
 import { AiAssist } from "./AiAssist";
 import { checkHasProblems, describeCheck } from "./aiCheckReport";
 import { hasAnswer, runInputFor } from "./answer";
-import { PracticeFormatFields } from "./PracticeFormatFields";
+import { LabSettingsTab } from "./LabSettingsTab";
 import { AnswerTab } from "./AnswerTab";
 import { CasesTable } from "./CasesTable";
 import { CheckSummary } from "./CheckSummary";
-import { HintsEditor, MocksEditor } from "./ExtrasEditors";
-import { FilesEditor } from "./FilesEditor";
+import { HintsEditor } from "./ExtrasEditors";
+import { EditorialTab } from "./EditorialTab";
+import { FileGlyph, FilesEditor } from "./FilesEditor";
 import { useExerciseForm, type ExerciseForm } from "./useExerciseForm";
 
 type EditorTab =
@@ -58,6 +68,38 @@ type EditorTab =
   | "hints"
   | "editorial"
   | "details";
+
+/** Each tab's tile in the rail-like strip and on its bar (spec 2.10). */
+const TAB_TILES: Record<EditorTab, { colour: TileColour; icon: Icon }> = {
+  statement: { colour: "sky", icon: ArticleIcon },
+  starter: { colour: "teal", icon: CodeIcon },
+  answer: { colour: "green", icon: KeyIcon },
+  tests: { colour: "violet", icon: TestTubeIcon },
+  hints: { colour: "teal", icon: SignpostIcon },
+  editorial: { colour: "indigo", icon: BookOpenTextIcon },
+  details: { colour: "slate", icon: SlidersHorizontalIcon },
+};
+
+const TAB_NAMES: Record<EditorTab, string> = {
+  statement: "Problem",
+  starter: "Starter code",
+  answer: "Answer",
+  tests: "Tests",
+  hints: "Hints",
+  editorial: "Editorial",
+  details: "Settings",
+};
+
+/** What each tab is for: the line on its bar (Settings has none). */
+const TAB_PURPOSES: Record<Exclude<EditorTab, "tests" | "details">, string> = {
+  statement: "What the learner is asked to do. They read this first.",
+  starter: "The code learners start from.",
+  answer: "A correct answer. Only you see this; learners never receive it.",
+  hints:
+    "Learners open hints one at a time. Write them from a nudge to a near-answer. Markdown works.",
+  editorial:
+    "How the answer works: the idea, the steps, the code, its cost, common mistakes.",
+};
 
 const SCRIPT_HELP = `test("name", async () => { … })   test.hidden("name", …)
 expect(x).toBe(y) .toEqual(y) .toContain(y) .toBeTruthy() .toThrow()   expect(x).not.toBe(y)
@@ -82,8 +124,11 @@ function SaveBadge({ state, error }: { state: string; error: string | null }) {
   return (
     <span
       role="status"
-      className={`text-xs font-semibold ${state === "error" ? "text-rose-500" : "text-(--muted)"}`}
+      className={`inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold ${state === "error" ? "text-(--danger)" : "text-(--le-text-3)"}`}
     >
+      {state === "saved" ? (
+        <Check size={15} weight="bold" aria-hidden="true" />
+      ) : null}
       {text}
     </span>
   );
@@ -118,7 +163,7 @@ function TryIt({
     <ElevatedCard
       as="section"
       aria-label="Try it"
-      className={`flex flex-col overflow-hidden ${CODE_TONES}`}
+      className={`le-card flex flex-col overflow-hidden ${CODE_TONES}`}
     >
       <div
         className={`flex flex-wrap items-center gap-2 border-b px-4 py-3 ${HAIRLINE}`}
@@ -161,13 +206,22 @@ function TryIt({
           ))}
         </div>
         <Button
-          className="ml-auto h-9"
-          variant="quiet"
+          className="ml-auto h-9 [&_svg.run-play]:text-(--status-live)"
+          variant="helper"
           elevation="flat"
           disabled={running}
           onClick={() => void run()}
         >
-          {running ? <LoadingSpinnerIcon size={16} /> : null}
+          {running ? (
+            <LoadingSpinnerIcon size={16} />
+          ) : (
+            <Play
+              size={15}
+              weight="fill"
+              aria-hidden="true"
+              className="run-play"
+            />
+          )}
           Run all tests
         </Button>
       </div>
@@ -191,15 +245,32 @@ function TryIt({
   );
 }
 
+/** What the heading says about the exercise, one fact at a time. */
+export interface ExerciseHeadingFacts {
+  /** The kind's name ("Function (tested with calls)"). */
+  kind: string;
+  language: string;
+  /** "draft": the version being edited is not published yet. */
+  state: "draft" | "live";
+  /** The version being edited. */
+  versionNumber: number;
+  /** The newest published version, if any. */
+  liveVersionNumber: number | null;
+}
+
 export interface ExerciseWorkbenchProps {
   exercise: CodingExercise;
   /** Inside another screen (the lesson editor): no sticky Try it panel. */
   embedded?: boolean;
-  /** The heading row's left side; gets the title and a status line. */
+  /**
+   * The heading row's left side; gets the title, a status line, and the
+   * same facts one by one (the Edit lesson page draws them as chips).
+   */
   renderHeading?: (info: {
     titleId: string;
     title: string;
     status: string;
+    facts: ExerciseHeadingFacts;
   }) => ReactNode;
   /** Shown under the heading row. */
   banner?: ReactNode;
@@ -230,8 +301,22 @@ export function ExerciseWorkbench({
   onAiReplaced,
 }: ExerciseWorkbenchProps) {
   const ids = useId();
-  const { form, change, saveState, saveError, saveNow } =
-    useExerciseForm(exercise);
+  const {
+    form,
+    change,
+    saveState: ownSaveState,
+    saveError,
+    saveNow,
+    finalizeHistory,
+    clearPending,
+    titleBox,
+  } = useExerciseForm(exercise);
+  // This lab's own state: the header speaks for the rest of the page.
+  const saveState = ownSaveState;
+  // The page's Save answers a restore notice as Keep, so a save that did not
+  // go is a failed one.
+  const notSavedWords =
+    "Your changes could not be saved. Check the connection and try again.";
   const courseId = exercise.assignments[0]?.courseId ?? "";
   const previewAssignment = exercise.assignments[0]?.id ?? null;
   /**
@@ -241,15 +326,26 @@ export function ExerciseWorkbench({
    */
   const tryAsStudent = async () => {
     if (!previewAssignment) return;
+    setSaveNote(null);
+    setPublishError(null);
     const tab = window.open("about:blank", "_blank");
-    const saved = await saveNow();
+    const result = await saveNow();
+    const saved = result === "cancelled" ? null : result;
     const url = `/practice/${encodeURIComponent(courseId)}/${encodeURIComponent(previewAssignment)}?preview=1`;
-    if (!tab) {
-      if (saved) window.location.assign(url);
+    if (!saved) {
+      tab?.close();
+      // A Cancel is the person's own choice: said calmly, not as an error.
+      if (result === "cancelled") {
+        setSaveNote("Not saved, so the student view did not open.");
+      } else {
+        setPublishError(
+          "Your changes could not be saved, so the student view did not open.",
+        );
+      }
       return;
     }
-    if (!saved) {
-      tab.close();
+    if (!tab) {
+      window.location.assign(url);
       return;
     }
     tab.opener = null;
@@ -258,21 +354,35 @@ export function ExerciseWorkbench({
   const aiWriter = useCodingAiWriter(courseId);
   const aiAvailable = useAiAvailability().data?.available ?? false;
   const publish = usePublishCodingExercise();
-  const remove = useDeleteCodingExercise();
   const runner = useMemo(() => createRunner(), []);
   useEffect(() => () => runner.dispose(), [runner]);
   const [tab, setTab] = useState<EditorTab>("statement");
+  const entryOptions = useMemo(
+    () =>
+      form.starterFiles.map((file) => ({
+        value: file.path,
+        label: file.path,
+        icon: <FileGlyph path={file.path} />,
+      })),
+    [form.starterFiles],
+  );
+  // The tab body fades in only after a change, never when the lab opens.
+  const [tabChanged, setTabChanged] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkReport, setCheckReport] = useState<RunReport | null>(null);
   const [answerReport, setAnswerReport] = useState<RunReport | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  /** A calm line: Save's question was answered with Cancel. */
+  const [saveNote, setSaveNote] = useState<string | null>(null);
 
   const editable = exercise.editable;
   const isDraft = !editable.publishedAt;
   const latestPublished = exercise.versions.find(
     (version) => version.publishedAt,
   );
+  // A test file's tests are known only once it runs: no count for it.
+  const testCount =
+    form.tests.format === "cases" ? form.tests.cases.length : undefined;
   const testsWritten =
     form.tests.format === "cases"
       ? form.tests.cases.length > 0
@@ -284,13 +394,14 @@ export function ExerciseWorkbench({
   const check = async (andPublish: boolean, anyway = false) => {
     setChecking(true);
     setPublishError(null);
+    setSaveNote(null);
     setHeldBack(false);
     try {
       const saved = await saveNow();
+      // Cancel on Save's question: nothing is checked, nothing is wrong.
+      if (saved === "cancelled") return;
       if (!saved) {
-        setPublishError(
-          "Your changes could not be saved. Check the connection and try again.",
-        );
+        setPublishError(notSavedWords);
         return;
       }
       // Without tests there is nothing to check: learners run their code
@@ -307,6 +418,7 @@ export function ExerciseWorkbench({
             starterFailed: false,
           },
         });
+        finalizeHistory();
         onPublished?.();
         return;
       }
@@ -358,6 +470,7 @@ export function ExerciseWorkbench({
           scriptTests,
         },
       });
+      finalizeHistory();
       onPublished?.();
     } catch (error) {
       setPublishError(getApiError(error).message);
@@ -378,11 +491,11 @@ export function ExerciseWorkbench({
   }, [autoCheck]);
 
   const reviseWithAi = async (instruction: string | null) => {
+    setSaveNote(null);
     const saved = await saveNow();
+    if (saved === "cancelled") return;
     if (!saved) {
-      setPublishError(
-        "Your changes could not be saved. Check the connection and try again.",
-      );
+      setPublishError(notSavedWords);
       return;
     }
     const report = describeCheck(checkReport, answerReport);
@@ -403,9 +516,20 @@ export function ExerciseWorkbench({
       className={`@container grid w-full gap-5 ${CODE_TONES}`}
     >
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,15rem)] flex-1">
           {renderHeading ? (
-            renderHeading({ titleId: `${ids}-title`, title, status })
+            renderHeading({
+              titleId: `${ids}-title`,
+              title,
+              status,
+              facts: {
+                kind: KIND_LABELS[exercise.kind],
+                language: languageOf(editable.entry.file),
+                state: isDraft ? "draft" : "live",
+                versionNumber: editable.versionNumber,
+                liveVersionNumber: latestPublished?.versionNumber ?? null,
+              },
+            })
           ) : (
             <>
               <h3
@@ -422,7 +546,7 @@ export function ExerciseWorkbench({
           <SaveBadge state={saveState} error={saveError} />
           {previewAssignment ? (
             <Button
-              variant="quiet"
+              variant="helper"
               elevation="flat"
               title="Open the newest version as a student sees it, in a new tab. Nothing there is saved."
               onClick={() => void tryAsStudent()}
@@ -432,26 +556,25 @@ export function ExerciseWorkbench({
             </Button>
           ) : null}
           <Button
-            variant="quiet"
+            variant="helper"
             elevation="flat"
             disabled={checking}
             onClick={() => void check(false)}
           >
+            <Checks size={16} weight="bold" aria-hidden="true" />
             Check tests
           </Button>
-          <Button
-            disabled={checking || !isDraft}
+          <StateButton
+            resting={!isDraft}
+            busy={checking}
+            activeLabel={`Publish version ${editable.versionNumber}`}
+            restingLabel="Published"
+            activeIcon={Rocket}
+            restingIcon={Rocket}
+            // "Version N is published" below already says it.
+            announce={false}
             onClick={() => void check(true)}
-          >
-            {checking ? (
-              <LoadingSpinnerIcon size={16} />
-            ) : (
-              <Rocket size={16} weight="bold" aria-hidden="true" />
-            )}
-            {isDraft
-              ? `Publish version ${editable.versionNumber}`
-              : "Published"}
-          </Button>
+          />
         </div>
       </div>
 
@@ -495,6 +618,14 @@ export function ExerciseWorkbench({
           code checked.
         </p>
       ) : null}
+      {saveNote ? (
+        <p
+          role="status"
+          className="rounded-xl bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-4 py-3 text-sm text-(--text-secondary)"
+        >
+          {saveNote}
+        </p>
+      ) : null}
       {publishError ? (
         <p
           role="alert"
@@ -508,291 +639,250 @@ export function ExerciseWorkbench({
         <ElevatedCard
           as="section"
           aria-label="Exercise"
-          className="flex min-w-0 flex-col overflow-hidden"
+          className="le-card flex min-w-0 flex-col overflow-hidden"
         >
           <PanelTabs<EditorTab>
             idPrefix={`${ids}-editor`}
             label="Exercise parts"
+            look="rail"
             active={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "statement", label: "Problem" },
-              { id: "starter", label: "Starter code" },
-              { id: "answer", label: "Answer" },
-              { id: "tests", label: "Tests" },
-              { id: "hints", label: "Hints" },
-              { id: "editorial", label: "Editorial" },
-              { id: "details", label: "Settings" },
-            ]}
+            onChange={(next) => {
+              setTabChanged(true);
+              setTab(next);
+            }}
+            tabs={(Object.keys(TAB_NAMES) as EditorTab[]).map((id) => ({
+              id,
+              label: TAB_NAMES[id],
+              tile: TAB_TILES[id],
+              count:
+                id === "tests"
+                  ? testCount
+                  : id === "hints"
+                    ? form.hints.length
+                    : undefined,
+            }))}
           />
           <div
             id={`${ids}-editor-panel`}
             role="tabpanel"
             aria-labelledby={`${ids}-editor-tab-${tab}`}
-            className="grid gap-4 p-4 sm:p-5"
           >
-            {tab === "statement" ? (
-              <LessonDescriptionEditor
-                id={`practice-statement-${exercise.id}`}
-                label="Problem statement"
-                placeholder="Describe the task like a README: what to build, the rules, and examples. Headings, lists and code blocks work."
-                value={form.statement}
-                onChange={(statement) => change({ statement })}
-                maxLength={CODING_LIMITS.maxStatementChars}
-              />
-            ) : null}
-            {tab === "starter" ? (
-              <>
-                <p className="text-sm text-(--text-secondary)">
-                  The code learners start from.{" "}
-                  {exercise.kind === "web"
-                    ? "CSS and JS files are added to the page for you."
-                    : ""}
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
-                    {exercise.kind === "web"
-                      ? "Page (HTML file)"
-                      : exercise.kind === "react"
-                        ? "File that exports App"
-                        : "File with the function"}
-                    <ThemedSelect<string>
-                      triggerClassName={SELECT_TRIGGER}
-                      value={form.entry.file}
-                      onValueChange={(file) =>
-                        change({ entry: { ...form.entry, file } })
-                      }
-                      options={form.starterFiles.map(
-                        (file) => [file.path, file.path] as [string, string],
-                      )}
-                      ariaLabel="Entry file"
-                    />
-                  </label>
-                  {exercise.kind === "function" ? (
-                    <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
-                      Function the tests call
-                      <input
-                        value={form.entry.name ?? ""}
-                        onChange={(event) =>
-                          change({
-                            entry: {
-                              ...form.entry,
-                              name: event.target.value.trim() || undefined,
-                            },
-                          })
-                        }
-                        className={`${FIELD} h-10 font-mono!`}
-                        placeholder="sum"
-                      />
-                    </label>
-                  ) : null}
-                </div>
-                <FilesEditor
-                  files={form.starterFiles}
-                  onChange={(starterFiles) => change({ starterFiles })}
-                  withFlags
-                  label="Starter code"
-                />
-              </>
-            ) : null}
-            {tab === "answer" ? (
-              <AnswerTab
-                form={form}
-                onChange={(solutionFiles) => change({ solutionFiles })}
-              />
-            ) : null}
-            {tab === "tests" ? (
-              form.tests.format === "cases" ? (
-                <CasesTable
-                  cases={form.tests.cases}
-                  functionName={form.entry.name ?? ""}
-                  onChange={(cases) =>
-                    change({ tests: { format: "cases", cases } })
-                  }
-                />
-              ) : (
-                <>
-                  <p className="text-sm text-(--text-secondary)">
-                    Optional. Leave this empty for free practice. Tests run in
-                    the learner&apos;s page; give elements a{" "}
-                    <code className={MONO}>data-testid</code> in the starter or
-                    say so in the problem.
-                  </p>
-                  <pre
-                    className={`overflow-x-auto rounded-xl bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2.5 text-xs leading-relaxed text-(--text-secondary) ${MONO}`}
-                  >
-                    {exercise.kind === "node" ? NODE_SCRIPT_HELP : SCRIPT_HELP}
-                  </pre>
-                  <div
-                    className={`h-96 overflow-hidden rounded-xl border ${HAIRLINE}`}
-                  >
-                    <CodeEditor
-                      value={form.tests.source}
-                      onChange={(source) =>
-                        change({
-                          tests: {
-                            format: "script",
-                            source,
-                            tests: [],
-                            timeoutMs:
-                              form.tests.format === "script"
-                                ? form.tests.timeoutMs
-                                : undefined,
-                          },
-                        })
-                      }
-                      language="javascript"
-                      label="Test file"
-                    />
-                  </div>
-                </>
-              )
-            ) : null}
-            {tab === "hints" ? (
-              <HintsEditor
-                hints={form.hints}
-                onChange={(hints) => change({ hints })}
-              />
-            ) : null}
-            {tab === "editorial" ? (
-              <>
-                <p className="text-sm text-(--text-secondary)">
-                  How the answer works, as LeetCode&apos;s Editorial: the idea,
-                  the steps, the code, its cost, common mistakes. Learners see
-                  it with your answer when the rule in Settings allows.
-                </p>
-                <LessonDescriptionEditor
-                  id={`practice-editorial-${exercise.id}`}
-                  label="Editorial"
-                  placeholder="## Approach&#10;Explain the idea step by step, then show the code."
-                  value={form.editorial}
-                  onChange={(editorial) => change({ editorial })}
-                  maxLength={CODING_LIMITS.maxEditorialChars}
-                />
-              </>
-            ) : null}
-            {tab === "details" ? (
-              <div className="grid gap-5">
-                <PracticeFormatFields form={form} change={change} />
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary) sm:col-span-3">
-                    Title
-                    <input
-                      value={form.title}
-                      onChange={(event) =>
-                        change({ title: event.target.value })
-                      }
-                      className={`${FIELD} h-10`}
-                      maxLength={160}
-                    />
-                  </label>
-                  <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
-                    Difficulty
-                    <ThemedSelect<CodingDifficulty>
-                      triggerClassName={SELECT_TRIGGER}
-                      value={form.difficulty}
-                      onValueChange={(difficulty) => change({ difficulty })}
-                      options={[
-                        ["easy", "Easy"],
-                        ["medium", "Medium"],
-                        ["hard", "Hard"],
-                      ]}
-                      ariaLabel="Difficulty"
-                    />
-                  </label>
-                  <label className="grid gap-1.5 text-xs font-semibold text-(--text-secondary)">
-                    Minutes it takes
-                    <input
-                      type="number"
-                      min={1}
-                      max={240}
-                      value={form.estimatedMinutes}
-                      onChange={(event) =>
-                        change({
-                          estimatedMinutes: Math.min(
-                            240,
-                            Math.max(1, Number(event.target.value) || 1),
-                          ),
-                        })
-                      }
-                      className={`${FIELD} h-10`}
-                    />
-                  </label>
-                </div>
-                <div className="grid gap-3">
-                  <Checkbox
-                    checked={form.settings.showHiddenInputs}
-                    onCheckedChange={(showHiddenInputs) =>
-                      change({
-                        settings: { ...form.settings, showHiddenInputs },
-                      })
-                    }
-                    label="After a failed submit, show what hidden tests check"
-                  />
-                  <Checkbox
-                    checked={form.settings.bestOnDesktop}
-                    onCheckedChange={(bestOnDesktop) =>
-                      change({ settings: { ...form.settings, bestOnDesktop } })
-                    }
-                    label="Tell phone learners it is easier on a bigger screen"
-                  />
-                </div>
-                <section className={`grid gap-3 border-t pt-4 ${HAIRLINE}`}>
-                  <h3 className="text-sm font-bold text-(--text)">
-                    Network requests
-                  </h3>
-                  <MocksEditor
-                    mocks={form.settings.mocks}
-                    onChange={(mocks) =>
-                      change({ settings: { ...form.settings, mocks } })
-                    }
-                  />
-                </section>
-                {onDeleted ? (
-                  <section
-                    className={`flex flex-wrap items-center gap-2 border-t pt-4 ${HAIRLINE}`}
-                  >
-                    {confirmDelete ? (
+            <div
+              key={tab}
+              className={tabChanged ? "lesson-editor-tab-in" : undefined}
+            >
+              {tab === "details" ? null : (
+                <SectionBar
+                  colour={TAB_TILES[tab].colour}
+                  icon={TAB_TILES[tab].icon}
+                  title={TAB_NAMES[tab]}
+                  purpose={
+                    tab !== "tests" ? (
+                      TAB_PURPOSES[tab]
+                    ) : form.tests.format === "cases" ? (
                       <>
-                        <span className="text-sm text-(--text-secondary)">
-                          Delete this exercise?
-                        </span>
-                        <Button
-                          variant="danger"
-                          disabled={remove.isPending}
-                          onClick={() =>
-                            remove.mutate(exercise.id, {
-                              onSuccess: () => onDeleted(),
-                            })
-                          }
-                        >
-                          Delete
-                        </Button>
-                        <Button
-                          variant="quiet"
-                          onClick={() => setConfirmDelete(false)}
-                        >
-                          Cancel
-                        </Button>
+                        Each test calls{" "}
+                        <code className={`${MONO} text-(--text)`}>
+                          {form.entry.name || "yourFunction"}(…)
+                        </code>{" "}
+                        with your arguments and checks what comes back.
                       </>
                     ) : (
-                      <Button
-                        variant="quiet"
-                        elevation="flat"
-                        onClick={() => setConfirmDelete(true)}
+                      <>
+                        Optional. Leave this empty for free practice. Tests run
+                        in the learner&apos;s page; give elements a{" "}
+                        <code className={MONO}>data-testid</code> in the starter
+                        or say so in the problem.
+                      </>
+                    )
+                  }
+                />
+              )}
+              {tab === "details" ? (
+                <LabSettingsTab
+                  exercise={exercise}
+                  form={form}
+                  change={change}
+                  titleBox={titleBox}
+                  onDeleted={onDeleted}
+                  onClearPending={clearPending}
+                />
+              ) : (
+                <div className="grid gap-4 p-4.5">
+                  {tab === "statement" ? (
+                    <div data-edit-path={`lab:${exercise.id}.statement`}>
+                      <LessonDescriptionEditor
+                        id={`practice-statement-${exercise.id}`}
+                        label="Problem statement"
+                        placeholder="Describe the task like a README: what to build, the rules, and examples. Headings, lists and code blocks work."
+                        value={form.statement}
+                        onChange={(statement) => change({ statement })}
+                        maxLength={CODING_LIMITS.maxStatementChars}
+                        toolsOnTop
+                      />
+                    </div>
+                  ) : null}
+                  {tab === "starter" ? (
+                    <>
+                      {exercise.kind === "web" ? (
+                        <p className="text-sm text-(--text-secondary)">
+                          CSS and JS files are added to the page for you.
+                        </p>
+                      ) : null}
+                      <div
+                        className="grid gap-3.5 sm:grid-cols-2"
+                        data-edit-path={`lab:${exercise.id}.entry`}
                       >
-                        Delete exercise
-                      </Button>
-                    )}
-                    {remove.error ? (
-                      <span className="text-sm text-rose-500">
-                        {getApiError(remove.error).message}
-                      </span>
-                    ) : null}
-                  </section>
-                ) : null}
-              </div>
-            ) : null}
+                        <label className={LAB_LABEL}>
+                          {exercise.kind === "web"
+                            ? "Page (HTML file)"
+                            : exercise.kind === "react"
+                              ? "File that exports App"
+                              : "File with the function"}
+                          <DescribedSelect<string>
+                            value={form.entry.file}
+                            onValueChange={(file) =>
+                              change({ entry: { ...form.entry, file } })
+                            }
+                            options={entryOptions}
+                            ariaLabel="Entry file"
+                          />
+                        </label>
+                        {exercise.kind === "function" ? (
+                          <label className={LAB_LABEL}>
+                            Function the tests call
+                            <span
+                              className={`${LAB_FIELD} flex h-9.5 items-center gap-2`}
+                            >
+                              <FunctionIcon
+                                size={15}
+                                aria-hidden="true"
+                                className="shrink-0 text-(--accent)"
+                              />
+                              <input
+                                value={form.entry.name ?? ""}
+                                onChange={(event) =>
+                                  change({
+                                    entry: {
+                                      ...form.entry,
+                                      name:
+                                        event.target.value.trim() || undefined,
+                                    },
+                                  })
+                                }
+                                className="h-full min-w-0 flex-1 bg-transparent font-mono! text-(--text) outline-none placeholder:text-(--le-text-4)"
+                                placeholder="sum"
+                              />
+                            </span>
+                          </label>
+                        ) : null}
+                      </div>
+                      <div
+                        className="contents"
+                        data-edit-path={`lab:${exercise.id}.starterFiles`}
+                      >
+                        <FilesEditor
+                          files={form.starterFiles}
+                          onChange={(starterFiles) => change({ starterFiles })}
+                          withFlags
+                          label="Starter code"
+                          accent="teal"
+                        />
+                      </div>
+                    </>
+                  ) : null}
+                  {tab === "answer" ? (
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.solutionFiles`}
+                    >
+                      <AnswerTab
+                        form={form}
+                        onChange={(solutionFiles) => change({ solutionFiles })}
+                      />
+                    </div>
+                  ) : null}
+                  {tab === "tests" ? (
+                    form.tests.format === "cases" ? (
+                      <div
+                        className="contents"
+                        data-edit-path={`lab:${exercise.id}.tests`}
+                      >
+                        <CasesTable
+                          cases={form.tests.cases}
+                          onChange={(cases) =>
+                            change({ tests: { format: "cases", cases } })
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <pre
+                          className={`overflow-x-auto rounded-xl bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-3 py-2.5 text-xs leading-relaxed text-(--text-secondary) ${MONO}`}
+                        >
+                          {exercise.kind === "node"
+                            ? NODE_SCRIPT_HELP
+                            : SCRIPT_HELP}
+                        </pre>
+                        <div
+                          className={`h-96 overflow-hidden rounded-xl border ${HAIRLINE}`}
+                          data-edit-path={`lab:${exercise.id}.tests`}
+                        >
+                          <CodeEditor
+                            value={form.tests.source}
+                            onChange={(source) =>
+                              change({
+                                tests: {
+                                  format: "script",
+                                  source,
+                                  tests: [],
+                                  timeoutMs:
+                                    form.tests.format === "script"
+                                      ? form.tests.timeoutMs
+                                      : undefined,
+                                },
+                              })
+                            }
+                            language="javascript"
+                            label="Test file"
+                          />
+                        </div>
+                      </>
+                    )
+                  ) : null}
+                  {tab === "hints" ? (
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.hints`}
+                    >
+                      <HintsEditor
+                        hints={form.hints}
+                        onChange={(hints) => change({ hints })}
+                      />
+                    </div>
+                  ) : null}
+                  {tab === "editorial" ? (
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.editorial`}
+                    >
+                      <EditorialTab
+                        exerciseId={exercise.id}
+                        form={form}
+                        change={change}
+                        onOpenSettings={() => {
+                          setTabChanged(true);
+                          setTab("details");
+                          document
+                            .getElementById(`${ids}-editor-tab-details`)
+                            ?.focus();
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
           </div>
         </ElevatedCard>
         <div

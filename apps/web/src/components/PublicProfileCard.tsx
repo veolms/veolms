@@ -9,6 +9,8 @@ interface PublicProfileCardProps {
   verifiedIcon?: ReactNode;
   /** A team member's title ("Lead Engineer"), as a badge under the name. */
   badge?: string | null;
+  /** A member's current learning run, shown under the avatar, above the name. */
+  streakBadge?: ReactNode;
   photoAction?: ReactNode;
   photoActions?: ReactNode;
   /** Makes the @username a link (the profile preview's, to the
@@ -34,6 +36,7 @@ export function PublicProfileCard({
   links,
   verifiedIcon,
   badge,
+  streakBadge,
   photoAction,
   photoActions,
   nameLink,
@@ -59,6 +62,9 @@ export function PublicProfileCard({
           {photoAction}
         </div>
         {photoActions}
+        {streakBadge ? (
+          <p className="m-0 flex justify-center">{streakBadge}</p>
+        ) : null}
         <h3>
           {displayName} {verifiedIcon}
         </h3>

@@ -589,6 +589,10 @@ export function learningHlsStreaming(manifestUrl?: string) {
     ...(isLowMemoryDevice() && !chosenVideoHeight
       ? { abrRestrictions: { maxHeight: LEARNING_LEAN_MAX_AUTO_HEIGHT } }
       : {}),
+    // Static VOD courses carry availabilityTimeOffset in manifest-ll.mpd for legacy
+    // chunked startup, but whole-segment appends avoid partial-chunk buffer gaps
+    // during ABR switches, rate changes, and parallel prefetches.
+    lowLatencyMode: false,
     rebufferingGoal: 1.5,
     bufferingGoal: learningBufferAheadSeconds(),
     bufferBehind: learningBufferBehindSeconds(),

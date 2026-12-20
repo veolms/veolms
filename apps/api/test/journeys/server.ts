@@ -11,7 +11,7 @@
  * Run it on its own to look around by hand:
  *   node apps/api/test/journeys/server.ts
  */
-import { JOURNEY_PORTS } from "./journeys-env.ts";
+import { JOURNEY_PORTS, journeyLiveKit } from "./journeys-env.ts";
 
 import { FLOW_DATABASE_URL } from "../flows/setup/flow-env.ts";
 import { rebuildTestDatabase } from "../flows/setup/flow-database.ts";
@@ -20,6 +20,7 @@ import { startControlServer } from "./control-server.ts";
 import { startFlowApp } from "../flows/setup/flow-app.ts";
 
 await rebuildTestDatabase(FLOW_DATABASE_URL);
+await journeyLiveKit.start(JOURNEY_PORTS.livekit);
 
 const flow = await startFlowApp({ logErrors: true });
 await flow.app.listen({ port: JOURNEY_PORTS.api, host: "127.0.0.1" });
@@ -38,6 +39,7 @@ console.info(
 
 async function stop() {
   control.close();
+  void journeyLiveKit.stop();
   cdn.server.close();
   await flow.close();
   process.exit(0);

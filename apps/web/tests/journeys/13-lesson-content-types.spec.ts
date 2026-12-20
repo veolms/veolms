@@ -11,7 +11,7 @@
  */
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { CONTROL_URL } from "./support/ports";
+import { CONTROL_URL, PORTS } from "./support/ports";
 import {
   expect,
   openCoursePage,
@@ -91,7 +91,7 @@ async function serveStorage(context: BrowserContext) {
   // A lesson's files are stored privately and are not on the CDN: the
   // editor must not depend on it to show them (as it once did, showing an
   // empty frame), so here the CDN refuses them.
-  await context.route("http://127.0.0.1:4190/protected/**", (route) =>
+  await context.route(`http://127.0.0.1:${PORTS.cdn}/protected/**`, (route) =>
     route.fulfill({ status: 403, headers: CORS }),
   );
   await context.route("http://127.0.0.1:9/**", async (route) => {
@@ -254,6 +254,14 @@ test("a creator writes a reading and adds audio to a video lesson, and learners 
     .toBeGreaterThan(1);
   await finished;
 
+  // The course page marks it as an audio lesson.
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  const audioRow = page.getByRole("button", { name: /RegEx Project Ideas/u });
+  await expect(
+    audioRow.getByRole("img", { name: "Audio", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
+
   // Back in the editor every kind still holds its content.
   await academy.signInAsAdmin();
   await openLessonEditor(page, course);
@@ -327,6 +335,16 @@ test("a document takes a Markdown, text or HTML file as its reading, to edit, an
   await openLesson(page, course, 1);
   await expect(
     page.getByRole("heading", { name: "Project ideas", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
+
+  // The course page marks it as a document lesson.
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  const documentRow = page.getByRole("button", {
+    name: /RegEx Project Ideas/u,
+  });
+  await expect(
+    documentRow.getByRole("img", { name: "Document", exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 });
 

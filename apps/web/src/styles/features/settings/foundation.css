@@ -10,7 +10,8 @@
 .settings-page__topbar {
   --settings-tab-nav-bleed: clamp(16px, 2.25vw, 25px);
   position: sticky;
-  top: var(--settings-page-sticky-top, 0px);
+  /* Stuck, it stays below the status bar (0 where the screen has none). */
+  top: var(--settings-page-sticky-top, var(--app-inset-top));
   z-index: 25;
   display: grid;
   gap: 8px;

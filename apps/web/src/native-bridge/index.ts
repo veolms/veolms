@@ -5,6 +5,7 @@ export {
   type NativeBridge,
 } from "./nativeBridge";
 export { nativeBridgeKeys, useNativeQuery } from "./useNativeQuery";
+export { editor, type EditorPlatformInfo } from "./editor";
 export { getPlatform } from "./platform";
 export { usePlatform } from "./usePlatform";
 export { getInstallationId } from "./firebase";
@@ -21,6 +22,8 @@ export {
   type NativeGoogleSignInOutcome,
 } from "./googleSignIn";
 export { setNativeSystemBarColors, useSystemBarsSupported } from "./systemBars";
+export { useNativeMediaScreenHandlers } from "./mediaScreen";
+export { useNativeMediaVolume } from "./mediaVolume";
 export type {
   GoogleSignInMode,
   NotificationLaunchData,

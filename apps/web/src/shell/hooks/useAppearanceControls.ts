@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import type { ToastMessage } from "../../ToastNotification";
 import { useEmptyAreaDoubleTap } from "../../gestures/useEmptyAreaDoubleTap";
@@ -15,6 +16,17 @@ import {
   applyWithThemeViewTransition,
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
+import {
+  deactivateCustomTheme,
+  getThemeActionGeneration,
+  isCustomThemeActionCurrent,
+} from "../../custom-themes/customThemeRuntime";
+import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
+import { authStore } from "../../store/auth.store";
+import {
+  claimSettingsWriteIntent,
+  publishSettingsRecord,
+} from "../../services/settings";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import {
   canToggleDocumentFullscreen,
@@ -60,6 +72,8 @@ export interface UseAppearanceControlsArgs {
   setIsFullscreen: Dispatch<SetStateAction<boolean>>;
   appliedPaletteRef: RefObject<string | null>;
   paletteStyleRequestRef: RefObject<number>;
+  paletteSelectionRequestRef: RefObject<number>;
+  paletteSelectionPendingRef: RefObject<boolean>;
   themeRevealOriginRef: RefObject<ThemeRevealOrigin | null>;
   revertPalettePreviewRef: RefObject<
     ((origin?: ThemeRevealOrigin) => void) | null
@@ -126,6 +140,8 @@ export function useAppearanceControls({
   setIsFullscreen,
   appliedPaletteRef,
   paletteStyleRequestRef,
+  paletteSelectionRequestRef,
+  paletteSelectionPendingRef,
   themeRevealOriginRef,
   revertPalettePreviewRef,
   appearanceControlsRef,
@@ -137,6 +153,8 @@ export function useAppearanceControls({
   dockLongPressConsumedUntilRef,
   appearanceControlsHorizontal,
 }: UseAppearanceControlsArgs): UseAppearanceControlsResult {
+  const queryClient = useQueryClient();
+
   useLayoutEffect(() => {
     const group = appearanceControlsRef.current;
     if (!group) return;
@@ -159,13 +177,39 @@ export function useAppearanceControls({
         ":scope > button, :scope > a, :scope > .sidebar-palette-wrap",
       ),
     ];
-    const nextRects = controls.map((control) =>
-      control.getBoundingClientRect(),
-    );
+    const measure = () =>
+      controls.map((control) => control.getBoundingClientRect());
     const previousRects = appearanceControlRectsRef.current;
     const layoutChanged =
       appearanceLayoutRef.current !== null &&
       appearanceLayoutRef.current !== appearanceControlsHorizontal;
+    appearanceLayoutRef.current = appearanceControlsHorizontal;
+
+    // Where the buttons stand is needed only to animate them from there when
+    // the dock turns (wide to narrow sidebar). Measured here on every width
+    // change, it laid the whole page out in the middle of each render while
+    // a page opened: 0.57 s of a 600-lesson lesson page at phone speed (8
+    // Dec 2026). It is now kept once each frame has been drawn, when the
+    // reading is free, and measured here only when the dock does turn.
+    let afterFrame = 0;
+    let afterFrameTimer = 0;
+    const keepPositionsAfterFrame = () => {
+      afterFrame = window.requestAnimationFrame(() => {
+        afterFrameTimer = window.setTimeout(() => {
+          if (group.isConnected) appearanceControlRectsRef.current = measure();
+        }, 0);
+      });
+    };
+    const stopKeeping = () => {
+      window.cancelAnimationFrame(afterFrame);
+      window.clearTimeout(afterFrameTimer);
+    };
+
+    if (!layoutChanged) {
+      keepPositionsAfterFrame();
+      return stopKeeping;
+    }
+    const nextRects = measure();
 
     if (
       layoutChanged &&
@@ -207,7 +251,8 @@ export function useAppearanceControls({
     }
 
     appearanceControlRectsRef.current = nextRects;
-    appearanceLayoutRef.current = appearanceControlsHorizontal;
+    keepPositionsAfterFrame();
+    return stopKeeping;
   }, [
     appearanceControlsHorizontal,
     sidebarResizePreviewWidth,
@@ -367,30 +412,126 @@ export function useAppearanceControls({
     setAppliedAcademyTheme(nextTheme);
   };
 
+  // A manual palette choice is also a change to the one settings.json, when
+  // the account has one. The write happens after the page has committed, so
+  // it never delays the reveal; a failure is reported without undoing the
+  // theme the learner chose.
+  const syncSettingsFile = (
+    accountId: string | null,
+    paletteId: string,
+    writeIntent: number,
+  ) => {
+    if (!accountId) return;
+    if ((authStore.getState().user?.id ?? null) !== accountId) return;
+    void queueSettingsPaletteSync(accountId, paletteId, writeIntent).then(
+      (result) => {
+        // The answer belongs to the account that asked. If another account is
+        // signed in now, do not publish its document into this cache.
+        if ((authStore.getState().user?.id ?? null) !== accountId) return;
+        if (result.status === "saved") {
+          // A delayed palette response must not replace a newer revision
+          // another save already published.
+          publishSettingsRecord(queryClient, accountId, result.record);
+          return;
+        }
+        if (result.status === "failed") {
+          setNotice(
+            `Your theme changed, but settings.json could not be updated. ${result.message}`,
+          );
+        }
+      },
+    );
+  };
+
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
-    const requestId = ++paletteStyleRequestRef.current;
+    // A pending palette belongs to the account that chose it. Signing in as
+    // someone else before the stylesheet arrives must neither paint nor save
+    // it for the new account.
+    const accountId = authStore.getState().user?.id ?? null;
+    // Choosing a built-in palette is choosing to leave a custom theme, but
+    // only once its stylesheet is actually ready: a failed or superseded load
+    // must leave the current custom theme in place.
+    //
+    // A confirmed choice uses its own token. Dismissing the menu also cancels
+    // an unconfirmed preview through the preview token; that must not cancel
+    // the selection the learner just confirmed.
+    const requestId = ++paletteSelectionRequestRef.current;
+    paletteSelectionPendingRef.current = true;
+    // A preview still loading behind this choice must not paint over it later.
+    paletteStyleRequestRef.current += 1;
+    // Shared theme-action identity: a later custom-theme Apply changes it and
+    // invalidates this palette choice. Closing the menu does not.
+    const actionGeneration = getThemeActionGeneration();
+    // Only the newest confirmed choice may clear the pending marker, so
+    // closing the menu may revert previews again once it has settled.
+    const releaseSelection = () => {
+      if (paletteSelectionRequestRef.current === requestId) {
+        paletteSelectionPendingRef.current = false;
+      }
+    };
     // Selecting what is already displayed runs no transition; plain state
     // updates keep the committed selection and preview in sync.
     if (nextTheme === displayedAcademyTheme) {
+      releaseSelection();
+      deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
+      const writeIntent = claimSettingsWriteIntent();
+      syncSettingsFile(accountId, nextTheme, writeIntent);
       return;
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
-        if (paletteStyleRequestRef.current !== requestId) return;
+        if (paletteSelectionRequestRef.current !== requestId) return;
+        if ((authStore.getState().user?.id ?? null) !== accountId) {
+          releaseSelection();
+          return;
+        }
+        if (!isCustomThemeActionCurrent(actionGeneration)) {
+          releaseSelection();
+          return;
+        }
+        deactivateCustomTheme();
+        const commitGeneration = getThemeActionGeneration();
         applyWithThemeViewTransition(
-          () =>
+          () => {
+            if (paletteSelectionRequestRef.current !== requestId) return;
+            if ((authStore.getState().user?.id ?? null) !== accountId) {
+              releaseSelection();
+              return;
+            }
+            if (!isCustomThemeActionCurrent(commitGeneration)) {
+              releaseSelection();
+              return;
+            }
+            // Only a choice that really commits becomes the newest
+            // settings.json intent. A failed stylesheet must not invalidate
+            // an earlier save or palette sync.
+            const writeIntent = claimSettingsWriteIntent();
             flushSync(() => {
               setAcademyTheme(nextTheme);
               setPalettePreviewTheme(null);
               commitPalette(nextTheme);
-            }),
+              // The confirmed choice is now the committed theme, so a later
+              // close may revert previews normally.
+              releaseSelection();
+            });
+            syncSettingsFile(accountId, nextTheme, writeIntent);
+          },
           "palette",
           origin,
         );
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // The stylesheet never arrived, so the confirmed choice cannot apply.
+        // Release it before restoring whatever preview was on screen, unless
+        // a later custom-theme Apply already owns the screen.
+        if (paletteSelectionRequestRef.current !== requestId) return;
+        releaseSelection();
+        if ((authStore.getState().user?.id ?? null) !== accountId) return;
+        if (!isCustomThemeActionCurrent(actionGeneration)) return;
+        revertPalettePreviewRef.current?.();
+      });
   };
   return {
     changeAppearanceMode,

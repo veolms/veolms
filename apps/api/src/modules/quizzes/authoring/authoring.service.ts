@@ -4,11 +4,14 @@ import type {
   CreateQuizQuestionRequest,
   CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
+  RestoreQuizRequest,
   UpdateQuizQuestionRequest,
   UpdateQuizRequest,
 } from "@veolms/contracts";
+import { RESTORE_REFUSALS } from "@veolms/contracts";
 import { cacheTags, invalidateCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
+import { createAssignmentService } from "../assignments/assignment.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { presentAssignment } from "../shared/quiz.presenters.ts";
 import {
@@ -18,7 +21,6 @@ import {
   shownAnswerLimits,
 } from "../shared/quiz.answer-limits.ts";
 import {
-  assertNoLearnerAttempts,
   reachesEveryQuiz,
   requireAcademyId,
   type QuizActor,
@@ -84,14 +86,38 @@ function isJsonObject(value: unknown): value is Record<string, Json> {
 }
 
 export function createAuthoringService(options: QuizServiceOptions) {
-  const { database } = options;
+  const { database, staticPages } = options;
+  // A restored quiz is attached again as Assign attaches it.
+  const assignmentService = createAssignmentService(options);
 
   async function requireQuiz(
     quizId: string,
     actor: QuizActor,
     permission: Permission,
   ) {
-    const quiz = await repo.findQuiz(database, quizId);
+    return await authorizeQuiz(
+      await repo.findQuiz(database, quizId),
+      actor,
+      permission,
+    );
+  }
+
+  /** As `requireQuiz`, a deleted quiz included. */
+  async function requireQuizWithDeleted(
+    quizId: string,
+    actor: QuizActor,
+    permission: Permission,
+  ) {
+    return await authorizeQuiz(
+      await repo.findQuizWithDeleted(database, quizId),
+      actor,
+      permission,
+    );
+  }
+
+  async function authorizeQuiz<
+    T extends { academy_id: string; creator_id: string },
+  >(quiz: T | undefined, actor: QuizActor, permission: Permission) {
     if (!quiz) throw new AppError(404, "QUIZ_NOT_FOUND", "Quiz not found.");
     const currentAcademyId = await requireAcademyId(options);
     if (quiz.academy_id !== currentAcademyId)
@@ -129,7 +155,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         published_at: null,
       });
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function createQuizWithQuestions(
@@ -169,6 +195,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         question_id: questionRows[questionIndex]!.id,
         option_text: option.text,
         is_correct: option.isCorrect,
+        feedback: option.feedback || null,
         weight: option.weight ?? (option.isCorrect ? 1 : 0),
         position: option.position ?? position,
         created_at: now,
@@ -200,7 +227,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       await repo.insertOptions(trx, optionRows);
     });
 
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   /**
@@ -221,6 +248,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
       updatedAt: row.updated_at.toISOString(),
       questionCount: Number(row.question_count ?? 0),
       publishedVersionCount: Number(row.published_version_count ?? 0),
+      inNote: Boolean(row.in_note),
     }));
   }
 
@@ -230,7 +258,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
    * is the one the editor works on. Earlier versions are listed by number so
    * one can be picked for an assignment.
    */
-  async function presentQuiz(quiz: QuizRow) {
+  async function presentQuiz(quiz: QuizRow, actor: QuizActor) {
     const [versions, assignmentRows] = await Promise.all([
       repo.listVersions(database, quiz.id),
       repo.listAssignmentsForQuizzes(database, [quiz.id]),
@@ -244,6 +272,25 @@ export function createAuthoringService(options: QuizServiceOptions) {
       database,
       questions.map((question) => question.id),
     );
+    // What learners get from each published version (the lesson may sit on
+    // an older one): one count query, and the loaded draft is not read twice.
+    const publishedIds = versions
+      .filter((version) => version.published_at)
+      .map((version) => version.id);
+    const counts = await repo.countQuestionsByVersion(
+      database,
+      publishedIds.filter((id) => id !== editable?.id),
+    );
+    if (editable && publishedIds.includes(editable.id)) {
+      counts.set(editable.id, questions.length);
+    }
+    const learnerAttemptCount = await repo.countLearnerAttemptingUsers(
+      database,
+      {
+        assignmentIds: assignmentRows.map((assignment) => assignment.id),
+        actorId: actor.id,
+      },
+    );
     return {
       id: quiz.id,
       title: quiz.title,
@@ -253,6 +300,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         id: version.id,
         versionNumber: version.version_number,
         publishedAt: iso(version.published_at),
+        questionCount: counts.get(version.id) ?? null,
       })),
       editableVersion: editable
         ? {
@@ -271,6 +319,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
                   id: option.id,
                   text: option.option_text,
                   isCorrect: option.is_correct,
+                  feedback: option.feedback,
                 })),
               importance: question.importance,
               category: question.category,
@@ -282,18 +331,19 @@ export function createAuthoringService(options: QuizServiceOptions) {
           }
         : null,
       assignments: assignmentRows.map(presentAssignment),
+      learnerAttemptCount,
     };
   }
 
   /** For a caller that has already been authorized for this quiz. */
-  async function presentQuizById(quizId: string) {
+  async function presentQuizById(quizId: string, actor: QuizActor) {
     const quiz = await repo.findQuiz(database, quizId);
     if (!quiz) throw new AppError(404, "QUIZ_NOT_FOUND", "Quiz not found.");
-    return presentQuiz(quiz);
+    return presentQuiz(quiz, actor);
   }
 
   async function getQuiz(actor: QuizActor, quizId: string) {
-    return presentQuiz(await requireQuiz(quizId, actor, "quiz.read"));
+    return presentQuiz(await requireQuiz(quizId, actor, "quiz.read"), actor);
   }
 
   async function getEditableVersion(trx: DatabaseExecutor, quizId: string) {
@@ -358,6 +408,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             question_id: id,
             option_text: option.option_text,
             is_correct: option.is_correct,
+            feedback: option.feedback,
             weight: option.weight,
             position: option.position,
             created_at: now,
@@ -444,7 +495,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         });
       }
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function addQuestion(
@@ -485,6 +536,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           question_id: questionId,
           option_text: option.text,
           is_correct: option.isCorrect,
+          feedback: option.feedback || null,
           weight: option.weight ?? (option.isCorrect ? 1 : 0),
           position: option.position ?? position,
           created_at: new Date(),
@@ -492,7 +544,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         })),
       );
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function updateQuestion(
@@ -521,6 +573,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
           currentOptions.map((option) => ({
             text: option.option_text,
             isCorrect: option.is_correct,
+            feedback: option.feedback,
             weight: Number(option.weight),
             position: option.position,
           })),
@@ -561,6 +614,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
             question_id: editable.question.id,
             option_text: option.text,
             is_correct: option.isCorrect,
+            feedback: option.feedback || null,
             weight: option.weight ?? (option.isCorrect ? 1 : 0),
             position: option.position ?? position,
             created_at: new Date(),
@@ -569,7 +623,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         );
       }
     });
-    return presentQuizById(quizId);
+    return presentQuizById(quizId, actor);
   }
 
   async function deleteQuestion(
@@ -585,6 +639,12 @@ export function createAuthoringService(options: QuizServiceOptions) {
     return { success: true as const };
   }
 
+  /** Locks the quiz for a publish or hide; a quiz deleted meanwhile is gone. */
+  async function requireQuizLock(trx: DatabaseExecutor, quizId: string) {
+    if (!(await repo.lockQuiz(trx, quizId)))
+      throw new AppError(404, "QUIZ_NOT_FOUND", "Quiz not found.");
+  }
+
   /**
    * Freezes the quiz's draft questions as a version, the one a lecture
    * can carry. The quiz is then shown to learners, unless `visibility` is
@@ -597,14 +657,27 @@ export function createAuthoringService(options: QuizServiceOptions) {
     visibility: "draft" | "published" = "published",
   ) {
     await requireQuiz(quizId, actor, "quiz.publish");
-    const version = await repo.findLatestVersion(database, quizId, false);
+    await database.transaction().execute(async (trx) => {
+      await requireQuizLock(trx, quizId);
+      await publishLocked(trx, quizId, visibility);
+    });
+    return presentQuizById(quizId, actor);
+  }
+
+  /** Publish's work, with the quiz already locked by the caller. */
+  async function publishLocked(
+    trx: DatabaseExecutor,
+    quizId: string,
+    visibility: "draft" | "published",
+  ) {
+    const version = await repo.findLatestVersion(trx, quizId, false);
     if (!version)
       throw new AppError(
         409,
         "QUIZ_VERSION_MISSING",
         "Quiz has no draft version.",
       );
-    const questions = await repo.listQuestions(database, version.id);
+    const questions = await repo.listQuestions(trx, version.id);
     if (!questions.length)
       throw new AppError(
         400,
@@ -612,7 +685,7 @@ export function createAuthoringService(options: QuizServiceOptions) {
         "Add at least one question before publishing.",
       );
     const options = await repo.listOptions(
-      database,
+      trx,
       questions.map((question) => question.id),
     );
     for (const question of questions) {
@@ -634,17 +707,15 @@ export function createAuthoringService(options: QuizServiceOptions) {
         })),
       });
     }
-    await database.transaction().execute(async (trx) => {
-      await repo.updateVersion(trx, version.id, { published_at: new Date() });
-      await repo.updateQuiz(trx, quizId, { status: visibility });
-    });
-    return presentQuizById(quizId);
+    await repo.updateVersion(trx, version.id, { published_at: new Date() });
+    await repo.updateQuiz(trx, quizId, { status: visibility });
   }
 
   /**
    * Shows the quiz to learners ("published") or hides it again ("draft"),
    * wherever it is attached. Publishing a quiz whose questions were never
-   * frozen freezes them first, as Publish does.
+   * frozen freezes them first, as Publish does. Taken under the same lock as
+   * Publish, so a hide and a publish never cross.
    */
   async function setStatus(
     actor: QuizActor,
@@ -652,12 +723,18 @@ export function createAuthoringService(options: QuizServiceOptions) {
     status: "draft" | "published",
   ) {
     await requireQuiz(quizId, actor, "quiz.publish");
-    if (status === "published") {
-      const frozen = await repo.findLatestVersion(database, quizId, true);
-      if (!frozen) return publish(actor, quizId, "published");
-    }
-    await repo.updateQuiz(database, quizId, { status });
-    return presentQuizById(quizId);
+    await database.transaction().execute(async (trx) => {
+      await requireQuizLock(trx, quizId);
+      if (
+        status === "published" &&
+        !(await repo.findLatestVersion(trx, quizId, true))
+      ) {
+        await publishLocked(trx, quizId, "published");
+      } else {
+        await repo.updateQuiz(trx, quizId, { status });
+      }
+    });
+    return presentQuizById(quizId, actor);
   }
 
   async function deleteQuiz(actor: QuizActor, quizId: string) {
@@ -665,35 +742,281 @@ export function createAuthoringService(options: QuizServiceOptions) {
     // Courses whose lesson turns back into a video lesson: their cached
     // content is cleared once this has committed.
     const changedCourseIds = new Set<string>();
+    // The quiz and the lessons it turns into video lessons share one stamp,
+    // so a restore can turn exactly those back into quiz lessons.
+    const deletedAt = new Date();
     await database.transaction().execute(async (trx) => {
-      const assignments = await repo.listAssignmentRefsForQuizzes(trx, [
+      // The quiz's row first: a second delete waits here, then finds the quiz
+      // already deleted and leaves the first one's time and work as they are.
+      if (!(await repo.lockQuiz(trx, quizId))) return;
+      // The links are marked removed first: their row locks make a start
+      // that is in flight either finish before the close below or be refused.
+      // The rows this returns are exactly the links cleaned up below.
+      const assignments = await repo.removeAssignmentsByQuizId(
+        trx,
         quizId,
-      ]);
-      assertNoLearnerAttempts(
-        await repo.countLearnerAttempts(trx, {
-          assignmentIds: assignments.map((assignment) => assignment.id),
-          actorId: actor.id,
-        }),
+        deletedAt,
+      );
+      // Learners' attempts stay. Attempts still open are closed without a
+      // score, so nothing is graded later.
+      await repo.expireOpenAttemptsOnAssignments(
+        trx,
+        assignments.map((assignment) => assignment.id),
+        new Date(),
+      );
+      // Result notices not sent yet go with the quiz.
+      await repo.cancelQueuedQuizNotices(
+        trx,
+        assignments.map((assignment) => assignment.id),
       );
       const lessonIds = assignments
         .map((a) => a.lesson_id)
         .filter((id): id is string => Boolean(id));
       if (lessonIds.length > 0) {
-        // The lesson stays published; it just no longer has the quiz. There
-        // is no lesson type for "no video and no quiz", so it becomes a
-        // video lesson with no media. The learner's lesson page reads that
-        // from the course overview (`contentMediaId: null`): it says the
-        // lesson has no video, asks for no playback, and counts the lesson
-        // finished when it is opened, so the course can still reach 100%.
-        await repo.revertQuizLessonsToVideo(trx, lessonIds);
+        // The lesson no longer has the quiz. A lesson that held more stays
+        // as it is; one left with nothing is hidden from learners (owner,
+        // 17 Dec 2026), and those who finished it keep their stored credit.
+        await repo.takeQuizOutOfLessons(trx, lessonIds, deletedAt);
         for (const assignment of assignments) {
           if (assignment.lesson_id) changedCourseIds.add(assignment.course_id);
         }
       }
-      await repo.deleteAssignmentsByQuizId(trx, quizId);
-      await repo.softDeleteQuiz(trx, quizId);
+      await repo.softDeleteQuiz(trx, quizId, deletedAt);
     });
     invalidateCache([...changedCourseIds].map((id) => cacheTags.course(id)));
+    // The public course page lists quizzes: rebuild it so signed-out visitors
+    // stop seeing the quiz icon.
+    for (const courseId of changedCourseIds)
+      staticPages?.requestRefresh({ courseId });
+    return { success: true as const };
+  }
+
+  /**
+   * Brings a deleted quiz back: shown to learners when a version of it was
+   * ever published, otherwise a draft. `deleteQuiz` marked the quiz and its
+   * lesson links removed at one moment, and those links come back as they
+   * were, with the learners' attempts on them. For any that cannot (the
+   * lesson has another quiz now, or the link was never there), the page that
+   * deleted it sends them again; each is attached as Assign attaches one,
+   * with Assign's checks but no new notice to learners. A lesson the delete
+   * turned into a video lesson, and hid, is a quiz lesson again, shown again.
+   * A quiz that is not deleted is left as it is.
+   */
+  async function restoreQuiz(
+    actor: QuizActor,
+    quizId: string,
+    payload: RestoreQuizRequest,
+  ) {
+    const quiz = await requireQuizWithDeleted(quizId, actor, "quiz.delete");
+    if (!quiz.deleted_at) return { success: true as const };
+    const lessonIds = payload.assignments.map((item) => item.lessonId);
+    const courseOfLesson = new Map(
+      (await repo.listLessonsByIds(database, lessonIds)).map(
+        (lesson) => [lesson.id, lesson.course_id] as const,
+      ),
+    );
+    const attachments = payload.assignments.map(
+      ({ lessonId, ...assignment }) => {
+        const courseId = courseOfLesson.get(lessonId);
+        if (!courseId)
+          throw new AppError(
+            404,
+            "LESSON_NOT_FOUND",
+            "Course lesson not found.",
+          );
+        return { courseId, lessonId, assignment };
+      },
+    );
+    // Assign attaches whichever quiz the version belongs to: only this
+    // quiz's versions are taken.
+    for (const { assignment } of attachments) {
+      const version = await repo.findVersion(
+        database,
+        assignment.quizVersionId,
+      );
+      if (version?.quiz_id !== quizId)
+        throw new AppError(
+          400,
+          "QUIZ_VERSION_MISMATCH",
+          "The selected Quiz version does not belong to the Quiz.",
+        );
+    }
+    // Looked up here, not inside the transaction: its connection is busy.
+    const academyId = await options.getAcademyId();
+    const restored = await database.transaction().execute(async (trx) => {
+      // Locked, and looked at again: a restore sent twice waits here, then
+      // finds the quiz restored and does nothing.
+      const deleted = await repo.lockDeletedQuiz(trx, quizId);
+      if (!deleted?.deleted_at) return null;
+      // The stamp of the delete being undone, read under the lock.
+      const deletedAt = deleted.deleted_at;
+      // The delete keeps the status. A quiz deleted before it did is
+      // "archived": it comes back shown when a version was ever published.
+      const status =
+        deleted.status !== "archived"
+          ? deleted.status
+          : (await repo.findLatestVersion(trx, quizId, true))
+            ? "published"
+            : "draft";
+      await repo.restoreQuiz(trx, quizId, status);
+      // The links the delete took away come back as they were, with the
+      // learners' attempts on them. A lesson that has another quiz since is
+      // left to Assign below, which refuses it.
+      const revivedLinks = await repo.reviveRemovedAssignments(
+        trx,
+        quizId,
+        deletedAt,
+      );
+      const revived = new Set(revivedLinks.map((link) => link.lesson_id));
+      // The lessons come from the links the delete stamped, not only from
+      // what the page sent, so a stale page cannot leave one behind.
+      await repo.restoreRevertedQuizLessons(
+        trx,
+        [...new Set([...lessonIds, ...revived])],
+        deletedAt,
+        revived,
+      );
+      for (const { courseId, lessonId, assignment } of attachments) {
+        if (revived.has(lessonId)) continue;
+        // Its learners were told when it was first attached.
+        await assignmentService.assign(actor, courseId, lessonId, assignment, {
+          executor: trx,
+          notify: false,
+          academyId,
+        });
+      }
+      return new Set([
+        ...revivedLinks.map((link) => link.course_id),
+        ...attachments.map((item) => item.courseId),
+      ]);
+    });
+    if (!restored) return { success: true as const };
+    // As the delete: the courses whose lessons changed are cleared, and the
+    // public course pages show the quiz again.
+    invalidateCache([...restored].map((id) => cacheTags.course(id)));
+    for (const courseId of restored) staticPages?.requestRefresh({ courseId });
+    return { success: true as const };
+  }
+
+  /**
+   * The copy a delete sent with a published question's id reached, as
+   * `getEditableQuestion` resolves it: the draft's copy of it. Undefined when
+   * nothing of it is deleted; refused when its copy was deleted and published
+   * since, and 404 when no copy can be found, so a restore never answers
+   * success having restored nothing.
+   */
+  async function findDeletedCopy(
+    trx: DatabaseExecutor,
+    quizId: string,
+    source: {
+      id: string;
+      quiz_version_id: string;
+      position: number;
+      prompt: string;
+    },
+  ): Promise<
+    | { id: string; deleted_at: Date | null; published_at: Date | null }
+    | undefined
+  > {
+    const copies = await repo.listQuestionCopies(trx, quizId, source.id);
+    const draftCopy = copies.find((row) => !row.published_at);
+    if (draftCopy) return draftCopy;
+    // Deleted in a draft that has been published since.
+    const deletedCopy = copies.find((row) => row.deleted_at);
+    if (deletedCopy) return deletedCopy;
+    const draft = await repo.findLatestVersion(trx, quizId, false);
+    const latest = await repo.findLatestVersion(trx, quizId, true);
+    if (!draft) {
+      // The question, or a copy of it, is live: nothing is deleted.
+      if (latest?.id === source.quiz_version_id || copies.length > 0)
+        return undefined;
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.publishedSince,
+        "The quiz was published after this question was deleted.",
+      );
+    }
+    // A draft cloned before copies recorded their source: matched by place,
+    // then by prompt, as `getEditableQuestion` does, a deleted row first.
+    const rows = await repo.listQuestionsWithDeleted(trx, draft.id);
+    const recordsSources = rows.some(
+      (row) =>
+        isJsonObject(row.configuration) &&
+        typeof row.configuration.sourceQuestionId === "string",
+    );
+    const match = (deleted: boolean) => {
+      const candidates = rows.filter(
+        (row) => Boolean(row.deleted_at) === deleted,
+      );
+      return (
+        candidates.find((row) => row.position === source.position) ??
+        candidates.find((row) => row.prompt === source.prompt)
+      );
+    };
+    const copy =
+      !recordsSources && latest?.id === source.quiz_version_id
+        ? (match(true) ?? match(false))
+        : undefined;
+    if (!copy)
+      throw new AppError(404, "QUESTION_NOT_FOUND", "Question not found.");
+    return { id: copy.id, deleted_at: copy.deleted_at, published_at: null };
+  }
+
+  /**
+   * Brings back a question deleted from the quiz's draft. The id is the one
+   * the delete was sent: the draft question's, or the published question's
+   * whose draft copy was deleted (as `getEditableQuestion` resolves it).
+   * Once the draft it was deleted from is published it stays deleted
+   * (PUBLISHED_SINCE). A question that is not deleted is left as it is.
+   */
+  async function restoreQuestion(
+    actor: QuizActor,
+    quizId: string,
+    questionId: string,
+  ) {
+    const quiz = await requireQuizWithDeleted(
+      quizId,
+      actor,
+      "quiz.questions.manage",
+    );
+    if (quiz.deleted_at)
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This quiz was deleted, so its questions cannot be restored.",
+      );
+    await database.transaction().execute(async (trx) => {
+      // The quiz's row first, as Publish takes it: a restore never changes
+      // the questions a Publish is freezing, and a Publish that comes after
+      // reads the restored question (or finds it still deleted).
+      if (!(await repo.lockQuiz(trx, quizId)))
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.parentDeleted,
+          "This quiz was deleted, so its questions cannot be restored.",
+        );
+      const itself = await repo.findQuestionWithDeleted(
+        trx,
+        quizId,
+        questionId,
+      );
+      if (!itself)
+        throw new AppError(404, "QUESTION_NOT_FOUND", "Question not found.");
+      // A published question that is not deleted was deleted through its
+      // copy in the draft.
+      const deleted =
+        !itself.published_at || itself.deleted_at
+          ? itself
+          : await findDeletedCopy(trx, quizId, itself);
+      if (!deleted?.deleted_at) return;
+      if (deleted.published_at)
+        throw new AppError(
+          409,
+          RESTORE_REFUSALS.publishedSince,
+          "The quiz was published after this question was deleted.",
+        );
+      await repo.restoreQuestion(trx, deleted.id);
+    });
     return { success: true as const };
   }
 
@@ -704,9 +1027,11 @@ export function createAuthoringService(options: QuizServiceOptions) {
     getQuiz,
     updateQuiz,
     deleteQuiz,
+    restoreQuiz,
     addQuestion,
     updateQuestion,
     deleteQuestion,
+    restoreQuestion,
     publish,
     setStatus,
   };

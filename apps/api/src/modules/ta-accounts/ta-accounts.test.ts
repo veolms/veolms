@@ -48,6 +48,12 @@ await test("the chat message shows the code, whose account it is for, and when i
   assert.match(text, /farhan@procodrr\.com/);
   assert.match(text, /123456/);
   assert.match(text, /10 minutes/);
+  // The web app draws exactly this text as a code card with "Copy code"
+  // (apps/web/src/chat/SignInCodeNotice.tsx).
+  assert.equal(
+    text,
+    "123456 is your sign-in code for farhan@procodrr.com. For your security, do not share this code.\n\nThis code expires in 10 minutes.",
+  );
   assert.match(
     signedInMessage("farhan@procodrr.com", "Chrome on Windows"),
     /New sign-in to farhan@procodrr\.com \(Chrome on Windows\)/,

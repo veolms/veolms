@@ -1,10 +1,17 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+  CourseForensicWatermark,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
   CourseEditorDataResponse,
+  CourseIncludeOptionsListResponse,
   CourseOverviewResponse,
   CoursePublicCurriculum,
   CourseStaticPageRefreshStatusResponse,
@@ -21,9 +28,12 @@ import type {
   PartialAccessOptionsResponse,
   MyCoursesListResponse,
   PublicCourse,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "./courses.keys";
+import { useAuthStore } from "../../store/auth.store";
 import { coursesService } from "./courses.service";
 import { hasValidCourseCurriculum } from "../../courses/staticCurriculum";
 import { withOfflineFallback } from "../../lib/offline-data";
@@ -254,11 +264,14 @@ export function useLessonDescription(
 }
 
 /** The courses that come free with a course (editor only). */
-export function useLinkedCourses(courseId: string | null) {
+export function useLinkedCourses(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<LinkedCoursesListResponse, ApiError>({
     queryKey: courseKeys.linkedCourses(courseId ?? ""),
     queryFn: () => coursesService.listLinkedCourses(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -288,12 +301,24 @@ export function usePartialAccessOptions() {
   });
 }
 
+/** The course's forensic watermark switch and whether it can change (editor only). */
+export function useCourseForensicWatermark(courseId: string | null) {
+  return useQuery<CourseForensicWatermark, ApiError>({
+    queryKey: courseKeys.forensicWatermark(courseId ?? ""),
+    queryFn: () => coursesService.getForensicWatermark(courseId!),
+    enabled: Boolean(courseId),
+  });
+}
+
 /** The parts of a course sold on their own (editor only). */
-export function usePartialAccess(courseId: string | null) {
+export function usePartialAccess(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<PartialAccessListResponse, ApiError>({
     queryKey: courseKeys.partialAccess(courseId ?? ""),
     queryFn: () => coursesService.listPartialAccess(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -318,7 +343,17 @@ export function useDeletedCourses(
   });
 }
 
-export function useCourseEditor(courseId: string | null) {
+export function useCourseEditor(
+  courseId: string | null,
+  options?: {
+    /**
+     * Asks again when the tab gets focus back, so a lesson changed on its
+     * own page (another tab) shows here. Unsaved edits are kept: the editor
+     * only takes server values for what has not been changed.
+     */
+    refetchOnWindowFocus?: boolean;
+  },
+) {
   return useQuery<CourseEditorDataResponse, ApiError>({
     queryKey: courseId
       ? courseKeys.editor(courseId)
@@ -326,6 +361,9 @@ export function useCourseEditor(courseId: string | null) {
     queryFn: () => coursesService.getCourseEditor(courseId!),
     enabled: Boolean(courseId),
     staleTime: 30 * 1000,
+    ...(options?.refetchOnWindowFocus
+      ? { refetchOnWindowFocus: "always" as const }
+      : {}),
   });
 }
 
@@ -465,6 +503,23 @@ export function useCourseValidation(
   });
 }
 
+/**
+ * Asks what uses one thing of the course, fresh each time: for the `uses`
+ * of a delete question (`askDelete`).
+ */
+export function useGetThingUses(courseId: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (kind: ThingUsesKind, id: string) =>
+      queryClient.fetchQuery<ThingUses, ApiError>({
+        queryKey: courseKeys.uses(courseId, kind, id),
+        queryFn: () => coursesService.getThingUses(courseId, kind, id),
+        staleTime: 0,
+      }),
+    [courseId, queryClient],
+  );
+}
+
 export function useCategories(options?: { enabled?: boolean }) {
   return useQuery<Category[], ApiError>({
     queryKey: courseKeys.categories(),
@@ -494,5 +549,16 @@ export function fetchCourseAccess(
     queryFn: () => coursesService.getAccess(courseKey),
     staleTime: 60 * 1000,
     retry: false,
+  });
+}
+
+/** The signed-in creator's own "This course includes" options (staff). */
+export function useCourseIncludeOptions(options?: { enabled?: boolean }) {
+  const userId = useAuthStore((state) => state.user?.id);
+  return useQuery<CourseIncludeOptionsListResponse, ApiError>({
+    queryKey: courseKeys.includeOptions(userId ?? ""),
+    queryFn: () => coursesService.listIncludeOptions(),
+    enabled: Boolean(userId) && (options?.enabled ?? true),
+    staleTime: 60_000,
   });
 }

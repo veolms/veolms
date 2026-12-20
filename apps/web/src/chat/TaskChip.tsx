@@ -1,0 +1,107 @@
+import { ArrowBendUpRightIcon as ArrowBendUpRight } from "@phosphor-icons/react/ArrowBendUpRight";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
+import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { cn } from "../lib/utils";
+import { ChatAvatar } from "./ChatAvatar";
+import {
+  TASK_STATUSES,
+  dueLabel,
+  taskOverdue,
+  taskStatusLabel,
+} from "./chatTasks";
+
+export const STATUS_ICON = {
+  todo: Circle,
+  doing: CircleHalf,
+  done: CheckCircle,
+} as const;
+
+/**
+ * A task's chip on its message: its status, who has it and when it is due
+ * (red once late). A tap opens the menu: move it, open it, forward it.
+ */
+export function TaskChip({
+  task,
+  onStatus,
+  onOpen,
+  onForward,
+  className,
+}: {
+  task: ChatTask;
+  onStatus: (status: ChatTaskStatus) => void;
+  onOpen: () => void;
+  onForward: () => void;
+  className?: string | undefined;
+}) {
+  const Icon = STATUS_ICON[task.status];
+  const late = taskOverdue(task);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Task: ${taskStatusLabel(task.status)}. Open the task menu`}
+        className={cn(
+          "mb-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-px text-[0.7rem] font-semibold",
+          task.status === "done"
+            ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink)"
+            : "bg-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary)",
+          late &&
+            "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-(--danger)",
+          className,
+        )}
+      >
+        <Icon
+          size={13}
+          weight={task.status === "todo" ? "regular" : "fill"}
+          aria-hidden="true"
+        />
+        {taskStatusLabel(task.status)}
+        {task.assignee ? (
+          <ChatAvatar
+            name={task.assignee.name}
+            url={task.assignee.avatarUrl}
+            size="xs"
+          />
+        ) : null}
+        {task.dueOn ? (
+          <span className="truncate">{dueLabel(task.dueOn)}</span>
+        ) : null}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-48 min-w-0">
+        {TASK_STATUSES.map((status) => {
+          const StatusIcon = STATUS_ICON[status.id];
+          return (
+            <DropdownMenuItem
+              key={status.id}
+              onClick={() => onStatus(status.id)}
+            >
+              <StatusIcon
+                size={18}
+                weight={status.id === task.status ? "fill" : "regular"}
+                aria-hidden="true"
+              />
+              {status.label}
+            </DropdownMenuItem>
+          );
+        })}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onOpen}>
+          <ArrowSquareOut size={18} aria-hidden="true" /> Open task
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onForward}>
+          <ArrowBendUpRight size={18} aria-hidden="true" /> Forward task
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

@@ -23,6 +23,7 @@ import type { CourseLesson } from "@veolms/contracts";
 import type { LessonAudioSource } from "./useLessonStagePlan";
 import type { useSecondPressHold } from "../../../gestures/useSecondPressHold";
 import type { OctopusKind } from "../../../components/OctopusIllustration";
+import type { VideoProcessing } from "../../player/VideoProcessingNotice";
 import type { LessonStagePlan } from "../../lessonWithoutVideo";
 
 /** How long a lesson plays before its neighbours' bootstraps are fetched. */
@@ -67,6 +68,8 @@ export interface UseLessonPlayerPropsArgs {
         title?: string;
         link?: { label: string; href: string };
         illustration?: OctopusKind;
+        /** A video still being prepared: drawn as turning gears and a time left. */
+        processing?: VideoProcessing;
         article?: string;
       }
     | null
@@ -201,7 +204,9 @@ export function useLessonPlayerProps({
     const preloadKey = `${courseSlug}:${selectedLesson}:${nextLessonId}`;
     if (preloadedNextLessonRef.current === preloadKey) return;
     preloadedNextLessonRef.current = preloadKey;
-    void preloadLessonPlayback(courseSlug, nextLessonId);
+    // Licence included: the learner is in this lesson's last minute, and
+    // the next one is very likely what plays next.
+    void preloadLessonPlayback(courseSlug, nextLessonId, { unlock: true });
   }, [courseSlug, nextLessonId, selectedLesson, showingQuiz]);
 
   // Two minutes before the end the CDN gets the next lesson's start ready

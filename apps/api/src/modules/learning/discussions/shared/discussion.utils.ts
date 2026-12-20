@@ -64,6 +64,7 @@ export function decodeCursor<T = Record<string, unknown>>(
 }
 
 export function normalizeThreadSort(sort?: string): string {
+  if (sort === "oldest") return "oldest";
   if (sort === "activity") return "activity";
   if (sort === "replies") return "replies";
   if (sort === "popular" || sort === "highest_engagement") return "popular";
@@ -159,6 +160,27 @@ export function createdAtIdDescSql(
   )`;
 }
 
+/** Oldest first: rows that come after the cursor row, going forward in time. */
+export function createdAtIdAscSql(
+  alias: string,
+  cursor: DiscussionListCursor,
+  table: string,
+) {
+  const boundary = exactCursorTimestamp(
+    [table],
+    "created_at",
+    cursor.id,
+    cursor.createdAt,
+  );
+  return sql<boolean>`(
+    ${sql.raw(`${alias}.created_at`)} > ${boundary}
+    or (
+      ${sql.raw(`${alias}.created_at`)} = ${boundary}
+      and ${sql.raw(`${alias}.id`)} > ${cursor.id}::uuid
+    )
+  )`;
+}
+
 export function updatedAtIdDescSql(
   alias: string,
   cursor: DiscussionListCursor,
@@ -180,6 +202,22 @@ export function updatedAtIdDescSql(
       ${sql.raw(`${alias}.updated_at`)} = ${boundary}
       and ${sql.raw(`${alias}.id`)} < ${cursor.id}::uuid
     )
+  )`;
+}
+
+/**
+ * Whether someone on the team (any role but student: admin, instructor,
+ * TA, the team role) has an active reply on the thread.
+ */
+export function teamRepliedSql(threadIdColumn: string) {
+  return sql<boolean>`exists (
+    select 1
+    from learning_replies team_reply
+    inner join user_roles on user_roles.user_id = team_reply.user_id
+    inner join roles on roles.id = user_roles.role_id
+    where team_reply.thread_id = ${sql.raw(threadIdColumn)}
+      and team_reply.status = 'active'
+      and lower(roles.name) <> 'student'
   )`;
 }
 
