@@ -12,6 +12,10 @@ const LANG: Record<string, string> = {
   ts: "ts",
 };
 
+/** Keeps the start of a long text and says plainly that the rest was cut. */
+const clip = (text: string) =>
+  text.length > 1000 ? `${text.slice(0, 1000)} (cut)` : text;
+
 function fenced(file: CodingFile, content = file.content): string {
   const longest = Math.max(
     0,
@@ -32,20 +36,23 @@ export function askDraft(input: {
 }): string {
   const { result } = input;
   const lines = [
-    `# Help with ${input.labTitle}: ${result.name}`.slice(0, 200),
+    `# Help with ${input.labTitle}: ${result.name}`
+      .replace(/\s+/g, " ")
+      .slice(0, 200),
     "",
     `My check **${result.name}** fails (attempt ${input.attempt}).`,
   ];
   if (result.hidden && !input.showHiddenInputs)
     lines.push("", "It is a hidden check.");
   else {
-    if (result.message) lines.push("", result.message);
+    if (result.message) lines.push("", clip(result.message));
     else {
       if (result.expected !== undefined)
-        lines.push("", `Expected: ${result.expected}`);
-      if (result.actual !== undefined) lines.push(`Got: ${result.actual}`);
+        lines.push("", `Expected: ${clip(result.expected)}`);
+      if (result.actual !== undefined)
+        lines.push(`Got: ${clip(result.actual)}`);
     }
-    if (result.call) lines.push("", `Call: ${result.call}`);
+    if (result.call) lines.push("", `Call: ${clip(result.call)}`);
   }
   let out = lines.join("\n");
   for (const file of input.files) {

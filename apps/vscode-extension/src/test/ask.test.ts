@@ -75,6 +75,22 @@ describe("askDraft", () => {
   });
 });
 
+describe("askDraft limits", () => {
+  it("cuts a very long message so the draft is still sendable", () => {
+    const d = askDraft(
+      input({ result: check({ message: "m".repeat(50000) }) }),
+    );
+    assert.ok(d.includes("(cut)"));
+    assert.ok("title" in readDraft(d));
+  });
+  it("keeps the title on one line", () => {
+    const d = askDraft(
+      input({ labTitle: "A\nB", result: check({ name: "x\n\ny" }) }),
+    );
+    assert.equal(d.split("\n")[0], "# Help with A B: x y");
+  });
+});
+
 describe("readDraft", () => {
   it("round-trips the title", () => {
     const r = readDraft(askDraft(input()));
