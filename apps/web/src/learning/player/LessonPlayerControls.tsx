@@ -12,6 +12,7 @@ import {
   isPageFullscreenTurned,
   PAGE_FULLSCREEN_CHANGE_EVENT,
   useChapters,
+  usePlayerController,
   usePlayerMobileInteraction,
   usePlayerState,
   usePlayerTheme,
@@ -49,6 +50,7 @@ import {
   isEditingShortcutTarget,
 } from "../../keyboardShortcuts";
 import { useShortcutPlatform } from "../../useShortcutPlatform";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 import {
   layoutQuery,
   layoutQueryMatches,
@@ -1456,6 +1458,7 @@ export function LessonPlayerControls({
   const autoplayInBar = showAutoplayControl && !autoplayInSettings;
   const AutoplayIcon = playerTheme.icons.play;
   const mobileInteraction = usePlayerMobileInteraction();
+  const controller = usePlayerController();
   const {
     stalled,
     controlsVisible,
@@ -1464,7 +1467,7 @@ export function LessonPlayerControls({
     lifecycle,
     previewing,
     scrubbing,
-    settingsOpen,
+    settingsView,
   } = usePlayerState(
     ({ media, ui }) => ({
       stalled: isPlaybackStalled(media),
@@ -1476,7 +1479,7 @@ export function LessonPlayerControls({
       // move over the timeline, and this whole bar re-rendered for each.
       previewing: ui.previewTime !== null,
       scrubbing: ui.scrubbing,
-      settingsOpen: ui.settingsView !== "closed",
+      settingsView: ui.settingsView,
     }),
     (left, right) =>
       left.stalled === right.stalled &&
@@ -1486,8 +1489,27 @@ export function LessonPlayerControls({
       left.lifecycle === right.lifecycle &&
       left.previewing === right.previewing &&
       left.scrubbing === right.scrubbing &&
-      left.settingsOpen === right.settingsOpen,
+      left.settingsView === right.settingsView,
   );
+  const settingsOpen = settingsView !== "closed";
+  const settingsSubmenuOpen =
+    settingsView !== "closed" && settingsView !== "main";
+  const captionsOptionsOpen = settingsView === "captions-options";
+
+  // System / mobile back button: step back through nested settings submenus
+  // before closing the settings menu (Task #84).
+  useBackDismiss({
+    open: settingsOpen,
+    onDismiss: () => controller.setSettingsView("closed"),
+  });
+  useBackDismiss({
+    open: settingsSubmenuOpen,
+    onDismiss: () => controller.setSettingsView("main"),
+  });
+  useBackDismiss({
+    open: captionsOptionsOpen,
+    onDismiss: () => controller.setSettingsView("captions"),
+  });
   const ready = lifecycle === "ready";
   const hasError = lifecycle === "error" || Boolean(error);
   // Held up for data (not the raw buffering flag: see isPlaybackStalled).
