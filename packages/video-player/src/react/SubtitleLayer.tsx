@@ -179,10 +179,32 @@ export function SubtitleLayer() {
       event.preventDefault();
       let next = gesture.start;
       if (gesture.mode === "move" && bounds.width > 0 && bounds.height > 0) {
+        const rawX =
+          gesture.start.x + (point.x - gesture.startPoint.x) / bounds.width;
+        const rawY =
+          gesture.start.y + (point.y - gesture.startPoint.y) / bounds.height;
+        // Clamp against the actual rendered cue box so dragged captions
+        // never clip off the left, right, top, or bottom edges of the video.
+        const cueEl = layer.querySelector(".shaka-text-container > div");
+        let minX = -0.45;
+        let maxX = 0.45;
+        let minY = -0.82;
+        let maxY = 0.04;
+        if (cueEl) {
+          const cueRect = cueEl.getBoundingClientRect();
+          const maxShiftX = Math.max(
+            0,
+            (bounds.width - cueRect.width) / 2 / bounds.width - 0.02,
+          );
+          minX = -maxShiftX;
+          maxX = maxShiftX;
+          const freeTop = Math.max(0, (bounds.height - cueRect.height) / bounds.height - 0.04);
+          minY = -Math.min(0.82, freeTop);
+        }
         next = {
           ...gesture.start,
-          x: gesture.start.x + (point.x - gesture.startPoint.x) / bounds.width,
-          y: gesture.start.y + (point.y - gesture.startPoint.y) / bounds.height,
+          x: Math.min(maxX, Math.max(minX, rawX)),
+          y: Math.min(maxY, Math.max(minY, rawY)),
         };
       } else if (gesture.mode === "pinch" && gesture.startDistance > 0) {
         next = {
