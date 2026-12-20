@@ -96,3 +96,33 @@ export function downloadLine(result: PackResult): string {
   if (result.failed.length) return `Could not download ${result.failed.length}`;
   return `Ready offline · ${count(result.labs, "lab")}, ${count(result.notes, "note")}`;
 }
+
+/** Results of the last downloads, shown on the section rows: only the signed-in account's. */
+export function createDownloadNotes() {
+  const bySite = new Map<
+    string,
+    { account: string; results: Map<string, PackResult> }
+  >();
+  return {
+    set(site: string, account: string, sectionId: string, result: PackResult) {
+      let entry = bySite.get(site);
+      if (entry?.account !== account) {
+        entry = { account, results: new Map() };
+        bySite.set(site, entry);
+      }
+      entry.results.set(sectionId, result);
+    },
+    get: (site: string, sectionId: string) =>
+      bySite.get(site)?.results.get(sectionId),
+    /** Another account (or nobody) is signed in to the site: the old results go. */
+    accountChanged: (site: string) => void bySite.delete(site),
+  };
+}
+
+/** After a reload: the download goes on only for the account that asked. */
+export async function resumeSection(
+  action: { site: string; account: string },
+  who: (site: string) => Promise<string | undefined>,
+): Promise<boolean> {
+  return (await who(action.site)) === action.account;
+}

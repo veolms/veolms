@@ -581,3 +581,17 @@ describe("saving a lesson's notes for offline", () => {
     await assert.rejects(stat(join(second.storage, "notes")));
   });
 });
+
+describe("a saved copy of notes", () => {
+  it("is written through temp files that leave nothing behind", async () => {
+    const t = setup();
+    const { notes, storage } = await t.build();
+    await notes.save(args);
+    const files = await readdir(join(storage, "notes"));
+    assert.equal(files.length, 2);
+    assert.ok(
+      files.every((f) => /\.(json|md)$/.test(f)),
+      files.join(),
+    );
+  });
+});

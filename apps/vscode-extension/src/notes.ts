@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -10,6 +10,7 @@ import {
 import { noteToMarkdown } from "@veolms/lesson-notes";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
+import { writeAtomic } from "./lab-suite.ts";
 import { courseFolder, lessonFolder } from "./lab-layout.ts";
 import { readIfExists, sha256 } from "./local-fs.ts";
 import {
@@ -161,8 +162,8 @@ export function createNotes(deps: NotesDeps) {
   ): Promise<boolean> {
     try {
       await mkdir(dirname(base), { recursive: true });
-      await writeFile(`${base}.json`, JSON.stringify(doc), "utf8");
-      await writeFile(`${base}.md`, markdown, "utf8");
+      await writeAtomic(`${base}.json`, JSON.stringify(doc));
+      await writeAtomic(`${base}.md`, markdown);
       return true;
     } catch (error) {
       deps.log(`notes: could not keep a saved copy — ${String(error)}`);

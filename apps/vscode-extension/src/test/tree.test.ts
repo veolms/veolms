@@ -31,6 +31,7 @@ function setup(
     outlineError?: ApiError;
     continueRow?: () => Promise<{ title: string } | undefined>;
     sectionNote?: (site: string, sectionId: string) => string | undefined;
+    sectionFailed?: (site: string, sectionId: string) => string[];
   } = {},
 ) {
   const calls: string[] = [];
@@ -60,6 +61,7 @@ function setup(
     },
     continueRow: opts.continueRow,
     sectionNote: opts.sectionNote,
+    sectionFailed: opts.sectionFailed,
   } as never);
   return { model, calls };
 }
@@ -342,5 +344,50 @@ describe("a section row and Download for offline", () => {
       model.describe(sectionNode).description,
       "0/1 · Ready offline · 4 labs, 3 notes",
     );
+  });
+});
+
+describe("a section row's failed downloads", () => {
+  it("lists them in the tooltip, and has no tooltip without any", async () => {
+    let failed: string[] = ["Sum", "Pipe"];
+    const { model } = setup({ sectionFailed: () => failed });
+    const { sectionNode } = await dig(model);
+    assert.equal(
+      model.describe(sectionNode).tooltip,
+      "Could not download: Sum, Pipe",
+    );
+    failed = [];
+    assert.equal(model.describe(sectionNode).tooltip, undefined);
+  });
+});
+
+describe("the outline when it must come from the site", () => {
+  it("refuses a saved copy, and reads the site otherwise", async () => {
+    const outline = { course, sections: [] };
+    let offline = true;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) => {
+          if (offline) throw new ApiError(0, "Could not reach");
+          return schema.parse(outline);
+        },
+      },
+      saved: {
+        readOutline: async () => outline,
+        writeOutline: async () => {},
+      },
+      who: async () => "alice",
+    } as never);
+    assert.deepEqual(await model.outline(SITE, course.id, true), outline);
+    await assert.rejects(
+      model.outline(SITE, course.id, true, true),
+      (e: unknown) => e instanceof ApiError && e.status === 0,
+    );
+    offline = false;
+    assert.deepEqual(await model.outline(SITE, course.id, true, true), outline);
   });
 });

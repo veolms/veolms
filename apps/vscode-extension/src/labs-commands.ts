@@ -25,6 +25,7 @@ import { prefetchSuite } from "./lab-suite.ts";
 import {
   downloadLine,
   downloadSection,
+  resumeSection,
   sectionItems,
   type PackResult,
 } from "./offline-pack.ts";
@@ -73,7 +74,12 @@ export interface LabsDeps {
     lessonId: string;
   }): Promise<boolean>;
   /** A section's download ended: its row shows the result. */
-  downloaded?(site: string, sectionId: string, result: PackResult): void;
+  downloaded?(
+    site: string,
+    account: string,
+    sectionId: string,
+    result: PackResult,
+  ): void;
 }
 
 /** Where Compare shows the online text. */
@@ -246,19 +252,30 @@ export function createLabs(deps: LabsDeps) {
     sectionId: string,
   ): Promise<void> {
     try {
+      // The account is captured now, kept through a reload, and asked again before each item.
+      const account = await deps.who?.(site);
+      if (!account) return showInfo("Sign in to download for offline.");
       // Read again: a lesson locked since the row was drawn is never downloaded.
-      const outline = await model.outline(site, courseId, true);
+      // Only from the site: a saved copy would make the result below a guess.
+      let outline;
+      try {
+        outline = await model.outline(site, courseId, true, true);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 0)
+          return showInfo("Download for offline needs the internet.");
+        throw error;
+      }
       const items = sectionItems(outline, sectionId);
       if (items.labs.length + items.notes.length === 0)
         return showInfo("This section has no labs or notes to download.");
       const root = await pickRoot(site, courseId, {
-        kind: "course",
+        kind: "section",
         site,
         courseId,
+        sectionId,
+        account,
       });
       if (!root) return;
-      // The account is captured now and asked again before each item.
-      const account = await deps.who?.(site);
       const result = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
@@ -271,7 +288,8 @@ export function createLabs(deps: LabsDeps) {
               {
                 ensureLab: async (location) =>
                   known.add(
-                    (await setup.ensureLab(site, root, location)).folder,
+                    (await setup.ensureLab(site, root, location, account))
+                      .folder,
                   ),
                 prefetchSuite: (assignmentId) =>
                   prefetchSuite(
@@ -287,7 +305,7 @@ export function createLabs(deps: LabsDeps) {
                   (await deps.saveNotes?.({ site, courseId, lessonId })) ??
                   false,
                 saveOutline: async () => {
-                  await model.outline(site, courseId, true);
+                  await model.outline(site, courseId, true, true);
                 },
                 report: (message) => progress.report({ message }),
                 cancelled: () => token.isCancellationRequested,
@@ -301,10 +319,10 @@ export function createLabs(deps: LabsDeps) {
       // Another account is signed in now: this result is not theirs to see.
       if ((await deps.who?.(site)) !== account)
         return showInfo("You switched accounts. The download was stopped.");
-      deps.downloaded?.(site, sectionId, result);
+      deps.downloaded?.(site, account, sectionId, result);
       showInfo(downloadLine(result));
     } catch (error) {
-      fail(error);
+      showError(`The section could not be downloaded. ${reason(error)}`);
     }
   }
 
@@ -810,7 +828,15 @@ export function createLabs(deps: LabsDeps) {
       if (!action) return;
       if (action.kind === "course")
         await setupCourseOf(action.site, action.courseId);
-      else if (action.kind === "examples") await makeExamples(action);
+      else if (action.kind === "section") {
+        // Another account signed in meanwhile: the request is dropped quietly.
+        if (await resumeSection(action, async (site) => deps.who?.(site)))
+          await downloadSectionOf(
+            action.site,
+            action.courseId,
+            action.sectionId,
+          );
+      } else if (action.kind === "examples") await makeExamples(action);
       else {
         const { site, courseId, lessonId, assignmentId } = action;
         await openLab({ site, courseId, lessonId, assignmentId });

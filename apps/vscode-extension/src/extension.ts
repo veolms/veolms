@@ -32,7 +32,7 @@ import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
-import { downloadLine, type PackResult } from "./offline-pack.ts";
+import { createDownloadNotes, downloadLine } from "./offline-pack.ts";
 import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
@@ -85,14 +85,14 @@ export async function activate(
     set: lastOpened.set,
   });
   // The last "Download for offline" result per section: shown on its row until VS Code restarts.
-  const downloads = new Map<string, PackResult>();
+  const downloads = createDownloadNotes();
   const model = createTreeModel({
     sectionNote: (site, sectionId) => {
-      const r = downloads.get(`${site}|${sectionId}`);
+      const r = downloads.get(site, sectionId);
       return r && downloadLine(r);
     },
     sectionFailed: (site, sectionId) =>
-      downloads.get(`${site}|${sectionId}`)?.failed ?? [],
+      downloads.get(site, sectionId)?.failed ?? [],
     continueRow: (site) => continuing.row(site),
     sites,
     tokens,
@@ -227,8 +227,8 @@ export async function activate(
     opened: (site, account, item) => void remember(site, account, item),
     who: (site) => tokens.account(site),
     saveNotes: (args) => notes.save(args),
-    downloaded: (site, sectionId, result) => {
-      downloads.set(`${site}|${sectionId}`, result);
+    downloaded: (site, account, sectionId, result) => {
+      downloads.set(site, account, sectionId, result);
       model.redraw();
     },
     check: {
@@ -516,6 +516,7 @@ export async function activate(
     await api.signOut(site);
     live.signedOut(site);
     dropAnswers();
+    downloads.accountChanged(site);
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
     model.refresh();
@@ -767,6 +768,8 @@ export async function activate(
         syncLive();
         dropAnswers();
         for (const site of sites.list()) {
+          downloads.accountChanged(site);
+          model.redraw();
           void labs.accountChanged(site).catch(() => {});
           void quiz.accountChanged(site);
         }
@@ -779,6 +782,7 @@ export async function activate(
       dispose: api.onSignedOut(({ site }) => {
         live.signedOut(site);
         dropAnswers();
+        downloads.accountChanged(site);
         void labs.accountChanged(site).catch(() => {});
         void quiz.accountChanged(site);
         model.refresh();

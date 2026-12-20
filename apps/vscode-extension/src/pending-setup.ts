@@ -5,6 +5,14 @@ const MAX_AGE_MS = 10 * 60 * 1000;
 
 export type PendingSetup =
   | { kind: "course"; site: string; courseId: string }
+  | {
+      kind: "section";
+      site: string;
+      courseId: string;
+      sectionId: string;
+      /** The account that asked: another one signed in later does not inherit it. */
+      account: string;
+    }
   | { kind: "examples"; site: string; courseId: string; lessonId: string }
   | {
       kind: "lab";

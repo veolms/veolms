@@ -192,6 +192,8 @@ export function createTreeModel({
     courseId: string,
     /** Skip the remembered copy: a click must see a lock that came after the row was drawn. */
     reread = false,
+    /** Refuse the saved copy: a throw (ApiError status 0) when the site did not answer. */
+    needOnline = false,
   ): Promise<EditorOutline> {
     const key = `${site}|${courseId}`;
     const cached = reread ? undefined : outlines.get(key);
@@ -220,6 +222,7 @@ export function createTreeModel({
           ? await saved?.readOutline(account, site, courseId)
           : undefined;
       if (!copy) throw error;
+      if (needOnline) throw new ApiError(0, "Could not reach the site");
       fresh = copy;
       online = false;
     }

@@ -6,11 +6,14 @@ import { after, describe, it } from "node:test";
 
 import { editorOutlineSchema } from "@veolms/contracts";
 
+import { WrongAccountError } from "../api.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createLabSetup } from "../lab-setup.ts";
 import {
+  createDownloadNotes,
   downloadLine,
   downloadSection,
+  resumeSection,
   sectionItems,
 } from "../offline-pack.ts";
 
@@ -236,6 +239,69 @@ describe("downloadLine", () => {
     assert.equal(
       downloadLine({ ...r, stopped: true }),
       "Download stopped. Press Download for offline again to finish.",
+    );
+  });
+});
+
+describe("download results are per account", () => {
+  const r = { labs: 1, notes: 1, failed: ["Sum"], stopped: false };
+  it("shows A's result to A only: B signing in clears it", () => {
+    const notes = createDownloadNotes();
+    notes.set("https://s.test", "alice", "sec", r);
+    assert.equal(notes.get("https://s.test", "sec"), r);
+    notes.accountChanged("https://s.test");
+    assert.equal(notes.get("https://s.test", "sec"), undefined);
+  });
+  it("a result of B replaces A's even when no change was announced", () => {
+    const notes = createDownloadNotes();
+    notes.set("https://s.test", "alice", "sec", r);
+    notes.set("https://s.test", "bob", "other", r);
+    assert.equal(notes.get("https://s.test", "sec"), undefined);
+    assert.equal(notes.get("https://s.test", "other"), r);
+  });
+});
+
+describe("a section download resumed after the window reloaded", () => {
+  const action = {
+    kind: "section" as const,
+    site: "https://s.test",
+    courseId: "c",
+    sectionId: "s",
+    account: "alice",
+  };
+  it("goes on for the same account", async () => {
+    assert.equal(await resumeSection(action, async () => "alice"), true);
+  });
+  it("is dropped for another account or nobody", async () => {
+    assert.equal(await resumeSection(action, async () => "bob"), false);
+    assert.equal(await resumeSection(action, async () => undefined), false);
+  });
+});
+
+describe("ensureLab and the account", () => {
+  it("asks the site as that account, and writes no lab when the account changed", async () => {
+    const top = await mkdtemp(join(tmpdir(), "veolms-pack-"));
+    cleanup.push(top);
+    const root = await realpath(top);
+    const seen: unknown[] = [];
+    const setup = createLabSetup({
+      api: {
+        get: async (_s: string, _p: string, _schema: unknown, who?: string) => {
+          seen.push(who);
+          throw new WrongAccountError("https://s.test");
+        },
+      } as never,
+    });
+    const location = labLocations(outline).get(A.assignmentId)!;
+    await assert.rejects(
+      setup.ensureLab("https://s.test", root, location, "alice"),
+      WrongAccountError,
+    );
+    assert.deepEqual(seen, ["alice"]);
+    assert.ok(
+      (await readdir(root, { recursive: true })).every(
+        (f) => !f.endsWith("lab.json"),
+      ),
     );
   });
 });
