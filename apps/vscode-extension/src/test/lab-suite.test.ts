@@ -42,6 +42,12 @@ const lesson = (versionId: string, kind = "function") => ({
 const apiReturning = (data: unknown) => ({
   get: async () => data as never,
 });
+// The suite asks for the sealing key in the background, unawaited: refusing it keeps that
+// write from racing the test's folder cleanup.
+const lessonOnly = (path: string, data: unknown): never => {
+  if (path.endsWith("/sealing-key")) throw new Error("no key in this test");
+  return data as never;
+};
 const apiFailing = (error: unknown) => ({
   get: async () => {
     throw error;
@@ -167,7 +173,8 @@ describe("loadSuite: what opens the answer", () => {
     try {
       const store = createSuiteStore(dir);
       const api = {
-        get: async () => withHelp("v1") as never,
+        get: async (_site: string, path: string) =>
+          lessonOnly(path, withHelp("v1")),
         account: async () => "A",
       };
       const suite = await loadSuite({ api, store }, SITE, ID);
@@ -196,7 +203,7 @@ describe("loadSuite: what opens the answer", () => {
       const api = {
         get: async (...a: unknown[]) => {
           asked.push(a[3]);
-          return withHelp("v1") as never;
+          return lessonOnly(a[1] as string, withHelp("v1"));
         },
         // A when the lab is asked for, B when the reply lands.
         account: async () => (calls++ === 0 ? "A" : "B"),
