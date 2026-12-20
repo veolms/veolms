@@ -226,6 +226,7 @@ describe("tree with a saved copy", () => {
         return new ApiError(0, "offline");
       },
     });
+    fail = true;
     const shown = await model.children(undefined);
     assert.equal(shown[0]!.kind, "message");
     // outline path: load the course row while up, then fail
