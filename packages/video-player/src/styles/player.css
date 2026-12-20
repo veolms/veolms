@@ -287,7 +287,7 @@
 
 /* Above the control bar while the controls are up; scales down in mini player. */
 [data-video-player-subtitles][data-controls-visible] > .shaka-text-container {
-  padding-bottom: max(5%, min(4.5rem, 16cqh));
+  padding-bottom: max(5%, min(5.5rem, 19cqh));
 }
 
 [data-video-player-subtitles] > .shaka-text-container span {
@@ -307,11 +307,11 @@
 }
 
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
-  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75));
-  color: var(--video-player-caption-color, #ffffff);
-  font-family: inherit;
-  font-variant: inherit;
-  text-shadow: var(--video-player-caption-text-shadow, none);
+  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75)) !important;
+  color: var(--video-player-caption-color, #ffffff) !important;
+  font-family: inherit !important;
+  font-variant: inherit !important;
+  text-shadow: var(--video-player-caption-text-shadow, none) !important;
   padding: 0.08em 0.28em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;

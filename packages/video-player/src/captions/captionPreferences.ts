@@ -148,7 +148,7 @@ export const CAPTION_EDGE_STYLES: readonly {
   { id: "none", label: "None", textShadow: "none" },
   {
     id: "drop-shadow",
-    label: "Drop shadow",
+    label: "Drop Shadow",
     textShadow:
       "rgb(34, 34, 34) 1.86389px 1.86389px 2.79583px, rgb(34, 34, 34) 1.86389px 1.86389px 3.72778px, rgb(34, 34, 34) 1.86389px 1.86389px 4.65972px",
   },
