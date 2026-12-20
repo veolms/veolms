@@ -55,6 +55,32 @@ describe("quiz in the manifest", () => {
     }
   });
 
+  it("Ctrl+Enter runs the quiz's code only inside a quiz", () => {
+    for (const [m, own] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      assert.ok(
+        m.contributes.commands.some((c: any) => c.command === `${own}.quizRun`),
+      );
+      assert.ok(
+        m.contributes.menus.commandPalette.some(
+          (e: any) => e.command === `${own}.quizRun` && e.when === "false",
+        ),
+      );
+      const keys: any[] = m.contributes.keybindings;
+      const mine = keys.filter((k) => k.command === `${own}.quizRun`);
+      assert.deepEqual(
+        mine.map((k) => [k.key, k.mac, k.when]),
+        [["ctrl+enter", "cmd+enter", `${own}.inQuiz`]],
+      );
+      assert.ok(
+        keys.indexOf(mine[0]) >
+          keys.findIndex((k) => k.command === `${own}.runCheck`),
+      );
+    }
+  });
+
   it("a quiz has its own panel tab, called Quiz, and the Lab tab steps aside while it is open", () => {
     for (const [m, own] of [
       [pro, "procodrr"],

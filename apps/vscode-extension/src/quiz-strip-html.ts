@@ -67,7 +67,7 @@ document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-typ
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
 document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;flush();const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)flush()});
-document.addEventListener("keydown",e=>{pressing=false;if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+document.addEventListener("keydown",e=>{pressing=false;if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(/^(TEXTAREA|INPUT)$/.test(e.target.tagName)){e.stopPropagation();return}vs.postMessage({type:"run"});return}if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
 
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 

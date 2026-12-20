@@ -717,6 +717,7 @@ export async function activate(
     vscode.commands.registerCommand(id("quizPick"), (index: unknown) =>
       quiz.pickKey(index),
     ),
+    vscode.commands.registerCommand(id("quizRun"), () => quiz.runKey()),
     vscode.commands.registerCommand(id("openNotes"), (args: OpenArgs) =>
       notesView.openNotes(args),
     ),

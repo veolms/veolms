@@ -255,6 +255,51 @@ describe("page script", () => {
     assert.deepEqual(run("BODY", "1"), [{ type: "pick", n: 1 }]);
   });
 
+  /** Ctrl+Enter pressed with `activeTag` focused: what the page posted and which event methods it called. */
+  const press = (activeTag: string) => {
+    const posted: unknown[] = [];
+    const stopped: string[] = [];
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
+      html(asked(session([question(1)]))),
+    )![1]!;
+    runInNewContext(script, {
+      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      document: {
+        addEventListener: (name: string, fn: (e: unknown) => void) => {
+          handlers[name] = fn;
+        },
+        activeElement: { tagName: activeTag },
+      },
+    });
+    handlers.keydown?.({
+      key: "Enter",
+      ctrlKey: true,
+      target: { tagName: activeTag },
+      preventDefault: () => stopped.push("preventDefault"),
+      stopPropagation: () => stopped.push("stopPropagation"),
+    });
+    return { posted: JSON.parse(JSON.stringify(posted)) as unknown[], stopped };
+  };
+
+  it("Ctrl+Enter in the written answer does nothing", () => {
+    const { posted, stopped } = press("TEXTAREA");
+    assert.deepEqual(posted, []);
+    assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+  });
+
+  it("Ctrl+Enter anywhere else in the quiz strip asks to run", () => {
+    const { posted, stopped } = press("BODY");
+    assert.deepEqual(posted, [{ type: "run" }]);
+    assert.deepEqual(stopped, ["preventDefault"]);
+  });
+
+  it("Ctrl+Enter never submits or moves on", () => {
+    for (const tag of ["TEXTAREA", "BODY", "BUTTON"])
+      for (const m of press(tag).posted as { type: string }[])
+        assert.ok(!["submit", "next"].includes(m.type));
+  });
+
   /** A page with a written question, and its handlers by event name. The box was drawn showing `shown`; "my idea" is typed in it. */
   const written = (shown = "") => {
     const posted: unknown[] = [];

@@ -219,6 +219,12 @@ export function createQuizView(deps: QuizViewDeps) {
       const m = parseQuizStripMessage({ type: "pick", n: index + 1 }, last);
       if (m) void controller.handle(m);
     },
+    /** Ctrl+Enter in the code editor: the same as "Run this code" (nothing when the question has no code to run). */
+    runKey(): void {
+      if (!last) return;
+      const m = parseQuizStripMessage({ type: "run" }, last);
+      if (m) void controller.handle(m);
+    },
     end,
     /** Signed out, or in as someone else: the quiz of the old account goes. */
     async accountChanged(site: string): Promise<void> {
