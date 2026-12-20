@@ -1,5 +1,5 @@
 /* ocean palette - dark mode. */
-:root[data-palette="ocean"] {
+:root:not([data-theme="light"])[data-palette="ocean"] {
   --canvas: #171b22;
   --header: #161a20;
   --surface: #282f39;

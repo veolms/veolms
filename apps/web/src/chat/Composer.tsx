@@ -539,13 +539,15 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  // Grow with the text, up to about six lines.
+  const isLongText = text.includes("\n") || text.length > 60;
+
+  // Grow with the text, up to about eight lines.
   useEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, 152)}px`;
-  }, [text, staged]);
+    area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
+  }, [text, staged, isLongText]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -1090,7 +1092,12 @@ export const Composer = forwardRef<
     </button>
   );
   const messageBox = (
-    <label className="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl bg-(--chat-input) px-3.5">
+    <label
+      className={cn(
+        "flex min-h-10 min-w-0 items-center rounded-2xl bg-(--chat-input) px-3.5",
+        isLongText ? "order-1 w-full flex-none" : "flex-1",
+      )}
+    >
       <span className="sr-only">Type a message</span>
       <textarea
         id="chat-composer"
@@ -1281,7 +1288,7 @@ export const Composer = forwardRef<
             onEditLast();
           }
         }}
-        className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
+        className="max-h-50 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
       {speech.available ? (
         <button
@@ -1493,71 +1500,98 @@ export const Composer = forwardRef<
         // Its place is kept, so the messages don't move under the screen.
         <div className="h-10" aria-hidden="true" />
       ) : (
-        <div className="flex items-end gap-1">
-          {onSendFirst ? null : (
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (open) void preloadMediaScreen().catch(() => {});
-              }}
-            >
-              <DropdownMenuTrigger className={iconButton} aria-label="Attach">
-                <Plus size={24} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="top"
-                align="start"
-                className="w-60 min-w-0 p-1.5"
+        <div
+          className={cn(
+            "flex gap-1",
+            isLongText ? "flex-wrap items-center" : "items-end",
+          )}
+        >
+          <div
+            className={cn(
+              "flex items-end gap-1",
+              isLongText ? "order-2" : "",
+            )}
+          >
+            {onSendFirst ? null : (
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (open) void preloadMediaScreen().catch(() => {});
+                }}
               >
-                {(
-                  [
-                    ["Photos & videos", Images, "bg-[#007bfc]", mediaInputRef],
-                    ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
-                    ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
-                    ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
-                  ] as const
-                ).map(([label, Icon, tone, inputRef]) => (
-                  <DropdownMenuItem
-                    key={label}
-                    onClick={() => inputRef.current?.click()}
-                    className="gap-3 py-2"
-                  >
-                    <span
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-full text-white",
-                        tone,
-                      )}
-                      aria-hidden="true"
+                <DropdownMenuTrigger
+                  className={iconButton}
+                  aria-label="Attach"
+                >
+                  <Plus size={24} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side="top"
+                  align="start"
+                  className="w-60 min-w-0 p-1.5"
+                >
+                  {(
+                    [
+                      [
+                        "Photos & videos",
+                        Images,
+                        "bg-[#007bfc]",
+                        mediaInputRef,
+                      ],
+                      [
+                        "Document",
+                        FileText,
+                        "bg-[#7f66ff]",
+                        documentInputRef,
+                      ],
+                      ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
+                      ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
+                    ] as const
+                  ).map(([label, Icon, tone, inputRef]) => (
+                    <DropdownMenuItem
+                      key={label}
+                      onClick={() => inputRef.current?.click()}
+                      className="gap-3 py-2"
                     >
-                      <Icon size={17} weight="fill" />
-                    </span>
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {emojiButton}
+                      <span
+                        className={cn(
+                          "flex size-8 items-center justify-center rounded-full text-white",
+                          tone,
+                        )}
+                        aria-hidden="true"
+                      >
+                        <Icon size={17} weight="fill" />
+                      </span>
+                      {label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {emojiButton}
+          </div>
           {messageBox}
-          {canSend ||
-          editing ||
-          slowLeft > 0 ||
-          files.length > 0 ||
-          onSendFirst ? (
-            sendButton
-          ) : (
-            <button
-              type="button"
-              className={iconButton}
-              aria-label="Record voice message"
-              onClick={() => {
-                void recorder.start().then((problem) => {
-                  if (problem) onError(problem);
-                });
-              }}
-            >
-              <Microphone size={24} />
-            </button>
-          )}
+          <div className={cn("flex items-end", isLongText && "order-3 ml-auto")}>
+            {canSend ||
+            editing ||
+            slowLeft > 0 ||
+            files.length > 0 ||
+            onSendFirst ? (
+              sendButton
+            ) : (
+              <button
+                type="button"
+                className={iconButton}
+                aria-label="Record voice message"
+                onClick={() => {
+                  void recorder.start().then((problem) => {
+                    if (problem) onError(problem);
+                  });
+                }}
+              >
+                <Microphone size={24} />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
