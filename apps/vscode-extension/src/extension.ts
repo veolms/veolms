@@ -554,6 +554,7 @@ export async function activate(
             (t) =>
               t.input instanceof vscode.TabInputText &&
               t.input.uri.scheme === "file" &&
+              !t.isDirty &&
               wanted.has(normPath(t.input.uri.fsPath)),
           );
         await vscode.window.tabGroups.close(tabs);

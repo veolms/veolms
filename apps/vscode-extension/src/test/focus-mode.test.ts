@@ -31,6 +31,9 @@ function setup(
       if (opts.failShow && paths.includes(opts.failShow))
         throw new Error("gone");
       shown.push({ paths, active });
+      for (const path of paths)
+        if (!open.some((t) => t.path === path))
+          open.push({ path, dirty: false, active: false });
     },
   };
   const mode = createFocusMode({
@@ -61,7 +64,7 @@ function setup(
     },
     reveal: async () => void calls.push("reveal"),
   });
-  return { mode, calls, store, shown, setting: () => setting };
+  return { mode, calls, store, shown, tabs: tabsPort, setting: () => setting };
 }
 
 const lab = { folder: "/w/lab", files: ["/w/lab/a.js"] };
@@ -177,6 +180,28 @@ describe("focus mode", () => {
       files: ["/w/lab1/a.js", "/w/lab1/b.js"],
     });
     await t.mode.enter({ folder: "/w/quiz", files: [] });
+    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+  });
+
+  it("a tab the learner opens after entering stays open when switching labs", async () => {
+    const t = setup([{ path: "/w/lab1/a.js", dirty: false, active: true }]);
+    await t.mode.enter({ folder: "/w/lab1", files: ["/w/lab1/a.js"] });
+    await t.tabs.show(["/w/mine.txt"]);
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+  });
+
+  it("labs sharing a file keep it open and close only the old-only clean file", async () => {
+    const t = setup([]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/shared.js", "/w/lab1/a.js"],
+    });
+    await t.tabs.show(["/w/shared.js", "/w/lab1/a.js"]);
+    await t.mode.enter({
+      folder: "/w/lab2",
+      files: ["/w/shared.js", "/w/lab2/b.js"],
+    });
     assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
   });
 
