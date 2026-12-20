@@ -353,7 +353,7 @@ export function SettingsPage({
 
       const transientSurfaceIsOpen = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="dialog"], [role="menu"], [role="listbox"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
         ),
       ).some((element) => {
         const style = getComputedStyle(element);
