@@ -74,8 +74,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none) !important;
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
 }
 
 /* ...so a cluster's surface draws no inset copy of it. */
@@ -287,8 +287,8 @@
     border-radius: var(--video-player-deck-radius, 0);
     background: var(--video-player-bottom-scrim, none);
     box-shadow: var(--video-player-deck-shadow, none);
-    -webkit-backdrop-filter: var(--video-player-deck-backdrop, none);
     backdrop-filter: var(--video-player-deck-backdrop, none);
+    -webkit-backdrop-filter: var(--video-player-deck-backdrop, none);
   }
 
   [data-player-theme]:not(
@@ -387,8 +387,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   font-family: var(
     --video-player-numeric-font,
     var(--video-player-font, inherit)
@@ -480,8 +480,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   font-family: var(
     --video-player-numeric-font,
     var(--video-player-font, inherit)
@@ -524,8 +524,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   text-transform: var(--video-player-label-transform, none);
   letter-spacing: var(--video-player-label-letter-spacing, normal);
 }
@@ -566,8 +566,18 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-menu-border, transparent),
     var(--video-player-menu-shadow, none) !important;
-  -webkit-backdrop-filter: var(--video-player-menu-backdrop, none);
-  backdrop-filter: var(--video-player-menu-backdrop, none);
+  /* The menu that opens inside the video draws no blur. The phone's bottom
+     sheet keeps its own glass layer (its ::before, below). */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* With no blur behind it, Frost's menu inside the video sits on a dark
+   overlay so its text stays readable over the picture. */
+[data-player-theme="veo-player"]:not(
+    [data-player-theme="youtube"]
+  )[data-video-player-menu-panel]:not([data-video-player-mobile-sheet]) {
+  background: rgb(10 15 24 / 0.88) !important;
 }
 
 /* The bottom sheet keeps the theme's colour but not the floating menu's
@@ -687,19 +697,6 @@
     visibility 0s 150ms;
 }
 
-@media (max-width: 64rem) and (max-height: 36rem) {
-  .video-shell:has(
-      > [data-video-player-menu-panel][data-video-player-menu-popover]
-    )
-    [data-player-top-title] {
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      opacity 150ms ease-out,
-      visibility 0s 150ms;
-  }
-}
-
 /* The side panel's header: a small spaced-out title over a hairline. */
 [data-settings-layout="panel"] [data-settings-header] {
   min-height: 2.75rem;
@@ -793,52 +790,23 @@
    not a white one: a white tint lit up a face behind it (the user's call,
    after the phone's notification cards, which darken what they cover).
    Doubled attribute: beats the play key's own surface in the kit. */
-[data-player-theme="frost"]:not([data-player-theme="youtube"])
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
   [data-player-control-cluster="mobile-play"][data-player-control-cluster][class] {
   background: var(--video-player-control-surface) !important;
   color: #fff !important;
   box-shadow: var(--video-player-control-shadow) !important;
 }
 
-/* Frost's controls are bare: no tint, no blur, no glass shadow behind the
-   play key, the keys beside it, the time, Lessons, full screen and the rest,
-   so the picture (a face in the corner) shows through. Their icons keep their
-   glow and the text a shadow, which is what keeps them readable. Everything
-   that paints a control reads these three, so this is the one place. Only
-   the Settings button below is glass (the user's call, after the Lessons
-   button sat blurred over a face). */
-[data-player-theme="frost"]
-  :is(
-    [data-lesson-player-controls],
-    [data-lesson-central-controls],
-    [data-player-bottom-corner-controls-layer],
-    [data-mobile-player-corner]
-  ) {
-  --video-player-control-surface: transparent;
-  --video-player-control-backdrop: none;
-  --video-player-control-shadow: none;
-  --video-player-play-surface: transparent;
-  --video-player-play-text: var(--video-player-control-text);
-  text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
-}
-
-/* The Settings button is the one piece of glass: Frost's own control
-   surface, blur and shadow (the same values as the theme's tokens). In the
-   base layer, as the kit's other rules that must beat the button's own
-   important utilities (`!bg-transparent`, `!shadow-none`). */
-@layer base {
-  [data-player-theme="frost"]
-    button[data-player-control][aria-label="Settings"] {
-    --video-player-control-surface: rgb(12 18 28 / 0.16);
-    --video-player-control-backdrop: blur(8px) saturate(1.5) brightness(0.84);
-    --video-player-control-shadow:
-      inset 0 1px 3px rgb(255 255 255 / 0.22),
-      inset 0 0 12px rgb(255 255 255 / 0.05), 0 6px 20px rgb(4 12 24 / 0.18);
-    background-color: var(--video-player-control-surface) !important;
-    box-shadow: var(--video-player-control-shadow) !important;
-    -webkit-backdrop-filter: var(--video-player-control-backdrop);
-    backdrop-filter: var(--video-player-control-backdrop);
-  }
+/* The brief play / pause flash in the middle of the laptop player is the
+   same bubble as the phone's big play key: the theme's control surface,
+   white icon and the soft light along its edge, instead of the flat dark
+   disc the other themes use. Its size and animation stay as they are.
+   Doubled attribute and !important: beat the flash's own utility classes. */
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
+  [data-playback-feedback-bezel][data-playback-feedback-surface] {
+  background: var(--video-player-control-surface) !important;
+  color: #fff !important;
+  box-shadow: var(--video-player-control-shadow) !important;
 }
 
 /* Glass that is glass from its first frame. Chrome blurs only what is
@@ -859,17 +827,17 @@
   initial-value: 1;
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
     [data-player-bottom-corner-controls-layer]
   ),
-[data-player-theme="frost"] [data-mobile-player-corner] {
+[data-player-theme="veo-player"] [data-mobile-player-corner] {
   opacity: 1 !important;
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -880,14 +848,14 @@
 
 /* The phone's corner keys step aside while a preview is dragged. */
 @media (max-width: 39.999rem) {
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
     [data-mobile-player-corner][data-preview-obscured="true"] {
     --video-player-corner-fade: 0;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
     :is(
       [data-lesson-player-controls],
       [data-lesson-central-controls],
@@ -896,12 +864,12 @@
     transition-property: --video-player-layer-fade, visibility;
   }
 
-  [data-player-theme="frost"] [data-mobile-player-corner] {
+  [data-player-theme="veo-player"] [data-mobile-player-corner] {
     transition-property: --video-player-corner-fade;
   }
 }
 
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -919,7 +887,7 @@
     [class*="before:bg-(--video-player-control-surface)"] > *,
     [data-mobile-player-vignette]
   ),
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -932,7 +900,7 @@
 }
 
 /* A key that is off stays dimmed. */
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
     [data-lesson-central-controls],
@@ -947,19 +915,19 @@
 
 /* The phone's top shade follows its layer, and still clears for a
    preview (no fade of its own: it would lag behind the layer's). */
-[data-player-theme="frost"] [data-mobile-player-vignette] {
+[data-player-theme="veo-player"] [data-mobile-player-vignette] {
   transition: none;
 }
 
 .video-shell:has([data-video-player-preview-bar][data-shown="true"])
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
   [data-mobile-player-vignette] {
   opacity: 0;
 }
 
 /* A key under the pointer glows softly round its glass, as the control
    panel's tiles do (the glass's own shadow, so every key takes it). */
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   :is(
     [data-player-control-cluster],
     [data-player-control-hit-area],
@@ -971,9 +939,9 @@
     0 8px 24px rgb(4 12 24 / 0.22);
 }
 
-/* Every icon gives off a little light, as the control panel's do (the
-   play key too: its disc is gone, so its icon is white like the rest). */
-[data-player-theme="frost"]
+/* Every icon gives off a little light, as the control panel's do; the
+   white play key glows round its disc instead (its icon is dark). */
+[data-player-theme="veo-player"]
   :is(
     [data-player-control],
     [data-player-control-hit-area],
@@ -983,23 +951,30 @@
   filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.4));
 }
 
-[data-player-theme="frost"]:not([data-player-theme="youtube"])
+[data-player-theme="veo-player"] [data-player-control-cluster="playback"] svg {
+  filter: none;
+}
+
+[data-player-theme="veo-player"]:not([data-player-theme="youtube"])
   [data-player-control-cluster="playback"][data-player-control-cluster][class] {
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 -1px 2px rgb(11 22 34 / 0.14),
+    0 0 18px rgb(255 255 255 / 0.3),
+    0 6px 18px rgb(4 12 24 / 0.22) !important;
 }
 
 /* A switch that is on glows white (Frost's accent is plain white). */
 :root[data-player-autoplay="on"]
-  [data-player-theme="frost"]
+  [data-player-theme="veo-player"]
   [data-autoplay-track],
-[data-player-theme="frost"]
+[data-player-theme="veo-player"]
   [data-settings-switch="switch"][data-settings-switch-state="on"] {
   box-shadow: 0 0 14px rgb(255 255 255 / 0.45);
 }
 
 /* The menu's glass is clearest at its edges, where the picture's colours
    come through strongest, and a little deeper behind the words. */
-[data-player-theme="frost"]:not(
+[data-player-theme="veo-player"]:not(
     [data-player-theme="youtube"]
   )[data-video-player-menu-panel] {
   background-image: radial-gradient(
@@ -1011,7 +986,7 @@
 
 /* Its rows are glass tiles of their own, a little apart, as the control
    panel's are: no lines between them. */
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group] {
   display: grid;
   gap: 0.25rem;
@@ -1020,7 +995,7 @@
   background: transparent;
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group]
   > * {
   border-radius: 0.875rem;
@@ -1030,84 +1005,125 @@
     inset 0 0 12px rgb(255 255 255 / 0.03);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group]
   > :is(:hover, :focus-visible) {
   background-color: var(--video-player-menu-row-active);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel] [data-settings-icon] {
+[data-player-theme="veo-player"][data-video-player-menu-panel]
+  [data-settings-icon] {
   color: var(--video-player-menu-text);
   filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.45));
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-close] {
   border-radius: 999px;
   background-color: rgb(255 255 255 / 0.1);
   box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.14);
 }
 
-[data-player-theme="frost"][data-video-player-menu-panel]
+[data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-close]:is(:hover, :focus-visible) {
   background-color: rgb(255 255 255 / 0.18);
 }
 
-/* The phone's sheet is glass too, over the page, with no line along its
-   top: light along the edge instead. */
-[data-player-theme="frost"]:not(
+/* The phone's sheet is one flat colour, the same Frost surface as the
+   lesson panel beside the video: opaque, a hairline along the top and a
+   faint shadow. The title strip has no layer of its own, so nothing stacks
+   into a lighter top. */
+[data-player-theme="veo-player"]:not(
     [data-player-theme="youtube"]
   )[data-video-player-menu-panel][data-video-player-mobile-sheet] {
-  border-top-color: transparent !important;
-  background: var(--video-player-menu-surface) !important;
-  /* Its glass is a layer behind its content, not the sheet's own
-     backdrop-filter: that made the sheet the backdrop of everything in it,
-     and its frosted header (below) could not blur the rows scrolling under
-     it; they showed through sharp. */
-  -webkit-backdrop-filter: none !important;
+  --frost-sheet-surface: var(--surface, rgb(17 24 36));
+  --frost-sheet-line: var(--border, rgb(255 255 255 / 0.1));
+  --frost-sheet-shadow: 0 -4px 14px rgb(0 0 0 / 0.14);
+  --video-player-menu-text: var(--text, #fff) !important;
+  --video-player-menu-text-muted: var(
+    --muted,
+    rgb(255 255 255 / 0.58)
+  ) !important;
+  border-top: 1px solid var(--frost-sheet-line) !important;
+  background: var(--frost-sheet-surface) !important;
   backdrop-filter: none !important;
-  box-shadow:
-    inset 0 1px 3px rgb(255 255 255 / 0.18),
-    inset 0 0 28px rgb(255 255 255 / 0.05),
-    0 -14px 36px rgb(0 0 0 / 0.32) !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: var(--frost-sheet-shadow) !important;
 }
 
-[data-player-theme="frost"]:not(
-    [data-player-theme="youtube"]
-  )[data-video-player-menu-panel][data-video-player-mobile-sheet]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  -webkit-backdrop-filter: var(--video-player-menu-backdrop);
-  backdrop-filter: var(--video-player-menu-backdrop);
-}
-
-/* Its grip strip, which the content scrolls under, is frosted glass of its
-   own: clear, rows passing under it showed through as they were (the
-   user's call). A faint tint and a strong blur, fading out below. */
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   > [data-video-player-mobile-sheet-drag-handle] {
-  background-color: rgb(14 20 32 / 0.42) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-[data-player-theme="frost"][data-video-player-mobile-sheet]
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
   > [data-video-player-mobile-sheet-drag-handle]::after {
-  background-image: linear-gradient(rgb(14 20 32 / 0.3), transparent);
+  display: none;
 }
 
-[data-player-theme="frost"] [data-timeline-thumb] {
+/* The switches in the sheet: Frost's accent is white, which vanishes on the
+   sheet's surface. An "on" switch is the text colour with a knob in the
+   surface colour; an "off" one is a faint track with a firm knob. */
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
+  [data-settings-switch="switch"] {
+  box-shadow: none !important;
+  background: color-mix(
+    in srgb,
+    var(--video-player-menu-text) 26%,
+    transparent
+  ) !important;
+}
+
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
+  [data-settings-switch="switch"][data-settings-switch-state="on"] {
+  background: var(--video-player-menu-text) !important;
+}
+
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
+  [data-settings-switch="switch"]
+  [data-settings-switch-knob] {
+  background: color-mix(
+    in srgb,
+    var(--video-player-menu-text) 62%,
+    transparent
+  ) !important;
+}
+
+[data-player-theme="veo-player"][data-video-player-mobile-sheet]
+  [data-settings-switch="switch"][data-settings-switch-state="on"]
+  [data-settings-switch-knob] {
+  background: var(--frost-sheet-surface) !important;
+}
+
+/* In the app's light mode it takes the light Frost surface of the lesson
+   panel, with dark text. */
+:root[data-theme="light"]
+  [data-player-theme="veo-player"][data-video-player-menu-panel][data-video-player-mobile-sheet] {
+  --frost-sheet-surface: var(--surface, rgb(238 242 248));
+  --frost-sheet-line: var(--border, rgb(16 24 40 / 0.08));
+  --frost-sheet-shadow: 0 -4px 14px rgb(40 60 100 / 0.1);
+  --video-player-menu-row-active: rgb(16 24 40 / 0.06) !important;
+}
+
+[data-player-theme="veo-player"] [data-timeline-thumb] {
   scale: 1 !important;
 }
 
-[data-player-theme="frost"]
-  :is(.group\/timeline:hover, .group\/timeline[data-scrubbing="true"])
+/* Hover only where there is a real hover: on a touch screen it stays after
+   the finger is lifted and left the thumb magnified. */
+[data-player-theme="veo-player"]
+  :is(.group\/timeline[data-scrubbing="true"])
   [data-timeline-thumb] {
   scale: 1.15 1.25 !important;
+}
+@media (hover: hover) {
+  [data-player-theme="veo-player"]
+    .group\/timeline:hover
+    [data-timeline-thumb] {
+    scale: 1.15 1.25 !important;
+  }
 }
 
 /* ================================================================
@@ -1228,8 +1244,8 @@
   box-shadow:
     inset 0 0 0 1px var(--video-player-control-border, transparent),
     var(--video-player-control-shadow, none);
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
 }
 
 /* In the Chapters button the label is the button's text: the button is
@@ -1241,8 +1257,8 @@
   padding: 0 !important;
   background: none !important;
   box-shadow: none !important;
-  -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* The chapter label opens the chapters: it brightens like a pill. */
@@ -1265,6 +1281,6 @@
     var(--video-player-control-surface)
   );
   box-shadow: inset 0 0 0 1px var(--video-player-control-border, transparent);
-  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
   backdrop-filter: var(--video-player-control-backdrop, none);
+  -webkit-backdrop-filter: var(--video-player-control-backdrop, none);
 }
