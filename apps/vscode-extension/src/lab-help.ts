@@ -51,6 +51,7 @@ export type AnswerState =
   | { state: "ready" }
   | { state: "offline" };
 
+// "See the answer" readiness uses the server's count only (known.failedAttempts); hints may use the local count too.
 export function answerState(
   help: LabSuite["help"],
   failed: number,

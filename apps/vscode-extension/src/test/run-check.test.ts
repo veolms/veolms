@@ -681,10 +681,23 @@ describe("what the server says about hints and the answer", () => {
     // B is not who is signed in: nothing of B's is drawn for A.
     assert.deepEqual(t.refreshed, []);
   });
-  it("without an author, keeps them for whoever is signed in and redraws", async () => {
-    const t = await run({});
+  it("keeps them for the author and redraws for the signed-in account", async () => {
+    const t = await run({}, "acct-A");
     assert.equal(t.stateWrites[0]![0], "acct-A");
     assert.ok(t.refreshed.includes(keyOf(ID)));
+  });
+  it("with no author named, whose counts they are is unknown: none are kept", async () => {
+    const t = await run({});
+    assert.deepEqual(t.stateWrites, []);
+  });
+  it("an answer for an attempt with no record redraws only for its own account", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const reply = answerOf("gone", { agreed: true, state: known });
+    await rc.answer(keyOf(ID), "gone", reply, "acct-B");
+    assert.deepEqual(t.refreshed, []);
+    await rc.answer(keyOf(ID), "gone", reply, "acct-A");
+    assert.deepEqual(t.refreshed, [keyOf(ID)]);
   });
   it("nobody signed in: nothing is stored", async () => {
     const t = await run({ author: null });

@@ -329,17 +329,16 @@ export function createRunCheck(deps: RunCheckDeps) {
     );
     // Kept under the attempt's author, never whoever is signed in by the time this runs.
     if (state) {
-      const who =
-        author ??
-        (await deps.api.account(labKey.slice(0, labKey.indexOf("|"))));
-      if (who)
+      // Every caller names the author; with none, whose counts these are is unknown, so none are kept.
+      if (author)
         await deps.suites
-          .writeState(who, labKey, pickKnown(state))
+          .writeState(author, labKey, pickKnown(state))
           .catch(() => {});
     }
     // False: no record of that attempt (e.g. it was dropped), so nothing took the answer.
     if (!stored) {
-      if (state) deps.refreshStrip?.(labKey);
+      if (state && (await isCurrent(labKey, author)))
+        deps.refreshStrip?.(labKey);
       return false;
     }
     // Kept for its author; the screen and the asking are for whoever is signed in now.

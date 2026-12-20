@@ -187,6 +187,29 @@ describe("loadSuite: what opens the answer", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+  it("A's counts are never filed under B when the account changes before the reply", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const asked: unknown[] = [];
+      let calls = 0;
+      const api = {
+        get: async (...a: unknown[]) => {
+          asked.push(a[3]);
+          return withHelp("v1") as never;
+        },
+        // A when the lab is asked for, B when the reply lands.
+        account: async () => (calls++ === 0 ? "A" : "B"),
+      };
+      await loadSuite({ api, store }, SITE, ID);
+      const key = `${SITE}|${ID}`;
+      assert.equal(asked[0], "A");
+      assert.equal(await store.readState("A", key), undefined);
+      assert.equal(await store.readState("B", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it("rewrites a saved suite that has no policy yet, and stores no counts for nobody", async () => {
     const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
     try {

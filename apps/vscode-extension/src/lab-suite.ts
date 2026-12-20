@@ -180,12 +180,15 @@ export async function loadSuite(
   assignmentId: string,
 ): Promise<LabSuite> {
   const labKey = `${site}|${assignmentId}`;
+  // Asked as this account, so the counts in the reply are filed under it whoever signs in meanwhile.
+  const who = await deps.api.account?.(site);
   let data;
   try {
     data = await deps.api.get(
       site,
       `/coding-assignments/${encodeURIComponent(assignmentId)}`,
       codingLessonSchema,
+      who,
     );
   } catch (error) {
     if (!mayUseCache(error)) throw error;
@@ -222,8 +225,7 @@ export async function loadSuite(
     cached.help === undefined
   )
     await deps.store.write(labKey, suite);
-  const who = await deps.api.account?.(site);
-  if (who && data.state)
+  if (who && data.state && (await deps.api.account?.(site)) === who)
     await deps.store
       .writeState(who, labKey, pickKnown(data.state))
       .catch(() => {});
