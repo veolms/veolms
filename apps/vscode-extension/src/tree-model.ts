@@ -7,8 +7,9 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError } from "./api.ts";
+import { ApiError, WrongAccountError } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import type { SavedOutlines } from "./saved-outline.ts";
 import type { StoredToken } from "./tokens.ts";
 
 type Lesson = EditorOutline["sections"][number]["lessons"][number];
@@ -130,9 +131,19 @@ export interface TreeDeps {
       site: string,
       path: string,
       schema: S,
+      /** Read only if the site is signed in as this account. */
+      account?: string,
     ): Promise<z.infer<S>>;
   };
+  /** The last online course list and outlines, shown when the server cannot be reached. */
+  saved?: SavedOutlines;
+  /** The account signed in to the site now: copies are kept per account. */
+  who?(site: string): Promise<string | undefined>;
 }
+
+/** Only a server we could not reach or that failed may be answered from the saved copy. */
+const useSaved = (e: unknown) =>
+  !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
 
 function message(id: string, label: string, command?: string): TreeNode {
   return { kind: "message", id, label, command };
@@ -150,7 +161,14 @@ function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
 }
 
 /** The tree's data and shape, free of the editor so it can be tested. */
-export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
+export function createTreeModel({
+  sites,
+  tokens,
+  api,
+  started,
+  saved,
+  who,
+}: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
   // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
@@ -167,12 +185,33 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
     const key = `${site}|${courseId}`;
     const cached = outlines.get(key);
     if (cached) return cached;
-    const fresh = await api.get(
-      site,
-      `/editor/courses/${encodeURIComponent(courseId)}/outline`,
-      editorOutlineSchema,
-    );
-    outlines.set(key, fresh);
+    const account = await who?.(site);
+    let fresh: EditorOutline;
+    let online = true;
+    try {
+      fresh = await api.get(
+        site,
+        `/editor/courses/${encodeURIComponent(courseId)}/outline`,
+        editorOutlineSchema,
+        account,
+      );
+      // A reply for an account that has since signed out is not for the one signed in now.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      if (account !== undefined)
+        await saved
+          ?.writeOutline(account, site, courseId, fresh)
+          .catch(() => {});
+    } catch (error) {
+      const copy =
+        account !== undefined && useSaved(error)
+          ? await saved?.readOutline(account, site, courseId)
+          : undefined;
+      if (!copy) throw error;
+      fresh = copy;
+      online = false;
+    }
+    // A saved copy is not remembered, so the next refresh asks the server again.
+    if (online) outlines.set(key, fresh);
     const labs = hasLabs(fresh);
     const progress = progressOf(fresh.sections.flatMap((s) => s.lessons));
     if (
@@ -198,9 +237,28 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
       try {
         let list = courses.get(site);
         if (!list) {
-          list = (await api.get(site, "/editor/courses", editorCoursesSchema))
-            .courses;
-          courses.set(site, list);
+          const account = await who?.(site);
+          try {
+            list = (
+              await api.get(
+                site,
+                "/editor/courses",
+                editorCoursesSchema,
+                account,
+              )
+            ).courses;
+            if ((await who?.(site)) !== account)
+              throw new WrongAccountError(site);
+            courses.set(site, list);
+            if (account !== undefined)
+              await saved?.writeCourses(account, site, list).catch(() => {});
+          } catch (error) {
+            list =
+              account !== undefined && useSaved(error)
+                ? await saved?.readCourses(account, site)
+                : undefined;
+            if (!list) throw error;
+          }
         }
         if (list.length === 0)
           return [message(`${rootId}:none`, "No courses yet")];

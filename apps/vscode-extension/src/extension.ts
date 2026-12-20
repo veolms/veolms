@@ -36,6 +36,7 @@ import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createTokenStore } from "./tokens.ts";
+import { createSavedOutlines } from "./saved-outline.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
 
@@ -74,6 +75,8 @@ export async function activate(
     sites,
     tokens,
     api,
+    saved: createSavedOutlines(storageRoot),
+    who: (site) => tokens.account(site),
     // A saved attempt survives a window reload; a result from this session counts too.
     started: async (site, assignmentId) =>
       labResults.get(assignmentId) !== undefined ||
