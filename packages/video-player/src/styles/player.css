@@ -302,8 +302,9 @@
 /* YouTube caption window background (wraps the cue lines container) */
 [data-video-player-subtitles] > .shaka-text-container > div {
   pointer-events: none;
-  background-color: var(--video-player-caption-window-bg, transparent);
-  border-radius: 0.2em;
+  background-color: var(--video-player-caption-window-bg, transparent) !important;
+  padding: 0.22em 0.45em;
+  border-radius: 0.25em;
 }
 
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
