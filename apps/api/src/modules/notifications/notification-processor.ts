@@ -86,6 +86,9 @@ function emptyQuietHoursResult(): NotificationQuietHoursProcessingResult {
     pushDigests: 0,
     recovered: 0,
     overridesExpired: 0,
+    // The quiet-hours pass failed before reporting completion: hold
+    // originals for enabled schedules fail-closed for this cycle.
+    openingIncomplete: true,
   };
 }
 
@@ -360,7 +363,7 @@ export function createNotificationProcessor({
 
   const noEmailWork = { sent: 0, retried: 0, failed: 0 };
 
-  async function processEmail() {
+  async function processEmail(holdEnabledSchedules = false) {
     // The lock lives for this transaction, which only holds the lock: the
     // sends and their marks use the pool as before.
     return await database.transaction().execute(async (lockHolder) => {
@@ -371,11 +374,11 @@ export function createNotificationProcessor({
         log.debug("Another process is sending email; skipped this cycle");
         return noEmailWork;
       }
-      return await sendDueEmails();
+      return await sendDueEmails(holdEnabledSchedules);
     });
   }
 
-  async function sendDueEmails() {
+  async function sendDueEmails(holdEnabledSchedules: boolean) {
     const now = new Date();
     const leaseMs = config.NOTIFICATION_LEASE_SECONDS * 1000;
     let leaseUntil = new Date(now.getTime() + leaseMs);
@@ -393,6 +396,7 @@ export function createNotificationProcessor({
         now,
         leaseUntil,
         maxAttempts: config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
+        holdEnabledSchedules,
       },
     );
     const result = { ...noEmailWork };
@@ -565,8 +569,12 @@ export function createNotificationProcessor({
         );
         return emptyQuietHoursResult();
       });
-    const emailResult = await processEmail();
-    const pushResult = push ? await push.process() : null;
+    const emailResult = await processEmail(quietHours.openingIncomplete);
+    const pushResult = push
+      ? await push.process({
+          holdEnabledSchedules: quietHours.openingIncomplete,
+        })
+      : null;
     if (push) {
       await push
         .maintain(config.NOTIFICATION_OUTBOX_RETENTION_DAYS)

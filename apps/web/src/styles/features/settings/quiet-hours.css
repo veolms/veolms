@@ -192,8 +192,11 @@
   bottom: 0;
   width: 2px;
   margin-left: -1px;
-  z-index: 3;
-  background: var(--accent);
+  /* Above the quiet segment box (z auto) and its resize handles (z 4), so
+     the current-time line and its dot are never painted behind the quiet
+     window; the floating readout (14) and info tooltip (12) stay on top. */
+  z-index: 5;
+  background: var(--text);
   border-radius: 2px;
   pointer-events: none;
   transition: left 1s linear;
@@ -216,7 +219,8 @@
   height: 9px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--text);
+  border: 1.5px solid var(--accent);
   box-shadow:
     0 0 0 3px var(--surface),
     0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);

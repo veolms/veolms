@@ -97,7 +97,9 @@ export interface NewDigestPushDeliveryInput {
 
 export interface ListHeldNotificationsInput {
   userId: string;
-  /** Only notifications created at or before the occurrence's scheduled end. */
+  /** Only notifications created at or after the occurrence's scheduled start. */
+  effectiveStart: Date;
+  /** Only notifications created before the occurrence's scheduled end. */
   effectiveEnd: Date;
   /** A processing lease older than this is stale and can be held/skipped. */
   now: Date;
@@ -398,7 +400,7 @@ export async function resolveWindowBounds(
  */
 export async function listWindowsToOpen(
   database: DatabaseExecutor,
-  input: { now: Date; limit: number },
+  input: { now: Date; limit: number; afterUserId?: string },
 ): Promise<ActiveWindowRow[]> {
   const result = await sql<ActiveWindowRow>`
     with s as materialized (
@@ -446,6 +448,10 @@ export async function listWindowsToOpen(
     where b.scheduled_end_at > b.scheduled_start_at
       and ${input.now}::timestamptz >= b.scheduled_start_at
       and ${input.now}::timestamptz < b.scheduled_end_at
+      and (
+        ${input.afterUserId ?? null}::uuid is null
+        or b.user_id > ${input.afterUserId ?? null}::uuid
+      )
       and not exists (
         select 1
         from notification_quiet_hours_occurrences o
@@ -463,6 +469,7 @@ async function deferHeldDeliveriesForOccurrence(
   database: DatabaseExecutor,
   input: {
     userId: string;
+    scheduledStartAt: Date;
     scheduledEndAt: Date;
     now: Date;
   },
@@ -481,7 +488,8 @@ async function deferHeldDeliveriesForOccurrence(
       and n.recipient_user_id = ${input.userId}
       and d.channel = 'email'
       and d.digest_id is null
-      and n.created_at <= ${input.scheduledEndAt}
+      and n.created_at >= ${input.scheduledStartAt}
+      and n.created_at < ${input.scheduledEndAt}
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -510,7 +518,8 @@ async function deferHeldDeliveriesForOccurrence(
     where p.notification_id = n.id
       and n.recipient_user_id = ${input.userId}
       and p.source = 'notification'
-      and n.created_at <= ${input.scheduledEndAt}
+      and n.created_at >= ${input.scheduledStartAt}
+      and n.created_at < ${input.scheduledEndAt}
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -559,6 +568,7 @@ export async function openOccurrence(
   if (result.rows.length > 0) {
     await deferHeldDeliveriesForOccurrence(database, {
       userId: input.userId,
+      scheduledStartAt: input.scheduledStartAt,
       scheduledEndAt: input.scheduledEndAt,
       now: input.now,
     });
@@ -594,18 +604,43 @@ export async function findOpenOccurrences(
 }
 
 /**
- * Claims windows whose scheduled end has passed, for the finalizer. Row
- * locks plus SKIP LOCKED stop two workers digesting the same window.
+ * Picks the next window whose scheduled end has passed without locking it.
+ * The finalizer uses its account id to take the per-account lock before
+ * claimDueOccurrences locks the occurrence row, preserving lock order.
  */
-export async function claimDueOccurrences(
+export async function findDueOccurrence(
   database: DatabaseExecutor,
-  input: { now: Date; limit: number },
-): Promise<NotificationQuietHoursOccurrenceRow[]> {
+  input: { now: Date },
+): Promise<NotificationQuietHoursOccurrenceRow | undefined> {
   return await database
     .selectFrom("notification_quiet_hours_occurrences")
     .selectAll()
     .where("status", "=", "open")
     .where("scheduled_end_at", "<=", input.now)
+    .orderBy("scheduled_end_at", "asc")
+    .orderBy("id", "asc")
+    .limit(1)
+    .executeTakeFirst();
+}
+
+/**
+ * Claims windows whose scheduled end has passed, for the finalizer. Row
+ * locks plus SKIP LOCKED stop two workers digesting the same window.
+ */
+export async function claimDueOccurrences(
+  database: DatabaseExecutor,
+  input: { now: Date; limit: number; userId?: string },
+): Promise<NotificationQuietHoursOccurrenceRow[]> {
+  const base = database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .selectAll()
+    .where("status", "=", "open")
+    .where("scheduled_end_at", "<=", input.now);
+  const scoped =
+    input.userId === undefined
+      ? base
+      : base.where("user_id", "=", input.userId);
+  return await scoped
     .orderBy("scheduled_end_at", "asc")
     .orderBy("id", "asc")
     .forUpdate()
@@ -650,7 +685,7 @@ export async function updateOccurrenceWindow(
     now: Date;
   },
 ): Promise<NotificationQuietHoursOccurrenceRow | undefined> {
-  return await database
+  const updated = await database
     .updateTable("notification_quiet_hours_occurrences")
     .set({
       local_date: sql<Date>`${input.localDate}::date`,
@@ -662,6 +697,63 @@ export async function updateOccurrenceWindow(
     .where("status", "=", "open")
     .returningAll()
     .executeTakeFirst();
+  if (!updated) return undefined;
+  await releaseDeferredDeliveriesOutsideWindow(database, {
+    userId: updated.user_id,
+    effectiveStart: input.scheduledStartAt,
+    effectiveEnd: input.scheduledEndAt,
+    now: input.now,
+  });
+  return updated;
+}
+
+/**
+ * Restores the sender's original deadline for held originals excluded by a
+ * changed occurrence window, so they return to their normal delivery path
+ * instead of staying deferred under the old boundaries.
+ */
+async function releaseDeferredDeliveriesOutsideWindow(
+  database: DatabaseExecutor,
+  input: {
+    userId: string;
+    effectiveStart: Date;
+    effectiveEnd: Date;
+    now: Date;
+  },
+): Promise<void> {
+  await sql`
+    update notification_deliveries d
+    set next_attempt_at = d.quiet_hours_prior_next_attempt_at,
+        quiet_hours_prior_next_attempt_at = null,
+        updated_at = ${input.now}
+    from notifications n
+    where d.notification_id = n.id
+      and n.recipient_user_id = ${input.userId}
+      and d.channel = 'email'
+      and d.digest_id is null
+      and d.status = 'pending'
+      and d.quiet_hours_prior_next_attempt_at is not null
+      and (
+        n.created_at < ${input.effectiveStart}
+        or n.created_at >= ${input.effectiveEnd}
+      )
+  `.execute(database);
+  await sql`
+    update push_deliveries p
+    set next_attempt_at = p.quiet_hours_prior_next_attempt_at,
+        quiet_hours_prior_next_attempt_at = null,
+        updated_at = ${input.now}
+    from notifications n
+    where p.notification_id = n.id
+      and n.recipient_user_id = ${input.userId}
+      and p.source = 'notification'
+      and p.status = 'pending'
+      and p.quiet_hours_prior_next_attempt_at is not null
+      and (
+        n.created_at < ${input.effectiveStart}
+        or n.created_at >= ${input.effectiveEnd}
+      )
+  `.execute(database);
 }
 
 /**
@@ -790,7 +882,7 @@ export async function todayOverrideCoverage(
     )
     select
       to_char(w.today, 'YYYY-MM-DD') as local_date,
-      (w.today + 1) at time zone s.timezone as next_midnight,
+      ((w.today + 1)::timestamp) at time zone s.timezone as next_midnight,
       case
         when s.start_time < s.end_time
           then (w.today + s.end_time) at time zone s.timezone
@@ -1018,7 +1110,8 @@ export async function listHeldEmailNotifications(
       )`.as("can_consolidate"),
     ])
     .where("n.recipient_user_id", "=", input.userId)
-    .where("n.created_at", "<=", input.effectiveEnd)
+    .where("n.created_at", ">=", input.effectiveStart)
+    .where("n.created_at", "<", input.effectiveEnd)
     .where(
       sql<boolean>`not exists (
         select 1
@@ -1090,7 +1183,8 @@ export async function listHeldPushNotifications(
       "p.id as delivery_id",
     ])
     .where("n.recipient_user_id", "=", input.userId)
-    .where("n.created_at", "<=", input.effectiveEnd)
+    .where("n.created_at", ">=", input.effectiveStart)
+    .where("n.created_at", "<", input.effectiveEnd)
     // Partially delivered pushes keep their remaining-device scope on their
     // own retry path; only pushes that never started are consolidated.
     .where("p.pending_device_ids", "is", null)
@@ -1335,14 +1429,19 @@ export async function skipHeldPushDeliveries(
 }
 
 /**
- * Releases pending originals that were deferred during a window but are not
- * being skipped by this finalizer (attachment/calendar originals, mixed
- * destinations, or channels this finalizer does not handle), so they return
- * to their normal delivery path once the occurrence is closed.
+ * Releases pending originals that are still marked as deferred but are not
+ * covered by an open occurrence: originals held by a closed window that were
+ * not skipped by the finalizer (attachment/calendar originals, mixed
+ * destinations, or channels this finalizer does not handle), plus any legacy
+ * pre-start holds left by an older worker, so they return to their normal
+ * delivery path. Rows covered by another active occurrence stay deferred.
  */
 export async function releaseDeferredHeldDeliveries(
   database: DatabaseExecutor,
-  input: { userId: string; effectiveEnd: Date; now: Date },
+  input: {
+    userId: string;
+    now: Date;
+  },
 ): Promise<void> {
   // Restore only the sender's own deadline captured when the quiet-hours
   // hold was applied. Rows never held (including override-exempt originals)
@@ -1355,11 +1454,25 @@ export async function releaseDeferredHeldDeliveries(
     from notifications n
     where d.notification_id = n.id
       and n.recipient_user_id = ${input.userId}
-      and n.created_at <= ${input.effectiveEnd}
       and d.channel = 'email'
       and d.digest_id is null
       and d.status = 'pending'
       and d.quiet_hours_prior_next_attempt_at is not null
+      and not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = n.recipient_user_id
+          and o.status = 'open'
+          and n.created_at >= o.scheduled_start_at
+          and n.created_at < o.scheduled_end_at
+          and not exists (
+            select 1
+            from notification_quiet_hours_overrides ov
+            where ov.user_id = n.recipient_user_id
+              and ov.starts_at <= n.created_at
+              and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+          )
+      )
   `.execute(database);
   await sql`
     update push_deliveries p
@@ -1369,10 +1482,24 @@ export async function releaseDeferredHeldDeliveries(
     from notifications n
     where p.notification_id = n.id
       and n.recipient_user_id = ${input.userId}
-      and n.created_at <= ${input.effectiveEnd}
       and p.source = 'notification'
       and p.status = 'pending'
       and p.quiet_hours_prior_next_attempt_at is not null
+      and not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = n.recipient_user_id
+          and o.status = 'open'
+          and n.created_at >= o.scheduled_start_at
+          and n.created_at < o.scheduled_end_at
+          and not exists (
+            select 1
+            from notification_quiet_hours_overrides ov
+            where ov.user_id = n.recipient_user_id
+              and ov.starts_at <= n.created_at
+              and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+          )
+      )
   `.execute(database);
 }
 

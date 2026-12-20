@@ -419,6 +419,12 @@ export async function claimEmailDeliveries(
     leaseUntil: Date;
     now: Date;
     maxAttempts: number;
+    /**
+     * Opening quiet-hour occurrences failed or was incomplete: hold originals
+     * for users with an enabled schedule fail-closed. Digests and overridden
+     * notifications remain claimable.
+     */
+    holdEnabledSchedules?: boolean;
   },
 ): Promise<ClaimedDelivery[]> {
   return await database.transaction().execute(async (transaction) => {
@@ -447,12 +453,30 @@ export async function claimEmailDeliveries(
               select 1
               from notifications n
               where n.id = notification_deliveries.notification_id
-                and exists (
-                  select 1
-                  from notification_quiet_hours_occurrences o
-                  where o.user_id = n.recipient_user_id
-                    and o.status = 'open'
-                    and n.created_at <= o.scheduled_end_at
+                and (
+                  exists (
+                    select 1
+                    from notification_quiet_hours_occurrences o
+                    where o.user_id = n.recipient_user_id
+                      and o.status = 'open'
+                      and n.created_at >= o.scheduled_start_at
+                      and n.created_at < o.scheduled_end_at
+                      and not exists (
+                        select 1
+                        from notification_quiet_hours_overrides ov
+                        where ov.user_id = n.recipient_user_id
+                          and ov.starts_at <= n.created_at
+                          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+                      )
+                  )
+                  or (
+                    ${sql.raw(input.holdEnabledSchedules === true ? "true" : "false")}
+                    and exists (
+                      select 1
+                      from notification_quiet_hours_schedules s
+                      where s.user_id = n.recipient_user_id
+                        and s.enabled
+                    )
                     and not exists (
                       select 1
                       from notification_quiet_hours_overrides ov
@@ -460,6 +484,7 @@ export async function claimEmailDeliveries(
                         and ov.starts_at <= n.created_at
                         and n.created_at < coalesce(ov.ended_at, ov.expires_at)
                     )
+                  )
                 )
             )
           )`,

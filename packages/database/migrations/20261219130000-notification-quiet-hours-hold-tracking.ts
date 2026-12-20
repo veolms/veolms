@@ -77,7 +77,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         on o.user_id = n.recipient_user_id
        and o.status = 'open'
       where n.id = NEW.notification_id
-        and n.created_at <= o.scheduled_end_at
+        and n.created_at >= o.scheduled_start_at
+        and n.created_at < o.scheduled_end_at
         and not exists (
           select 1
           from notification_quiet_hours_overrides ov
@@ -140,7 +141,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       and d.channel = 'email'
       and d.digest_id is null
       and d.status = 'pending'
-      and n.created_at <= o.scheduled_end_at
+      and n.created_at >= o.scheduled_start_at
+      and n.created_at < o.scheduled_end_at
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -162,7 +164,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     where p.notification_id = n.id
       and p.source = 'notification'
       and p.status = 'pending'
-      and n.created_at <= o.scheduled_end_at
+      and n.created_at >= o.scheduled_start_at
+      and n.created_at < o.scheduled_end_at
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -204,7 +207,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         on o.user_id = n.recipient_user_id
        and o.status = 'open'
       where n.id = NEW.notification_id
-        and n.created_at <= o.scheduled_end_at
+        and n.created_at >= o.scheduled_start_at
+        and n.created_at < o.scheduled_end_at
         and not exists (
           select 1
           from notification_quiet_hours_overrides ov
@@ -263,17 +267,11 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
 }
 
-export async function down(database: Kysely<unknown>): Promise<void> {
-  await sql`drop trigger if exists push_deliveries_defer_quiet_hours on push_deliveries`.execute(
-    database,
-  );
-  await sql`drop trigger if exists notification_deliveries_defer_quiet_hours on notification_deliveries`.execute(
-    database,
-  );
-  await sql`drop function if exists push_deliveries_defer_quiet_hours()`.execute(
-    database,
-  );
-  await sql`drop function if exists notification_deliveries_defer_quiet_hours()`.execute(
-    database,
-  );
+export async function down(_database: Kysely<unknown>): Promise<void> {
+  // The predecessor quiet-hours migration (20261218100000) installs the same
+  // defer triggers and owns the hold-tracking columns, so a one-step rollback
+  // of this compatibility migration must leave them in place: dropping them
+  // would remove the database-level defer guard while the quiet-hours tables
+  // and open occurrences remain. The predecessor's own `down` removes the
+  // triggers when that migration is rolled back too.
 }

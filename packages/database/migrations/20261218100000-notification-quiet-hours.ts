@@ -217,7 +217,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       and d.channel = 'email'
       and d.digest_id is null
       and d.status = 'pending'
-      and n.created_at <= o.scheduled_end_at
+      and n.created_at >= o.scheduled_start_at
+      and n.created_at < o.scheduled_end_at
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -239,7 +240,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     where p.notification_id = n.id
       and p.source = 'notification'
       and p.status = 'pending'
-      and n.created_at <= o.scheduled_end_at
+      and n.created_at >= o.scheduled_start_at
+      and n.created_at < o.scheduled_end_at
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
@@ -276,7 +278,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         on o.user_id = n.recipient_user_id
        and o.status = 'open'
       where n.id = NEW.notification_id
-        and n.created_at <= o.scheduled_end_at
+        and n.created_at >= o.scheduled_start_at
+        and n.created_at < o.scheduled_end_at
         and not exists (
           select 1
           from notification_quiet_hours_overrides ov
@@ -351,7 +354,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         on o.user_id = n.recipient_user_id
        and o.status = 'open'
       where n.id = NEW.notification_id
-        and n.created_at <= o.scheduled_end_at
+        and n.created_at >= o.scheduled_start_at
+        and n.created_at < o.scheduled_end_at
         and not exists (
           select 1
           from notification_quiet_hours_overrides ov
@@ -432,6 +436,7 @@ export async function down(database: Kysely<unknown>): Promise<void> {
         updated_at = current_timestamp
     from notification_digests dg
     where d.replaced_by_digest_id = dg.id
+      and dg.channel = 'email'
       and d.channel = 'email'
       and d.status = 'skipped'
       and d.last_error = 'Suppressed during notification quiet hours'
@@ -441,6 +446,34 @@ export async function down(database: Kysely<unknown>): Promise<void> {
         where dd.digest_id = dg.id
           and dd.channel = 'email'
           and dd.status = 'sent'
+      )
+  `.execute(database);
+  // Push originals skipped for a push digest must also go back to the push
+  // queue when that digest was never sent. A sent digest keeps its originals
+  // skipped (the learner already saw the digest).
+  await sql`
+    update push_deliveries p
+    set status = 'pending',
+        last_error = null,
+        locked_until = null,
+        updated_at = current_timestamp
+    from notifications n,
+         notification_digests dg,
+         notification_quiet_hours_occurrences o
+    where p.notification_id = n.id
+      and p.source = 'notification'
+      and p.status = 'skipped'
+      and p.last_error = 'Suppressed during notification quiet hours'
+      and n.recipient_user_id = o.user_id
+      and dg.occurrence_id = o.id
+      and dg.channel = 'push'
+      and n.created_at >= o.scheduled_start_at
+      and n.created_at < o.scheduled_end_at
+      and not exists (
+        select 1
+        from push_deliveries pd
+        where pd.dedupe_key = 'notification-digest:' || dg.id::text
+          and pd.status = 'sent'
       )
   `.execute(database);
   await sql`delete from push_deliveries where source = 'digest'`.execute(
@@ -461,6 +494,24 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   await sql`
     alter table notification_deliveries
       drop constraint if exists notification_deliveries_target_valid
+  `.execute(database);
+  // A row held by quiet hours had its retry deadline pushed to the window
+  // end. Rolling back the hold logic must hand the previous worker the
+  // original deadline back, or pending originals wait for a window that no
+  // longer exists. Unmarked rows (never deferred) stay untouched.
+  await sql`
+    update notification_deliveries
+    set next_attempt_at = quiet_hours_prior_next_attempt_at,
+        updated_at = current_timestamp
+    where quiet_hours_prior_next_attempt_at is not null
+      and status = 'pending'
+  `.execute(database);
+  await sql`
+    update push_deliveries
+    set next_attempt_at = quiet_hours_prior_next_attempt_at,
+        updated_at = current_timestamp
+    where quiet_hours_prior_next_attempt_at is not null
+      and status = 'pending'
   `.execute(database);
   await sql`
     drop index if exists notification_deliveries_digest_channel_unique

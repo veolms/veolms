@@ -22,7 +22,7 @@ import {
   OPTIONAL_NOTIFICATION_GROUPS,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor, Json } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 import type { ClaimedOutboxEvent } from "../../events/outbox.repository.ts";
 import * as outboxRepository from "../../events/outbox.repository.ts";
@@ -159,6 +159,11 @@ export interface NotificationQuietHoursProcessingResult {
   recovered: number;
   /** Expired override rows cleaned up. */
   overridesExpired: number;
+  /**
+   * True when schedule opening failed or was incomplete this pass, so the
+   * following claims must hold originals for enabled schedules fail-closed.
+   */
+  openingIncomplete: boolean;
 }
 
 /** One global finalizer at a time across API processes (transaction-scoped). */
@@ -226,6 +231,7 @@ async function collectHeldDigestItems(
   database: DatabaseExecutor,
   input: {
     userId: string;
+    effectiveStart: Date;
     effectiveEnd: Date;
     now: Date;
     channel: DigestChannel;
@@ -252,6 +258,7 @@ async function collectHeldDigestItems(
   for (;;) {
     const query = {
       userId: input.userId,
+      effectiveStart: input.effectiveStart,
       effectiveEnd: input.effectiveEnd,
       now: input.now,
       limit: QUIET_HOURS_HELD_PAGE_SIZE,
@@ -1043,7 +1050,16 @@ export function createNotificationService({
       );
       let keptOpen = false;
       if (open) {
-        if (current) {
+        if (open.scheduled_end_at.getTime() <= now.getTime()) {
+          // The stored occurrence has already ended: finalize it with its own
+          // cutoff so yesterday's held originals digest independently, then
+          // open the current window as a fresh occurrence instead of
+          // retiming the old one and dragging its originals into tonight.
+          await finalizeOccurrence(transaction, open, {
+            endedAt: open.scheduled_end_at,
+            now,
+          });
+        } else if (current) {
           // The edit is still in force: move the retained occurrence to the
           // exact window the API reports (same row, so held originals stay
           // attached), even when the new window started on another day.
@@ -1354,6 +1370,7 @@ export function createNotificationService({
 
     const heldEmail = await collectHeldDigestItems(transaction, {
       userId,
+      effectiveStart: occurrence.scheduled_start_at,
       effectiveEnd: occurrence.scheduled_end_at,
       now: input.now,
       channel: "email",
@@ -1434,6 +1451,7 @@ export function createNotificationService({
       if (hasDevice) {
         const heldPush = await collectHeldDigestItems(transaction, {
           userId,
+          effectiveStart: occurrence.scheduled_start_at,
           effectiveEnd: occurrence.scheduled_end_at,
           now: input.now,
           channel: "push",
@@ -1482,7 +1500,6 @@ export function createNotificationService({
 
     await quietHoursRepository.releaseDeferredHeldDeliveries(transaction, {
       userId,
-      effectiveEnd: occurrence.scheduled_end_at,
       now: input.now,
     });
 
@@ -1584,29 +1601,45 @@ export function createNotificationService({
       pushDigests: 0,
       recovered: 0,
       overridesExpired: 0,
+      openingIncomplete: false,
     };
 
-    const windows = await quietHoursRepository.listWindowsToOpen(database, {
-      now,
-      limit,
-    });
-    for (const window of windows) {
-      try {
-        // Serialize with quiet-hours edits and revalidate under the per-user
-        // lock before publishing the hold; the effective time is sampled
-        // after the lock, so an expired window is never opened.
-        const created = await database
-          .transaction()
-          .execute((transaction) =>
-            openCurrentWindowForUser(transaction, window.user_id),
-          );
-        if (created) result.opened += 1;
-      } catch (error) {
-        // One invalid occurrence (an account whose zone or window the edit
-        // made unresolvable) must not stop the rest of quiet-hours work or
-        // the email/push claims that follow.
-        logWarningForQuietHours(error, window.user_id);
+    // Open every in-force window before the email and push claims run, not
+    // just the first batch: the claims only hold originals covered by an open
+    // occurrence, so an account left beyond the batch could otherwise send.
+    let afterUserId: string | undefined;
+    for (;;) {
+      const windows = await quietHoursRepository.listWindowsToOpen(database, {
+        now,
+        limit,
+        ...(afterUserId !== undefined ? { afterUserId } : {}),
+      });
+      if (windows.length === 0) break;
+      for (const window of windows) {
+        try {
+          // Serialize with quiet-hours edits and revalidate under the per-user
+          // lock before publishing the hold; the effective time is sampled
+          // after the lock, so an expired window is never opened.
+          const created = await database
+            .transaction()
+            .execute((transaction) =>
+              openCurrentWindowForUser(transaction, window.user_id),
+            );
+          if (created) result.opened += 1;
+        } catch (error) {
+          // One invalid occurrence (an account whose zone or window the edit
+          // made unresolvable) must not stop the rest of quiet-hours work or
+          // the email/push claims that follow. Claims hold enabled schedules
+          // fail-closed for this cycle instead.
+          result.openingIncomplete = true;
+          logWarningForQuietHours(error, window.user_id);
+        }
       }
+      // Advance past the whole batch by user_id (ordered), so an account that
+      // failed to open is retried on the next cycle instead of stalling the
+      // scan on the same batch forever.
+      afterUserId = windows[windows.length - 1]!.user_id;
+      if (windows.length < limit) break;
     }
 
     // Clean up overrides that expired beyond the retention window.
@@ -1619,7 +1652,11 @@ export function createNotificationService({
       },
     );
 
-    for (let processed = 0; processed < limit; processed += 1) {
+    for (
+      let attempts = 0, processed = 0;
+      processed < limit && attempts < limit;
+      attempts += 1
+    ) {
       const outcome = await database
         .transaction()
         .execute(async (transaction) => {
@@ -1628,30 +1665,73 @@ export function createNotificationService({
             QUIET_HOURS_FINALIZER_LOCK_KEY,
           );
           if (!locked) return { kind: "busy" as const };
+          // Read the due occurrence without locking it first, so its account
+          // lock can be acquired before the occurrence row lock. Schedule
+          // edits use the same account-then-occurrence lock order.
+          const candidate = await quietHoursRepository.findDueOccurrence(
+            transaction,
+            { now },
+          );
+          if (!candidate) return { kind: "idle" as const };
+          await quietHoursRepository.lockUserQuietHours(
+            transaction,
+            candidate.user_id,
+          );
           const due = await quietHoursRepository.claimDueOccurrences(
             transaction,
-            { now, limit: 1 },
+            { now, limit: 1, userId: candidate.user_id },
           );
           const occurrence = due[0];
-          if (!occurrence) return { kind: "idle" as const };
-          const outcome = await finalizeOccurrence(transaction, occurrence, {
+          if (!occurrence) return { kind: "retry" as const };
+          const finalized = await finalizeOccurrence(transaction, occurrence, {
             endedAt: occurrence.scheduled_end_at,
             now,
           });
-          // Closing an overdue occurrence frees the user's one-open slot;
-          // immediately open any window that is in force now, before the
-          // email and push claims run in this cycle.
-          const reopened = await openCurrentWindowForUser(
-            transaction,
-            occurrence.user_id,
-          );
-          return { kind: "finalized" as const, outcome, reopened };
+          // Reopen in the same transaction, after finalization frees the
+          // one-open slot, so no worker can claim originals in a gap between
+          // closing the overdue occurrence and opening the current window.
+          // The savepoint keeps an account-local reopening failure from
+          // rolling back the finalized digest and skips, while keeping the
+          // reopening itself atomic.
+          let reopened = false;
+          let reopenFailed = false;
+          let reopenError: unknown;
+          await sql`savepoint quiet_hours_reopen`.execute(transaction);
+          try {
+            reopened = await openCurrentWindowForUser(
+              transaction,
+              occurrence.user_id,
+            );
+            await sql`release savepoint quiet_hours_reopen`.execute(
+              transaction,
+            );
+          } catch (error) {
+            await sql`rollback to savepoint quiet_hours_reopen`.execute(
+              transaction,
+            );
+            reopenFailed = true;
+            reopenError = error;
+          }
+          return {
+            kind: "finalized" as const,
+            outcome: finalized,
+            reopened,
+            userId: occurrence.user_id,
+            reopenFailed,
+            reopenError,
+          };
         });
+      if (outcome.kind === "retry") continue;
       if (outcome.kind !== "finalized") break;
+      processed += 1;
       result.finalized += 1;
       if (outcome.outcome.emailDigestCreated) result.emailDigests += 1;
       if (outcome.outcome.pushDigestCreated) result.pushDigests += 1;
       if (outcome.reopened) result.opened += 1;
+      if (outcome.reopenFailed) {
+        result.openingIncomplete = true;
+        logWarningForQuietHours(outcome.reopenError, outcome.userId);
+      }
     }
 
     result.recovered = await recoverMissingDigestDeliveries(now, limit);

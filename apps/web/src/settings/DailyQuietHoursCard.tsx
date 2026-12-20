@@ -39,6 +39,7 @@ import {
 } from "@veolms/contracts";
 
 import { filterChipClassName } from "../components/FilterChips";
+import { RadioGroup } from "./SettingsControls";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getApiError } from "../lib/api-error";
@@ -676,6 +677,11 @@ export default function DailyQuietHoursCard({
     null,
   );
   const [endDraftMinutes, setEndDraftMinutes] = useState<number | null>(null);
+  // Which fields the learner has changed in this editing session. Untouched
+  // fields follow the latest schedule value instead of the stale snapshot
+  // taken when the editor opened.
+  const [startEdited, setStartEdited] = useState(false);
+  const [endEdited, setEndEdited] = useState(false);
   const [startInvalid, setStartInvalid] = useState(false);
   const [endInvalid, setEndInvalid] = useState(false);
   const [durationInvalid, setDurationInvalid] = useState(false);
@@ -703,6 +709,8 @@ export default function DailyQuietHoursCard({
     if (editing) {
       setStartDraft(formatTime(start, timeFormat));
       setEndDraft(formatTime(end, timeFormat));
+      setStartEdited(false);
+      setEndEdited(false);
     }
     setStartDraftMinutes(start);
     setEndDraftMinutes(end);
@@ -723,6 +731,8 @@ export default function DailyQuietHoursCard({
     setEndDraft("07:00");
     setStartDraftMinutes(null);
     setEndDraftMinutes(null);
+    setStartEdited(false);
+    setEndEdited(false);
     setStartInvalid(false);
     setEndInvalid(false);
     setDurationInvalid(false);
@@ -783,9 +793,11 @@ export default function DailyQuietHoursCard({
       .join(" ") || undefined;
   const overnight = schedule.start > schedule.end;
   const duration = durationBetween(schedule.start, schedule.end);
+  const draftStartMinutes = startEdited ? startDraftMinutes : schedule.start;
+  const draftEndMinutes = endEdited ? endDraftMinutes : schedule.end;
   const draftDuration =
-    startDraftMinutes !== null && endDraftMinutes !== null
-      ? durationBetween(startDraftMinutes, endDraftMinutes)
+    draftStartMinutes !== null && draftEndMinutes !== null
+      ? durationBetween(draftStartMinutes, draftEndMinutes)
       : duration;
   const customHours = Math.floor(draftDuration / 60);
   const customMinutes = draftDuration % 60;
@@ -810,14 +822,28 @@ export default function DailyQuietHoursCard({
     if (schedule.enabled && !override) onRefreshState?.();
   }, [wallClockQuiet, schedule.enabled, override, onRefreshState]);
 
+  // Retry at a bounded cadence while the API still reports active past its
+  // window end: a same-`windowEndsAt` active answer must not silence later
+  // boundary checks (the device can reach the boundary before the server).
+  const pastReportedWindowEnd =
+    schedule.enabled &&
+    !hasOverride &&
+    active === true &&
+    windowEndsAt !== null &&
+    now.getTime() >= windowEndsAt;
   const refreshedWindowEndRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!schedule.enabled || override || active !== true) return;
-    if (windowEndsAt === null || now.getTime() < windowEndsAt) return;
-    if (refreshedWindowEndRef.current === windowEndsAt) return;
-    refreshedWindowEndRef.current = windowEndsAt;
-    onRefreshState?.();
-  }, [now, schedule.enabled, override, active, windowEndsAt, onRefreshState]);
+    if (!pastReportedWindowEnd || windowEndsAt === null) {
+      refreshedWindowEndRef.current = null;
+      return;
+    }
+    if (refreshedWindowEndRef.current !== windowEndsAt) {
+      refreshedWindowEndRef.current = windowEndsAt;
+      onRefreshState?.();
+    }
+    const timer = window.setInterval(() => onRefreshState?.(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [pastReportedWindowEnd, windowEndsAt, onRefreshState]);
 
   // If the device clock is ahead of the server, the start-boundary refresh
   // can run while the API still reports inactive. Recheck on a bounded
@@ -898,11 +924,36 @@ export default function DailyQuietHoursCard({
     onScheduleChange({ ...schedule, enabled });
   }
 
+  // Keep untouched draft fields in step with the latest schedule (for
+  // example after a boundary refresh while the editor is open).
+  useEffect(() => {
+    if (!editing) return;
+    if (!startEdited) {
+      setStartDraft(formatTime(schedule.start, timeFormat));
+      setStartDraftMinutes(schedule.start);
+      setStartInvalid(false);
+    }
+    if (!endEdited) {
+      setEndDraft(formatTime(schedule.end, timeFormat));
+      setEndDraftMinutes(schedule.end);
+      setEndInvalid(false);
+    }
+  }, [
+    editing,
+    schedule.start,
+    schedule.end,
+    timeFormat,
+    startEdited,
+    endEdited,
+  ]);
+
   function beginEditing() {
     setStartDraft(formatTime(schedule.start, timeFormat));
     setEndDraft(formatTime(schedule.end, timeFormat));
     setStartDraftMinutes(schedule.start);
     setEndDraftMinutes(schedule.end);
+    setStartEdited(false);
+    setEndEdited(false);
     setStartInvalid(false);
     setEndInvalid(false);
     setDurationInvalid(false);
@@ -921,9 +972,10 @@ export default function DailyQuietHoursCard({
     }
   }
 
-  /** Edits a draft field and, when the pair is valid, commits it at once. */
+  /** Validates a draft field while typing; the commit happens on blur/Enter. */
   function updateStart(value: string) {
     setStartDraft(value);
+    setStartEdited(true);
     const start = parseEditedTime(value, timeFormat);
     if (Number.isNaN(start)) {
       setStartInvalid(true);
@@ -932,19 +984,19 @@ export default function DailyQuietHoursCard({
     }
     setStartDraftMinutes(start);
     setStartInvalid(false);
-    const end = parseEditedTime(endDraft, timeFormat);
-    if (!Number.isNaN(end)) {
-      setEndDraftMinutes(end);
-      const valid = validDraftPair(start, end);
-      setDurationInvalid(!valid);
-      if (valid) commitSchedule(start, end);
-    } else {
+    const end = endEdited
+      ? parseEditedTime(endDraft, timeFormat)
+      : schedule.end;
+    if (Number.isNaN(end)) {
       setDurationInvalid(false);
+      return;
     }
+    setDurationInvalid(!validDraftPair(start, end));
   }
 
   function updateEnd(value: string) {
     setEndDraft(value);
+    setEndEdited(true);
     const end = parseEditedTime(value, timeFormat);
     if (Number.isNaN(end)) {
       setEndInvalid(true);
@@ -953,52 +1005,85 @@ export default function DailyQuietHoursCard({
     }
     setEndDraftMinutes(end);
     setEndInvalid(false);
-    const start = parseEditedTime(startDraft, timeFormat);
-    if (!Number.isNaN(start)) {
-      setStartDraftMinutes(start);
-      const valid = validDraftPair(start, end);
-      setDurationInvalid(!valid);
-      if (valid) commitSchedule(start, end);
-    } else {
+    const start = startEdited
+      ? parseEditedTime(startDraft, timeFormat)
+      : schedule.start;
+    if (Number.isNaN(start)) {
       setDurationInvalid(false);
+      return;
     }
+    setDurationInvalid(!validDraftPair(start, end));
   }
 
-  /** Normalizes the field once editing is complete (on blur), not per key. */
+  /**
+   * Commits the edited field on blur or Enter. Untouched blurs write
+   * nothing, and the untouched opposite edge comes from the latest schedule.
+   */
   function normalizeStartDraft() {
+    if (!startEdited) return;
     const start = parseEditedTime(startDraft, timeFormat);
     if (Number.isNaN(start)) {
       setStartInvalid(true);
       return;
     }
+    const end = endEdited
+      ? parseEditedTime(endDraft, timeFormat)
+      : schedule.end;
+    if (Number.isNaN(end)) {
+      setDurationInvalid(false);
+      return;
+    }
+    const valid = validDraftPair(start, end);
     setStartDraftMinutes(start);
-    setStartInvalid(false);
     setStartDraft(formatTime(start, timeFormat));
-    const end = parseEditedTime(endDraft, timeFormat);
-    if (!Number.isNaN(end)) {
-      const valid = validDraftPair(start, end);
-      setDurationInvalid(!valid);
+    setEndDraftMinutes(end);
+    setEndDraft(formatTime(end, timeFormat));
+    setStartInvalid(false);
+    setEndInvalid(false);
+    setDurationInvalid(!valid);
+    if (valid) {
+      setStartEdited(false);
+      setEndEdited(false);
+      commitSchedule(start, end);
     }
   }
 
   function normalizeEndDraft() {
+    if (!endEdited) return;
     const end = parseEditedTime(endDraft, timeFormat);
     if (Number.isNaN(end)) {
       setEndInvalid(true);
       return;
     }
+    const start = startEdited
+      ? parseEditedTime(startDraft, timeFormat)
+      : schedule.start;
+    if (Number.isNaN(start)) {
+      setDurationInvalid(false);
+      return;
+    }
+    const valid = validDraftPair(start, end);
+    setStartDraftMinutes(start);
+    setStartDraft(formatTime(start, timeFormat));
     setEndDraftMinutes(end);
-    setEndInvalid(false);
     setEndDraft(formatTime(end, timeFormat));
-    const start = parseEditedTime(startDraft, timeFormat);
-    if (!Number.isNaN(start)) {
-      const valid = validDraftPair(start, end);
-      setDurationInvalid(!valid);
+    setStartInvalid(false);
+    setEndInvalid(false);
+    setDurationInvalid(!valid);
+    if (valid) {
+      setStartEdited(false);
+      setEndEdited(false);
+      commitSchedule(start, end);
     }
   }
 
   function applyScheduleDuration(totalMinutes: number) {
-    const start = startDraftMinutes;
+    const parsedStart = parseEditedTime(startDraft, timeFormat);
+    const start = startEdited
+      ? Number.isNaN(parsedStart)
+        ? startDraftMinutes
+        : parsedStart
+      : schedule.start;
     if (start === null) return;
     // A real quiet window is at least 10 minutes; equal start/end (an empty
     // interval) is set by typing the same time in both fields, never here.
@@ -1008,6 +1093,8 @@ export default function DailyQuietHoursCard({
     setEndDraft(formatTime(end, timeFormat));
     setStartDraftMinutes(start);
     setEndDraftMinutes(end);
+    setStartEdited(false);
+    setEndEdited(false);
     setStartInvalid(false);
     setEndInvalid(false);
     setDurationInvalid(false);
@@ -1445,15 +1532,15 @@ export default function DailyQuietHoursCard({
               <h4 className="text-(--text-secondary) text-[0.8rem] font-bold">
                 Today’s 24-hour schedule
               </h4>
-              <div
+              <RadioGroup
+                label="Time format"
                 className="mt-2 inline-flex items-center gap-0.5 rounded-full border border-[color-mix(in_srgb,var(--surface-strong)_82%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)] p-0.5"
-                role="radiogroup"
-                aria-label="Time format"
               >
                 <button
                   type="button"
                   role="radio"
                   aria-checked={timeFormat === "12h"}
+                  tabIndex={timeFormat === "12h" ? 0 : -1}
                   className={cn(
                     filterChipClassName,
                     "min-h-7! rounded-full! px-2.5! py-1! text-[0.7rem]!",
@@ -1468,6 +1555,7 @@ export default function DailyQuietHoursCard({
                   type="button"
                   role="radio"
                   aria-checked={timeFormat === "24h"}
+                  tabIndex={timeFormat === "24h" ? 0 : -1}
                   className={cn(
                     filterChipClassName,
                     "min-h-7! rounded-full! px-2.5! py-1! text-[0.7rem]!",
@@ -1478,7 +1566,7 @@ export default function DailyQuietHoursCard({
                 >
                   24-hour
                 </button>
-              </div>
+              </RadioGroup>
             </div>
             <span className="inline-flex items-center gap-1.5 text-(--muted) text-[0.72rem]">
               <Clock size={13} aria-hidden="true" />
@@ -1538,6 +1626,11 @@ export default function DailyQuietHoursCard({
                   aria-describedby={startDescribedBy}
                   onChange={(event) => updateStart(event.target.value)}
                   onBlur={normalizeStartDraft}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    normalizeStartDraft();
+                  }}
                 />
                 {startInvalid ? (
                   <p
@@ -1573,6 +1666,11 @@ export default function DailyQuietHoursCard({
                   aria-describedby={endDescribedBy}
                   onChange={(event) => updateEnd(event.target.value)}
                   onBlur={normalizeEndDraft}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    normalizeEndDraft();
+                  }}
                 />
                 {endInvalid ? (
                   <p
@@ -2086,12 +2184,12 @@ function QuietHoursTimeline({
       (((Math.round(clamp(minutes) / 15) * 15) % DAY) + DAY) % DAY;
     if (active.edge === "start") {
       const nextStart = snap(active.startMinutes + deltaMinutes);
-      // Keep the window at least 30 minutes long, against the latest end.
-      if (durationBetween(nextStart, end) < 30) return;
+      // Keep the window at least 10 minutes long, against the latest end.
+      if (durationBetween(nextStart, end) < 10) return;
       setDrag({ edge: "start", start: nextStart, end });
     } else {
       const nextEnd = snap(active.endMinutes + deltaMinutes);
-      if (durationBetween(start, nextEnd) < 30) return;
+      if (durationBetween(start, nextEnd) < 10) return;
       setDrag({ edge: "end", start, end: nextEnd });
     }
   };
@@ -2112,7 +2210,7 @@ function QuietHoursTimeline({
     // reject an invalid window and keep the refreshed schedule.
     if (
       committed.start === committed.end ||
-      durationBetween(committed.start, committed.end) < 30
+      durationBetween(committed.start, committed.end) < 10
     ) {
       return;
     }

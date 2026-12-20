@@ -39,7 +39,10 @@ import {
   currentWindowForSchedule,
   listHeldEmailNotifications,
   skipHeldEmailDeliveries,
+  todayOverrideCoverage,
 } from "../../src/modules/notifications/notification-quiet-hours.repository.ts";
+import { claimEmailDeliveries } from "../../src/modules/notifications/notifications.repository.ts";
+import { claimPushDeliveries } from "../../src/modules/notifications/push/push-deliveries.repository.ts";
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 
 const flow = await startFlowApp();
@@ -165,6 +168,7 @@ async function insertPendingEmail(
         title: options.title ?? "Notice",
         body: "Body",
         deep_link: null,
+        ...(options.createdAt ? { created_at: options.createdAt } : {}),
       })
       .execute();
     await trx
@@ -188,13 +192,6 @@ async function insertPendingEmail(
         sent_at: null,
       })
       .execute();
-    if (options.createdAt) {
-      await trx
-        .updateTable("notifications")
-        .set({ created_at: options.createdAt })
-        .where("id", "=", notificationId)
-        .execute();
-    }
     if (options.nextAttemptAt) {
       await trx
         .updateTable("notification_deliveries")
@@ -548,7 +545,7 @@ await test("a timed override releases the rest of the window; removing it resume
   assert.ok(second, "the new email is held again once the override is gone");
 });
 
-await test("skip today covers the whole local day and idempotently; disable finalizes the window", async () => {
+await test("skip today covers the whole local day and idempotently; disable finalizes the window", async (t) => {
   const { client, userId } = await signedUpLearner(flow, "today");
   await client.put("/v1/notification-quiet-hours", {
     timezone: "Asia/Kolkata",
@@ -557,28 +554,39 @@ await test("skip today covers the whole local day and idempotently; disable fina
     enabled: true,
   });
 
-  const today = await client.post<QuietHoursState>(
-    "/v1/notification-quiet-hours/override",
-    { kind: "today" },
-  );
-  assert.equal(today.status, 200, JSON.stringify(today.body));
-  assert.equal(today.body.data?.override?.kind, "today");
-  assert.match(
-    today.body.data!.override!.localDate ?? "",
-    /^\d{4}-\d{2}-\d{2}$/,
-  );
+  // Freeze only the two override requests on one instant so both resolve the
+  // same Kolkata local day even when the test reaches local midnight.
+  const frozenNow = new Date();
+  t.mock.timers.enable({ apis: ["Date"], now: frozenNow.getTime() });
+  try {
+    const today = await client.post<QuietHoursState>(
+      "/v1/notification-quiet-hours/override",
+      { kind: "today" },
+    );
+    assert.equal(today.status, 200, JSON.stringify(today.body));
+    assert.equal(today.body.data?.override?.kind, "today");
+    assert.match(
+      today.body.data!.override!.localDate ?? "",
+      /^\d{4}-\d{2}-\d{2}$/,
+    );
 
-  // Tapping again is idempotent: still one "today" row.
-  await client.post<QuietHoursState>("/v1/notification-quiet-hours/override", {
-    kind: "today",
-  });
-  const rows = await flow.database
-    .selectFrom("notification_quiet_hours_overrides")
-    .select("id")
-    .where("user_id", "=", userId)
-    .where("kind", "=", "today")
-    .execute();
-  assert.equal(rows.length, 1, "one skip-today row per user per day");
+    // Tapping again is idempotent: still one "today" row.
+    await client.post<QuietHoursState>(
+      "/v1/notification-quiet-hours/override",
+      {
+        kind: "today",
+      },
+    );
+    const rows = await flow.database
+      .selectFrom("notification_quiet_hours_overrides")
+      .select("id")
+      .where("user_id", "=", userId)
+      .where("kind", "=", "today")
+      .execute();
+    assert.equal(rows.length, 1, "one skip-today row per user per day");
+  } finally {
+    t.mock.timers.reset();
+  }
 
   // A notification created under the override is not held even inside a
   // window that started yesterday.
@@ -888,6 +896,13 @@ await test("invoice and calendar originals are never replaced by the digest", as
     .set({ created_at: new Date(now.getTime() - 60 * 1000) })
     .where("recipient_user_id", "=", userId)
     .where("created_at", ">", new Date(now.getTime() - 60 * 1000))
+    .execute();
+  // Turn the saved schedule off directly so finalizing this synthetic
+  // expiry cannot reopen the real 02:00–03:00 window from the wall clock.
+  await flow.database
+    .updateTable("notification_quiet_hours_schedules")
+    .set({ enabled: false })
+    .where("user_id", "=", userId)
     .execute();
   await flow.database
     .updateTable("notification_quiet_hours_occurrences")
@@ -1365,6 +1380,13 @@ await test("mixed stored destinations are not consolidated into one digest", asy
     lane: "bulk",
     createdAt,
   });
+  // Do not let finalization reopen the real 02:00–03:00 window and hold the
+  // originals again.
+  await flow.database
+    .updateTable("notification_quiet_hours_schedules")
+    .set({ enabled: false })
+    .where("user_id", "=", userId)
+    .execute();
   await flow.database
     .updateTable("notification_quiet_hours_occurrences")
     .set({ scheduled_end_at: new Date(now.getTime() - 1000) })
@@ -1513,6 +1535,7 @@ await test("held scans use UTC cursor tokens under a non-UTC session timezone", 
     set created_at = '2026-12-18 12:34:56.123456+00'::timestamptz
     where id in (${firstId}, ${secondId})
   `.execute(flow.database);
+  const effectiveStart = new Date("2026-12-18T12:00:00Z");
   const effectiveEnd = new Date("2026-12-18T13:00:00Z");
   const now = new Date("2026-12-18T13:00:00Z");
   const { page1, page2 } = await flow.database
@@ -1521,12 +1544,14 @@ await test("held scans use UTC cursor tokens under a non-UTC session timezone", 
       await sql`set local time zone 'Asia/Kolkata'`.execute(trx);
       const firstPage = await listHeldEmailNotifications(trx, {
         userId,
+        effectiveStart,
         effectiveEnd,
         now,
         limit: 1,
       });
       const secondPage = await listHeldEmailNotifications(trx, {
         userId,
+        effectiveStart,
         effectiveEnd,
         now,
         limit: 1,
@@ -1643,7 +1668,7 @@ await test("saving an in-force schedule opens the occurrence and defers held del
   );
 });
 
-await test("an expired skip-today row can be replaced", async () => {
+await test("an expired skip-today row can be replaced", async (t) => {
   const { client, userId } = await signedUpLearner(flow, "expired");
   await client.put("/v1/notification-quiet-hours", {
     timezone: "Asia/Kolkata",
@@ -1651,49 +1676,55 @@ await test("an expired skip-today row can be replaced", async () => {
     endTime: "06:30",
     enabled: true,
   });
-  const first = await client.post<QuietHoursState>(
-    "/v1/notification-quiet-hours/override",
-    { kind: "today" },
-  );
-  assert.equal(first.status, 200, JSON.stringify(first.body));
-  const oldRow = await flow.database
-    .selectFrom("notification_quiet_hours_overrides")
-    .select(["id"])
-    .where("user_id", "=", userId)
-    .where("kind", "=", "today")
-    .where("ended_at", "is", null)
-    .executeTakeFirstOrThrow();
-  const now = new Date();
-  await flow.database
-    .updateTable("notification_quiet_hours_overrides")
-    .set({
-      starts_at: new Date(now.getTime() - 2 * 60 * 60 * 1000),
-      expires_at: new Date(now.getTime() - 60 * 60 * 1000),
-    })
-    .where("id", "=", oldRow.id)
-    .execute();
-  const second = await client.post<QuietHoursState>(
-    "/v1/notification-quiet-hours/override",
-    { kind: "today" },
-  );
-  assert.equal(second.status, 200, JSON.stringify(second.body));
-  assert.equal(second.body.data?.override?.kind, "today");
-  assert.ok(
-    new Date(second.body.data!.override!.expiresAt).getTime() > now.getTime(),
-  );
-  const rows = await flow.database
-    .selectFrom("notification_quiet_hours_overrides")
-    .select(["id", "ended_at", "expires_at"])
-    .where("user_id", "=", userId)
-    .where("kind", "=", "today")
-    .orderBy("starts_at", "asc")
-    .execute();
-  const stale = rows.find((row) => row.id === oldRow.id);
-  assert.ok(stale?.ended_at, "the expired row was closed before insert");
-  assert.equal(stale?.ended_at?.getTime(), stale?.expires_at.getTime());
-  const live = rows.filter((row) => row.ended_at === null);
-  assert.equal(live.length, 1);
-  assert.notEqual(live[0]?.id, oldRow.id);
+  const frozenNow = new Date();
+  t.mock.timers.enable({ apis: ["Date"], now: frozenNow.getTime() });
+  try {
+    const first = await client.post<QuietHoursState>(
+      "/v1/notification-quiet-hours/override",
+      { kind: "today" },
+    );
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const oldRow = await flow.database
+      .selectFrom("notification_quiet_hours_overrides")
+      .select(["id"])
+      .where("user_id", "=", userId)
+      .where("kind", "=", "today")
+      .where("ended_at", "is", null)
+      .executeTakeFirstOrThrow();
+    await flow.database
+      .updateTable("notification_quiet_hours_overrides")
+      .set({
+        starts_at: new Date(frozenNow.getTime() - 2 * 60 * 60 * 1000),
+        expires_at: new Date(frozenNow.getTime() - 60 * 60 * 1000),
+      })
+      .where("id", "=", oldRow.id)
+      .execute();
+    const second = await client.post<QuietHoursState>(
+      "/v1/notification-quiet-hours/override",
+      { kind: "today" },
+    );
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.equal(second.body.data?.override?.kind, "today");
+    assert.ok(
+      new Date(second.body.data!.override!.expiresAt).getTime() >
+        frozenNow.getTime(),
+    );
+    const rows = await flow.database
+      .selectFrom("notification_quiet_hours_overrides")
+      .select(["id", "ended_at", "expires_at"])
+      .where("user_id", "=", userId)
+      .where("kind", "=", "today")
+      .orderBy("starts_at", "asc")
+      .execute();
+    const stale = rows.find((row) => row.id === oldRow.id);
+    assert.ok(stale?.ended_at, "the expired row was closed before insert");
+    assert.equal(stale?.ended_at?.getTime(), stale?.expires_at.getTime());
+    const live = rows.filter((row) => row.ended_at === null);
+    assert.equal(live.length, 1);
+    assert.notEqual(live[0]?.id, oldRow.id);
+  } finally {
+    t.mock.timers.reset();
+  }
 });
 
 function kolkataLocalMinutes(instant: Date): number {
@@ -1981,6 +2012,481 @@ await test("partially delivered pushes keep their device scope instead of digest
     fakeFcm.pushesFor(phoneFid).length >= 1,
     "the phone received the original push",
   );
+});
+
+await test("quiet-hours bounds include the start and exclude the end", async () => {
+  const { userId, learner } = await signedUpLearner(flow, "bounds");
+  const now = new Date();
+  const start = new Date(now.getTime() - 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 60 * 60 * 1000);
+  await ensureOpenOccurrenceFixture(userId, { start, end });
+  const occurrence = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select("id")
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .executeTakeFirstOrThrow();
+
+  const cases = [
+    {
+      key: "before",
+      createdAt: new Date(start.getTime() - 60_000),
+      afterClaim: "sent",
+      afterFinalize: "sent",
+    },
+    {
+      key: "atStart",
+      createdAt: start,
+      afterClaim: "pending",
+      afterFinalize: "skipped",
+    },
+    {
+      key: "inside",
+      createdAt: new Date(now.getTime() - 30 * 60 * 1000),
+      afterClaim: "pending",
+      afterFinalize: "skipped",
+    },
+    {
+      key: "atEnd",
+      createdAt: now,
+      afterClaim: "pending",
+      afterFinalize: "sent",
+    },
+    {
+      key: "afterEnd",
+      createdAt: end,
+      afterClaim: "sent",
+      afterFinalize: "sent",
+    },
+  ] as const;
+  const deliveryIds = new Map<string, string>();
+  for (const entry of cases) {
+    const inserted = await insertPendingEmail(userId, {
+      subject: `Bounds ${entry.key}`,
+      destination: learner.email,
+      createdAt: entry.createdAt,
+    });
+    deliveryIds.set(entry.key, inserted.deliveryId);
+  }
+
+  await runUntilIdle();
+  const readStatuses = async () => {
+    const result = new Map<string, string>();
+    for (const entry of cases) {
+      const row = await flow.database
+        .selectFrom("notification_deliveries")
+        .select("status")
+        .where("id", "=", deliveryIds.get(entry.key)!)
+        .executeTakeFirstOrThrow();
+      result.set(entry.key, row.status);
+    }
+    return result;
+  };
+  const afterClaim = await readStatuses();
+  for (const entry of cases) {
+    assert.equal(
+      afterClaim.get(entry.key),
+      entry.afterClaim,
+      `${entry.key} after claim`,
+    );
+  }
+
+  // Shorten the window to end now: the notification created at exactly that
+  // end must stay out of the digest, while the one at the start is included.
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: now })
+    .where("id", "=", occurrence.id)
+    .execute();
+  await runUntilIdle();
+  const afterFinalize = await readStatuses();
+  for (const entry of cases) {
+    assert.equal(
+      afterFinalize.get(entry.key),
+      entry.afterFinalize,
+      `${entry.key} after finalization`,
+    );
+  }
+  const digest = await flow.database
+    .selectFrom("notification_digests")
+    .select("notification_count")
+    .where("occurrence_id", "=", occurrence.id)
+    .where("channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(digest.notification_count, 2);
+});
+
+await test("incomplete window opening holds enabled schedules fail-closed", async () => {
+  const held = await signedUpLearner(flow, "holdclosed");
+  const disabled = await signedUpLearner(flow, "holdopen");
+  const now = new Date();
+  const claimNow = new Date(now.getTime() + 1000);
+  const leaseUntil = new Date(claimNow.getTime() + 60_000);
+
+  try {
+    const insertEmailOriginal = async (
+      userId: string,
+      subject: string,
+      createdAt: Date,
+    ) => {
+      const notificationId = crypto.randomUUID();
+      const deliveryId = crypto.randomUUID();
+      await flow.database
+        .insertInto("notifications")
+        .values({
+          id: notificationId,
+          source_event_id: crypto.randomUUID(),
+          recipient_user_id: userId,
+          type: "learning.reminder",
+          category: "learning",
+          title: subject,
+          body: "Body",
+          deep_link: null,
+          created_at: createdAt,
+        })
+        .execute();
+      await flow.database
+        .insertInto("notification_deliveries")
+        .values({
+          id: deliveryId,
+          notification_id: notificationId,
+          digest_id: null,
+          channel: "email",
+          status: "pending",
+          lane: "bulk",
+          destination: "learner@example.com",
+          payload: {
+            subject,
+            text: "Body",
+            html: "<p>Body</p>",
+          } as Json,
+          locked_until: null,
+          provider_message_id: null,
+          last_error: null,
+          sent_at: null,
+        })
+        .execute();
+      return { notificationId, deliveryId };
+    };
+    const insertPush = async (
+      userId: string,
+      source: "notification" | "chat" | "digest",
+      notificationId: string | null,
+      dedupeKey: string,
+    ) => {
+      const id = crypto.randomUUID();
+      await flow.database
+        .insertInto("push_deliveries")
+        .values({
+          id,
+          user_id: userId,
+          source,
+          notification_id: notificationId,
+          dedupe_key: dedupeKey,
+          payload: { title: "Push" } as Json,
+          pending_device_ids: null,
+          locked_until: null,
+          last_error: null,
+          sent_at: null,
+          expires_at: new Date(claimNow.getTime() + 60 * 60 * 1000),
+        })
+        .execute();
+      return id;
+    };
+
+    await flow.database
+      .insertInto("notification_quiet_hours_schedules")
+      .values({
+        user_id: held.userId,
+        timezone: "Asia/Kolkata",
+        start_time: "22:00",
+        end_time: "06:30",
+        enabled: true,
+      })
+      .execute();
+    await flow.database
+      .insertInto("notification_quiet_hours_schedules")
+      .values({
+        user_id: disabled.userId,
+        timezone: "Asia/Kolkata",
+        start_time: "22:00",
+        end_time: "06:30",
+        enabled: false,
+      })
+      .execute();
+    await flow.database
+      .insertInto("notification_quiet_hours_overrides")
+      .values({
+        id: crypto.randomUUID(),
+        user_id: held.userId,
+        kind: "duration",
+        local_date: null,
+        starts_at: new Date(now.getTime() - 30 * 60 * 1000),
+        expires_at: new Date(now.getTime() + 30 * 60 * 1000),
+        ended_at: null,
+      })
+      .execute();
+
+    const heldOriginal = await insertEmailOriginal(
+      held.userId,
+      "Held original",
+      new Date(now.getTime() - 2 * 60 * 60 * 1000),
+    );
+    const overriddenOriginal = await insertEmailOriginal(
+      held.userId,
+      "Overridden original",
+      new Date(now.getTime() - 10 * 60 * 1000),
+    );
+    const disabledOriginal = await insertEmailOriginal(
+      disabled.userId,
+      "Disabled original",
+      new Date(now.getTime() - 2 * 60 * 60 * 1000),
+    );
+    const heldPush = await insertPush(
+      held.userId,
+      "notification",
+      heldOriginal.notificationId,
+      `notification:${heldOriginal.notificationId}`,
+    );
+    const chatPush = await insertPush(
+      held.userId,
+      "chat",
+      null,
+      `chat:${crypto.randomUUID()}`,
+    );
+    const digestPush = await insertPush(
+      held.userId,
+      "digest",
+      null,
+      `notification-digest:${crypto.randomUUID()}`,
+    );
+    const disabledPush = await insertPush(
+      disabled.userId,
+      "notification",
+      disabledOriginal.notificationId,
+      `notification:${disabledOriginal.notificationId}`,
+    );
+
+    const occurrenceId = crypto.randomUUID();
+    await flow.database
+      .insertInto("notification_quiet_hours_occurrences")
+      .values({
+        id: occurrenceId,
+        user_id: held.userId,
+        local_date: "2026-12-20",
+        scheduled_start_at: new Date(now.getTime() - 5 * 60 * 60 * 1000),
+        scheduled_end_at: new Date(now.getTime() - 4 * 60 * 60 * 1000),
+        status: "digested",
+        ended_at: new Date(now.getTime() - 4 * 60 * 60 * 1000),
+      })
+      .execute();
+    const digestId = crypto.randomUUID();
+    await flow.database
+      .insertInto("notification_digests")
+      .values({
+        id: digestId,
+        occurrence_id: occurrenceId,
+        channel: "email",
+        notification_count: 1,
+        lane: "bulk",
+        destination: "learner@example.com",
+        payload: { subject: "Digest" } as Json,
+      })
+      .execute();
+    const digestEmailId = crypto.randomUUID();
+    await flow.database
+      .insertInto("notification_deliveries")
+      .values({
+        id: digestEmailId,
+        notification_id: null,
+        digest_id: digestId,
+        channel: "email",
+        status: "pending",
+        lane: "bulk",
+        destination: "learner@example.com",
+        payload: {
+          subject: "Digest",
+          text: "Digest",
+          html: "<p>Digest</p>",
+        } as Json,
+        locked_until: null,
+        provider_message_id: null,
+        last_error: null,
+        sent_at: null,
+      })
+      .execute();
+
+    const claimedEmails = await claimEmailDeliveries(flow.database, {
+      limit: 1000,
+      bulkLimit: 1000,
+      now: claimNow,
+      leaseUntil,
+      maxAttempts: 3,
+      holdEnabledSchedules: true,
+    });
+    const claimedEmailIds = new Set(claimedEmails.map((row) => row.id));
+    assert.equal(
+      claimedEmailIds.has(heldOriginal.deliveryId),
+      false,
+      "enabled schedule original held fail-closed",
+    );
+    assert.equal(
+      claimedEmailIds.has(overriddenOriginal.deliveryId),
+      true,
+      "override-covered original is claimable",
+    );
+    assert.equal(
+      claimedEmailIds.has(disabledOriginal.deliveryId),
+      true,
+      "disabled schedule original is claimable",
+    );
+    assert.equal(
+      claimedEmailIds.has(digestEmailId),
+      true,
+      "digest email is claimable",
+    );
+
+    const claimedPushes = await claimPushDeliveries(flow.database, {
+      limit: 1000,
+      now: claimNow,
+      leaseUntil,
+      maxAttempts: 3,
+      holdEnabledSchedules: true,
+    });
+    const claimedPushIds = new Set(claimedPushes.map((row) => row.id));
+    assert.equal(
+      claimedPushIds.has(heldPush),
+      false,
+      "enabled schedule push original held fail-closed",
+    );
+    assert.equal(claimedPushIds.has(chatPush), true, "chat push is claimable");
+    assert.equal(
+      claimedPushIds.has(digestPush),
+      true,
+      "digest push is claimable",
+    );
+    assert.equal(
+      claimedPushIds.has(disabledPush),
+      true,
+      "disabled schedule push is claimable",
+    );
+  } finally {
+    await sql`delete from push_deliveries where user_id in (${held.userId}, ${disabled.userId})`.execute(
+      flow.database,
+    );
+    await sql`delete from notification_deliveries where notification_id in (select id from notifications where recipient_user_id in (${held.userId}, ${disabled.userId})) or digest_id in (select d.id from notification_digests d join notification_quiet_hours_occurrences o on o.id = d.occurrence_id where o.user_id in (${held.userId}, ${disabled.userId}))`.execute(
+      flow.database,
+    );
+    await sql`delete from notification_digests where occurrence_id in (select id from notification_quiet_hours_occurrences where user_id in (${held.userId}, ${disabled.userId}))`.execute(
+      flow.database,
+    );
+    await sql`delete from notification_quiet_hours_occurrences where user_id in (${held.userId}, ${disabled.userId})`.execute(
+      flow.database,
+    );
+    await sql`delete from notifications where recipient_user_id in (${held.userId}, ${disabled.userId})`.execute(
+      flow.database,
+    );
+    await sql`delete from notification_quiet_hours_overrides where user_id in (${held.userId}, ${disabled.userId})`.execute(
+      flow.database,
+    );
+    await sql`delete from notification_quiet_hours_schedules where user_id in (${held.userId}, ${disabled.userId})`.execute(
+      flow.database,
+    );
+  }
+});
+
+await test("saving an in-force schedule finalizes an overdue occurrence first", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "overdueput");
+  const now = new Date();
+  const local = kolkataLocalMinutes(now);
+  const first = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: formatLocalMinutes(local - 120),
+      endTime: formatLocalMinutes(local + 120),
+      enabled: true,
+    },
+  );
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const previous = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select("id")
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .executeTakeFirstOrThrow();
+  const oldStart = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+  const oldEnd = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({
+      scheduled_start_at: oldStart,
+      scheduled_end_at: oldEnd,
+    })
+    .where("id", "=", previous.id)
+    .execute();
+  const pending = await insertPendingEmail(userId, {
+    subject: "Previous day original",
+    destination: learner.email,
+    createdAt: new Date(now.getTime() - 2.5 * 60 * 60 * 1000),
+  });
+
+  const saved = await client.put<QuietHoursState>(
+    "/v1/notification-quiet-hours",
+    {
+      timezone: "Asia/Kolkata",
+      startTime: formatLocalMinutes(local - 30),
+      endTime: formatLocalMinutes(local + 90),
+      enabled: true,
+    },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  const oldOccurrence = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select(["id", "status", "scheduled_end_at"])
+    .where("id", "=", previous.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(oldOccurrence.status, "digested");
+  assert.equal(
+    oldOccurrence.scheduled_end_at.getTime(),
+    oldEnd.getTime(),
+    "the old window keeps its own cutoff",
+  );
+  const current = await flow.database
+    .selectFrom("notification_quiet_hours_occurrences")
+    .select(["id", "scheduled_end_at"])
+    .where("user_id", "=", userId)
+    .where("status", "=", "open")
+    .executeTakeFirstOrThrow();
+  assert.notEqual(current.id, previous.id);
+  assert.ok(current.scheduled_end_at.getTime() > now.getTime());
+  const original = await flow.database
+    .selectFrom("notification_deliveries")
+    .select(["status", "replaced_by_digest_id"])
+    .where("id", "=", pending.deliveryId)
+    .executeTakeFirstOrThrow();
+  assert.equal(original.status, "skipped");
+  const digest = await flow.database
+    .selectFrom("notification_digests")
+    .select(["id", "notification_count"])
+    .where("occurrence_id", "=", previous.id)
+    .where("channel", "=", "email")
+    .executeTakeFirstOrThrow();
+  assert.equal(digest.notification_count, 1);
+  assert.equal(original.replaced_by_digest_id, digest.id);
+});
+
+await test("today override coverage ends at the next local midnight", async () => {
+  const coverage = await todayOverrideCoverage(flow.database, {
+    timezone: "Asia/Kolkata",
+    startTime: "22:00",
+    endTime: "06:30",
+    now: new Date("2026-12-20T10:00:00Z"),
+  });
+  assert.equal(coverage.localDate, "2026-12-20");
+  assert.equal(coverage.nextMidnight.toISOString(), "2026-12-20T18:30:00.000Z");
+  assert.equal(coverage.windowEnd?.toISOString(), "2026-12-21T01:00:00.000Z");
 });
 
 await test("DST fall-back uses the window's absolute end", async () => {
