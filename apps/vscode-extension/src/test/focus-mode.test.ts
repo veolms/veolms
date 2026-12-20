@@ -19,6 +19,7 @@ function setup(
   const calls: string[] = [];
   const store = opts.store ?? new Map<string, unknown>();
   const shown: { paths: string[]; active?: string }[] = [];
+  const compares: string[][] = [];
   let open = [...tabs];
   let setting = opts.setting;
   const tabsPort: TabsPort = {
@@ -27,6 +28,7 @@ function setup(
       calls.push(`close:${paths.join(",")}`);
       open = open.filter((t) => !paths.includes(t.path));
     },
+    closeCompares: async (paths) => void compares.push(paths),
     show: async (paths, active) => {
       if (opts.failShow && paths.includes(opts.failShow))
         throw new Error("gone");
@@ -64,7 +66,15 @@ function setup(
     },
     reveal: async () => void calls.push("reveal"),
   });
-  return { mode, calls, store, shown, tabs: tabsPort, setting: () => setting };
+  return {
+    mode,
+    calls,
+    store,
+    shown,
+    compares,
+    tabs: tabsPort,
+    setting: () => setting,
+  };
 }
 
 const lab = { folder: "/w/lab", files: ["/w/lab/a.js"] };
@@ -150,6 +160,16 @@ describe("focus mode", () => {
     assert.equal(t.calls.filter((c) => c === "activityBar:hidden").length, 1);
     await t.mode.leave();
     assert.equal(t.setting(), "top");
+  });
+
+  it("a switch to another lab also closes the old lab's answer and attempt compare tabs, not the new lab's", async () => {
+    const t = setup([{ path: "/w/mine.txt", dirty: false, active: true }]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/b.js"],
+    });
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab1/b.js"] });
+    assert.deepEqual(t.compares, [["/w/lab1/a.js"]]);
   });
 
   it("entering another lab while in focus closes the first lab's clean tabs and keeps unsaved ones", async () => {

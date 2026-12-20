@@ -1,9 +1,22 @@
-import { terminalLinks, type CheckTerminal } from "./check-terminal.ts";
+import type * as vscode from "vscode";
+
+import {
+  terminalLinks,
+  type CheckTerminal,
+  type FileLink,
+  type TerminalLab,
+} from "./check-terminal.ts";
 
 /** A terminal made on first use, and made again after the learner closed it. */
-export function createLazyTerminal(
-  make: () => CheckTerminal,
-): CheckTerminal & { current(): CheckTerminal | undefined } {
+export function createLazyTerminal(make: () => CheckTerminal): Omit<
+  CheckTerminal,
+  "linkProvider"
+> & {
+  linkProvider(
+    current: () => TerminalLab | undefined,
+  ): vscode.TerminalLinkProvider<FileLink>;
+  current(): CheckTerminal | undefined;
+} {
   let real: CheckTerminal | undefined;
   const interrupts: Array<() => void> = [];
   const get = () => {

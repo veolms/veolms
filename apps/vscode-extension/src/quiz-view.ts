@@ -24,7 +24,12 @@ export interface QuizViewDeps {
   who(site: string): Promise<string | undefined>;
   model: Pick<TreeModel, "outline">;
   strip: {
-    showQuiz(model: QuizStripModel, send: (m: QuizStripMessage) => void): void;
+    showQuiz(
+      model: QuizStripModel,
+      send: (m: QuizStripMessage) => void,
+      /** Settles once the question is open in its editor. */
+      shown?: Promise<unknown>,
+    ): void;
     endQuiz(): void;
   };
   focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
@@ -127,10 +132,10 @@ export function createQuizView(deps: QuizViewDeps) {
     who: deps.who,
     render: (model) => {
       last = model;
-      deps.strip.showQuiz(model, (m) => void controller.handle(m));
-      void showQuestion(model).catch((error) =>
+      const shown = showQuestion(model).catch((error) =>
         deps.log(`quiz: could not show the question — ${String(error)}`),
       );
+      deps.strip.showQuiz(model, (m) => void controller.handle(m), shown);
     },
     terminal: {
       write: (lines) => {

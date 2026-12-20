@@ -72,8 +72,14 @@ describe("askDraft", () => {
       }),
     );
     assert.ok(d.length <= 20000);
-    assert.ok(d.endsWith("(The rest of the code was cut to fit.)"));
+    assert.ok(d.includes("(The rest of the code was cut to fit.)"));
+    assert.ok(d.endsWith("\n\nWhat am I missing?"));
     assert.ok(!d.includes("**b.js**"));
+  });
+  it("ends with the plain question, and the draft still reads back", () => {
+    const d = askDraft(input());
+    assert.ok(d.endsWith("\n\nWhat am I missing?"));
+    assert.ok("title" in readDraft(d));
   });
   it("caps the title at 200 characters", () => {
     const d = askDraft(input({ labTitle: "t".repeat(500) }));
@@ -104,8 +110,14 @@ describe("readDraft", () => {
     assert.equal(r.title, "Help with Add two numbers: adds two numbers");
     assert.match(r.content, /^My check/);
   });
-  it("explains a missing title, an empty body and a long body", () => {
+  it("a draft with no # title line is all question, under a plain title", () => {
     assert.deepEqual(readDraft("no hash\nbody"), {
+      title: "Help with a lab check",
+      content: "no hash\nbody",
+    });
+  });
+  it("explains a long title, an empty body and a long body", () => {
+    assert.deepEqual(readDraft(`# ${"t".repeat(300)}\nbody`), {
       error: "Write a title on the first line, starting with #.",
     });
     assert.deepEqual(readDraft("# Title\n  \n"), {
@@ -205,6 +217,14 @@ describe("createAskSession", () => {
     });
     return { session, sent: () => sent };
   }
+  it("a draft that starts with an error shows it (the code could not be read)", () => {
+    const t = make(["A"], async () => ({ id: "x" }));
+    t.session.begin("lab", "A", POST, "Your code could not be read.");
+    assert.equal(
+      t.session.view("lab", "A")?.error,
+      "Your code could not be read.",
+    );
+  });
   it("keeps an unposted draft when asked again by the same account", () => {
     const t = make(["A"], async () => ({ id: "x" }));
     t.session.begin("lab", "A", POST);
@@ -261,7 +281,7 @@ describe("createAskSession", () => {
   });
   it("a missing title or text is explained and nothing is sent", async () => {
     const t = make(["A"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", "no title");
+    t.session.begin("lab", "A", `# ${"t".repeat(300)}\nbody`);
     await t.session.post("lab", "A", at);
     assert.match(t.session.view("lab", "A")?.error ?? "", /title/);
     assert.equal(t.sent(), 0);

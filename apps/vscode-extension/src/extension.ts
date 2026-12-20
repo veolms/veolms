@@ -118,7 +118,13 @@ export async function activate(
     if (site) void today.refresh(site);
     else today.clear();
   };
-  context.subscriptions.push(todayItem);
+  context.subscriptions.push(
+    todayItem,
+    // A window left open overnight asks again when the learner comes back to it.
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) refreshToday();
+    }),
+  );
   const model = createTreeModel({
     sectionNote: (site, sectionId) => {
       const r = downloads.get(site, sectionId);
@@ -684,6 +690,21 @@ export async function activate(
               wanted.has(normPath(t.input.uri.fsPath)),
           );
         await vscode.window.tabGroups.close(tabs);
+      },
+      closeCompares: async (paths) => {
+        const wanted = new Set(paths.map((p) => normPath(p)));
+        const schemes = [answerDocs.scheme, `${FLAVOUR.name}-attempt`];
+        await vscode.window.tabGroups.close(
+          vscode.window.tabGroups.all
+            .flatMap((g) => g.tabs)
+            .filter(
+              (t) =>
+                t.input instanceof vscode.TabInputTextDiff &&
+                !t.isDirty &&
+                schemes.includes(t.input.original.scheme) &&
+                wanted.has(normPath(t.input.modified.fsPath)),
+            ),
+        );
       },
       show: async (paths, active) => {
         for (const p of paths)

@@ -162,8 +162,6 @@ body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-
 .req input,.req textarea{box-sizing:border-box;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-editorWidget-border));border-radius:2px;padding:3px 8px;font:12px var(--vscode-editor-font-family)}
 .req input{flex:1;min-width:80px}
 .req textarea{width:100%;height:56px;margin-top:8px;resize:vertical}
-.req .small{height:26px;padding:0 12px;border:0;border-radius:2px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:inherit;cursor:pointer}
-.req .small:disabled{opacity:.6;cursor:default}
 .reply{margin:8px 0 0;padding:6px 8px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--vscode-editor-font-family);background:var(--vscode-editor-background);border:1px solid var(--vscode-editorWidget-border)}
 @media(max-width:560px){.strip.two{grid-template-columns:minmax(0,1fr)}.side{border-left:0;padding-left:0}}
 select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
@@ -174,6 +172,8 @@ const SCRIPT = `const vs=acquireVsCodeApi();
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{if(e.target.id==="attempts")vs.postMessage({type:"view",n:Number(e.target.value)})});
 const q=i=>document.getElementById(i);
+// The page's own memory across a redraw: where the caret was, and whether the post box was already opened.
+const set=o=>vs.setState(Object.assign({},vs.getState(),o));
 const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
 const draft=()=>vs.postMessage({type:"draft",input:input(),open:q("req").open});
 const send=()=>{if(!q("send").disabled)vs.postMessage({type:"send",input:input()})};
@@ -184,24 +184,28 @@ req.addEventListener("change",()=>{q("body").hidden=q("method").value!=="POST";d
 req.addEventListener("toggle",draft);
 let t;
 req.addEventListener("input",()=>{clearTimeout(t);t=setTimeout(draft,150)});
-// A redraw (the server came up) must not take the caret away from what is being typed.
-req.addEventListener("focusin",e=>{const f=e.target.id;const typing=f==="path"||f==="body";vs.setState(typing?{f,s:e.target.selectionStart,e:e.target.selectionEnd}:{});});
-req.addEventListener("keyup",e=>{const f=e.target.id;if(f==="path"||f==="body")vs.setState({f,s:e.target.selectionStart,e:e.target.selectionEnd})});
+// A redraw (the server came up) must not take the caret away from what is being typed, and a field left must not get it back.
+req.addEventListener("focusin",e=>{const f=e.target.id;set(f==="path"||f==="body"?{f,s:e.target.selectionStart,e:e.target.selectionEnd}:{f:null})});
+req.addEventListener("focusout",()=>set({f:null}));
+req.addEventListener("keyup",e=>{const f=e.target.id;if(f==="path"||f==="body")set({f,s:e.target.selectionStart,e:e.target.selectionEnd})});
 const was=vs.getState();
 if(was&&was.f&&q(was.f)&&!q(was.f).hidden){q(was.f).focus();q(was.f).setSelectionRange(was.s,was.e)}
 req.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id==="method")return;if(e.target.id==="body"&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();send()});
 }
 const a=q("askText");
+const w=vs.getState()||{};
 if(a){
-const keep=()=>vs.setState({f:"askText",s:a.selectionStart,e:a.selectionEnd});
+const keep=()=>set({f:"askText",s:a.selectionStart,e:a.selectionEnd});
 let at;
 const flush=()=>{clearTimeout(at);vs.postMessage({type:"askText",text:a.value})};
 a.addEventListener("input",()=>{keep();clearTimeout(at);at=setTimeout(flush,150)});
-a.addEventListener("blur",flush);
+a.addEventListener("blur",()=>{flush();set({f:null})});
 a.addEventListener("keyup",keep);
-const w=vs.getState();
-if(w&&w.f==="askText"){a.focus();a.setSelectionRange(w.s,w.e)}else a.focus();
-}`;
+// Ctrl+Enter posts (it must not reach VS Code, where it would run the check); a post in progress is left alone.
+a.addEventListener("keydown",e=>{if(e.key!=="Enter"||!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();if(!a.readOnly){flush();vs.postMessage({type:"askSend"})}});
+if(w.f==="askText"){a.focus();a.setSelectionRange(w.s,w.e)}else if(!w.asked){a.focus();keep()}
+set({asked:true});
+}else if(w.asked)set({asked:false});`;
 
 /** The most the post box takes: a little over what a question can hold. */
 export const ASK_LIMIT = 30_000;
@@ -239,34 +243,37 @@ function helpSide(
   ask?: StripModel["ask"],
 ): string {
   if (!help && !win && !request && !ask?.canAsk) return "";
-  const rows = (help?.hints ?? []).map((h) =>
-    h.body !== undefined
-      ? `<div class="hint"><small>Hint ${h.n} of ${help?.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
-      : `<div class="dim">Hint ${h.n} opens after ${h.left} more ${h.left === 1 ? "try" : "tries"}.</div>`,
-  );
-  const a = help?.answer;
-  if (a?.state === "ready")
-    rows.push(
-      `<button class="ghost" data-type="answer">See the answer beside your code<span class="arrow">›</span></button>`,
-    );
-  else if (a?.state === "offline")
-    rows.push(
-      `<button class="ghost" disabled>See the answer (needs the internet)</button>`,
-    );
-  else if (a?.state === "locked")
-    rows.push(`<div class="dim">${esc(a.reason)}</div>`);
-  if (ask?.canAsk)
-    rows.push(
-      `<button class="ghost" data-type="ask">Ask about this check<span class="arrow">›</span></button>`,
-    );
-  if (help?.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
-  if (win)
-    rows.push(
-      `<div class="dim">Nice work. Run &amp; check again any time with Ctrl Enter.</div>`,
-    );
+  // A win shows only the good news: hints and the answer are for a lab that is still failing.
+  const rows: string[] = win
+    ? [
+        `<div class="dim">Nice work. Run &amp; check again any time with Ctrl Enter.</div>`,
+      ]
+    : (help?.hints ?? []).map((h) =>
+        h.body !== undefined
+          ? `<div class="hint"><small>Hint ${h.n} of ${help?.hints.length}</small>${esc(plainTask(h.body, Infinity))}</div>`
+          : `<div class="dim">Hint ${h.n} opens after ${h.left} more ${h.left === 1 ? "try" : "tries"}.</div>`,
+      );
+  if (!win) {
+    const a = help?.answer;
+    if (a?.state === "ready")
+      rows.push(
+        `<button class="ghost" data-type="answer">See the answer beside your code<span class="arrow">›</span></button>`,
+      );
+    else if (a?.state === "offline")
+      rows.push(
+        `<button class="ghost" disabled>See the answer (needs the internet)</button>`,
+      );
+    else if (a?.state === "locked")
+      rows.push(`<div class="dim">${esc(a.reason)}</div>`);
+    if (help?.note) rows.push(`<div class="dim">${esc(help.note)}</div>`);
+  }
+  // The request box sits above "Ask about this check", as in the approved picture.
   const box = request ? requestBox(request) : "";
-  return rows.length || box
-    ? `<div class="side">\n${rows.length ? `<h4>HELP</h4>\n${rows.join("\n")}\n` : ""}${box}\n</div>`
+  const askRow = ask?.canAsk
+    ? `<button class="ghost" data-type="ask">Ask about this check<span class="arrow">›</span></button>`
+    : "";
+  return rows.length || box || askRow
+    ? `<div class="side">\n${rows.length || askRow ? `<h4>HELP</h4>\n` : ""}${rows.length ? `${rows.join("\n")}\n` : ""}${box}${box ? "\n" : ""}${askRow}${askRow ? "\n" : ""}</div>`
     : "";
 }
 

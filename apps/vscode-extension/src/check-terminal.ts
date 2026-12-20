@@ -13,10 +13,10 @@ export interface CheckTerminal {
   dispose(): void;
   /** Called when the learner closes the terminal tab. */
   onClose?(listener: () => void): void;
-  /** Registered once with vscode.window.registerTerminalLinkProvider: links for the lab now in the terminal. */
+  /** What opens a clicked link; the lazy terminal (lazy-terminal.ts) finds the links and is what gets registered. */
   linkProvider(
     current: () => TerminalLab | undefined,
-  ): vscode.TerminalLinkProvider<FileLink>;
+  ): Pick<vscode.TerminalLinkProvider<FileLink>, "handleTerminalLink">;
   /** Whether this terminal is ours (a link provider sees every terminal). */
   owns?(t: vscode.Terminal): boolean;
 }
@@ -204,12 +204,7 @@ export function createCheckTerminal(
       emitter.dispose();
     },
     owns: (t) => t === terminal,
-    linkProvider: (current) => ({
-      provideTerminalLinks: (c) =>
-        terminalLinks(c.line, c.terminal === terminal, current()).map((l) => ({
-          ...l,
-          tooltip: "Open in editor",
-        })),
+    linkProvider: () => ({
       async handleTerminalLink(link) {
         const doc = await vs.workspace.openTextDocument(vs.Uri.file(link.path));
         const at = new vs.Position(Math.max(0, link.line - 1), 0);

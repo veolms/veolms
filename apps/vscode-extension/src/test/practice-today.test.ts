@@ -48,6 +48,7 @@ describe("todayText", () => {
 function setup(
   get: (account: string | undefined) => Promise<unknown>,
   accounts: string[],
+  now?: () => Date,
 ) {
   const shown: (string | undefined)[] = [];
   let i = 0;
@@ -58,6 +59,7 @@ function setup(
         get(account)) as never,
     },
     show: (text) => void shown.push(text),
+    now,
   });
   return { today, shown };
 }
@@ -98,6 +100,27 @@ describe("createToday", () => {
     fail = true;
     await today.refresh("https://s.test");
     assert.equal(shown.length, 1);
+  });
+
+  it("offline the next day drops the text it read the day before", async () => {
+    let fail = false;
+    let day = new Date(2026, 11, 20, 23, 50);
+    const { today, shown } = setup(
+      async () => {
+        if (fail) throw new ApiError(0, "offline");
+        return summary({ goalCompletedToday: true });
+      },
+      ["a"],
+      () => day,
+    );
+    await today.refresh("https://s.test");
+    fail = true;
+    day = new Date(2026, 11, 20, 23, 59);
+    await today.refresh("https://s.test");
+    assert.equal(shown.length, 1); // same day: kept
+    day = new Date(2026, 11, 21, 0, 5);
+    await today.refresh("https://s.test");
+    assert.deepEqual(shown.slice(1), [undefined]);
   });
 
   it("hides on 401 and 404", async () => {

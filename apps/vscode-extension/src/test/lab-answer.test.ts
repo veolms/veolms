@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { ApiError, WrongAccountError } from "../api.ts";
 import { createHelp, createNote, fetchAnswer } from "../lab-answer.ts";
+import { LabFilesError } from "../lab-read.ts";
 
 const SITE = "https://learn.example.com";
 const state = {
@@ -116,7 +117,7 @@ describe("createHelp", () => {
   function make(over: {
     fetch?: () => Promise<Awaited<ReturnType<typeof fetchAnswer>>>;
     online?: boolean;
-    compare?: boolean;
+    compare?: boolean | Error;
     isCurrent?: boolean;
   }) {
     const log: string[] = [];
@@ -129,6 +130,7 @@ describe("createHelp", () => {
         void log.push(`write ${account} ${s.failedAttempts}`),
       compare: async (files, account) => {
         log.push(`compare ${files.length} ${account}`);
+        if (over.compare instanceof Error) throw over.compare;
         return over.compare ?? true;
       },
       show: (t) => void log.push(`show ${t}`),
@@ -193,6 +195,19 @@ describe("createHelp", () => {
     });
     await m.h.click();
     assert.deepEqual(m.log, ["fetch", "show locked"]);
+  });
+  it("lab files that cannot be read are said, not swallowed", async () => {
+    const a = make({
+      compare: new LabFilesError("This lab's files are missing."),
+      fetch: async () => ({ kind: "answer", files: [], state, account: "A" }),
+    });
+    await a.h.click();
+    assert.equal(a.log.at(-1), "show This lab's files are missing.");
+    const other = make({
+      compare: new Error("boom"),
+      fetch: async () => ({ kind: "answer", files: [], state, account: "A" }),
+    });
+    await assert.rejects(other.h.click(), /boom/);
   });
   it("a dropped reply (account changed) writes, compares and shows nothing", async () => {
     const { h, log } = make({ fetch: async () => undefined });

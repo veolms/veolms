@@ -15,6 +15,8 @@ import { FLAVOUR, id } from "./flavour.ts";
 import { growSteps, isReading } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
+import { LabFilesError } from "./lab-read.ts";
+import { folderOf } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
@@ -29,12 +31,7 @@ import { isWin, nextAtClick, winModel, type At } from "./next-item.ts";
 import { replyLines, sendRequest } from "./request-box.ts";
 import { createRequestSession } from "./request-session.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
-import {
-  parseStripMessage,
-  plainTask,
-  stripHtml,
-  type StripMessage,
-} from "./strip-html.ts";
+import { parseStripMessage, plainTask, stripHtml } from "./strip-html.ts";
 
 export interface StripDeps {
   nonce(): string;
@@ -76,8 +73,11 @@ export function createStripView(deps: StripDeps) {
   let quizView: vscode.WebviewView | undefined;
   /** The panel was already measured for this quiz. */
   let quizFitted = false;
+  /** The quiz question is on screen in its editor; growing the panel waits for it, so the two never fight over focus. */
+  let questionShown: Promise<unknown> = Promise.resolve();
   let current: { state: LabState; folder: string; labKey: string } | undefined;
   const runStates = new Map<string, RunState>();
+  const idle: RunState = { phase: "idle" };
   // The attempt looked at, with the account it was chosen under: another account's attempt of the same number is never taken for it.
   let viewing:
     { n: number; who: Account; attemptId: string | null } | undefined;
@@ -163,63 +163,73 @@ export function createStripView(deps: StripDeps) {
   const outlineOf = (at: At) =>
     deps.outline(at.site, at.courseId).catch(() => undefined);
 
+  /** The quiz page: only the quiz's own events draw it, so a lab-side change never wipes an unsent answer. */
+  function renderQuiz(): void {
+    if (quiz && quizView)
+      quizView.webview.html = quizStripHtml(
+        quiz.model,
+        deps.nonce(),
+        quizView.webview.cspSource,
+      );
+  }
+
+  // Each lab render takes a number: one that finds a newer render started (or another lab on screen) when its waits end draws nothing.
+  let renderGen = 0;
+
+  /** The lab page. With a quiz on screen it does nothing: the lab's tab is gone. */
   async function render(): Promise<void> {
-    if (quiz) {
-      if (quizView)
-        quizView.webview.html = quizStripHtml(
-          quiz.model,
-          deps.nonce(),
-          quizView.webview.cspSource,
-        );
-      return;
-    }
-    if (!view) return;
+    if (quiz || !view) return;
     const webview = view.webview;
-    if (!current) {
+    const cur = current;
+    const mine = ++renderGen;
+    if (!cur) {
       webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
       return;
     }
-    const suite: LabSuite | undefined = await deps.suites.read(current.labKey);
-    const who = await deps.attempts.who(current.labKey);
+    const suite: LabSuite | undefined = await deps.suites.read(cur.labKey);
+    const who = await deps.attempts.who(cur.labKey);
+    const attempts = await deps.attempts.list(cur.labKey, who);
+    const known = who
+      ? await deps.suites.readState(who, cur.labKey)
+      : undefined;
+    const at = placeOf(cur);
+    // The outline is only needed (and only waited for) for a win.
+    const outline =
+      cur.state.lessonId && isWin(runStates.get(cur.labKey) ?? idle)
+        ? await outlineOf(at)
+        : undefined;
+    const me = await deps.api.account(cur.state.site);
+    // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
+    if (mine !== renderGen || current !== cur) return;
     // Another account is signed in now: the selection (and its Restore) is not theirs.
     if (viewing && viewing.who !== who) viewing = undefined;
-    const attempts = await deps.attempts.list(current.labKey, who);
-    const known = who
-      ? await deps.suites.readState(who, current.labKey)
-      : undefined;
-    const runState: RunState = runStates.get(current.labKey) ?? {
-      phase: "idle",
-    };
-    const at = placeOf(current);
+    const runState: RunState = runStates.get(cur.labKey) ?? idle;
     // No win without a lesson (Next needs one), another account, or a verdict that is not a win.
     const { win, next } =
-      current.state.lessonId &&
-      ranUnder.get(current.labKey) === who &&
-      isWin(runState)
-        ? winModel(runState, await outlineOf(at), at)
+      cur.state.lessonId && ranUnder.get(cur.labKey) === who && isWin(runState)
+        ? winModel(runState, outline, at)
         : { win: false, next: undefined };
     const help = suite
       ? {
-          ...helpFor(current, who).model({
+          ...helpFor(cur, who).model({
             help: suite.help,
             hints: suite.hints,
             attempts,
             known,
           }),
-          note: note.get(current.labKey, who),
+          note: note.get(cur.labKey, who),
         }
       : undefined;
     const failing =
       runState.phase === "finished"
         ? runState.report.results.find((r) => !r.passed)
         : undefined;
-    const me = await deps.api.account(current.state.site);
-    const entry = me ? asks.view(current.labKey, me) : undefined;
+    const entry = me ? asks.view(cur.labKey, me) : undefined;
     webview.html = stripHtml(
       {
         help,
         ask: {
-          canAsk: !!failing && !!current.state.lessonId,
+          canAsk: !!failing && !!cur.state.lessonId,
           open: !!entry,
           text: entry?.text ?? "",
           busy: entry?.busy,
@@ -227,10 +237,10 @@ export function createStripView(deps: StripDeps) {
           posted: entry?.posted,
         },
         request:
-          current.state.kind === "node"
-            ? requests.view(current.labKey, true)
+          cur.state.kind === "node"
+            ? requests.view(cur.labKey, true)
             : undefined,
-        kind: KINDS[current.state.kind],
+        kind: KINDS[cur.state.kind],
         position: suite?.position
           ? `Lab ${suite.position.index} of ${suite.position.count}`
           : undefined,
@@ -263,6 +273,7 @@ export function createStripView(deps: StripDeps) {
     const steps = growSteps(height);
     if (!steps) return;
     try {
+      await questionShown;
       await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
       for (let i = 0; i < steps; i++)
         await vscode.commands.executeCommand(
@@ -297,7 +308,15 @@ export function createStripView(deps: StripDeps) {
           : undefined;
       const account = await deps.api.account(cur.state.site);
       if (!result || !account || !cur.state.lessonId) return;
-      const files = await deps.labFileContents(lab);
+      // The lab's files may not be readable: the post still opens, and says why its code is missing.
+      let files: { path: string; content: string }[] = [];
+      let unreadable: string | undefined;
+      try {
+        files = await deps.labFileContents(lab);
+      } catch (error) {
+        if (!(error instanceof LabFilesError)) throw error;
+        unreadable = `${error.message} The post has no code in it.`;
+      }
       asks.begin(
         cur.labKey,
         account,
@@ -308,6 +327,7 @@ export function createStripView(deps: StripDeps) {
           showHiddenInputs: lab.showHiddenInputs,
           files: files.map(({ path, content }) => ({ path, content })),
         }),
+        unreadable,
       );
     } else if (m.type === "askText") {
       const me = await deps.api.account(current.state.site);
@@ -342,12 +362,25 @@ export function createStripView(deps: StripDeps) {
           ),
         );
     } else if (m.type === "serverStart") {
-      if (current.state.kind === "node")
-        requests.start({
-          labKey: current.labKey,
-          folder: current.folder,
-          entry: current.state.entry,
-        });
+      if (current.state.kind === "node") {
+        // The entry comes from the server: it must lie inside the lab folder, as for Run & check.
+        if (
+          folderOf(join(current.folder, current.state.entry), [current.folder])
+        )
+          requests.start({
+            labKey: current.labKey,
+            folder: current.folder,
+            entry: current.state.entry,
+          });
+        else {
+          note.set(
+            current.labKey,
+            await deps.attempts.who(current.labKey),
+            "This lab's entry file is outside its folder.",
+          );
+          await render();
+        }
+      }
     } else if (m.type === "serverStop") {
       requests.stop();
     } else if (m.type === "send" || m.type === "refused") {
@@ -450,7 +483,7 @@ export function createStripView(deps: StripDeps) {
     v.onDidDispose(() => {
       if (quizView === v) quizView = undefined;
     });
-    await render();
+    renderQuiz();
   }
 
   return {
@@ -463,9 +496,15 @@ export function createStripView(deps: StripDeps) {
       void render();
     },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
-    showQuiz(model: QuizStripModel, send: (m: QuizStripMessage) => void): void {
+    showQuiz(
+      model: QuizStripModel,
+      send: (m: QuizStripMessage) => void,
+      /** Settles once the question is open in its editor. */
+      shown: Promise<unknown> = Promise.resolve(),
+    ): void {
       quiz = { model, send };
-      void render();
+      questionShown = shown;
+      renderQuiz();
     },
     /** Back to the lab strip. */
     endQuiz(): void {

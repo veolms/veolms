@@ -15,6 +15,7 @@ import {
   type AnswerState,
   type HintRow,
 } from "./lab-help.ts";
+import { LabFilesError } from "./lab-read.ts";
 import { pickKnown, type KnownState, type LabSuite } from "./lab-suite.ts";
 
 export type AnswerResult =
@@ -140,8 +141,14 @@ export function createHelp(deps: HelpDeps) {
       // Under the account the reply was asked for, never whoever is signed in now.
       await deps.writeState(r.account, pickKnown(r.state));
       if (!deps.isCurrent()) return;
-      if (!(await deps.compare(r.files, r.account)))
-        deps.show("This answer has no file to compare.");
+      try {
+        if (!(await deps.compare(r.files, r.account)))
+          deps.show("This answer has no file to compare.");
+      } catch (error) {
+        // The lab's own files could not be read: say why, never nothing.
+        if (!(error instanceof LabFilesError)) throw error;
+        deps.show(error.message);
+      }
     },
   };
 }

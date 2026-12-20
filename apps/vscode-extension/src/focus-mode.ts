@@ -7,6 +7,8 @@ import { id } from "./flavour.ts";
 export interface TabsPort {
   open(): { path: string; dirty: boolean; active: boolean }[];
   close(paths: string[]): Promise<void>;
+  /** Closes the answer and attempt compare tabs whose right side is one of these files. */
+  closeCompares?(paths: string[]): Promise<void>;
   show(paths: string[], active?: string): Promise<void>;
 }
 
@@ -106,6 +108,9 @@ export function createFocusMode(deps: FocusDeps) {
                 !keep.has(normPath(t.path)),
             )
             .map((t) => t.path),
+        );
+        await deps.tabs.closeCompares?.(
+          shownFiles.filter((f) => !keep.has(normPath(f))),
         );
         shownFiles = lab.files;
         await deps.tabs.show(lab.files, lab.files[0]);

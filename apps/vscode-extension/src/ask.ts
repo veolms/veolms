@@ -6,6 +6,9 @@ import { lessonSitePath } from "./panel.ts";
 
 const LIMIT = 20000;
 const CUT = "(The rest of the code was cut to fit.)";
+const CLOSING = "\n\nWhat am I missing?";
+/** The title when the learner wrote none: the first line is then just the start of the question. */
+const DEFAULT_TITLE = "Help with a lab check";
 const LANG: Record<string, string> = {
   js: "js",
   mjs: "js",
@@ -56,29 +59,32 @@ export function askDraft(input: {
     if (result.call) lines.push("", `Call: ${clip(result.call)}`);
   }
   let out = lines.join("\n");
+  const limit = LIMIT - CLOSING.length;
   for (const file of input.files) {
     const block = `\n\n${fenced(file)}`;
-    if (out.length + block.length <= LIMIT) {
+    if (out.length + block.length <= limit) {
       out += block;
       continue;
     }
     // shortcut: a cut file keeps its start only, until its fence would need to grow past the budget.
     const room =
-      LIMIT - out.length - `\n\n${fenced(file, "")}\n\n${CUT}`.length;
+      limit - out.length - `\n\n${fenced(file, "")}\n\n${CUT}`.length;
     if (room > 0) out += `\n\n${fenced(file, file.content.slice(0, room))}`;
-    return `${out}\n\n${CUT}`;
+    return `${out}\n\n${CUT}${CLOSING}`;
   }
-  return out;
+  return `${out}${CLOSING}`;
 }
 
 export function readDraft(
   text: string,
 ): { title: string; content: string } | { error: string } {
   const [first = "", ...rest] = text.split("\n");
-  const title = first.startsWith("#") ? first.replace(/^#\s*/, "").trim() : "";
+  // No "#" line: the whole text is the question, under a plain title.
+  const titled = first.startsWith("#");
+  const title = titled ? first.replace(/^#\s*/, "").trim() : DEFAULT_TITLE;
   if (!title || title.length > 255)
     return { error: "Write a title on the first line, starting with #." };
-  const content = rest.join("\n").trim();
+  const content = (titled ? rest.join("\n") : text).trim();
   if (!content) return { error: "Write your question first." };
   if (content.length > LIMIT)
     return {
@@ -163,10 +169,10 @@ export function createAskSession(deps: {
     view: (labKey: string, account: string) =>
       entries.get(key(labKey, account)),
     /** An unposted draft of the same account is kept, never overwritten. */
-    begin(labKey: string, account: string, text: string) {
+    begin(labKey: string, account: string, text: string, error?: string) {
       const old = entries.get(key(labKey, account));
       if (old && !old.posted) return;
-      set(labKey, { account, text });
+      set(labKey, { account, text, ...(error ? { error } : {}) });
     },
     /** Typing: no redraw (the page is showing it). */
     edit(labKey: string, account: string, text: string) {
