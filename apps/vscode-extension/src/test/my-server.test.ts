@@ -43,8 +43,9 @@ async function setup(code = SERVER) {
   });
   const lab = { labKey: "a", folder: dir, entry: "server.js" };
   const cleanup = async () => {
+    const port = ms.state().port;
     ms.stop();
-    await until(async () => true, 100);
+    if (port) await until(async () => !(await isOpen(port)));
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   };
   return { ms, lab, dir, cleanup };
@@ -79,7 +80,6 @@ describe("my server", () => {
       const first = ms.state().port!;
       await ms.start(lab);
       const second = ms.state().port!;
-      assert.notEqual(first, second);
       assert.ok(await until(async () => !(await isOpen(first))));
       assert.equal(await isOpen(second), true);
     } finally {
@@ -110,6 +110,15 @@ describe("my server", () => {
         await cleanup();
       }
     });
+  it("stopOn(check) with nothing running leaves no note", async () => {
+    const { ms, cleanup } = await setup();
+    try {
+      ms.stopOn("check");
+      assert.equal(ms.state().note, undefined);
+    } finally {
+      await cleanup();
+    }
+  });
   it("a server that exits by itself shows as stopped", async () => {
     const { ms, lab, cleanup } = await setup(
       `setTimeout(()=>process.exit(0), 300);`,

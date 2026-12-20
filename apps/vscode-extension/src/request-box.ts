@@ -95,6 +95,7 @@ export async function sendRequest(
   if (!url) return { error: refused };
   const timeoutMs = deps.timeoutMs ?? 5000;
   const t0 = Date.now();
+  let reading = false;
   try {
     const hasBody = method === "POST" && input.body !== "";
     const res = await deps.fetch(url, {
@@ -112,6 +113,7 @@ export async function sendRequest(
           }
         : {}),
     });
+    reading = true;
     const { body, truncated } = await readCapped(res);
     return {
       status: res.status,
@@ -129,7 +131,11 @@ export async function sendRequest(
       return {
         error: `Nothing is answering on port ${port}. Start your server first.`,
       };
-    return { error: "Your server could not be reached." };
+    return {
+      error: reading
+        ? "Your server stopped in the middle of its reply."
+        : "Your server could not be reached.",
+    };
   }
 }
 

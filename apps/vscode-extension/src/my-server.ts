@@ -20,6 +20,8 @@ type Deps = {
 const tryConnect = (port: number) =>
   new Promise<boolean>((resolve) => {
     const c = connect(port, "127.0.0.1");
+    c.setTimeout(500, () => c.destroy());
+    c.once("close", () => resolve(false));
     c.once("connect", () => (c.destroy(), resolve(true)));
     c.once("error", () => resolve(false));
   });
@@ -30,7 +32,8 @@ async function waitListening(
   port: number,
   alive: () => boolean,
 ) {
-  for (let i = 0; i < 50 && alive(); i++) {
+  const deadline = Date.now() + 5000;
+  while (alive() && Date.now() < deadline) {
     if (await probe(port)) return true;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -93,7 +96,7 @@ export function createMyServer(deps: Deps) {
     stop: () => stop(),
     stopOn(event: "check" | "retarget" | "leaveFocus" | "terminalClosed") {
       stop(
-        event === "check"
+        event === "check" && st.running
           ? "Your server was stopped for the check."
           : undefined,
       );

@@ -236,6 +236,21 @@ describe("sendRequest against a real server", () => {
     });
     assert.deepEqual(r, { error: "No reply within 5 seconds." });
   });
+  it("a connection dropped mid-reply gets its own line", async () => {
+    const port = await listen((_q, s) => {
+      s.writeHead(200, { "content-length": "100000" });
+      s.write("partial");
+      setTimeout(() => s.destroy(), 50);
+    });
+    const r = await sendRequest({ fetch }, port, {
+      method: "GET",
+      path: "/",
+      body: "",
+    });
+    assert.deepEqual(r, {
+      error: "Your server stopped in the middle of its reply.",
+    });
+  });
   it("a 302 to another host is not followed", async () => {
     let otherSaw = 0;
     const other = await listen((_q, s) => {
