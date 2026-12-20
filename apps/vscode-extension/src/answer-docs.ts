@@ -24,6 +24,8 @@ export interface AnswerDocsDeps {
 /** The lab answer, kept in memory only, opened beside the learner's own code. */
 export function createAnswerDocs(deps: AnswerDocsDeps) {
   const texts = new Map<string, string>();
+  // clear() bumps it: a compare that was waiting on the learner must not bring a cleared answer back.
+  let generation = 0;
 
   return {
     scheme: deps.scheme,
@@ -38,27 +40,34 @@ export function createAnswerDocs(deps: AnswerDocsDeps) {
       // Only files the lab itself has: the answer's notes or support files never open.
       const matches = answer.filter((f) => lab.files.includes(f.path));
       if (matches.length === 0) return false;
+      const started = generation;
       const hash = sha256(`${who}\n${lab.labKey}`);
-      const diff = (f: CodingFile) => {
+      const diff = async (f: CodingFile) => {
+        if (generation !== started) return false;
         const path = `/${hash}/${f.path}`;
         texts.set(path, f.content);
-        return deps.openDiff(
+        await deps.openDiff(
           { scheme: deps.scheme, path },
           join(lab.folder, f.path),
           `${basename(f.path)} (answer ↔ your code)`,
         );
+        return generation === started;
       };
       const first = matches.find((f) => f.path === lab.entry) ?? matches[0]!;
-      await diff(first);
+      if (!(await diff(first))) return false;
       const others = matches.filter((f) => f !== first).map((f) => f.path);
       if (others.length > 0) {
         const picked = await deps.pickFile(others);
         const file = matches.find((f) => f.path === picked);
-        if (file) await diff(file);
+        if (generation !== started) return false;
+        if (file && !(await diff(file))) return false;
       }
       return true;
     },
 
-    clear: () => texts.clear(),
+    clear: () => {
+      generation++;
+      texts.clear();
+    },
   };
 }

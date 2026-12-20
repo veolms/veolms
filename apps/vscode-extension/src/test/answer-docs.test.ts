@@ -77,4 +77,17 @@ describe("answer docs", () => {
     s.docs.clear();
     assert.equal(s.docs.text(path), "");
   });
+
+  it("a clear during the pick means nothing of that account opens afterwards", async () => {
+    const diffs: string[] = [];
+    const docs = createAnswerDocs({
+      scheme: "procodrr-answer",
+      openDiff: async (l) => void diffs.push(l.path),
+      pickFile: async (paths) => (docs.clear(), paths[0]),
+    });
+    assert.equal(await docs.compare(lab, answer, "u1"), false);
+    assert.equal(diffs.length, 1); // only the entry, opened before the pick
+    for (const p of diffs) assert.equal(docs.text(p), "");
+    assert.equal(docs.text(diffs[0]!.replace("server.js", "util.js")), "");
+  });
 });
