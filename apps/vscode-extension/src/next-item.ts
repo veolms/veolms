@@ -1,0 +1,96 @@
+import type { EditorOutline } from "@veolms/contracts";
+
+import { id } from "./flavour.ts";
+import { labLocations } from "./lab-layout.ts";
+import type { RunState } from "./run-check.ts";
+import type { LabArgs } from "./tree-model.ts";
+
+export type Place = { lessonId: string; assignmentId?: string };
+export type At = Place & { site: string; courseId: string };
+
+/**
+ * The next unfinished lab the learner may open (locked lessons are never in
+ * `labLocations`): after `from` in outline order, else an earlier one.
+ */
+export function nextLab(
+  outline: EditorOutline,
+  from: Place,
+): { lessonId: string; assignmentId: string; title: string } | undefined {
+  const labs = [...labLocations(outline).values()];
+  const lessons = outline.sections.flatMap((s) => s.lessons.map((l) => l.id));
+  const lessonAt = (lessonId: string) => lessons.indexOf(lessonId);
+  let pivot = labs.findIndex((l) => l.assignmentId === from.assignmentId);
+  if (pivot < 0) {
+    // Its lab is gone or locked: start after that lesson's place, or from the beginning.
+    const at = lessonAt(from.lessonId);
+    pivot =
+      at < 0 ? -1 : labs.findLastIndex((l) => lessonAt(l.lesson.id) <= at);
+  }
+  const order = [
+    ...labs.slice(pivot + 1),
+    ...labs.slice(0, Math.max(pivot, 0)),
+  ];
+  const found = order.find(
+    (l) => !l.lab.done && l.assignmentId !== from.assignmentId,
+  );
+  return (
+    found && {
+      lessonId: found.lesson.id,
+      assignmentId: found.assignmentId,
+      title: found.lab.title,
+    }
+  );
+}
+
+/** Every local check passed and the server has not said otherwise. */
+export function isWin(state: RunState): boolean {
+  if (state.phase !== "finished") return false;
+  const { results } = state.report;
+  if (results.length === 0 || !results.every((r) => r.passed)) return false;
+  if (state.status === "waiting" || state.status === "checking") return true;
+  return (
+    state.status === "confirmed" &&
+    state.server !== undefined &&
+    state.server.passed === state.server.total
+  );
+}
+
+export function winModel(
+  state: RunState,
+  outline: EditorOutline | undefined,
+  at: At,
+): { win: boolean; next?: { title: string; args: LabArgs } } {
+  if (!isWin(state)) return { win: false };
+  const next = outline && nextLab(outline, at);
+  return next
+    ? {
+        win: true,
+        next: {
+          title: next.title,
+          args: {
+            site: at.site,
+            courseId: at.courseId,
+            lessonId: next.lessonId,
+            assignmentId: next.assignmentId,
+          },
+        },
+      }
+    : { win: true };
+}
+
+/** Looks again at click time, so a lesson that locked or a verdict that changed opens nothing. */
+export async function nextAtClick(
+  deps: {
+    state(): RunState | undefined;
+    outline(): Promise<EditorOutline | undefined>;
+    executeCommand(command: string, args: LabArgs): PromiseLike<unknown>;
+  },
+  at: At,
+): Promise<boolean> {
+  const state = deps.state();
+  if (!state) return false;
+  const { next } = winModel(state, await deps.outline(), at);
+  if (!next) return false;
+  await deps.executeCommand(id("openLab"), next.args);
+  return true;
+}
