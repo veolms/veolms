@@ -40,7 +40,7 @@ export interface QuizViewDeps {
   showError(message: string): void;
   log(line: string): void;
   /** A quiz was opened: remembered so Continue can offer it. */
-  opened?(site: string, item: Omit<LastOpened, "at">): void;
+  opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
 }
 
 /** A lesson quiz in focus mode: the code in a read-only editor, the choices in the strip. */
@@ -207,15 +207,15 @@ export function createQuizView(deps: QuizViewDeps) {
     } catch (error) {
       deps.log(`quiz: could not show the quiz tab — ${String(error)}`);
     }
-    await controller.open({
+    const reached = await controller.open({
       site: args.site,
       courseId: args.courseId,
       lessonId: args.lessonId,
       assignmentId,
       ...(pageUrl ? { pageUrl } : {}),
     });
-    if (lessonTitle)
-      deps.opened?.(args.site, {
+    if (reached && lessonTitle && active?.account)
+      deps.opened?.(args.site, active.account, {
         kind: "quiz",
         courseId: args.courseId,
         lessonId: args.lessonId,

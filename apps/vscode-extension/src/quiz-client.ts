@@ -332,7 +332,8 @@ export function createQuizController(deps: QuizDeps) {
     await paint(st);
   }
 
-  async function open(args: QuizOpenArgs) {
+  /** True when a question (or a past result) is on screen, not a message such as "not open right now". */
+  async function open(args: QuizOpenArgs): Promise<boolean> {
     const st: State = {
       args,
       account: "",
@@ -347,10 +348,10 @@ export function createQuizController(deps: QuizDeps) {
     };
     s = st;
     const account = await deps.who(args.site);
-    if (s !== st) return;
+    if (s !== st) return false;
     if (!account) {
       deps.render(message("Sign in to see this quiz."));
-      return;
+      return false;
     }
     st.account = account;
     try {
@@ -408,10 +409,11 @@ export function createQuizController(deps: QuizDeps) {
       }
     } catch (e) {
       st.text = failure(e) ?? undefined;
-      if (!st.text) return;
+      if (!st.text) return false;
     }
     if (st.text) st.screen = "message";
     await paint(st);
+    return st.screen !== "message";
   }
 
   async function handle(m: QuizStripMessage) {

@@ -21,7 +21,9 @@ export interface NotesViewDeps {
   showError(message: string): void;
   log(line: string): void;
   /** Notes were opened: remembered so Continue can offer them. */
-  opened?(site: string, item: Omit<LastOpened, "at">): void;
+  opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
+  /** The account signed in to the site now. */
+  who?(site: string): Promise<string | undefined>;
 }
 
 /** A lesson's notes in VS Code's own reading view, with "Try it" on each code example. */
@@ -31,6 +33,7 @@ export function createNotesView(deps: NotesViewDeps) {
 
   async function openNotes(args: OpenArgs): Promise<void> {
     if (args.kind !== "notes") return;
+    const account = await deps.who?.(args.site);
     try {
       const out = await deps.notes.open(args);
       if (!out) return;
@@ -45,12 +48,13 @@ export function createNotesView(deps: NotesViewDeps) {
       changed.fire(uri);
       await startReading(deps);
       await vscode.commands.executeCommand("markdown.showPreview", uri);
-      deps.opened?.(args.site, {
-        kind: "notes",
-        courseId: args.courseId,
-        lessonId: args.lessonId,
-        title: out.name,
-      });
+      if (account)
+        deps.opened?.(args.site, account, {
+          kind: "notes",
+          courseId: args.courseId,
+          lessonId: args.lessonId,
+          title: out.name,
+        });
     } catch (error) {
       deps.log(`notes: could not open — ${String(error)}`);
       deps.showError("The notes could not be opened.");

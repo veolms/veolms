@@ -314,3 +314,16 @@ describe("the Continue row", () => {
     assert.equal((await model.children(undefined))[0]!.kind, "course");
   });
 });
+
+describe("cachedOutline", () => {
+  it("asks no one before the outline is known, and returns it after", async () => {
+    const { model, calls } = setup();
+    const [courseNode] = await model.children(undefined);
+    const c = courseNode as Extract<TreeNode, { kind: "course" }>;
+    const before = calls.length;
+    assert.equal(await model.cachedOutline(SITE, c.course.id), undefined);
+    assert.equal(calls.length, before);
+    await model.children(courseNode!);
+    assert.ok(await model.cachedOutline(SITE, c.course.id));
+  });
+});

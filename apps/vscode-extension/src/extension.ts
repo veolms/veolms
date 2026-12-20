@@ -40,7 +40,7 @@ import { createTokenStore } from "./tokens.ts";
 import {
   createContinue,
   createLastOpened,
-  type LastOpened,
+  createRemember,
 } from "./last-opened.ts";
 import { createSavedOutlines } from "./saved-outline.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
@@ -79,10 +79,10 @@ export async function activate(
   const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
   const lastOpened = createLastOpened(context.globalState, Date.now);
   // Remembered for the account signed in now; the first Continue row reads it back.
-  const remember = (site: string, item: Omit<LastOpened, "at">) =>
-    void tokens.account(site).then((account) => {
-      if (account) return lastOpened.set(site, account, item);
-    });
+  const remember = createRemember({
+    who: (site) => tokens.account(site),
+    set: lastOpened.set,
+  });
   const model = createTreeModel({
     continueRow: (site) => continuing.row(site),
     sites,
@@ -98,6 +98,7 @@ export async function activate(
   const continuing = createContinue({
     who: (site) => tokens.account(site),
     last: lastOpened.get,
+    cachedOutline: (site, courseId) => model.cachedOutline(site, courseId),
     outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
     // Unknown (offline or an error) counts as unfinished.
     quizPassed: async (site, assignmentId, account) =>
@@ -214,7 +215,8 @@ export async function activate(
       return focus.enter(lab);
     },
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
-    opened: remember,
+    opened: (site, account, item) => void remember(site, account, item),
+    who: (site) => tokens.account(site),
     check: {
       api,
       attempts,
@@ -650,7 +652,7 @@ export async function activate(
     nodeVersion: execNode,
     showInfo,
     showError,
-    opened: remember,
+    opened: (site, account, item) => void remember(site, account, item),
     log: (line) => output.appendLine(line),
   });
   const notesView = createNotesView({
@@ -665,7 +667,8 @@ export async function activate(
       log: (line) => output.appendLine(line),
     }),
     focus,
-    opened: remember,
+    opened: (site, account, item) => void remember(site, account, item),
+    who: (site) => tokens.account(site),
     endQuiz: () => quiz.end(),
     registerExamples: (folder) => labs.registerExamples(folder),
     showInfo,

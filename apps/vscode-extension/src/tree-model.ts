@@ -504,8 +504,21 @@ export function createTreeModel({
     }
   }
 
+  /** The outline if already known (memory or the saved copy); never asks the server. */
+  async function cachedOutline(
+    site: string,
+    courseId: string,
+  ): Promise<EditorOutline | undefined> {
+    const known = outlines.get(`${site}|${courseId}`);
+    if (known) return known;
+    const account = await who?.(site);
+    if (account === undefined) return undefined;
+    return saved?.readOutline(account, site, courseId).catch(() => undefined);
+  }
+
   return {
     outline,
+    cachedOutline,
     children,
     describe,
     /** Shown beside the view's title: who is signed in, and on which site when the build opens any site. */

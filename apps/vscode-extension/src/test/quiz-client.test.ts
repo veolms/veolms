@@ -213,6 +213,14 @@ const SUBMIT = `POST /quiz-attempts/${ATTEMPT}/submit`;
 const RESULT = `GET /quiz-attempts/${ATTEMPT}/result`;
 
 describe("quiz controller: opening", () => {
+  it("says whether a question was reached", async () => {
+    assert.equal(await setup().open(), true);
+    const past = setup({
+      "GET /me/quizzes": mine({ attemptCount: 1, latestPassed: true }),
+    });
+    assert.equal(await past.open(), false);
+  });
+
   it("resumes the attempt in progress with its saved answers and never starts another", async () => {
     const t = setup({
       "GET /me/quizzes": mine({ activeAttemptId: ATTEMPT, attemptCount: 1 }),

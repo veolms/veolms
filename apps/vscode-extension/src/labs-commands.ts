@@ -57,7 +57,9 @@ export interface LabsDeps {
   /** A lab's checks were downloaded on open: the strip can show its task now. */
   suiteReady?(labKey: string): void;
   /** A lab was opened: remembered so Continue can offer it. */
-  opened?(site: string, item: Omit<LastOpened, "at">): void;
+  opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
+  /** The account signed in to the site now. */
+  who?(site: string): Promise<string | undefined>;
 }
 
 /** Where Compare shows the online text. */
@@ -249,6 +251,7 @@ export function createLabs(deps: LabsDeps) {
   async function openLab(arg: LabArgs | LabRow): Promise<void> {
     try {
       const args = toLabArgs(arg);
+      const account = await deps.who?.(args.site);
       const lab = await prepareLab(args);
       if (!lab) return;
       const state = await readLabState(lab.folder);
@@ -304,17 +307,22 @@ export function createLabs(deps: LabsDeps) {
           folder: lab.folder,
           files: Object.keys(state.files).map((f) => join(lab.folder, f)),
         });
-        const title = labLocations(
-          await model.outline(args.site, args.courseId),
-        ).get(args.assignmentId)?.lab.title;
-        if (title)
-          deps.opened?.(args.site, {
-            kind: "lab",
-            courseId: args.courseId,
-            lessonId: args.lessonId,
-            assignmentId: args.assignmentId,
-            title,
-          });
+        // Remembering is quiet: the lab is open already, so a failure here is not the learner's problem.
+        try {
+          const title = labLocations(
+            await model.outline(args.site, args.courseId),
+          ).get(args.assignmentId)?.lab.title;
+          if (title && account)
+            deps.opened?.(args.site, account, {
+              kind: "lab",
+              courseId: args.courseId,
+              lessonId: args.lessonId,
+              assignmentId: args.assignmentId,
+              title,
+            });
+        } catch (error) {
+          deps.log(`labs: could not remember the lab — ${reason(error)}`);
+        }
       }
     } catch (error) {
       fail(error);

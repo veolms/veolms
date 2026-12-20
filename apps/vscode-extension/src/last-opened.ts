@@ -99,9 +99,32 @@ function actionOf(t: Omit<LastOpened, "at">, site: string): ContinueAction {
   return { command: "openNotes", args: { ...base, kind: "notes" } };
 }
 
+/** Stores the item only if the account that opened it is still the one signed in. */
+export function createRemember(deps: {
+  who(site: string): Promise<string | undefined>;
+  set(
+    site: string,
+    account: string,
+    item: Omit<LastOpened, "at">,
+  ): Promise<void>;
+}) {
+  return async (
+    site: string,
+    account: string,
+    item: Omit<LastOpened, "at">,
+  ): Promise<void> => {
+    if ((await deps.who(site)) === account) await deps.set(site, account, item);
+  };
+}
+
 export interface ContinueDeps {
   who(site: string): Promise<string | undefined>;
   last(site: string, account: string): LastOpened | undefined;
+  /** What is already known (memory or the saved copy): no network. The row uses only this. */
+  cachedOutline(
+    site: string,
+    courseId: string,
+  ): Promise<EditorOutline | undefined>;
   /** `fresh` skips the remembered copy: the click must see a lock that came after the row was drawn. */
   outline(
     site: string,
@@ -118,15 +141,18 @@ export interface ContinueDeps {
 
 /** The Continue row and its click. Both drop their answer if the signed-in account changed while reading. */
 export function createContinue(deps: ContinueDeps) {
-  async function read(site: string, fresh: boolean) {
+  async function read(site: string, fresh: boolean, row = false) {
     const account = await deps.who(site);
     if (account === undefined) return undefined;
     const last = deps.last(site, account);
     if (!last) return undefined;
     try {
-      const outline = await deps.outline(site, last.courseId, fresh);
+      const outline = row
+        ? await deps.cachedOutline(site, last.courseId)
+        : await deps.outline(site, last.courseId, fresh);
+      // The row never asks the server: a passed quiz is found out at click time.
       const passed =
-        last.kind === "quiz" && last.assignmentId
+        !row && last.kind === "quiz" && last.assignmentId
           ? await deps
               .quizPassed(site, last.assignmentId, account)
               .catch(() => undefined)
@@ -140,7 +166,7 @@ export function createContinue(deps: ContinueDeps) {
   }
   return {
     async row(site: string): Promise<{ title: string } | undefined> {
-      const found = await read(site, false);
+      const found = await read(site, false, true);
       return found && { title: found.title };
     },
     async click(site: string): Promise<ContinueAction | undefined> {

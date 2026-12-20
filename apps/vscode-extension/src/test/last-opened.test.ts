@@ -6,6 +6,7 @@ import { editorOutlineSchema, type EditorOutline } from "@veolms/contracts";
 import {
   continueAtClick,
   createContinue,
+  createRemember,
   continueTarget,
   createLastOpened,
 } from "../last-opened.ts";
@@ -223,8 +224,13 @@ describe("continueAtClick and createContinue", () => {
     const c = createContinue({
       who: async () => account,
       last: (_s, acc) => (acc === "A" ? last : undefined),
+      cachedOutline: async () => {
+        asked.push("cached");
+        if (switchTo) account = switchTo;
+        return o;
+      },
       outline: async (_s, _c, fresh) => {
-        asked.push(fresh ? "fresh" : "cached");
+        asked.push(fresh ? "fresh" : "read");
         if (switchTo) account = switchTo;
         return o;
       },
@@ -246,16 +252,65 @@ describe("continueAtClick and createContinue", () => {
     assert.equal(await t.c.row(SITE), undefined);
     assert.equal(await t.c.click(SITE), undefined);
   });
+  it("the row never asks the server; with nothing known it shows no row", async () => {
+    const { last } = setup();
+    let requests = 0;
+    const c = createContinue({
+      who: async () => "A",
+      last: () => last,
+      cachedOutline: async () => undefined,
+      outline: async () => {
+        requests++;
+        throw new Error("no");
+      },
+      quizPassed: async () => {
+        requests++;
+        return undefined;
+      },
+    });
+    assert.equal(await c.row(SITE), undefined);
+    assert.equal(requests, 0);
+  });
   it("a read that fails gives nothing", async () => {
     const { last } = setup();
     const c = createContinue({
       who: async () => "A",
       last: () => last,
+      cachedOutline: async () => {
+        throw new Error("offline");
+      },
       outline: async () => {
         throw new Error("offline");
       },
       quizPassed: async () => undefined,
     });
     assert.equal(await c.row(SITE), undefined);
+  });
+});
+
+describe("remembering the opened item", () => {
+  const item = {
+    kind: "notes" as const,
+    courseId: "c",
+    lessonId: "l",
+    title: "T",
+  };
+  it("stores it for the account that opened it", async () => {
+    const stored: string[] = [];
+    const remember = createRemember({
+      who: async () => "A",
+      set: async (_s, acc) => void stored.push(acc),
+    });
+    await remember("s", "A", item);
+    assert.deepEqual(stored, ["A"]);
+  });
+  it("stores nothing when the account changed during the open", async () => {
+    const stored: string[] = [];
+    const remember = createRemember({
+      who: async () => "B",
+      set: async (_s, acc) => void stored.push(acc),
+    });
+    await remember("s", "A", item);
+    assert.deepEqual(stored, []);
   });
 });
