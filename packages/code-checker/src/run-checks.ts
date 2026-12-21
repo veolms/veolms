@@ -40,9 +40,22 @@ export async function runChecks(
   const began = Date.now();
   const deadline = began + (options.suiteTimeoutMs ?? SUITE_TIMEOUT_MS);
   const { tests } = input;
+  const rawDir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
   // The real path: on macOS the temp folder is behind a symlink (/var -> /private/var), and
   // Node's require uses real paths, so the harness's compiled-code lookup would miss.
-  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "veo-check-")));
+  let dir: string;
+  try {
+    dir = await realpath(rawDir);
+  } catch (err) {
+    // mkdtemp succeeded but realpath did not: clean up the folder it made before giving up.
+    await rm(rawDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+    throw err;
+  }
   const results: CheckResult[] = [];
   let error: string | undefined;
   try {
