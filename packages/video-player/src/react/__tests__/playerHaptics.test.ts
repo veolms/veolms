@@ -86,6 +86,18 @@ describe("PlayerController.haptic", () => {
     assert.deepEqual(vibrations, []);
   });
 
+  it("catches the rejection of an async handler", async (t) => {
+    const warn = t.mock.method(console, "warn", () => undefined);
+    const controller = new PlayerController(createStubEngine());
+    controller.setHapticHandler(async () => {
+      throw new Error("handler failed");
+    });
+    controller.haptic("drag-start", 20);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(warn.mock.callCount(), 1);
+    assert.deepEqual(vibrations, []);
+  });
+
   it("vibrates again once the handler is taken away", () => {
     const controller = new PlayerController(createStubEngine());
     const effects: PlayerHapticEffect[] = [];
