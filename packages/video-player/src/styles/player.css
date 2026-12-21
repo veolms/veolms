@@ -275,10 +275,11 @@
   );
   font-variant: var(--video-player-caption-font-variant, normal);
   font-size: calc(
-    clamp(6px, 2.7cqw, 48px) * var(--video-player-subtitle-scale, 1) *
+    var(--video-player-caption-base-size, clamp(6px, 2.65cqw, 40px)) *
+      var(--video-player-subtitle-scale, 1) *
       var(--video-player-caption-font-scale, 1)
   );
-  line-height: 1.35;
+  line-height: 1.25;
   text-shadow: var(--video-player-caption-text-shadow, none);
   translate: calc(var(--video-player-subtitle-x, 0) * 100%)
     calc(var(--video-player-subtitle-y, 0) * 100%);
@@ -299,12 +300,32 @@
   -webkit-touch-callout: none;
 }
 
-/* YouTube caption window background (wraps the cue lines container) */
+/* Mobile inline (non-fullscreen): match YouTube mobile app readability
+   (~14.4px at 390px) instead of shrinking below ~11px (Task #95). */
+@container video-player-subtitles (max-width: 520px) {
+  .shaka-text-container {
+    --video-player-caption-base-size: clamp(11px, 3.7cqw, 19px);
+  }
+}
+
+/* Keep mini player captions proportional to the small frame (Task #86). */
+[data-learning-mini-player]
+  [data-video-player-subtitles]
+  > .shaka-text-container {
+  --video-player-caption-base-size: clamp(6px, 2.65cqw, 14px);
+}
+
+/* YouTube caption window background (wraps the cue lines container).
+   Constrain line length so longer sentences wrap into shorter, balanced
+   2-line cues like YouTube (Task #95 + Dec 21 4:18 PM). */
 [data-video-player-subtitles] > .shaka-text-container > div {
   pointer-events: none;
   background-color: var(--video-player-caption-window-bg, transparent) !important;
   padding: 0.22em 0.45em;
   border-radius: 0.25em;
+  max-width: min(82%, 44ch);
+  margin-inline: auto;
+  text-wrap: balance;
 }
 
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
