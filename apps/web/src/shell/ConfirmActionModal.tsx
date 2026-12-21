@@ -242,7 +242,8 @@ export function ConfirmActionModal({
           cancelEmphasized
             ? loginButtonClasses.secondary
             : isDanger
-              ? "border-0 bg-(--danger) text-white hover:bg-[color-mix(in_srgb,var(--danger)_88%,black)] disabled:opacity-70"
+              ? // The Logout row's look: red text and icon on a soft red tint.
+                "border-0 bg-[color-mix(in_srgb,var(--danger)_9%,var(--surface-strong))] text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_15%,var(--surface-strong))] disabled:opacity-70"
               : loginButtonClasses.primary,
         )}
         onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
@@ -256,6 +257,8 @@ export function ConfirmActionModal({
             className="animate-spin motion-reduce:animate-none"
             aria-hidden="true"
           />
+        ) : isDanger && !cancelEmphasized ? (
+          <Icon size={20} weight="regular" />
         ) : null}
         {isPending ? pendingLabel : confirmLabel}
       </button>
