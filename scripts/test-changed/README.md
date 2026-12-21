@@ -72,5 +72,5 @@ push catches something `test:changed` missed, add the rule that would have caugh
 ## The tool's own tests
 
 ```sh
-node --test "scripts/test-changed/*.test.mjs"
+node --test --test-concurrency=1 "scripts/test-changed/*.test.mjs"
 ```
