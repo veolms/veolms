@@ -40,9 +40,17 @@ export function EditorConnectPage() {
 
   useEffect(() => {
     if (currentUser.isSuccess && !currentUser.data) {
-      void navigate(buildLoginPath(location.pathname), { replace: true });
+      void navigate(buildLoginPath(location.pathname + location.search), {
+        replace: true,
+      });
     }
-  }, [currentUser.isSuccess, currentUser.data, location.pathname, navigate]);
+  }, [
+    currentUser.isSuccess,
+    currentUser.data,
+    location.pathname,
+    location.search,
+    navigate,
+  ]);
 
   if (currentUser.isError) {
     return (
