@@ -81,6 +81,8 @@ export interface ConfirmActionModalProps {
    * For a short question that needs no fields.
    */
   appearance?: "default" | "loginCard";
+  /** "loginCard" only: leave out the round icon above the title. */
+  hideIcon?: boolean;
   /**
    * Larger, clearer buttons for a warning that must not be missed: both at
    * least 44px tall, the confirming one in the danger style and Cancel the
@@ -121,6 +123,7 @@ export function ConfirmActionModal({
   cancelOnly = false,
   children,
   appearance = "default",
+  hideIcon = false,
   emphasizedActions = false,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -338,18 +341,23 @@ export function ConfirmActionModal({
           >
             <X size={18} weight="bold" aria-hidden="true" />
           </button>
-          <div
-            className={cn(
-              "flex size-12 items-center justify-center rounded-[14px]",
-              iconClassName,
-            )}
-            aria-hidden="true"
-          >
-            <Icon size={24} weight={iconWeight} />
-          </div>
+          {hideIcon ? null : (
+            <div
+              className={cn(
+                "flex size-12 items-center justify-center rounded-[14px]",
+                iconClassName,
+              )}
+              aria-hidden="true"
+            >
+              <Icon size={24} weight={iconWeight} />
+            </div>
+          )}
           <h2
             id={titleId}
-            className="mt-5 mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)"
+            className={cn(
+              "mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)",
+              hideIcon ? "mt-0 pr-9" : "mt-5",
+            )}
           >
             {title}
           </h2>
