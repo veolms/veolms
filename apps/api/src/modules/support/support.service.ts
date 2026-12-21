@@ -15,7 +15,11 @@ import {
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
-import type { Database, SupportTicketPriority } from "@veolms/database";
+import {
+  VEO_AGENT_USER_ID,
+  type Database,
+  type SupportTicketPriority,
+} from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
@@ -182,17 +186,14 @@ export function createSupportService({
   }
 
   /**
-   * `options` is for the Veo Agent only (it is no part of the HTTP
-   * body): it sets the priority and has the ticket routed to a support
-   * person by its category, logged as `actorId`'s doing.
+   * Every new ticket goes to a support person by its category, logged as
+   * the Veo Agent's doing. `options` is for the agent only (it is no part
+   * of the HTTP body): it sets the priority.
    */
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-    options: {
-      priority?: SupportTicketPriority | null;
-      route?: { actorId: string };
-    } = {},
+    options: { priority?: SupportTicketPriority | null } = {},
   ): Promise<{
     id: string;
     number: number;
@@ -241,34 +242,33 @@ export function createSupportService({
           "One of the files is no longer available. Remove it and add it again.",
         );
       }
-      const routed = options.route
-        ? await routeTicket(trx, body.category)
-        : null;
-      if (options.route && (routed || options.priority)) {
-        const now = new Date();
+      const routed = await routeTicket(trx, body.category);
+      const now = new Date();
+      if (routed || options.priority) {
         await staffRepository.updateTicketFields(trx, id, {
           ...(options.priority ? { priority: options.priority } : {}),
           ...(routed
-            ? {
-                assignee: { id: routed.id, by: options.route.actorId, at: now },
-              }
+            ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
             : {}),
         });
-        if (options.priority) {
-          await staffRepository.insertEvent(trx, {
-            ticketId: id,
-            actorId: options.route.actorId,
-            type: "priority_changed",
-            data: { from: null, to: options.priority, auto: true },
-          });
-        }
-        if (routed) {
-          await staffRepository.insertEvent(trx, {
-            ticketId: id,
-            actorId: options.route.actorId,
-            type: "assigned",
-            data: { assigneeId: routed.id, auto: true, reason: routed.reason },
-          });
+      }
+      if (options.priority) {
+        await staffRepository.insertEvent(trx, {
+          ticketId: id,
+          actorId: VEO_AGENT_USER_ID,
+          type: "priority_changed",
+          data: { from: null, to: options.priority, auto: true },
+        });
+      }
+      if (routed) {
+        await staffRepository.insertEvent(trx, {
+          ticketId: id,
+          actorId: VEO_AGENT_USER_ID,
+          type: "assigned",
+          data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+        });
+        // Taking your own ticket needs no message.
+        if (routed.id !== userId) {
           await outbox.publish(trx, {
             type: "support.assigned",
             version: 1,
@@ -285,11 +285,10 @@ export function createSupportService({
           });
         }
       }
-      const recipientUserIds = await listPlatformPermissionHolders(
-        trx,
-        "support.manage",
-        200,
-      );
+      // The assignee already hears of it through `support.assigned`.
+      const recipientUserIds = (
+        await listPlatformPermissionHolders(trx, "support.manage", 200)
+      ).filter((holder) => holder !== routed?.id);
       if (recipientUserIds.length > 0) {
         await outbox.publish(trx, {
           type: "support.ticket_created",
