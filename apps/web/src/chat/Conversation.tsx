@@ -182,7 +182,7 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
-  // The VeoLMS Agent's own chat: its cards and welcome.
+  // The Veo Agent's own chat: its cards and welcome.
   const agent = useVeoAgentInfo(room.kind === "direct");
   const isAgentRoom =
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;

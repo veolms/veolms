@@ -16,9 +16,9 @@ export function VeoAgentWelcome({
 }) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-8 text-center">
-      <ChatAvatar name="VeoLMS Agent" assistant size="xl" />
+      <ChatAvatar name="Veo Agent" assistant size="xl" />
       <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">
-        VeoLMS Agent
+        Veo Agent
       </h2>
       <p className="m-0 text-[0.88rem] text-(--muted)">
         {info.canMakeTasks

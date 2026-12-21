@@ -3,7 +3,7 @@ import { useOpenVeoAgent, useVeoAgentInfo } from "../../services/veo-agent";
 import { ChatAvatar } from "../ChatAvatar";
 
 /**
- * A row at the top of Chats for the VeoLMS Agent until its chat is open and
+ * A row at the top of Chats for the Veo Agent until its chat is open and
  * has messages. Anyone signed in may use it; one tap opens the chat.
  */
 export function VeoAgentStartRow({
@@ -35,9 +35,9 @@ export function VeoAgentStartRow({
       }
       className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover) disabled:cursor-default"
     >
-      <ChatAvatar name="VeoLMS Agent" assistant />
+      <ChatAvatar name="Veo Agent" assistant />
       <span className="min-w-0">
-        <span className="block truncate text-[0.98rem]">VeoLMS Agent</span>
+        <span className="block truncate text-[0.98rem]">Veo Agent</span>
         <span className="block truncate text-[0.8rem] text-(--muted)">
           {info.data.canMakeTasks
             ? "Make tasks and support tickets · tap to start"

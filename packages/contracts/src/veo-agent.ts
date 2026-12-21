@@ -11,7 +11,7 @@ import {
 } from "./tasks.ts";
 
 /**
- * The VeoLMS Agent: a chat member anyone talks to in plain words (a photo,
+ * The Veo Agent: a chat member anyone talks to in plain words (a photo,
  * voice note, video or file comes with a caption) to make tasks and support
  * tickets. It decides with Jev (closed questions about the words, no
  * generated text), shows what it understood as a card,
