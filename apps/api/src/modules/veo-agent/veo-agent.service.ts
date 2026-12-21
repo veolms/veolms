@@ -50,6 +50,16 @@ import {
   type Understanding,
 } from "./veo-agent.decisions.ts";
 import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
+import {
+  UNKNOWN_QUESTION,
+  firstNameOf,
+  pickTopic,
+  ticketsReply,
+  topicReply,
+  welcomeText,
+  type Listener,
+  type Topic,
+} from "./veo-agent.replies.ts";
 import * as repo from "./veo-agent.repository.ts";
 import {
   findDueDate,
@@ -260,6 +270,29 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       }),
       questions,
     });
+  }
+
+  // -------------------------------------------------------- conversation
+
+  async function listenerOf(userId: string): Promise<Listener> {
+    const user = await database
+      .selectFrom("users")
+      .select("display_name")
+      .where("id", "=", userId)
+      .executeTakeFirst();
+    return {
+      firstName: firstNameOf(user?.display_name ?? "") || "there",
+      isTeam: await tasks.isTeamMember(userId),
+      canMessage: false,
+    };
+  }
+
+  async function answerFor(topic: Topic, userId: string, who: Listener) {
+    const origin = new URL(config.WEB_URL).origin;
+    if (topic === "my_tickets") {
+      return ticketsReply((await support.listMine(userId)).tickets, origin);
+    }
+    return topicReply(topic, who, origin) ?? UNKNOWN_QUESTION;
   }
 
   // ------------------------------------------------------------ planning
@@ -525,7 +558,33 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         },
       });
       if (u.intent === "chat") {
-        return { type: "chat" as const };
+        const topic = pickTopic(result.answers);
+        if (topic !== "other") return { type: "chat" as const, topic };
+        await place(
+          turn,
+          item.index,
+          {
+            type: "ask",
+            ask: {
+              kind: "ask",
+              awaiting: "intent",
+              understanding: u,
+              itemText: item.text,
+              preamble: item.preamble,
+              itemIndex: item.index,
+              people: [],
+            },
+            question: {
+              text: UNKNOWN_QUESTION,
+              options: [
+                { id: "support", label: "Send to support", hint: null },
+                { id: "none", label: "No thanks", hint: null },
+              ],
+            },
+          },
+          { model },
+        );
+        return { type: "asked" as const };
       }
       if (u.intent === "unclear") {
         const options = [
@@ -717,7 +776,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const split = splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
     let made = 0;
-    let chatty = 0;
+    let topic: Topic | null = null;
     for (const [index, itemText] of split.items.entries()) {
       const outcome = await planItem(
         turn,
@@ -729,22 +788,21 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         },
         files,
       );
-      if (outcome.type === "chat") chatty += 1;
+      if ("topic" in outcome) topic ??= outcome.topic;
       else made += 1;
     }
-    if (chatty > 0 && made === 0) {
+    if (topic && made === 0) {
       await audit({
         userId,
         roomId,
         sourceSeq: seq,
         action: "no_action",
+        detail: { topic },
       });
       await say(
         roomId,
         seq,
-        turn.isTeam
-          ? "Hi! Tell me what needs doing and who it's for, and I'll set up a task. Or tell me about a problem and I'll send it to support. Nothing is made until you confirm."
-          : "Hi! Tell me about a problem or send feedback, and I'll send it to the support team. Nothing is sent until you confirm.",
+        await answerFor(topic, userId, await listenerOf(userId)),
         `chat-${roomId}-${seq}`,
       );
     } else if (split.truncated) {
@@ -839,13 +897,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     );
     await repo.insertConversation(database, { roomId, userId });
     if (created) {
-      const team = await tasks.isTeamMember(userId);
       await chat
         .send(VEO_AGENT_USER_ID, roomId, {
           clientId: stableId(`welcome-${roomId}`),
-          body: team
-            ? "Hi, I'm the Veo Agent. Write what you need. A photo, voice note, video or file works too, with a few words about it as the caption. I'll set up a task or a support ticket for you to confirm."
-            : "Hi, I'm the Veo Agent. Tell me about a problem or share feedback (a photo, video or file works too, with a few words as the caption), and I'll send it to the support team once you confirm.",
+          body: welcomeText(await listenerOf(userId)),
         })
         .catch((error) => {
           logger.warn({ err: error }, "veo-agent welcome failed");
