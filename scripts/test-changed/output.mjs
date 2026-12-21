@@ -42,10 +42,14 @@ export function formatScreen(selection, results, runDir, changedCount) {
     unit + selection.flows.length + selection.journeys.length === 0 &&
     !selection.runAll
   ) {
-    return [
-      `test:changed  nothing to test (${count(selection.noTestsNeeded.length, "file")} need no tests)`,
-      ...notes(selection),
-    ].join("\n");
+    const quiet = selection.noTestsNeeded.length;
+    const why =
+      quiet === changedCount
+        ? `${count(quiet, "file")} need no tests`
+        : `${count(changedCount, "file")} changed: ${quiet} ${quiet === 1 ? "needs" : "need"} no tests, ${changedCount - quiet} used by no test`;
+    return [`test:changed  nothing to test (${why})`, ...notes(selection)].join(
+      "\n",
+    );
   }
   const lines = [
     `test:changed  ${count(changedCount, "file")} changed -> ${unit} unit, ${selection.flows.length} flow, ` +

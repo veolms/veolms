@@ -113,6 +113,19 @@ test("nothing to test says so in one line", () => {
   assert.equal(text, "test:changed  nothing to test (2 files need no tests)");
 });
 
+test("nothing to test says when no test uses a changed file", () => {
+  const text = formatScreen(
+    { ...empty, noTestsNeeded: ["docs/a.md"] },
+    [],
+    runDir,
+    3,
+  );
+  assert.equal(
+    text,
+    "test:changed  nothing to test (3 files changed: 1 needs no tests, 2 used by no test)",
+  );
+});
+
 test("run-everything reasons and missing rules are listed", () => {
   const text = formatScreen(
     {

@@ -4,7 +4,7 @@ import path from "node:path";
 
 const MODULES = "apps/api/src/modules";
 const FLOWS = "apps/api/test/flows";
-const ROUTE_IN_MODULE = /["'`]\/(?:v1\/)?([a-z][a-z0-9-]+)(?:\/|["'`])/g;
+const ROUTE_IN_MODULE = /["'`]\/([a-z][a-z0-9-]+)(?:\/|["'`])/g; // only read in *.routes.ts files
 const ROUTE_IN_FLOW = /["'`]\/v1\/([a-z][a-z0-9-]+)/g;
 const MODULE_IMPORT = /src\/modules\/([a-z0-9-]+)\//g;
 
@@ -23,7 +23,9 @@ const sources = (dir, out = []) => {
 export function buildFlowMap(repoRoot) {
   const owners = new Map();
   for (const name of fs.readdirSync(path.join(repoRoot, MODULES))) {
-    for (const file of sources(path.join(repoRoot, MODULES, name))) {
+    for (const file of sources(path.join(repoRoot, MODULES, name)).filter((f) =>
+      f.endsWith(".routes.ts"),
+    )) {
       for (const [, segment] of fs
         .readFileSync(file, "utf8")
         .matchAll(ROUTE_IN_MODULE)) {
