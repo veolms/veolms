@@ -79,6 +79,21 @@ export const storedDraftOf = (row: ProposalRow): StoredDraft | null =>
   (row.draft as StoredDraft | null) ?? null;
 
 /**
+ * A card about something only the team may do. Someone who is not (or no
+ * longer) on the team never sees or acts on it.
+ */
+export function isTeamOnly(row: ProposalRow): boolean {
+  const draft = storedDraftOf(row);
+  if (!draft) return false;
+  if (draft.kind !== "ask") return draft.kind !== "ticket";
+  const question = row.question as VeoAgentQuestion | null;
+  return (
+    draft.understanding?.intent === "task" ||
+    Boolean(question?.options.some((option) => option.id === "task"))
+  );
+}
+
+/**
  * The card as its owner sees it. A learner's ticket shows no priority and
  * no routing: the team sorts those out.
  */
@@ -136,7 +151,10 @@ export function presentCard(
           path: result.path,
         }
       : null,
-    failure: row.state === "failed" ? failureText(row.failure_code) : null,
+    failure:
+      row.state === "failed"
+        ? failureText(row.failure_code, viewer.isTeam)
+        : null,
     undoUntil:
       row.state === "confirmed" && confirmedAt
         ? new Date(
@@ -149,10 +167,10 @@ export function presentCard(
 }
 
 /** What a person is told when the AI could not be used. */
-export function failureText(code: string | null): string {
+export function failureText(code: string | null, isTeam = false): string {
   switch (code) {
     case "AI_DISABLED":
-      return "The AI that reads your messages is switched off. Nothing was created. An admin can turn it on in Platform → AI.";
+      return `The AI that reads your messages is switched off. Nothing was created.${isTeam ? " An admin can turn it on in Platform → AI." : ""}`;
     case "AI_NOT_CONFIGURED":
       return "The AI that reads your messages has no key set up yet. Nothing was created.";
     case "AI_RATE_LIMITED":

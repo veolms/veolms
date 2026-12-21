@@ -29,6 +29,7 @@ import { assertRealDay, indiaClock } from "../tasks/tasks.dates.ts";
 import type { TasksService } from "../tasks/tasks.service.ts";
 import {
   failureText,
+  isTeamOnly,
   presentCard,
   renderBody,
   resultOf,
@@ -788,7 +789,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         },
         files,
       );
-      if ("topic" in outcome) topic ??= outcome.topic;
+      if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
       else made += 1;
     }
     if (topic && made === 0) {
@@ -845,6 +846,25 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     );
   }
 
+  function suggestionsFor(isTeam: boolean) {
+    const problem = {
+      id: "problem",
+      label: "Report a problem",
+      text: "I have a problem: ",
+    };
+    return isTeam
+      ? [{ id: "task", label: "Make a task", text: "Task for me: " }, problem]
+      : [
+          problem,
+          {
+            id: "idea",
+            label: "Suggest a feature",
+            text: "I have a feature idea: ",
+          },
+          { id: "tickets", label: "My tickets", text: "Show my tickets" },
+        ];
+  }
+
   async function info(userId: string): Promise<VeoAgentInfoResponse> {
     const available = await canUse(userId);
     const canMakeTasks = available && (await tasks.isTeamMember(userId));
@@ -856,30 +876,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       roomId: conversation?.room_id ?? null,
       canMakeTasks,
       ready: available && (await ai.decisionsReady()),
-      suggestions: available
-        ? [
-            ...(canMakeTasks
-              ? [
-                  {
-                    id: "task",
-                    label: "Make a task",
-                    text: "Task for me: ",
-                  },
-                  {
-                    id: "task-other",
-                    label: "Give someone a task",
-                    text: "Please ask  to  by tomorrow",
-                  },
-                ]
-              : []),
-            {
-              id: "problem",
-              label: "Report a problem",
-              text: "I have a problem: ",
-            },
-            { id: "idea", label: "Share an idea", text: "I have an idea: " },
-          ]
-        : [],
+      suggestions: available ? suggestionsFor(canMakeTasks) : [],
     };
   }
 
@@ -909,11 +906,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return { roomId };
   }
 
-  async function ownCard(userId: string, cardId: string) {
-    const row = await repo.findProposal(database, cardId);
+  /** Theirs, and still something they may see. */
+  async function assertMine(
+    userId: string,
+    row: ProposalRow | undefined,
+  ): Promise<ProposalRow> {
     if (!row || row.user_id !== userId) throw notFound();
+    if (isTeamOnly(row) && !(await tasks.isTeamMember(userId))) {
+      throw notFound();
+    }
     return row;
   }
+
+  const ownCard = async (userId: string, cardId: string) =>
+    await assertMine(userId, await repo.findProposal(database, cardId));
 
   async function viewer(userId: string) {
     return { isTeam: await tasks.isTeamMember(userId) };
@@ -924,7 +930,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!conversation || conversation.user_id !== userId) throw notFound();
     const rows = await repo.listProposals(database, roomId, 100);
     const who = await viewer(userId);
-    return { cards: rows.map((row) => presentCard(row, who)) };
+    return {
+      cards: rows
+        .filter((row) => who.isTeam || !isTeamOnly(row))
+        .map((row) => presentCard(row, who)),
+    };
   }
 
   async function getCard(userId: string, cardId: string) {
@@ -1109,7 +1119,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         );
       }
       if (optionId === "task" && !turn.isTeam) {
-        throw httpError(403, "TASK_FORBIDDEN", "Only team members make tasks.");
+        throw httpError(403, "VEO_AGENT_FORBIDDEN", "You can't do that.");
       }
       u = { ...u, intent: optionId };
     } else if (u) {
@@ -1209,8 +1219,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   async function confirm(userId: string, cardId: string) {
     let stuck: unknown = null;
     const done = await database.transaction().execute(async (trx) => {
-      const row = await repo.lockProposal(trx, cardId);
-      if (!row || row.user_id !== userId) throw notFound();
+      const row = await assertMine(
+        userId,
+        await repo.lockProposal(trx, cardId),
+      );
       if (row.state === "confirmed") return row;
       const draft = storedDraftOf(row);
       if (row.state !== "pending" || !draft || draft.kind === "ask") {
