@@ -2,14 +2,17 @@ import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-ic
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import {
   taskCategories,
+  VEO_AGENT_LIMITS,
   type TaskPriority,
   type VeoAgentCard as Card,
   type VeoAgentEditRequest,
+  type VeoAgentMessageDraft,
   type VeoAgentTaskDraft,
   type VeoAgentTicketDraft,
 } from "@veolms/contracts";
@@ -73,6 +76,21 @@ function Row({
 
 function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
   if (!draft) return null;
+  if (draft.kind === "message") {
+    return (
+      <dl className="m-0 flex flex-col gap-1">
+        <Row label="To">
+          {draft.to.name}
+          {draft.to.username ? (
+            <span className="text-(--muted)"> @{draft.to.username}</span>
+          ) : null}
+        </Row>
+        <Row label="Message">
+          <span className="whitespace-pre-wrap">{draft.text}</span>
+        </Row>
+      </dl>
+    );
+  }
   if (draft.kind === "task") {
     return (
       <dl className="m-0 flex flex-col gap-1">
@@ -270,6 +288,51 @@ function EditForm({
   );
 }
 
+/** Change the words of a message before it is sent. */
+function MessageForm({
+  draft,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  draft: VeoAgentMessageDraft;
+  onSave: (body: VeoAgentEditRequest) => void;
+  onCancel: () => void;
+  saving: boolean;
+}) {
+  const [text, setText] = useState(draft.text);
+  return (
+    <form
+      className="flex flex-col gap-2.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const next = text.trim();
+        if (next === draft.text) onCancel();
+        else onSave({ description: next });
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        <span className={taskLabelClasses}>Message to {draft.to.name}</span>
+        <textarea
+          value={text}
+          rows={3}
+          maxLength={VEO_AGENT_LIMITS.messageMax}
+          onChange={(event) => setText(event.target.value)}
+          className={cn(taskFieldClasses, "h-auto min-h-20 resize-y py-2.5")}
+        />
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="quiet" onClick={onCancel}>
+          Back
+        </Button>
+        <Button type="submit" disabled={saving || !text.trim()}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /** Undo is offered until this moment; the card then stops offering it. */
 function useBefore(until: string | null): boolean {
   const [now, setNow] = useState(() => Date.now());
@@ -315,32 +378,46 @@ export function VeoAgentCard({
   const fail = (error: unknown) => onError(getApiError(error).message);
   const draft = card.draft;
   const isTicket = draft?.kind === "ticket";
+  const isMessage = draft?.kind === "message";
+  const saveEdit = (body: VeoAgentEditRequest) =>
+    edit.mutate(
+      { cardId: card.id, body },
+      { onSuccess: () => setEditing(false), onError: fail },
+    );
   const Glyph =
     card.state === "failed"
       ? WarningCircle
       : card.state === "needs_input"
         ? Question
-        : isTicket
-          ? Lifebuoy
-          : ListChecks;
+        : isMessage
+          ? PaperPlaneTilt
+          : isTicket
+            ? Lifebuoy
+            : ListChecks;
   const heading =
     card.state === "needs_input"
       ? "One question"
       : card.state === "failed"
         ? "Couldn't read this"
         : card.state === "confirmed"
-          ? isTicket
-            ? "Sent to support"
-            : "Task created"
+          ? isMessage
+            ? "Sent"
+            : isTicket
+              ? "Sent to support"
+              : "Task created"
           : card.state === "cancelled"
             ? "Cancelled"
             : card.state === "undone"
               ? "Taken back"
-              : isTicket
-                ? draft.ticketKind === "feedback"
-                  ? "Feedback to send"
-                  : "Support ticket to send"
-                : "Task to create";
+              : isMessage
+                ? "Message to send"
+                : isTicket
+                  ? draft.category === "idea"
+                    ? "Idea to send"
+                    : draft.ticketKind === "feedback"
+                      ? "Feedback to send"
+                      : "Support ticket to send"
+                  : "Task to create";
 
   return (
     <section
@@ -440,29 +517,39 @@ export function VeoAgentCard({
               "opacity-60",
           )}
         >
-          <p className="m-0 text-[0.95rem] leading-snug font-semibold break-words text-(--text)">
-            {draft.title}
-          </p>
+          {draft.kind !== "message" ? (
+            <p className="m-0 text-[0.95rem] leading-snug font-semibold break-words text-(--text)">
+              {draft.title}
+            </p>
+          ) : null}
           {editing && card.state === "pending" ? (
-            <EditForm
-              card={card}
-              draft={draft}
-              saving={edit.isPending}
-              onCancel={() => setEditing(false)}
-              onSave={(body) =>
-                edit.mutate(
-                  { cardId: card.id, body },
-                  { onSuccess: () => setEditing(false), onError: fail },
-                )
-              }
-            />
+            draft.kind === "message" ? (
+              <MessageForm
+                draft={draft}
+                saving={edit.isPending}
+                onCancel={() => setEditing(false)}
+                onSave={saveEdit}
+              />
+            ) : (
+              <EditForm
+                card={card}
+                draft={draft}
+                saving={edit.isPending}
+                onCancel={() => setEditing(false)}
+                onSave={saveEdit}
+              />
+            )
           ) : (
             <Fields card={card} draft={draft} />
           )}
         </div>
       ) : null}
 
-      {card.state === "pending" && draft?.duplicate && !editing ? (
+      {card.state === "pending" &&
+      draft &&
+      draft.kind !== "message" &&
+      draft.duplicate &&
+      !editing ? (
         <p className="m-0 rounded-lg bg-amber-500/12 px-2.5 py-2 text-[0.82rem] text-(--text)">
           Looks like one that is already open:{" "}
           <Link
@@ -483,7 +570,13 @@ export function VeoAgentCard({
             onClick={() => confirm.mutate(card.id, { onError: fail })}
           >
             <CheckCircle size={16} weight="bold" aria-hidden="true" />
-            {confirm.isPending ? "Creating…" : "Confirm"}
+            {isMessage
+              ? confirm.isPending
+                ? "Sending…"
+                : "Send"
+              : confirm.isPending
+                ? "Creating…"
+                : "Confirm"}
           </Button>
           <Button
             type="button"
@@ -503,6 +596,14 @@ export function VeoAgentCard({
             Cancel
           </Button>
         </div>
+      ) : null}
+
+      {card.state === "confirmed" && draft?.kind === "ticket" ? (
+        <p className="m-0 text-[0.84rem] text-(--muted)">
+          {draft.ticketKind === "problem"
+            ? "We'll message you here when it's resolved."
+            : `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review.`}
+        </p>
       ) : null}
 
       {card.state === "confirmed" && card.result ? (

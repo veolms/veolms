@@ -40,8 +40,8 @@ export function VeoAgentStartRow({
         <span className="block truncate text-[0.98rem]">Veo Agent</span>
         <span className="block truncate text-[0.8rem] text-(--muted)">
           {info.data.canMakeTasks
-            ? "Make tasks and support tickets · tap to start"
-            : "Report a problem or share feedback · tap to start"}
+            ? "Tasks, messages and support · tap to start"
+            : "Your support bot · tap to start"}
         </span>
       </span>
     </button>
