@@ -251,7 +251,10 @@
         "apps/web/src/quizzes/QuizAuthoring*",
         "apps/web/src/quizzes/QuizBuilderPage.tsx",
         "apps/web/src/quizzes/quizBuilderDraft.ts",
-        "apps/web/src/quizzes/quizDraft.ts"
+        "apps/web/src/quizzes/quizDraft.ts",
+        "apps/web/src/coding-practice/authoring/**",
+        "apps/web/src/components/lesson-editor/**",
+        "apps/web/src/routes/course-lesson-edit.tsx"
       ],
       "flows": [],
       "journeys": [

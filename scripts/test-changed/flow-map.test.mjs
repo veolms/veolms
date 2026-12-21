@@ -102,3 +102,56 @@ test("a flow owns the addresses its setup helpers call and addresses built from 
     "apps/api/test/flows/02-b.flow.test.ts",
   ]);
 });
+
+test("a flow owns the addresses of helpers it loads with await import() or a bare import", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "flow-map-"));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  write(
+    "apps/api/src/modules/enroll/enroll.routes.ts",
+    'app.post("/enrollments/courses", h);',
+  );
+  write(
+    "apps/api/src/modules/auth/auth.routes.ts",
+    'app.post("/auth/sign-up", h);',
+  );
+  write(
+    "apps/api/test/flows/setup/flow-app.ts",
+    'export const go = (c) => c.post("/v1/enrollments/courses");',
+  );
+  write(
+    "apps/api/test/flows/setup/sign-up.ts",
+    'client.post("/v1/auth/sign-up");',
+  );
+  write(
+    "apps/api/test/flows/01-a.flow.test.ts",
+    'const { go } = await import("./setup/flow-app.ts");\ngo(client);',
+  );
+  write(
+    "apps/api/test/flows/02-b.flow.test.ts",
+    'import "./setup/sign-up.ts";',
+  );
+  const map = buildFlowMap(root);
+  assert.deepEqual(map.get("enroll"), [
+    "apps/api/test/flows/01-a.flow.test.ts",
+  ]);
+  assert.deepEqual(map.get("auth"), ["apps/api/test/flows/02-b.flow.test.ts"]);
+});
+
+test("app-level use counts even when a module path reaches the same file first", () => {
+  const importers = new Map([
+    [
+      "apps/api/src/lib/x.ts",
+      new Set(["apps/api/src/modules/a/s.ts", "apps/api/src/plugins/z.ts"]),
+    ],
+    ["apps/api/src/modules/a/s.ts", new Set(["apps/api/src/lib/y.ts"])],
+    ["apps/api/src/plugins/z.ts", new Set(["apps/api/src/lib/y.ts"])],
+    ["apps/api/src/lib/y.ts", new Set(["apps/api/src/server.ts"])],
+  ]);
+  assert.equal(
+    modulesReached(importers, "apps/api/src/lib/x.ts").appLevel,
+    true,
+  );
+});

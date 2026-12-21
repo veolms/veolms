@@ -7,7 +7,9 @@ const FLOWS = "apps/api/test/flows";
 const ROUTE_IN_MODULE = /["'`]\/([a-z][a-z0-9-]+)(?:\/|["'`])/g; // only read in *.routes.ts files
 // Any quoted address, with or without /v1: flows also build addresses like `/v1${route}`.
 const ROUTE_IN_FLOW = /["'`]\/(?:v1\/)?([a-z][a-z0-9-]+)/g;
-const RELATIVE_IMPORT = /from\s+["'](\.{1,2}\/[^"']+)["']/g;
+// `from "./x"`, `await import("./x")` and a bare `import "./x"`.
+const RELATIVE_IMPORT =
+  /(?:from\s+|import\s*\(\s*|import\s+)["'](\.{1,2}\/[^"']+)["']/g;
 const MODULE_IMPORT = /src\/modules\/([a-z0-9-]+)\//g;
 
 const sources = (dir, out = []) => {
@@ -81,7 +83,8 @@ export function modulesReached(importers, file) {
   const modules = new Set();
   let apiReached = false;
   let appLevel = false;
-  const seen = new Set([file]);
+  // A file is walked once per way of reaching it: through a module, or not.
+  const seen = new Set([`${file}|false`]);
   const queue = [{ current: file, viaModule: false }];
   while (queue.length > 0) {
     const { current, viaModule } = queue.shift();
@@ -94,13 +97,11 @@ export function modulesReached(importers, file) {
       if (current !== file || moduleName) apiReached = true;
       if (users.length === 0 && !moduleName && !viaModule) appLevel = true;
     }
+    const next = viaModule || Boolean(moduleName);
     for (const user of users) {
-      if (seen.has(user)) continue;
-      seen.add(user);
-      queue.push({
-        current: user,
-        viaModule: viaModule || Boolean(moduleName),
-      });
+      if (seen.has(`${user}|${next}`)) continue;
+      seen.add(`${user}|${next}`);
+      queue.push({ current: user, viaModule: next });
     }
   }
   return { modules, apiReached, appLevel };
