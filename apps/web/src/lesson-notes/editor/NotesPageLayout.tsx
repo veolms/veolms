@@ -1,6 +1,7 @@
 import { EditorContent, type Editor } from "@tiptap/react";
 import type { ReactNode } from "react";
 import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
+import { useNarrowColumn } from "../../components/lesson-editor/useNarrowColumn";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import { NOTE_HAIRLINE_COLOR } from "../blocks";
 import {
@@ -9,7 +10,11 @@ import {
   PublishNoteButton,
   type NoteActionsModel,
 } from "./NotePanel";
-import { NOTES_PAGE_BODY, type NotesPageChrome } from "./NotesPageFrame";
+import {
+  NARROW_NOTES_PAGE_BODY,
+  NOTES_PAGE_BODY,
+  type NotesPageChrome,
+} from "./NotesPageFrame";
 import type { NotesSettingsPanelProps } from "./settings/NotesSettingsPanel";
 
 /** Under the page's top bars: what the tool rail may take of the height. */
@@ -49,7 +54,11 @@ export function NotesPageLayout({
   /** The tools as one row that scrolls sideways, for a phone. */
   phoneTools: ReactNode;
 }) {
+  // The panel is a sheet only on a real phone (the window); the rest of the
+  // phone layout (tools on top, state and Publish at the bottom) follows the
+  // width of the column, so it also applies when a panel squeezes a laptop's.
   const phone = useEditorPhone();
+  const { ref: bodyRef, narrow } = useNarrowColumn();
   const { panelId, panelOpen, onPanelOpenChange, focusPanelToggle } = chrome;
 
   // Focus goes to the part header's panel button.
@@ -74,7 +83,7 @@ export function NotesPageLayout({
 
   return (
     <PartFrame
-      header={chrome.header(headerActions)}
+      header={chrome.header(narrow ? undefined : headerActions)}
       panel={{
         open: panelOpen && !phone,
         width: 340,
@@ -92,16 +101,23 @@ export function NotesPageLayout({
         ),
       }}
     >
-      <div className={NOTES_PAGE_BODY}>
-        <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] max-sm:grid-cols-1 items-start gap-x-6">
-          <div
-            className={`sticky top-0 flex justify-center max-sm:hidden overflow-y-auto rounded-lg border py-1.5 ${NOTE_HAIRLINE_COLOR} [scrollbar-width:thin] ${SIDE_HEIGHT} ${previewing ? "invisible" : ""}`}
-          >
-            {phone ? null : tools}
-          </div>
+      <div
+        ref={bodyRef}
+        className={narrow ? NARROW_NOTES_PAGE_BODY : NOTES_PAGE_BODY}
+      >
+        <div
+          className={`grid items-start gap-x-6 ${narrow ? "grid-cols-1" : "grid-cols-[3.25rem_minmax(0,1fr)]"}`}
+        >
+          {narrow ? null : (
+            <div
+              className={`sticky top-0 flex justify-center overflow-y-auto rounded-lg border py-1.5 ${NOTE_HAIRLINE_COLOR} [scrollbar-width:thin] ${SIDE_HEIGHT} ${previewing ? "invisible" : ""}`}
+            >
+              {tools}
+            </div>
+          )}
 
           <div className="flex min-w-0 flex-col gap-3">
-            {phone && !previewing ? (
+            {narrow && !previewing ? (
               <div
                 data-touch-tools
                 className="sticky top-0 z-10 -mx-4 overflow-x-auto bg-(--main-surface) px-4 py-1 [scrollbar-width:none]"
@@ -126,7 +142,7 @@ export function NotesPageLayout({
           </div>
         </div>
       </div>
-      {phone ? (
+      {narrow ? (
         <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-(--main-surface) px-4 py-2.5">
           <span
             aria-live={panelOpen ? "off" : "polite"}

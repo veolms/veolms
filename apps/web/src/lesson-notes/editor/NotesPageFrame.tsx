@@ -20,6 +20,10 @@ export interface NotesPageChrome {
 export const NOTES_PAGE_BODY =
   "flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8";
 
+/** The same on a phone, and in a column as narrow as one. */
+export const NARROW_NOTES_PAGE_BODY =
+  "flex min-h-full flex-col gap-4 px-4 py-5";
+
 /**
  * The Notes part's frame while the notes are not ready (loading, or could
  * not be opened): the part header stays above them. Without page chrome
