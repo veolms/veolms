@@ -10,6 +10,7 @@ import type {
   AiDecisionPart,
   AiDecisionQuestion,
 } from "../ai/providers/provider.ts";
+import { topicQuestion } from "./veo-agent.replies.ts";
 
 /**
  * What the agent asks Jev (TypeSafe) about a message, and how it reads the
@@ -21,7 +22,7 @@ import type {
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-19.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-22.1";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -90,7 +91,7 @@ export function buildQuestions(options: {
           : {}),
         support:
           "They report a problem with the platform, their account, a course, a video or a payment, ask the support team for help, or send feedback or an idea about the platform.",
-        chat: "A greeting, thanks, a test, small talk, a general question, or anything else that needs no task and no support ticket.",
+        chat: "A greeting, thanks, a test, small talk, a question about how to do something, about their own requests or about you, or wanting to talk to a person.",
       },
     },
     complete: {
@@ -114,6 +115,7 @@ export function buildQuestions(options: {
         "Urgent: money, access or the site is broken right now, a security problem, or a deadline today.",
       ],
     },
+    topic: topicQuestion,
     support_kind: {
       type: "choice",
       instructions: "Is this a problem to solve, or feedback to pass on?",
