@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { buildImportMap, testsFor } from "./import-map.mjs";
@@ -53,4 +56,24 @@ test("plain JavaScript files and the API's test helpers are in the map", () => {
     rbacUsers.some((f) => f.startsWith("apps/api/test/")),
     rbacUsers.join(", "),
   );
+});
+
+test("an import of a file that is gone still leads from the old path to the test", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "import-map-"));
+  fs.mkdirSync(path.join(root, "src"));
+  // like-pattern.ts was renamed or deleted in this change; the test still imports the old name.
+  fs.writeFileSync(
+    path.join(root, "src/like.test.ts"),
+    [
+      'import { like } from "./like-pattern.ts";',
+      'import { plain } from "./plain";',
+      'import { old } from "./old.js";',
+      "",
+    ].join("\n"),
+  );
+  const map = buildImportMap(root, ["src"]);
+  const hits = (file) => testsFor(map, isTest)(file).map((h) => h.test);
+  assert.deepEqual(hits("src/like-pattern.ts"), ["src/like.test.ts"]);
+  assert.deepEqual(hits("src/plain.ts"), ["src/like.test.ts"]);
+  assert.deepEqual(hits("src/old.ts"), ["src/like.test.ts"]);
 });

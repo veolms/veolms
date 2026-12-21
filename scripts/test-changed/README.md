@@ -42,8 +42,9 @@ Docs, reports and other `.md` files need no tests (`noTests` in `rules.json`).
 | `--all`        | Run everything.                                                     |
 | `--base <ref>` | Compare with another commit instead of where the branch left `dev`. |
 
-Every run writes `plan.md`: each chosen test and the reason it was chosen. It also
-writes `report.json` for scripts.
+Every run writes `plan.md`: each chosen test and the reason it was chosen. A run that
+runs tests also writes `report.json` for scripts; `--plan` runs nothing, so it writes
+no report. Each run gets its own folder under `.tmp/test-changed/`.
 
 ## The notes at the end
 

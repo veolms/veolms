@@ -9,6 +9,15 @@ const git = (cwd, args) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+// A file's text at the base commit, or null when it was not there.
+export function readAtBase({ cwd, base, path }) {
+  try {
+    return git(cwd, ["show", `${base}:${path}`]);
+  } catch {
+    return null;
+  }
+}
+
 export function getChanges({ cwd, base }) {
   try {
     const from = base ?? git(cwd, ["merge-base", "origin/dev", "HEAD"]).trim();

@@ -1,8 +1,10 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { atMostTwo, journeyFailures, packageRuns } from "./run.mjs";
+import { atMostTwo, journeyFailures, makeRunDir, packageRuns } from "./run.mjs";
 
 test("journey failures come out of Playwright's JSON report with file, line and clean message", () => {
   const repoRoot = path.resolve("/repo");
@@ -164,4 +166,15 @@ test("at most two test jobs run at once", async () => {
     [1, 2, 3, 4, 5],
   );
   assert.equal(most, 2);
+});
+
+test("two runs started in the same second get their own folders", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "run-dir-"));
+  const first = makeRunDir(base, new Date("2026-12-21T06:30:00.001Z"));
+  const second = makeRunDir(base, new Date("2026-12-21T06:30:00.999Z"));
+  assert.notEqual(first, second);
+  for (const dir of [first, second]) {
+    assert.ok(fs.statSync(dir).isDirectory());
+    assert.match(path.basename(dir), /^2026-12-21T06-30-00-/);
+  }
 });

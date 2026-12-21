@@ -20,6 +20,16 @@ const GROUPS = {
 export const groupOf = (file) =>
   Object.keys(GROUPS).find((group) => matches(file, GROUPS[group])) ?? null;
 
+// What to save as "failed last time": this run's failures, plus saved failures this run did not
+// run. Another run in the same folder may have saved those after this one started.
+export const mergeFailed = ({ onDisk, ran, failed, known }) =>
+  [
+    ...new Set([
+      ...onDisk.map(toRepoPath).filter((t) => !ran.has(t) && known.has(t)),
+      ...failed,
+    ]),
+  ].sort();
+
 export function selectTests({
   changed,
   testsFor,

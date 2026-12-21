@@ -28,6 +28,16 @@ function listSources(dir, out = []) {
   return out;
 }
 
+// The paths a relative import that no longer resolves could have meant. The file was deleted or
+// renamed in this change, and its old path must still lead to the tests that import it.
+function gonePaths(fromFile, specifier) {
+  const target = path.resolve(path.dirname(fromFile), specifier);
+  const bare = target.replace(/\.[cm]?js$/, ""); // "./x.js" can stand for x.ts
+  return SOURCE.test(target) && bare === target
+    ? [target]
+    : [target, `${bare}.ts`, `${bare}.tsx`, path.join(bare, "index.ts")];
+}
+
 export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
   const options = {
     module: ts.ModuleKind.NodeNext,
@@ -41,6 +51,11 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
 
   for (const file of roots.flatMap((r) => listSources(path.join(root, r)))) {
     const from = toRepoPath(path.relative(root, file));
+    const link = (target) => {
+      const key = toRepoPath(target);
+      if (!importers.has(key)) importers.set(key, new Set());
+      importers.get(key).add(from);
+    };
     const { importedFiles } = ts.preProcessFile(
       fs.readFileSync(file, "utf8"),
       true,
@@ -54,16 +69,19 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
         ts.sys,
         cache,
       ).resolvedModule;
+      if (!resolved) {
+        if (fileName.startsWith("."))
+          for (const gone of gonePaths(file, fileName))
+            link(path.relative(root, gone));
+        continue;
+      }
       // isExternalLibraryImport is true for pnpm workspace links too, so the path check below decides.
-      if (!resolved) continue;
       const target = path.relative(
         root,
         fs.realpathSync(resolved.resolvedFileName),
       );
       if (target.startsWith("..") || target.includes("node_modules")) continue;
-      const key = toRepoPath(target);
-      if (!importers.has(key)) importers.set(key, new Set());
-      importers.get(key).add(from);
+      link(target);
     }
   }
   return importers;

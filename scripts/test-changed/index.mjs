@@ -3,12 +3,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { getChanges } from "./changes.mjs";
-import { buildFlowMap, modulesReached } from "./flow-map.mjs";
+import { getChanges, readAtBase } from "./changes.mjs";
+import { baseRoutesOf, buildFlowMap, modulesReached } from "./flow-map.mjs";
 import { buildImportMap, testsFor } from "./import-map.mjs";
 import { formatPlan, formatScreen } from "./output.mjs";
-import { runSelection } from "./run.mjs";
-import { groupOf, selectTests, toRepoPath } from "./select.mjs";
+import { makeRunDir, runSelection } from "./run.mjs";
+import { groupOf, mergeFailed, selectTests, toRepoPath } from "./select.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const { values: flags } = parseArgs({
@@ -24,9 +24,11 @@ const rules = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "rules.json"), "utf8"),
 );
 const lastFile = path.join(repoRoot, ".tmp/test-changed/last.json");
-const lastFailed = fs.existsSync(lastFile)
-  ? JSON.parse(fs.readFileSync(lastFile, "utf8")).failed
-  : [];
+const readLastFailed = () =>
+  fs.existsSync(lastFile)
+    ? JSON.parse(fs.readFileSync(lastFile, "utf8")).failed
+    : [];
+const lastFailed = readLastFailed();
 
 const { base, changed, error } = getChanges({
   cwd: repoRoot,
@@ -62,7 +64,12 @@ const flowsFor = (file) => {
   if (!file.startsWith("apps/api/src/") && !file.startsWith("packages/"))
     return null;
   importers ??= buildImportMap(repoRoot);
-  flowMap ??= buildFlowMap(repoRoot);
+  flowMap ??= buildFlowMap(
+    repoRoot,
+    baseRoutesOf(changed, (file) =>
+      readAtBase({ cwd: repoRoot, base, path: file }),
+    ),
+  );
   const flowsOf = (modules) =>
     [...new Set([...modules].flatMap((m) => flowMap.get(m) ?? []))].sort();
   const reached = modulesReached(importers, file);
@@ -88,10 +95,8 @@ const selection = selectTests({
   onlyFailed: flags.failed,
 });
 
-const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-const runDir = path.join(repoRoot, ".tmp/test-changed", stamp);
+const runDir = makeRunDir(path.join(repoRoot, ".tmp/test-changed"));
 const runDirShown = toRepoPath(path.relative(repoRoot, runDir));
-fs.mkdirSync(runDir, { recursive: true });
 fs.writeFileSync(path.join(runDir, "plan.md"), formatPlan(selection, changed));
 
 if (flags.plan) {
@@ -109,7 +114,18 @@ if (flags.plan) {
   }
   fs.writeFileSync(
     lastFile,
-    JSON.stringify({ failed: [...failed].sort() }, null, 2),
+    JSON.stringify(
+      {
+        failed: mergeFailed({
+          onDisk: readLastFailed(), // read again: another run may have saved since this one started
+          ran: new Set(results.flatMap((r) => r.files)),
+          failed: [...failed],
+          known: new Set(Object.values(allTests).flat()),
+        }),
+      },
+      null,
+      2,
+    ),
   );
   fs.writeFileSync(
     path.join(runDir, "report.json"),

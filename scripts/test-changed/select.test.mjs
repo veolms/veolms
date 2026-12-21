@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { selectTests, toRepoPath } from "./select.mjs";
+import { mergeFailed, selectTests, toRepoPath } from "./select.mjs";
 
 const allTests = {
   apiUnit: [
@@ -217,4 +217,18 @@ test("forceAll runs everything", () => {
   assert.equal(s.runAll, true);
   assert.deepEqual(s.runAllReasons, ["asked with --all"]);
   assert.deepEqual(s.apiUnit, allTests.apiUnit);
+});
+
+test("saving failures keeps one another run saved for a test this run did not run", () => {
+  const known = new Set(["a.test.ts", "b.test.ts", "c.test.ts"]);
+  // This run reran a (now green) and c (still red). b was saved by another run meanwhile.
+  assert.deepEqual(
+    mergeFailed({
+      onDisk: ["a.test.ts", "b.test.ts", "gone.test.ts"],
+      ran: new Set(["a.test.ts", "c.test.ts"]),
+      failed: ["c.test.ts"],
+      known,
+    }),
+    ["b.test.ts", "c.test.ts"],
+  );
 });

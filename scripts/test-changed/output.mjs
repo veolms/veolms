@@ -61,7 +61,10 @@ export function formatScreen(selection, results, runDir, changedCount) {
       lines.push(`PASS ${r.group} ${count(r.files.length, "file")} ${seconds}`);
       continue;
     }
-    const failedFiles = new Set(r.failures.map((f) => f.file ?? f.name)).size;
+    // f.test is the test file to run again; f.file may be a helper two journeys share.
+    const failedFiles = new Set(
+      r.failures.map((f) => f.test ?? f.file ?? f.name),
+    ).size;
     lines.push(
       `FAIL ${r.group} ${failedFiles} of ${count(r.files.length, "file")} ${seconds}`,
     );

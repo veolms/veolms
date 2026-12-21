@@ -18,7 +18,12 @@ function assertionLine(stack, file) {
 
 export default async function* failuresAsJson(source) {
   for await (const event of source) {
-    if (event.type !== "test:fail" || event.data.details?.type === "suite")
+    // "subtestsFailed" only sums up failures already listed one by one. A suite whose hook
+    // threw has no such line of its own, so it stays.
+    if (
+      event.type !== "test:fail" ||
+      event.data.details?.error?.failureType === "subtestsFailed"
+    )
       continue;
     const { name, line, column, details } = event.data;
     const file = toPath(event.data.file);

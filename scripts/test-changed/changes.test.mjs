@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { getChanges } from "./changes.mjs";
+import { getChanges, readAtBase } from "./changes.mjs";
 
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), "test-changed-"));
 const git = (...args) =>
@@ -77,4 +77,10 @@ test("default base is the merge-base with origin/dev; without it, an error", () 
   const result = getChanges({ cwd: repo });
   assert.equal(result.base, null);
   assert.match(result.error, /\S/);
+});
+
+test("a file's text at the base is read back; a file that was not there gives null", () => {
+  assert.equal(readAtBase({ cwd: repo, base, path: "gone.ts" }), "b\n");
+  assert.equal(readAtBase({ cwd: repo, base, path: "edited.ts" }), "c\n");
+  assert.equal(readAtBase({ cwd: repo, base, path: "staged.ts" }), null);
 });

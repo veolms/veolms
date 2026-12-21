@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildFlowMap, modulesReached } from "./flow-map.mjs";
+import { baseRoutesOf, buildFlowMap, modulesReached } from "./flow-map.mjs";
 import { buildImportMap } from "./import-map.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -154,4 +154,64 @@ test("app-level use counts even when a module path reaches the same file first",
     modulesReached(importers, "apps/api/src/lib/x.ts").appLevel,
     true,
   );
+});
+
+test("an address a route file had before the change still leads to the flows that call it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "flow-map-"));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  // The change renamed /navigation/sidenav to /nav/sidenav; an unchanged flow still calls the old one.
+  write(
+    "apps/api/src/modules/navigation/navigation.routes.ts",
+    'app.get("/nav/sidenav", handler);\n',
+  );
+  write(
+    "apps/api/test/flows/47-guards.flow.test.ts",
+    'await get("/v1/navigation/sidenav");\n',
+  );
+  assert.equal(buildFlowMap(root).get("navigation"), undefined);
+  const withBase = buildFlowMap(root, [
+    {
+      module: "navigation",
+      text: 'app.get("/navigation/sidenav", handler);\n',
+    },
+  ]);
+  assert.deepEqual(withBase.get("navigation"), [
+    "apps/api/test/flows/47-guards.flow.test.ts",
+  ]);
+});
+
+test("base route text is read for changed and deleted route files only", () => {
+  const asked = [];
+  const readBase = (file) => {
+    asked.push(file);
+    return file.includes("gone") ? null : `text of ${file}`;
+  };
+  const routes = baseRoutesOf(
+    [
+      { path: "apps/api/src/modules/chat/chat.routes.ts", status: "M" },
+      { path: "apps/api/src/modules/chat/admin/admin.routes.ts", status: "D" },
+      { path: "apps/api/src/modules/quiz/quiz.routes.ts", status: "A" },
+      { path: "apps/api/src/modules/quiz/gone.routes.ts", status: "M" },
+      { path: "apps/api/src/modules/chat/chat.service.ts", status: "M" },
+    ],
+    readBase,
+  );
+  assert.deepEqual(routes, [
+    {
+      module: "chat",
+      text: "text of apps/api/src/modules/chat/chat.routes.ts",
+    },
+    {
+      module: "chat",
+      text: "text of apps/api/src/modules/chat/admin/admin.routes.ts",
+    },
+  ]);
+  assert.deepEqual(asked, [
+    "apps/api/src/modules/chat/chat.routes.ts",
+    "apps/api/src/modules/chat/admin/admin.routes.ts",
+    "apps/api/src/modules/quiz/gone.routes.ts",
+  ]);
 });

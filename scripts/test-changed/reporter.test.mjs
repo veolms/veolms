@@ -57,3 +57,51 @@ test("reporter writes one JSON line per failed test, pointing at the assertion l
     /2 !== 3|Expected values to be strictly equal/,
   );
 });
+
+test("a broken hook is kept as a failure; a suite that only sums up its failed tests is not", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reporter-"));
+  const file = path.join(dir, "hooks.test.mjs");
+  fs.writeFileSync(
+    file,
+    [
+      'import assert from "node:assert/strict";',
+      'import { after, describe, it } from "node:test";',
+      'describe("suite with a bad hook", () => {',
+      '  after(() => { throw new Error("after hook broke"); });',
+      '  it("passes", () => {});',
+      "});",
+      'describe("suite with a bad test", () => {',
+      '  it("fails", () => { assert.equal(1, 2); });',
+      "});",
+      "",
+    ].join("\n"),
+  );
+  const out = path.join(dir, "failures.jsonl");
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--test",
+      `--test-reporter=${reporter}`,
+      `--test-reporter-destination=${out}`,
+      file,
+    ],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    },
+  );
+  assert.equal(run.status, 1);
+  const failures = fs
+    .readFileSync(out, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  assert.deepEqual(failures.map((f) => f.name).sort(), [
+    "fails",
+    "suite with a bad hook",
+  ]);
+  const hook = failures.find((f) => f.name === "suite with a bad hook");
+  assert.equal(path.resolve(hook.file), path.resolve(file));
+  assert.match(hook.message, /after hook broke/);
+});

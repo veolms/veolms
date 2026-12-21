@@ -40,22 +40,35 @@ function withHelpers(file, repoRoot, seen = new Set()) {
   ].join("\n");
 }
 
+const ROUTE_FILE = /^apps\/api\/src\/modules\/([^/]+)\/.*\.routes\.ts$/;
+
+// The text each changed or deleted route file had at the base, as { module, text }.
+export const baseRoutesOf = (changed, readBase) =>
+  changed.flatMap(({ path: file, status }) => {
+    const module = status !== "A" && file.match(ROUTE_FILE)?.[1];
+    const text = module ? readBase(file) : null;
+    return text === null ? [] : [{ module, text }];
+  });
+
 // A flow belongs to a module when it calls an address the module defines, or imports the module.
+// baseRoutes adds the addresses a route file had before the change: a flow that still calls a
+// renamed or removed address is the one that catches the break.
 // shortcut: address matching is by first path segment, so it over-includes, never under-includes.
-export function buildFlowMap(repoRoot) {
+export function buildFlowMap(repoRoot, baseRoutes = []) {
   const owners = new Map();
+  const own = (name, text) => {
+    for (const [, segment] of text.matchAll(ROUTE_IN_MODULE)) {
+      if (!owners.has(segment)) owners.set(segment, new Set());
+      owners.get(segment).add(name);
+    }
+  };
   for (const name of fs.readdirSync(path.join(repoRoot, MODULES))) {
     for (const file of sources(path.join(repoRoot, MODULES, name)).filter((f) =>
       f.endsWith(".routes.ts"),
-    )) {
-      for (const [, segment] of fs
-        .readFileSync(file, "utf8")
-        .matchAll(ROUTE_IN_MODULE)) {
-        if (!owners.has(segment)) owners.set(segment, new Set());
-        owners.get(segment).add(name);
-      }
-    }
+    ))
+      own(name, fs.readFileSync(file, "utf8"));
   }
+  for (const { module, text } of baseRoutes) own(module, text);
   const flowMap = new Map();
   for (const name of fs
     .readdirSync(path.join(repoRoot, FLOWS))

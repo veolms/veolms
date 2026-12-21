@@ -22,6 +22,13 @@ const NODE_GROUPS = {
   },
 };
 
+// One folder per run. mkdtemp adds random letters, so two runs in the same second never share one.
+export function makeRunDir(baseDir, now = new Date()) {
+  fs.mkdirSync(baseDir, { recursive: true });
+  const stamp = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  return fs.mkdtempSync(path.join(baseDir, `${stamp}-`));
+}
+
 function runNode(args, { cwd, env, log }) {
   const fd = fs.openSync(log, "a");
   return new Promise((resolve) => {

@@ -156,3 +156,29 @@ test("the plan lists each changed file and the import chain behind a unit test",
     /apps\/api\/src\/lib\/a\.ts -> apps\/api\/src\/lib\/b\.ts/,
   );
 });
+
+test("two journeys that fail inside the same helper count as two failed files", () => {
+  const journeys = [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/05-staff-area.spec.ts",
+  ];
+  const failing = [
+    {
+      group: "journeys",
+      files: journeys,
+      ok: false,
+      seconds: 9,
+      failures: journeys.map((test) => ({
+        name: "opens",
+        file: "apps/web/tests/journeys/support/test.ts",
+        test,
+        line: 3,
+        message: "boom",
+      })),
+      log: `${runDir}/logs/journeys.log`,
+    },
+  ];
+  const text = formatScreen({ ...empty, journeys }, failing, runDir, 1);
+  assert.match(text, /^FAIL journeys 2 of 2 files 9\.0s$/m);
+  assert.ok(text.includes("apps/web/tests/journeys/support/test.ts:3"));
+});
