@@ -81,6 +81,7 @@ export function StudentCourseAccessModal({
       icon={Prohibit}
       iconWeight="regular"
       tone="danger"
+      appearance="loginCard"
       title="Revoke access to this course?"
       description={
         course.refundable
