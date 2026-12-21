@@ -95,16 +95,23 @@ export function selectTests({
       for (const test of [...area.flows, ...area.journeys])
         add(test, `rule "${area.name}" covers ${file}`);
     }
+    let webOnly = file.startsWith("apps/web/src/");
     if (file.startsWith("packages/contracts/")) {
       for (const test of allTests.flows)
         add(test, `contracts changed: ${file}`);
-    } else if (
-      areas.length === 0 &&
-      (file.startsWith("apps/api/") || file.startsWith("packages/"))
-    ) {
-      const found = flowsFor?.(file) ?? null; // null: cannot tell which flows use it
+    } else if (file.startsWith("apps/api/") || file.startsWith("packages/")) {
+      // null: cannot tell which flows use it. Without a finder, a matching rule is enough.
+      const found = flowsFor
+        ? flowsFor(file)
+        : areas.length > 0
+          ? { flows: [], via: "" }
+          : null;
       if (found) {
         for (const test of found.flows) add(test, `${file} is ${found.via}`);
+        webOnly ||=
+          Boolean(flowsFor) &&
+          file.startsWith("packages/") &&
+          found.flows.length === 0;
       } else {
         result.ruleMissing.push(file);
         for (const test of allTests.flows)
@@ -114,10 +121,7 @@ export function selectTests({
           );
       }
     }
-    if (
-      file.startsWith("apps/web/src/") &&
-      !areas.some((area) => area.journeys.length > 0)
-    ) {
+    if (webOnly && !areas.some((area) => area.journeys.length > 0)) {
       result.notCoveredByJourney.push(file);
     }
   }

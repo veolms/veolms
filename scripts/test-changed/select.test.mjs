@@ -106,6 +106,37 @@ test("a file the API never uses runs no flows and is not reported", () => {
   assert.deepEqual(s.ruleMissing, []);
 });
 
+test("a package with its own journey rule still gets the flows that use it", () => {
+  const s = pick(["packages/notes/src/x.ts"], {
+    rules: {
+      ...rules,
+      areas: [
+        {
+          name: "notes",
+          paths: ["packages/notes/**"],
+          flows: [],
+          journeys: ["apps/web/tests/journeys/19-lesson-notes.spec.ts"],
+        },
+      ],
+    },
+    flowsFor: () => ({
+      flows: ["apps/api/test/flows/10-chat.flow.test.ts"],
+      via: "used by API modules chat",
+    }),
+  });
+  assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
+  assert.deepEqual(s.journeys, [
+    "apps/web/tests/journeys/19-lesson-notes.spec.ts",
+  ]);
+});
+
+test("a web-only package with no journey rule is reported as not covered", () => {
+  const s = pick(["packages/web-core/src/x.js"], {
+    flowsFor: () => ({ flows: [], via: "not used by the API" }),
+  });
+  assert.deepEqual(s.notCoveredByJourney, ["packages/web-core/src/x.js"]);
+});
+
 test("unmapped web file is reported and runs no journeys", () => {
   const s = pick(["apps/web/src/x/Y.tsx"]);
   assert.deepEqual(s.journeys, []);
