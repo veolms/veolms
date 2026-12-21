@@ -76,6 +76,16 @@ describe("PlayerController.haptic", () => {
     assert.deepEqual(vibrations, []);
   });
 
+  it("does not throw when the page's handler throws", (t) => {
+    t.mock.method(console, "warn", () => undefined);
+    const controller = new PlayerController(createStubEngine());
+    controller.setHapticHandler(() => {
+      throw new Error("handler failed");
+    });
+    assert.doesNotThrow(() => controller.haptic("tick", 45));
+    assert.deepEqual(vibrations, []);
+  });
+
   it("vibrates again once the handler is taken away", () => {
     const controller = new PlayerController(createStubEngine());
     const effects: PlayerHapticEffect[] = [];

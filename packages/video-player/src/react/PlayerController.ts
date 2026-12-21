@@ -1182,11 +1182,16 @@ export class PlayerController {
 
   /**
    * Plays the feedback for a gesture: the page's handler when it gave one,
-   * otherwise the browser's vibration for `fallbackMs`.
+   * otherwise the browser's vibration for `fallbackMs`. Never throws, so a
+   * failing handler cannot stop the gesture that called it.
    */
   haptic(effect: PlayerHapticEffect, fallbackMs: number): void {
     if (this.#hapticHandler) {
-      this.#hapticHandler(effect, fallbackMs);
+      try {
+        this.#hapticHandler(effect, fallbackMs);
+      } catch (error) {
+        console.warn("[VideoPlayer] onHaptic failed:", error);
+      }
       return;
     }
     if (typeof navigator !== "undefined") navigator.vibrate?.(fallbackMs);
