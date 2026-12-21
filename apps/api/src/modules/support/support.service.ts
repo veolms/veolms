@@ -182,7 +182,7 @@ export function createSupportService({
   }
 
   /**
-   * `options` is for the VeoLMS Agent only (it is no part of the HTTP
+   * `options` is for the Veo Agent only (it is no part of the HTTP
    * body): it sets the priority and has the ticket routed to a support
    * person by its category, logged as `actorId`'s doing.
    */
@@ -280,7 +280,7 @@ export function createSupportService({
               ticketNumber: Number(ticket.number),
               ticketKind: kind,
               ticketTitle: title.slice(0, 200),
-              assignedByName: "VeoLMS Agent",
+              assignedByName: "Veo Agent",
             },
           });
         }

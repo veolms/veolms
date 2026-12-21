@@ -4,7 +4,7 @@ import type {
   VeoAgentProposalState,
 } from "@veolms/database";
 
-/** Everything the VeoLMS Agent keeps: its chats, cards and audit trail. */
+/** Everything the Veo Agent keeps: its chats, cards and audit trail. */
 
 export async function findConversationByUser(
   database: DatabaseExecutor,

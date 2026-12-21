@@ -279,7 +279,7 @@ function useBefore(until: string | null): boolean {
 }
 
 /**
- * The VeoLMS Agent's answer to one message: what it understood as a card
+ * The Veo Agent's answer to one message: what it understood as a card
  * (a task or a support ticket) to Confirm, Edit or Cancel, a question with
  * buttons, or what was made with a link and Undo. Nothing exists until
  * Confirm; the agent only reads and proposes.

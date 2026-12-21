@@ -1,5 +1,5 @@
 /**
- * The VeoLMS Agent, through the real API: anyone chats with it, it reads
+ * The Veo Agent, through the real API: anyone chats with it, it reads
  * what they write with Jev (TypeSafe) (a fake here: no network, no
  * cost), shows a card, and makes nothing until Confirm. Team members get
  * tasks and support tickets; a learner only support tickets, for

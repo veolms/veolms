@@ -81,7 +81,7 @@ export function buildQuestions(options: {
     intent: {
       type: "choice",
       instructions:
-        "What does this person want from the VeoLMS Agent? Judge only the message and files from the person.",
+        "What does this person want from the Veo Agent? Judge only the message and files from the person.",
       options: {
         ...(options.canMakeTasks
           ? {
@@ -170,7 +170,7 @@ export function buildInput(parts: {
   const input: AiDecisionPart[] = [
     {
       kind: "text",
-      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the VeoLMS Agent:\n${parts.text || "(no words)"}`,
+      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the Veo Agent:\n${parts.text || "(no words)"}`,
     },
   ];
   for (const file of parts.fileTexts) {
