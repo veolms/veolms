@@ -3,7 +3,9 @@ import {
   supportStatusFitsKind,
   type SupportEvent,
   type SupportPerson,
+  type SupportRoutesResponse,
   type SupportTeamResponse,
+  type SupportTicketCategory,
   type SupportTicketStaff,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
@@ -15,6 +17,7 @@ import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
 import * as staffRepository from "./support-staff.repository.ts";
+import { supportRoutingRepository } from "./support-routing.ts";
 import { iso, markdownToPlainText } from "./support.text.ts";
 
 const notFound = () =>
@@ -252,6 +255,44 @@ export function createSupportStaffService({
     return { members };
   }
 
+  /** Who each category goes to; people who left the team are left out. */
+  async function listRoutes(): Promise<SupportRoutesResponse> {
+    const [rows, team] = await Promise.all([
+      supportRoutingRepository.listRoutes(database),
+      teamIds(),
+    ]);
+    const routes = new Map<SupportTicketCategory, string[]>();
+    for (const row of rows) {
+      if (!team.includes(row.user_id)) continue;
+      const category = row.category as SupportTicketCategory;
+      routes.set(category, [...(routes.get(category) ?? []), row.user_id]);
+    }
+    return {
+      routes: [...routes].map(([category, userIds]) => ({ category, userIds })),
+    };
+  }
+
+  async function setRoute(
+    category: SupportTicketCategory,
+    userIds: readonly string[],
+  ): Promise<SupportRoutesResponse> {
+    const ids = [...new Set(userIds)];
+    const team = await teamIds();
+    if (ids.some((id) => !team.includes(id))) {
+      throw httpError(
+        400,
+        "INVALID_ASSIGNEE",
+        "Only members of the support team can be assigned.",
+      );
+    }
+    await database
+      .transaction()
+      .execute((trx) =>
+        supportRoutingRepository.replaceRoute(trx, category, ids),
+      );
+    return await listRoutes();
+  }
+
   /**
    * A note can be changed by whoever wrote it, or an admin. A reply went out
    * under its author's name, so only the author may reword it.
@@ -353,6 +394,8 @@ export function createSupportStaffService({
     staffSection,
     updateTicket,
     listTeam,
+    listRoutes,
+    setRoute,
     editMessage,
     pinNote,
     deleteMessage,

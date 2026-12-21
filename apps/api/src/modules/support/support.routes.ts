@@ -10,6 +10,9 @@ import {
   supportMessageParamsSchema,
   supportNoteParamsSchema,
   supportTeamResponseSchema,
+  supportRouteParamsSchema,
+  supportRoutesResponseSchema,
+  updateSupportRouteRequestSchema,
   updateSupportMessageRequestSchema,
   supportAdminListResponseSchema,
   supportAdminStatsResponseSchema,
@@ -272,6 +275,53 @@ const supportRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listTeam,
+  );
+
+  app.get(
+    "/support/admin/routes",
+    {
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "listSupportRoutes",
+        tags,
+        summary: "Who new tickets of each category go to",
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.listRoutes,
+  );
+
+  app.put(
+    "/support/admin/routes/:category",
+    {
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "setSupportRoute",
+        tags,
+        summary: "Set who new tickets of a category go to",
+        description:
+          "Replaces the people for this category; an empty list clears it. Everyone listed needs support.manage.",
+        params: supportRouteParamsSchema,
+        body: updateSupportRouteRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          400: errorResponse("Invalid category or person"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.setRoute,
   );
 
   app.get(

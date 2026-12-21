@@ -950,6 +950,8 @@ export function createSupportService({
     pinNote,
     deleteMessage,
     listTeam: staff.listTeam,
+    listRoutes: staff.listRoutes,
+    setRoute: staff.setRoute,
     listForStaff,
     statsForStaff,
     uploadAttachment,
