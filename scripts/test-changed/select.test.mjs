@@ -3,10 +3,19 @@ import { test } from "node:test";
 import { selectTests, toRepoPath } from "./select.mjs";
 
 const allTests = {
-  apiUnit: ["apps/api/src/modules/x/x.service.test.ts", "apps/api/src/lib/y.test.ts"],
+  apiUnit: [
+    "apps/api/src/modules/x/x.service.test.ts",
+    "apps/api/src/lib/y.test.ts",
+  ],
   playerUnit: ["packages/video-player/src/p.test.ts"],
-  flows: ["apps/api/test/flows/01-sign-in.flow.test.ts", "apps/api/test/flows/10-chat.flow.test.ts"],
-  journeys: ["apps/web/tests/journeys/01-sign-in.spec.ts", "apps/web/tests/journeys/15-chat-mentions.spec.ts"],
+  flows: [
+    "apps/api/test/flows/01-sign-in.flow.test.ts",
+    "apps/api/test/flows/10-chat.flow.test.ts",
+  ],
+  journeys: [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/15-chat-mentions.spec.ts",
+  ],
 };
 
 const rules = {
@@ -58,8 +67,11 @@ test("lockfile change runs everything", () => {
 test("helper two levels up selects its test with the import chain as reason", () => {
   const s = pick(["apps/api/src/lib/a.ts"]);
   assert.deepEqual(s.apiUnit, ["apps/api/src/modules/x/x.service.test.ts"]);
-  const why = s.reasons.get("apps/api/src/modules/x/x.service.test.ts").join(" ");
-  for (const file of chain) assert.ok(why.includes(file), `reason mentions ${file}`);
+  const why = s.reasons
+    .get("apps/api/src/modules/x/x.service.test.ts")
+    .join(" ");
+  for (const file of chain)
+    assert.ok(why.includes(file), `reason mentions ${file}`);
 });
 
 test("unmapped api file runs all flows and is reported", () => {
@@ -67,6 +79,31 @@ test("unmapped api file runs all flows and is reported", () => {
   assert.deepEqual(s.flows, allTests.flows);
   assert.deepEqual(s.ruleMissing, ["apps/api/src/modules/zzz/z.ts"]);
   assert.equal(s.runAll, false);
+});
+
+test("flowsFor narrows flows to the modules that use a helper", () => {
+  const s = pick(["apps/api/src/lib/h.ts"], {
+    flowsFor: () => ({
+      flows: ["apps/api/test/flows/10-chat.flow.test.ts"],
+      via: "used by module chat",
+    }),
+  });
+  assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
+  assert.deepEqual(s.ruleMissing, []);
+  assert.ok(
+    s.reasons
+      .get("apps/api/test/flows/10-chat.flow.test.ts")
+      .join(" ")
+      .includes("used by module chat"),
+  );
+});
+
+test("a file the API never uses runs no flows and is not reported", () => {
+  const s = pick(["packages/video-player/src/x.ts"], {
+    flowsFor: () => ({ flows: [], via: "not used by the API" }),
+  });
+  assert.deepEqual(s.flows, []);
+  assert.deepEqual(s.ruleMissing, []);
 });
 
 test("unmapped web file is reported and runs no journeys", () => {
@@ -78,7 +115,9 @@ test("unmapped web file is reported and runs no journeys", () => {
 test("area rule picks its flows and journeys", () => {
   const s = pick(["apps/web/src/chat/Composer.tsx"]);
   assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
-  assert.deepEqual(s.journeys, ["apps/web/tests/journeys/15-chat-mentions.spec.ts"]);
+  assert.deepEqual(s.journeys, [
+    "apps/web/tests/journeys/15-chat-mentions.spec.ts",
+  ]);
   assert.deepEqual(s.notCoveredByJourney, []);
 });
 
@@ -89,7 +128,10 @@ test("contracts change runs all flows", () => {
 });
 
 test("changed test file runs itself", () => {
-  const s = pick(["apps/api/src/lib/y.test.ts", "apps/web/tests/journeys/01-sign-in.spec.ts"]);
+  const s = pick([
+    "apps/api/src/lib/y.test.ts",
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+  ]);
   assert.deepEqual(s.apiUnit, ["apps/api/src/lib/y.test.ts"]);
   assert.deepEqual(s.journeys, ["apps/web/tests/journeys/01-sign-in.spec.ts"]);
 });
@@ -102,7 +144,8 @@ test("last failures run again", () => {
 test("docs and reports need no tests", () => {
   const s = pick(["docs/a.md", "reports/b.md"]);
   assert.equal(s.runAll, false);
-  for (const list of [s.apiUnit, s.playerUnit, s.flows, s.journeys]) assert.deepEqual(list, []);
+  for (const list of [s.apiUnit, s.playerUnit, s.flows, s.journeys])
+    assert.deepEqual(list, []);
   assert.deepEqual(s.noTestsNeeded, ["docs/a.md", "reports/b.md"]);
 });
 

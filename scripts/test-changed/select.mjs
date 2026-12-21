@@ -3,7 +3,8 @@ import path from "node:path";
 
 export const toRepoPath = (p) => p.replaceAll("\\", "/").replace(/^\.\//, "");
 
-const matches = (file, globs = []) => globs.some((glob) => path.posix.matchesGlob(file, glob));
+const matches = (file, globs = []) =>
+  globs.some((glob) => path.posix.matchesGlob(file, glob));
 
 const GROUPS = {
   apiUnit: ["apps/api/src/**/*.test.ts"],
@@ -18,6 +19,7 @@ export const groupOf = (file) =>
 export function selectTests({
   changed,
   testsFor,
+  flowsFor,
   rules,
   lastFailed = [],
   allTests,
@@ -25,7 +27,12 @@ export function selectTests({
   forceAllReason,
   onlyFailed = false,
 }) {
-  const picked = { apiUnit: new Set(), playerUnit: new Set(), flows: new Set(), journeys: new Set() };
+  const picked = {
+    apiUnit: new Set(),
+    playerUnit: new Set(),
+    flows: new Set(),
+    journeys: new Set(),
+  };
   const reasons = new Map();
   const result = {
     runAll: false,
@@ -43,10 +50,14 @@ export function selectTests({
     if (!reasons.get(test).includes(why)) reasons.get(test).push(why);
   };
   const finish = () => {
-    for (const group of Object.keys(picked)) result[group] = [...picked[group]].sort();
+    for (const group of Object.keys(picked))
+      result[group] = [...picked[group]].sort();
     return result;
   };
-  const failedAgain = () => lastFailed.forEach((test) => add(toRepoPath(test), "failed in the last run"));
+  const failedAgain = () =>
+    lastFailed.forEach((test) =>
+      add(toRepoPath(test), "failed in the last run"),
+    );
 
   if (onlyFailed) {
     failedAgain();
@@ -54,13 +65,16 @@ export function selectTests({
   }
 
   const files = changed.map((c) => ({ ...c, path: toRepoPath(c.path) }));
-  if (forceAll) result.runAllReasons.push(forceAllReason ?? "asked to run everything");
+  if (forceAll)
+    result.runAllReasons.push(forceAllReason ?? "asked to run everything");
   for (const { path: file } of files) {
-    if (matches(file, rules.runAll)) result.runAllReasons.push(`${file} changed`);
+    if (matches(file, rules.runAll))
+      result.runAllReasons.push(`${file} changed`);
   }
   if (result.runAllReasons.length > 0) {
     result.runAll = true;
-    for (const group of Object.keys(picked)) result[group] = [...allTests[group]];
+    for (const group of Object.keys(picked))
+      result[group] = [...allTests[group]];
     return result;
   }
 
@@ -73,19 +87,34 @@ export function selectTests({
       result.noTestsNeeded.push(file);
       continue;
     }
-    for (const hit of testsFor(file)) add(hit.test, `uses the changed file through ${hit.chain.join(" -> ")}`);
+    for (const hit of testsFor(file))
+      add(hit.test, `uses the changed file through ${hit.chain.join(" -> ")}`);
 
     const areas = rules.areas.filter((area) => matches(file, area.paths));
     for (const area of areas) {
-      for (const test of [...area.flows, ...area.journeys]) add(test, `rule "${area.name}" covers ${file}`);
+      for (const test of [...area.flows, ...area.journeys])
+        add(test, `rule "${area.name}" covers ${file}`);
     }
     if (file.startsWith("packages/contracts/")) {
-      for (const test of allTests.flows) add(test, `contracts changed: ${file}`);
-    } else if (areas.length === 0 && (file.startsWith("apps/api/") || file.startsWith("packages/"))) {
-      result.ruleMissing.push(file);
-      for (const test of allTests.flows) add(test, `no rule for ${file}, so every flow test runs`);
+      for (const test of allTests.flows)
+        add(test, `contracts changed: ${file}`);
+    } else if (
+      areas.length === 0 &&
+      (file.startsWith("apps/api/") || file.startsWith("packages/"))
+    ) {
+      const found = flowsFor?.(file) ?? null; // null: cannot tell which flows use it
+      if (found) {
+        for (const test of found.flows) add(test, `${file} is ${found.via}`);
+      } else {
+        result.ruleMissing.push(file);
+        for (const test of allTests.flows)
+          add(test, `no rule for ${file}, so every flow test runs`);
+      }
     }
-    if (file.startsWith("apps/web/src/") && !areas.some((area) => area.journeys.length > 0)) {
+    if (
+      file.startsWith("apps/web/src/") &&
+      !areas.some((area) => area.journeys.length > 0)
+    ) {
       result.notCoveredByJourney.push(file);
     }
   }

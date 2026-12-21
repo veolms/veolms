@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { getChanges } from "./changes.mjs";
+import { buildFlowMap, modulesReached } from "./flow-map.mjs";
 import { buildImportMap, testsFor } from "./import-map.mjs";
 import { formatPlan, formatScreen } from "./output.mjs";
 import { runSelection } from "./run.mjs";
@@ -50,15 +51,35 @@ for (const file of new Set(
 }
 for (const group of Object.keys(allTests)) allTests[group].sort();
 
-let findTests; // the import map takes a few seconds, so it is built only when needed
+// The import map and flow map take a few seconds, so they are built only when needed.
+let importers;
+let flowMap;
 const lazyTestsFor = (file) => {
-  findTests ??= testsFor(buildImportMap(repoRoot), (p) => groupOf(p) !== null);
-  return findTests(file);
+  importers ??= buildImportMap(repoRoot);
+  return testsFor(importers, (p) => groupOf(p) !== null)(file);
+};
+const flowsFor = (file) => {
+  if (!file.startsWith("apps/api/src/") && !file.startsWith("packages/"))
+    return null;
+  importers ??= buildImportMap(repoRoot);
+  flowMap ??= buildFlowMap(repoRoot);
+  const flowsOf = (modules) =>
+    [...new Set([...modules].flatMap((m) => flowMap.get(m) ?? []))].sort();
+  const own = file.match(/^apps\/api\/src\/modules\/([^/]+)\//)?.[1];
+  if (own) return { flows: flowsOf([own]), via: `part of API module ${own}` };
+  const reached = modulesReached(importers, file);
+  if (reached.appLevel) return null;
+  if (!reached.apiReached) return { flows: [], via: "not used by the API" };
+  return {
+    flows: flowsOf(reached.modules),
+    via: `used by API modules ${[...reached.modules].sort().join(", ")}`,
+  };
 };
 
 const selection = selectTests({
   changed,
   testsFor: lazyTestsFor,
+  flowsFor,
   rules,
   lastFailed,
   allTests,
