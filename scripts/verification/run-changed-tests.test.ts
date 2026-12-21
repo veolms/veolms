@@ -27,6 +27,7 @@ import {
   loadConfig,
   matchesGlob,
   normalizeFailurePath,
+  stripAnsi,
 } from "./run-changed-tests.ts";
 
 const RUNNER_PATH = fileURLToPath(
@@ -157,6 +158,33 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<void> {
     }
   }
   throw new Error(`Timed out waiting for ${filePath}`);
+}
+
+function readPidFile(filePath: string): number {
+  const raw = readFileSync(filePath, "utf8").trim();
+  const pid = Number(raw);
+  assert.ok(
+    Number.isInteger(pid) && pid > 0,
+    `expected a positive integer pid in ${filePath}, got ${JSON.stringify(raw)}`,
+  );
+  return pid;
+}
+
+async function waitForPidFile(
+  filePath: string,
+  timeoutMs: number,
+): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const raw = readFileSync(filePath, "utf8").trim();
+      if (/^[1-9]\d*$/u.test(raw)) return Number(raw);
+    } catch {
+      // Not published yet.
+    }
+    await delay(20);
+  }
+  throw new Error(`Timed out waiting for a valid pid in ${filePath}`);
 }
 
 test("globs respect segment boundaries and leading directories", () => {
@@ -1646,6 +1674,8 @@ test("invalid CLI options fail early with exit code 2", async () => {
     [["--bogus"], /Unknown argument/u],
     [["--concurrency", "0"], /positive integer/u],
     [["--timeout", "nope"], /positive number of seconds/u],
+    [["--timeout", "99999999999"], /must be at most 2147483 seconds/u],
+    [["--timeout", "9".repeat(310)], /positive number of seconds/u],
     [["--quiet", "--verbose"], /cannot be used together/u],
     [["--plan", "--list-tests"], /cannot be used together/u],
     [["--format", "xml"], /human.*ai/u],
@@ -2605,6 +2635,40 @@ test("config validation rejects malformed runner and mapping schemas", async () 
       { ...base, excluded: [{ pattern: "**/*.md" }] },
       /excluded\[0\]\.reason must be a non-empty string/u,
     ],
+    [
+      { ...base, timeoutMs: 2_147_483_648 },
+      /timeoutMs must be a positive integer no greater than 2147483647/u,
+    ],
+    [
+      { ...base, killGraceMs: 2_147_483_648 },
+      /killGraceMs must be a non-negative integer no greater than 2147483647/u,
+    ],
+    [
+      {
+        ...base,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: ["node", "--test", "{test}"],
+            timeoutMs: 2_147_483_648,
+          },
+        },
+      },
+      /timeoutMs must be a positive integer no greater than 2147483647/u,
+    ],
+    [
+      {
+        ...base,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: ["node", "--test", "{test}"],
+            pathEscaping: "regex",
+          },
+        },
+      },
+      /pathEscaping must be "none" or "node-glob"/u,
+    ],
   ];
 
   const repoRoot = await makeTempDir("config-schema");
@@ -2696,6 +2760,26 @@ test(
     const barrier = await readFile(path.join(repoRoot, "barrier.txt"), "utf8");
     const names = barrier.trim().split("\n").sort();
     assert.deepEqual(names, ["one", "two"]);
+  },
+);
+
+test(
+  "ANSI stripping stays linear on repeated unterminated escape introducers",
+  { timeout: 10_000 },
+  () => {
+    assert.equal(stripAnsi("\u001B[31mred\u001B[0m"), "red");
+    assert.equal(stripAnsi("\u001B]0;title\u0007done"), "done");
+    assert.equal(stripAnsi("a\u001B]still-open"), "a\u001B]still-open");
+    // An unterminated OSC must not hide later CSI sequences.
+    assert.equal(
+      stripAnsi("\u001B]open\n\u001B[31mℹ tests 1\u001B[0m"),
+      "\u001B]open\nℹ tests 1",
+    );
+    // Many unterminated OSC introducers: a backtracking regex scans the whole
+    // remainder for each introducer (quadratic) instead of once.
+    const payload = "\u001B]".repeat(50_000);
+    assert.equal(stripAnsi(payload), payload);
+    assert.equal(stripAnsi(`${payload}\u001B[31mok\u001B[0m`), `${payload}ok`);
   },
 );
 
@@ -2795,6 +2879,54 @@ test("a changed test file whose name contains glob metacharacters is selected an
   const { report } = await readLatestReport(repoRoot);
   const selected = report.execution.testResults.map((entry) => entry.testFile);
   assert.deepEqual(selected, ["src/a[1].test.mjs"]);
+  assert.equal(report.execution.testResults[0].status, "passed");
+  assert.equal(report.summary.tests.passed, 1);
+});
+
+test("node --test runs a bracket-named test file when literal path escaping is configured", async () => {
+  const initialTest =
+    'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("literal bracket file", () => assert.equal(1, 1));\n';
+  const repoRoot = await initGitRepo("node-test-meta-filename", {
+    ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+    "package.json": JSON.stringify({
+      name: "runner-node-test-meta-fixture",
+      private: true,
+      type: "module",
+    }),
+    "src/a[1].test.mjs": initialTest,
+    "src/source.ts": "export const source = 1;\n",
+    "config.json": JSON.stringify({
+      tempDir: ".tmp",
+      runners: {
+        unit: {
+          packageDir: ".",
+          command: ["node", "--test", "{test}"],
+          pathEscaping: "node-glob",
+        },
+      },
+      mappings: [
+        {
+          id: "self-tests",
+          runner: "unit",
+          source: "src/**/*.test.mjs",
+          tests: ["{path}"],
+        },
+      ],
+    }),
+  });
+  await writeRepoFiles(repoRoot, {
+    "src/a[1].test.mjs": `${initialTest}// modified\n`,
+  });
+
+  // node --test expands path arguments as glob patterns, so the unescaped
+  // bracket name would match no file. Literal escaping must run this file.
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 0, result.stderr);
+  const { report } = await readLatestReport(repoRoot);
+  assert.deepEqual(
+    report.execution.testResults.map((entry) => entry.testFile),
+    ["src/a[1].test.mjs"],
+  );
   assert.equal(report.execution.testResults[0].status, "passed");
   assert.equal(report.summary.tests.passed, 1);
 });
@@ -3023,7 +3155,9 @@ test(
 test(
   "a run terminates the pipe-holding task even after its leader exits",
   {
-    skip: process.platform === "win32",
+    // The fixture reads the process-group id from /proc/self/stat, which is
+    // Linux-only.
+    skip: process.platform !== "linux",
   },
   async () => {
     const repoRoot = await initGitRepo("leader-exit-pipe", {
@@ -3041,7 +3175,7 @@ test(
       // leader's pid, read from /proc), which is exactly the process whose
       // exit status the runner's termination guard keys off.
       "spawner.mjs":
-        'import { spawn } from "node:child_process";\nimport { readFileSync, writeFileSync } from "node:fs";\nconst statText = readFileSync("/proc/self/stat", "utf8");\nconst fields = statText.slice(statText.lastIndexOf(")") + 2).split(" ");\nconst pgrp = fields[2] ?? "0";\nconst child = spawn(process.execPath, ["-e", "require(\\\'node:fs\\\').writeFileSync(\\\'grandchild-started.txt\\\', \\\'yes\\\'); setInterval(() => {}, 1000)"], {\n  stdio: "inherit",\n});\nchild.unref();\nwriteFileSync("grandchild.pid", String(child.pid));\nwriteFileSync("leader.pid", pgrp);\nprocess.exit(0);\n',
+        'import { spawn } from "node:child_process";\nimport { readFileSync, renameSync, writeFileSync } from "node:fs";\nconst writePid = (name, value) => {\n  writeFileSync(`${name}.tmp`, String(value));\n  renameSync(`${name}.tmp`, name);\n};\nconst statText = readFileSync("/proc/self/stat", "utf8");\nconst fields = statText.slice(statText.lastIndexOf(")") + 2).split(" ");\nconst pgrp = fields[2] ?? "0";\nconst child = spawn(process.execPath, ["-e", "require(\\\'node:fs\\\').writeFileSync(\\\'grandchild-started.txt\\\', \\\'yes\\\'); setInterval(() => {}, 1000)"], {\n  stdio: "inherit",\n});\nchild.unref();\nwritePid("grandchild.pid", child.pid);\nwritePid("leader.pid", pgrp);\nprocess.exit(0);\n',
       "src/source.ts": "export const source = 1;\n",
       "config.json": JSON.stringify({
         tempDir: ".tmp",
@@ -3117,13 +3251,19 @@ test(
       });
 
       // The grandchild marker proves the spawner ran and the grandchild holds
-      // the pipe. leader.pid is the pid of the runner's direct child (the
-      // pnpm leader); wait until it is actually gone so SIGTERM arrives only
+      // the pipe. Capture and validate its pid as soon as the spawner writes
+      // it so cleanup can still kill it if a later wait or assertion fails.
+      // leader.pid is the pid of the runner's direct child (the pnpm
+      // leader); wait until it is actually gone so SIGTERM arrives only
       // after the leader has exited while its descendant keeps the pipe open.
       await waitForFile(path.join(repoRoot, "grandchild-started.txt"), 20_000);
-      await waitForFile(path.join(repoRoot, "leader.pid"), 20_000);
-      const leaderPid = Number(
-        readFileSync(path.join(repoRoot, "leader.pid"), "utf8").trim(),
+      grandchildPid = await waitForPidFile(
+        path.join(repoRoot, "grandchild.pid"),
+        20_000,
+      );
+      const leaderPid = await waitForPidFile(
+        path.join(repoRoot, "leader.pid"),
+        20_000,
       );
       const waitForLeaderExit = async (timeoutMs: number) => {
         const deadline = Date.now() + timeoutMs;
@@ -3144,9 +3284,6 @@ test(
         `expected 143 after SIGTERM; stdout: ${outcome.stdout} stderr: ${outcome.stderr}`,
       );
 
-      grandchildPid = Number(
-        readFileSync(path.join(repoRoot, "grandchild.pid"), "utf8").trim(),
-      );
       assert.equal(
         processAlive(grandchildPid),
         false,
@@ -3170,9 +3307,19 @@ test(
           // Ignore the cleanup rejection; the original error propagates.
         }
       }
-      if (grandchildPid !== undefined && processAlive(grandchildPid)) {
+      let cleanupPid = grandchildPid;
+      if (cleanupPid === undefined) {
+        // A failure before grandchildPid was assigned must still clean up the
+        // descendant if the spawner already wrote its pid file.
         try {
-          process.kill(grandchildPid, "SIGKILL");
+          cleanupPid = readPidFile(path.join(repoRoot, "grandchild.pid"));
+        } catch {
+          cleanupPid = undefined;
+        }
+      }
+      if (cleanupPid !== undefined && processAlive(cleanupPid)) {
+        try {
+          process.kill(cleanupPid, "SIGKILL");
         } catch {
           // Already gone.
         }

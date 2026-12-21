@@ -15,6 +15,10 @@
  *     packageDir: package directory containing package.json,
  *     command: argument array with a "{test}" placeholder for the test file
  *       path relative to packageDir,
+ *     pathEscaping: optional literal-path escaping applied to each "{test}"
+ *       value ("none" by default, or "node-glob" so a test file whose name
+ *       contains glob metacharacters is not treated as a pattern by
+ *       node --test),
  *     setupCommand: optional argument array run once before tests from this
  *       runner,
  *     setupLabel: optional human-readable setup label,
@@ -40,11 +44,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import {
-  link,
   mkdir,
   open,
   readFile,
+  readdir,
   rename,
+  rm,
+  rmdir,
   stat,
   unlink,
   writeFile,
@@ -60,9 +66,13 @@ const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const DEFAULT_KILL_GRACE_MS = 5000;
 const DEFAULT_UNMAPPED_POLICY = "warn";
 const UNMAPPED_POLICIES = new Set(["ignore", "warn", "error"]);
+const PATH_ESCAPING_MODES = new Set(["none", "node-glob"]);
 const DEFAULT_BATCH_POLICY = "fail";
 const BATCH_POLICIES = new Set(["fail", "warn"]);
 const DEFAULT_LOCK_ACQUISITION_TIMEOUT_MS = 10 * 60 * 1000;
+// Node's timers fire after 1ms when the delay exceeds this signed 32-bit
+// range, which would silently turn a very long timeout into an immediate one.
+const MAX_TIMER_MS = 2_147_483_647;
 const MAX_GIT_BUFFER = 64 * 1024 * 1024;
 const PNPM_COMMAND = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const CATEGORY_ORDER = { staged: 0, unstaged: 1, untracked: 2 };
@@ -237,7 +247,13 @@ function parseTimeoutSeconds(value, flag) {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     throw new UsageError(`${flag} must be a positive number of seconds.`);
   }
-  return Math.max(1, Math.round(seconds * 1000));
+  const milliseconds = Math.max(1, Math.round(seconds * 1000));
+  if (!Number.isFinite(milliseconds) || milliseconds > MAX_TIMER_MS) {
+    throw new UsageError(
+      `${flag} must be at most ${Math.floor(MAX_TIMER_MS / 1000)} seconds.`,
+    );
+  }
+  return milliseconds;
 }
 
 function printHelp() {
@@ -462,13 +478,25 @@ async function loadConfig(configPath, repoRoot) {
     }
   }
   if (config.timeoutMs !== undefined) {
-    if (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 1) {
-      throw new Error("Config timeoutMs must be a positive integer.");
+    if (
+      !Number.isInteger(config.timeoutMs) ||
+      config.timeoutMs < 1 ||
+      config.timeoutMs > MAX_TIMER_MS
+    ) {
+      throw new Error(
+        `Config timeoutMs must be a positive integer no greater than ${MAX_TIMER_MS}.`,
+      );
     }
   }
   if (config.killGraceMs !== undefined) {
-    if (!Number.isInteger(config.killGraceMs) || config.killGraceMs < 0) {
-      throw new Error("Config killGraceMs must be a non-negative integer.");
+    if (
+      !Number.isInteger(config.killGraceMs) ||
+      config.killGraceMs < 0 ||
+      config.killGraceMs > MAX_TIMER_MS
+    ) {
+      throw new Error(
+        `Config killGraceMs must be a non-negative integer no greater than ${MAX_TIMER_MS}.`,
+      );
     }
   }
   if (
@@ -488,10 +516,11 @@ async function loadConfig(configPath, repoRoot) {
   if (config.lockAcquisitionTimeoutMs !== undefined) {
     if (
       !Number.isInteger(config.lockAcquisitionTimeoutMs) ||
-      config.lockAcquisitionTimeoutMs < 1
+      config.lockAcquisitionTimeoutMs < 1 ||
+      config.lockAcquisitionTimeoutMs > MAX_TIMER_MS
     ) {
       throw new Error(
-        "Config lockAcquisitionTimeoutMs must be a positive integer.",
+        `Config lockAcquisitionTimeoutMs must be a positive integer no greater than ${MAX_TIMER_MS}.`,
       );
     }
   }
@@ -540,10 +569,19 @@ async function loadConfig(configPath, repoRoot) {
     if (runnerEntry.timeoutMs !== undefined) {
       if (
         !Number.isInteger(runnerEntry.timeoutMs) ||
-        runnerEntry.timeoutMs < 1
+        runnerEntry.timeoutMs < 1 ||
+        runnerEntry.timeoutMs > MAX_TIMER_MS
       ) {
-        throw new Error(`${label}.timeoutMs must be a positive integer.`);
+        throw new Error(
+          `${label}.timeoutMs must be a positive integer no greater than ${MAX_TIMER_MS}.`,
+        );
       }
+    }
+    if (
+      runnerEntry.pathEscaping !== undefined &&
+      !PATH_ESCAPING_MODES.has(runnerEntry.pathEscaping)
+    ) {
+      throw new Error(`${label}.pathEscaping must be "none" or "node-glob".`);
     }
     if (
       runnerEntry.batch !== undefined &&
@@ -586,6 +624,7 @@ async function loadConfig(configPath, repoRoot) {
         `${label}.resources`,
       ),
       timeoutMs: runnerEntry.timeoutMs ?? null,
+      pathEscaping: runnerEntry.pathEscaping ?? "none",
       batch: runnerEntry.batch === true,
     });
   }
@@ -1210,13 +1249,35 @@ function relativeTestPath(runner, testPath, mappingId) {
   return relative;
 }
 
+const NODE_GLOB_ESCAPES: Record<string, string> = {
+  "*": "[*]",
+  "?": "[?]",
+  "[": "[[]",
+  "]": "[]]",
+};
+
+function escapeTestPath(runner, relativePath) {
+  if (runner.pathEscaping !== "node-glob") return relativePath;
+  // node --test expands path arguments as glob patterns. Rewriting each
+  // metacharacter as a single-character class keeps the argument a glob that
+  // matches only the literal test file (e.g. "a[1].test.mjs" becomes
+  // "a[[]1[]].test.mjs"), which shell quoting cannot do on its own.
+  return relativePath.replaceAll(
+    /[*?[\]]/gu,
+    (character) => NODE_GLOB_ESCAPES[character],
+  );
+}
+
 function testCommandArgsForMany(runner, relativePaths) {
+  const escapedPaths = relativePaths.map((relativePath) =>
+    escapeTestPath(runner, relativePath),
+  );
   const args = [];
   for (const part of runner.command) {
     if (part === "{test}") {
-      args.push(...relativePaths);
+      args.push(...escapedPaths);
     } else if (part.includes("{test}")) {
-      for (const relativePath of relativePaths) {
+      for (const relativePath of escapedPaths) {
         args.push(part.replaceAll("{test}", relativePath));
       }
     } else {
@@ -1587,10 +1648,87 @@ function sanitizeLogSlug(value) {
 
 function stripAnsi(text) {
   // Remove ANSI escape sequences (colours, cursor movement) for summaries.
-  return text.replace(
-    /\u001B(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/gu,
-    "",
-  );
+  // Scan linearly instead of with a backtracking regex: an input full of
+  // unterminated ESC ] sequences would otherwise take quadratic time before
+  // the length cap is applied.
+  if (!text.includes("\u001B")) return text;
+  let output = "";
+  let index = 0;
+  let oscTerminatorExhausted = false;
+  while (index < text.length) {
+    const escapeIndex = text.indexOf("\u001B", index);
+    if (escapeIndex === -1) {
+      output += text.slice(index);
+      break;
+    }
+    output += text.slice(index, escapeIndex);
+    const introducer = text[escapeIndex + 1];
+    if (introducer === "[") {
+      let cursor = escapeIndex + 2;
+      while (cursor < text.length) {
+        const code = text.charCodeAt(cursor);
+        if (!(
+          (code >= 0x30 && code <= 0x39) ||
+          code === 0x3b ||
+          code === 0x3f
+        )) {
+          break;
+        }
+        cursor += 1;
+      }
+      while (cursor < text.length) {
+        const code = text.charCodeAt(cursor);
+        if (code < 0x20 || code > 0x2f) break;
+        cursor += 1;
+      }
+      const finalCode = text.charCodeAt(cursor);
+      if (finalCode >= 0x40 && finalCode <= 0x7e) {
+        index = cursor + 1;
+        continue;
+      }
+      output += "\u001B";
+      index = escapeIndex + 1;
+      continue;
+    }
+    if (introducer === "]") {
+      if (oscTerminatorExhausted) {
+        // An earlier unterminated OSC proved no BEL or ST remains anywhere
+        // later, so this introducer cannot start a complete OSC either.
+        output += "\u001B";
+        index = escapeIndex + 1;
+        continue;
+      }
+      let cursor = escapeIndex + 2;
+      let terminated = false;
+      while (cursor < text.length) {
+        if (text[cursor] === "\u0007") {
+          cursor += 1;
+          terminated = true;
+          break;
+        }
+        if (text[cursor] === "\u001B" && text[cursor + 1] === "\\") {
+          cursor += 2;
+          terminated = true;
+          break;
+        }
+        cursor += 1;
+      }
+      if (terminated) {
+        index = cursor;
+        continue;
+      }
+      // No BEL or ST exists anywhere later, so no later OSC can be
+      // terminated either. Preserve this ESC ] and keep scanning so valid
+      // CSI sequences later in the text are still removed.
+      oscTerminatorExhausted = true;
+      output += "\u001B";
+      index = escapeIndex + 1;
+      continue;
+    }
+    output += "\u001B";
+    index = escapeIndex + 1;
+  }
+  return output;
 }
 
 function firstLine(value) {
@@ -2171,6 +2309,66 @@ async function lockIsStale(lockPath, raw) {
   return false;
 }
 
+async function acquireReclaimGuard(lockPath) {
+  // Exclude concurrent reclaimers with a guard directory whose owner record
+  // has a unique file name. The guard directory is assembled first and then
+  // published atomically with rename, so a live contender never observes an
+  // empty guard and a live guard is non-empty (rename onto it fails and
+  // rmdir cannot remove it). Takeover only unlinks the uniquely named owner
+  // record it observed as stale, then removes the resulting empty directory;
+  // neither step can delete a replacement guard or another contender's
+  // claim. Dead owners are recovered this way without a fixed-path token
+  // race.
+  const guardDir = `${lockPath}.reclaim.guard`;
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const tmpDir = `${lockPath}.reclaim.tmp.${token}`;
+  const ownerName = `owner-${token}`;
+  try {
+    await mkdir(tmpDir);
+    await writeFile(
+      path.join(tmpDir, ownerName),
+      JSON.stringify({
+        pid: process.pid,
+        hostname: os.hostname(),
+        createdAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+    await rename(tmpDir, guardDir);
+    return { guardDir, ownerPath: path.join(guardDir, ownerName) };
+  } catch {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+  // The guard already exists. Take it over only when its sole owner record
+  // belongs to a dead process (or vanished while we inspected it).
+  try {
+    const entries = await readdir(guardDir);
+    if (entries.length === 0) {
+      await rmdir(guardDir).catch(() => {});
+    } else if (entries.length === 1) {
+      const entryPath = path.join(guardDir, entries[0]);
+      const raw = await readLockRaw(entryPath);
+      if (raw === null || (await lockIsStale(entryPath, raw))) {
+        await unlink(entryPath).catch(() => {});
+        await rmdir(guardDir).catch(() => {});
+      }
+    }
+  } catch {
+    // Guard disappeared or could not be read; retry on the next poll.
+  }
+  return null;
+}
+
+async function releaseReclaimGuard(guard) {
+  if (!guard) return;
+  await unlink(guard.ownerPath).catch((error) => {
+    if (error?.code !== "ENOENT") throw error;
+  });
+  await rmdir(guard.guardDir).catch((error) => {
+    if (error?.code !== "ENOENT" && error?.code !== "ENOTEMPTY") throw error;
+  });
+}
+
 async function releaseResourceLocks(lockDirAbs, resources, owner) {
   let firstError = null;
   for (const resource of resources) {
@@ -2252,69 +2450,26 @@ async function acquireResourceLocks(
         const raw = await readLockRaw(lockPath);
         if (raw === null) continue;
         if (await lockIsStale(lockPath, raw)) {
-          // Reclaim a stale lock without ever exposing a free canonical path
-          // while an unverified live owner may run. A rename-then-verify
-          // protocol has a window where the canonical path is empty: if the
-          // stale lock was replaced by a live lock between our read and the
-          // rename, we would move a live owner's lock away, and a third
-          // contender could grab the freed path before we restored it.
-          //
-          // Instead, capture the current canonical file with an atomic hard
-          // link (the canonical name stays occupied the whole time), verify
-          // the captured content is exactly the stale bytes we read, and only
-          // then remove the canonical name if it still refers to that same
-          // file (same device and inode).
-          // The quarantine name must not embed the owner string: owner may
-          // contain a task key with directory separators, which would make the
-          // rename fail with ENOENT and be mistaken for a reclaimed lock.
-          const quarantine = `${lockPath}.reclaim.${process.pid}.${Math.random().toString(36).slice(2, 10)}`;
-          try {
-            await link(lockPath, quarantine);
-          } catch (error) {
-            if (error?.code === "ENOENT") {
-              // Another process already reclaimed it; retry acquisition.
-              continue;
-            }
-            if (error?.code === "EEXIST") {
-              // Name collision with an existing quarantine; retry with a new
-              // name on the next pass.
-              continue;
-            }
-            // Leave the lock alone on any other failure and re-check shortly.
+          // Reclaim a stale lock under an exclusive reclaim guard. While the
+          // guard is held, the canonical lock can only disappear through this
+          // process's own unlink (owners create it with open "wx" and cannot
+          // replace an existing file, and other reclaimers are excluded), so
+          // re-reading the canonical bytes and unlinking them cannot remove a
+          // replacement live lock.
+          const guard = await acquireReclaimGuard(lockPath);
+          if (guard === null) {
             await delay(LOCK_POLL_MS);
             continue;
           }
           try {
-            const capturedRaw = await readLockRaw(quarantine);
-            if (capturedRaw === null || capturedRaw !== raw) {
-              // The canonical file was replaced by a live lock between our
-              // read and the link. Never delete a lock we could not verify;
-              // just drop our own hard link and retry acquisition.
-              continue;
-            }
-            // Verify the canonical name still refers to the same file we
-            // captured before removing it, so we never unlink a lock that
-            // another process created meanwhile.
-            let sameFile = false;
-            try {
-              const canonicalStat = await stat(lockPath);
-              const capturedStat = await stat(quarantine);
-              sameFile =
-                canonicalStat.dev === capturedStat.dev &&
-                canonicalStat.ino === capturedStat.ino;
-            } catch {
-              // The canonical name disappeared (another process reclaimed it
-              // or removed it), so we must not unlink anything now.
-            }
-            if (sameFile) {
-              await unlink(lockPath).catch((error) => {
-                if (error?.code !== "ENOENT") throw error;
-              });
-            }
-          } finally {
-            await unlink(quarantine).catch((error) => {
+            const currentRaw = await readLockRaw(lockPath);
+            if (currentRaw === null || currentRaw !== raw) continue;
+            if (!(await lockIsStale(lockPath, currentRaw))) continue;
+            await unlink(lockPath).catch((error) => {
               if (error?.code !== "ENOENT") throw error;
             });
+          } finally {
+            await releaseReclaimGuard(guard);
           }
           continue;
         }
@@ -4600,4 +4755,5 @@ export {
   loadConfig,
   matchesGlob,
   normalizeFailurePath,
+  stripAnsi,
 };

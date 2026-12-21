@@ -446,7 +446,18 @@ async function main() {
   process.on("SIGTERM", onSigterm);
 
   try {
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    // Wait for every worker to settle before removing the cancellation
+    // handlers, so an early failure in one worker cannot leave other active
+    // workers running without signal handling. Propagate the first failure
+    // once all of them have drained.
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: workerCount }, () => worker()),
+    );
+    const failedWorker = outcomes.find(
+      (outcome): outcome is PromiseRejectedResult =>
+        outcome.status === "rejected",
+    );
+    if (failedWorker) throw failedWorker.reason;
   } finally {
     process.off("SIGINT", onSigint);
     process.off("SIGTERM", onSigterm);

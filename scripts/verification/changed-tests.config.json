@@ -7,15 +7,18 @@
   "runners": {
     "tooling": {
       "packageDir": ".",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "api-unit": {
       "packageDir": "apps/api",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "api-flows": {
       "packageDir": "apps/api",
       "command": ["node", "--test", "--test-concurrency=1", "{test}"],
+      "pathEscaping": "node-glob",
       "setupCommand": ["node", "test/flows/setup/prepare-database.ts"],
       "setupLabel": "Prepare flow test database",
       "resources": ["docker-postgres"],
@@ -23,7 +26,8 @@
     },
     "web-unit": {
       "packageDir": "apps/web",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "web-browser": {
       "packageDir": "apps/web",
@@ -33,43 +37,53 @@
     },
     "lesson-notes": {
       "packageDir": "packages/lesson-notes",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "image-editor": {
       "packageDir": "packages/image-editor",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "web-core": {
       "packageDir": "packages/web-core",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "video-player": {
       "packageDir": "packages/video-player",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "code-checker": {
       "packageDir": "packages/code-checker",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "deploy-agent": {
       "packageDir": "packages/deploy-agent",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "storage": {
       "packageDir": "packages/storage",
-      "command": ["node", "--test", "{test}"]
+      "command": ["node", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "react-webview-bridge": {
       "packageDir": "packages/react-webview-bridge",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "webview-bridge": {
       "packageDir": "packages/webview-bridge",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     },
     "vscode-extension": {
       "packageDir": "apps/vscode-extension",
-      "command": ["node", "--import", "tsx", "--test", "{test}"]
+      "command": ["node", "--import", "tsx", "--test", "{test}"],
+      "pathEscaping": "node-glob"
     }
   },
   "mappings": [
