@@ -18,6 +18,7 @@ import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
 import { AppError, httpError } from "../../lib/errors.ts";
+import { createAcademyBrandService } from "../academy/academy-brand.service.ts";
 import type { AiService } from "../ai/index.ts";
 import type {
   AiDecisionAnswer,
@@ -37,6 +38,7 @@ import {
   type ProposalRow,
   type StoredAsk,
   type StoredDraft,
+  type StoredMessage,
   type StoredResult,
   type StoredTask,
   type StoredTicket,
@@ -66,6 +68,7 @@ import * as repo from "./veo-agent.repository.ts";
 import {
   findDueDate,
   makeTitle,
+  messageRequest,
   splitItems,
   withoutCommand,
   withoutSpan,
@@ -102,6 +105,8 @@ interface Turn {
   /** The message with the words: `seq`, unless a file was sent first. */
   wordsSeq: number;
   isTeam: boolean;
+  /** A team member who may write to learners first. */
+  canMessage: boolean;
   senderName: string;
   text: string;
   attachments: ChatAttachment[];
@@ -109,7 +114,7 @@ interface Turn {
 }
 
 type Outcome =
-  | { type: "draft"; draft: StoredTask | StoredTicket }
+  | { type: "draft"; draft: StoredTask | StoredTicket | StoredMessage }
   | { type: "ask"; ask: StoredAsk; question: VeoAgentQuestion }
   | { type: "chat" };
 
@@ -215,6 +220,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       seq: message.seq,
       wordsSeq: message.seq,
       isTeam,
+      canMessage: isTeam && (await chat.isChatStaff(userId)),
       senderName: message.sender?.name ?? "you",
       text,
       attachments: message.attachments,
@@ -288,10 +294,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       .select("display_name")
       .where("id", "=", userId)
       .executeTakeFirst();
+    const isTeam = await tasks.isTeamMember(userId);
     return {
       firstName: firstNameOf(user?.display_name ?? "") || "there",
-      isTeam: await tasks.isTeamMember(userId),
-      canMessage: false,
+      isTeam,
+      canMessage: isTeam && (await chat.isChatStaff(userId)),
     };
   }
 
@@ -301,6 +308,119 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return ticketsReply((await support.listMine(userId)).tickets, origin);
     }
     return topicReply(topic, who, origin) ?? UNKNOWN_QUESTION;
+  }
+
+  // ------------------------------------------------ messages to learners
+
+  /** A learner this team member may write to, or not. */
+  const mayMessage = async (userId: string, learnerId: string) =>
+    (await tasks.isTeamMember(userId)) &&
+    (await chat.isChatStaff(userId)) &&
+    !(await tasks.isTeamMember(learnerId)) &&
+    (await chat.mayWriteTo(userId, learnerId));
+
+  /**
+   * Who was named: the learners they may write to whose name holds every
+   * word of it. `sure` is false for near misses, which are only offered.
+   */
+  async function findLearners(userId: string, name: string) {
+    if (name.replace(/^@/, "").length < 2) return { people: [], sure: false };
+    const found = [];
+    for (const person of await chat.reachable(userId, name)) {
+      if (!(await tasks.isTeamMember(person.id))) found.push(person);
+      if (found.length >= 30) break;
+    }
+    const wanted = name.toLowerCase().replace(/^@/, "");
+    const exact = found.filter(
+      (person) =>
+        person.username?.toLowerCase() === wanted ||
+        wanted
+          .split(/\s+/)
+          .every((word) => person.display_name.toLowerCase().includes(word)),
+    );
+    // An e-mail matches nobody's name: what the database found is it.
+    const byEmail = /^\S+@\S+\.\S+$/.test(name);
+    const people = (exact.length > 0 ? exact : found).map((person) => ({
+      id: person.id,
+      name: person.display_name,
+      avatarUrl: person.avatar_data_url,
+      username: person.username || null,
+    }));
+    return { people, sure: exact.length > 0 || byEmail };
+  }
+
+  /** The card for a message, or the question still missing from it. */
+  async function resolveMessage(
+    turn: Turn,
+    item: { text: string; preamble: string; index: number },
+    u: Understanding,
+    message: { name: string; to: TaskPerson | null; text: string },
+  ): Promise<Outcome> {
+    const base = {
+      kind: "ask" as const,
+      understanding: u,
+      itemText: item.text,
+      preamble: item.preamble,
+      itemIndex: item.index,
+    };
+    const text = message.text.trim().slice(0, VEO_AGENT_LIMITS.messageMax);
+    let to = message.to;
+    if (!to) {
+      const { people, sure } = await findLearners(turn.userId, message.name);
+      if (people.length === 1 && sure) to = people[0]!;
+      else if (people.length > 0) {
+        const shown = people.slice(0, 8);
+        return {
+          type: "ask",
+          ask: {
+            ...base,
+            awaiting: "recipient",
+            people: shown,
+            message: { to: null, text },
+          },
+          question: {
+            text: "Who do you mean?",
+            options: shown.map((person) => ({
+              id: person.id,
+              label: person.name,
+              hint: person.username ? `@${person.username}` : null,
+            })),
+          },
+        };
+      } else {
+        return {
+          type: "ask",
+          ask: {
+            ...base,
+            awaiting: "recipient_name",
+            people: [],
+            message: { to: null, text },
+          },
+          question: {
+            text: message.name
+              ? `I couldn't find a learner called "${message.name}" that you can message. Type their name, @username or email.`
+              : "Who should I send it to? Type their name, @username or email.",
+            options: [],
+          },
+        };
+      }
+    }
+    if (!text) {
+      return {
+        type: "ask",
+        ask: {
+          ...base,
+          awaiting: "message_text",
+          people: [],
+          message: { to, text },
+        },
+        question: {
+          text: `What should I tell ${to.name}?`,
+          options: [],
+        },
+      };
+    }
+    return { type: "draft", draft: { kind: "message", to, text } };
   }
 
   // ------------------------------------------------------------ planning
@@ -355,6 +475,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
     const intent = u.intent;
     if (intent === "chat") return { type: "chat" };
+    if (intent === "message") {
+      const request = messageRequest(item.text);
+      return await resolveMessage(turn, item, u, {
+        name: request?.to ?? "",
+        to: null,
+        text: request?.body ?? "",
+      });
+    }
 
     const base = {
       understanding: u,
@@ -527,7 +655,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       promptVersion: PROMPT_VERSION,
       detail: {
         kind: row.kind,
-        category: isDraft ? outcome.draft.category : undefined,
+        category:
+          isDraft && outcome.draft.kind !== "message"
+            ? outcome.draft.category
+            : undefined,
       },
     });
     return await showCard(row);
@@ -546,13 +677,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       const result = await decide(
         turn,
         full,
-        buildQuestions({ canMakeTasks: turn.isTeam }),
+        buildQuestions({
+          canMakeTasks: turn.isTeam,
+          canMessage: turn.canMessage,
+        }),
         item.first || turn.attachments.length === 0
           ? files
           : { fileTexts: [], skipped: 0 },
       );
       model = result.model;
-      let u = understand(result.answers, { canMakeTasks: turn.isTeam });
+      let u = understand(result.answers, {
+        canMakeTasks: turn.isTeam,
+        canMessage: turn.canMessage,
+      });
       // One question per request: draft with what there is now.
       if (
         answered &&
@@ -612,6 +749,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           ...(turn.isTeam
             ? [{ id: "task", label: "Make a task", hint: null }]
             : []),
+          ...(turn.canMessage && u.closest.includes("message")
+            ? [{ id: "message", label: "Send a message", hint: null }]
+            : []),
           { id: "support", label: "Send to support", hint: null },
           { id: "none", label: "Neither", hint: null },
         ];
@@ -631,11 +771,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             },
             question: {
               text: turn.isTeam
-                ? "Do you want me to make a task, or send this to support?"
+                ? "What should I do with this?"
                 : "Do you want me to send this to support?",
-              options: turn.isTeam
-                ? options
-                : options.filter((one) => one.id !== "task"),
+              options,
             },
           },
           { model },
@@ -715,6 +853,33 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   // --------------------------------------------------------------- turns
 
+  /** A typed answer to "who?" or "what should I say?": no AI needed. */
+  async function continueMessage(
+    userId: string,
+    open: ProposalRow,
+    message: ChatMessage,
+    body: string,
+  ) {
+    const ask = storedDraftOf(open);
+    if (ask?.kind !== "ask" || !ask.message || !ask.understanding) return false;
+    if (ask.awaiting !== "recipient_name" && ask.awaiting !== "message_text") {
+      return false;
+    }
+    const turn = await turnOf(userId, message, body);
+    if (!turn.canMessage) return false;
+    await change(open.id, { state: "cancelled", question: null });
+    const outcome = await resolveMessage(
+      turn,
+      { text: ask.itemText, preamble: ask.preamble, index: 0 },
+      ask.understanding,
+      ask.awaiting === "recipient_name"
+        ? { name: body, to: null, text: ask.message.text }
+        : { name: "", to: ask.message.to, text: body },
+    );
+    await place(turn, 0, outcome, { model: null });
+    return true;
+  }
+
   /**
    * The person's own file sent without words, that these words are about:
    * the one they reply to, else their message just before.
@@ -784,6 +949,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
     // An answer typed to a question: what it said so far plus this.
     const open = await repo.findOpenQuestion(database, roomId, userId);
+    if (open && body && (await continueMessage(userId, open, message, body))) {
+      return;
+    }
     let text = body;
     let supersede: ProposalRow | null = null;
     const openDraft = open ? storedDraftOf(open) : null;
@@ -835,7 +1003,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const earlier = supersede && openDraft?.kind === "ask" ? openDraft : null;
     const answered = earlier?.understanding?.intent;
-    const split = splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
+    // A message to send stays whole, lists and all.
+    const split =
+      turn.canMessage && messageRequest(text)
+        ? { preamble: "", items: [text.trim()], truncated: false }
+        : splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
     let made = 0;
     let topic: Topic | null = null;
     for (const [index, itemText] of split.items.entries()) {
@@ -1033,8 +1205,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       throw conflict("This can no longer be edited.");
     const draft = storedDraftOf(row);
     if (!draft || draft.kind === "ask") throw conflict("Nothing to edit yet.");
-    const next: StoredTask | StoredTicket = structuredClone(draft);
-    if (next.kind === "task") {
+    const next: StoredTask | StoredTicket | StoredMessage =
+      structuredClone(draft);
+    if (next.kind === "message") {
+      const text = body.description?.trim();
+      if (
+        Object.keys(body).length !== 1 ||
+        !text ||
+        text.length > VEO_AGENT_LIMITS.messageMax
+      ) {
+        throw httpError(
+          400,
+          "VEO_AGENT_EDIT_INVALID",
+          `Write a message of up to ${VEO_AGENT_LIMITS.messageMax} characters.`,
+        );
+      }
+      next.text = text;
+    } else if (next.kind === "task") {
       if (body.title !== undefined) next.title = body.title;
       if (body.description !== undefined) next.description = body.description;
       if (body.priority !== undefined) next.priority = body.priority;
@@ -1172,18 +1359,25 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     let u = ask.understanding;
     let picked: { assignee?: TaskPerson | null } = {};
     if (ask.awaiting === "intent" && u) {
-      if (optionId !== "task" && optionId !== "support") {
+      if (
+        optionId !== "task" &&
+        optionId !== "support" &&
+        optionId !== "message"
+      ) {
         throw httpError(
           400,
           "VEO_AGENT_ANSWER_INVALID",
           "Pick one of the choices.",
         );
       }
-      if (optionId === "task" && !turn.isTeam) {
+      if (
+        (optionId === "task" && !turn.isTeam) ||
+        (optionId === "message" && !turn.canMessage)
+      ) {
         throw httpError(403, "VEO_AGENT_FORBIDDEN", "You can't do that.");
       }
       u = { ...u, intent: optionId };
-    } else if (u) {
+    } else if (u && ask.awaiting !== "recipient") {
       picked = {
         assignee:
           optionId === "me"
@@ -1195,7 +1389,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       u = { ...u, intent: "task" };
     }
     if (!u) throw conflict("This was already answered.");
-    const outcome = await resolve(turn, item, u, picked, files);
+    const chosen = ask.people.find((person) => person.id === optionId);
+    const outcome =
+      ask.awaiting === "recipient"
+        ? await resolveMessage(turn, item, u, {
+            name: "",
+            to: chosen ?? null,
+            text: ask.message?.text ?? "",
+          })
+        : await resolve(turn, item, u, picked, files);
     if (outcome.type === "chat") {
       return respond(
         userId,
@@ -1293,12 +1495,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         const result =
           draft.kind === "task"
             ? await makeTask(userId, row, draft)
-            : await makeTicket(userId, row, draft);
+            : draft.kind === "ticket"
+              ? await makeTicket(userId, row, draft)
+              : await sendMessage(userId, row, draft);
         return await repo.updateProposal(trx, row.id, {
           state: "confirmed",
           result,
           confirmedAt: now(),
-          ...(draft.kind === "ticket" && result.routing
+          ...(draft.kind === "ticket" && result?.routing
             ? { draft: { ...draft, routing: result.routing } }
             : {}),
         });
@@ -1325,7 +1529,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         roomId: done.room_id,
         proposalId: done.id,
         action: "confirm",
-        detail: { kind: result?.kind, id: result?.id },
+        detail: { kind: done.kind, id: result?.id },
       });
     }
     return respond(userId, await showCard(done));
@@ -1419,6 +1623,39 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ref: created.id,
       routing,
     };
+  }
+
+  /**
+   * Writes to the learner in their own agent chat, as the agent. Sending is
+   * not undone, so there is no result to take back.
+   */
+  async function sendMessage(
+    userId: string,
+    row: ProposalRow,
+    draft: StoredMessage,
+  ): Promise<null> {
+    if (!(await mayMessage(userId, draft.to.id))) {
+      throw httpError(
+        403,
+        "VEO_AGENT_RECIPIENT_FORBIDDEN",
+        "You can't send this person a message.",
+      );
+    }
+    const [who, brand, { roomId }] = await Promise.all([
+      database
+        .selectFrom("users")
+        .select("display_name")
+        .where("id", "=", userId)
+        .executeTakeFirstOrThrow(),
+      createAcademyBrandService({ database }).getBrand(),
+      chat.openConversation(draft.to.id, VEO_AGENT_USER_ID),
+    ]);
+    await repo.insertConversation(database, { roomId, userId: draft.to.id });
+    await chat.send(VEO_AGENT_USER_ID, roomId, {
+      clientId: stableId(`message-${row.id}`),
+      body: `Message from ${who.display_name}, ${brand.name} team:\n\n${draft.text}`,
+    });
+    return null;
   }
 
   /** Takes back what was just made (within a few minutes). */
