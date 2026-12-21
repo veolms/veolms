@@ -1,7 +1,8 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { journeyFailures, packageRuns } from "./run.mjs";
+import { atMostTwo, journeyFailures, packageRuns } from "./run.mjs";
 
 test("journey failures come out of Playwright's JSON report with file, line and clean message", () => {
   const repoRoot = path.resolve("/repo");
@@ -61,6 +62,7 @@ test("journey failures come out of Playwright's JSON report with file, line and 
     {
       name: "shows an error for a wrong code",
       file: "apps/web/tests/journeys/01-sign-in.spec.ts",
+      test: "apps/web/tests/journeys/01-sign-in.spec.ts",
       line: 52,
       message:
         "Error: expect(locator).toBeVisible()\nLocator: getByText('Wrong code')",
@@ -68,14 +70,25 @@ test("journey failures come out of Playwright's JSON report with file, line and 
   ]);
 });
 
-test("package unit tests run per package, with tsx only for TypeScript", () => {
+test("package unit tests run per package, with tsx only when the package's own test script uses it", () => {
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
   assert.deepEqual(
-    packageRuns([
-      "packages/web-core/src/service-worker/a.test.js",
-      "packages/video-player/src/b.test.ts",
-      "packages/video-player/src/c/d.test.ts",
-    ]),
+    packageRuns(
+      [
+        "packages/storage/src/index.test.ts",
+        "packages/web-core/src/service-worker/a.test.js",
+        "packages/video-player/src/b.test.ts",
+        "packages/video-player/src/c/d.test.ts",
+      ],
+      repoRoot,
+    ),
     [
+      {
+        group: "storage-unit",
+        dir: "packages/storage",
+        pre: [],
+        files: ["packages/storage/src/index.test.ts"],
+      },
       {
         group: "video-player-unit",
         dir: "packages/video-player",
@@ -93,4 +106,62 @@ test("package unit tests run per package, with tsx only for TypeScript", () => {
       },
     ],
   );
+});
+
+test("a journey failure inside a helper still names its journey as the test to run again", () => {
+  const repoRoot = path.resolve("/repo");
+  const report = {
+    suites: [
+      {
+        file: "05-staff-area.spec.ts",
+        specs: [
+          {
+            title: "staff only",
+            ok: false,
+            file: "05-staff-area.spec.ts",
+            line: 9,
+            tests: [
+              {
+                results: [
+                  {
+                    status: "failed",
+                    error: {
+                      message: "boom",
+                      location: {
+                        file: path.join(
+                          repoRoot,
+                          "apps/web/tests/journeys/support/test.ts",
+                        ),
+                        line: 3,
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const [failure] = journeyFailures(report, repoRoot);
+  assert.equal(failure.file, "apps/web/tests/journeys/support/test.ts");
+  assert.equal(failure.test, "apps/web/tests/journeys/05-staff-area.spec.ts");
+});
+
+test("at most two test jobs run at once", async () => {
+  let running = 0;
+  let most = 0;
+  const job = async (n) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((r) => setTimeout(r, 10));
+    running -= 1;
+    return n;
+  };
+  assert.deepEqual(
+    await atMostTwo([1, 2, 3, 4, 5].map((n) => () => job(n))),
+    [1, 2, 3, 4, 5],
+  );
+  assert.equal(most, 2);
 });

@@ -40,3 +40,17 @@ test("walks up an import cycle once and stops", () => {
     { test: "t.test.ts", chain: ["b.ts", "a.ts", "t.test.ts"] },
   ]);
 });
+
+test("plain JavaScript files and the API's test helpers are in the map", () => {
+  assert.ok(
+    importers.get("packages/web-core/src/service-worker/editor-cache.js")
+      ?.size > 0,
+  );
+  const rbacUsers = [
+    ...(importers.get("packages/database/src/seed/rbac.ts") ?? []),
+  ];
+  assert.ok(
+    rbacUsers.some((f) => f.startsWith("apps/api/test/")),
+    rbacUsers.join(", "),
+  );
+});

@@ -5,7 +5,9 @@ import path from "node:path";
 const MODULES = "apps/api/src/modules";
 const FLOWS = "apps/api/test/flows";
 const ROUTE_IN_MODULE = /["'`]\/([a-z][a-z0-9-]+)(?:\/|["'`])/g; // only read in *.routes.ts files
-const ROUTE_IN_FLOW = /["'`]\/v1\/([a-z][a-z0-9-]+)/g;
+// Any quoted address, with or without /v1: flows also build addresses like `/v1${route}`.
+const ROUTE_IN_FLOW = /["'`]\/(?:v1\/)?([a-z][a-z0-9-]+)/g;
+const RELATIVE_IMPORT = /from\s+["'](\.{1,2}\/[^"']+)["']/g;
 const MODULE_IMPORT = /src\/modules\/([a-z0-9-]+)\//g;
 
 const sources = (dir, out = []) => {
@@ -17,6 +19,24 @@ const sources = (dir, out = []) => {
   }
   return out;
 };
+
+// A flow's text plus the text of the test helpers it imports (setup files call addresses too).
+function withHelpers(file, repoRoot, seen = new Set()) {
+  seen.add(file);
+  const text = fs.readFileSync(file, "utf8");
+  const helpers = [...text.matchAll(RELATIVE_IMPORT)]
+    .map((m) => path.resolve(path.dirname(file), m[1]))
+    .filter(
+      (f) =>
+        !seen.has(f) &&
+        f.startsWith(path.join(repoRoot, "apps/api/test")) &&
+        fs.existsSync(f),
+    );
+  return [
+    text,
+    ...helpers.map((f) => (seen.has(f) ? "" : withHelpers(f, repoRoot, seen))),
+  ].join("\n");
+}
 
 // A flow belongs to a module when it calls an address the module defines, or imports the module.
 // shortcut: address matching is by first path segment, so it over-includes, never under-includes.
@@ -38,7 +58,7 @@ export function buildFlowMap(repoRoot) {
   for (const name of fs
     .readdirSync(path.join(repoRoot, FLOWS))
     .filter((f) => f.endsWith(".flow.test.ts"))) {
-    const text = fs.readFileSync(path.join(repoRoot, FLOWS, name), "utf8");
+    const text = withHelpers(path.join(repoRoot, FLOWS, name), repoRoot);
     const modules = new Set([...text.matchAll(MODULE_IMPORT)].map((m) => m[1]));
     for (const [, segment] of text.matchAll(ROUTE_IN_FLOW))
       owners.get(segment)?.forEach((m) => modules.add(m));
@@ -53,33 +73,34 @@ export function buildFlowMap(repoRoot) {
 
 const isTest = (f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
 
-// Walks up the importers of a non-module file: which API modules use it, and whether
-// app-level code (a file outside the modules with no importers of its own) uses it directly.
+// Walks up the importers of a file: every API module whose code uses it, even through other
+// modules, and whether app-level code (an API file outside the modules that nothing imports)
+// uses it without going through a module first. Wiring reached through a module (the list
+// of all services, app.ts) does not count: it would make every change run every flow.
 export function modulesReached(importers, file) {
   const modules = new Set();
   let apiReached = false;
   let appLevel = false;
   const seen = new Set([file]);
-  const queue = [file];
+  const queue = [{ current: file, viaModule: false }];
   while (queue.length > 0) {
-    const current = queue.shift();
+    const { current, viaModule } = queue.shift();
     const moduleName = current.match(
       /^apps\/api\/src\/modules\/([^/]+)\//,
     )?.[1];
-    if (current !== file && moduleName) {
-      modules.add(moduleName);
-      apiReached = true;
-      continue;
-    }
+    if (moduleName) modules.add(moduleName);
     const users = [...(importers.get(current) ?? [])].filter((u) => !isTest(u));
     if (current.startsWith("apps/api/") && !isTest(current)) {
-      if (current !== file) apiReached = true;
-      if (users.length === 0) appLevel = true;
+      if (current !== file || moduleName) apiReached = true;
+      if (users.length === 0 && !moduleName && !viaModule) appLevel = true;
     }
     for (const user of users) {
       if (seen.has(user)) continue;
       seen.add(user);
-      queue.push(user);
+      queue.push({
+        current: user,
+        viaModule: viaModule || Boolean(moduleName),
+      });
     }
   }
   return { modules, apiReached, appLevel };

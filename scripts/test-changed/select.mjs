@@ -8,7 +8,11 @@ const matches = (file, globs = []) =>
 
 const GROUPS = {
   apiUnit: ["apps/api/src/**/*.test.ts"],
-  packageUnit: ["packages/*/src/**/*.test.ts", "packages/*/src/**/*.test.js"],
+  packageUnit: [
+    "packages/*/src/**/*.test.ts",
+    "packages/*/src/**/*.test.tsx",
+    "packages/*/src/**/*.test.js",
+  ],
   flows: ["apps/api/test/flows/*.flow.test.ts"],
   journeys: ["apps/web/tests/journeys/*.spec.ts"],
 };
@@ -54,10 +58,12 @@ export function selectTests({
       result[group] = [...picked[group]].sort();
     return result;
   };
+  const known = new Set(Object.values(allTests).flat());
   const failedAgain = () =>
-    lastFailed.forEach((test) =>
-      add(toRepoPath(test), "failed in the last run"),
-    );
+    lastFailed
+      .map(toRepoPath)
+      .filter((test) => known.has(test)) // a deleted or renamed test is not run again
+      .forEach((test) => add(test, "failed in the last run"));
 
   if (onlyFailed) {
     failedAgain();
@@ -87,8 +93,15 @@ export function selectTests({
       result.noTestsNeeded.push(file);
       continue;
     }
-    for (const hit of testsFor(file))
+    const hits = testsFor(file);
+    for (const hit of hits)
       add(hit.test, `uses the changed file through ${hit.chain.join(" -> ")}`);
+    // A package file no test imports (a fixture, a script): run the package's own unit tests.
+    const pkg = file.match(/^packages\/[^/]+\//)?.[0];
+    if (pkg && !hits.some((hit) => groupOf(hit.test) === "packageUnit")) {
+      for (const test of allTests.packageUnit.filter((t) => t.startsWith(pkg)))
+        add(test, `no test imports ${file}, so its package's unit tests run`);
+    }
 
     const areas = rules.areas.filter((area) => matches(file, area.paths));
     for (const area of areas) {

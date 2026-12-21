@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildFlowMap, modulesReached } from "./flow-map.mjs";
@@ -52,4 +55,50 @@ test("a package the API never imports reaches no API file", () => {
     "packages/video-player/src/index.ts",
   );
   assert.equal(reached.apiReached, false);
+});
+
+test("the walk goes on past a module to the modules that import it", () => {
+  const importers = new Map([
+    ["apps/api/src/lib/h.ts", new Set(["apps/api/src/modules/a/x.ts"])],
+    ["apps/api/src/modules/a/x.ts", new Set(["apps/api/src/modules/b/y.ts"])],
+  ]);
+  assert.deepEqual(
+    [...modulesReached(importers, "apps/api/src/lib/h.ts").modules].sort(),
+    ["a", "b"],
+  );
+});
+
+test("a flow owns the addresses its setup helpers call and addresses built from variables", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "flow-map-"));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  write(
+    "apps/api/src/modules/enroll/enroll.routes.ts",
+    'app.post("/enrollments/courses", h);',
+  );
+  write(
+    "apps/api/src/modules/internal/claim.routes.ts",
+    'app.post("/internal/claim", h);',
+  );
+  write(
+    "apps/api/test/flows/setup/helper.ts",
+    'export const go = (c) => c.post("/v1/enrollments/courses");',
+  );
+  write(
+    "apps/api/test/flows/01-a.flow.test.ts",
+    'import { go } from "./setup/helper.ts";\ngo(client);',
+  );
+  write(
+    "apps/api/test/flows/02-b.flow.test.ts",
+    'const route = "/internal/claim";\nclient.post(`/v1${route}`);',
+  );
+  const map = buildFlowMap(root);
+  assert.deepEqual(map.get("enroll"), [
+    "apps/api/test/flows/01-a.flow.test.ts",
+  ]);
+  assert.deepEqual(map.get("internal"), [
+    "apps/api/test/flows/02-b.flow.test.ts",
+  ]);
 });

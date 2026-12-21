@@ -137,6 +137,23 @@ test("a web-only package with no journey rule is reported as not covered", () =>
   assert.deepEqual(s.notCoveredByJourney, ["packages/web-core/src/x.js"]);
 });
 
+test("a package file no test imports runs that package's own unit tests", () => {
+  const s = pick(["packages/video-player/src/fixtures/clip.json"], {
+    flowsFor: () => ({ flows: [], via: "not used by the API" }),
+  });
+  assert.deepEqual(s.packageUnit, ["packages/video-player/src/p.test.ts"]);
+});
+
+test("a last failure whose file is gone is not run again", () => {
+  const s = pick([], {
+    lastFailed: [
+      "apps/api/test/flows/99-gone.flow.test.ts",
+      "apps/api/test/flows/10-chat.flow.test.ts",
+    ],
+  });
+  assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
+});
+
 test("unmapped web file is reported and runs no journeys", () => {
   const s = pick(["apps/web/src/x/Y.tsx"]);
   assert.deepEqual(s.journeys, []);

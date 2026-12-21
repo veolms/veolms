@@ -4,7 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import { toRepoPath } from "./select.mjs";
 
-const SOURCE = /\.(ts|tsx|mts|mjs)$/;
+const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SKIP_DIRS = new Set([
   "node_modules",
   "dist",
@@ -13,7 +13,7 @@ const SKIP_DIRS = new Set([
   "coverage",
 ]);
 // apps/web/src is left out: web files lead to no unit test (AGENTS.md forbids frontend unit tests).
-const DEFAULT_ROOTS = ["apps/api/src", "packages"];
+const DEFAULT_ROOTS = ["apps/api/src", "apps/api/test", "packages"];
 
 function listSources(dir, out = []) {
   if (!fs.existsSync(dir)) return out;

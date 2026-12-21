@@ -71,6 +71,7 @@ export function journeyFailures(report, repoRoot) {
       failures.push({
         name: spec.title,
         file,
+        test: `apps/web/tests/journeys/${spec.file}`, // what to run again; file may be a helper
         line: error?.location?.line ?? spec.line,
         message: String(error?.message ?? result?.status ?? "failed")
           .replace(ANSI, "")
@@ -86,21 +87,27 @@ export function journeyFailures(report, repoRoot) {
 }
 
 // Each package's unit tests run from that package's folder, like its own "test" script.
-export function packageRuns(files) {
+export function packageRuns(files, repoRoot) {
   const byDir = new Map();
   for (const file of files) {
     const dir = file.split("/").slice(0, 2).join("/");
     if (!byDir.has(dir)) byDir.set(dir, []);
     byDir.get(dir).push(file);
   }
-  return [...byDir.keys()].sort().map((dir) => ({
-    group: `${dir.split("/")[1]}-unit`,
-    dir,
-    pre: byDir.get(dir).some((f) => f.endsWith(".ts"))
-      ? ["--import", "tsx"]
-      : [],
-    files: byDir.get(dir),
-  }));
+  return [...byDir.keys()].sort().map((dir) => {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, dir, "package.json"), "utf8"),
+    );
+    return {
+      group: `${dir.split("/")[1]}-unit`,
+      dir,
+      // Same loader as the package's own "test" script: not every package can resolve tsx.
+      pre: /--import[ =]tsx\b/.test(pkg.scripts?.test ?? "")
+        ? ["--import", "tsx"]
+        : [],
+      files: byDir.get(dir),
+    };
+  });
 }
 
 async function runGroup(
@@ -179,6 +186,20 @@ async function runGroup(
   };
 }
 
+// Runs jobs two at a time (the laptop has little memory free); results keep the jobs' order.
+export async function atMostTwo(jobs) {
+  const results = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]();
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return results;
+}
+
 export async function runSelection(
   selection,
   { repoRoot, runDir, env = process.env },
@@ -191,9 +212,11 @@ export async function runSelection(
   };
   const run = (group, files, config) =>
     files.length > 0 ? runGroup(group, files, ctx, config) : null;
-  const results = await Promise.all([
-    run("api-unit", selection.apiUnit),
-    ...packageRuns(selection.packageUnit).map((p) => run(p.group, p.files, p)),
+  const results = await atMostTwo([
+    () => run("api-unit", selection.apiUnit),
+    ...packageRuns(selection.packageUnit, repoRoot).map(
+      (p) => () => run(p.group, p.files, p),
+    ),
   ]);
   results.push(await run("flows", selection.flows));
   results.push(await run("journeys", selection.journeys));

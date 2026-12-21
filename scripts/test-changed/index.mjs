@@ -65,8 +65,6 @@ const flowsFor = (file) => {
   flowMap ??= buildFlowMap(repoRoot);
   const flowsOf = (modules) =>
     [...new Set([...modules].flatMap((m) => flowMap.get(m) ?? []))].sort();
-  const own = file.match(/^apps\/api\/src\/modules\/([^/]+)\//)?.[1];
-  if (own) return { flows: flowsOf([own]), via: `part of API module ${own}` };
   const reached = modulesReached(importers, file);
   if (reached.appLevel) return null;
   if (!reached.apiReached) return { flows: [], via: "not used by the API" };
@@ -104,7 +102,9 @@ if (flags.plan) {
   const failed = new Set();
   for (const r of results) {
     if (r.ok) continue;
-    const files = r.failures.map((f) => f.file).filter((f) => f && groupOf(f));
+    const files = r.failures
+      .map((f) => f.test ?? f.file)
+      .filter((f) => f && groupOf(f));
     for (const f of files.length > 0 ? files : r.files) failed.add(f);
   }
   fs.writeFileSync(
