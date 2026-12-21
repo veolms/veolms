@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -2347,7 +2347,7 @@ test("SIGTERM terminates the runner with exit 143 and a cancelled report", async
       type: "module",
     }),
     "src/slow.test.mjs":
-      'import { writeFileSync } from "node:fs";\nimport test from "node:test";\ntest("slow", async () => { writeFileSync("slow-started.txt", "yes"); await new Promise(() => {}); });\n',
+      'import { writeFileSync } from "node:fs";\nimport test from "node:test";\ntest("slow", async () => { writeFileSync("slow-started.txt", "yes"); await new Promise((resolve) => setTimeout(resolve, 30000)); });\n',
     "src/slow.ts": "export const slow = 1;\n",
     "config.json": JSON.stringify({
       tempDir: ".tmp",
@@ -2696,5 +2696,389 @@ test(
     const barrier = await readFile(path.join(repoRoot, "barrier.txt"), "utf8");
     const names = barrier.trim().split("\n").sort();
     assert.deepEqual(names, ["one", "two"]);
+  },
+);
+
+test("substituted template values stay literal while template wildcards stay active", () => {
+  // A changed file whose name contains glob metacharacters must be matched
+  // literally: [ and ] in a real file name are not glob syntax.
+  assert.equal(
+    expandTemplate("{path}", "src/a[1].test.ts"),
+    "src/a\\[1\\].test.ts",
+  );
+  assert.equal(
+    matchesGlob(
+      "src/a[1].test.ts",
+      expandTemplate("{path}", "src/a[1].test.ts"),
+    ),
+    true,
+  );
+  assert.equal(
+    matchesGlob("src/a1.test.ts", expandTemplate("{path}", "src/a[1].test.ts")),
+    false,
+  );
+  assert.equal(
+    expandTemplate("{dir}/__tests__/{name}{ext}", "src/a[1].test.ts"),
+    "src/__tests__/a\\[1\\].test.ts",
+  );
+  assert.equal(
+    matchesGlob(
+      "src/__tests__/a[1].test.ts",
+      expandTemplate("{dir}/__tests__/{name}{ext}", "src/a[1].test.ts"),
+    ),
+    true,
+  );
+  // Wildcards written by the configuration author in the template stay active.
+  assert.equal(
+    expandTemplate("{dir}/{name}*{ext}", "packages/x/y.ts"),
+    "packages/x/y*.ts",
+  );
+  assert.equal(
+    matchesGlob(
+      "packages/x/y-extra.ts",
+      expandTemplate("{dir}/{name}*{ext}", "packages/x/y.ts"),
+    ),
+    true,
+  );
+});
+
+test("a changed test file whose name contains glob metacharacters is selected and run", async () => {
+  const repoRoot = await initGitRepo("meta-filename", {
+    ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+    "package.json": JSON.stringify({
+      name: "runner-meta-filename-fixture",
+      private: true,
+      type: "module",
+    }),
+    "src/a[1].test.mjs":
+      'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("a bracket name", () => assert.equal(1, 1));\n',
+    "src/source.ts": "export const source = 1;\n",
+    "config.json": JSON.stringify({
+      tempDir: ".tmp",
+      runners: {
+        unit: { packageDir: ".", command: ["node", "{test}"] },
+      },
+      mappings: [
+        {
+          id: "self-tests",
+          runner: "unit",
+          source: "src/**/*.test.mjs",
+          tests: ["{path}"],
+        },
+      ],
+    }),
+  });
+  // Only the bracket-named test changes. Under the old behavior the {path}
+  // expansion was compiled as glob syntax, so "[1]" matched nothing and the
+  // changed test was silently skipped (warn policy, exit 0, no tests run).
+  await writeRepoFiles(repoRoot, {
+    "src/a[1].test.mjs":
+      'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("a bracket name", () => assert.equal(1, 1));\n// modified\n',
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 0, result.stderr);
+  const { report } = await readLatestReport(repoRoot);
+  const selected = report.execution.testResults.map((entry) => entry.testFile);
+  assert.deepEqual(selected, ["src/a[1].test.mjs"]);
+  assert.equal(report.execution.testResults[0].status, "passed");
+  assert.equal(report.summary.tests.passed, 1);
+});
+
+test("a batch whose member also fails is kept but never misreported as batch-only", async () => {
+  const repoRoot = await initGitRepo("batch-not-only", {
+    ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+    "package.json": JSON.stringify({
+      name: "runner-batch-not-only-fixture",
+      private: true,
+      type: "module",
+    }),
+    // Fails when given more than one file (the batch attempt), then reruns
+    // each member through node --test so "b" fails in isolation too.
+    "batch-mixed-fail.mjs":
+      'import { spawnSync } from "node:child_process";\nconst files = process.argv.slice(2);\nif (files.length > 1) {\n  console.error("BATCH_FAIL");\n  process.exit(1);\n}\nconst result = spawnSync(process.execPath, ["--test", ...files], {\n  stdio: "inherit",\n  env: process.env,\n});\nprocess.exit(result.status ?? 1);\n',
+    "src/a.test.mjs":
+      'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("a passes", () => assert.equal(1, 1));\n',
+    "src/b.test.mjs":
+      'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("b fails", () => assert.equal(1, 2));\n',
+    "src/source.ts": "export const source = 1;\n",
+    "config.json": JSON.stringify({
+      tempDir: ".tmp",
+      concurrency: 2,
+      runners: {
+        unit: {
+          packageDir: ".",
+          command: ["node", "batch-mixed-fail.mjs", "{test}"],
+          batch: true,
+        },
+      },
+      mappings: [
+        {
+          id: "source",
+          runner: "unit",
+          source: "src/source.ts",
+          tests: ["src/a.test.mjs", "src/b.test.mjs"],
+        },
+      ],
+    }),
+  });
+  await writeRepoFiles(repoRoot, {
+    "src/source.ts": "export const source = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 1, result.stderr);
+  const { report } = await readLatestReport(repoRoot);
+  // The failed batch attempt is preserved for exit-policy bookkeeping...
+  assert.equal(report.execution.batchResults.length, 1);
+  assert.equal(report.execution.batchResults[0].status, "failed");
+  assert.equal(report.summary.batches.failed, 1);
+  // ...but it is NOT a batch-only failure (a member also failed alone), so
+  // it must not be listed with the "each passed alone" claim.
+  assert.equal(report.batchOnlyFailures.length, 0);
+  const byPath = new Map<string, AnyRecord>(
+    report.execution.testResults.map((entry) => [entry.testFile, entry]),
+  );
+  assert.equal(byPath.get("src/a.test.mjs").status, "passed");
+  assert.equal(byPath.get("src/b.test.mjs").status, "failed");
+  assert.equal(report.summary.overallStatus, "failed");
+  assert.doesNotMatch(result.stdout, /each passed alone/u);
+});
+
+test(
+  "stale-lock reclamation leaves no reclaim orphans after a cross-process race",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    const resource = "reclaim-orphan-fixture";
+    const lockPath = lockPathFor(resource);
+    await mkdir(path.dirname(lockPath), { recursive: true });
+    await writeFile(
+      lockPath,
+      JSON.stringify({
+        resource,
+        owner: "dead-owner",
+        pid: 999_999_999,
+        hostname: os.hostname(),
+        createdAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+    const lockDir = path.join(os.tmpdir(), "veolms-changed-tests-locks");
+    try {
+      const repoRoot = await initGitRepo("reclaim-orphan", {
+        ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+        "package.json": JSON.stringify({
+          name: "runner-reclaim-orphan-fixture",
+          private: true,
+          type: "module",
+        }),
+        "src/slow.test.mjs":
+          'import { appendFileSync } from "node:fs";\nimport test from "node:test";\nimport assert from "node:assert/strict";\ntest("slow under lock", async () => {\n  appendFileSync("lock-log.txt", `${Date.now()} start ${process.pid}\\n`);\n  await new Promise((resolve) => setTimeout(resolve, 200));\n  appendFileSync("lock-log.txt", `${Date.now()} end ${process.pid}\\n`);\n  assert.equal(1, 1);\n});\n',
+        "src/slow.ts": "export const slow = 1;\n",
+        "config.json": JSON.stringify({
+          tempDir: ".tmp",
+          concurrency: 1,
+          timeoutMs: 20000,
+          runners: {
+            unit: {
+              packageDir: ".",
+              command: ["node", "--test", "{test}"],
+              resources: [resource],
+            },
+          },
+          mappings: [
+            {
+              id: "slow",
+              runner: "unit",
+              source: "src/slow.ts",
+              tests: ["src/slow.test.mjs"],
+            },
+          ],
+        }),
+      });
+      await writeRepoFiles(repoRoot, {
+        "src/slow.ts": "export const slow = 2;\n",
+      });
+
+      const spawnRunnerProcess = () =>
+        new Promise<{
+          code: number | null;
+          signal: NodeJS.Signals | null;
+          stdout: string;
+          stderr: string;
+        }>((resolve) => {
+          const child = spawn(
+            process.execPath,
+            [RUNNER_PATH, "--config", "config.json"],
+            {
+              cwd: repoRoot,
+              env: runnerEnvironment(),
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          let stdout = "";
+          let stderr = "";
+          child.stdout.on("data", (chunk) => {
+            stdout += chunk;
+          });
+          child.stderr.on("data", (chunk) => {
+            stderr += chunk;
+          });
+          const deadline = setTimeout(() => {
+            child.kill("SIGKILL");
+          }, 30_000);
+          child.on("close", (code, signal) => {
+            clearTimeout(deadline);
+            resolve({ code, signal, stdout, stderr });
+          });
+        });
+
+      const [first, second] = await Promise.all([
+        spawnRunnerProcess(),
+        spawnRunnerProcess(),
+      ]);
+      assert.equal(first.code, 0, first.stderr);
+      assert.equal(second.code, 0, second.stderr);
+      // The two claimants serialize on the resource and never overlap.
+      const log = readFileSync(path.join(repoRoot, "lock-log.txt"), "utf8")
+        .trim()
+        .split("\n");
+      assert.equal(log.length, 4);
+      assert.equal(existsSync(lockPath), false);
+      // Reclamation must not leave any *.reclaim.* files behind.
+      const leftovers = readdirSync(lockDir).filter(
+        (entry) =>
+          entry.includes(
+            `-${resource.replaceAll(/[^A-Za-z0-9._-]+/gu, "_")}`,
+          ) && entry.includes(".reclaim."),
+      );
+      assert.deepEqual(leftovers, []);
+    } finally {
+      // Only clean up files belonging to this test's resource so the shared
+      // lock directory is never wiped for files other tests own.
+      await rm(lockPath, { force: true }).catch(() => {});
+      for (const entry of readdirSync(lockDir)) {
+        if (
+          entry.includes(`-${resource.replaceAll(/[^A-Za-z0-9._-]+/gu, "_")}`)
+        ) {
+          await rm(path.join(lockDir, entry), { force: true }).catch(() => {});
+        }
+      }
+    }
+  },
+);
+
+test(
+  "a run terminates the pipe-holding task even after its leader exits",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    const repoRoot = await initGitRepo("leader-exit-pipe", {
+      ".gitignore":
+        ".tmp/\nnode_modules/\npnpm-lock.yaml\ngrandchild.pid\ngrandchild-started.txt\n",
+      "package.json": JSON.stringify({
+        name: "runner-leader-exit-pipe-fixture",
+        private: true,
+        type: "module",
+      }),
+      // The spawner's own process writes its markers and exits immediately.
+      // The grandchild keeps executing and holds the inherited
+      // stdout/stderr descriptors open, so the leader's "close" cannot fire
+      // until the grandchild dies.
+      "spawner.mjs":
+        'import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "require(\\\'node:fs\\\').writeFileSync(\\\'grandchild-started.txt\\\', \\\'yes\\\'); setInterval(() => {}, 1000)"], {\n  stdio: "inherit",\n});\nchild.unref();\nwriteFileSync("grandchild.pid", String(child.pid));\nprocess.exit(0);\n',
+      "src/source.ts": "export const source = 1;\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 1,
+        timeoutMs: 20000,
+        killGraceMs: 200,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: ["node", "spawner.mjs", "{test}"],
+          },
+        },
+        mappings: [
+          {
+            id: "source",
+            runner: "unit",
+            source: "src/source.ts",
+            tests: ["src/source.ts"],
+          },
+        ],
+      }),
+    });
+    await writeRepoFiles(repoRoot, {
+      "src/source.ts": "export const source = 2;\n",
+    });
+
+    let runnerChildHandle:
+      | {
+          kill: (signal: NodeJS.Signals) => void;
+        }
+      | undefined;
+    const spawnRunnerProcess = () =>
+      new Promise<{
+        code: number | null;
+        signal: NodeJS.Signals | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve) => {
+        const child = spawn(
+          process.execPath,
+          [RUNNER_PATH, "--config", "config.json"],
+          {
+            cwd: repoRoot,
+            env: runnerEnvironment(),
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        runnerChildHandle = child;
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk) => {
+          stdout += chunk;
+        });
+        child.stderr.on("data", (chunk) => {
+          stderr += chunk;
+        });
+        const deadline = setTimeout(() => {
+          child.kill("SIGKILL");
+        }, 25_000);
+        child.on("close", (code, signal) => {
+          clearTimeout(deadline);
+          resolve({ code, signal, stdout, stderr });
+        });
+      });
+
+    const outcomePromise = spawnRunnerProcess();
+    // The grandchild writes this marker only after the spawner's leader
+    // process has already exited, so once it exists the task is stuck with a
+    // pipe held by a descendant that the leader cannot close.
+    await waitForFile(path.join(repoRoot, "grandchild-started.txt"), 20_000);
+    assert.ok(runnerChildHandle, "runner child handle must exist");
+    runnerChildHandle.kill("SIGTERM");
+    const outcome = await outcomePromise;
+    assert.equal(
+      outcome.code,
+      143,
+      `expected 143 after SIGTERM; stdout: ${outcome.stdout} stderr: ${outcome.stderr}`,
+    );
+
+    const grandchildPid = Number(
+      readFileSync(path.join(repoRoot, "grandchild.pid"), "utf8").trim(),
+    );
+    assert.equal(
+      processAlive(grandchildPid),
+      false,
+      "the pipe-holding grandchild must be terminated",
+    );
+    const { report } = await readLatestReport(repoRoot);
+    assert.equal(report.run.interruptedSignal, "SIGTERM");
+    assert.equal(report.execution.testResults[0].status, "cancelled");
   },
 );

@@ -697,7 +697,18 @@ function translateGlobSegment(segment) {
   let translated = "";
   for (let index = 0; index < segment.length; index += 1) {
     const character = segment[index];
-    if (character === "*") {
+    if (character === "\\") {
+      // A backslash escapes the next glob metacharacter so it matches
+      // literally (used for substituted template values that contain glob
+      // syntax characters). A trailing backslash matches literally.
+      const next = segment[index + 1];
+      if (next === undefined) {
+        translated += "\\\\";
+      } else {
+        translated += escapeRegexChar(next);
+        index += 1;
+      }
+    } else if (character === "*") {
       translated += "[^/]*";
     } else if (character === "?") {
       translated += "[^/]";
@@ -775,6 +786,14 @@ function hasGlobMagic(value) {
   return value.includes("*") || value.includes("?") || value.includes("[");
 }
 
+// Glob-metacharacters that appear in a *substituted* template value (a real
+// file path) must match literally: they are file names, never glob syntax.
+// Only wildcards the configuration author wrote in the template text stay
+// active. Escaping uses a backslash, which translateGlobSegment honors.
+function escapeGlobMeta(value) {
+  return value.replace(/[\\*?[\]]/gu, (metachar) => `\\${metachar}`);
+}
+
 function expandTemplate(template, sourcePath) {
   const extension = path.posix.extname(sourcePath);
   const name = path.posix.basename(sourcePath, extension);
@@ -782,10 +801,15 @@ function expandTemplate(template, sourcePath) {
   const expanded = template.replaceAll(
     /\{(path|dir|name|ext)\}/gu,
     (_match, token) => {
-      if (token === "path") return sourcePath;
-      if (token === "dir") return dir;
-      if (token === "name") return name;
-      return extension;
+      const value =
+        token === "path"
+          ? sourcePath
+          : token === "dir"
+            ? dir
+            : token === "name"
+              ? name
+              : extension;
+      return escapeGlobMeta(value);
     },
   );
   return expanded.replace(/^(?:\.\/)+/u, "");
@@ -2219,48 +2243,69 @@ async function acquireResourceLocks(
         const raw = await readLockRaw(lockPath);
         if (raw === null) continue;
         if (await lockIsStale(lockPath, raw)) {
-          // Reclaim stale locks without the read→unlink race: rename the lock
-          // file to a per-owner quarantine path (atomic). Only one process can
-          // rename a given file, so a competitor that has reclaimed it or is
-          // re-acquiring it is never deleted from underneath us.
+          // Reclaim a stale lock without ever exposing a free canonical path
+          // while an unverified live owner may run. A rename-then-verify
+          // protocol has a window where the canonical path is empty: if the
+          // stale lock was replaced by a live lock between our read and the
+          // rename, we would move a live owner's lock away, and a third
+          // contender could grab the freed path before we restored it.
+          //
+          // Instead, capture the current canonical file with an atomic hard
+          // link (the canonical name stays occupied the whole time), verify
+          // the captured content is exactly the stale bytes we read, and only
+          // then remove the canonical name if it still refers to that same
+          // file (same device and inode).
           // The quarantine name must not embed the owner string: owner may
           // contain a task key with directory separators, which would make the
           // rename fail with ENOENT and be mistaken for a reclaimed lock.
           const quarantine = `${lockPath}.reclaim.${process.pid}.${Math.random().toString(36).slice(2, 10)}`;
           try {
-            await rename(lockPath, quarantine);
+            await link(lockPath, quarantine);
           } catch (error) {
             if (error?.code === "ENOENT") {
               // Another process already reclaimed it; retry acquisition.
+              continue;
+            }
+            if (error?.code === "EEXIST") {
+              // Name collision with an existing quarantine; retry with a new
+              // name on the next pass.
               continue;
             }
             // Leave the lock alone on any other failure and re-check shortly.
             await delay(LOCK_POLL_MS);
             continue;
           }
-          const movedRaw = await readLockRaw(quarantine);
-          if (movedRaw !== null && movedRaw === raw) {
-            // The quarantined file is exactly the stale content we verified.
-            // Delete only that copy.
+          try {
+            const capturedRaw = await readLockRaw(quarantine);
+            if (capturedRaw === null || capturedRaw !== raw) {
+              // The canonical file was replaced by a live lock between our
+              // read and the link. Never delete a lock we could not verify;
+              // just drop our own hard link and retry acquisition.
+              continue;
+            }
+            // Verify the canonical name still refers to the same file we
+            // captured before removing it, so we never unlink a lock that
+            // another process created meanwhile.
+            let sameFile = false;
+            try {
+              const canonicalStat = await stat(lockPath);
+              const capturedStat = await stat(quarantine);
+              sameFile =
+                canonicalStat.dev === capturedStat.dev &&
+                canonicalStat.ino === capturedStat.ino;
+            } catch {
+              // The canonical name disappeared (another process reclaimed it
+              // or removed it), so we must not unlink anything now.
+            }
+            if (sameFile) {
+              await unlink(lockPath).catch((error) => {
+                if (error?.code !== "ENOENT") throw error;
+              });
+            }
+          } finally {
             await unlink(quarantine).catch((error) => {
               if (error?.code !== "ENOENT") throw error;
             });
-          } else {
-            // We moved a file that was not the stale content we read (it may
-            // be a lock another process just created). Restore it without
-            // overwriting anything: hard-link it back under the original name
-            // only if that name is free again, then drop our quarantine copy.
-            // If the name is taken, leave the quarantine file in place and
-            // never delete a lock we could not verify as ours.
-            try {
-              await link(quarantine, lockPath);
-              await unlink(quarantine).catch((error) => {
-                if (error?.code !== "ENOENT") throw error;
-              });
-            } catch {
-              // Original name occupied again: keep the moved file, do not
-              // delete it. Continue so acquisition retries normally.
-            }
           }
           continue;
         }
@@ -2328,7 +2373,12 @@ function terminateChild(child, signal, { force = false } = {}) {
 
 function requestTaskTermination(entry, signal, killGraceMs) {
   const child = entry.child;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  // Do not treat a set leader exit status as "terminated": the task is only
+  // settled once its stdio streams close, and a descendant can keep the
+  // output pipe open after the leader (pnpm) has exited. Keep signalling the
+  // process group by pgid and escalate until the close event lands and the
+  // task settles below.
+  if (!child) return;
   if (!entry.terminationPromise) {
     entry.terminationPromise = new Promise((resolve) => {
       entry.resolveTermination = resolve;
@@ -2346,7 +2396,9 @@ function requestTaskTermination(entry, signal, killGraceMs) {
       entry.forceTimer = setTimeout(
         () => {
           entry.forceTimer = null;
-          terminateChild(child, "SIGKILL", { force: true });
+          if (entry.child) {
+            terminateChild(entry.child, "SIGKILL", { force: true });
+          }
           settleTermination();
         },
         Math.max(0, killGraceMs),
@@ -2361,11 +2413,9 @@ function requestTaskTermination(entry, signal, killGraceMs) {
     entry.forceTimer = setTimeout(
       () => {
         entry.forceTimer = null;
-        if (
-          entry.child &&
-          entry.child.exitCode === null &&
-          entry.child.signalCode === null
-        ) {
+        if (entry.child) {
+          // Escalate regardless of the leader's exit status: descendants may
+          // still hold the streams open.
           terminateChild(entry.child, "SIGKILL", { force: true });
         }
         settleTermination();
@@ -3799,8 +3849,11 @@ function buildReport({
     .filter((result) => result.status !== "passed")
     .map(resultFailure);
   // Batch-only failures: the batch attempt failed but every member passed
-  // when re-run in isolation. These are named in the report so a green exit
-  // under a "warn" policy still explains the batch behavior explicitly.
+  // when re-run in isolation. Only these belong in this list: a batch that
+  // also failed in isolation has its member failures reported elsewhere, so
+  // claiming "every member passed alone" for it would be wrong. All attempts
+  // stay in execution.batchResults, and the exit policy below keeps using
+  // every failed batch attempt.
   const batchOnlyFailures = batchResults
     .filter((result) => result.status !== "passed")
     .map((result) => {
@@ -3817,7 +3870,8 @@ function buildReport({
         batchOnly: allPassed,
         memberStatuses: members,
       };
-    });
+    })
+    .filter((failure) => failure.batchOnly === true);
   const aggregateResults = [...allResults, ...(execution.batchResults ?? [])];
   const logWriteErrors = aggregateResults
     .filter((result) => result.logError)
