@@ -10,7 +10,7 @@ function notes(selection) {
     lines.push(`Run everything because: ${selection.runAllReasons.join(", ")}`);
   if (selection.ruleMissing.length > 0) {
     lines.push(
-      `No rule yet, ran all flow tests: ${selection.ruleMissing.join(", ")}`,
+      `Used by the whole API, ran all flow tests: ${selection.ruleMissing.join(", ")}`,
     );
   }
   if (selection.notCoveredByJourney.length > 0) {
@@ -37,7 +37,7 @@ function failureBlock(failure, log) {
 }
 
 export function formatScreen(selection, results, runDir, changedCount) {
-  const unit = selection.apiUnit.length + selection.playerUnit.length;
+  const unit = selection.apiUnit.length + selection.packageUnit.length;
   if (
     unit + selection.flows.length + selection.journeys.length === 0 &&
     !selection.runAll
@@ -79,7 +79,7 @@ export function formatScreen(selection, results, runDir, changedCount) {
 export function formatPlan(selection, changed) {
   const tests = [
     ...selection.apiUnit,
-    ...selection.playerUnit,
+    ...selection.packageUnit,
     ...selection.flows,
     ...selection.journeys,
   ];
@@ -105,7 +105,7 @@ export function formatPlan(selection, changed) {
       : [];
   out.push(
     ...section(
-      "No rule yet (ran all flow tests; add a rule to rules.json)",
+      "Used by the whole API (ran all flow tests)",
       selection.ruleMissing,
     ),
     ...section(

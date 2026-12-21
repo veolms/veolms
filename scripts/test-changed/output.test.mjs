@@ -7,7 +7,7 @@ const empty = {
   runAll: false,
   runAllReasons: [],
   apiUnit: [],
-  playerUnit: [],
+  packageUnit: [],
   flows: [],
   journeys: [],
   reasons: new Map(),
@@ -141,7 +141,7 @@ test("run-everything reasons and missing rules are listed", () => {
   assert.match(text, /^Run everything because: pnpm-lock\.yaml changed$/m);
   assert.match(
     text,
-    /^No rule yet, ran all flow tests: apps\/api\/src\/modules\/zzz\/z\.ts$/m,
+    /^Used by the whole API, ran all flow tests: apps\/api\/src\/modules\/zzz\/z\.ts$/m,
   );
 });
 

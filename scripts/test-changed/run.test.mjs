@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { journeyFailures } from "./run.mjs";
+import { journeyFailures, packageRuns } from "./run.mjs";
 
 test("journey failures come out of Playwright's JSON report with file, line and clean message", () => {
   const repoRoot = path.resolve("/repo");
@@ -66,4 +66,31 @@ test("journey failures come out of Playwright's JSON report with file, line and 
         "Error: expect(locator).toBeVisible()\nLocator: getByText('Wrong code')",
     },
   ]);
+});
+
+test("package unit tests run per package, with tsx only for TypeScript", () => {
+  assert.deepEqual(
+    packageRuns([
+      "packages/web-core/src/service-worker/a.test.js",
+      "packages/video-player/src/b.test.ts",
+      "packages/video-player/src/c/d.test.ts",
+    ]),
+    [
+      {
+        group: "video-player-unit",
+        dir: "packages/video-player",
+        pre: ["--import", "tsx"],
+        files: [
+          "packages/video-player/src/b.test.ts",
+          "packages/video-player/src/c/d.test.ts",
+        ],
+      },
+      {
+        group: "web-core-unit",
+        dir: "packages/web-core",
+        pre: [],
+        files: ["packages/web-core/src/service-worker/a.test.js"],
+      },
+    ],
+  );
 });

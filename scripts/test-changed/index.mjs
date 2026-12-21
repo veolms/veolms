@@ -33,7 +33,7 @@ const { base, changed, error } = getChanges({
   base: flags.base,
 });
 
-const allTests = { apiUnit: [], playerUnit: [], flows: [], journeys: [] };
+const allTests = { apiUnit: [], packageUnit: [], flows: [], journeys: [] };
 const listed = execFileSync(
   "git",
   ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],

@@ -8,7 +8,7 @@ const matches = (file, globs = []) =>
 
 const GROUPS = {
   apiUnit: ["apps/api/src/**/*.test.ts"],
-  playerUnit: ["packages/video-player/src/**/*.test.ts"],
+  packageUnit: ["packages/*/src/**/*.test.ts", "packages/*/src/**/*.test.js"],
   flows: ["apps/api/test/flows/*.flow.test.ts"],
   journeys: ["apps/web/tests/journeys/*.spec.ts"],
 };
@@ -29,7 +29,7 @@ export function selectTests({
 }) {
   const picked = {
     apiUnit: new Set(),
-    playerUnit: new Set(),
+    packageUnit: new Set(),
     flows: new Set(),
     journeys: new Set(),
   };
@@ -108,7 +108,10 @@ export function selectTests({
       } else {
         result.ruleMissing.push(file);
         for (const test of allTests.flows)
-          add(test, `no rule for ${file}, so every flow test runs`);
+          add(
+            test,
+            `${file} is used by the whole API, so every flow test runs`,
+          );
       }
     }
     if (

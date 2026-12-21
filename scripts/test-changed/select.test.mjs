@@ -7,7 +7,7 @@ const allTests = {
     "apps/api/src/modules/x/x.service.test.ts",
     "apps/api/src/lib/y.test.ts",
   ],
-  playerUnit: ["packages/video-player/src/p.test.ts"],
+  packageUnit: ["packages/video-player/src/p.test.ts"],
   flows: [
     "apps/api/test/flows/01-sign-in.flow.test.ts",
     "apps/api/test/flows/10-chat.flow.test.ts",
@@ -138,13 +138,13 @@ test("changed test file runs itself", () => {
 
 test("last failures run again", () => {
   const s = pick([], { lastFailed: ["packages/video-player/src/p.test.ts"] });
-  assert.deepEqual(s.playerUnit, ["packages/video-player/src/p.test.ts"]);
+  assert.deepEqual(s.packageUnit, ["packages/video-player/src/p.test.ts"]);
 });
 
 test("docs and reports need no tests", () => {
   const s = pick(["docs/a.md", "reports/b.md"]);
   assert.equal(s.runAll, false);
-  for (const list of [s.apiUnit, s.playerUnit, s.flows, s.journeys])
+  for (const list of [s.apiUnit, s.packageUnit, s.flows, s.journeys])
     assert.deepEqual(list, []);
   assert.deepEqual(s.noTestsNeeded, ["docs/a.md", "reports/b.md"]);
 });

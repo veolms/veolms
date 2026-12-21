@@ -13,12 +13,6 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 
 const NODE_GROUPS = {
   "api-unit": { key: "apiUnit", dir: "apps/api", pre: [], extra: [] },
-  "player-unit": {
-    key: "playerUnit",
-    dir: "packages/video-player",
-    pre: ["--import", "tsx"],
-    extra: [],
-  },
   flows: {
     key: "flows",
     dir: "apps/api",
@@ -91,7 +85,30 @@ export function journeyFailures(report, repoRoot) {
   return failures;
 }
 
-async function runGroup(group, files, { repoRoot, runDir, env }) {
+// Each package's unit tests run from that package's folder, like its own "test" script.
+export function packageRuns(files) {
+  const byDir = new Map();
+  for (const file of files) {
+    const dir = file.split("/").slice(0, 2).join("/");
+    if (!byDir.has(dir)) byDir.set(dir, []);
+    byDir.get(dir).push(file);
+  }
+  return [...byDir.keys()].sort().map((dir) => ({
+    group: `${dir.split("/")[1]}-unit`,
+    dir,
+    pre: byDir.get(dir).some((f) => f.endsWith(".ts"))
+      ? ["--import", "tsx"]
+      : [],
+    files: byDir.get(dir),
+  }));
+}
+
+async function runGroup(
+  group,
+  files,
+  { repoRoot, runDir, env },
+  config = NODE_GROUPS[group],
+) {
   const logsDir = path.join(runDir, "logs");
   fs.mkdirSync(logsDir, { recursive: true });
   const log = path.join(logsDir, `${group}.log`);
@@ -119,7 +136,7 @@ async function runGroup(group, files, { repoRoot, runDir, env }) {
         repoRoot,
       );
   } else {
-    const g = NODE_GROUPS[group];
+    const g = { extra: [], ...config };
     const cwd = path.join(repoRoot, g.dir);
     const failuresFile = path.join(logsDir, `${group}.failures.jsonl`);
     code = g.setup ? await runNode(g.setup, { cwd, env, log }) : 0;
@@ -172,11 +189,11 @@ export async function runSelection(
     runDir,
     env: { ...env, NODE_TEST_CONTEXT: undefined },
   };
-  const run = (group, files) =>
-    files.length > 0 ? runGroup(group, files, ctx) : null;
+  const run = (group, files, config) =>
+    files.length > 0 ? runGroup(group, files, ctx, config) : null;
   const results = await Promise.all([
     run("api-unit", selection.apiUnit),
-    run("player-unit", selection.playerUnit),
+    ...packageRuns(selection.packageUnit).map((p) => run(p.group, p.files, p)),
   ]);
   results.push(await run("flows", selection.flows));
   results.push(await run("journeys", selection.journeys));
