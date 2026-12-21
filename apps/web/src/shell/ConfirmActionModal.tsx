@@ -67,6 +67,8 @@ export interface ConfirmActionModalProps {
    * For a short question that needs no fields.
    */
   appearance?: "default" | "loginCard";
+  /** "loginCard" only: leave out the round icon above the title. */
+  hideIcon?: boolean;
   /**
    * Larger, clearer buttons for a warning that must not be missed: both at
    * least 44px tall, the confirming one in the danger style and Cancel the
@@ -104,6 +106,7 @@ export function ConfirmActionModal({
   closeOnConfirm = false,
   children,
   appearance = "default",
+  hideIcon = false,
   emphasizedActions = false,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -242,7 +245,8 @@ export function ConfirmActionModal({
           cancelEmphasized
             ? loginButtonClasses.secondary
             : isDanger
-              ? "border-0 bg-(--danger) text-white hover:bg-[color-mix(in_srgb,var(--danger)_88%,black)] disabled:opacity-70"
+              ? // The Logout row's look: red text and icon on a soft red tint.
+                "border-0 bg-[color-mix(in_srgb,var(--danger)_9%,var(--surface-strong))] text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_15%,var(--surface-strong))] disabled:opacity-70"
               : loginButtonClasses.primary,
         )}
         onClick={closeOnConfirm ? () => dismissThen(onConfirm) : onConfirm}
@@ -256,6 +260,8 @@ export function ConfirmActionModal({
             className="animate-spin motion-reduce:animate-none"
             aria-hidden="true"
           />
+        ) : isDanger && !cancelEmphasized ? (
+          <Icon size={20} weight="regular" />
         ) : null}
         {isPending ? pendingLabel : confirmLabel}
       </button>
@@ -304,18 +310,23 @@ export function ConfirmActionModal({
           >
             <X size={18} weight="bold" aria-hidden="true" />
           </button>
-          <div
-            className={cn(
-              "flex size-12 items-center justify-center rounded-[14px]",
-              iconClassName,
-            )}
-            aria-hidden="true"
-          >
-            <Icon size={24} weight={iconWeight} />
-          </div>
+          {hideIcon ? null : (
+            <div
+              className={cn(
+                "flex size-12 items-center justify-center rounded-[14px]",
+                iconClassName,
+              )}
+              aria-hidden="true"
+            >
+              <Icon size={24} weight={iconWeight} />
+            </div>
+          )}
           <h2
             id={titleId}
-            className="mt-5 mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)"
+            className={cn(
+              "mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)",
+              hideIcon ? "mt-0 pr-9" : "mt-5",
+            )}
           >
             {title}
           </h2>
