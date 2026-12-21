@@ -1,0 +1,397 @@
+{
+  "tempDir": ".tmp",
+  "concurrency": 2,
+  "timeoutMs": 900000,
+  "killGraceMs": 5000,
+  "unmappedPolicy": "warn",
+  "runners": {
+    "tooling": {
+      "packageDir": ".",
+      "command": ["node", "--test", "{test}"]
+    },
+    "api-unit": {
+      "packageDir": "apps/api",
+      "command": ["node", "--test", "{test}"]
+    },
+    "api-flows": {
+      "packageDir": "apps/api",
+      "command": ["node", "--test", "--test-concurrency=1", "{test}"],
+      "setupCommand": ["node", "test/flows/setup/prepare-database.ts"],
+      "setupLabel": "Prepare flow test database",
+      "resources": ["docker-postgres"],
+      "batch": true
+    },
+    "web-unit": {
+      "packageDir": "apps/web",
+      "command": ["node", "--test", "{test}"]
+    },
+    "web-browser": {
+      "packageDir": "apps/web",
+      "command": ["playwright", "test", "{test}"],
+      "resources": ["docker-postgres"],
+      "batch": true
+    },
+    "lesson-notes": {
+      "packageDir": "packages/lesson-notes",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "image-editor": {
+      "packageDir": "packages/image-editor",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "web-core": {
+      "packageDir": "packages/web-core",
+      "command": ["node", "--test", "{test}"]
+    },
+    "video-player": {
+      "packageDir": "packages/video-player",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "code-checker": {
+      "packageDir": "packages/code-checker",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "deploy-agent": {
+      "packageDir": "packages/deploy-agent",
+      "command": ["node", "--test", "{test}"]
+    },
+    "storage": {
+      "packageDir": "packages/storage",
+      "command": ["node", "--test", "{test}"]
+    },
+    "react-webview-bridge": {
+      "packageDir": "packages/react-webview-bridge",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "webview-bridge": {
+      "packageDir": "packages/webview-bridge",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    },
+    "vscode-extension": {
+      "packageDir": "apps/vscode-extension",
+      "command": ["node", "--import", "tsx", "--test", "{test}"]
+    }
+  },
+  "mappings": [
+    {
+      "id": "verification-runner",
+      "runner": "tooling",
+      "source": "scripts/verification/run-changed-tests.ts",
+      "tests": ["scripts/verification/run-changed-tests.test.ts"]
+    },
+    {
+      "id": "verification-config",
+      "runner": "tooling",
+      "source": "scripts/verification/changed-tests.config.json",
+      "tests": ["scripts/verification/run-changed-tests.test.ts"]
+    },
+    {
+      "id": "verification-tests",
+      "runner": "tooling",
+      "source": "scripts/verification/run-changed-tests.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "api-unit-tests",
+      "runner": "api-unit",
+      "source": "apps/api/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "api-unit-sources",
+      "runner": "api-unit",
+      "source": "apps/api/src/**/*.ts",
+      "excludeSources": ["apps/api/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}", "{dir}/{name}.*.test{ext}"]
+    },
+    {
+      "id": "api-flow-tests",
+      "runner": "api-flows",
+      "source": "apps/api/test/flows/**/*.flow.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "api-flow-support",
+      "runner": "api-flows",
+      "source": "apps/api/test/flows/setup/**/*.ts",
+      "tests": ["apps/api/test/flows/*.flow.test.ts"]
+    },
+    {
+      "id": "database-migrations",
+      "runner": "api-flows",
+      "source": "packages/database/migrations/**/*.ts",
+      "tests": [
+        "apps/api/test/flows/62-seed-fresh-database.flow.test.ts",
+        "apps/api/test/flows/79-first-admin-setup.flow.test.ts"
+      ]
+    },
+    {
+      "id": "database-migrator",
+      "runner": "api-flows",
+      "source": "packages/database/src/migrat*.ts",
+      "tests": [
+        "apps/api/test/flows/62-seed-fresh-database.flow.test.ts",
+        "apps/api/test/flows/79-first-admin-setup.flow.test.ts"
+      ]
+    },
+    {
+      "id": "database-schema",
+      "runner": "api-flows",
+      "source": "packages/database/src/schema*.ts",
+      "tests": [
+        "apps/api/test/flows/62-seed-fresh-database.flow.test.ts",
+        "apps/api/test/flows/79-first-admin-setup.flow.test.ts"
+      ]
+    },
+    {
+      "id": "database-schema-files",
+      "runner": "api-flows",
+      "source": "packages/database/src/schema/**/*.ts",
+      "tests": [
+        "apps/api/test/flows/62-seed-fresh-database.flow.test.ts",
+        "apps/api/test/flows/79-first-admin-setup.flow.test.ts"
+      ]
+    },
+    {
+      "id": "database-seed",
+      "runner": "api-flows",
+      "source": "packages/database/src/seed/**/*.ts",
+      "tests": ["apps/api/test/flows/62-seed-fresh-database.flow.test.ts"]
+    },
+    {
+      "id": "database-reset",
+      "runner": "api-flows",
+      "source": "packages/database/src/reset.ts",
+      "tests": ["apps/api/test/flows/62-seed-fresh-database.flow.test.ts"]
+    },
+    {
+      "id": "browser-specs",
+      "runner": "web-browser",
+      "source": "apps/web/tests/journeys/**/*.spec.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "browser-web-support",
+      "runner": "web-browser",
+      "source": "apps/web/tests/journeys/support/**",
+      "tests": ["apps/web/tests/journeys/*.spec.ts"]
+    },
+    {
+      "id": "browser-journey-server",
+      "runner": "web-browser",
+      "source": "apps/api/test/journeys/**",
+      "tests": ["apps/web/tests/journeys/*.spec.ts"]
+    },
+    {
+      "id": "web-unit-tests",
+      "runner": "web-unit",
+      "source": "apps/web/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "web-unit-sources",
+      "runner": "web-unit",
+      "source": "apps/web/src/**/*.ts",
+      "excludeSources": ["apps/web/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "web-unit-orders-date-range",
+      "runner": "web-unit",
+      "source": "apps/web/src/orders/ordersDateRange.ts",
+      "tests": ["apps/web/src/orders/ordersFilterModel.test.ts"]
+    },
+    {
+      "id": "web-unit-shell-nav-count",
+      "runner": "web-unit",
+      "source": "apps/web/src/shell/navCount.ts",
+      "tests": ["apps/web/src/shell/NavCountBadge.test.ts"]
+    },
+    {
+      "id": "web-unit-settings-preferences",
+      "runner": "web-unit",
+      "source": "apps/web/src/settings/settingsPreferences.ts",
+      "tests": ["apps/web/src/shell/NavCountBadge.test.ts"]
+    },
+    {
+      "id": "lesson-notes-tests",
+      "runner": "lesson-notes",
+      "source": "packages/lesson-notes/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "lesson-notes-sources",
+      "runner": "lesson-notes",
+      "source": "packages/lesson-notes/src/**/*.ts",
+      "excludeSources": ["packages/lesson-notes/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "image-editor-tests",
+      "runner": "image-editor",
+      "source": "packages/image-editor/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "image-editor-sources",
+      "runner": "image-editor",
+      "source": "packages/image-editor/src/**/*.ts",
+      "excludeSources": ["packages/image-editor/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "web-core-tests",
+      "runner": "web-core",
+      "source": "packages/web-core/src/service-worker/**/*.test.js",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "web-core-sources",
+      "runner": "web-core",
+      "source": "packages/web-core/src/service-worker/**/*.js",
+      "excludeSources": ["packages/web-core/src/service-worker/**/*.test.js"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "video-player-tests",
+      "runner": "video-player",
+      "source": "packages/video-player/src/**/__tests__/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "video-player-sources",
+      "runner": "video-player",
+      "source": "packages/video-player/src/**/*.ts",
+      "excludeSources": ["packages/video-player/src/**/__tests__/**/*.ts"],
+      "tests": [
+        "{dir}/__tests__/{name}.test{ext}",
+        "{dir}/__tests__/{name}.*.test{ext}"
+      ]
+    },
+    {
+      "id": "code-checker-tests",
+      "runner": "code-checker",
+      "source": "packages/code-checker/src/test/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "code-checker-sources",
+      "runner": "code-checker",
+      "source": "packages/code-checker/src/**/*.ts",
+      "excludeSources": ["packages/code-checker/src/test/**/*.ts"],
+      "tests": ["packages/code-checker/src/test/{name}.test{ext}"]
+    },
+    {
+      "id": "deploy-agent-tests",
+      "runner": "deploy-agent",
+      "source": "packages/deploy-agent/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "deploy-agent-sources",
+      "runner": "deploy-agent",
+      "source": "packages/deploy-agent/src/**/*.ts",
+      "excludeSources": ["packages/deploy-agent/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "storage-tests",
+      "runner": "storage",
+      "source": "packages/storage/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "storage-sources",
+      "runner": "storage",
+      "source": "packages/storage/src/**/*.ts",
+      "excludeSources": ["packages/storage/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "react-webview-bridge-tests",
+      "runner": "react-webview-bridge",
+      "source": "packages/react-webview-bridge/src/__tests__/*.test.*",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "react-webview-bridge-support",
+      "runner": "react-webview-bridge",
+      "source": "packages/react-webview-bridge/src/__tests__/*",
+      "excludeSources": [
+        "packages/react-webview-bridge/src/__tests__/*.test.*"
+      ],
+      "tests": ["packages/react-webview-bridge/src/__tests__/*.test.*"]
+    },
+    {
+      "id": "react-webview-bridge-index",
+      "runner": "react-webview-bridge",
+      "source": "packages/react-webview-bridge/src/index.ts",
+      "tests": [
+        "packages/react-webview-bridge/src/__tests__/client.test.tsx",
+        "packages/react-webview-bridge/src/__tests__/public-api.test.ts",
+        "packages/react-webview-bridge/src/__tests__/react-webview-bridge.test.tsx",
+        "packages/react-webview-bridge/src/__tests__/register.test.ts"
+      ]
+    },
+    {
+      "id": "react-webview-bridge-sources",
+      "runner": "react-webview-bridge",
+      "source": "packages/react-webview-bridge/src/**/*.ts",
+      "excludeSources": ["packages/react-webview-bridge/src/__tests__/**"],
+      "tests": [
+        "{dir}/__tests__/{name}.test.ts",
+        "{dir}/__tests__/{name}.test.tsx"
+      ]
+    },
+    {
+      "id": "react-webview-bridge-tsx-sources",
+      "runner": "react-webview-bridge",
+      "source": "packages/react-webview-bridge/src/**/*.tsx",
+      "excludeSources": ["packages/react-webview-bridge/src/__tests__/**"],
+      "tests": [
+        "{dir}/__tests__/{name}.test.ts",
+        "{dir}/__tests__/{name}.test.tsx"
+      ]
+    },
+    {
+      "id": "webview-bridge-tests",
+      "runner": "webview-bridge",
+      "source": "packages/webview-bridge/src/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "webview-bridge-sources",
+      "runner": "webview-bridge",
+      "source": "packages/webview-bridge/src/**/*.ts",
+      "excludeSources": ["packages/webview-bridge/src/**/*.test.ts"],
+      "tests": ["{dir}/{name}.test{ext}"]
+    },
+    {
+      "id": "vscode-extension-tests",
+      "runner": "vscode-extension",
+      "source": "apps/vscode-extension/src/test/**/*.test.ts",
+      "tests": ["{path}"]
+    },
+    {
+      "id": "vscode-extension-sources",
+      "runner": "vscode-extension",
+      "source": "apps/vscode-extension/src/**/*.ts",
+      "excludeSources": ["apps/vscode-extension/src/test/**/*.ts"],
+      "tests": [
+        "apps/vscode-extension/src/test/{name}.test{ext}",
+        "apps/vscode-extension/src/test/{name}-*.test{ext}",
+        "apps/vscode-extension/src/test/{name}.*.test{ext}"
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "pattern": "**/*.md",
+      "reason": "Documentation only; no tests are associated with Markdown files."
+    },
+    {
+      "pattern": "docs/**",
+      "reason": "Documentation and its assets; no tests are associated with docs."
+    }
+  ]
+}
