@@ -48,6 +48,7 @@ import {
   buildWhoQuestion,
   pickWho,
   understand,
+  type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
 import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
@@ -71,6 +72,8 @@ import {
 } from "./veo-agent.text.ts";
 
 const MB = 1024 * 1024;
+/** How long a file sent without words waits for them. */
+const FILE_WAITS_MS = 30 * 60_000;
 const FILE_TEXT_CHARS = 20_000;
 const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
 const INFRA_CODES = new Set([
@@ -94,7 +97,10 @@ export interface VeoAgentDeps {
 interface Turn {
   userId: string;
   roomId: string;
+  /** The message the card comes from: its files come along. */
   seq: number;
+  /** The message with the words: `seq`, unless a file was sent first. */
+  wordsSeq: number;
   isTeam: boolean;
   senderName: string;
   text: string;
@@ -207,6 +213,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       userId,
       roomId: message.roomId,
       seq: message.seq,
+      wordsSeq: message.seq,
       isTeam,
       senderName: message.sender?.name ?? "you",
       text,
@@ -425,8 +432,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       }
       let cleaned = withoutCommand(item.text);
       if (span) cleaned = withoutSpan(cleaned, span);
-      const title =
-        makeTitle(cleaned || withoutCommand(item.text)) || fallbackTitle(turn);
+      const title = makeTitle(cleaned) || fallbackTitle(turn);
       const dueOn = findDueDate(full, indiaClock(now()).date);
       const duplicate = await tasks
         .similarOpen(turn.userId, assignee?.id ?? null, title)
@@ -531,6 +537,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     turn: Turn,
     item: { text: string; preamble: string; index: number; first: boolean },
     files: Awaited<ReturnType<typeof readFiles>>,
+    /** Set when these words answer "tell me more": what was being made. */
+    answered?: Intent,
   ) {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
     let model: string | null = null;
@@ -544,7 +552,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           : { fileTexts: [], skipped: 0 },
       );
       model = result.model;
-      const u = understand(result.answers, { canMakeTasks: turn.isTeam });
+      let u = understand(result.answers, { canMakeTasks: turn.isTeam });
+      // One question per request: draft with what there is now.
+      if (
+        answered &&
+        !["greeting", "thanks"].includes(
+          u.intent === "chat" ? pickTopic(result.answers) : "",
+        )
+      ) {
+        u = { ...u, intent: answered, complete: true };
+      }
       await audit({
         userId: turn.userId,
         roomId: turn.roomId,
@@ -562,7 +579,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         const topic = pickTopic(result.answers);
         if (topic !== "other") return { type: "chat" as const, topic };
         await place(
-          turn,
+          // Just talk: a file sent before it does not go along.
+          turn.seq === turn.wordsSeq
+            ? turn
+            : { ...turn, seq: turn.wordsSeq, attachments: [] },
           item.index,
           {
             type: "ask",
@@ -641,7 +661,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
               text:
                 u.intent === "task"
                   ? "What should the task say? Tell me a bit more."
-                  : "What went wrong? Tell me a bit more.",
+                  : u.ticketKind === "feedback"
+                    ? "What would you like to be able to do?"
+                    : "What happens, and where do you see it?",
               options: [],
             },
           },
@@ -692,6 +714,35 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   }
 
   // --------------------------------------------------------------- turns
+
+  /**
+   * The person's own file sent without words, that these words are about:
+   * the one they reply to, else their message just before.
+   */
+  async function fileWaitingForWords(userId: string, words: ChatMessage) {
+    const { roomId, seq } = words;
+    const waiting = async (message: ChatMessage | null | undefined) =>
+      Boolean(
+        message &&
+        !message.deleted &&
+        message.sender?.id === userId &&
+        message.attachments.length > 0 &&
+        !message.body.trim() &&
+        Date.parse(words.createdAt) - Date.parse(message.createdAt) <=
+          FILE_WAITS_MS &&
+        !(await repo.hasProposalsFor(database, roomId, message.seq)),
+      );
+    if (words.replyTo) {
+      const replied = await readMessage(roomId, words.replyTo.seq);
+      if (await waiting(replied)) return replied;
+    }
+    const before = (
+      await chat.messagesAfter(roomId, Math.max(0, seq - 21), 20)
+    ).findLast(
+      (one) => one.seq < seq && !one.deleted && one.sender?.id === userId,
+    );
+    return (await waiting(before)) ? before! : null;
+  }
 
   /** A person wrote to the agent: read it and answer with cards. */
   async function handleTurn(userId: string, roomId: string, seq: number) {
@@ -757,7 +808,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await change(supersede.id, { state: "cancelled", question: null });
     }
 
-    const turn = await turnOf(userId, message, text);
+    const source =
+      !supersede && body && message.attachments.length === 0
+        ? await fileWaitingForWords(userId, message)
+        : null;
+    const turn = {
+      ...(await turnOf(userId, source ?? message, text)),
+      wordsSeq: seq,
+    };
     const files = await readFiles(turn);
     // Jev reads words only: a photo, voice note or video needs a caption.
     if (!text.trim() && files.fileTexts.length === 0) {
@@ -770,11 +828,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await say(
         roomId,
         seq,
-        "I can't see or hear files yet, only read words. Send it again with a few words about it as the caption: what it is, and who it's for if it's a task.",
+        `I can't see or hear files yet. Tell me in a few words what this is about${turn.isTeam ? " and who it's for" : ""}.`,
         `caption-${roomId}-${seq}`,
       );
       return;
     }
+    const earlier = supersede && openDraft?.kind === "ask" ? openDraft : null;
+    const answered = earlier?.understanding?.intent;
     const split = splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
     let made = 0;
     let topic: Topic | null = null;
@@ -788,6 +848,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           first: index === 0,
         },
         files,
+        answered,
       );
       if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
       else made += 1;

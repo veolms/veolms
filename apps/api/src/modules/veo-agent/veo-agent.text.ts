@@ -37,7 +37,7 @@ const LEADING: RegExp[] = [
   /^(?:please|pls|plz|kindly)\b[\s,:-]*/i,
   /^(?:can|could|would|will)\s+you\s+(?:please\s+)?/i,
   /^(?:i\s+(?:want|need)\s+(?:you\s+)?to|i'd\s+like\s+to|let's|lets)\s+/i,
-  /^(?:create|make|add|raise|open|log|file|new|set\s*up)\s+(?:a|an|the|one)?\s*(?:new\s+)?(?:support\s+)?(?:task|ticket|todo|to-do|issue|request|reminder)\b[\s,:-]*(?:for|to|about|regarding|on|that)?\s*/i,
+  /^(?:create|make|add|raise|open|log|file|new|set\s*up)\s+(?:(?:this|that|it)\s+(?:as\s+)?)?(?:a|an|the|one)?\s*(?:new\s+)?(?:support\s+)?(?:task|ticket|todo|to-do|issue|request|reminder)\b[\s,:-]*(?:for|to|about|regarding|on|that)?\s*/i,
 ];
 
 /** The message without its "please create a task for …" opening. */

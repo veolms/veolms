@@ -38,6 +38,15 @@ void test("the command words and the name come off the title", () => {
   assert.ok(long.length <= 91 && long.endsWith("…"));
 });
 
+void test("only the command and a name leaves no title", () => {
+  for (const text of [
+    "create this task for bhupesh",
+    "please add this as a task for bhupesh",
+  ]) {
+    assert.equal(makeTitle(withoutSpan(withoutCommand(text), "bhupesh")), "");
+  }
+});
+
 void test("due days: words, weekdays, dates", () => {
   assert.equal(findDueDate("do it tomorrow", TODAY), "2026-12-20");
   assert.equal(findDueDate("by Monday please", TODAY), "2026-12-21");
