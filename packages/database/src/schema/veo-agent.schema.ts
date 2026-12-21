@@ -11,7 +11,7 @@ type BigintColumn = ColumnType<
 /** The Veo Agent: a chat member that can never sign in. */
 export const VEO_AGENT_USER_ID = "00000000-0000-4000-a000-000000000002";
 
-export type VeoAgentProposalKind = "task" | "ticket" | "ask";
+export type VeoAgentProposalKind = "task" | "ticket" | "ask" | "message";
 export type VeoAgentProposalState =
   "needs_input" | "pending" | "confirmed" | "cancelled" | "undone" | "failed";
 

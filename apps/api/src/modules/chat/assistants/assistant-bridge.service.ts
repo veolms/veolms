@@ -7,6 +7,7 @@ import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
+import { createDirectService } from "../direct/direct.service.ts";
 import { createMessagesService } from "../messages/messages.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { directKey } from "../shared/chat.access.ts";
@@ -45,11 +46,19 @@ export function createChatAssistantBridge(
   const { repository, access } = runtime;
   const messages = createMessagesService(runtime);
   const uploads = createUploadsService(runtime, messages, storage);
+  const direct = createDirectService(runtime);
 
   return {
     canUseAssistant(userId: string, assistantId?: string) {
       return access.canUseAssistant(database, userId, assistantId);
     },
+
+    /** Instructors and chat staff: who may write to learners first. */
+    isChatStaff(userId: string) {
+      return access.isChatStaff(database, userId);
+    },
+    mayWriteTo: direct.mayWriteTo,
+    reachable: direct.reachable,
 
     /**
      * The person's private chat with the assistant: created once (already

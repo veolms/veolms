@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   findDueDate,
   makeTitle,
+  messageRequest,
   splitItems,
   withoutCommand,
   withoutSpan,
@@ -45,6 +46,26 @@ void test("only the command and a name leaves no title", () => {
   ]) {
     assert.equal(makeTitle(withoutSpan(withoutCommand(text), "bhupesh")), "");
   }
+});
+
+void test("who to send to, and what to say", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "Tell Rahul Sharma that his video is fixed",
+      "Rahul Sharma",
+      "His video is fixed",
+    ],
+    ["message @rahul: your refund is done", "@rahul", "Your refund is done"],
+    ["Please let Ann know that class is at 5", "Ann", "Class is at 5"],
+    ["send a message to a.b@x.com saying hi", "a.b@x.com", "Hi"],
+    ["send Rahul a message: hello", "Rahul", "Hello"],
+    ["tell rahul his video is fixed", "rahul", "His video is fixed"],
+    ["message Rahul Sharma", "Rahul Sharma", ""],
+  ];
+  for (const [text, to, body] of cases) {
+    assert.deepEqual(messageRequest(text), { to, body }, text);
+  }
+  assert.equal(messageRequest("the video will not play"), null);
 });
 
 void test("due days: words, weekdays, dates", () => {

@@ -77,6 +77,7 @@ const FEEDBACK_MEANS: Record<string, string> = {
 /** The questions for one message. Tasks are asked about only for the team. */
 export function buildQuestions(options: {
   canMakeTasks: boolean;
+  canMessage?: boolean;
 }): Record<string, AiDecisionQuestion> {
   return {
     intent: {
@@ -87,6 +88,12 @@ export function buildQuestions(options: {
         ...(options.canMakeTasks
           ? {
               task: "They ask for a piece of work to be done and recorded: a to-do, a job for a person on the team, a reminder, an assignment.",
+            }
+          : {}),
+        ...(options.canMessage
+          ? {
+              message:
+                "They ask to send or pass a message to a learner: tell someone something, message or inform them.",
             }
           : {}),
         support:
@@ -184,12 +191,13 @@ export function buildInput(parts: {
   return input;
 }
 
-export type Intent = "task" | "support" | "chat" | "unclear";
+export type Intent = "task" | "message" | "support" | "chat" | "unclear";
+type Ranked = Exclude<Intent, "unclear">;
 
 export interface Understanding {
   intent: Intent;
   /** Which intents were close, when `unclear`, in order of probability. */
-  closest: Array<"task" | "support" | "chat">;
+  closest: Ranked[];
   /** The message says what the work or problem is. */
   complete: boolean;
   priority: TaskPriority;
@@ -205,16 +213,14 @@ const choiceOf = (answer: AiDecisionAnswer | undefined) =>
 /** Reads the answers to `buildQuestions`. A missing answer is "not sure". */
 export function understand(
   answers: Record<string, AiDecisionAnswer>,
-  options: { canMakeTasks: boolean },
+  options: { canMakeTasks: boolean; canMessage?: boolean },
 ): Understanding {
   const unsure: Understanding["unsure"] = [];
 
   const intent = choiceOf(answers["intent"]);
   const ranked = Object.entries(intent?.probabilities ?? {})
-    .filter(([id]) => id === "task" || id === "support" || id === "chat")
-    .sort((a, b) => b[1] - a[1]) as Array<
-    ["task" | "support" | "chat", number]
-  >;
+    .filter(([id]) => ["task", "message", "support", "chat"].includes(id))
+    .sort((a, b) => b[1] - a[1]) as Array<[Ranked, number]>;
   const top = ranked[0];
   const second = ranked[1];
   let decided: Intent = "unclear";
@@ -226,6 +232,7 @@ export function understand(
     decided = top[0];
   }
   if (decided === "task" && !options.canMakeTasks) decided = "unclear";
+  if (decided === "message" && !options.canMessage) decided = "unclear";
 
   const kind = choiceOf(answers["support_kind"]);
   const ticketKind = kind?.choice === "feedback" ? "feedback" : "problem";
