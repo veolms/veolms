@@ -2742,6 +2742,20 @@ test("substituted template values stay literal while template wildcards stay act
   );
 });
 
+test("escaped placeholder values are routed through the glob matcher", () => {
+  // A substituted closing bracket (no opening bracket, no wildcard) must not
+  // skip the glob matcher: the escaped expansion has to be decoded literally
+  // so a real file named src/a].test.mjs is still found.
+  assert.equal(
+    matchesGlob("src/a].test.mjs", expandTemplate("{path}", "src/a].test.mjs")),
+    true,
+  );
+  assert.equal(
+    matchesGlob("src/a.test.mjs", expandTemplate("{path}", "src/a].test.mjs")),
+    false,
+  );
+});
+
 test("a changed test file whose name contains glob metacharacters is selected and run", async () => {
   const repoRoot = await initGitRepo("meta-filename", {
     ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
@@ -2851,7 +2865,9 @@ test(
     skip: process.platform === "win32",
   },
   async () => {
-    const resource = "reclaim-orphan-fixture";
+    // Unique per invocation so two concurrent suite copies never share the
+    // same global lock path.
+    const resource = `reclaim-orphan-fixture-${process.pid}-${Date.now()}`;
     const lockPath = lockPathFor(resource);
     await mkdir(path.dirname(lockPath), { recursive: true });
     await writeFile(
@@ -2935,24 +2951,58 @@ test(
           });
         });
 
+      const leftoverPrefix = `-${resource.replaceAll(/[^A-Za-z0-9._-]+/gu, "_")}`;
       const [first, second] = await Promise.all([
         spawnRunnerProcess(),
         spawnRunnerProcess(),
       ]);
       assert.equal(first.code, 0, first.stderr);
       assert.equal(second.code, 0, second.stderr);
-      // The two claimants serialize on the resource and never overlap.
+      // The two claimants serialize on the resource and never overlap: parse
+      // the timestamps so a start/start/end/end interleaving (which also has
+      // four lines) cannot slip through.
       const log = readFileSync(path.join(repoRoot, "lock-log.txt"), "utf8")
         .trim()
         .split("\n");
       assert.equal(log.length, 4);
+      const events = log.map((line) => {
+        const match = line.match(/^(\d+) (start|end) (\d+)$/u);
+        assert.ok(match, `unexpected lock line: ${line}`);
+        return { ts: Number(match[1]), phase: match[2], pid: match[3] };
+      });
+      const starts = events.filter((event) => event.phase === "start");
+      const ends = events.filter((event) => event.phase === "end");
+      assert.equal(starts.length, 2);
+      assert.equal(ends.length, 2);
+      const byPid = new Map<string, { start?: number; end?: number }>();
+      for (const event of events) {
+        const entry = byPid.get(event.pid) ?? {};
+        entry[event.phase] = event.ts;
+        byPid.set(event.pid, entry);
+      }
+      const intervals = [...byPid.values()];
+      assert.equal(intervals.length, 2);
+      const completeIntervals: Array<{ start: number; end: number }> = [];
+      for (const interval of intervals) {
+        assert.ok(
+          interval.start !== undefined && interval.end !== undefined,
+          "every start must have a matching end",
+        );
+        completeIntervals.push({
+          start: interval.start,
+          end: interval.end,
+        });
+      }
+      const sorted = completeIntervals.sort((a, b) => a.start - b.start);
+      assert.ok(
+        sorted[1].start >= sorted[0].end,
+        "locked tasks must not overlap in wall-clock time",
+      );
       assert.equal(existsSync(lockPath), false);
       // Reclamation must not leave any *.reclaim.* files behind.
       const leftovers = readdirSync(lockDir).filter(
         (entry) =>
-          entry.includes(
-            `-${resource.replaceAll(/[^A-Za-z0-9._-]+/gu, "_")}`,
-          ) && entry.includes(".reclaim."),
+          entry.includes(leftoverPrefix) && entry.includes(".reclaim."),
       );
       assert.deepEqual(leftovers, []);
     } finally {
@@ -2978,18 +3028,20 @@ test(
   async () => {
     const repoRoot = await initGitRepo("leader-exit-pipe", {
       ".gitignore":
-        ".tmp/\nnode_modules/\npnpm-lock.yaml\ngrandchild.pid\ngrandchild-started.txt\n",
+        ".tmp/\nnode_modules/\npnpm-lock.yaml\ngrandchild.pid\ngrandchild-started.txt\nleader.pid\n",
       "package.json": JSON.stringify({
         name: "runner-leader-exit-pipe-fixture",
         private: true,
         type: "module",
       }),
-      // The spawner's own process writes its markers and exits immediately.
-      // The grandchild keeps executing and holds the inherited
-      // stdout/stderr descriptors open, so the leader's "close" cannot fire
-      // until the grandchild dies.
+      // The grandchild writes a marker and holds the inherited stdout/stderr
+      // descriptors open, so the runner's child (the pnpm leader) cannot
+      // "close" until the grandchild dies. spawner.mjs exits immediately. The
+      // leader pid written is the spawner's process-group id (the pnpm
+      // leader's pid, read from /proc), which is exactly the process whose
+      // exit status the runner's termination guard keys off.
       "spawner.mjs":
-        'import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "require(\\\'node:fs\\\').writeFileSync(\\\'grandchild-started.txt\\\', \\\'yes\\\'); setInterval(() => {}, 1000)"], {\n  stdio: "inherit",\n});\nchild.unref();\nwriteFileSync("grandchild.pid", String(child.pid));\nprocess.exit(0);\n',
+        'import { spawn } from "node:child_process";\nimport { readFileSync, writeFileSync } from "node:fs";\nconst statText = readFileSync("/proc/self/stat", "utf8");\nconst fields = statText.slice(statText.lastIndexOf(")") + 2).split(" ");\nconst pgrp = fields[2] ?? "0";\nconst child = spawn(process.execPath, ["-e", "require(\\\'node:fs\\\').writeFileSync(\\\'grandchild-started.txt\\\', \\\'yes\\\'); setInterval(() => {}, 1000)"], {\n  stdio: "inherit",\n});\nchild.unref();\nwriteFileSync("grandchild.pid", String(child.pid));\nwriteFileSync("leader.pid", pgrp);\nprocess.exit(0);\n',
       "src/source.ts": "export const source = 1;\n",
       "config.json": JSON.stringify({
         tempDir: ".tmp",
@@ -3019,10 +3071,19 @@ test(
     let runnerChildHandle:
       | {
           kill: (signal: NodeJS.Signals) => void;
+          exitCode: number | null;
+          signalCode: NodeJS.Signals | null;
         }
       | undefined;
-    const spawnRunnerProcess = () =>
-      new Promise<{
+    let grandchildPid: number | undefined;
+    let outcomePromise: Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      stdout: string;
+      stderr: string;
+    }> | null = null;
+    try {
+      outcomePromise = new Promise<{
         code: number | null;
         signal: NodeJS.Signals | null;
         stdout: string;
@@ -3048,37 +3109,76 @@ test(
         });
         const deadline = setTimeout(() => {
           child.kill("SIGKILL");
-        }, 25_000);
+        }, 30_000);
         child.on("close", (code, signal) => {
           clearTimeout(deadline);
           resolve({ code, signal, stdout, stderr });
         });
       });
 
-    const outcomePromise = spawnRunnerProcess();
-    // The grandchild writes this marker only after the spawner's leader
-    // process has already exited, so once it exists the task is stuck with a
-    // pipe held by a descendant that the leader cannot close.
-    await waitForFile(path.join(repoRoot, "grandchild-started.txt"), 20_000);
-    assert.ok(runnerChildHandle, "runner child handle must exist");
-    runnerChildHandle.kill("SIGTERM");
-    const outcome = await outcomePromise;
-    assert.equal(
-      outcome.code,
-      143,
-      `expected 143 after SIGTERM; stdout: ${outcome.stdout} stderr: ${outcome.stderr}`,
-    );
+      // The grandchild marker proves the spawner ran and the grandchild holds
+      // the pipe. leader.pid is the pid of the runner's direct child (the
+      // pnpm leader); wait until it is actually gone so SIGTERM arrives only
+      // after the leader has exited while its descendant keeps the pipe open.
+      await waitForFile(path.join(repoRoot, "grandchild-started.txt"), 20_000);
+      await waitForFile(path.join(repoRoot, "leader.pid"), 20_000);
+      const leaderPid = Number(
+        readFileSync(path.join(repoRoot, "leader.pid"), "utf8").trim(),
+      );
+      const waitForLeaderExit = async (timeoutMs: number) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (!processAlive(leaderPid)) return;
+          await delay(20);
+        }
+        assert.fail(`leader pid ${leaderPid} did not exit in time`);
+      };
+      await waitForLeaderExit(15_000);
 
-    const grandchildPid = Number(
-      readFileSync(path.join(repoRoot, "grandchild.pid"), "utf8").trim(),
-    );
-    assert.equal(
-      processAlive(grandchildPid),
-      false,
-      "the pipe-holding grandchild must be terminated",
-    );
-    const { report } = await readLatestReport(repoRoot);
-    assert.equal(report.run.interruptedSignal, "SIGTERM");
-    assert.equal(report.execution.testResults[0].status, "cancelled");
+      assert.ok(runnerChildHandle, "runner child handle must exist");
+      runnerChildHandle.kill("SIGTERM");
+      const outcome = await outcomePromise;
+      assert.equal(
+        outcome.code,
+        143,
+        `expected 143 after SIGTERM; stdout: ${outcome.stdout} stderr: ${outcome.stderr}`,
+      );
+
+      grandchildPid = Number(
+        readFileSync(path.join(repoRoot, "grandchild.pid"), "utf8").trim(),
+      );
+      assert.equal(
+        processAlive(grandchildPid),
+        false,
+        "the pipe-holding grandchild must be terminated",
+      );
+      const { report } = await readLatestReport(repoRoot);
+      assert.equal(report.run.interruptedSignal, "SIGTERM");
+      assert.equal(report.execution.testResults[0].status, "cancelled");
+    } finally {
+      // Leave no runner or grandchild behind, even on assertion failures or
+      // marker timeouts.
+      if (runnerChildHandle && runnerChildHandle.exitCode === null) {
+        try {
+          runnerChildHandle.kill("SIGKILL");
+        } catch {
+          // Already gone.
+        }
+        try {
+          await outcomePromise;
+        } catch {
+          // Ignore the cleanup rejection; the original error propagates.
+        }
+      }
+      if (grandchildPid !== undefined && processAlive(grandchildPid)) {
+        try {
+          process.kill(grandchildPid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+        // Let the signal land before the test exits.
+        await delay(50);
+      }
+    }
   },
 );

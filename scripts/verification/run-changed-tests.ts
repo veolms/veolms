@@ -782,8 +782,17 @@ function matchesGlob(filePath, pattern) {
   return regex.test(filePath);
 }
 
+// A pattern is glob-compiled when it contains authored wildcards (*, ?, [)
+// or an escape marker (backslash) introduced by escaping substituted values:
+// such patterns must be routed through the glob matcher so the escapes are
+// decoded literally rather than mistaking an escaped metachar for a file name.
 function hasGlobMagic(value) {
-  return value.includes("*") || value.includes("?") || value.includes("[");
+  return (
+    value.includes("\\") ||
+    value.includes("*") ||
+    value.includes("?") ||
+    value.includes("[")
+  );
 }
 
 // Glob-metacharacters that appear in a *substituted* template value (a real
