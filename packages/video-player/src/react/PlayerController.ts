@@ -23,6 +23,7 @@ import {
   getPageFullscreenElement,
   PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "./pageFullscreen";
+import type { PlayerHapticEffect, PlayerHapticHandler } from "./playerHaptics";
 import {
   forwardedVideoEngineEvents,
   type VideoPlayerEvent,
@@ -185,6 +186,7 @@ export class PlayerController {
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
   #systemBrightnessHandler: ((brightness: number) => void) | null = null;
+  #hapticHandler: PlayerHapticHandler | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -1168,6 +1170,26 @@ export class PlayerController {
     );
     if (this.#snapshot.ui.brightness === clamped) return;
     this.updateUi({ brightness: clamped });
+  }
+
+  /**
+   * Gives the player the page's haptic feedback (`onHaptic`), or takes it
+   * away (`null`).
+   */
+  setHapticHandler(handler: PlayerHapticHandler | null): void {
+    this.#hapticHandler = handler;
+  }
+
+  /**
+   * Plays the feedback for a gesture: the page's handler when it gave one,
+   * otherwise the browser's vibration for `fallbackMs`.
+   */
+  haptic(effect: PlayerHapticEffect, fallbackMs: number): void {
+    if (this.#hapticHandler) {
+      this.#hapticHandler(effect, fallbackMs);
+      return;
+    }
+    if (typeof navigator !== "undefined") navigator.vibrate?.(fallbackMs);
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {

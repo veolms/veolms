@@ -23,6 +23,7 @@ import {
 } from "react";
 
 import { cn } from "../lib/utils";
+import { useHaptics } from "../native-bridge";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ChatAvatar } from "./ChatAvatar";
 import { StatusTicks } from "./ChatTicks";
@@ -265,6 +266,7 @@ export const MessageBubble = memo(function MessageBubble({
     canReply: swipeable,
     canInfo: swipeable && outgoing && message.seq > 0,
   });
+  const haptic = useHaptics();
 
   // Its pictures are drawn inside the reply that made them.
   if (ctx.assistantInlineSeqs?.has(message.seq)) return null;
@@ -386,7 +388,7 @@ export const MessageBubble = memo(function MessageBubble({
       };
       start.timer = setTimeout(() => {
         start.long = true;
-        navigator.vibrate?.(12);
+        haptic("long-press", 12);
       }, 450);
       touch.current = start;
       swipe.begin(t, event.target);
