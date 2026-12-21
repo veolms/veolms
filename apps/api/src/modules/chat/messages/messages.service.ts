@@ -215,7 +215,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (room.direct_status === "declined") throw ChatErrors.requestDeclined();
       const settings = await repository.getSettings(database);
       if (
-        !(await access.directAllowed(
+        !(await access.directWritable(
           database,
           settings.direct_policy,
           userId,

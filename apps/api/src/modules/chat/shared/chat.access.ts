@@ -215,8 +215,8 @@ export function createChatAccess(repository: ChatRepository) {
   }
 
   /**
-   * Whether two people may start (or keep writing in) a private chat under
-   * the platform policy. Blocks and restrictions are checked separately.
+   * Whether two people may start a private chat under the platform policy.
+   * Blocks and restrictions are checked separately.
    */
   async function directAllowed(
     db: Executor,
@@ -257,6 +257,20 @@ export function createChatAccess(repository: ChatRepository) {
     const shared = aList.filter((id) => bSet.has(id));
     if (shared.length === 0) return false;
     return repository.anyCourseAllowsDirect(db, shared);
+  }
+
+  /**
+   * Whether two people may keep writing in a private chat they already have.
+   * Two team members always may: a forwarded task opens one between them.
+   */
+  async function directWritable(
+    db: Executor,
+    policy: "off" | "staff_only" | "course_peers",
+    a: string,
+    b: string,
+  ): Promise<boolean> {
+    if ((await isTeamMember(db, a)) && (await isTeamMember(db, b))) return true;
+    return directAllowed(db, policy, a, b);
   }
 
   /**
@@ -354,6 +368,7 @@ export function createChatAccess(repository: ChatRepository) {
     roleIn,
     restrictionsFor,
     directAllowed,
+    directWritable,
     /**
      * Whether `actorId` may restrict `targetId` across all chats: chat
      * managers always; holders of chat.restrict_platform for every course;

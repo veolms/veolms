@@ -564,9 +564,10 @@ export function createRoomViews(
       summary.me.cannotPostReason = "staff_first";
     }
     if (room.kind === "direct" && summary.me.canPost && summary.peer) {
-      // A private chat stays writable only while the policy allows it.
+      // Outside the team, a private chat stays writable only while the policy
+      // allows it.
       const settings = await repository.getSettings(db);
-      const allowed = await access.directAllowed(
+      const allowed = await access.directWritable(
         db,
         settings.direct_policy,
         userId,

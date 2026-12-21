@@ -20,7 +20,6 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
-import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -177,20 +176,18 @@ await test("a forward re-assigns the one task and leaves a card in the new perso
   }
   assert.ok(bobCyRoomId, "Cy has the card");
 
-  // Two instructors may write to each other in private only when they share a
-  // course whose group allows it.
-  const shared = await createCourse(flow, {
-    title: "Doorway course",
-    pricing: "free",
-  });
-  for (const person of [bob, cy]) await enrollForFree(person.client, shared);
-  const group = ok<{ room: { id: string } }>(
-    await admin.post(`/v1/chat/courses/${shared.id}/room`),
-  );
+  // Cy can answer there, though they share no course that allows private chats.
+  const opened = ok<{
+    room: { me: { canPost: boolean; cannotPostReason: string | null } };
+  }>(await cy.client.get(`/v1/chat/rooms/${bobCyRoomId}`));
+  assert.equal(opened.room.me.cannotPostReason, null);
+  assert.equal(opened.room.me.canPost, true);
   ok(
-    await admin.patch(`/v1/chat/rooms/${group.room.id}/settings`, {
-      directMessagesAllowed: true,
+    await cy.client.post(`/v1/chat/rooms/${bobCyRoomId}/messages`, {
+      clientId: crypto.randomUUID(),
+      body: "Which video is it?",
     }),
+    201,
   );
 
   // Also add an open task created directly in Bob-Cy's chat: total should be 2.
