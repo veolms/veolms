@@ -41,7 +41,11 @@ import { createStorageGuard } from "../storage/index.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
-import { createSupportStaffService } from "./support-staff.service.ts";
+import {
+  createSupportStaffService,
+  isFinishedStatus,
+  type FinishedTicket,
+} from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
 
 const OBJECT_PREFIX = "protected/support-uploads";
@@ -131,9 +135,12 @@ function resolveExtension(fileName: string, mimeType: string): string {
 export function createSupportService({
   database,
   services,
+  onTicketFinished,
 }: {
   database: Kysely<Database>;
   services: AppServices;
+  /** Called after the team finishes someone else's ticket. Must not throw. */
+  onTicketFinished?: (ticket: FinishedTicket) => Promise<void>;
 }) {
   const outbox = createOutboxService();
   const staff = createSupportStaffService({ database });
@@ -534,6 +541,7 @@ export function createSupportService({
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
     const messageId = crypto.randomUUID();
     const now = new Date();
+    let finished = false;
 
     await database.transaction().execute(async (trx) => {
       // The status as it stands now, held until this reply is saved, so a
@@ -550,6 +558,10 @@ export function createSupportService({
             (currentStatus === "waiting" || currentStatus === "resolved")
           ? "open"
           : undefined;
+      finished =
+        nextStatus !== undefined &&
+        nextStatus !== currentStatus &&
+        isFinishedStatus(ticket.kind, nextStatus);
       await supportRepository.insertMessage(trx, {
         id: messageId,
         ticketId,
@@ -604,6 +616,18 @@ export function createSupportService({
         });
       }
     });
+    if (finished && ticket.user_id !== viewerId) {
+      await onTicketFinished?.({
+        id: ticketId,
+        number: Number(ticket.number),
+        kind: ticket.kind,
+        category: ticket.category,
+        title: ticket.title,
+        userId: ticket.user_id,
+        contactAllowed: ticket.contact_allowed,
+        finishedAt: now,
+      });
+    }
 
     return await getTicket(viewerId, ticketId, asStaff);
   }
@@ -614,7 +638,10 @@ export function createSupportService({
     ticketId: string,
     body: UpdateSupportTicketRequest,
   ): Promise<SupportTicketDetail> {
-    await staff.updateTicket(staffId, ticketId, body);
+    const finished = await staff.updateTicket(staffId, ticketId, body);
+    if (finished && finished.userId !== staffId) {
+      await onTicketFinished?.(finished);
+    }
     return await getTicket(staffId, ticketId, true);
   }
 

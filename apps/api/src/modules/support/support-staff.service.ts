@@ -6,7 +6,9 @@ import {
   type SupportRoutesResponse,
   type SupportTeamResponse,
   type SupportTicketCategory,
+  type SupportTicketKind,
   type SupportTicketStaff,
+  type SupportTicketStatus,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { Database, SupportEventType } from "@veolms/database";
@@ -43,6 +45,26 @@ function person(row: PersonRow | undefined, id: string | null): SupportPerson {
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+/** A ticket the team just finished, as whoever tells its sender needs it. */
+export interface FinishedTicket {
+  id: string;
+  number: number;
+  kind: SupportTicketKind;
+  category: SupportTicketCategory;
+  title: string;
+  userId: string;
+  contactAllowed: boolean;
+  finishedAt: Date;
+}
+
+/** Whether this status is the end of the road for this kind. */
+export function isFinishedStatus(
+  kind: SupportTicketKind,
+  status: SupportTicketStatus,
+): boolean {
+  return status === (kind === "problem" ? "resolved" : "planned");
 }
 
 /**
@@ -123,13 +145,14 @@ export function createSupportStaffService({
 
   /**
    * Changes what was asked, in one step, and logs each change. Assigning
-   * someone else tells them by email and in the app.
+   * someone else tells them by email and in the app. Returns the ticket
+   * when this change finished it.
    */
   async function updateTicket(
     staffId: string,
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<void> {
+  ): Promise<FinishedTicket | null> {
     if (body.assigneeId && !(await teamIds()).includes(body.assigneeId)) {
       throw httpError(
         400,
@@ -138,7 +161,7 @@ export function createSupportStaffService({
       );
     }
     const now = new Date();
-    await database.transaction().execute(async (trx) => {
+    return await database.transaction().execute(async (trx) => {
       const ticket = await staffRepository.lockTicket(trx, ticketId);
       if (!ticket) throw notFound();
       if (body.status && !supportStatusFitsKind(ticket.kind, body.status)) {
@@ -179,7 +202,7 @@ export function createSupportStaffService({
         !priorityChanged &&
         !assigneeChanged
       ) {
-        return;
+        return null;
       }
 
       await staffRepository.updateTicketFields(trx, ticketId, {
@@ -233,6 +256,19 @@ export function createSupportStaffService({
           },
         });
       }
+      if (!statusChanged || !isFinishedStatus(ticket.kind, body.status!)) {
+        return null;
+      }
+      return {
+        id: ticketId,
+        number: Number(ticket.number),
+        kind: ticket.kind,
+        category: body.category ?? ticket.category,
+        title: ticket.title,
+        userId: ticket.user_id,
+        contactAllowed: ticket.contact_allowed,
+        finishedAt: now,
+      };
     });
   }
 
