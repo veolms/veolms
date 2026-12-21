@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { selectTests, toRepoPath } from "./select.mjs";
+
+const allTests = {
+  apiUnit: ["apps/api/src/modules/x/x.service.test.ts", "apps/api/src/lib/y.test.ts"],
+  playerUnit: ["packages/video-player/src/p.test.ts"],
+  flows: ["apps/api/test/flows/01-sign-in.flow.test.ts", "apps/api/test/flows/10-chat.flow.test.ts"],
+  journeys: ["apps/web/tests/journeys/01-sign-in.spec.ts", "apps/web/tests/journeys/15-chat-mentions.spec.ts"],
+};
+
+const rules = {
+  runAll: ["pnpm-lock.yaml", "**/package.json"],
+  noTests: ["docs/**", "reports/**", "**/*.md"],
+  areas: [
+    {
+      name: "chat",
+      paths: ["apps/api/src/modules/chat/**", "apps/web/src/chat/**"],
+      flows: ["apps/api/test/flows/10-chat.flow.test.ts"],
+      journeys: ["apps/web/tests/journeys/15-chat-mentions.spec.ts"],
+    },
+  ],
+};
+
+const chain = [
+  "apps/api/src/lib/a.ts",
+  "apps/api/src/lib/b.ts",
+  "apps/api/src/modules/x/x.service.ts",
+];
+const testsFor = (path) =>
+  path === "apps/api/src/lib/a.ts"
+    ? [{ test: "apps/api/src/modules/x/x.service.test.ts", chain }]
+    : [];
+
+const pick = (changed, extra = {}) =>
+  selectTests({
+    changed: changed.map((path) => ({ path, status: "M" })),
+    testsFor,
+    rules,
+    lastFailed: [],
+    allTests,
+    ...extra,
+  });
+
+test("toRepoPath turns backslashes into slashes and drops ./", () => {
+  assert.equal(toRepoPath(".\\apps\\api\\src\\x.ts"), "apps/api/src/x.ts");
+  assert.equal(toRepoPath("./a/b.ts"), "a/b.ts");
+});
+
+test("lockfile change runs everything", () => {
+  const s = pick(["pnpm-lock.yaml"]);
+  assert.equal(s.runAll, true);
+  assert.ok(s.runAllReasons.some((r) => r.includes("pnpm-lock.yaml")));
+  assert.deepEqual(s.flows, allTests.flows);
+  assert.deepEqual(s.journeys, allTests.journeys);
+});
+
+test("helper two levels up selects its test with the import chain as reason", () => {
+  const s = pick(["apps/api/src/lib/a.ts"]);
+  assert.deepEqual(s.apiUnit, ["apps/api/src/modules/x/x.service.test.ts"]);
+  const why = s.reasons.get("apps/api/src/modules/x/x.service.test.ts").join(" ");
+  for (const file of chain) assert.ok(why.includes(file), `reason mentions ${file}`);
+});
+
+test("unmapped api file runs all flows and is reported", () => {
+  const s = pick(["apps/api/src/modules/zzz/z.ts"]);
+  assert.deepEqual(s.flows, allTests.flows);
+  assert.deepEqual(s.ruleMissing, ["apps/api/src/modules/zzz/z.ts"]);
+  assert.equal(s.runAll, false);
+});
+
+test("unmapped web file is reported and runs no journeys", () => {
+  const s = pick(["apps/web/src/x/Y.tsx"]);
+  assert.deepEqual(s.journeys, []);
+  assert.deepEqual(s.notCoveredByJourney, ["apps/web/src/x/Y.tsx"]);
+});
+
+test("area rule picks its flows and journeys", () => {
+  const s = pick(["apps/web/src/chat/Composer.tsx"]);
+  assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
+  assert.deepEqual(s.journeys, ["apps/web/tests/journeys/15-chat-mentions.spec.ts"]);
+  assert.deepEqual(s.notCoveredByJourney, []);
+});
+
+test("contracts change runs all flows", () => {
+  const s = pick(["packages/contracts/src/chat/index.ts"]);
+  assert.deepEqual(s.flows, allTests.flows);
+  assert.deepEqual(s.ruleMissing, []);
+});
+
+test("changed test file runs itself", () => {
+  const s = pick(["apps/api/src/lib/y.test.ts", "apps/web/tests/journeys/01-sign-in.spec.ts"]);
+  assert.deepEqual(s.apiUnit, ["apps/api/src/lib/y.test.ts"]);
+  assert.deepEqual(s.journeys, ["apps/web/tests/journeys/01-sign-in.spec.ts"]);
+});
+
+test("last failures run again", () => {
+  const s = pick([], { lastFailed: ["packages/video-player/src/p.test.ts"] });
+  assert.deepEqual(s.playerUnit, ["packages/video-player/src/p.test.ts"]);
+});
+
+test("docs and reports need no tests", () => {
+  const s = pick(["docs/a.md", "reports/b.md"]);
+  assert.equal(s.runAll, false);
+  for (const list of [s.apiUnit, s.playerUnit, s.flows, s.journeys]) assert.deepEqual(list, []);
+  assert.deepEqual(s.noTestsNeeded, ["docs/a.md", "reports/b.md"]);
+});
+
+test("windows path behaves like the forward-slash path", () => {
+  const s = pick(["apps\\api\\src\\modules\\zzz\\z.ts"]);
+  assert.deepEqual(s.ruleMissing, ["apps/api/src/modules/zzz/z.ts"]);
+});
+
+test("onlyFailed runs only the last failures", () => {
+  const s = pick(["pnpm-lock.yaml"], {
+    onlyFailed: true,
+    lastFailed: ["apps/api/test/flows/10-chat.flow.test.ts"],
+  });
+  assert.equal(s.runAll, false);
+  assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
+  assert.deepEqual(s.apiUnit, []);
+});
+
+test("forceAll runs everything", () => {
+  const s = pick([], { forceAll: true, forceAllReason: "asked with --all" });
+  assert.equal(s.runAll, true);
+  assert.deepEqual(s.runAllReasons, ["asked with --all"]);
+  assert.deepEqual(s.apiUnit, allTests.apiUnit);
+});

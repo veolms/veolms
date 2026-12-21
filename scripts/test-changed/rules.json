@@ -1,0 +1,18 @@
+{
+  "runAll": [
+    "pnpm-lock.yaml",
+    "**/package.json",
+    "turbo.json",
+    "**/tsconfig*.json",
+    "packages/config/**",
+    "packages/database/migrations/**",
+    "packages/database/src/schema/**",
+    "apps/api/test/flows/setup/**",
+    "apps/api/test/journeys/**",
+    "apps/web/tests/journeys/support/**",
+    "apps/web/playwright.config.ts",
+    "scripts/test-changed/**"
+  ],
+  "noTests": ["docs/**", "reports/**", "research_notes/**", ".claude/**", "**/*.md"],
+  "areas": []
+}
