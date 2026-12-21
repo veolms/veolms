@@ -93,6 +93,10 @@ export function createTaskChatSync(runtime: ChatRuntime) {
       { teamToTeam: true },
     );
     const roomId = opened.room.id;
+    // Forwarding answers a chat request the receiver had sent, as a reply does.
+    if (opened.room.directStatus === "requested") {
+      await direct.accept(change.actorId, roomId);
+    }
     const ctx = await views.assertCanRead(database, change.actorId, roomId);
     const link = `${new URL(config.WEB_URL).origin}/tasks/${change.taskId}`;
     const result = await repository.sendMessage(database, {

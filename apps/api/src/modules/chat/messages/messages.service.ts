@@ -197,7 +197,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       if (
         (await access.isChatStaff(database, peer.user_id)) &&
-        !(await access.isChatStaff(database, userId)) &&
+        !(await access.isTeamMember(database, userId)) &&
         (await repository.countSenderMessages(
           database,
           room.id,

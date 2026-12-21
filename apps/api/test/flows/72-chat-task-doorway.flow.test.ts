@@ -20,6 +20,7 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -225,6 +226,79 @@ await test("a forward re-assigns the one task and leaves a card in the new perso
   // Finishing the forwarded task brings Bob-Cy's count back to 1.
   ok(await cy.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
   assert.equal(await countInBobCy(), 1);
+});
+
+/** `from` makes a task of their own and forwards it to `to`. */
+async function forwardOwn(
+  from: { client: typeof ann.client; userId: string },
+  toUserId: string,
+) {
+  const made = ok<TaskDetailResponse>(
+    await from.client.post("/v1/tasks", {
+      title: "Check the captions",
+      assigneeId: from.userId,
+    }),
+    201,
+  );
+  ok(
+    await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: toUserId,
+    }),
+  );
+}
+
+/** Their private chat, and writing in it. */
+async function directRoom(one: string, other: string) {
+  const room = await flow.database
+    .selectFrom("chat_rooms")
+    .select("id")
+    .where("direct_key", "=", [one, other].sort().join(":"))
+    .executeTakeFirstOrThrow();
+  return room.id;
+}
+
+const write = (client: typeof ann.client, roomId: string, body: string) =>
+  client.post(`/v1/chat/rooms/${roomId}/messages`, {
+    clientId: crypto.randomUUID(),
+    body,
+  });
+
+await test("who forwards a task to an admin can add a line before the admin answers", async () => {
+  const me = ok<{ id: string }>(await admin.get("/v1/auth/me"));
+  await forwardOwn(bob, me.id);
+  const direct = await directRoom(bob.userId, me.id);
+  const opened = ok<{ room: { me: { cannotPostReason: string | null } } }>(
+    await bob.client.get(`/v1/chat/rooms/${direct}`),
+  );
+  assert.equal(opened.room.me.cannotPostReason, null);
+  ok(await write(bob.client, direct, "It is the one for Friday"), 201);
+});
+
+await test("a forward answers a chat request the receiver had sent", async () => {
+  const course = await createCourse(flow, {
+    title: "Doorway course",
+    pricing: "free",
+  });
+  for (const person of [ann, cy]) await enrollForFree(person.client, course);
+  const group = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${course.id}/room`),
+  );
+  ok(
+    await admin.patch(`/v1/chat/rooms/${group.room.id}/settings`, {
+      directMessagesAllowed: true,
+    }),
+  );
+  const asked = ok<{ room: { id: string; directStatus: string } }>(
+    await cy.client.post("/v1/chat/direct", {
+      userId: ann.userId,
+      message: { clientId: crypto.randomUUID(), body: "Hi Ann" },
+    }),
+    201,
+  );
+  assert.equal(asked.room.directStatus, "requested");
+
+  await forwardOwn(ann, cy.userId);
+  ok(await write(cy.client, asked.room.id, "Which captions?"), 201);
 });
 
 await test("deleting a task takes its chip off the message", async () => {
