@@ -487,10 +487,5 @@ does nothing in the Android app and does not exist on iOS.
   on each connection change. Keep it that way.
 - **The video player** cannot see the bridge: pass the same function as its
   `onHaptic` prop. Without it the player vibrates as before.
-- **Effects by meaning:** `long-press` (a hold opened or selected
-  something), `drag-start` (an item lifted to be moved), `tick` (a few
-  discrete stops), `threshold-activate` / `threshold-deactivate` (a swipe
-  armed or disarmed its action, always as a pair). The contract has more
-  (`frequent-tick`, `toggle-on`, `toggle-off`, `success`, `error`); use each
-  only for its own meaning, only for something the person did, never on
-  every pointer move, and never for plain taps or navigation.
+- **Which effect when, the rules, and where each is used:**
+  [haptics.md](haptics.md).
