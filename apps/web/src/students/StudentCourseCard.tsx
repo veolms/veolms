@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { ArrowUUpLeftIcon as ArrowUUpLeft } from "@phosphor-icons/react/ArrowUUpLeft";
@@ -66,9 +66,23 @@ function ValidityLabel({ expiresAt }: { expiresAt: string | null }) {
           : undefined
       }
     >
-      Valid till {formatAccessDate(expiresAt)}
+      {formatAccessDate(expiresAt)}
       {soon ? ` · ${days} ${days === 1 ? "day" : "days"} left` : ""}
     </span>
+  );
+}
+
+/** One detail: label over value on a phone, "Label value" with a dot between on wider screens. */
+function MetaItem({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0 sm:flex sm:gap-1 sm:not-first:before:mr-2 sm:not-first:before:content-['•']">
+      <dt className="text-[11px] opacity-75 sm:text-xs sm:opacity-100">
+        {label}
+      </dt>
+      <dd className="m-0 font-medium text-(--text-secondary) sm:font-normal sm:text-inherit">
+        {children}
+      </dd>
+    </div>
   );
 }
 
@@ -106,7 +120,8 @@ export function StudentCourseCard({
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Left: Thumbnail + Title + Meta */}
-        <div className="flex items-start gap-3.5 sm:gap-4 min-w-0 flex-1">
+        {/* Phone: thumbnail beside the title, details underneath at full width. */}
+        <div className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-start gap-x-3.5 gap-y-3 md:gap-x-4 md:gap-y-2.5">
           {course.courseThumbnailUrl ? (
             <img
               src={course.courseThumbnailUrl}
@@ -115,10 +130,10 @@ export function StudentCourseCard({
               height={64}
               loading="lazy"
               decoding="async"
-              className="h-16 w-24 shrink-0 rounded-xl object-cover border border-(--border) shadow-xs"
+              className="h-14 w-20 shrink-0 rounded-xl object-cover border border-(--border) shadow-xs md:row-span-2 md:h-16 md:w-24"
             />
           ) : (
-            <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-xl font-bold text-xs text-(--accent) bg-(--accent)/10 border border-(--border) shadow-xs">
+            <div className="flex h-14 w-20 shrink-0 items-center md:row-span-2 md:h-16 md:w-24 justify-center rounded-xl font-bold text-xs text-(--accent) bg-(--accent)/10 border border-(--border) shadow-xs">
               <BookOpen size={24} weight="duotone" />
             </div>
           )}
@@ -149,46 +164,38 @@ export function StudentCourseCard({
                 {course.courseDescription}
               </p>
             )}
+          </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-(--muted)">
-              <span>
-                Enrolled on{" "}
-                {new Date(course.enrolledAt).toLocaleDateString(undefined, {
+          {/* Two small columns on a phone; one line with dots from sm up. */}
+          <dl className="col-span-2 m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs text-(--muted) sm:flex sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1 md:col-span-1 md:col-start-2">
+            <MetaItem label="Enrolled on">
+              {new Date(course.enrolledAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })}
+            </MetaItem>
+            <MetaItem label="Source">
+              <span className="capitalize">
+                {course.enrollmentSource.replace("_", " ")}
+              </span>
+            </MetaItem>
+            {course.lastAccessedAt && (
+              <MetaItem label="Last active">
+                {new Date(course.lastAccessedAt).toLocaleDateString(undefined, {
                   month: "short",
                   day: "numeric",
-                  year: "numeric",
                 })}
-              </span>
-              <span>•</span>
-              <span>
-                Source:{" "}
-                <span className="capitalize">
-                  {course.enrollmentSource.replace("_", " ")}
-                </span>
-              </span>
-              {course.lastAccessedAt && (
-                <>
-                  <span>•</span>
-                  <span>
-                    Last active{" "}
-                    {new Date(course.lastAccessedAt).toLocaleDateString(
-                      undefined,
-                      {
-                        month: "short",
-                        day: "numeric",
-                      },
-                    )}
-                  </span>
-                </>
-              )}
-              {hasAccess ? (
-                <>
-                  <span>•</span>
-                  <ValidityLabel expiresAt={course.accessExpiresAt} />
-                </>
-              ) : null}
-            </div>
-          </div>
+              </MetaItem>
+            )}
+            {hasAccess ? (
+              <MetaItem
+                label={course.accessExpiresAt ? "Valid till" : "Validity"}
+              >
+                <ValidityLabel expiresAt={course.accessExpiresAt} />
+              </MetaItem>
+            ) : null}
+          </dl>
         </div>
 
         {/* Right: Progress Meter & Actions Menu */}

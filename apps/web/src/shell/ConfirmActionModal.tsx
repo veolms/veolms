@@ -80,7 +80,7 @@ const CONFIRM_CLOSE_BUTTON_CLASS =
   "flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50";
 
 const ACTION_BUTTON_CLASS =
-  "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:w-full";
+  "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:min-h-11 max-[480px]:w-full";
 
 const QUIET_ACTION_BUTTON_CLASS =
   "bg-(--surface-strong)! text-(--text-secondary)! shadow-none! hover:bg-(--hover)! hover:text-(--text)!";
@@ -163,6 +163,13 @@ export function ConfirmActionModal({
     };
 
     window.addEventListener("keydown", handleKeyDown);
+
+    // Freeze the page behind the dialog. If another panel already holds the
+    // lock, leave it alone so it is not released early (see OrderRefundModal).
+    const originalOverflow = document.body.style.overflow;
+    const lockedHere = originalOverflow !== "hidden";
+    if (lockedHere) document.body.style.overflow = "hidden";
+
     const focusTimer = window.setTimeout(
       () =>
         (
@@ -175,6 +182,7 @@ export function ConfirmActionModal({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.clearTimeout(focusTimer);
+      if (lockedHere) document.body.style.overflow = originalOverflow;
       previousActiveElement?.focus();
     };
   }, [dismissModal, isOpen]);
@@ -331,6 +339,7 @@ export function ConfirmActionModal({
   return createPortal(
     <ModalOverlay
       tone="page"
+      className="overscroll-contain"
       onClick={dismissModal}
       role="dialog"
       aria-modal="true"
@@ -339,7 +348,7 @@ export function ConfirmActionModal({
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
+        className="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6"
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >
