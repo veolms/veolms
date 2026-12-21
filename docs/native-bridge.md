@@ -10,8 +10,9 @@ app's package; missing in older builds), `firebase.getInstallationId()`,
 `notifications.getLaunchData()`, `notifications.setChatOnScreen()`,
 `notifications.closeChatNotification()`, the `notificationOpened`
 event, native Google sign-in (`auth.*` and the `googleSignInFinished`
-event, see [below](#native-google-sign-in)) and the system bar colours
-(`systemBars.*`, see [below](#system-bar-colours)). Other names in the code below (`media`, theme events) are examples
+event, see [below](#native-google-sign-in)), the system bar colours
+(`systemBars.*`, see [below](#system-bar-colours)) and haptic feedback
+(`haptics.perform()`, see [below](#haptic-feedback)). Other names in the code below (`media`, theme events) are examples
 of the shape; check `native-bridge-contracts.d.ts` for what exists.
 
 This guide is the **project's rules**: which API to use for which job, where
@@ -107,6 +108,7 @@ connection. Do not add another provider anywhere.
 | A native value a component **renders**                           | `useNativeQuery(key, (native) => native.ns.fn())`, or a named hook over it       |
 | A native value for **logic**: build a request, send analytics    | `await nativeBridge.ns.fn()` in a handler, effect or service                     |
 | A native **action** (vibrate, share, open a screen) from a click | `await nativeBridge.ns.fn()` in the handler                                      |
+| Haptic feedback for a gesture                                    | `useHaptics()` (`haptics.ts`), never `nativeBridge.haptics` directly             |
 | An action whose pending / error state the UI shows               | `useMutation({ mutationFn: () => nativeBridge.ns.fn(), networkMode: "always" })` |
 | An **event** the native app sends                                | `useBridgeEvent(name, handler)` (SDK), wrapped in a named hook here              |
 | UI shown only **inside the app**                                 | the answer being non-`null`, or `useNativeBridge().state === "ready"`            |
@@ -268,6 +270,7 @@ native-bridge/
 │                                  setNativeChatOnScreen(), closeNativeChatNotification()
 ├── googleSignIn.ts                useNativeGoogleSignIn(), tellNativeSignedOut()
 ├── systemBars.ts                  useSystemBarsSupported(), setNativeSystemBarColors()
+├── haptics.ts                     useHaptics()
 ├── useNativeThemeChange.ts        (example) one event
 ├── examples.tsx                   examples only, never imported
 └── index.ts                       the public exports
@@ -460,3 +463,29 @@ mounted once in `Root`, over `systemBars.ts`).
   reveal starts) as soon as the circle has uncovered its edge.
 - **Format:** opaque `#rrggbb`; `null` for a bar gives the app's default. The
   app picks the icon colour. A failure is only logged.
+
+## Haptic feedback
+
+Inside an app build that has it, touch gestures play the phone's own haptic
+feedback (`haptics.perform(effect)`) instead of `navigator.vibrate`, which
+does nothing in the Android app and does not exist on iOS.
+
+- **One wrapper:** `const haptic = useHaptics()`, then
+  `haptic(effect, fallbackMs)` at the moment the screen shows the gesture's
+  result. With `$has("haptics:perform")` it sends the effect; otherwise (a
+  browser, an older app, the bridge still connecting) it vibrates for
+  `fallbackMs`, or plays nothing when that is left out. Never both. It
+  answers whether it handed the feedback on, as `navigator.vibrate` does;
+  neither says whether anything was felt.
+- **Not `await nativeBridge.haptics.perform()`:** that waits for the
+  connection and answers `null` outside the app, too late to choose the
+  vibration. The wrapper reads the connected bridge synchronously when the
+  gesture happens and does not re-render its caller. The call is fire and
+  forget; a failure is only logged.
+- **`useBridgeController()`, not `useNativeBridge()`, on purpose:** it is
+  used in every chat message, and a subscription would re-render them all
+  on each connection change. Keep it that way.
+- **The video player** cannot see the bridge: pass the same function as its
+  `onHaptic` prop. Without it the player vibrates as before.
+- **Which effect when, the rules, and where each is used:**
+  [haptics.md](haptics.md).
