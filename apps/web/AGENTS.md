@@ -209,6 +209,8 @@ Preserve existing UI, business logic, functionality, responsive behavior, access
 
 Code that talks to the native app (the WebView bridge) follows [docs/native-bridge.md](../../docs/native-bridge.md): which API to use for each job, where the code goes in `src/native-bridge/`, and how to keep native calls from running more than once.
 
+Haptic feedback for a gesture goes through `useHaptics()`, never `navigator.vibrate` or the bridge directly. Which effect to use for which gesture, the rules and the browser fallback: [docs/haptics.md](../../docs/haptics.md).
+
 ## 8. Layers and edges
 
 Anything drawn outside the page's normal flow (`fixed`, portalled, `inset-0`, a top or bottom bar, a sheet, a side panel, a full-screen viewer) has two parts that must stay separate:

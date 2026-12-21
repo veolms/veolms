@@ -139,7 +139,7 @@ export function SubtitleLayer() {
               gesture.mode = "move";
               gesture.start = getCaptionLayout();
               layer.setAttribute("data-subtitle-gesture", "move");
-              navigator.vibrate?.(PICK_UP_VIBRATION_MS);
+              controller.haptic("drag-start", PICK_UP_VIBRATION_MS);
             }, TOUCH_LONG_PRESS_MS)
           : null,
       };
@@ -196,7 +196,8 @@ export function SubtitleLayer() {
           const baseLeft = cueRect.left - bounds.left - cur.x * bounds.width;
           const baseRight = cueRect.right - bounds.left - cur.x * bounds.width;
           const baseTop = cueRect.top - bounds.top - cur.y * bounds.height;
-          const baseBottom = cueRect.bottom - bounds.top - cur.y * bounds.height;
+          const baseBottom =
+            cueRect.bottom - bounds.top - cur.y * bounds.height;
 
           const edgeMinX = -baseLeft / bounds.width;
           const edgeMaxX = (bounds.width - baseRight) / bounds.width;

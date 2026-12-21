@@ -53,6 +53,7 @@ import {
 import type { SwipeAdjustmentMode } from "../hooks/usePlayerSwipeAdjustments";
 import type { PlayerSystemVolume } from "../hooks/usePlayerSystemVolume";
 import { PlayerBrightnessOverlay } from "./PlayerBrightnessOverlay";
+import type { PlayerHapticHandler } from "./playerHaptics";
 import { lockLandscapeWithRetry } from "./orientationLock";
 import { getPageFullscreenElement } from "./pageFullscreen";
 import type { PlayerSystemBrightness } from "../hooks/usePlayerSystemBrightness";
@@ -151,6 +152,8 @@ export interface VideoPlayerProps extends Omit<
   onBrightnessChange?: (brightness: number) => void;
   /** See `PlayerRootProps.systemVolume`. */
   systemVolume?: PlayerSystemVolume;
+  /** See `PlayerRootProps.onHaptic`. */
+  onHaptic?: PlayerHapticHandler;
   /** Chooses whether zoom remains clipped to the player or may fill its shell. */
   zoomOverflowBoundary?: PlayerZoomOverflowBoundary;
   /** Overrides the width-based responsive interaction model when needed. */
@@ -238,6 +241,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       onWakeLockChange,
       onBrightnessChange,
       systemVolume,
+      onHaptic,
       zoomOverflowBoundary = "player",
       ...outerProps
     },
@@ -406,6 +410,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           onWakeLockChange={onWakeLockChange}
           onBrightnessChange={onBrightnessChange}
           systemVolume={systemVolume}
+          onHaptic={onHaptic}
           data-player-zoom-overflow-boundary={zoomOverflowBoundary}
           style={playerThemeStyle}
           role="region"
