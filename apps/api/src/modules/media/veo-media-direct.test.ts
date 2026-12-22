@@ -281,7 +281,8 @@ void test("without a playback key, Veo Media signs each play and the page renews
   const state = {
     asset: {} as Record<string, unknown>,
     job: { id: "job-1", video_id: MEDIA_ID, status: "completed" },
-    lesson: veoMediaLesson(),
+    // Watermarked, so the viewer is named (without it, none is sent).
+    lesson: veoMediaLesson({ forensic_watermark: true }),
   };
   await withFetch(
     () =>
@@ -345,7 +346,9 @@ void test("with a playback key, a lesson whose place is known is signed here, wi
   const state = {
     asset: {},
     job: { id: "job-1", video_id: MEDIA_ID, status: "completed" },
+    // Watermarked, so the token names the viewer.
     lesson: veoMediaLesson({
+      forensic_watermark: true,
       veo_media_playback: {
         folder: FOLDER,
         revision: 2,
