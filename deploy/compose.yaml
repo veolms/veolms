@@ -160,7 +160,6 @@ services:
       - "${HTTPS_PORT:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./setup:/srv/setup:ro
       - web-dist:/srv/web:ro
       - caddy-data:/data
       - caddy-config:/config
