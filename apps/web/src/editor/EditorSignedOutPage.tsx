@@ -12,7 +12,7 @@ export function EditorSignedOutPage() {
   return (
     <EditorCard
       title="You are signed out"
-      note={`You are signed out of ${productName} in the editor. Please sign in again from the ${extensionName} panel in VS Code.`}
+      note={`You are signed out of ${productName} in the editor. Please sign in again from the ${extensionName} panel in your editor.`}
     />
   );
 }

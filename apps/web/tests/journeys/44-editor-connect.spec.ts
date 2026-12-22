@@ -74,6 +74,7 @@ test("a learner who comes from Cursor sees one button, and it opens Cursor", asy
   const addresses = await watchRequestedAddresses(page);
 
   await page.goto(`/editor/connect?app=cursor&state=${STATE}`);
+  await expect(page).toHaveTitle(/^Connect Cursor · /u);
   await expect(
     page.getByRole("heading", { name: /^Connect Cursor to .+\?$/u }),
   ).toBeVisible();
@@ -143,6 +144,7 @@ test("an editor the site does not know is ignored", async ({
   const addresses = await watchRequestedAddresses(page);
 
   await page.goto("/editor/connect?app=javascript");
+  await expect(page).toHaveTitle(/^Connect VS Code · /u);
   await expect(page.getByRole("button", { name: /^Connect /u })).toHaveText([
     "Connect VS Code",
     "Connect Antigravity",
@@ -306,12 +308,12 @@ test("a signed-out visitor who signs in first still sends the extension's state 
   expect(link.searchParams.get("code")?.length ?? 0).toBeGreaterThan(0);
 });
 
-test("the signed-out page tells the learner to sign in again from VS Code", async ({
+test("the signed-out page tells the learner to sign in again from their editor", async ({
   page,
 }) => {
   await page.goto("/editor/signed-out?embed=editor");
   await expect(
-    page.getByText("sign in again from the VeoLMS panel in VS Code"),
+    page.getByText("sign in again from the VeoLMS panel in your editor."),
   ).toBeVisible();
 });
 
@@ -349,7 +351,7 @@ for (const next of [
     );
 
     await expect(
-      page.getByText("sign in again from the VeoLMS panel in VS Code"),
+      page.getByText("sign in again from the VeoLMS panel in your editor."),
     ).toBeVisible();
     expect(new URL(page.url()).origin).toBe(WEB_URL);
   });
