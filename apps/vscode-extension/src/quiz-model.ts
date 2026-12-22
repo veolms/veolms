@@ -60,17 +60,15 @@ export function splitPrompt(prompt: string): {
 export const questionFile = (index: number, ext: string): string =>
   `Question ${index + 1}${ext}`;
 
-/** The read-only document for a question: its code, or the prompt as Markdown when it has no code. The folder keeps two quizzes apart. */
+/** The read-only document for a question's code; no text when it has none. The folder keeps two quizzes apart. */
 export function questionDoc(
   assignmentId: string,
   q: LearnerQuizQuestion,
   index: number,
-): { path: string; text: string } {
+): { path: string; text?: string } {
   const { code } = splitPrompt(q.prompt);
   const file = (ext: string) => `/${assignmentId}/${questionFile(index, ext)}`;
-  return code
-    ? { path: file(code.ext), text: code.code }
-    : { path: file(".md"), text: q.prompt };
+  return code ? { path: file(code.ext), text: code.code } : { path: file("") };
 }
 
 const current = (s: QuizSession) => s.questions[s.index];

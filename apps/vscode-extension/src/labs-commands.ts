@@ -34,7 +34,7 @@ import {
 } from "./offline-pack.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
-import { makePracticeFolder } from "./practice-folder.ts";
+import { isFolder, makePracticeFolder } from "./practice-folder.ts";
 import { refreshServerHistory } from "./server-history.ts";
 import {
   hasLabs,
@@ -52,6 +52,7 @@ export interface LabsDeps {
   model: Pick<TreeModel, "outline">;
   setup: ReturnType<typeof createLabSetup>;
   pending: {
+    lastFolder(): string | undefined;
     set(action: PendingSetup, folder: string): Promise<void>;
     take(workspaceFolders: string[]): PendingSetup | undefined;
   };
@@ -117,12 +118,16 @@ export function createLabs(deps: LabsDeps) {
   );
 
   const active = createActiveTime(Date.now);
-  // Typing moves the cursor too. A window behind others moves nothing of the learner's.
-  const activeListener = vscode.window.onDidChangeTextEditorSelection((e) => {
-    if (!vscode.window.state.focused) return;
-    const folder = folderOf(e.textEditor.document.uri.fsPath, known.list());
+  const worked = (document: vscode.TextDocument) => {
+    const folder = folderOf(document.uri.fsPath, known.list());
     if (folder) active.mark(folder);
-  });
+  };
+  const activeListener = vscode.Disposable.from(
+    vscode.window.onDidChangeTextEditorSelection((e) =>
+      worked(e.textEditor.document),
+    ),
+    vscode.workspace.onDidChangeTextDocument((e) => worked(e.document)),
+  );
   const sync = createLabSync({
     api: deps.api,
     active: { ...active, credited: () => deps.timeCounted?.() },
@@ -226,10 +231,22 @@ export function createLabs(deps: LabsDeps) {
   ): Promise<string | undefined> {
     const paths = folderPaths();
     if (paths.length === 0) {
+      // Asked once: after that, the same folder opens again, unless it is gone.
+      const last = pending.lastFolder();
+      if (last && (await isFolder(last))) {
+        await openFolderFor(action, vscode.Uri.file(last));
+        return undefined;
+      }
       const make = "Make it for me";
       const choose = "Choose a folder";
       const choice = await vscode.window.showInformationMessage(
-        "Your labs need a folder on this computer. VS Code will ask if you trust it. It is your own folder, so choose Yes.",
+        "Your labs need a folder on this computer.",
+        // A small notice slides away unread, and the click looks as if it did nothing.
+        {
+          modal: true,
+          detail:
+            "VS Code will ask if you trust it. It is your own folder, so choose Yes.",
+        },
         make,
         choose,
       );

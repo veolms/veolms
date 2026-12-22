@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 
@@ -17,7 +18,10 @@ if (!name) throw new Error("Usage: build.ts --flavour <procodrr|veolms>");
 
 const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const flavour = readJson(`flavours/${name}.json`);
-const out = `dist/${name}`;
+const production = process.argv.includes("--production");
+// The store's package has a folder of its own, made fresh: nothing left from an earlier build ships.
+const out = production ? `dist/store/${name}` : `dist/${name}`;
+if (production) rmSync(out, { recursive: true, force: true });
 // Everything except the editor's own `vscode` module goes in one file,
 // including @veolms/contracts (and zod), so the extension has no node_modules.
 // Both bundles are cjs, where `import.meta.url` does not exist: it becomes the bundle's own address.
@@ -26,8 +30,8 @@ const common = {
   platform: "node",
   format: "cjs",
   target: "node20",
-  sourcemap: true,
-  minify: process.argv.includes("--production"),
+  sourcemap: !production,
+  minify: production,
   banner: {
     js: 'const __importMetaUrl=require("url").pathToFileURL(__filename).href;',
   },
@@ -63,6 +67,11 @@ Promise.all([
       cpSync(`media/${file}`, `${out}/media/${file}`);
     if (existsSync(`media/${name}-color.svg`))
       cpSync(`media/${name}-color.svg`, `${out}/media/${name}-color.svg`);
+    if (production) {
+      for (const file of ["README.md", "CHANGELOG.md"])
+        cpSync(`store/${file}`, `${out}/${file}`);
+      cpSync("../../LICENSE", `${out}/LICENSE`);
+    }
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
     // Get started's pictures, with this build's logo.

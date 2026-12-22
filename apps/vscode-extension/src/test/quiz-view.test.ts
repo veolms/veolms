@@ -8,6 +8,7 @@ import { createTips } from "../tips.ts";
 
 // quiz-view imports VS Code itself: stand in the little of it that opening a quiz uses.
 let onCommand: (command: string) => void = () => {};
+let editors: string[] = [];
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
   EventEmitter: class {
     fire() {}
@@ -17,7 +18,8 @@ let onCommand: (command: string) => void = () => {};
   commands: { executeCommand: async (c: string) => onCommand(c) },
   window: {
     tabGroups: { all: [], close: async () => {} },
-    showTextDocument: async () => {},
+    showTextDocument: async (uri: { path: string }) =>
+      void editors.push(uri.path),
   },
 };
 registerHooks({
@@ -99,7 +101,11 @@ describe("quiz view: All lessons while the quiz is opening", () => {
 });
 
 /** A quiz of one question, open in the panel. */
-async function openOne(questionType: "single_choice" | "short_answer") {
+async function openOne(
+  questionType: "single_choice" | "short_answer",
+  prompt = "Why?",
+) {
+  editors = [];
   const { createQuizView } = await import("../quiz-view.ts");
   const kept = new Map<string, unknown>();
   const tips = createTips({
@@ -124,7 +130,7 @@ async function openOne(questionType: "single_choice" | "short_answer") {
         id: "t1",
         attemptNumber: 1,
         answers: {},
-        questions: [{ id: "q1", prompt: "Why?", questionType, options }],
+        questions: [{ id: "q1", prompt, questionType, options }],
       }),
       put: async () => ({}),
     } as never,
@@ -172,6 +178,18 @@ async function openOne(questionType: "single_choice" | "short_answer") {
     keysKnown: () => !tips.for({ in: "quiz", choices: true }),
   };
 }
+
+describe("quiz view: the question's file", () => {
+  it("opens for a question with code", async () => {
+    await openOne("single_choice", "What prints?\n```js\nconsole.log(1)\n```");
+    assert.deepEqual(editors, ["/a/Question 1.js"]);
+  });
+
+  it("does not for one without: the notes stay as they are", async () => {
+    await openOne("single_choice");
+    assert.deepEqual(editors, []);
+  });
+});
 
 describe("quiz view: the keys tip", () => {
   it("a number key on the page marks it done", async () => {

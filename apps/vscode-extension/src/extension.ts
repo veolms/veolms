@@ -124,6 +124,9 @@ function paused(): vscode.Disposable {
   );
 }
 
+/** Remembers that a quiz's output had its own column. */
+const QUIZ_OUTPUT = "quizOutputOpen";
+
 /** Everything the extension does, once the folder is trusted. */
 async function start(context: vscode.ExtensionContext): Promise<void> {
   const fixedSite = siteFor(FLAVOUR, {
@@ -920,13 +923,21 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     reveal: showStrip,
   });
   // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
-  const quizTerminal = createLazyTerminal(() =>
-    createCheckTerminal(
+  const quizTerminal = createLazyTerminal(() => {
+    void context.globalState.update(QUIZ_OUTPUT, true);
+    return createCheckTerminal(
       FLAVOUR.displayName,
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       terminalIcon,
-    ),
-  );
+    );
+  });
+  // VS Code closed during a quiz: it brings back the column the output was in, but empty.
+  if (context.globalState.get(QUIZ_OUTPUT)) {
+    void context.globalState.update(QUIZ_OUTPUT, undefined);
+    void vscode.window.tabGroups.close(
+      vscode.window.tabGroups.all.filter((g) => g.tabs.length === 0),
+    );
+  }
   const quiz = createQuizView({
     api,
     who: (site) => tokens.account(site),

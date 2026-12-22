@@ -155,10 +155,8 @@ test("questionDoc names the file Question N, in a folder of its own quiz", () =>
     ...question(2, "true_false"),
     prompt: "Is 1 odd?\nYes or no.",
   };
-  assert.deepEqual(questionDoc("A", plain, 1), {
-    path: "/A/Question 2.md",
-    text: "Is 1 odd?\nYes or no.",
-  });
+  // Without code there is nothing to open: the panel shows the question.
+  assert.equal(questionDoc("A", plain, 1).text, undefined);
   // Two quizzes never share a name; one quiz's questions never do either.
   assert.notEqual(
     questionDoc("A", plain, 0).path,

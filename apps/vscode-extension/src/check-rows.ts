@@ -15,13 +15,17 @@ export interface CheckRow {
 const HIDDEN = "This check is hidden, so its details are not shown.";
 const REASON_MAX = 200;
 
+/** "Expected 5, got 0." says it all: the error's own name in front only scares a beginner. */
+export const plainWords = (message: string): string =>
+  message.replace(/^AssertionError: (?=Expected\b)/, "");
+
 /** Why it failed, as one short line. */
 function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
   if (r.hidden && !showHiddenInputs) return HIDDEN;
   const said =
     r.expected !== undefined
       ? `Expected ${r.expected}, got ${r.actual ?? "nothing"}`
-      : (r.message ?? "");
+      : plainWords(r.message ?? "");
   const line = said.replace(/\s+/g, " ").trim().replace(/\.$/, "");
   if (!line) return undefined;
   return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1)}…` : line;

@@ -49,6 +49,21 @@ const finished = (
 const HIDDEN = "This check is hidden, so its details are not shown.";
 
 describe("check rows", () => {
+  it("leaves out the error's own name in front of what was expected", () => {
+    const said = (message: string) =>
+      checkRows(
+        finished([check({ message, expected: undefined, actual: undefined })]),
+      )[0]!.reason;
+    assert.equal(
+      said('AssertionError: Expected {"a":1}, got {"b":2}.'),
+      'Expected {"a":1}, got {"b":2}',
+    );
+    assert.equal(
+      said("TypeError: x is not a function"),
+      "TypeError: x is not a function",
+    );
+  });
+
   it("a failed check says what was expected and where", () => {
     assert.deepEqual(checkRows(finished([check()])), [
       {

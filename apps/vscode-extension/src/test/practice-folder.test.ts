@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { OpenFileError } from "../local-fs.ts";
-import { makePracticeFolder } from "../practice-folder.ts";
+import { isFolder, makePracticeFolder } from "../practice-folder.ts";
 
 describe("practice folder", () => {
   let home: string;
@@ -22,6 +22,13 @@ describe("practice folder", () => {
   });
   afterEach(async () => {
     await rm(home, { recursive: true, force: true });
+  });
+
+  it("knows a folder from a file and from nothing", async () => {
+    await writeFile(join(home, "plain"), "x");
+    assert.equal(await isFolder(home), true);
+    assert.equal(await isFolder(join(home, "plain")), false);
+    assert.equal(await isFolder(join(home, "gone")), false);
   });
 
   it("makes the folder and returns its path", async () => {

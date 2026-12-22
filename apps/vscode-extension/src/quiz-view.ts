@@ -105,6 +105,15 @@ export function createQuizView(deps: QuizViewDeps) {
     if (!q) return;
     const doc = questionDoc(active.assignmentId, q, model.session.index);
     const uri = vscode.Uri.from({ scheme: QUIZ_SCHEME, path: doc.path });
+    if (doc.text === undefined) {
+      if (doc.path === shown) return;
+      shown = doc.path;
+      // The panel says it all: a file with the question again would only take over an open notes page.
+      await closeOldTabs();
+      // Keys 1 to 4 now go to the panel.
+      await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
+      return;
+    }
     docs.set(doc.path, doc.text);
     // The same name holds other code in another try or account, and VS Code may still hold the old text.
     changed.fire(uri);

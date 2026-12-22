@@ -1,7 +1,13 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { OpenFileError } from "./local-fs.ts";
+
+export const isFolder = (path: string): Promise<boolean> =>
+  stat(path).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
 
 /** `<home>/<name>`, made if missing. A folder already there is used as it is. */
 export async function makePracticeFolder(

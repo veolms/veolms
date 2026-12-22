@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 const KEY = "pendingSetup";
+const FOLDER_KEY = "practiceFolder";
 const MAX_AGE_MS = 10 * 60 * 1000;
 
 export type PendingSetup =
@@ -50,7 +51,10 @@ export function createPendingSetup(
   return {
     async set(action: PendingSetup, folder: string): Promise<void> {
       await memento.update(KEY, { action, folder, at: now() });
+      await memento.update(FOLDER_KEY, folder);
     },
+    /** The folder the learner made or chose last, in any window. */
+    lastFolder: () => memento.get<string>(FOLDER_KEY),
     take(workspaceFolders: string[]): PendingSetup | undefined {
       const saved = memento.get<{
         action: PendingSetup;

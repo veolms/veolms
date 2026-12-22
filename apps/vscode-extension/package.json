@@ -2,7 +2,7 @@
   "name": "veolms",
   "displayName": "VeoLMS",
   "description": "Open your VeoLMS courses, notes and quizzes inside the editor.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "publisher": "veolms",
   "license": "AGPL-3.0-only",
@@ -503,6 +503,7 @@
   "scripts": {
     "build": "pnpm build:procodrr && pnpm build:veolms",
     "build:procodrr": "node --import tsx build.ts --flavour procodrr",
+    "package:procodrr": "node --import tsx build.ts --flavour procodrr --production && cd dist/store/procodrr && pnpm dlx @vscode/vsce@4 package --no-dependencies --allow-missing-repository --out ..",
     "build:veolms": "node --import tsx build.ts --flavour veolms",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\""

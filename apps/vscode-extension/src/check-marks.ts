@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import type { CheckResult } from "@veolms/code-checker";
 
+import { plainWords } from "./check-rows.ts";
 import { jumpTarget } from "./jump-target.ts";
 
 export interface MarkItem {
@@ -60,7 +61,7 @@ export function createCheckMarks(port: MarksPort) {
           continue;
         }
         const plain = r.hidden && !run.showHiddenInputs;
-        const text = plain ? HIDDEN : (r.message ?? "Check failed.");
+        const text = plain ? HIDDEN : plainWords(r.message ?? "Check failed.");
         outcomes.push({
           id: r.id,
           passed: false,

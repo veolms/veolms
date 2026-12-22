@@ -6,6 +6,17 @@ export type PackageJson = Record<string, any>;
 /** Builds that ship a 128px marketplace icon in media/. */
 const HAS_PNG = ["procodrr"];
 
+/** What people type in the store to find it. */
+const STORE_KEYWORDS = [
+  "procodrr",
+  "learn to code",
+  "coding labs",
+  "javascript",
+  "node.js",
+  "quiz",
+  "course",
+];
+
 const FIXED_SITE_DROPS = ["addSite", "switchSite"];
 
 /** The extension's package.json for one build. */
@@ -42,6 +53,14 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
     license: base.license,
     engines: base.engines,
     categories: base.categories,
+    ...(flavour.fixedSite && {
+      homepage: flavour.fixedSite,
+      keywords: STORE_KEYWORDS,
+      galleryBanner: { color: "#181a1b", theme: "dark" },
+      // Learners ask on the site, where their teachers are.
+      qna: false,
+      bugs: { url: `${flavour.fixedSite}/support` },
+    }),
     ...(HAS_PNG.includes(flavour.name) && {
       icon: `media/${flavour.name}.png`,
     }),
