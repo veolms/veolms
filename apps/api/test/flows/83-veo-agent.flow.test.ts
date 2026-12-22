@@ -1073,4 +1073,79 @@ await test("nothing a learner is shown mentions tasks", async () => {
   assert.doesNotMatch(shown, /\btask/i);
 });
 
+await test("admins change its name and photo, and everybody sees it", async () => {
+  type Info = {
+    agent: { userId: string; name: string; avatarUrl: string | null } | null;
+    canEditProfile: boolean;
+  };
+  const infoOf = async (client: FlowClient) =>
+    ok<Info>(await client.get("/v1/veo-agent"));
+
+  assert.equal((await infoOf(admin)).canEditProfile, true);
+  assert.equal((await infoOf(learner.client)).canEditProfile, false);
+  assert.equal((await infoOf(ann.client)).canEditProfile, false);
+  assert.equal((await infoOf(learner.client)).agent?.name, "Veo");
+
+  const bytes = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(64),
+  ]);
+  const photo = { contentType: "image/png", fileSize: bytes.length };
+  for (const person of [learner, ann]) {
+    const refused = [
+      await person.client.patch("/v1/veo-agent/profile", { name: "Mine" }),
+      await person.client.post("/v1/veo-agent/avatar/presign", photo),
+      await person.client.post("/v1/veo-agent/avatar/complete", {
+        ...photo,
+        uploadId: crypto.randomUUID(),
+      }),
+      await person.client.delete("/v1/veo-agent/avatar"),
+    ];
+    assert.deepEqual(
+      refused.map((response) => response.status),
+      [403, 403, 403, 403],
+    );
+  }
+  for (const name of ["   ", "x".repeat(41)]) {
+    const refused = await admin.patch("/v1/veo-agent/profile", { name });
+    assert.equal(refused.status, 400);
+  }
+
+  try {
+    ok(await admin.patch("/v1/veo-agent/profile", { name: "  Vee  " }));
+    assert.equal((await infoOf(learner.client)).agent?.name, "Vee");
+    const chat = ok<{ room: { title: string } }>(
+      await ann.client.get(`/v1/chat/rooms/${annRoom}`),
+    );
+    assert.equal(chat.room.title, "Vee");
+
+    const newcomer = await signedUpLearner(flow, "vanewcomer");
+    const room = await openChat(newcomer.client);
+    const hello = ok<{ messages: Array<{ body: string }> }>(
+      await newcomer.client.get(`/v1/chat/rooms/${room}/messages`),
+    ).messages;
+    assert.match(hello[0]!.body, /I'm Vee,/);
+
+    const upload = ok<{ uploadId: string; uploadUrl: string }>(
+      await admin.post("/v1/veo-agent/avatar/presign", photo),
+    );
+    flow.storage.upload(upload.uploadUrl, bytes);
+    const saved = ok<{ avatarUrl: string | null }>(
+      await admin.post("/v1/veo-agent/avatar/complete", {
+        ...photo,
+        uploadId: upload.uploadId,
+      }),
+    );
+    assert.ok(saved.avatarUrl);
+    assert.equal(
+      (await infoOf(learner.client)).agent?.avatarUrl,
+      saved.avatarUrl,
+    );
+    ok(await admin.delete("/v1/veo-agent/avatar"));
+    assert.equal((await infoOf(learner.client)).agent?.avatarUrl, null);
+  } finally {
+    ok(await admin.patch("/v1/veo-agent/profile", { name: "Veo" }));
+  }
+});
+
 await flow.close();
