@@ -870,6 +870,15 @@
   );
 }
 
+/* In the menu the active item is raised like the active lesson row
+   (LESSON_CARD_ACTIVE_SURFACE); the global token spreads further, for cards. */
+:root[data-theme="light"][data-sidebar-menu-elevation="true"]
+  :is(.courses-sidebar, .mobile-menu-sheet__list) {
+  --sidebar-menu-active-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 96%), 0 2px 5px rgb(25 32 45 / 10%),
+    0 7px 16px rgb(25 32 45 / 14%);
+}
+
 :root[data-theme="light"] .courses-nav :is(button, a).is-active {
   color: var(--text);
   background: var(--sidebar-menu-active-background);
