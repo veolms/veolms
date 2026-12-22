@@ -94,9 +94,21 @@ case "${1:-help}" in
   setup-key)
     echo "$(site_url)/setup#key=$(env_value SETUP_TOKEN)" ;;
   domain)
-    [ -n "${2:-}" ] || { echo "Usage: ./veolms domain learn.example.com" >&2; exit 1; }
+    [ -n "${2:-}" ] || { echo "Usage: ./veolms domain learn.example.com [--force]" >&2; exit 1; }
+    # Tidied as install.sh does: "https://Learn.Example.com/x" is learn.example.com.
+    name="${2#http://}"; name="${name#https://}"; name="${name%%/*}"; name="${name,,}"
+    if [ "${3:-}" != "--force" ] && [ "$name" != "localhost" ] && command -v getent >/dev/null 2>&1 \
+      && [ -z "$(getent ahostsv4 "$name" 2>/dev/null || true)" ]; then
+      echo "$name does not point anywhere yet, so nothing was changed." >&2
+      echo "Add an A record for it to this server's IP first, or add --force to change it anyway." >&2
+      exit 1
+    fi
     echo "People must sign in again on the new address."
     echo "Passkeys made on the old address stop working: use a code plus the authenticator app or a recovery code, then add a new passkey."
+    todo=""
+    [ -z "$(env_value GOOGLE_CLIENT_ID)" ] || todo="the redirect address at Google"
+    [ -z "$(env_value RAZORPAY_KEY_ID)" ] || todo="${todo:+$todo and }the webhook address at Razorpay"
+    [ -z "$todo" ] || echo "Update $todo to the new domain."
     image="$(env_value VEOLMS_IMAGE)"
     exec bash ./install.sh --domain "$2" ${image:+--image "$image"} ;;
   backup) backup ;;

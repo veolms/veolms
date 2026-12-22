@@ -168,6 +168,10 @@ RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=
 RAZORPAY_WEBHOOK_SECRET=
 EOF
+  # The API refuses sign-in from a port that PUBLIC_URL does not name.
+  if [ -n "${HTTPS_PORT:-}" ] && [ "$HTTPS_PORT" != "443" ] && [ -z "${PUBLIC_URL:-}" ]; then
+    PUBLIC_URL="https://$DOMAIN:$HTTPS_PORT"
+  fi
   # Ports other than 80/443 (set before running the installer) are kept, so
   # later restarts and updates use them too.
   {
