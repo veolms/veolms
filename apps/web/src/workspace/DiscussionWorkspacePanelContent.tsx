@@ -50,6 +50,7 @@ import { useDiscussionTextScale } from "./discussionTextScale";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 import { useDiscussionWorkspaceCardActions } from "./useDiscussionWorkspaceCardActions";
 import { useDiscussionReplyFocus } from "./discussionReplyFocus";
+import { LoadError } from "../components/LoadError";
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionCourseThumbnail } from "./DiscussionCourseThumbnail";
@@ -621,6 +622,7 @@ export function DiscussionPanelContent({
       : kindName === "Q&A" && card.status === "answered"
         ? "Q&A · Answered"
         : kindName;
+  const repliesFailed = replies.isError && !replies.data;
   const replyList = replies.data?.pages.flatMap((page) => page.replies) ?? [];
   const post = isNote ? note.data : thread.data;
   const author = thread.data?.author;
@@ -1148,7 +1150,14 @@ export function DiscussionPanelContent({
                   ? "Replies"
                   : `${replyList.length} ${replyList.length === 1 ? "reply" : "replies"}`}
             </h3>
-            {!replies.isLoading && replyList.length === 0 && (
+            {repliesFailed ? (
+              <LoadError
+                subject="the replies"
+                message="They are safe. Check your connection and try again."
+                onRetry={() => void replies.refetch()}
+              />
+            ) : null}
+            {!replies.isLoading && !repliesFailed && replyList.length === 0 && (
               <p className="m-0 text-sm text-(--muted)">
                 No replies yet.
                 {canReply &&
