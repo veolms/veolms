@@ -125,7 +125,7 @@ function QuoteThumb({ media }: { media: QuoteMedia }) {
   const photoFailed = useChatPhotoFailed(url);
   if (videoFailed || photoFailed) return null;
   return (
-    <span className="-my-1 -mr-2 relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-r-md bg-(--chat-input)">
+    <span className="-my-1 -mr-2 relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-r-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)]">
       {media.kind === "image" ? (
         <ChatImage
           src={url}
