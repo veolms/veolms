@@ -4,8 +4,12 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { permissionCatalogue, type TeamRole } from "@veolms/contracts";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { InPanelSlot } from "../../components/PanelSlot";
+import { SidePanel } from "../../components/SidePanel";
+import { usePanelItem } from "../../components/usePanelItem";
 import { useTeamRoles } from "../../services/team";
 import type { ToastMessage } from "../../ToastNotification";
 import {
@@ -14,10 +18,12 @@ import {
   roleLabel,
 } from "../teamFormat";
 import { chipClassName, EmptyState, LoadError } from "../TeamBits";
+import { useNewItem, NEW_ITEM } from "../useNewItem";
 import { useTeamAccess } from "../useTeamAccess";
 import { RoleEditorPanel, type RoleEditorTarget } from "./RoleEditorPanel";
 
 const line = "border-(--border)";
+const COPY = "copy-";
 
 /** Broadest first, as the list in the side column reads. */
 const byReach = (a: TeamRole, b: TeamRole) =>
@@ -93,15 +99,32 @@ export function RolesTab({
   const rolesQuery = useTeamRoles();
   const { can, canEditRole } = useTeamAccess();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<RoleEditorTarget | null>(null);
   const roles = rolesQuery.data?.roles ?? [];
   const customRolesEnabled = rolesQuery.data?.customRolesEnabled ?? false;
   const canCreate = customRolesEnabled && can("role.create");
 
   const builtIn = roles.filter((role) => role.isSystem).sort(byReach);
   const custom = roles.filter((role) => !role.isSystem).sort(byReach);
+  // `?role=` holds a role's id, "new", or "copy-" and the id to copy.
+  const ordered = [...builtIn, ...custom];
+  const panel = usePanelItem("role", ordered, (role) => role.id);
+  const creating = useNewItem("role", canCreate, panel);
+  const [searchParams] = useSearchParams();
+  const openId = searchParams.get("role");
+  const copied =
+    canCreate && openId?.startsWith(COPY)
+      ? roles.find((role) => role.id === openId.slice(COPY.length))
+      : undefined;
+  const target: RoleEditorTarget | null = panel.item
+    ? { mode: "edit", role: panel.item }
+    : creating.isNew || copied
+      ? { mode: "create", from: copied }
+      : null;
   const selected =
-    roles.find((role) => role.id === selectedId) ?? builtIn[0] ?? custom[0];
+    panel.item ??
+    copied ??
+    roles.find((role) => role.id === selectedId) ??
+    ordered[0];
 
   if (rolesQuery.isPending) {
     return (
@@ -128,6 +151,11 @@ export function RolesTab({
 
   if (!selected) return <EmptyState icon={ShieldCheck} title="No roles yet" />;
 
+  // With the panel open it follows the role chosen.
+  const select = (id: string) => {
+    setSelectedId(id);
+    if (target) panel.open(id);
+  };
   const editable = canEditRole(selected);
   const total = OFFERED_PERMISSION_COUNT;
 
@@ -143,7 +171,7 @@ export function RolesTab({
               key={role.id}
               role={role}
               active={role.id === selected.id}
-              onSelect={() => setSelectedId(role.id)}
+              onSelect={() => select(role.id)}
             />
           ))}
         </ul>
@@ -159,7 +187,7 @@ export function RolesTab({
                   key={role.id}
                   role={role}
                   active={role.id === selected.id}
-                  onSelect={() => setSelectedId(role.id)}
+                  onSelect={() => select(role.id)}
                 />
               ))}
             </ul>
@@ -170,7 +198,7 @@ export function RolesTab({
           <div className={`mt-2 border-t pt-2 ${line}`}>
             <button
               type="button"
-              onClick={() => setEditor({ mode: "create" })}
+              onClick={() => panel.open(NEW_ITEM)}
               className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
             >
               <Plus size={14} weight="bold" />
@@ -198,7 +226,7 @@ export function RolesTab({
               elevation="flat"
               motion="static"
               variant={editable ? "primary" : "quiet"}
-              onClick={() => setEditor({ mode: "edit", role: selected })}
+              onClick={() => panel.open(selected.id)}
             >
               {editable ? (
                 <>
@@ -214,7 +242,7 @@ export function RolesTab({
                 elevation="flat"
                 motion="static"
                 variant="quiet"
-                onClick={() => setEditor({ mode: "create", from: selected })}
+                onClick={() => panel.open(`${COPY}${selected.id}`)}
               >
                 <Copy size={15} weight="bold" />
                 Duplicate
@@ -241,21 +269,26 @@ export function RolesTab({
         <AreaBars role={selected} />
       </ElevatedCard>
 
-      {editor ? (
-        <RoleEditorPanel
-          // A new key per target resets the form when Duplicate swaps it.
-          key={
-            editor.mode === "edit"
-              ? editor.role.id
-              : `new-${editor.from?.id ?? ""}`
-          }
-          target={editor}
-          customRolesEnabled={customRolesEnabled}
-          onClose={() => setEditor(null)}
-          onDuplicate={(role) => setEditor({ mode: "create", from: role })}
-          setNotice={setNotice}
-        />
-      ) : null}
+      <InPanelSlot>
+        <SidePanel
+          noun="role"
+          storageKey="veolms-team-panel-width"
+          wideList
+          {...creating.props}
+          {...(copied ? { itemId: openId, step: undefined } : null)}
+        >
+          {target ? (
+            <RoleEditorPanel
+              // A new key per target resets the form when Duplicate swaps it.
+              key={openId}
+              target={target}
+              customRolesEnabled={customRolesEnabled}
+              onDuplicate={(role) => panel.open(`${COPY}${role.id}`)}
+              setNotice={setNotice}
+            />
+          ) : null}
+        </SidePanel>
+      </InPanelSlot>
     </div>
   );
 }

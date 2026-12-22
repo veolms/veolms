@@ -182,29 +182,37 @@ export function createStudentsService({
     // instructor could otherwise test whether a number is a learner's.
     const searchPhone = !creatorId;
 
-    // The total describes the whole filtered population, so only the first
-    // page carries it; later pages would recount the same rows.
-    const [rows, totalCount] = await Promise.all([
+    const filters = {
+      search: query.search,
+      courseId: query.courseId,
+      status: query.status,
+      creatorId,
+      searchPhone,
+    };
+
+    // The totals describe the whole filtered population, so only the first
+    // page carries them; later pages would recount the same rows.
+    const [rows, totalCount, listTotals] = await Promise.all([
       studentsRepo.listStudentsPaginated(database, {
+        ...filters,
         cursor: query.cursor,
         limit,
-        search: query.search,
-        courseId: query.courseId,
-        status: query.status,
         sortBy: query.sortBy,
-        creatorId,
-        searchPhone,
       }),
       query.cursor
         ? undefined
-        : studentsRepo.countTotalStudents(database, {
-            search: query.search,
-            courseId: query.courseId,
-            status: query.status,
-            creatorId,
-            searchPhone,
-          }),
+        : studentsRepo.countTotalStudents(database, filters),
+      query.cursor
+        ? undefined
+        : studentsRepo.getStudentListTotals(database, filters),
     ]);
+    const totals = listTotals && {
+      activeLearnersCount: listTotals.activeLearners,
+      totalEnrollmentsCount: listTotals.enrollments,
+      averageProgressPercent: totalCount
+        ? Math.round(listTotals.progressSum / totalCount)
+        : 0,
+    };
 
     const hasNextPage = rows.length > limit;
     const pageRows = hasNextPage ? rows.slice(0, limit) : rows;
@@ -214,6 +222,7 @@ export function createStudentsService({
         students: [],
         nextCursor: null,
         totalCount,
+        totals,
       };
     }
 
@@ -364,6 +373,7 @@ export function createStudentsService({
       students,
       nextCursor,
       totalCount,
+      totals,
     };
   }
 

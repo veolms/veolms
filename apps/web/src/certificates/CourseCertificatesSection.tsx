@@ -4,18 +4,22 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import type { StaffCertificate } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { SidePanel, useSidePanel } from "../components/SidePanel";
+import { useBesidePanel } from "../courses/course-edit/besidePanel";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCourseCertificates,
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
-import { IssueCertificateDialog } from "./IssueCertificateDialog";
+import { IssueCertificateForm } from "./IssueCertificateForm";
 import { RevokeCertificateDialog } from "./RevokeCertificateDialog";
 import {
   certificateInputClass,
@@ -49,6 +53,13 @@ export function CourseCertificatesSection({
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+  useBesidePanel(issuing);
+  const [frame, setFrame] = useState<Element | null>(null);
+  const findFrame = useCallback(
+    (section: HTMLElement | null) =>
+      setFrame(section?.closest(".courses-main-frame") ?? null),
+    [],
+  );
   /** Certificates whose PDF is being drawn for download. */
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -67,6 +78,7 @@ export function CourseCertificatesSection({
 
   return (
     <section
+      ref={findFrame}
       className={
         bare
           ? "flex flex-col pt-1 pb-3"
@@ -288,16 +300,30 @@ export function CourseCertificatesSection({
         label="certificates"
       />
 
-      <IssueCertificateDialog
-        courseId={courseId}
-        open={issuing}
-        onClose={() => setIssuing(false)}
-        onIssued={(name) =>
-          setIssuedNote(
-            `Issued ${name}'s certificate. They are emailed the PDF.`,
+      {/* Drawn beside the editor's page, not inside the closed row. */}
+      {frame
+        ? createPortal(
+            <SidePanel
+              itemId={issuing ? "new" : null}
+              onClose={() => setIssuing(false)}
+              onReopen={() => setIssuing(true)}
+              noun="certificate"
+              storageKey="veolms-certificate-panel-width"
+              wideList
+            >
+              <CloseOnBack open={issuing} onDismiss={() => setIssuing(false)} />
+              <IssueCertificateForm
+                courseId={courseId}
+                onIssued={(name) =>
+                  setIssuedNote(
+                    `Issued ${name}'s certificate. They are emailed the PDF.`,
+                  )
+                }
+              />
+            </SidePanel>,
+            frame,
           )
-        }
-      />
+        : null}
 
       <RevokeCertificateDialog
         certificate={revoking}
@@ -318,4 +344,20 @@ export function CourseCertificatesSection({
       />
     </section>
   );
+}
+
+/**
+ * The editor allows no address for the panel, so Back closes it as it does a
+ * pop-up. Where the panel lies over the page, it sees to that itself.
+ */
+function CloseOnBack({
+  open,
+  onDismiss,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+}) {
+  const { variant } = useSidePanel();
+  useBackDismiss({ open: open && variant === "desktop", onDismiss });
+  return null;
 }

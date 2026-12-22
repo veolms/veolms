@@ -1,11 +1,12 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { dropClickOnListRow } from "../lib/pressOnListRow";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { useSidePanelVariant } from "./useSidePanelVariant";
 
 export const filterTriggerClasses =
-  "inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 text-sm font-semibold text-(--text) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)]";
+  "inline-flex h-11 min-w-0 items-center gap-2 rounded-xl border border-(--border) bg-(--card-surface) px-3.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:border-(--accent) data-[open]:bg-[color-mix(in_srgb,var(--accent)_10%,var(--card-surface))]";
 
 export interface FilterDropdownProps {
   open: boolean;
@@ -58,6 +59,17 @@ export function FilterDropdown({
       )}
     </>
   );
+
+  // The popover closes on the click, after the list row under it has already
+  // opened. So a press on a row closes it here, and that is all it does.
+  useEffect(() => {
+    if (!open || phone) return undefined;
+    const closeFromRow = (event: PointerEvent) => {
+      if (dropClickOnListRow(event)) onOpenChange(false);
+    };
+    window.addEventListener("pointerdown", closeFromRow, true);
+    return () => window.removeEventListener("pointerdown", closeFromRow, true);
+  }, [open, phone, onOpenChange]);
 
   if (phone) {
     return (

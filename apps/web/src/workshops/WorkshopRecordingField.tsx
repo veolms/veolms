@@ -95,6 +95,7 @@ export function WorkshopRecordingField({
   index,
   disabled,
   course,
+  onUploadingChange,
 }: {
   workshopId: string;
   session: WorkshopSessionAdmin;
@@ -102,6 +103,8 @@ export function WorkshopRecordingField({
   disabled: boolean;
   /** Set for a course workshop: the recording becomes a lesson of it. */
   course: { id: string; title: string } | null;
+  /** An upload started or ended: leaving now would stop it. */
+  onUploadingChange: (sessionId: string, uploading: boolean) => void;
 }) {
   const sections = useWorkshopCourseSections(workshopId, {
     enabled: Boolean(course) && !session.recordingLessonId,
@@ -123,6 +126,10 @@ export function WorkshopRecordingField({
 
   useBeforeUnloadWarning(upload.isPending);
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    onUploadingChange(session.id, upload.isPending);
+    return () => onUploadingChange(session.id, false);
+  }, [onUploadingChange, session.id, upload.isPending]);
 
   const save = (mediaId: string | null) => {
     setProblem(null);

@@ -16,10 +16,10 @@ import {
   type MeetingNotify,
   type MeetingPerson,
 } from "@veolms/contracts";
-import { useEffect, useId, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/Button";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
@@ -43,100 +43,55 @@ import {
   selectTriggerClass,
   wallValueToInstant,
 } from "./workshopHelpers";
-import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> & {
   email?: string | null;
 };
 
 /**
- * A meeting in two steps at most: who and when (both optional), then the
- * link to copy, Join, and Add to calendar. Opening an existing meeting
- * shows the second step, where more people can be added.
+ * A meeting in the Live page's side panel, in two steps at most: who and
+ * when (both optional), then the link to copy, Join, and Add to calendar.
+ * Opening an existing meeting shows the second step, where more people can
+ * be added.
  */
-export function MeetingDialog({
-  open,
+export function MeetingPanel({
   meetingId,
-  onClose,
   onCreated,
 }: {
-  open: boolean;
-  /** An existing meeting to show; null starts a new one. */
-  meetingId: string | null;
-  onClose: () => void;
-  onCreated?: (meeting: Meeting) => void;
+  /** The meeting to show; "new" starts one. */
+  meetingId: string;
+  onCreated: (meetingId: string) => void;
 }) {
-  const titleId = useId();
-  const [createdId, setCreatedId] = useState<string | null>(null);
-  const shownId = meetingId ?? createdId;
-  const existing = useMeeting(open ? shownId : null);
+  const isNew = meetingId === "new";
+  const existing = useMeeting(isNew ? null : meetingId);
 
-  useEffect(() => {
-    if (!open) setCreatedId(null);
-  }, [open]);
-
-  if (!open) return null;
-
-  return createPortal(
-    <ModalOverlay
-      tone="editor"
-      bottomBelow="480"
-      flushBelow="480"
-      onClose={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-    >
-      <div className="relative flex max-h-[min(680px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)">
-        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
-          <h3
-            id={titleId}
-            className="m-0 truncate text-[1.1rem] font-bold tracking-tight text-(--text)"
-          >
-            {shownId
-              ? (existing.data?.workshop.title ?? "Meeting")
-              : "New meeting"}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} />
-          </button>
+  if (isNew) {
+    return (
+      <>
+        <SidePanelHeader title="New meeting" />
+        <MeetingForm onCreated={(meeting) => onCreated(meeting.workshop.id)} />
+      </>
+    );
+  }
+  return (
+    <>
+      <SidePanelHeader title="Meeting" />
+      {existing.data ? (
+        <MeetingReady meeting={existing.data} />
+      ) : existing.isError ? (
+        <div className="p-5 text-sm">
+          <p role="alert" className="m-0 mb-4 text-(--text)">
+            This meeting could not be opened.
+          </p>
+          <Button onClick={() => void existing.refetch()}>Try again</Button>
         </div>
-        {shownId ? (
-          existing.data ? (
-            <MeetingReady meeting={existing.data} />
-          ) : existing.isError ? (
-            <p className="m-0 px-5 pb-5 text-sm text-(--muted)">
-              Couldn&apos;t open this meeting.{" "}
-              <button
-                type="button"
-                onClick={() => void existing.refetch()}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
-              >
-                Try again
-              </button>
-            </p>
-          ) : (
-            <div className="grid gap-2 px-5 pb-5">
-              <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong)" />
-              <span className="h-24 animate-pulse rounded-xl bg-(--surface-strong)" />
-            </div>
-          )
-        ) : (
-          <MeetingForm
-            onCreated={(meeting) => {
-              setCreatedId(meeting.workshop.id);
-              onCreated?.(meeting);
-            }}
-          />
-        )}
-      </div>
-    </ModalOverlay>,
-    document.body,
+      ) : (
+        <div className="grid gap-2 p-5">
+          <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong)" />
+          <span className="h-24 animate-pulse rounded-xl bg-(--surface-strong)" />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -156,6 +111,21 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const create = useCreateMeeting();
+  // What was chosen, to tell a form that was used from one just opened.
+  const values = JSON.stringify([
+    title,
+    when,
+    startsAt,
+    duration,
+    access,
+    people,
+    seats,
+    customSeats,
+    notify,
+    typed,
+  ]);
+  const [initialValues] = useState(values);
+  const createdRef = useRef(false);
 
   const submit = () => {
     setError(null);
@@ -195,7 +165,10 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
         notify,
       },
       {
-        onSuccess: onCreated,
+        onSuccess: (meeting) => {
+          createdRef.current = true;
+          onCreated(meeting);
+        },
         onError: (failure) =>
           setError(getApiError(failure).message || "Couldn't create it."),
       },
@@ -204,7 +177,12 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
 
   return (
     <>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto px-5 pb-4">
+      <UnsavedPanelGuard
+        unsaved={values !== initialValues}
+        allows={() => createdRef.current}
+        description="The meeting is not created yet. If you leave, what you filled in is lost."
+      />
+      <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
         <input
           className={fieldClass}
           value={title}
@@ -225,7 +203,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
           ]}
         />
         {when === "later" ? (
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+          <div className="grid gap-3 @md:grid-cols-[minmax(0,1fr)_10rem]">
             <ThemedDateTimePicker
               id="meeting-starts-at"
               value={startsAt}
@@ -282,7 +260,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
           </p>
         ) : null}
       </div>
-      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 py-4">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-(--border) p-4">
         <Button onClick={submit} disabled={create.isPending}>
           <VideoCamera size={17} weight="bold" />
           {create.isPending
@@ -313,14 +291,19 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
     : false;
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto px-5 pb-5">
-      {session ? (
-        <p className="m-0 -mt-1 text-[0.84rem] text-(--muted)">
-          {startsSoon
-            ? "Ready now"
-            : formatSessionWhen(session.startsAt, session.endsAt, zone)}
-        </p>
-      ) : null}
+    <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
+      <div>
+        <h2 className="m-0 text-lg font-bold tracking-tight break-words text-(--text)">
+          {meeting.workshop.title}
+        </h2>
+        {session ? (
+          <p className="m-0 mt-1 text-[0.84rem] text-(--muted)">
+            {startsSoon
+              ? "Ready now"
+              : formatSessionWhen(session.startsAt, session.endsAt, zone)}
+          </p>
+        ) : null}
+      </div>
 
       <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] py-1.5 pr-1.5 pl-3">
         <span className="min-w-0 flex-1 truncate text-[0.84rem] text-(--text-secondary,var(--muted))">
@@ -572,7 +555,7 @@ function AccessChoice({
     <div
       role="radiogroup"
       aria-label="Who can join"
-      className="grid gap-2 sm:grid-cols-2"
+      className="grid gap-2 @md:grid-cols-2"
     >
       {choices.map(([id, text, Icon]) => (
         <button

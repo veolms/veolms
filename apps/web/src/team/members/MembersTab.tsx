@@ -7,7 +7,11 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamMember } from "@veolms/contracts";
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { ListFilters } from "../../components/ListFilters";
+import {
+  FilterBar,
+  filterControlClasses,
+  filterSelectTriggerClasses,
+} from "../../components/FilterBar";
 import {
   useRemoveTeamMember,
   useResendTeamInvitation,
@@ -17,6 +21,7 @@ import {
 } from "../../services/team";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { useAuthStore } from "../../store/auth.store";
+import { ThemedSelect } from "../../ThemedSelect";
 import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive, formatTeamDate, roleLabel } from "../teamFormat";
 import {
@@ -27,6 +32,7 @@ import {
   PersonAvatar,
   RoleChips,
   RowMenu,
+  SearchField,
   StatusChip,
   rowDividerClassName,
   secondaryButtonClassName,
@@ -39,6 +45,8 @@ import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { useTeamAccess } from "../useTeamAccess";
 import { useTaAccounts } from "../../services/ta-accounts";
 import { ManageTaPanel } from "../ta/ManageTaPanel";
+import { useNewItem } from "../useNewItem";
+import { AddMemberPanel } from "./AddMemberPanel";
 import { EditRolesPanel } from "./EditRolesPanel";
 
 type Pending = { kind: "remove" | "cancel"; member: TeamMember } | null;
@@ -217,6 +225,7 @@ export function MembersTab({
   );
 
   const panel = usePanelItem("person", shown, personId);
+  const adding = useNewItem("person", canAssign, panel);
 
   const report = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -328,16 +337,11 @@ export function MembersTab({
     ];
   };
 
-  const statusOptions = (
-    [
-      ["all", "All statuses"],
-      ["active", "Active"],
-      ["invited", "Waiting for sign-in"],
-    ] as const
-  ).map(
-    ([id, label]) =>
-      [id, label, { label: `${label} (${counts[id]})` }] as const,
-  );
+  const statusOptions: readonly [StatusFilter, string][] = [
+    ["all", `All statuses (${counts.all})`],
+    ["active", `Active (${counts.active})`],
+    ["invited", `Waiting for sign-in (${counts.invited})`],
+  ];
   const roleOptions: readonly [string, string][] = [
     [ALL_ROLES, "All roles"],
     ...roles.map((role): [string, string] => [role.id, roleLabel(role.name)]),
@@ -345,37 +349,40 @@ export function MembersTab({
 
   return (
     <div>
-      <ListFilters
-        className="mb-6"
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: "Search by name or email...",
-          label: "Search team members",
-        }}
-        filters={[
-          {
-            id: "team-status-filter",
-            name: "Status",
-            value: statusFilter,
-            initial: "all",
-            options: statusOptions,
-            onChange: (value) => setStatusFilter(value as StatusFilter),
-          },
-          ...(canReadRoles
-            ? [
-                {
-                  id: "team-role-filter",
-                  name: "Role",
-                  value: roleFilter,
-                  initial: ALL_ROLES,
-                  options: roleOptions,
-                  onChange: setRoleFilter,
-                },
-              ]
-            : []),
-        ]}
-      />
+      <FilterBar className="mb-6">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <SearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="Search by name or email..."
+            label="Search team members"
+            shortcut
+            className="min-w-56"
+          />
+          <div className={`${filterControlClasses} min-w-44`}>
+            <ThemedSelect
+              id="team-status-filter"
+              value={statusFilter}
+              onValueChange={(value) => setStatusFilter(value as StatusFilter)}
+              options={statusOptions}
+              ariaLabel="Filter by status"
+              triggerClassName={`${filterSelectTriggerClasses} w-full`}
+            />
+          </div>
+          {canReadRoles ? (
+            <div className={`${filterControlClasses} min-w-40`}>
+              <ThemedSelect
+                id="team-role-filter"
+                value={roleFilter}
+                onValueChange={setRoleFilter}
+                options={roleOptions}
+                ariaLabel="Filter by role"
+                triggerClassName={`${filterSelectTriggerClasses} w-full`}
+              />
+            </div>
+          ) : null}
+        </div>
+      </FilterBar>
 
       {membersQuery.isPending ? (
         <ListSkeleton />
@@ -527,9 +534,11 @@ export function MembersTab({
           noun="person"
           storageKey="veolms-team-panel-width"
           wideList
-          {...panel.props}
+          {...adding.props}
         >
-          {panel.item ? (
+          {adding.isNew ? (
+            <AddMemberPanel setNotice={setNotice} />
+          ) : panel.item ? (
             panel.item.userId && taUserIds.has(panel.item.userId) ? (
               <ManageTaPanel
                 key={panel.item.userId}

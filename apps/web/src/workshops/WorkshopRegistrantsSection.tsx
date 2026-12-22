@@ -142,7 +142,7 @@ export function WorkshopRegistrantsSection({
             }}
             placeholder="Search by name or email"
             aria-label="Search attendance"
-            className={`${fieldClass} h-9 min-w-0 flex-1 basis-56 text-sm sm:max-w-sm`}
+            className={`${fieldClass} h-9 min-w-0 flex-1 basis-56 text-sm`}
           />
           <span className="text-[13px] text-(--muted) tabular-nums">
             {total} {total === 1 ? "person" : "people"}
@@ -163,116 +163,84 @@ export function WorkshopRegistrantsSection({
       {registrants.isLoading ? (
         <CenteredLoadingSpinner label="Loading registrants" className="py-8" />
       ) : items.length > 0 ? (
-        <div className="overflow-x-auto rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)]">
-          <table className="w-full min-w-[640px] border-collapse text-left">
-            <thead className="border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_45%,transparent)] text-[11px] font-bold uppercase tracking-wider text-(--muted) select-none">
-              <tr>
-                <th scope="col" className="px-4 py-3">
-                  Learner
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Added
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  How
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Joined
-                </th>
-                {canManage ? (
-                  <th scope="col" className="px-4 py-3 text-right">
-                    <span className="sr-only">Remove</span>
-                  </th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[color-mix(in_srgb,var(--text)_6%,transparent)] text-sm text-(--text)">
-              {items.map((registrant) => (
-                <tr key={registrant.registrationId}>
-                  <td className="px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <WorkshopHostAvatar
-                        name={registrant.name}
-                        avatarUrl={registrant.avatarUrl}
-                        size={32}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">
-                          {registrant.name}
-                        </p>
-                        <p className="truncate text-xs text-(--muted)">
-                          {registrant.email ??
-                            (registrant.username
-                              ? `@${registrant.username}`
-                              : "No email")}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-(--muted)">
-                    {formatSessionDay(registrant.registeredAt, timeZone)}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span className="rounded-full bg-(--canvas) px-2.5 py-1 text-[11px] font-semibold text-(--muted)">
-                      {SOURCE_LABEL[registrant.source]}
-                      {registrant.declinedAt ? " · not going" : ""}
+        <ul className="m-0 grid list-none divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
+          {items.map((registrant) => (
+            <li
+              key={registrant.registrationId}
+              className="flex min-w-0 items-center gap-3 py-3"
+            >
+              <WorkshopHostAvatar
+                name={registrant.name}
+                avatarUrl={registrant.avatarUrl}
+                size={32}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-sm font-medium text-(--text)">
+                  {registrant.name}
+                </p>
+                <p className="m-0 truncate text-xs text-(--muted)">
+                  {registrant.email ??
+                    (registrant.username
+                      ? `@${registrant.username}`
+                      : "No email")}
+                </p>
+                <p className="m-0 mt-0.5 text-xs text-(--muted)">
+                  {SOURCE_LABEL[registrant.source]}
+                  {`, ${formatSessionDay(registrant.registeredAt, timeZone)}`}
+                  {sessionCount > 0
+                    ? `, joined ${registrant.joinedSessionIds.length} of ${sessionCount}`
+                    : ""}
+                  {registrant.declinedAt ? ", not going" : ""}
+                </p>
+              </div>
+              {canManage ? (
+                <div className="shrink-0">
+                  {confirmRemove === registrant.userId ? (
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        disabled={remove.isPending}
+                        onClick={() =>
+                          remove.mutate(
+                            {
+                              workshopId: workshop.id,
+                              userId: registrant.userId,
+                            },
+                            { onSettled: () => setConfirmRemove(null) },
+                          )
+                        }
+                        className="cursor-pointer text-xs font-semibold text-rose-500 hover:underline disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemove(null)}
+                        className="cursor-pointer text-xs font-semibold text-(--muted) hover:text-(--text)"
+                      >
+                        Keep
+                      </button>
                     </span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap tabular-nums text-(--muted)">
-                    {sessionCount === 0
-                      ? "—"
-                      : `${registrant.joinedSessionIds.length} of ${sessionCount}`}
-                  </td>
-                  {canManage ? (
-                    <td className="px-4 py-3 text-right">
-                      {confirmRemove === registrant.userId ? (
-                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                          <button
-                            type="button"
-                            disabled={remove.isPending}
-                            onClick={() =>
-                              remove.mutate(
-                                {
-                                  workshopId: workshop.id,
-                                  userId: registrant.userId,
-                                },
-                                { onSettled: () => setConfirmRemove(null) },
-                              )
-                            }
-                            className="cursor-pointer text-xs font-semibold text-rose-500 hover:underline disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemove(null)}
-                            className="cursor-pointer text-xs font-semibold text-(--muted) hover:text-(--text)"
-                          >
-                            Keep
-                          </button>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemove(registrant.userId)}
-                          aria-label={`Remove ${registrant.name}`}
-                          title={
-                            registrant.source === "order"
-                              ? "Removing does not refund; refund the order from Orders."
-                              : "Remove from the workshop"
-                          }
-                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-rose-500"
-                        >
-                          <X size={14} weight="bold" />
-                        </button>
-                      )}
-                    </td>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemove(registrant.userId)}
+                      aria-label={`Remove ${registrant.name}`}
+                      title={
+                        registrant.source === "order"
+                          ? "Removing does not refund; refund the order from Orders."
+                          : "Remove from the workshop"
+                      }
+                      className="relative tap-area inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-rose-500"
+                    >
+                      <X size={14} weight="bold" />
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {pageCount > 1 ? (

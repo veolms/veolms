@@ -5,11 +5,14 @@ import type {
   CouponDiscountRule,
   CouponListItem,
   CouponListResponse,
+  CouponSort,
   CreateCouponRequest,
   ListCouponsQuery,
   UpdateCouponRequest,
 } from "@veolms/contracts";
+import { matchesFuzzyText } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
+import { isCursorUuid } from "../../../lib/keyset.ts";
 import { hasAcademyPermission } from "../../authorization/index.ts";
 import type { CourseService } from "../../courses/index.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
@@ -50,37 +53,47 @@ export interface CouponService {
   deleteCoupon(id: string): Promise<void>;
 }
 
-interface DecodedCouponCursor {
-  createdAt: Date;
-  id: string;
+/** `[createdAt, id]`, then what the sort goes by first, if anything else. */
+function encodeCouponCursor(
+  sortBy: CouponSort,
+  row: {
+    id: string;
+    created_at: Date;
+    discount_value: number;
+    expires_at: Date;
+  },
+): string {
+  const place: unknown[] = [row.created_at.toISOString(), row.id];
+  if (sortBy === "discount_high") place.push(row.discount_value);
+  if (sortBy === "expiring_soon") place.push(row.expires_at.toISOString());
+  return Buffer.from(JSON.stringify(place), "utf8").toString("base64url");
 }
 
-function encodeCouponCursor(cursor: DecodedCouponCursor): string {
-  return Buffer.from(
-    JSON.stringify([cursor.createdAt.toISOString(), cursor.id]),
-    "utf8",
-  ).toString("base64url");
-}
-
-function decodeCouponCursor(value: string): DecodedCouponCursor {
+function decodeCouponCursor(
+  sortBy: CouponSort,
+  value: string,
+): couponRepo.CouponCursor {
+  const dateOf = (text: unknown) => {
+    const date = new Date(typeof text === "string" ? text : Number.NaN);
+    if (Number.isNaN(date.getTime())) throw new Error("Invalid date");
+    return date;
+  };
   try {
     const decoded: unknown = JSON.parse(
       Buffer.from(value, "base64url").toString("utf8"),
     );
-    if (
-      !Array.isArray(decoded) ||
-      decoded.length !== 2 ||
-      typeof decoded[0] !== "string" ||
-      typeof decoded[1] !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
-        decoded[1],
-      )
-    ) {
-      throw new Error("Malformed cursor");
+    if (!Array.isArray(decoded)) throw new Error("Malformed cursor");
+    const [createdAt, id, sortedBy] = decoded as unknown[];
+    if (!isCursorUuid(id)) throw new Error("Malformed cursor");
+    const place = { createdAt: dateOf(createdAt), id };
+    if (sortBy === "discount_high") {
+      if (!Number.isInteger(sortedBy)) throw new Error("Malformed cursor");
+      return { ...place, discountValue: sortedBy as number };
     }
-    const createdAt = new Date(decoded[0]);
-    if (Number.isNaN(createdAt.getTime())) throw new Error("Invalid date");
-    return { createdAt, id: decoded[1] };
+    if (sortBy === "expiring_soon") {
+      return { ...place, expiresAt: dateOf(sortedBy) };
+    }
+    return place;
   } catch {
     throw new AppError(
       400,
@@ -271,31 +284,55 @@ export function createCouponService({
     };
   }
 
+  /**
+   * The coupons a search finds, by the app's own search rule
+   * (`matchesFuzzyText`), which forgives a typo in a short code where the
+   * database's `word_similarity` does not.
+   * shortcut: reads every code and description, for up to a few thousand
+   * coupons; beyond that, search in the database.
+   */
+  async function findCouponIds(search: string, scope: couponRepo.CouponScope) {
+    const coupons = await couponRepo.listCouponSearchTexts(database, scope);
+    return coupons
+      .filter((coupon) =>
+        matchesFuzzyText(search, coupon.code, coupon.description),
+      )
+      .map((coupon) => coupon.id);
+  }
+
   async function listCoupons(
     actor: CouponActor,
     query?: ListCouponsQuery,
   ): Promise<CouponListResponse> {
     const limit = query?.limit ?? 30;
-    const cursor = query?.cursor ? decodeCouponCursor(query.cursor) : undefined;
+    const sortBy = query?.sortBy ?? "newest";
+    const cursor = query?.cursor
+      ? decodeCouponCursor(sortBy, query.cursor)
+      : undefined;
     const createdBy = (await coversEveryCoupon(actor, "coupon.read"))
       ? undefined
       : actor.id;
 
-    // The summary describes the whole library, so only the first page
-    // carries it; later pages would recompute the same numbers.
-    const [rows, summary] = await Promise.all([
-      couponRepo.listCoupons(database, {
-        courseId: query?.courseId,
-        createdBy,
-        cursor,
-        limit,
-      }),
+    const scope = { courseId: query?.courseId, createdBy };
+    const filters = {
+      ...scope,
+      ids: query?.search ? await findCouponIds(query.search, scope) : undefined,
+      status: query?.status,
+      discountType: query?.discountType,
+    };
+    // One moment for the list and the counts, so they agree on each status.
+    const now = new Date();
+
+    // The counts describe the whole list and the whole library, so only the
+    // first page carries them; later pages would recompute the same numbers.
+    const [rows, matchingCount, summary] = await Promise.all([
+      couponRepo.listCoupons(database, { filters, now, sortBy, cursor, limit }),
       cursor
         ? undefined
-        : couponRepo.getCouponOverallSummary(database, {
-            courseId: query?.courseId,
-            createdBy,
-          }),
+        : couponRepo.countMatchingCoupons(database, filters, now),
+      cursor
+        ? undefined
+        : couponRepo.getCouponOverallSummary(database, scope, now),
     ]);
 
     const hasMore = rows.length > limit;
@@ -317,12 +354,8 @@ export function createCouponService({
     return {
       items,
       nextCursor:
-        hasMore && lastRow
-          ? encodeCouponCursor({
-              createdAt: lastRow.created_at,
-              id: lastRow.id,
-            })
-          : null,
+        hasMore && lastRow ? encodeCouponCursor(sortBy, lastRow) : null,
+      matchingCount,
       ...(summary
         ? {
             summary: {

@@ -30,7 +30,7 @@ export function WorkshopsAdminTabs({
 
   if (tabs.length < 2) return null;
   return (
-    <div className="px-3 pt-3 sm:px-7 sm:pt-5">
+    <div className="px-3 py-3 sm:px-7 sm:py-5">
       <SegmentTabs
         label="Workshop status"
         tabs={tabs}

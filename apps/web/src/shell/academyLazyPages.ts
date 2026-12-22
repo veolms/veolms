@@ -172,11 +172,6 @@ export const PublicProfilePageRoute = lazy(() =>
   })),
 );
 export const PlatformPage = platformPageBody.Body;
-export const WorkshopBuilderPage = lazy(() =>
-  import("../workshops/WorkshopBuilderPage").then((module) => ({
-    default: module.WorkshopBuilderPage,
-  })),
-);
 export const WorkshopsAccessDenied = lazy(() =>
   import("../workshops/WorkshopsAccessDenied").then((module) => ({
     default: module.WorkshopsAccessDenied,

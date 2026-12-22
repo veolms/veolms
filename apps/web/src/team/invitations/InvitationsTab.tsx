@@ -7,7 +7,11 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamInvitation } from "@veolms/contracts";
 import { useMemo, useState } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { ListFilters } from "../../components/ListFilters";
+import {
+  FilterBar,
+  filterControlClasses,
+  filterSelectTriggerClasses,
+} from "../../components/FilterBar";
 import {
   useResendTeamInvitation,
   useRevokeTeamInvitation,
@@ -15,10 +19,13 @@ import {
   useTeamRoles,
 } from "../../services/team";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
+import { ThemedSelect } from "../../ThemedSelect";
 import type { ToastMessage } from "../../ToastNotification";
 import { PanelRowButton } from "../../components/PanelRowButton";
 import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { usePanelItem } from "../../components/usePanelItem";
+import { useNewItem } from "../useNewItem";
+import { InvitePanel } from "./InvitePanel";
 import { EditRolesPanel, type RolesHolder } from "../members/EditRolesPanel";
 import {
   ListSkeleton,
@@ -135,6 +142,7 @@ export function InvitationsTab({
       : invitations.filter((invitation) => invitation.status === filter);
 
   const panel = usePanelItem("invitation", shown, (item) => item.id);
+  const inviting = useNewItem("invitation", canInvite, panel);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -201,6 +209,44 @@ export function InvitationsTab({
     ];
   };
 
+  const sidePanel = (
+    <InPanelSlot>
+      <SidePanel
+        noun="invitation"
+        storageKey="veolms-team-panel-width"
+        wideList
+        {...inviting.props}
+      >
+        {inviting.isNew ? (
+          <InvitePanel />
+        ) : panel.item ? (
+          panel.item.status === "pending" &&
+          canInvite &&
+          handles(panel.item) ? (
+            <EditRolesPanel
+              key={panel.item.id}
+              member={asRolesHolder(panel.item)}
+              heading="Invitation"
+              details={<InvitationFacts invitation={panel.item} />}
+              setNotice={setNotice}
+            />
+          ) : (
+            <>
+              <SidePanelHeader title="Invitation" />
+              <PanelBody>
+                <p className="m-0 mb-6 text-sm font-bold break-words text-(--text)">
+                  {panel.item.email}
+                </p>
+                <InvitationFacts invitation={panel.item} />
+                <RoleChips roles={panel.item.roles} />
+              </PanelBody>
+            </>
+          )
+        ) : null}
+      </SidePanel>
+    </InPanelSlot>
+  );
+
   if (query.isPending) return <ListSkeleton />;
 
   if (query.isError) {
@@ -214,189 +260,158 @@ export function InvitationsTab({
     );
   }
 
-  if (invitations.length === 0) {
-    return <InvitationsEmpty canInvite={canInvite} onInvite={onInvite} />;
-  }
-
   return (
-    <div>
-      <div className="mb-6 flex flex-col gap-3">
-        <ListFilters
-          filters={[
-            {
-              id: "team-invitation-filter",
-              name: "Status",
-              value: filter,
-              initial: "all",
-              options: FILTERS.map(
-                ({ id, label }) =>
-                  [id, label, { label: `${label} (${counts[id]})` }] as const,
-              ),
-              onChange: (value) => setFilter(value as Filter),
-            },
-          ]}
-          count={`${shown.length} ${shown.length === 1 ? "invitation" : "invitations"}`}
-        />
-        <p className="m-0 text-xs text-(--muted)">
-          Links last 7 days. Resending issues a fresh link.
-        </p>
-      </div>
+    <>
+      {invitations.length === 0 ? (
+        <InvitationsEmpty canInvite={canInvite} onInvite={onInvite} />
+      ) : (
+        <div>
+          <FilterBar className="mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+              <div className={`${filterControlClasses} min-w-48`}>
+                <ThemedSelect
+                  id="team-invitation-filter"
+                  value={filter}
+                  onValueChange={(value) => setFilter(value as Filter)}
+                  options={FILTERS.map(({ id, label }): [Filter, string] => [
+                    id,
+                    `${label} (${counts[id]})`,
+                  ])}
+                  ariaLabel="Filter by status"
+                  triggerClassName={`${filterSelectTriggerClasses} w-full`}
+                />
+              </div>
+              <p className="text-xs text-(--muted)">
+                Links last 7 days. Resending issues a fresh link.
+              </p>
+            </div>
+          </FilterBar>
 
-      <ElevatedCard as="div" className="overflow-hidden">
-        <div
-          className={`hidden gap-4 px-5 py-3 md:grid ${columns} ${tableHeaderClassName}`}
-        >
-          <span>Invited</span>
-          <span>Roles</span>
-          <span>Sent by</span>
-          <span>Link</span>
-          <span className="sr-only">Actions</span>
-        </div>
+          <ElevatedCard as="div" className="overflow-hidden">
+            <div
+              className={`hidden gap-4 px-5 py-3 md:grid ${columns} ${tableHeaderClassName}`}
+            >
+              <span>Invited</span>
+              <span>Roles</span>
+              <span>Sent by</span>
+              <span>Link</span>
+              <span className="sr-only">Actions</span>
+            </div>
 
-        {shown.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-(--muted)">
-            No invitations here.
-          </p>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {shown.map((invitation) => {
-              const state = invitationState(invitation);
-              const tone = TONES[state.tone];
-              return (
-                <li
-                  key={invitation.id}
-                  data-open={panel.item === invitation ? "" : undefined}
-                  className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent-ink,var(--accent)) shadow-xs">
-                      <EnvelopeSimple size={16} weight="duotone" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-(--text)">
-                        <PanelRowButton
-                          open={panel.item === invitation}
-                          onOpen={() => panel.open(invitation.id)}
-                        >
-                          {invitation.email}
-                        </PanelRowButton>
-                      </span>
-                      <span className="mt-0.5 block text-xs text-(--muted)">
-                        {sentLabel(invitation.createdAt)}
-                      </span>
-                    </span>
-                  </div>
-
-                  <div className="col-span-2 md:col-span-1">
-                    <RoleChips roles={invitation.roles} />
-                  </div>
-
-                  <span className="col-span-2 truncate text-sm text-(--text-secondary) md:col-span-1">
-                    {invitation.invitedBy?.name ?? "—"}
-                  </span>
-
-                  <div className="col-span-2 min-w-0 md:col-span-1">
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className={`font-semibold ${tone.text}`}>
-                        {state.label}
-                      </span>
-                      <span className="text-(--muted)">{state.detail}</span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full border border-[color-mix(in_srgb,var(--text)_7%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_90%,transparent)]">
-                      <div
-                        className={`h-full rounded-full ${tone.bar}`}
-                        style={{
-                          width: `${Math.round(state.progress * 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="relative col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
-                    <RowMenu
-                      label={`Actions for the invitation to ${invitation.email}`}
-                      title={invitation.email}
-                      items={menuFor(invitation)}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </ElevatedCard>
-
-      {query.hasNextPage ? (
-        <div className="mt-4 flex justify-center">
-          <button
-            type="button"
-            className={secondaryButtonClassName}
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {query.isFetchingNextPage ? "Loading…" : "Show more"}
-          </button>
-        </div>
-      ) : null}
-
-      <InPanelSlot>
-        <SidePanel
-          noun="invitation"
-          storageKey="veolms-team-panel-width"
-          wideList
-          {...panel.props}
-        >
-          {panel.item ? (
-            panel.item.status === "pending" &&
-            canInvite &&
-            handles(panel.item) ? (
-              <EditRolesPanel
-                key={panel.item.id}
-                member={asRolesHolder(panel.item)}
-                heading="Invitation"
-                details={<InvitationFacts invitation={panel.item} />}
-                setNotice={setNotice}
-              />
+            {shown.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-(--muted)">
+                No invitations here.
+              </p>
             ) : (
-              <>
-                <SidePanelHeader title="Invitation" />
-                <PanelBody>
-                  <p className="m-0 mb-6 text-sm font-bold break-words text-(--text)">
-                    {panel.item.email}
-                  </p>
-                  <InvitationFacts invitation={panel.item} />
-                  <RoleChips roles={panel.item.roles} />
-                </PanelBody>
-              </>
-            )
-          ) : null}
-        </SidePanel>
-      </InPanelSlot>
+              <ul className="m-0 list-none p-0">
+                {shown.map((invitation) => {
+                  const state = invitationState(invitation);
+                  const tone = TONES[state.tone];
+                  return (
+                    <li
+                      key={invitation.id}
+                      data-open={panel.item === invitation ? "" : undefined}
+                      className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent-ink,var(--accent)) shadow-xs">
+                          <EnvelopeSimple size={16} weight="duotone" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-bold text-(--text)">
+                            <PanelRowButton
+                              open={panel.item === invitation}
+                              onOpen={() => panel.open(invitation.id)}
+                            >
+                              {invitation.email}
+                            </PanelRowButton>
+                          </span>
+                          <span className="mt-0.5 block text-xs text-(--muted)">
+                            {sentLabel(invitation.createdAt)}
+                          </span>
+                        </span>
+                      </div>
 
-      <ConfirmActionModal
-        id="team-invitation-revoke"
-        isOpen={revoking !== null}
-        isPending={revoke.isPending}
-        onClose={() => setRevoking(null)}
-        onConfirm={() => {
-          const target = revoking;
-          setRevoking(null);
-          if (target) {
-            void run(
-              () => revoke.mutateAsync(target.id),
-              `The invitation to ${target.email} is revoked.`,
-            );
-          }
-        }}
-        icon={XCircle}
-        tone="danger"
-        emphasis="cancel"
-        title={`Revoke the invitation to ${revoking?.email ?? ""}?`}
-        description="The link stops working. You can invite them again later."
-        cancelLabel="Keep it"
-        confirmLabel="Revoke"
-        pendingLabel="Revoking…"
-      />
-    </div>
+                      <div className="col-span-2 md:col-span-1">
+                        <RoleChips roles={invitation.roles} />
+                      </div>
+
+                      <span className="col-span-2 truncate text-sm text-(--text-secondary) md:col-span-1">
+                        {invitation.invitedBy?.name ?? "—"}
+                      </span>
+
+                      <div className="col-span-2 min-w-0 md:col-span-1">
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className={`font-semibold ${tone.text}`}>
+                            {state.label}
+                          </span>
+                          <span className="text-(--muted)">{state.detail}</span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full border border-[color-mix(in_srgb,var(--text)_7%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_90%,transparent)]">
+                          <div
+                            className={`h-full rounded-full ${tone.bar}`}
+                            style={{
+                              width: `${Math.round(state.progress * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="relative col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
+                        <RowMenu
+                          label={`Actions for the invitation to ${invitation.email}`}
+                          title={invitation.email}
+                          items={menuFor(invitation)}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </ElevatedCard>
+
+          {query.hasNextPage ? (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                className={secondaryButtonClassName}
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                {query.isFetchingNextPage ? "Loading…" : "Show more"}
+              </button>
+            </div>
+          ) : null}
+
+          <ConfirmActionModal
+            id="team-invitation-revoke"
+            isOpen={revoking !== null}
+            isPending={revoke.isPending}
+            onClose={() => setRevoking(null)}
+            onConfirm={() => {
+              const target = revoking;
+              setRevoking(null);
+              if (target) {
+                void run(
+                  () => revoke.mutateAsync(target.id),
+                  `The invitation to ${target.email} is revoked.`,
+                );
+              }
+            }}
+            icon={XCircle}
+            tone="danger"
+            emphasis="cancel"
+            title={`Revoke the invitation to ${revoking?.email ?? ""}?`}
+            description="The link stops working. You can invite them again later."
+            cancelLabel="Keep it"
+            confirmLabel="Revoke"
+            pendingLabel="Revoking…"
+          />
+        </div>
+      )}
+      {/* One place for both, so sending the first invite keeps the panel. */}
+      {sidePanel}
+    </>
   );
 }

@@ -25,6 +25,7 @@ import {
   pickerTriggerIdleClassName,
   pickerTriggerOpenClassName,
 } from "./ThemedDateTimePicker";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 /** Two calendar days, `YYYY-MM-DD`, the first not after the last. */
 export interface DateRangeValue {
@@ -340,6 +341,7 @@ export function ThemedDateRangePicker({
       ) {
         return;
       }
+      dropClickOnListRow(event);
       closePicker();
     };
     const reposition = () => setPosition(calculatePosition(monthsShown));

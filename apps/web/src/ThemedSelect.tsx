@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "./hooks/useDebounce";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 import { fuzzyMatches } from "./lib/fuzzySearch";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 const THEMED_SELECT_MENU_MAX_WIDTH = 300;
 /**
@@ -61,8 +62,6 @@ export interface ThemedSelectProps<Value extends string = string> {
   options: readonly ThemedSelectOption<Value>[];
   disabled?: boolean;
   ariaLabel?: string;
-  /** What the button says instead of the chosen option ("Status: Paid"). */
-  triggerText?: string;
   className?: string;
   triggerClassName?: string;
   contentClassName?: string;
@@ -126,7 +125,6 @@ export function ThemedSelect<Value extends string>({
   options,
   disabled = false,
   ariaLabel,
-  triggerText,
   className = "",
   triggerClassName = "",
   contentClassName = "",
@@ -382,6 +380,7 @@ export function ThemedSelect<Value extends string>({
         contentRef.current?.contains(target)
       )
         return;
+      dropClickOnListRow(event);
       closeMenu();
     };
     const reposition = () => {
@@ -596,13 +595,13 @@ export function ThemedSelect<Value extends string>({
             compactOnMobile && "max-sm:justify-center",
           )}
         >
-          {selectedFlag && !triggerText && (
+          {selectedFlag && (
             <span className="themed-select__trigger-flag" aria-hidden="true">
               {selectedFlag}
             </span>
           )}
           <span className={compactOnMobile ? "max-sm:sr-only" : undefined}>
-            {triggerText ?? selectedLabel}
+            {selectedLabel}
           </span>
         </span>
         <span

@@ -1,12 +1,12 @@
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { useState, type ReactNode } from "react";
 import {
   studentCreateRequestSchema,
   type StudentCreateResponse,
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
-import { SlideOverFrame } from "../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import { useSavedPanel } from "../components/useSavedPanel";
 import { useCreateStudent } from "../services/students";
 import { secondaryButtonClassName } from "../team/TeamBits";
 import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
@@ -35,17 +35,16 @@ function SectionLabel({
  * Staff add a student by name and email (and a number, if they have one),
  * optionally with published courses. The account exists at once; the
  * student signs in later with the email and a code, and is sent a welcome
- * email saying so. Mounted only while open.
+ * email saying so. Drawn in the Students page's `SidePanel`.
  */
 export function AddStudentPanel({
   canGrantCourses,
-  onClose,
   onCreated,
 }: {
   canGrantCourses: boolean;
-  onClose: () => void;
   onCreated: (student: StudentCreateResponse) => void;
 }) {
+  const panel = useSavedPanel();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneNo, setPhoneNo] = useState("");
@@ -81,7 +80,10 @@ export function AddStudentPanel({
 
     setErrors({});
     createStudent.mutate(parsed.data, {
-      onSuccess: onCreated,
+      onSuccess: (student) => {
+        onCreated(student);
+        panel.done();
+      },
       onError: (error) => {
         const field: Field =
           error.code === "EMAIL_TAKEN"
@@ -123,11 +125,17 @@ export function AddStudentPanel({
   const name = displayName.trim();
 
   return (
-    <SlideOverFrame
-      label="Add student"
-      onClose={onClose}
-      className="max-w-[520px]"
-    >
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          Boolean(displayName.trim() || email.trim() || phoneNo.trim()) ||
+          courseIds.length > 0 ||
+          accessEnd !== ""
+        }
+        allows={panel.allows}
+        description="The student is not added yet. If you leave, what you filled in is lost."
+      />
+      <SidePanelHeader title="Add student" />
       <form
         noValidate
         className="flex min-h-0 flex-1 flex-col"
@@ -136,27 +144,11 @@ export function AddStudentPanel({
           save();
         }}
       >
-        <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-xl font-bold text-(--text)">Add student</h2>
-              <p className="mt-1 text-xs text-(--muted)">
-                The account is ready at once. No password: they sign in with
-                this email and a one-time code.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-            >
-              <X size={18} weight="bold" />
-            </button>
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+          <p className="m-0 mb-5 text-xs text-(--muted)">
+            The account is ready at once. No password: they sign in with this
+            email and a one-time code.
+          </p>
           <SectionLabel>Student</SectionLabel>
           <div className="flex flex-col gap-4">
             <label className="flex flex-col">
@@ -248,7 +240,7 @@ export function AddStudentPanel({
         </div>
 
         <div
-          className={`flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+          className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
         >
           <p className="min-w-0 truncate text-xs text-(--muted)">
             {name ? (
@@ -266,7 +258,7 @@ export function AddStudentPanel({
             <button
               type="button"
               className={secondaryButtonClassName}
-              onClick={onClose}
+              onClick={panel.cancel}
             >
               Cancel
             </button>
@@ -281,6 +273,6 @@ export function AddStudentPanel({
           </div>
         </div>
       </form>
-    </SlideOverFrame>
+    </>
   );
 }

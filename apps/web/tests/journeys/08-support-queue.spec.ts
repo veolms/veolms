@@ -115,9 +115,8 @@ test("staff assign a report, change its status and work its notes", async ({
   await expect(panel.getByText("on 1080p")).toHaveCount(0);
   await expect(panel.getByText(/deleted a note/u)).toBeVisible();
 
-  // The Assignee filter's "Assigned to me" lists it.
-  await page.getByRole("button", { name: "Assignee: Anyone" }).click();
-  await page.getByRole("option", { name: /Assigned to me/u }).click();
+  // "Assigned to me" lists it.
+  await page.getByRole("button", { name: /Assigned to me/u }).click();
   await expect(
     page.getByRole("button", { name: /The video lags/u }).first(),
   ).toBeVisible();

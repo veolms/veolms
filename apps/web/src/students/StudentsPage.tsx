@@ -33,6 +33,10 @@ const AddStudentPanel = lazy(() =>
   })),
 );
 
+const NEW = "new";
+/** No username has a colon. */
+const NEW_STUDENT_ID = "student:new";
+
 export interface StudentsPageProps {
   /** The student open in the panel (`/students/<username>`). */
   openUsername?: string | null;
@@ -64,9 +68,30 @@ export function StudentsPage({
     "recent" | "name" | "courses" | "progress"
   >("recent");
   const [isCourseFilterOpen, setIsCourseFilterOpen] = useState(false);
-  const [addingStudent, setAddingStudent] = useState(false);
   const { can } = useCapabilities();
   const canAddStudents = can("student.create");
+  // In the query, as any word after /students/ can be a username.
+  const addingStudent =
+    canAddStudents && !openUsername && searchParams.get("student") === NEW;
+  const showAdding = (adding: boolean) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (adding) next.set("student", NEW);
+        else next.delete("student");
+        return next;
+      },
+      { replace: !adding, state: withKeepScroll(null) },
+    );
+  const startAdding = () => {
+    if (!openUsername) return showAdding(true);
+    const query = new URLSearchParams(searchParams);
+    query.set("student", NEW);
+    void navigate(`/students?${query}`, {
+      replace: true,
+      state: withKeepScroll(null),
+    });
+  };
 
   // A course card's "Manage Students" link opens this page with ?course=<id>,
   // which used to be ignored. It is read once and becomes the course filter
@@ -136,6 +161,7 @@ export function StudentsPage({
     isError,
     hasNextPage = false,
     isFetchingNextPage,
+    isFetchNextPageError,
     isFetching,
     isPlaceholderData,
     fetchNextPage,
@@ -150,29 +176,9 @@ export function StudentsPage({
 
   const totalCount = data?.pages[0]?.totalCount ?? students.length;
 
-  // Compute aggregate metrics from loaded students
-  const metrics = useMemo(() => {
-    const activeLearnersCount = students.filter(
-      (s) => s.enrolledCoursesCount > 0,
-    ).length;
-    const totalEnrollmentsCount = students.reduce(
-      (acc, s) => acc + s.enrolledCoursesCount,
-      0,
-    );
-    const avgProgress =
-      students.length > 0
-        ? Math.round(
-            students.reduce((acc, s) => acc + s.averageProgressPercent, 0) /
-              students.length,
-          )
-        : 0;
-
-    return {
-      activeLearnersCount,
-      totalEnrollmentsCount,
-      avgProgress,
-    };
-  }, [students]);
+  // Over every student that matches, counted by the server with the first
+  // page: the rows loaded so far would make the numbers grow while scrolling.
+  const totals = data?.pages[0]?.totals;
 
   const resetFilters = () => {
     setSearchQuery("");
@@ -226,8 +232,7 @@ export function StudentsPage({
           {canAddStudents ? (
             <button
               type="button"
-              onClick={() => setAddingStudent(true)}
-              aria-haspopup="dialog"
+              onClick={startAdding}
               className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             >
               <UserPlus size={18} weight="bold" className="shrink-0" />
@@ -242,23 +247,6 @@ export function StudentsPage({
           </span>
         </div>
       </header>
-
-      {addingStudent ? (
-        <Suspense fallback={null}>
-          <AddStudentPanel
-            canGrantCourses={can("student.access.manage")}
-            onClose={() => setAddingStudent(false)}
-            onCreated={(student) => {
-              setAddingStudent(false);
-              setNotice?.(
-                student.welcomeEmailSent
-                  ? `${student.displayName} was added. We emailed ${student.email} how to sign in.`
-                  : `${student.displayName} was added, but the welcome email could not be sent. They can still sign in with ${student.email}.`,
-              );
-            }}
-          />
-        </Suspense>
-      ) : null}
 
       {/* Key Stats Summary Banner */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5 mb-6">
@@ -295,7 +283,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.activeLearnersCount.toLocaleString()}
+            {(totals?.activeLearnersCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Enrolled in courses</p>
         </ElevatedCard>
@@ -314,7 +302,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.totalEnrollmentsCount.toLocaleString()}
+            {(totals?.totalEnrollmentsCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Course enrollments</p>
         </ElevatedCard>
@@ -333,7 +321,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.avgProgress}%
+            {totals?.averageProgressPercent ?? 0}%
           </p>
           <p className="mt-1 text-xs text-(--muted)">Overall learning rate</p>
         </ElevatedCard>
@@ -353,7 +341,7 @@ export function StudentsPage({
           availableCourses={availableCourses}
           onCourseFilterOpen={() => setIsCourseFilterOpen(true)}
           onCourseFilterClose={() => setIsCourseFilterOpen(false)}
-          totalCount={data ? totalCount : undefined}
+          onResetFilters={resetFilters}
         />
       </div>
 
@@ -361,7 +349,7 @@ export function StudentsPage({
       <main className="w-full min-w-0" aria-label="Students List">
         {isLoading ? (
           <StudentsTableSkeleton />
-        ) : isError ? (
+        ) : isError && !data ? (
           // Error State
           <ElevatedCard
             as="div"
@@ -397,6 +385,7 @@ export function StudentsPage({
             }
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
             fetchNextPage={fetchNextPage}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
@@ -435,20 +424,39 @@ export function StudentsPage({
       </main>
 
       <SidePanel
-        itemId={openUsername}
+        itemId={addingStudent ? NEW_STUDENT_ID : openUsername}
         noun="student"
         storageKey="veolms-student-panel-width"
-        onClose={() => showStudent(null)}
-        onReopen={showStudent}
+        onClose={() => (addingStudent ? showAdding(false) : showStudent(null))}
+        onReopen={(id) =>
+          id === NEW_STUDENT_ID ? showAdding(true) : showStudent(id)
+        }
         wideList
-        step={{
-          hasPrev: openIndex > 0,
-          hasNext: openIndex >= 0 && openIndex < students.length - 1,
-          onPrev: () => stepTo(openIndex - 1),
-          onNext: () => stepTo(openIndex + 1),
-        }}
+        step={
+          addingStudent
+            ? undefined
+            : {
+                hasPrev: openIndex > 0,
+                hasNext: openIndex >= 0 && openIndex < students.length - 1,
+                onPrev: () => stepTo(openIndex - 1),
+                onNext: () => stepTo(openIndex + 1),
+              }
+        }
       >
-        {openUsername ? (
+        {addingStudent ? (
+          <Suspense fallback={null}>
+            <AddStudentPanel
+              canGrantCourses={can("student.access.manage")}
+              onCreated={(student) =>
+                setNotice?.(
+                  student.welcomeEmailSent
+                    ? `${student.displayName} was added. We emailed ${student.email} how to sign in.`
+                    : `${student.displayName} was added, but the welcome email could not be sent. They can still sign in with ${student.email}.`,
+                )
+              }
+            />
+          </Suspense>
+        ) : openUsername ? (
           <StudentDetails
             key={openUsername}
             username={openUsername}

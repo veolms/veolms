@@ -3,7 +3,7 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
@@ -14,11 +14,10 @@ import { SettingsTabBar } from "../settings/SettingsTabBar";
 import { AcademyPageFallback } from "../shell/academyPageFallbacks";
 import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
-import { InvitePanel } from "./invitations/InvitePanel";
-import { AddMemberPanel } from "./members/AddMemberPanel";
 import { PanelSlotContext } from "../components/PanelSlot";
+import { withKeepScroll } from "../shell/applicationScroll";
+import { NEW_ITEM } from "./useNewItem";
 import { MembersTab } from "./members/MembersTab";
-import { RoleEditorPanel } from "./roles/RoleEditorPanel";
 import { RolesTab } from "./roles/RolesTab";
 import {
   TEAM_TAB_DEFINITIONS,
@@ -37,8 +36,6 @@ export interface TeamPageProps {
   onNavigatePage?: NavigateTo;
   setNotice?: (message: ToastMessage) => void;
 }
-
-type Panel = "add-member" | "invite" | "new-role" | null;
 
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
@@ -98,7 +95,6 @@ const TAB_PERMISSION: Record<TeamTab, "team.read" | "role.read"> = {
 function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
   const { pathname } = useLocation();
   const { can } = useTeamAccess();
-  const [panel, setPanel] = useState<Panel>(null);
   const tabListRef = useRef<HTMLElement>(null);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
 
@@ -119,16 +115,24 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
     [onNavigatePage],
   );
 
+  // The open tab's own panel shows it (`NEW_ITEM`).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openNew = (param: string) =>
+    setSearchParams(
+      { [param]: NEW_ITEM },
+      { replace: searchParams.has(param), state: withKeepScroll(null) },
+    );
+
   const action =
     activeTab === "members" && can("role.assign")
-      ? { label: "Add member", icon: UserPlus, panel: "add-member" as const }
+      ? { label: "Add member", icon: UserPlus, param: "person" }
       : activeTab === "roles" && customRolesEnabled && can("role.create")
-        ? { label: "New role", icon: Plus, panel: "new-role" as const }
+        ? { label: "New role", icon: Plus, param: "role" }
         : activeTab === "invitations" && can("team.invite")
           ? {
               label: "Invite people",
               icon: PaperPlaneTilt,
-              panel: "invite" as const,
+              param: "invitation",
             }
           : null;
 
@@ -149,7 +153,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               elevation="flat"
               motion="static"
               className="shrink-0"
-              onClick={() => setPanel(action.panel)}
+              onClick={() => openNew(action.param)}
             >
               <action.icon size={17} weight="bold" />
               {action.label}
@@ -188,7 +192,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
             panelTab !== activeTab ? null : panelTab === "members" ? (
               <MembersTab
                 setNotice={setNotice}
-                onAddMember={() => setPanel("add-member")}
+                onAddMember={() => openNew("person")}
               />
             ) : panelTab === "ta-accounts" ? (
               <TaAccountsTab setNotice={setNotice} />
@@ -197,7 +201,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
             ) : (
               <InvitationsTab
                 setNotice={setNotice}
-                onInvite={() => setPanel("invite")}
+                onInvite={() => openNew("invitation")}
                 onViewMember={() => navigateTab("members")}
               />
             )
@@ -205,22 +209,6 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
         </SwipeableTabPanel>
       </PanelSlotContext>
       <div ref={setPanelSlot} className="contents" />
-
-      {panel === "add-member" ? (
-        <AddMemberPanel onClose={() => setPanel(null)} setNotice={setNotice} />
-      ) : null}
-      {panel === "invite" ? (
-        <InvitePanel onClose={() => setPanel(null)} />
-      ) : null}
-      {panel === "new-role" ? (
-        <RoleEditorPanel
-          target={{ mode: "create" }}
-          customRolesEnabled={customRolesEnabled}
-          onClose={() => setPanel(null)}
-          onDuplicate={() => undefined}
-          setNotice={setNotice}
-        />
-      ) : null}
     </div>
   );
 }

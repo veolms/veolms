@@ -1,16 +1,14 @@
-import type { Coupon } from "@veolms/contracts";
+import type { Coupon, CouponStatus } from "@veolms/contracts";
 import { formatMoney } from "@veolms/contracts/commerce/money";
 
 import { elevatedCardClasses } from "../components/ElevatedCard";
-export type CouponStatus = "active" | "scheduled" | "expired" | "draft";
 export type CouponTabFilter = "all" | CouponStatus;
-export type CouponSortOption =
-  "newest" | "oldest" | "discount_high" | "expiring_soon";
 
 export const surfaceClass = `${elevatedCardClasses} overflow-hidden text-(--text)`;
 
 export { inputClass } from "../components/formStyles";
 
+/** The server filters and counts by the same rule (`hasCouponStatus`). */
 export function getCouponStatus(
   coupon: Pick<Coupon, "isActive" | "startsAt" | "expiresAt">,
   referenceTime: number = Date.now(),
