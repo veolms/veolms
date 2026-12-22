@@ -347,10 +347,20 @@ export function ThemedDateRangePicker({
       if (contentRef.current?.contains(event.target as Node)) return;
       closePicker();
     };
+    // Escape closes the calendar only, wherever the focus is: it stays on
+    // the field as the calendar opens.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker(true);
+    };
+    document.addEventListener("keydown", handleEscape, true);
     document.addEventListener("pointerdown", closeFromOutside, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", closeOnScroll, true);
     return () => {
+      document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", closeFromOutside, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", closeOnScroll, true);
@@ -418,14 +428,6 @@ export function ThemedDateRangePicker({
     }
   };
 
-  const handleContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker(true);
-    }
-  };
-
   const months = Array.from({ length: monthsShown }, (_, index) =>
     shiftMonth(view.year, view.month, index),
   );
@@ -464,7 +466,6 @@ export function ThemedDateRangePicker({
             role="dialog"
             aria-label={ariaLabel}
             aria-modal="true"
-            onKeyDown={handleContentKeyDown}
             style={
               {
                 position: "fixed",
@@ -473,7 +474,8 @@ export function ThemedDateRangePicker({
                 bottom: position.bottom,
                 width: position.width,
                 boxSizing: "border-box",
-                zIndex: 700,
+                // The menus' layer: above every pop-up.
+                zIndex: 1600,
               } as CSSProperties
             }
             className={pickerContentClassName}

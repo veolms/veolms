@@ -1,11 +1,14 @@
 import {
   useCallback,
+  useImperativeHandle,
   useRef,
   type ComponentPropsWithRef,
   type MouseEvent,
+  type Ref,
 } from "react";
 
 import { cn } from "../../lib/utils";
+import type { DrawerDismissThen } from "../ui/drawer";
 import { useModalLayer } from "./useModalLayer";
 
 /**
@@ -23,8 +26,10 @@ import { useModalLayer } from "./useModalLayer";
  * (useModalLayer), and with `onClose` closes on Escape, Back and a press
  * outside the card. See "Layers and edges" in apps/web/AGENTS.md. The caller
  * keeps its own portal and ARIA attributes, is on the page only while open,
- * and sets the tint, blur, z-index and entrance animation with `tone` or
- * `className`.
+ * and sets the tint, blur and entrance animation with `tone` or `className`.
+ * It lies above the phone's sheets (z 180) and under the menus (z 1600).
+ * A click in it goes no further than the layer: nothing that rendered the
+ * pop-up takes it.
  */
 export type ModalOverlayTone = "editor" | "page";
 
@@ -34,7 +39,7 @@ export interface ModalOverlayProps extends ComponentPropsWithRef<"div"> {
   /**
    * A shared look, or none to set it in `className`.
    * - `editor`: dark tint above the editors' panels (z 1200, fade in).
-   * - `page`: dark tint over a page (z 50, fade and settle in).
+   * - `page`: dark tint over a page (fade and settle in).
    */
   tone?: ModalOverlayTone;
   /**
@@ -62,12 +67,14 @@ export interface ModalOverlayProps extends ComponentPropsWithRef<"div"> {
    * ways to close.
    */
   onClose?: () => void;
+  /** Closes it, then does something else, such as opening another page. */
+  dismissThenRef?: Ref<DrawerDismissThen>;
 }
 
 const toneClasses: Record<ModalOverlayTone, string> = {
   editor:
     "z-[1200] bg-black/65 backdrop-blur-xs [animation:deleteModalFadeIn_0.18s_ease-out]",
-  page: "z-50 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150",
+  page: "bg-black/65 backdrop-blur-xs animate-in fade-in duration-150",
 };
 
 // Each side: max(own space, the screen's inset on that side). One `p-[…]`
@@ -100,6 +107,7 @@ export function ModalOverlay({
   flushBelow,
   className,
   onClose,
+  dismissThenRef,
   onMouseDown,
   onClick,
   ref,
@@ -114,7 +122,8 @@ export function ModalOverlay({
     },
     [ref],
   );
-  useModalLayer(ownRef, onClose);
+  const dismissThen = useModalLayer(ownRef, onClose);
+  useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
   // Only a press that starts and ends on the tint closes it: selecting text
   // in a field and letting go outside the card does not.
   const pressedTintRef = useRef(false);
@@ -129,12 +138,13 @@ export function ModalOverlay({
         onMouseDown?.(event);
       }}
       onClick={(event: MouseEvent<HTMLDivElement>) => {
+        event.stopPropagation();
         onClick?.(event);
         if (event.target === event.currentTarget && pressedTintRef.current)
           onClose?.();
       }}
       className={cn(
-        "fixed inset-0 flex items-center justify-center outline-none",
+        "fixed inset-0 z-250 flex items-center justify-center outline-none",
         tone && toneClasses[tone],
         paddingClasses[padding],
         bottomBelow && bottomBelowClasses[bottomBelow],

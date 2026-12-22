@@ -11,6 +11,21 @@ interface ModalLayer {
 /** Open pop-ups, the newest last: only that one answers the keyboard. */
 const layers: ModalLayer[] = [];
 
+/** Whether anything over the page holds it: page shortcuts stand down then. */
+export function isModalOpen(): boolean {
+  return (
+    document.querySelector(
+      "[aria-modal=true]:not(dialog), dialog[open], [data-dialog-open], [data-modal=true] > [data-slot=drawer-popup][data-open]",
+    ) !== null
+  );
+}
+
+/** Whether `target` is in the newest pop-up, which then takes its Escape. */
+export function isInTopModalLayer(target: EventTarget | null): boolean {
+  const top = layers[layers.length - 1];
+  return Boolean(top && target instanceof Node && top.element.contains(target));
+}
+
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
 
@@ -75,18 +90,28 @@ export function useModalLayer(
   const [openedFrom] = useState(() =>
     typeof document === "undefined" ? null : document.activeElement,
   );
+  // The last close given: `dismissThen` still closes a pop-up whose caller
+  // has withheld `onClose` while it saves.
   const onCloseRef = useRef(onClose);
-  useLayoutEffect(() => {
-    onCloseRef.current = onClose;
-  });
   const canClose = Boolean(onClose);
+  const canCloseRef = useRef(canClose);
+  useLayoutEffect(() => {
+    if (onClose) onCloseRef.current = onClose;
+    canCloseRef.current = Boolean(onClose);
+  });
+  const restorePendingRef = useRef(false);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return undefined;
+    restorePendingRef.current = false;
+    // Read at the press, so that saving does not take the pop-up off the
+    // stack and put it back (which moved the focus out and in again).
     const layer: ModalLayer = {
       element,
-      close: canClose ? () => onCloseRef.current?.() : null,
+      get close() {
+        return canCloseRef.current ? () => onCloseRef.current?.() : null;
+      },
     };
     if (layers.push(layer) === 1)
       window.addEventListener("keydown", handleKeyDown);
@@ -99,15 +124,21 @@ export function useModalLayer(
       if (layers.length === 0)
         window.removeEventListener("keydown", handleKeyDown);
       releaseScroll();
-      const active = document.activeElement;
-      if (
-        openedFrom instanceof HTMLElement &&
-        openedFrom.isConnected &&
-        (!active || active === document.body || element.contains(active))
-      )
-        openedFrom.focus({ preventScroll: true });
+      // A moment later: React's development mode takes effects down and puts
+      // them straight back, and that must not throw the focus out.
+      restorePendingRef.current = true;
+      queueMicrotask(() => {
+        if (!restorePendingRef.current) return;
+        const active = document.activeElement;
+        if (
+          openedFrom instanceof HTMLElement &&
+          openedFrom.isConnected &&
+          (!active || active === document.body || element.contains(active))
+        )
+          openedFrom.focus({ preventScroll: true });
+      });
     };
-  }, [canClose, openedFrom, ref]);
+  }, [openedFrom, ref]);
 
   return useBackDismiss({
     enabled: canClose,
