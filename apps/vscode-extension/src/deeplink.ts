@@ -23,8 +23,8 @@ export interface DeepLinkDeps {
 
 /**
  * `vscode://veolms.veolms/open?site=<origin>&course=<id>&lesson=<id>&kind=notes|quiz`
- * (and the same with `antigravity://`). The link names a lesson; it never
- * names a page: the quiz and notes views find what they need in the course's outline.
+ * (and the same with the other editors' schemes: `cursor://`, `antigravity-ide://`
+ * and so on). The link names a lesson; it never names a page: the quiz and notes views find what they need in the course's outline.
  *
  * `.../try?site=<origin>&course=<id>&lesson=<id>&index=<n>` is a note's "Try it":
  * it names the n-th code example of a lesson's notes. It works only for a site

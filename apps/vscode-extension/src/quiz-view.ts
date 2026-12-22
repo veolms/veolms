@@ -8,6 +8,7 @@ import { logoSvg } from "./logo.ts";
 import { addNext, labAfterQuiz } from "./next-item.ts";
 import { lessonPagePath } from "./panel.ts";
 import { createQuizController } from "./quiz-client.ts";
+import { quizLookup } from "./quiz-lookup.ts";
 import { questionDoc, type QuestionCode } from "./quiz-model.ts";
 import { runQuizCode } from "./quiz-run.ts";
 import {
@@ -243,27 +244,27 @@ export function createQuizView(deps: QuizViewDeps) {
 
   async function openQuiz(args: OpenArgs): Promise<void> {
     if (args.kind !== "quiz") return deps.showInfo("This lesson has no quiz.");
-    // A link names the lesson only; a tree row also carries the quiz.
-    let assignmentId = args.quizAssignmentId;
     let pageUrl: string | undefined;
     let lessonTitle: string | undefined;
-    try {
+    let lockedWords: string | undefined;
+    // A link names the lesson only; a tree row also carries the quiz.
+    const found = await quizLookup(async () => {
       const outline = await deps.model.outline(args.site, args.courseId);
       const lesson = outline.sections
         .flatMap((s) => s.lessons)
         .find((l) => l.id === args.lessonId);
-      if (lesson?.locked) return deps.showInfo(lockMessage(lesson.lockReason));
-      assignmentId ??= lesson?.quizAssignmentId ?? undefined;
-      lessonTitle = lesson?.title;
-      if (lesson)
-        pageUrl = new URL(
-          lessonPagePath(outline.course.slug, lesson.slug, "quiz"),
-          args.site,
-        ).href;
-    } catch {
-      // Offline or signed out: the quiz says so itself.
-    }
-    if (!assignmentId) return deps.showInfo("This lesson has no quiz.");
+      if (!lesson) return;
+      if (lesson.locked) lockedWords = lockMessage(lesson.lockReason);
+      lessonTitle = lesson.title;
+      pageUrl = new URL(
+        lessonPagePath(outline.course.slug, lesson.slug, "quiz"),
+        args.site,
+      ).href;
+      return lesson;
+    }, args.quizAssignmentId);
+    if (lockedWords) return deps.showInfo(lockedWords);
+    if ("say" in found) return deps.showInfo(found.say);
+    const assignmentId = found.id;
     docs.clear();
     shown = undefined;
     // Another quiz's question must not stay in the editor behind this one's message or result.

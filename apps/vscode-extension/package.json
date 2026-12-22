@@ -421,7 +421,7 @@
         },
         {
           "command": "veolms.runFile",
-          "when": "veolms.runnable && !veolms.paused"
+          "when": "veolms.runnable && !veolms.inLab && !veolms.paused"
         },
         {
           "command": "veolms.enterFocus",
@@ -462,7 +462,7 @@
         },
         {
           "command": "veolms.runFile",
-          "when": "veolms.runnable",
+          "when": "veolms.runnable && !veolms.inLab",
           "group": "navigation"
         },
         {

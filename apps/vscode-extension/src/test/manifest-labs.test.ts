@@ -46,14 +46,14 @@ describe("lab commands in the manifest", () => {
     assert.ok(entry.group.startsWith("inline"));
   });
 
-  it("keeps Run with Node hidden until something sets runnable", () => {
+  it("shows Run with Node for a runnable file, but never inside a lab", () => {
     for (const menu of ["editor/title", "commandPalette"]) {
       const [entry] = inMenu(pro, menu, "procodrr.runFile");
       assert.equal(
         entry.when,
         menu === "commandPalette"
-          ? "procodrr.runnable && !procodrr.paused"
-          : "procodrr.runnable",
+          ? "procodrr.runnable && !procodrr.inLab && !procodrr.paused"
+          : "procodrr.runnable && !procodrr.inLab",
       );
     }
   });

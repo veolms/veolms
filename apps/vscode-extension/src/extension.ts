@@ -330,6 +330,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     showInfo,
     now: Date.now,
     fixedSite,
+    editor: vscode.env.uriScheme,
   });
 
   const terminalIcon = vscode.Uri.file(
