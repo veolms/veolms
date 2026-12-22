@@ -1,4 +1,5 @@
 import type { Flavour } from "./flavour.ts";
+import { logoSvg } from "./logo.ts";
 
 export type PackageJson = Record<string, any>;
 
@@ -26,6 +27,12 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
       contributes.menus[menu] = contributes.menus[menu].filter(keep);
   }
 
+  if (flavour.signInHint) {
+    const [signIn] = contributes.walkthroughs[0].steps;
+    const [, ...buttons] = signIn.description.split("\n");
+    signIn.description = [flavour.signInHint, ...buttons].join("\n");
+  }
+
   return {
     name: flavour.name,
     publisher: flavour.publisher,
@@ -43,4 +50,17 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
     capabilities: named(base.capabilities),
     contributes,
   };
+}
+
+/** The Get started pictures are drawn with ProCodrr's logo; another build gets the plain one, in the theme's text colour. */
+export function walkthroughArt(svg: string, name: string): string {
+  if (name === "procodrr") return svg;
+  const plain = logoSvg(name)
+    .replace(/^<svg[^>]*>/, "")
+    .replace("currentColor", "var(--vscode-foreground)");
+  // Each logo in a picture is an <svg> of its own with this viewBox.
+  return svg.replace(
+    /viewBox="-21\.9 23\.2 156 132">[\s\S]*?<\/svg>/g,
+    () => `viewBox="0 0 24 24">${plain}`,
+  );
 }

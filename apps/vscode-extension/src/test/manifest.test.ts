@@ -114,6 +114,26 @@ describe("package.json against the code", () => {
     }
   });
 
+  it("hides from the Command Palette, while paused, what it does not register then", () => {
+    const list = /\.\.\.\[([^\]]*)\]\.map\(\s*\(name\) =>/.exec(
+      read("../extension.ts"),
+    )![1]!;
+    const held = ids(list, /"([^"]+)"/g);
+    assert.ok(held.includes("checkNode"));
+    for (const m of [pro, veo])
+      for (const command of commandsOf(m)) {
+        if (held.includes(command.slice(m.name.length + 1))) continue;
+        const entry = m.contributes.menus.commandPalette.find(
+          (e: { command: string }) => e.command === command,
+        );
+        assert.ok(
+          entry?.when === "false" ||
+            entry?.when.split(" && ").includes(`!${m.name}.paused`),
+          `${command} is listed while paused, and running it says "not found"`,
+        );
+      }
+  });
+
   it("leaves no bare veolms.* command string in the code", () => {
     for (const f of ["../extension.ts", "../tree-model.ts", "../panel-view.ts"])
       assert.ok(!/"veolms\./.test(read(f)), f);

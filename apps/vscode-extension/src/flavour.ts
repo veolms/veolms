@@ -9,6 +9,8 @@ export interface Flavour {
   description: string;
   /** The one site this build opens, or null for any site. */
   fixedSite: string | null;
+  /** Get started's sign-in words, in place of "as on the website". */
+  signInHint?: string;
 }
 
 /** The build injects the flavour; tests and plain tsc use the VeoLMS file. */

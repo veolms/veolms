@@ -3,5 +3,6 @@
   "publisher": "procodrr",
   "displayName": "ProCodrr",
   "description": "Open your ProCodrr courses, notes and quizzes inside the editor.",
-  "fixedSite": "https://procodrr.com"
+  "fixedSite": "https://procodrr.com",
+  "signInHint": "Use the same account as on procodrr.com. Your browser opens, then brings you back here."
 }

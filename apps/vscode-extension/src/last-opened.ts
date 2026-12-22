@@ -187,5 +187,24 @@ export function createContinue(deps: ContinueDeps) {
     async click(site: string): Promise<ContinueAction | undefined> {
       return (await read(site, true))?.action;
     },
+    /** What to say when a click found nothing to open. */
+    async nothingWords(site: string | undefined): Promise<string> {
+      const account = site && (await deps.who(site));
+      if (!site || account === undefined) return "Sign in first.";
+      const done = "There is nothing left to continue.";
+      if (deps.last(site, account)) return done;
+      const choose = "Choose a lesson in the course list.";
+      try {
+        const courseId = await deps.onlyCourse(site);
+        if (courseId === undefined) return choose;
+        // Nothing opened here, but every lab may have been passed on the website.
+        const labs = [
+          ...labLocations(await deps.outline(site, courseId)).values(),
+        ];
+        return labs.length > 0 && labs.every((l) => l.lab.done) ? done : choose;
+      } catch {
+        return choose;
+      }
+    },
   };
 }

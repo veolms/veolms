@@ -43,6 +43,7 @@ import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
+import { nodeWords } from "./node-ready.ts";
 import { createDownloadNotes, downloadLine } from "./offline-pack.ts";
 import { createToday } from "./practice-today.ts";
 import { createNotesView } from "./notes-view.ts";
@@ -75,12 +76,21 @@ export function activate(
 ): Promise<void> | undefined {
   let started: Promise<void> | undefined;
   context.subscriptions.push(
-    whenTrusted(vscode.workspace, paused, () => {
-      // VS Code 1.93 lets go of a disposed tree a tick late, and would take the new one of the same id with it.
-      started = new Promise((done) => setImmediate(done)).then(() =>
-        start(context),
-      );
-    }),
+    whenTrusted(
+      vscode.workspace,
+      paused,
+      () =>
+        // VS Code 1.93 lets go of a disposed tree a tick late, and would take the new one of the same id with it.
+        (started = new Promise((done) => setImmediate(done)).then(() =>
+          start(context),
+        )),
+      (error) => {
+        console.error(error);
+        void vscode.window.showErrorMessage(
+          `${FLAVOUR.displayName} could not start. Reload the window to try again.`,
+        );
+      },
+    ),
   );
   return started;
 }
@@ -103,8 +113,8 @@ function paused(): vscode.Disposable {
       getTreeItem: (item) => item,
     }),
     vscode.window.registerUriHandler({ handleUri: say }),
-    ...["signIn", "continue", "getStarted", "makeFolder"].map((name) =>
-      vscode.commands.registerCommand(id(name), say),
+    ...["signIn", "continue", "getStarted", "makeFolder", "checkNode"].map(
+      (name) => vscode.commands.registerCommand(id(name), say),
     ),
     {
       dispose: () =>
@@ -148,6 +158,31 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
   let streamState: LiveStatus["state"] = "off";
   let streamSite: string | undefined;
+  // Get started ticks its steps off these; signedIn is set with the tree's description.
+  const syncFolder = () =>
+    void vscode.commands.executeCommand(
+      "setContext",
+      id("folderReady"),
+      (vscode.workspace.workspaceFolders?.length ?? 0) > 0,
+    );
+  syncFolder();
+  const readNode = async () => {
+    const version = await execNode("node", ["-v"]).catch(() => undefined);
+    const node = nodeWords({ version });
+    await vscode.commands.executeCommand(
+      "setContext",
+      id("nodeReady"),
+      node.ready,
+    );
+    return node;
+  };
+  void readNode(); // not awaited: starting never waits for it
+  const passedLab = () =>
+    void vscode.commands.executeCommand("setContext", id("passedLab"), true);
+  if (context.globalState.get(id("passedLab"))) passedLab();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(syncFolder),
+  );
   // The website's streak and today's minutes toward its goal, with the site they were read from.
   let todayRead:
     { words: { short: string; long: string }; site: string } | undefined;
@@ -462,6 +497,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       statusBar: runBar,
       reportResult: (lab, passed, total) => {
         if (passed === total) refreshToday();
+        // All passed reaches here only as ProCodrr's own verdict.
+        if (total > 0 && passed === total) {
+          void context.globalState.update(id("passedLab"), true);
+          passedLab();
+        }
         if (lab.lessonId === null) return;
         const args = {
           site: lab.site,
@@ -1026,6 +1066,9 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       ),
     ),
     vscode.commands.registerCommand(id("makeFolder"), labs.makeFolder),
+    vscode.commands.registerCommand(id("checkNode"), async () =>
+      showInfo((await readNode()).text),
+    ),
     vscode.commands.registerCommand(id("signOut"), signOut),
 
     vscode.commands.registerCommand(id("refresh"), () => {
@@ -1047,7 +1090,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     vscode.commands.registerCommand(id("continue"), async () => {
       const site = sites.active();
       const action = site && (await continuing.click(site));
-      if (!action) return showInfo("There is nothing left to continue.");
+      if (!action) return showInfo(await continuing.nothingWords(site));
       await vscode.commands.executeCommand(id(action.command), action.args);
     }),
     vscode.commands.registerCommand(id("openQuiz"), (args: OpenArgs) =>

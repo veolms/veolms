@@ -377,6 +377,62 @@ describe("continueAtClick and createContinue", () => {
     account = "A";
     assert.equal(await t.c.click(SITE), undefined);
   });
+
+  /** What Continue says when its click found nothing. */
+  const words = (
+    deps: {
+      account?: string;
+      last?: ReturnType<typeof setup>["last"];
+      only?: string;
+      outline?: () => Promise<EditorOutline>;
+    },
+    site: string | undefined = SITE,
+  ) =>
+    createContinue({
+      who: async () => deps.account,
+      last: () => deps.last,
+      cachedOutline: async () => undefined,
+      outline: deps.outline ?? (async () => setup().o),
+      quizPassed: async () => undefined,
+      onlyCourse: async () => deps.only,
+    }).nothingWords(site);
+  const course = (done: boolean) =>
+    editorOutlineSchema.parse({
+      course: { id: uuid(), title: "C", slug: "c" },
+      sections: [
+        { id: uuid(), title: "S", lessons: [lesson("a", [lab("A", done)])] },
+      ],
+    });
+
+  it("with nobody signed in, asks to sign in", async () => {
+    assert.equal(await words({}), "Sign in first.");
+    assert.equal(await words({ account: "A" }, ""), "Sign in first.");
+  });
+
+  it("with nothing opened yet, points at the course list", async () => {
+    const choose = "Choose a lesson in the course list.";
+    assert.equal(await words({ account: "A" }), choose);
+    const offline = async (): Promise<EditorOutline> => {
+      throw new Error("offline");
+    };
+    assert.equal(
+      await words({ account: "A", only: "c", outline: offline }),
+      choose,
+    );
+    const open = async () => course(false);
+    assert.equal(
+      await words({ account: "A", only: "c", outline: open }),
+      choose,
+    );
+  });
+
+  it("with every lab done, still says there is nothing left", async () => {
+    const left = "There is nothing left to continue.";
+    assert.equal(await words({ account: "A", last: setup().last }), left);
+    // Passed on the website: nothing was ever opened here.
+    const done = async () => course(true);
+    assert.equal(await words({ account: "A", only: "c", outline: done }), left);
+  });
 });
 
 describe("remembering the opened item", () => {

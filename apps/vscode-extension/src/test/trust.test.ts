@@ -42,4 +42,25 @@ describe("waiting for trust", () => {
     grant();
     assert.deepEqual(calls, ["paused", "pause over", "start"]);
   });
+
+  it("a start that fails after trust was granted is told, not lost", async () => {
+    const failed: unknown[] = [];
+    let grant = () => {};
+    const broken = new Error("broken");
+    whenTrusted(
+      {
+        isTrusted: false,
+        onDidGrantWorkspaceTrust: (listener) => {
+          grant = listener;
+          return { dispose: () => {} };
+        },
+      },
+      () => ({ dispose: () => {} }),
+      () => Promise.reject(broken),
+      (error) => void failed.push(error),
+    );
+    grant();
+    await new Promise(setImmediate);
+    assert.deepEqual(failed, [broken]);
+  });
 });

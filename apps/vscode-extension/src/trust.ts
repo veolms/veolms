@@ -3,11 +3,15 @@ export interface TrustWorkspace {
   onDidGrantWorkspaceTrust(listener: () => void): { dispose(): void };
 }
 
-/** Runs `start` in a trusted folder. Until the folder is trusted, only `paused` runs. */
+/**
+ * Runs `start` in a trusted folder. Until the folder is trusted, only `paused` runs.
+ * `failed` hears a start that fails after trust was granted: activate() has returned by then.
+ */
 export function whenTrusted(
   ws: TrustWorkspace,
   paused: () => { dispose(): void },
-  start: () => void,
+  start: () => void | Promise<unknown>,
+  failed?: (error: unknown) => void,
 ): { dispose(): void } {
   if (ws.isTrusted) {
     start();
@@ -17,7 +21,7 @@ export function whenTrusted(
   const waiting = ws.onDidGrantWorkspaceTrust(() => {
     waiting.dispose();
     held.dispose();
-    start();
+    void Promise.resolve(start()).catch(failed);
   });
   return {
     dispose: () => {

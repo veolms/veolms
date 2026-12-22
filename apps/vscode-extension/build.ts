@@ -2,13 +2,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
 
 import { build } from "esbuild";
 
-import { makeManifest } from "./src/manifest.ts";
+import { makeManifest, walkthroughArt } from "./src/manifest.ts";
 
 const flag = process.argv.indexOf("--flavour");
 const name = flag > 0 ? process.argv[flag + 1] : undefined;
@@ -64,6 +65,13 @@ Promise.all([
       cpSync(`media/${name}-color.svg`, `${out}/media/${name}-color.svg`);
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
+    // Get started's pictures, with this build's logo.
+    mkdirSync(`${out}/media/walkthrough`, { recursive: true });
+    for (const file of readdirSync("media/walkthrough"))
+      writeFileSync(
+        `${out}/media/walkthrough/${file}`,
+        walkthroughArt(readFileSync(`media/walkthrough/${file}`, "utf8"), name),
+      );
     // The harness finds these two next to itself.
     mkdirSync(`${out}/sandbox`, { recursive: true });
     cpSync(

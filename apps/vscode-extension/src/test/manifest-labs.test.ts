@@ -49,7 +49,12 @@ describe("lab commands in the manifest", () => {
   it("keeps Run with Node hidden until something sets runnable", () => {
     for (const menu of ["editor/title", "commandPalette"]) {
       const [entry] = inMenu(pro, menu, "procodrr.runFile");
-      assert.equal(entry.when, "procodrr.runnable");
+      assert.equal(
+        entry.when,
+        menu === "commandPalette"
+          ? "procodrr.runnable && !procodrr.paused"
+          : "procodrr.runnable",
+      );
     }
   });
 
@@ -72,7 +77,7 @@ describe("lab commands in the manifest", () => {
       assert.equal(cmd.title, "Your attempts");
       assert.equal(cmd.icon, "$(history)");
       const [palette] = inMenu(m, "commandPalette", name);
-      assert.equal(palette.when, `${prefix}.inLab`);
+      assert.equal(palette.when, `${prefix}.inLab && !${prefix}.paused`);
     }
   });
 
