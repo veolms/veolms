@@ -154,7 +154,10 @@ describe("the live stream", () => {
       attemptId,
     };
     const s = t.connections[0]!.stream;
-    s.write(`event: coding.checked\ndata: ${JSON.stringify(event)}\n\n`);
+    // A field a newer site added does not stop it.
+    s.write(
+      `event: coding.checked\ndata: ${JSON.stringify({ ...event, added: 1 })}\n\n`,
+    );
     s.write("event: coding.checked\ndata: {oops\n\n");
     s.write('event: coding.checked\ndata: {"attemptId":"no"}\n\n');
     await settle();

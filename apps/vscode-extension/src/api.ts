@@ -4,6 +4,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 
+import { readAnswer } from "./site-answer.ts";
 import { accountOf, type TokenStore } from "./tokens.ts";
 
 /** A call that did not give data. `status` is 0 when no answer came. */
@@ -135,15 +136,16 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     response: Response,
     schema: S,
   ): Promise<z.infer<S>> {
-    const parsed = z
-      .object({ success: z.literal(true), data: schema })
-      .safeParse(await response.json().catch(() => undefined));
-    if (!parsed.success)
+    const answer = readAnswer(
+      z.object({ success: z.literal(true), data: schema }),
+      await response.json().catch(() => undefined),
+    );
+    if (!answer)
       throw new ApiError(
         response.status,
-        `${site} sent an answer this extension does not understand.`,
+        `${site} sent an answer this version of the extension does not understand. Update the extension, then try again.`,
       );
-    return (parsed.data as { data: z.infer<S> }).data;
+    return (answer as { data: z.infer<S> }).data;
   }
 
   async function read<S extends z.ZodType>(

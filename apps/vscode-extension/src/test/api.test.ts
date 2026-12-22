@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { editorCoursesSchema } from "@veolms/contracts";
+import { z } from "zod";
 
 import { ApiError, createApi } from "../api.ts";
 import { createTokenStore, type SecretStore } from "../tokens.ts";
@@ -130,6 +131,16 @@ describe("api.get", () => {
     await assert.rejects(
       api.get(A, "/editor/courses", editorCoursesSchema),
       ApiError,
+    );
+  });
+
+  it("a field the site added later does not stop an installed extension", async () => {
+    const key = { kid: "k1", publicKey: "a".repeat(44) };
+    const schema = z.strictObject({ kid: z.string(), publicKey: z.string() });
+    const { api } = await setup(() => json(200, { ...key, added: true }));
+    assert.deepEqual(
+      await api.get(A, "/coding-attempts/sealing-key", schema),
+      key,
     );
   });
 

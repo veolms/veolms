@@ -7,6 +7,7 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
+import { readAnswer } from "./site-answer.ts";
 
 /** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
 export type LiveState =
@@ -163,11 +164,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = editorLearningChangedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const changed = readAnswer(editorLearningChangedEventSchema, payload);
+          if (!changed) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onLearningChanged(parsed.data.courseId);
+          deps.onLearningChanged(changed.courseId);
         } else if (event.event === CODING_CHECKED_EVENT) {
           let payload: unknown;
           try {
@@ -175,11 +176,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = codingCheckedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const checked = readAnswer(codingCheckedEventSchema, payload);
+          if (!checked) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onCodingChecked(parsed.data, site);
+          deps.onCodingChecked(checked, site);
         }
       }, onRetry);
       const reader = body.getReader();
