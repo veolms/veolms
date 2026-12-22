@@ -334,6 +334,7 @@ export function usePlayerZoomGestures(
         panX: pan.x,
         panY: pan.y,
         scale,
+        fillScale: pinch.fillScale,
         transitioning: false,
       });
       return true;
@@ -483,6 +484,7 @@ export function usePlayerZoomGestures(
           gestureActive: true,
           panX: moved.x,
           panY: moved.y,
+          fillScale: getPlayerFillZoom(panGeometry),
           transitioning: false,
         });
         if (idleTimer !== null) clearTimeout(idleTimer);
@@ -533,6 +535,7 @@ export function usePlayerZoomGestures(
         panX: pan.x,
         panY: pan.y,
         scale,
+        fillScale: getPlayerFillZoom(geometry),
         transitioning: false,
       });
       if (idleTimer !== null) clearTimeout(idleTimer);
