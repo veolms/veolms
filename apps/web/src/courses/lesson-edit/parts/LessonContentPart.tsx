@@ -52,11 +52,9 @@ export interface LessonContentPartProps {
   mediaInfo?: AttachedMediaInfo | null;
   isSaving?: boolean;
   playbackSuspended?: boolean;
-  /** Free Preview: lesson.details.update. */
-  canEditDetails?: boolean;
   /** Content type and media: lesson.content.update. */
   canEditContent?: boolean;
-  /** Visibility: lesson.publish. */
+  /** Visibility and Free Preview: lesson.publish. */
   canPublish?: boolean;
   /** The types that already hold content. */
   filledContentTypes?: ReadonlySet<StudioLessonContentType>;
@@ -197,7 +195,6 @@ export function LessonContentPart({
   mediaInfo,
   isSaving = false,
   playbackSuspended = false,
-  canEditDetails = true,
   canEditContent = true,
   canPublish = true,
   filledContentTypes,
@@ -370,7 +367,7 @@ export function LessonContentPart({
             checked={isPreview}
             onChange={(checked) => onDraftChange({ isPreview: checked })}
             label="Toggle free preview"
-            disabled={!canEditDetails}
+            disabled={!canPublish}
           />
           <span className="col-start-2 col-end-4 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-4)">
             People can watch it before they join the course.
