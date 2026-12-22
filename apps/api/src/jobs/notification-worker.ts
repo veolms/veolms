@@ -7,6 +7,10 @@ import {
   createAuthService,
   createSessionService,
 } from "../modules/auth/index.ts";
+import {
+  followSavedStorage,
+  loadSavedStorage,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createChatPushSource } from "../modules/chat/index.ts";
 import { createEnrollmentAudienceService } from "../modules/commerce/index.ts";
 import {
@@ -51,6 +55,7 @@ try {
   const audience = createEnrollmentAudienceService({ database });
   // The purchase email carries the order's invoice, read from (or stored
   // to) the bucket the API keeps invoices in.
+  await loadSavedStorage(database, app.log);
   const services = createServices({ config, logger: app.log });
   const { storage } = services;
   const certificateHooks = createCertificateNotificationHooks({
@@ -58,7 +63,12 @@ try {
     services,
     logger: app.log,
     invoices: createInvoiceAttachmentResolver(
-      createInvoiceService({ database, storage: invoiceStorage(storage) }),
+      createInvoiceService({
+        database,
+        get storage() {
+          return invoiceStorage(storage);
+        },
+      }),
     ),
   });
   const processor = createNotificationProcessor({
@@ -130,6 +140,8 @@ try {
     };
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
+    // Its timer is unref'd, so it ends with the loop.
+    followSavedStorage({ database, storage, logger: app.log });
 
     while (running) {
       const result = await processor.process();

@@ -53,13 +53,16 @@ const liveRoutes: RoutePlugin = async (app, options) => {
       streamFolder: config.LIVE_STREAM_FOLDER,
       segmentSeconds: config.LIVE_STREAM_SEGMENT_SECONDS,
       tokenTtlSeconds: config.LIVE_TOKEN_TTL_SECONDS,
-      streamStorage: {
-        endpoint: config.STORAGE_ENDPOINT,
-        region: config.STORAGE_REGION,
-        bucket: config.STORAGE_BUCKET,
-        accessKey: config.STORAGE_ACCESS_KEY_ID,
-        secret: config.STORAGE_SECRET_ACCESS_KEY,
-        forcePathStyle: true,
+      // A getter: storage can be connected while the API runs.
+      get streamStorage() {
+        return {
+          endpoint: config.STORAGE_ENDPOINT,
+          region: config.STORAGE_REGION,
+          bucket: config.STORAGE_BUCKET,
+          accessKey: config.STORAGE_ACCESS_KEY_ID,
+          secret: config.STORAGE_SECRET_ACCESS_KEY,
+          forcePathStyle: true,
+        };
       },
     },
   });
