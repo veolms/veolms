@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createLabResults, decorationFor, statusFor } from "../lab-results.ts";
+import {
+  createCheckLine,
+  createLabResults,
+  decorationFor,
+  runStatusBar,
+  statusFor,
+} from "../lab-results.ts";
 import { LAB_SCHEME, type LabArgs } from "../tree-model.ts";
 
 const args = (assignmentId = crypto.randomUUID()): LabArgs => ({
@@ -118,21 +124,51 @@ describe("statusFor", () => {
   it("says what the latest result is, in a shape and a word", () => {
     const a = args();
     const r = createLabResults();
-    assert.equal(statusFor(r.latest(), "ProCodrr"), undefined);
+    assert.equal(statusFor(r.latest()), undefined);
     r.set(a, 1, 3);
-    assert.equal(
-      statusFor(r.latest(), "ProCodrr")?.text,
-      "$(error) ProCodrr: 2 checks failing",
-    );
+    assert.equal(statusFor(r.latest())?.text, "$(error) 2 checks failing");
     r.set(a, 1, 2);
-    assert.equal(
-      statusFor(r.latest(), "ProCodrr")?.text,
-      "$(error) ProCodrr: 1 check failing",
-    );
+    assert.equal(statusFor(r.latest())?.text, "$(error) 1 check failing");
     r.set(a, 2, 2);
-    assert.equal(
-      statusFor(r.latest(), "ProCodrr")?.text,
-      "$(pass-filled) ProCodrr: lab passed",
-    );
+    assert.equal(statusFor(r.latest())?.text, "$(pass-filled) Passed");
+  });
+});
+
+describe("the one check item", () => {
+  const setup = () => {
+    const drawn: (string | undefined)[] = [];
+    const line = createCheckLine((text) => void drawn.push(text));
+    return { drawn, line };
+  };
+
+  it("shows the run's words over the page's, and the page's again after", () => {
+    const { drawn, line } = setup();
+    line.page("p");
+    line.run("r");
+    line.page("p2");
+    assert.deepEqual(drawn, ["p", "r", "r"]);
+    line.run(undefined);
+    assert.equal(drawn.at(-1), "p2");
+    line.page(undefined);
+    assert.equal(drawn.at(-1), undefined);
+  });
+
+  it("gives run & check a bar that hides, keeps its words and shows them again", () => {
+    const { drawn, line } = setup();
+    const bar = runStatusBar(line.run);
+    bar.text = "r";
+    assert.deepEqual(drawn, [], "nothing shows before show()");
+    bar.show();
+    assert.equal(drawn.at(-1), "r");
+    bar.hide();
+    line.page("p");
+    assert.equal(drawn.at(-1), "p");
+    bar.text = "r2";
+    assert.equal(drawn.at(-1), "p", "a text set while hidden is only kept");
+    assert.equal(bar.text, "r2");
+    bar.show();
+    assert.equal(drawn.at(-1), "r2");
+    bar.text = "r3";
+    assert.equal(drawn.at(-1), "r3");
   });
 });

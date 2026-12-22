@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import type { LearningSummaryResponse } from "@veolms/contracts";
 
 import { ApiError } from "../api.ts";
-import { createToday, todayText, todayTooltip } from "../practice-today.ts";
+import { createToday, todayWords } from "../practice-today.ts";
 
 const summary = (o: Partial<LearningSummaryResponse> = {}) =>
   ({
@@ -15,33 +15,39 @@ const summary = (o: Partial<LearningSummaryResponse> = {}) =>
     ...o,
   }) as LearningSummaryResponse;
 
-describe("todayText", () => {
-  it("shows the streak and the minutes", () => {
-    assert.equal(todayText(summary()), "$(flame) 4 days · 12 of 30 min today");
-  });
-  it("says 1 day for a streak of one", () => {
-    assert.equal(
-      todayText(summary({ currentStreakDays: 1 })),
-      "$(flame) 1 day · 12 of 30 min today",
+describe("todayWords", () => {
+  it("says the minutes short for the bar, and with the streak for the hover", () => {
+    assert.deepEqual(
+      todayWords(
+        summary({
+          todaySeconds: 299,
+          todayGoalMinutes: 15,
+          currentStreakDays: 3,
+        }),
+      ),
+      {
+        short: "4 of 15 min",
+        long: "4 of 15 minutes today. 3 days in a row.",
+      },
     );
   });
-  it("leaves the flame out with no streak", () => {
-    assert.equal(
-      todayText(summary({ currentStreakDays: 0 })),
-      "12 of 30 min today",
+  it("says the goal is met, and 1 day for a streak of one", () => {
+    assert.deepEqual(
+      todayWords(summary({ goalCompletedToday: true, currentStreakDays: 1 })),
+      { short: "Goal met", long: "Goal met today. 1 day in a row." },
     );
   });
-  it("says the goal is met", () => {
+  it("leaves the streak out with none", () => {
     assert.equal(
-      todayText(summary({ currentStreakDays: 5, goalCompletedToday: true })),
-      "$(flame) 5 days · goal met today",
+      todayWords(
+        summary({
+          currentStreakDays: 0,
+          todaySeconds: 0,
+          todayGoalMinutes: 15,
+        }),
+      ).long,
+      "0 of 15 minutes today.",
     );
-  });
-  it("shows nothing without a summary", () => {
-    assert.equal(todayText(undefined), undefined);
-  });
-  it("names the product in the tooltip", () => {
-    assert.match(todayTooltip("ProCodrr"), /same as on ProCodrr\./);
   });
 });
 
@@ -50,7 +56,7 @@ function setup(
   accounts: string[],
   now?: () => Date,
 ) {
-  const shown: (string | undefined)[] = [];
+  const shown: ({ short: string; long: string } | undefined)[] = [];
   let i = 0;
   const today = createToday({
     api: {
@@ -65,10 +71,15 @@ function setup(
 }
 
 describe("createToday", () => {
-  it("shows the text after a read", async () => {
+  it("shows the words after a read", async () => {
     const { today, shown } = setup(async () => summary(), ["a", "a"]);
     await today.refresh("https://s.test");
-    assert.deepEqual(shown, ["$(flame) 4 days · 12 of 30 min today"]);
+    assert.deepEqual(shown, [
+      {
+        short: "12 of 30 min",
+        long: "12 of 30 minutes today. 4 days in a row.",
+      },
+    ]);
   });
 
   it("asks for the account it captured", async () => {
@@ -173,6 +184,9 @@ describe("createToday", () => {
     await second;
     waits[0]!();
     await first;
-    assert.deepEqual(shown, ["$(flame) 2 days · 12 of 30 min today"]);
+    assert.deepEqual(
+      shown.map((words) => words?.long),
+      ["12 of 30 minutes today. 2 days in a row."],
+    );
   });
 });

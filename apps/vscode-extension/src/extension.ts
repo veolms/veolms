@@ -24,12 +24,19 @@ import { createDeepLink } from "./deeplink.ts";
 import { openLesson } from "./open-lesson.ts";
 import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
-import { createLabResults, decorationFor, statusFor } from "./lab-results.ts";
+import {
+  createCheckLine,
+  createLabResults,
+  decorationFor,
+  runStatusBar,
+  statusFor,
+} from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
 import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
 import { createOutbox } from "./outbox.ts";
 import { createLabs } from "./labs-commands.ts";
-import { createLive, describeStatus, type LiveStatus } from "./live.ts";
+import { createLive, type LiveStatus } from "./live.ts";
+import { homeItem } from "./home-item.ts";
 import { logoFile } from "./logo.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
@@ -37,7 +44,7 @@ import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
 import { createDownloadNotes, downloadLine } from "./offline-pack.ts";
-import { createToday, todayTooltip } from "./practice-today.ts";
+import { createToday } from "./practice-today.ts";
 import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
@@ -50,7 +57,7 @@ import {
   createRemember,
 } from "./last-opened.ts";
 import { createSavedOutlines } from "./saved-outline.ts";
-import { createTreeModel, type OpenArgs } from "./tree-model.ts";
+import { createTreeModel, type LabArgs, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
 import { whenTrusted } from "./trust.ts";
 
@@ -135,25 +142,59 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   });
   // The last "Download for offline" result per section: shown on its row until VS Code restarts.
   const downloads = createDownloadNotes();
-  // The website's streak and today's minutes toward its goal; a click opens the page that changes the goal.
-  const todayItem = vscode.window.createStatusBarItem(
+  // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
+  let streamState: LiveStatus["state"] = "off";
+  let streamSite: string | undefined;
+  // The website's streak and today's minutes toward its goal, with the site they were read from.
+  let todayRead:
+    { words: { short: string; long: string }; site: string } | undefined;
+  // The one ProCodrr item: the goal on it, and a hover with the streak, the account and the links.
+  const homeStatus = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
-    -4,
+    0,
   );
-  todayItem.tooltip = todayTooltip(FLAVOUR.displayName);
+  let homeDraws = 0;
+  const drawHome = async () => {
+    const draw = ++homeDraws;
+    const site = sites.active();
+    const userName = site ? (await tokens.get(site))?.userName : undefined;
+    if (draw !== homeDraws) return; // a later draw has newer news
+    const icon = `$(${FLAVOUR.name}-logo)`;
+    const view = homeItem({
+      icon,
+      name: FLAVOUR.displayName,
+      userName,
+      live: streamState,
+      today: todayRead?.site === site ? todayRead?.words : undefined,
+    });
+    homeStatus.text = view.text;
+    homeStatus.command = id(view.signedIn ? "showView" : "signIn");
+    const hover = new vscode.MarkdownString(undefined, true);
+    hover.appendMarkdown(`${icon} **${FLAVOUR.displayName}**`);
+    // As text: a learner's name is never read as markdown or a command link.
+    for (const line of view.lines) {
+      hover.appendMarkdown("\n\n");
+      hover.appendText(line);
+    }
+    if (view.signedIn) {
+      const goal = encodeURIComponent(
+        JSON.stringify([`${site}/settings/learning`]),
+      );
+      hover.appendMarkdown(
+        `\n\n---\n\n[Continue](command:${id("continue")}) &nbsp; [Change goal](command:vscode.open?${goal})`,
+      );
+    }
+    hover.isTrusted = {
+      enabledCommands: [id("continue"), "vscode.open", id("showTips")],
+    };
+    homeStatus.tooltip = hover;
+    homeStatus.show();
+  };
   const today = createToday({
     api,
-    show: (text, shownFor) => {
-      const site = sites.active();
-      if (!text || !site || (shownFor !== undefined && shownFor !== site))
-        return todayItem.hide();
-      todayItem.text = text;
-      todayItem.command = {
-        command: "vscode.open",
-        title: "Change your goal",
-        arguments: [vscode.Uri.parse(`${site}/settings/learning`)],
-      };
-      todayItem.show();
+    show: (words, site) => {
+      todayRead = words && site ? { words, site } : undefined;
+      void drawHome();
     },
   });
   /** Asks for the active account's numbers; with nobody signed in the item hides. */
@@ -161,9 +202,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     const site = sites.active();
     if (site) void today.refresh(site);
     else today.clear();
+    void drawHome(); // who is shown may have changed, whatever the read brings
   };
   context.subscriptions.push(
-    todayItem,
+    homeStatus,
     // A window left open overnight asks again when the learner comes back to it.
     vscode.window.onDidChangeWindowState((state) => {
       if (state.focused) refreshToday();
@@ -283,11 +325,30 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       terminal.linkProvider(() => inTerminal),
     ),
   );
-  // Run & check has its own status bar item: page results never touch it.
+  // One check item beside it: Run & check's words win over the lab page's.
   const checkItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
-    -2,
+    -1,
   );
+  let runOnScreen = false;
+  let pageResult: { tooltip: string; args: LabArgs } | undefined;
+  const checkLine = createCheckLine((text) => {
+    if (!text) return checkItem.hide();
+    checkItem.text = text;
+    checkItem.tooltip = runOnScreen ? undefined : pageResult?.tooltip;
+    checkItem.command = runOnScreen
+      ? `${id("strip")}.focus`
+      : {
+          command: id("openLab"),
+          title: "Open lab",
+          arguments: [pageResult?.args],
+        };
+    checkItem.show();
+  });
+  const runBar = runStatusBar((text) => {
+    runOnScreen = text !== undefined;
+    checkLine.run(text);
+  });
   let fromRun = false;
   const suites = createSuiteStore(storageRoot);
   // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
@@ -306,9 +367,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   } = {};
   // The outbox is made before the labs that own the run-check.
   const labsRef: { labs?: ReturnType<typeof createLabs> } = {};
-  // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
-  let streamState: LiveStatus["state"] = "off";
-  let streamSite: string | undefined;
   const outbox = createOutbox({
     root: storageRoot,
     api,
@@ -364,16 +422,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       beforeProgram: () => strip.beforeProgram(),
       streamLive: (site) => streamState === "live" && streamSite === site,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
-      statusBar: {
-        get text() {
-          return checkItem.text;
-        },
-        set text(text: string) {
-          checkItem.text = text;
-        },
-        show: () => checkItem.show(),
-        hide: () => checkItem.hide(),
-      },
+      statusBar: runBar,
       reportResult: (lab, passed, total) => {
         if (passed === total) refreshToday();
         if (lab.lessonId === null) return;
@@ -395,12 +444,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   });
   labsRef.labs = labs;
 
-  // The status bar: the live stream's state, and where to look when it is not live.
-  const statusItem = vscode.window.createStatusBarItem(
-    vscode.StatusBarAlignment.Left,
-    0,
-  );
-  statusItem.command = id("showView");
   const showStatus = (status: LiveStatus) => {
     streamState = status.state;
     streamSite = status.site;
@@ -408,33 +451,18 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       output.appendLine(
         `[${new Date().toISOString()}] live: ${status.state} ${status.site} — ${status.reason}`,
       );
-    const view = describeStatus(status, undefined, FLAVOUR.displayName);
-    if (!view) return statusItem.hide();
-    statusItem.text = view.text;
-    statusItem.tooltip = view.tooltip;
-    statusItem.show();
+    void drawHome();
   };
-  // What the lab pages reported: a badge on the lab's row, and a status bar item.
+  // What the lab pages reported: a badge on the lab's row, and words on the check item.
   const decorationsChanged = new vscode.EventEmitter<undefined>();
-  const resultItem = vscode.window.createStatusBarItem(
-    vscode.StatusBarAlignment.Left,
-    -1, // just after the live item
-  );
   const showResult = () => {
     const latest = labResults.latest();
-    const view = statusFor(latest, FLAVOUR.displayName);
-    if (!latest || !view) return resultItem.hide();
-    resultItem.text = view.text;
-    resultItem.tooltip = view.tooltip;
-    resultItem.command = {
-      command: id("openLab"),
-      title: "Open lab",
-      arguments: [latest.args],
-    };
-    resultItem.show();
+    const view = statusFor(latest);
+    pageResult = latest && view && { tooltip: view.tooltip, args: latest.args };
+    checkLine.page(view?.text);
   };
   const stopResults = labResults.onChange(() => {
-    // A run's result shows in its own item, not in this one.
+    // A run's result is shown by the run's own words, never as the page's.
     if (!fromRun) showResult();
     decorationsChanged.fire(undefined);
     model.redraw();
@@ -644,6 +672,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   /** What an account change clears, whichever window it happened in. */
   const accountChanged = (site: string) => {
     dropAnswers();
+    // The last account's numbers are never shown beside the next one's name.
+    today.clear();
     downloads.accountChanged(site);
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
@@ -718,9 +748,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   );
   const focusItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
-    -3,
+    -2,
   );
-  focusItem.text = `${FLAVOUR.displayName} focus · Esc Esc to leave`;
+  focusItem.text = "$(screen-normal) Leave focus";
+  focusItem.tooltip = "Leave focus (Esc twice)";
   focusItem.command = id("leaveFocus");
   const focus = createFocusMode({
     commands: vscode.commands,
@@ -885,8 +916,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     { dispose: () => clearInterval(attemptsTimer) },
     provider,
     labs,
-    statusItem,
-    resultItem,
     decorationsChanged,
     { dispose: stopResults },
     vscode.window.registerFileDecorationProvider({

@@ -7,28 +7,26 @@ import { ApiError, type createApi } from "./api.ts";
 
 type Api = ReturnType<typeof createApi>;
 
-/** The status bar words: the website's streak and today's minutes toward its goal. */
-export function todayText(
-  s: LearningSummaryResponse | undefined,
-): string | undefined {
-  if (!s) return undefined;
+/** The status bar words: today's minutes toward the website's goal, and for the hover the streak too. */
+export function todayWords(s: LearningSummaryResponse): {
+  short: string;
+  long: string;
+} {
+  const minutes = `${Math.floor(s.todaySeconds / 60)} of ${s.todayGoalMinutes}`;
   const days = s.currentStreakDays;
-  const flame =
-    days > 0 ? `$(flame) ${days} ${days === 1 ? "day" : "days"} · ` : "";
+  const streak =
+    days > 0 ? ` ${days} ${days === 1 ? "day" : "days"} in a row.` : "";
   return s.goalCompletedToday
-    ? `${flame}goal met today`
-    : `${flame}${Math.floor(s.todaySeconds / 60)} of ${s.todayGoalMinutes} min today`;
+    ? { short: "Goal met", long: `Goal met today.${streak}` }
+    : { short: `${minutes} min`, long: `${minutes} minutes today.${streak}` };
 }
-
-export const todayTooltip = (displayName: string) =>
-  `Your daily goal and streak, the same as on ${displayName}. Click to change your goal on the website.`;
 
 /** The learner's calendar day, as one word. */
 const dayOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 export function createToday(deps: {
   api: Pick<Api, "get" | "account">;
-  show(text: string | undefined, site?: string): void;
+  show(words: ReturnType<typeof todayWords> | undefined, site?: string): void;
   /** For tests. */
   now?: () => Date;
 }) {
@@ -55,10 +53,8 @@ export function createToday(deps: {
         );
         // A reply for an account that has since gone, or a newer call's, is never shown.
         if (call !== latest || (await deps.api.account(site)) !== who) return;
-        const text = todayText(summary);
-        if (!text) return hide();
         onScreen = { who, site, day: today() };
-        deps.show(text, site);
+        deps.show(todayWords(summary), site);
       } catch (error) {
         if (call !== latest) return;
         const gone =

@@ -123,7 +123,8 @@ export function uuidv7(now = Date.now()): string {
   return `${ms.slice(0, 8)}-${ms.slice(8)}-7${crypto.randomUUID().slice(15)}`;
 }
 
-const failing = (n: number) => `✗ ${n} ${n === 1 ? "check" : "checks"} failing`;
+const failing = (n: number) =>
+  `$(error) ${n} ${n === 1 ? "check" : "checks"} failing`;
 
 export function createRunCheck(deps: RunCheckDeps) {
   const listeners = new Set<Parameters<StateEvent>[0]>();
@@ -265,7 +266,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           : bad > 0
             ? failing(bad)
             : status === "confirmed" && server
-              ? `✓ ${server.passed} of ${server.total}`
+              ? "$(pass-filled) Passed"
               : undefined,
       );
       if (entry.printed !== status) {
@@ -528,7 +529,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
         await display(() => {
-          deps.statusBar.text = "✗ Could not run the checks";
+          deps.statusBar.text = "$(error) Could not run the checks";
           keepBar = true;
           say(report.error!);
         });

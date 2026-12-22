@@ -57,20 +57,53 @@ export function decorationFor(
     : undefined;
 }
 
-/** The status bar text for the latest result; undefined before there is one. */
+/** The status bar words for the lab page's latest result; undefined before there is one. */
 export function statusFor(
   result: LabResult | undefined,
-  name: string,
 ): { text: string; tooltip: string } | undefined {
   if (!result) return undefined;
   const failing = result.total - result.passed;
-  return failing > 0
-    ? {
-        text: `$(error) ${name}: ${checks(failing)}`,
-        tooltip: "Open the lab that was just checked",
-      }
-    : {
-        text: `$(pass-filled) ${name}: lab passed`,
-        tooltip: "Open the lab that was just checked",
-      };
+  return {
+    text: failing > 0 ? `$(error) ${checks(failing)}` : "$(pass-filled) Passed",
+    tooltip: "Open the lab that was just checked",
+  };
+}
+
+/** The one check item has two writers: Run & check and the lab page. While the run has words, they win. */
+export function createCheckLine(draw: (text: string | undefined) => void) {
+  let ofRun: string | undefined;
+  let ofPage: string | undefined;
+  return {
+    run(text?: string): void {
+      ofRun = text;
+      draw(ofRun ?? ofPage);
+    },
+    page(text?: string): void {
+      ofPage = text;
+      draw(ofRun ?? ofPage);
+    },
+  };
+}
+
+/** Run & check's side of the check item, as the bar it writes to. Hidden, its words are only kept. */
+export function runStatusBar(run: (text?: string) => void) {
+  let text = "";
+  let shown = false;
+  return {
+    get text() {
+      return text;
+    },
+    set text(next: string) {
+      text = next;
+      if (shown) run(text);
+    },
+    show() {
+      shown = true;
+      run(text);
+    },
+    hide() {
+      shown = false;
+      run(undefined);
+    },
+  };
 }

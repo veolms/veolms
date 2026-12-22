@@ -553,7 +553,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✗ Could not run the checks");
+    assert.equal(t.bar.text, "$(error) Could not run the checks");
     assert.ok(!t.calls.includes("hide"));
     assert.equal(seen.at(-1)![1], "idle");
   });
@@ -747,7 +747,7 @@ describe("the server's verdict", () => {
   it("offline, a fail keeps its failing count and the waiting text", async () => {
     const t = setup({ stillQueued: true, results: [[result("a", false)]] });
     await createRunCheck(t.deps).run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     assert.ok(
       t.written.includes(
         "Waiting to send. It is sent when you are back online.",
@@ -773,7 +773,7 @@ describe("the server's verdict", () => {
     );
     assert.ok(t.written.includes("Confirmed by ProCodrr"));
     assert.deepEqual(t.reports.at(-1), [1, 1]);
-    assert.equal(t.bar.text, "✓ 1 of 1");
+    assert.equal(t.bar.text, "$(pass-filled) Passed");
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "confirmed");
     assert.equal(t.attemptsAdded[0]!.status, "confirmed");
@@ -805,7 +805,7 @@ describe("the server's verdict", () => {
     assert.match(text, /server says no/);
     assert.ok(t.cleared() > before);
     assert.deepEqual(t.reports.at(-1), [1, 2]);
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "different");
   });
@@ -924,7 +924,7 @@ describe("the server's verdict", () => {
       answerOf(id, { agreed: true, results: [result("a", false)] }),
     );
     assert.ok(!t.written.some((l) => l.includes("Confirmed by")));
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     assert.deepEqual(t.reports.at(-1), [0, 1]);
   });
 
@@ -1232,7 +1232,7 @@ describe("the strip follows the stored status", () => {
     await rc.resync(keyOf(ID));
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "confirmed");
-    assert.equal(t.bar.text, "✓ 1 of 1");
+    assert.equal(t.bar.text, "$(pass-filled) Passed");
   });
 });
 

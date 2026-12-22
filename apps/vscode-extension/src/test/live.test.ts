@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../api.ts";
-import {
-  createLive,
-  createSseParser,
-  describeStatus,
-  type LiveStatus,
-} from "../live.ts";
+import { createLive, createSseParser, type LiveStatus } from "../live.ts";
 
 const A = "https://a.example.com";
 const B = "https://b.example.com";
@@ -476,58 +471,5 @@ describe("the event stream parser", () => {
 
   it("refuses an endless line", () => {
     assert.throws(() => parse(["x".repeat(2_000_000)]));
-  });
-});
-
-describe("the status bar text", () => {
-  const status = (over: Partial<LiveStatus>): LiveStatus => ({
-    state: "live",
-    site: A,
-    lastSync: undefined,
-    ...over,
-  });
-  const time = () => "10:42:03";
-
-  it("says live, with the last sync in the tooltip", () => {
-    const view = describeStatus(status({ lastSync: 1 }), time)!;
-    assert.equal(view.text, "● VeoLMS live");
-    assert.ok(view.tooltip.includes(A));
-    assert.ok(view.tooltip.includes("Last sync 10:42:03"));
-  });
-
-  it("says reconnecting…", () => {
-    const view = describeStatus(status({ state: "reconnecting" }), time)!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-  });
-
-  it("puts why the last try failed in the tooltip, text unchanged", () => {
-    const view = describeStatus(
-      status({ state: "reconnecting", reason: "fetch failed (ECONNREFUSED)" }),
-      time,
-    )!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-    assert.ok(
-      view.tooltip.includes("Last try failed: fetch failed (ECONNREFUSED)."),
-    );
-    assert.ok(
-      !describeStatus(
-        status({ state: "reconnecting" }),
-        time,
-      )!.tooltip.includes("Last try failed"),
-    );
-  });
-
-  it("says signed out", () => {
-    const view = describeStatus(status({ state: "signed-out" }), time)!;
-    assert.equal(view.text, "● VeoLMS signed out");
-    assert.ok(view.tooltip.includes(`Signed out of ${A}`));
-  });
-
-  it("shows nothing when off, and no sync line before the first sync", () => {
-    assert.equal(
-      describeStatus(status({ state: "off", site: undefined }), time),
-      undefined,
-    );
-    assert.ok(!describeStatus(status({}), time)!.tooltip.includes("Last sync"));
   });
 });

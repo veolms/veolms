@@ -7,7 +7,6 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
-import { FLAVOUR } from "./flavour.ts";
 
 /** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
 export type LiveState =
@@ -295,40 +294,3 @@ function describeError(error: unknown): string {
 }
 
 export type Live = ReturnType<typeof createLive>;
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString();
-
-/** What the status bar shows for a status; undefined means hide it. */
-export function describeStatus(
-  { state, site, lastSync, reason }: LiveStatus,
-  formatTime: (ms: number) => string = clock,
-  name = FLAVOUR.displayName,
-): { text: string; tooltip: string } | undefined {
-  if (state === "off") return undefined;
-  const synced =
-    lastSync === undefined ? "" : ` Last sync ${formatTime(lastSync)}.`;
-  switch (state) {
-    case "live":
-      return {
-        text: `● ${name} live`,
-        tooltip: `Connected to ${site}.${synced} Click to open the ${name} view.`,
-      };
-    case "reconnecting":
-      return {
-        text: `● ${name} reconnecting…`,
-        tooltip: reason
-          ? `Connecting to ${site}…${synced} Last try failed: ${reason}. Click to open the ${name} view.`
-          : `Connecting to ${site}…${synced} Click to open the ${name} view.`,
-      };
-    case "signed-out":
-      return {
-        text: `● ${name} signed out`,
-        tooltip: `Signed out of ${site}. Click, then press Sign in.`,
-      };
-    case "unavailable":
-      return {
-        text: `● ${name} live updates off`,
-        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the ${name} view to see new progress.`,
-      };
-  }
-}
