@@ -226,6 +226,41 @@ export function StudentDetails({
       </Suspense>
     );
 
+  if (extendingCourse && student)
+    return (
+      <Suspense fallback={null}>
+        <ExtendValidityPanel
+          userId={student.id}
+          studentName={student.displayName || `@${student.username}`}
+          studentEmail={student.email ?? null}
+          course={extendingCourse}
+          onBack={() => setExtendingCourse(null)}
+          onExtended={(message) => setNotice?.(message)}
+        />
+      </Suspense>
+    );
+
+  if (grantingCourses && student)
+    return (
+      <Suspense fallback={null}>
+        <GrantCoursePanel
+          userId={student.id}
+          studentName={student.displayName || `@${student.username}`}
+          // Lost access comes back with Restore on its card; only an
+          // expired course is offered again.
+          heldCourseIds={courses
+            .filter((course) => course.accessStatus !== "expired")
+            .map((course) => course.courseId)}
+          onBack={() => setGrantingCourses(false)}
+          onGranted={(count) =>
+            setNotice?.(
+              `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
+            )
+          }
+        />
+      </Suspense>
+    );
+
   return (
     <>
       <SidePanelHeader title="Student" />
@@ -552,43 +587,6 @@ export function StudentDetails({
               phoneNo={student.phoneNo ?? null}
               onClose={() => setEditingContact(false)}
               setNotice={setNotice}
-            />
-          </Suspense>
-        ) : null}
-
-        {extendingCourse && student ? (
-          <Suspense fallback={null}>
-            <ExtendValidityPanel
-              userId={student.id}
-              studentName={student.displayName || `@${student.username}`}
-              studentEmail={student.email ?? null}
-              course={extendingCourse}
-              onClose={() => setExtendingCourse(null)}
-              onExtended={(message) => {
-                setExtendingCourse(null);
-                setNotice?.(message);
-              }}
-            />
-          </Suspense>
-        ) : null}
-
-        {grantingCourses && student ? (
-          <Suspense fallback={null}>
-            <GrantCoursePanel
-              userId={student.id}
-              studentName={student.displayName || `@${student.username}`}
-              // Lost access comes back with Restore on its card; only an
-              // expired course is offered again.
-              heldCourseIds={courses
-                .filter((course) => course.accessStatus !== "expired")
-                .map((course) => course.courseId)}
-              onClose={() => setGrantingCourses(false)}
-              onGranted={(count) => {
-                setGrantingCourses(false);
-                setNotice?.(
-                  `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
-                );
-              }}
             />
           </Suspense>
         ) : null}
