@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
-import { dropClickOnListRow } from "../../lib/pressOnListRow";
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
@@ -51,8 +50,6 @@ function Popover({
     NonNullable<PopoverPrimitive.Root.Props["onOpenChange"]>
   >(
     (nextOpen, eventDetails) => {
-      if (!nextOpen && eventDetails.reason === "outside-press")
-        dropClickOnListRow(eventDetails.event);
       if (openProp === undefined) setUncontrolledOpen(nextOpen);
       onOpenChange?.(nextOpen, eventDetails);
     },
