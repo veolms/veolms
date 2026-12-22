@@ -258,7 +258,13 @@ async function uploadLessonVideo(courseId: string) {
     .select(["veo_media_video_id", "status"])
     .where("id", "=", id)
     .executeTakeFirstOrThrow();
-  return { mediaId: id, videoId: row.veo_media_video_id!, row, totalParts };
+  return {
+    mediaId: id,
+    videoId: row.veo_media_video_id!,
+    row,
+    totalParts,
+    completed: (done.body as { data?: { status?: string } }).data,
+  };
 }
 
 /** The lesson plays `mediaId`, as the course editor leaves it. */
@@ -401,8 +407,13 @@ await test("an event Veo Media sends before it answers upload-complete is kept",
   veoMedia.state.onComplete = async (videoId) =>
     answers.push(await deliver("video.ready", readyVideo(videoId)));
   try {
-    const { mediaId } = await uploadLessonVideo(course.id);
+    const { mediaId, completed } = await uploadLessonVideo(course.id);
     assert.equal(answers.length, 1);
+    assert.equal(
+      completed?.status,
+      "ready",
+      "the reply says what it really is",
+    );
     assert.equal(answers[0]!.status, 200, JSON.stringify(answers[0]!.body));
     assert.equal(answers[0]!.body.data?.status, "completed");
     const after = await jobOf(mediaId);

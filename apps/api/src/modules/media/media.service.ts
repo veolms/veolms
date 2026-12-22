@@ -706,7 +706,11 @@ export function createMediaService({
       "uploaded",
       "uploading",
     );
-    return { status: "uploaded" };
+    const current = await mediaRepo.findMediaAssetSummaryById(
+      database,
+      media.id,
+    );
+    return { status: current?.status ?? "uploaded" };
   }
 
   /**
