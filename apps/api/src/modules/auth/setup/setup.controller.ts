@@ -2,6 +2,7 @@ import type {
   AcademyRequest,
   CreatorRegisterRequest,
   SetupGoogleCallbackQuery,
+  SetupStorageRequest,
   SetupTokenRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -88,10 +89,24 @@ export function createSetupController(context: AuthContext) {
     return reply.redirect("/", 302);
   }
 
+  async function getStatus() {
+    return setupService.getSetupStatus();
+  }
+
+  async function configureStorage(
+    request: FastifyRequest<{ Body: SetupStorageRequest }>,
+  ) {
+    await setupService.assertSetupOpen();
+    await setupService.assertValidSetupSession(getSignedSetupCookie(request));
+    return setupService.configureStorage(request.body);
+  }
+
   return {
+    getStatus,
     verifyToken,
     registerCreator,
     academy,
+    configureStorage,
     finish,
     googleStart,
     googleCallback,

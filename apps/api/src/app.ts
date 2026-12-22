@@ -9,6 +9,7 @@ import type { ApiPlugin } from "@veolms/api-core";
 
 import { config } from "./config.ts";
 import { registerAppHooks } from "./app-hooks.ts";
+import { loadSavedSetupStorage } from "./modules/auth/setup/setup-storage.ts";
 import { registerBackgroundJobs } from "./background-jobs.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
 import { createServices, type AppServices } from "./services/index.ts";
@@ -53,15 +54,20 @@ export async function createApp({
   if (config.NODE_ENV === "production" && clock !== systemClock) {
     throw new Error("A non-system clock may only be used in tests.");
   }
-  return createVeoLMSApi({
+  let resolvedServices: AppServices | undefined = services;
+  const app = await createVeoLMSApi({
     database,
     logger,
     registerHooks: registerAppHooks,
-    services: (app) => services ?? createServices({ config, logger: app.log }),
+    services: (fastifyApp) => {
+      resolvedServices =
+        services ?? createServices({ config, logger: fastifyApp.log });
+      return resolvedServices;
+    },
     config,
     modulesDir: fileURLToPath(new URL("./modules", import.meta.url)),
-    registerJobs: (app, opts) =>
-      registerBackgroundJobs(app, {
+    registerJobs: (fastifyApp, opts) =>
+      registerBackgroundJobs(fastifyApp, {
         database: opts.database,
         services: opts.services,
         clock,
@@ -76,4 +82,10 @@ export async function createApp({
       }) satisfies RoutePluginOptions,
     plugins,
   });
+  if (resolvedServices) {
+    await loadSavedSetupStorage(database, resolvedServices.storage).catch(
+      () => {},
+    );
+  }
+  return app;
 }

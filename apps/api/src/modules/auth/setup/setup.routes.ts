@@ -6,6 +6,9 @@ import {
   loginResponseSchema,
   setupGoogleCallbackQuerySchema,
   setupGoogleStartResponseSchema,
+  setupStatusResponseSchema,
+  setupStorageRequestSchema,
+  setupStorageResponseSchema,
   setupTokenRequestSchema,
 } from "@veolms/contracts";
 
@@ -19,6 +22,51 @@ import { perAddress } from "../../../lib/rate-limits.ts";
 const setupRoutes: RoutePlugin = async (app, options) => {
   const context = createAuthContext(options);
   const controller = createSetupController(context);
+
+  app.get(
+    "/auth/setup/status",
+    {
+      schema: {
+        operationId: "getSetupStatus",
+        tags: ["Auth"],
+        summary: "Read platform setup status",
+        description:
+          "Returns whether initial setup is completed, the default academy name, and whether storage or VeoLMS Google sign-in is ready.",
+        response: {
+          200: jsonResponse(
+            "Platform setup status.",
+            setupStatusResponseSchema,
+          ),
+        },
+      },
+    },
+    controller.getStatus,
+  );
+
+  app.post(
+    "/auth/setup/storage",
+    {
+      config: { rateLimit: perAddress(10, "1 minute") },
+      schema: {
+        operationId: "setupStorage",
+        tags: ["Auth"],
+        summary: "Test and save object storage during setup",
+        description:
+          "Verifies bucket write access and saves VeoLMS Media or S3-compatible storage credentials.",
+        body: setupStorageRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Storage connected and verified.",
+            setupStorageResponseSchema,
+          ),
+          400: errorResponse("Could not connect to the storage bucket."),
+          401: errorResponse("Setup session missing or expired."),
+          403: errorResponse("Setup already completed."),
+        },
+      },
+    },
+    controller.configureStorage,
+  );
 
   app.post(
     "/auth/verify-token",

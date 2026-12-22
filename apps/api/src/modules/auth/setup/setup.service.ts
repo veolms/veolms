@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 
-import type { AcademyRequest, CreatorRegisterRequest } from "@veolms/contracts";
+import type {
+  AcademyRequest,
+  CreatorRegisterRequest,
+  SetupStorageRequest,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
+import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
@@ -11,6 +16,7 @@ import { secureCompare } from "../../../lib/secure-compare.ts";
 import type { CreateUserInput } from "../authentication/authentication.types.ts";
 import * as academyRepository from "./setup.repository.ts";
 import { forgetAcademy, getAcademyRow } from "./academy-cache.ts";
+import { testAndSaveSetupStorage } from "./setup-storage.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
 import { normalizePhoneIdentifier } from "../shared/auth.utils.ts";
@@ -38,12 +44,14 @@ export interface SetupServiceOptions {
   database: Kysely<Database>;
   authService: AuthService;
   sessionService: SessionService;
+  storageService?: S3StorageService;
 }
 
 export function createSetupService({
   database,
   authService,
   sessionService,
+  storageService,
 }: SetupServiceOptions) {
   function isValidSetupToken(submitted: string): boolean {
     // An empty configured token would match an empty submission.
@@ -331,13 +339,51 @@ export function createSetupService({
     return result;
   }
 
+  async function getSetupStatus() {
+    const [academy, savedStorage, idRes] = await Promise.all([
+      academyRepository.findAcademy(database),
+      database
+        .selectFrom("self_host_storage_settings")
+        .select("id")
+        .where("id", "=", true)
+        .executeTakeFirst()
+        .catch(() => undefined),
+      fetch(
+        `${(config.VEOLMS_ID_URL ?? "https://id.veolms.org").replace(/\/+$/, "")}/v1/self-host/status`,
+        { signal: AbortSignal.timeout(2_000) },
+      ).catch(() => null),
+    ]);
+
+    return {
+      setupCompleted: Boolean(academy?.setup_completed),
+      academyName: academy?.name?.trim() || config.ACADEMY_NAME,
+      idServiceAvailable: Boolean(idRes?.ok),
+      storageConfigured: Boolean(
+        savedStorage ||
+        (config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY),
+      ),
+    };
+  }
+
+  async function configureStorage(input: SetupStorageRequest) {
+    await assertSetupOpen();
+    await testAndSaveSetupStorage(database, storageService, input);
+    return {
+      message: "Storage connected and verified.",
+      provider: input.provider,
+      bucket: input.bucket.trim(),
+    };
+  }
+
   return {
     getAcademy,
+    getSetupStatus,
     assertSetupOpen,
     assertValidSetupSession,
     verifySetupToken,
     registerCreator,
     configureAcademy,
+    configureStorage,
     finalizeSetup,
     startGoogleSetup,
     completeGoogleSetup,
