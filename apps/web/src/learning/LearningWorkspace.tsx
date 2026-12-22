@@ -779,6 +779,7 @@ export function LearningWorkspace({
       playerCourseLessonsSidePanel,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       fullscreenVideoLayoutWidthPercent,
       fullscreenCoursePanel,
     });
