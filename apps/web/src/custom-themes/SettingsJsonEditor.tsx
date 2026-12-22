@@ -373,8 +373,13 @@ export default function SettingsJsonEditor({
     loadedOnceRef.current = null;
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount)) return;
-    const saved = result.data?.settings;
     loadedOnceRef.current = requestScope;
+    // A failed read still carries the older data; it must not replace the draft.
+    if (result.isError) {
+      setActionError(result.error.message);
+      return;
+    }
+    const saved = result.data?.settings;
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;

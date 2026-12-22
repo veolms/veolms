@@ -19,6 +19,7 @@ import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import {
   deactivateCustomTheme,
   claimThemeChoice,
+  isCustomThemeSuspended,
   isThemeChoiceCurrent,
 } from "../../custom-themes/customThemeRuntime";
 import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
@@ -490,6 +491,8 @@ export function useAppearanceControls({
         }
         if (!isThemeChoiceCurrent(choiceGeneration)) {
           releaseSelection();
+          // Closing the menu left the preview for this choice to settle.
+          if (isCustomThemeSuspended()) revertPalettePreviewRef.current?.();
           return;
         }
         applyWithThemeViewTransition(
@@ -531,7 +534,12 @@ export function useAppearanceControls({
         if (paletteSelectionRequestRef.current !== requestId) return;
         releaseSelection();
         if ((authStore.getState().user?.id ?? null) !== accountId) return;
-        if (!isThemeChoiceCurrent(choiceGeneration)) return;
+        if (
+          !isThemeChoiceCurrent(choiceGeneration) &&
+          !isCustomThemeSuspended()
+        ) {
+          return;
+        }
         revertPalettePreviewRef.current?.();
       });
   };

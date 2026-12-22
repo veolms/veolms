@@ -140,6 +140,11 @@ export function repaintCustomTheme(): void {
   actuator?.resume();
 }
 
+/** Whether a palette preview has taken the theme off the screen. */
+export function isCustomThemeSuspended(): boolean {
+  return suspended;
+}
+
 /** The mode a one-variant active theme forces, for the shell's mode effect. */
 export function getForcedCustomThemeMode(): ThemeMode | null {
   // While a palette preview is on screen, the account's own appearance

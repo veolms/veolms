@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { THEME_TOKEN_KEYS } from "@veolms/contracts/theme-tokens";
 import type { Page } from "@playwright/test";
 
+import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
 
 const SETTINGS_JSON_URL = /\/settings\/settings\.json$/u;
@@ -351,4 +352,31 @@ test("leaving settings.json with unsaved changes asks first, and a save still ru
       ),
     )
     .toBe(ACCENT);
+});
+
+test("'Load latest' that cannot reach the server says so and keeps the typed text", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("offline_typer");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await load.click();
+  await expect(load).toHaveCount(0);
+  await expect(load).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
