@@ -45,7 +45,7 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 @max-2xl/quiz-panel:shrink">
           {authoring.quizzes.isLoading && !authoring.forNote ? (
             <span role="status" aria-label="Loading quizzes">
               <LoadingSpinnerIcon size={18} />
@@ -93,7 +93,7 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
               <span className="text-xs font-semibold text-(--muted) hidden md:inline @max-2xl/quiz-panel:hidden">
                 Visibility:
               </span>
-              <div className="w-34 sm:w-40 @max-2xl/quiz-panel:w-34">
+              <div className="w-34 sm:w-40">
                 <ThemedSelect
                   value={
                     authoring.quiz.data.status === "published"
