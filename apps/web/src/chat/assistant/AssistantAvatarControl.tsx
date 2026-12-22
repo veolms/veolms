@@ -17,7 +17,6 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { getApiError } from "../../lib/api-error";
-
 import { resolveAvatarUploadContentType } from "../../services/auth/auth.service";
 
 const AssistantAvatarCropDialog = lazy(() =>
