@@ -221,9 +221,10 @@ body{margin:0;padding:0}
 .nat .opts{display:grid;gap:4px;max-width:560px}
 .nat .opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;border-radius:4px;border:1px solid var(--vscode-input-border,var(--vscode-widget-border));background:none;text-align:start;cursor:pointer}
 .nat .opt:hover{background:var(--vscode-list-hoverBackground)}
-.nat .opt[aria-checked=true]{background:var(--vscode-list-activeSelectionBackground);border-color:var(--vscode-focusBorder)}
+.nat .opt[aria-checked=true]{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground,var(--vscode-foreground));border-color:var(--vscode-focusBorder)}
 .nat .opt .grow{flex:1;min-width:0;overflow-wrap:anywhere}
 .nat .key{min-width:18px;text-align:center;font-size:11px;line-height:16px;border-radius:3px;border:1px solid var(--vscode-widget-border);color:var(--vscode-descriptionForeground)}
+.nat .opt[aria-checked=true] .key{color:inherit}
 .nat :focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
 @media(max-width:560px){.nat .cols{grid-template-columns:minmax(0,1fr)}.nat .side{border:0;padding:0}}
 `;

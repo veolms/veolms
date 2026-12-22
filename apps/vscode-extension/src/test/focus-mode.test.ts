@@ -300,6 +300,15 @@ describe("focus mode", () => {
     assert.ok(t.calls.includes("status:hide"));
   });
 
+  it("a leave pressed while entering waits, then undoes all of it", async () => {
+    const t = setup(tabs, { setting: "side" });
+    const entering = t.mode.enter(lab);
+    await Promise.all([entering, t.mode.leave()]);
+    assert.equal(t.setting(), "side");
+    assert.equal(t.store.has("focus:saved"), false);
+    assert.equal(t.calls.at(-1), "status:hide");
+  });
+
   it("a lab file reported with a lowercase drive letter is not closed", async (ctx) => {
     if (process.platform !== "win32" && process.platform !== "darwin")
       return ctx.skip();

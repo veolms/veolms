@@ -980,6 +980,18 @@ describe("quiz controller: closing", () => {
     assert.equal(t.rendered.length, 0);
   });
 
+  it("a quiz closed while it is being read starts no attempt", async () => {
+    const t = setup({
+      "GET /me/quizzes": () => {
+        t.controller.close();
+        return mine();
+      },
+    });
+    assert.equal(await t.open(), false);
+    assert.equal(t.count(START), 0);
+    assert.equal(t.rendered.length, 0);
+  });
+
   it("ignores messages when no quiz is open", async () => {
     const t = setup();
     await t.controller.handle({ type: "next" });

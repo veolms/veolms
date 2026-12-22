@@ -255,6 +255,8 @@ export function createQuizView(deps: QuizViewDeps) {
     last = { kind: "message", text: "Opening the quiz…", title, ...look };
     deps.strip.showQuiz(last, send);
     await setContext(true);
+    // "All lessons" on the opening page, here or after any wait below: nothing more to open.
+    if (active !== quiz) return;
     try {
       await deps.focus.enter({ folder: "", files: [] });
     } catch (error) {
@@ -262,7 +264,6 @@ export function createQuizView(deps: QuizViewDeps) {
       end();
       return deps.showError("The quiz could not be opened.");
     }
-    // "All lessons" on the opening page: nothing more to open.
     if (active !== quiz) return;
     try {
       // Its own panel tab: shown even when focus mode was already on with another tab up.
@@ -273,6 +274,8 @@ export function createQuizView(deps: QuizViewDeps) {
     } catch (error) {
       deps.log(`quiz: could not show the quiz tab — ${String(error)}`);
     }
+    // Opening the controller after the end would start a try and draw the quiz back.
+    if (active !== quiz) return;
     const reached = await controller.open({
       site: args.site,
       courseId: args.courseId,

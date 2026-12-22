@@ -421,6 +421,8 @@ export function createQuizController(deps: QuizDeps) {
           account,
         );
         const entry = mine.assignments.find((x) => x.id === args.assignmentId);
+        // Closed while reading: starting an attempt now would spend it on nobody.
+        if (s !== st) return false;
         st.used = entry?.attemptCount ?? 0;
         if (entry?.activeAttemptId)
           begin(

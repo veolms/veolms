@@ -856,6 +856,16 @@ describe("quiz strip layout", () => {
     assert.match(h, /\.opt\{[^}]*min-height:28px/);
   });
 
+  it("the picked row takes the selection's own text colour, its number too", () => {
+    const h = html(q);
+    // Light+ fills the row with a strong blue meant for white text.
+    assert.match(
+      h,
+      /\.opt\[aria-checked=true\]\{[^}]*;color:var\(--vscode-list-activeSelectionForeground,var\(--vscode-foreground\)\)/,
+    );
+    assert.match(h, /\.opt\[aria-checked=true\] \.key\{color:inherit\}/);
+  });
+
   it("the page tells the extension how tall it is", () => {
     const posted: unknown[] = [];
     const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(

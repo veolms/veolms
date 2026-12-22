@@ -111,7 +111,7 @@ export function createFocusMode(deps: FocusDeps) {
     if (failure) throw failure;
   }
 
-  return {
+  const steps = {
     async enter(lab: { folder: string; files: string[] }): Promise<void> {
       const old = deps.state.get<Saved>(KEY);
       if (old && sameWindow(old)) {
@@ -191,5 +191,19 @@ export function createFocusMode(deps: FocusDeps) {
       const saved = deps.state.get<Saved>(KEY);
       if (saved) await put(saved, sameWindow(saved));
     },
+  };
+
+  // One at a time: a leave pressed while entering undoes all of it, not the half done so far.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = (step: () => Promise<void>) => {
+    const done = turn.then(step);
+    turn = done.catch(() => {});
+    return done;
+  };
+  return {
+    enter: (lab: { folder: string; files: string[] }) =>
+      inTurn(() => steps.enter(lab)),
+    leave: () => inTurn(steps.leave),
+    restoreIfLeftOpen: () => inTurn(steps.restoreIfLeftOpen),
   };
 }
