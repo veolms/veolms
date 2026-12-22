@@ -120,6 +120,22 @@ async function list(client: FlowClient, query: string) {
 
 const first = await report("The video lags even on a good connection");
 const second = await report("Certificate shows my email");
+// New tickets are assigned by themselves (85-support-auto-assign covers that);
+// these tests start from ones nobody has.
+const ids = [first.id, second.id];
+await flow.database
+  .updateTable("support_tickets")
+  .set({ assignee_id: null, assigned_at: null })
+  .where("id", "in", ids)
+  .execute();
+await flow.database
+  .deleteFrom("support_events")
+  .where("ticket_id", "in", ids)
+  .execute();
+await flow.database
+  .deleteFrom("outbox_events")
+  .where("event_type", "=", "support.assigned")
+  .execute();
 const adminId = ok<{ id: string }>(await admin.get("/v1/auth/me")).id;
 
 test.after(async () => {
