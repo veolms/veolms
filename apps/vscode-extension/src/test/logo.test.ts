@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,12 +23,13 @@ describe("the logo", () => {
     }
   });
 
-  it("is the colour file where the build has one, else the plain one", () => {
+  // A tab or terminal draws the file as an image: currentColor comes out black.
+  it("is a file with its own colour, for tabs and terminals", () => {
     const root = fileURLToPath(new URL("../../", import.meta.url));
-    assert.equal(
-      logoFile(root, "procodrr"),
-      join(root, "media", "procodrr-color.svg"),
-    );
-    assert.equal(logoFile(root, "veolms"), join(root, "media", "veolms.svg"));
+    for (const name of ["procodrr", "veolms"]) {
+      const file = logoFile(root, name);
+      assert.equal(file, join(root, "media", `${name}-color.svg`));
+      assert.doesNotMatch(readFileSync(file, "utf8"), /currentColor/);
+    }
   });
 });

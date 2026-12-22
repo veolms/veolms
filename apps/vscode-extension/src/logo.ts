@@ -14,7 +14,8 @@ export function logoSvg(name: string, size = 16): string {
   return `<svg width="${size}" height="${size}" viewBox="${box}" aria-hidden="true" focusable="false">${paths}</svg>`;
 }
 
-/** The logo file for a tab or a terminal: the coloured one where the build has one. */
+/** The logo file for a tab or a terminal: the coloured one where the build has one.
+ *  VS Code draws it as an image, so it cannot take the theme's colour. */
 export function logoFile(extensionPath: string, name: string): string {
   const colour = join(extensionPath, "media", `${name}-color.svg`);
   return existsSync(colour)
