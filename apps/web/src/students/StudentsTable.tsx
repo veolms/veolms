@@ -22,6 +22,7 @@ import { useStartDirectChat } from "../chat/useStartDirectChat";
 import type { NavigateTo } from "../routing/navigation";
 import { getApplicationScrollElement } from "../shell/applicationScroll";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 
 const STUDENT_ROW_ESTIMATE = 78;
 const STUDENT_ROW_OVERSCAN = 8;
@@ -45,6 +46,8 @@ export interface StudentsTableProps {
   isTransitioning?: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /** The last page asked for did not load. */
+  isFetchNextPageError: boolean;
   fetchNextPage: () => Promise<unknown>;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
@@ -432,6 +435,7 @@ interface VirtualizedStudentSurfaceProps {
   isTransitioning: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
   fetchNextPage: () => Promise<unknown>;
   virtualizer: StudentVirtualizer;
   scrollMargin: number;
@@ -450,6 +454,7 @@ function VirtualizedStudentSurface({
   isTransitioning,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
   virtualizer,
   scrollMargin,
@@ -468,6 +473,7 @@ function VirtualizedStudentSurface({
       isTransitioning ||
       !hasNextPage ||
       isFetchingNextPage ||
+      isFetchNextPageError ||
       lastVirtualIndex < students.length - STUDENT_LOAD_AHEAD
     )
       return;
@@ -477,6 +483,7 @@ function VirtualizedStudentSurface({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isTransitioning,
     lastVirtualIndex,
     students.length,
@@ -580,6 +587,7 @@ export function StudentsTable({
   isTransitioning = false,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
   onNavigatePage,
   setNotice,
@@ -616,6 +624,7 @@ export function StudentsTable({
     isTransitioning,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
     onCopyEmail: handleCopyEmail,
     onNavigateStudent: onOpenStudent,
@@ -670,18 +679,16 @@ export function StudentsTable({
         </div>
       </ElevatedCard>
 
-      {isFetchingNextPage && (
-        <div
-          role="status"
-          aria-label="Loading more students"
-          className="flex items-center justify-center py-6"
-        >
-          <CircleNotch
-            size={18}
-            className="animate-spin text-(--accent-ink,var(--accent))"
-          />
-        </div>
-      )}
+      {/* The rows ask for the next page themselves, well before the end. */}
+      {isFetchingNextPage || isFetchNextPageError ? (
+        <InfiniteListEnd
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          isFetchNextPageError={isFetchNextPageError}
+          fetchNextPage={fetchNextPage}
+          label="students"
+        />
+      ) : null}
     </div>
   );
 }

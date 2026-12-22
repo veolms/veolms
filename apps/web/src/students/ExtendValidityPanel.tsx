@@ -4,7 +4,6 @@ import { CalendarPlusIcon as CalendarPlus } from "@phosphor-icons/react/Calendar
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { InfinityIcon as InfinityGlyph } from "@phosphor-icons/react/Infinity";
 import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   addAccessPeriod,
   extensionBase,
@@ -15,7 +14,8 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { Button } from "../components/Button";
-import { SlideOverFrame } from "../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import { useSavedPanel } from "../components/useSavedPanel";
 import { useExtendCourseAccess } from "../services/access";
 import { secondaryButtonClassName } from "../team/TeamBits";
 import {
@@ -40,6 +40,12 @@ const QUICK_PICKS: readonly {
   { amount: 1, unit: "years", label: "+1 year" },
 ];
 
+/** What the form shows before anything is chosen. */
+const START: { amount: string; unit: AccessExtensionUnit } = {
+  amount: "6",
+  unit: "months",
+};
+
 const UNITS: readonly [AccessExtensionUnit, string][] = [
   ["days", "Days"],
   ["months", "Months"],
@@ -56,34 +62,36 @@ function periodLabel(amount: number, unit: AccessExtensionUnit): string {
  * Staff extend one student's access to one course, from the course's menu
  * on the student page: by a quick pick or any number of days, months or
  * years added to the current end date (from today when it has passed), or
- * to lifetime. The new date shows before it is saved. A drawer from the
- * right, like Grant course; mounted only while open.
+ * to lifetime. The new date shows before it is saved. Drawn in the
+ * student's `SidePanel`, in place of their details, like Grant course.
  */
 export function ExtendValidityPanel({
   userId,
   studentName,
   studentEmail,
   course,
-  onClose,
+  onBack,
   onExtended,
 }: {
   userId: string;
   studentName: string;
   studentEmail: string | null;
   course: StudentCourseDetail;
-  onClose: () => void;
+  /** Goes back to the student. */
+  onBack: () => void;
   onExtended: (message: string) => void;
 }) {
   const amountId = useId();
   const notifyId = useId();
+  const panel = useSavedPanel(onBack);
   const extend = useExtendCourseAccess();
-  const [amount, setAmount] = useState("6");
-  const [unit, setUnit] = useState<AccessExtensionUnit>("months");
+  const [amount, setAmount] = useState(START.amount);
+  const [unit, setUnit] = useState(START.unit);
   const [lifetime, setLifetime] = useState(false);
   const [notify, setNotify] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // The moment the drawer opened: the preview does not drift while it is
+  // The moment the form opened: the preview does not drift while it is
   // open.
   const [now] = useState(() => new Date());
   const start = new Date(course.accessStartsAt);
@@ -132,12 +140,14 @@ export function ExtendValidityPanel({
           : { kind: "extend", amount: count, unit, notify },
       },
       {
-        onSuccess: (result) =>
+        onSuccess: (result) => {
           onExtended(
             result.validUntil
               ? `${studentName} can open ${course.courseTitle} until ${formatAccessDate(result.validUntil)}.`
               : `${studentName} has lifetime access to ${course.courseTitle}.`,
-          ),
+          );
+          panel.done();
+        },
         onError: (cause) =>
           setError(
             cause.message || "Could not extend access. Please try again.",
@@ -147,44 +157,27 @@ export function ExtendValidityPanel({
   };
 
   return (
-    <SlideOverFrame
-      label="Extend validity"
-      onClose={onClose}
-      className="max-w-[520px]"
-    >
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          amount !== START.amount || unit !== START.unit || lifetime || !notify
+        }
+        allows={panel.allows}
+        description="The access is not extended yet. If you leave, what you chose is lost."
+      />
+      <SidePanelHeader title="Extend validity" />
       <form
         noValidate
-        className="flex min-h-0 flex-1 flex-col"
+        className="@container flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-          <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
-              <CalendarPlus size={20} weight="duotone" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xl font-bold text-(--text)">
-                Extend validity
-              </h2>
-              <p className="mt-0.5 truncate text-xs text-(--muted)">
-                {course.courseTitle} · {studentName}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-            >
-              <X size={18} weight="bold" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5">
+          <p className="m-0 text-xs text-(--muted)">
+            {course.courseTitle} · {studentName}
+          </p>
           <section aria-labelledby={`${amountId}-current`}>
             <h3
               id={`${amountId}-current`}
@@ -192,7 +185,7 @@ export function ExtendValidityPanel({
             >
               Current validity
             </h3>
-            <div className="grid grid-cols-3 gap-2.5 max-[440px]:gap-1.5">
+            <div className="grid grid-cols-3 gap-2.5 @max-md:gap-1.5">
               <ValidityCard
                 label="Started"
                 icon={<CalendarBlank size={15} aria-hidden="true" />}
@@ -373,7 +366,7 @@ export function ExtendValidityPanel({
               <span className="block text-sm font-semibold text-(--text)">
                 Notify student by email
               </span>
-              <span className="block truncate text-xs text-(--muted)">
+              <span className="block text-xs wrap-anywhere text-(--muted)">
                 {studentEmail
                   ? `Sends the new expiry date to ${studentEmail}`
                   : "Sends the new expiry date to the student"}
@@ -395,7 +388,7 @@ export function ExtendValidityPanel({
         </div>
 
         <div
-          className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t p-4 ${line}`}
         >
           <button
             type="button"
@@ -407,11 +400,11 @@ export function ExtendValidityPanel({
           >
             {lifetime ? "Set an end date instead" : "Set no expiry instead"}
           </button>
-          <div className="flex shrink-0 gap-2 max-[440px]:w-full">
+          <div className="flex shrink-0 gap-2 @max-md:w-full">
             <button
               type="button"
               className={secondaryButtonClassName}
-              onClick={onClose}
+              onClick={panel.cancel}
             >
               Cancel
             </button>
@@ -419,7 +412,7 @@ export function ExtendValidityPanel({
               type="submit"
               elevation="flat"
               motion="static"
-              className="whitespace-nowrap max-[440px]:flex-1"
+              className="whitespace-nowrap @max-md:flex-1"
               disabled={extend.isPending || (!lifetime && !amountValid)}
             >
               <CalendarPlus size={16} aria-hidden="true" />
@@ -428,7 +421,7 @@ export function ExtendValidityPanel({
           </div>
         </div>
       </form>
-    </SlideOverFrame>
+    </>
   );
 }
 
@@ -446,15 +439,15 @@ function ValidityCard({
   note: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-(--border) bg-(--surface-strong) p-3 max-[440px]:p-2.5">
+    <div className="min-w-0 rounded-xl border border-(--border) bg-(--surface-strong) p-3 @max-md:p-2.5">
       <div className="flex items-center justify-between gap-2 text-xs text-(--muted)">
         {label}
-        <span className={`${tone} max-[440px]:hidden`}>{icon}</span>
+        <span className={`${tone} @max-md:hidden`}>{icon}</span>
       </div>
-      <p className="m-0 mt-1.5 truncate text-[0.95rem] font-bold text-(--text) max-[440px]:text-[0.8rem]">
+      <p className="m-0 mt-1.5 text-[0.95rem] font-bold text-(--text) @max-md:text-[0.8rem]">
         {value}
       </p>
-      <p className="m-0 truncate text-[0.7rem] text-(--muted)">{note}</p>
+      <p className="m-0 text-[0.7rem] text-(--muted)">{note}</p>
     </div>
   );
 }

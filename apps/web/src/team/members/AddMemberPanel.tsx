@@ -4,12 +4,12 @@ import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { UserCheckIcon as UserCheck } from "@phosphor-icons/react/UserCheck";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import type { Icon } from "@phosphor-icons/react";
 import type { TeamUserSearchResult } from "@veolms/contracts";
 import { useDeferredValue, useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
-import { SlideOverFrame } from "../../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
+import { useSavedPanel } from "../../components/useSavedPanel";
 import {
   useCreateTeamInvitations,
   useSetTeamMemberRoles,
@@ -66,18 +66,20 @@ function SectionLabel({
 /**
  * Add someone to the team: find an account and pick roles (applied at
  * once), or, when nobody matches, add the email so the roles apply on first
- * sign-in, or send an invitation to accept.
+ * sign-in, or send an invitation to accept. Drawn in a `SidePanel`.
  */
 export function AddMemberPanel({
-  onClose,
+  onBack,
   setNotice,
   initialUser,
 }: {
-  onClose: () => void;
+  /** Goes back to what the panel showed before; left out, it closes. */
+  onBack?: () => void;
   setNotice?: (message: ToastMessage) => void;
   /** Opened from a student's page: that person is already chosen. */
   initialUser?: TeamUserSearchResult;
 }) {
+  const panel = useSavedPanel(onBack);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [target, setTarget] = useState<Target | null>(
@@ -161,7 +163,7 @@ export function AddMemberPanel({
           ),
         });
       }
-      onClose();
+      panel.done();
     } catch (cause) {
       setError(
         (cause as { message?: string }).message ?? "Something went wrong.",
@@ -169,37 +171,29 @@ export function AddMemberPanel({
     }
   };
 
+  const heldRoleIds =
+    target?.kind === "user" ? target.user.roles.map((role) => role.id) : [];
+  const unsaved = target
+    ? target.kind === "email" ||
+      !initialUser ||
+      roleIds.length !== heldRoleIds.length ||
+      roleIds.some((id) => !heldRoleIds.includes(id))
+    : false;
+
   const targetName =
     target?.kind === "user"
       ? target.user.name || target.user.email
       : target?.email;
 
   return (
-    <SlideOverFrame
-      label="Add team member"
-      onClose={onClose}
-      className="max-w-[560px]"
-    >
-      <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold text-(--text)">Add team member</h2>
-            <p className="mt-1 text-xs text-(--muted)">
-              Give someone access to help run the academy.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} weight="bold" />
-          </button>
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+    <>
+      <UnsavedPanelGuard
+        unsaved={unsaved}
+        allows={panel.allows}
+        description="Nobody is added yet. If you leave, what you chose is lost."
+      />
+      <SidePanelHeader title="Add team member" />
+      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
         {target ? (
           <>
             <SectionLabel>Who</SectionLabel>
@@ -328,7 +322,7 @@ export function AddMemberPanel({
                   <strong className="font-semibold">{typedEmail}</strong> yet.
                   How should they join?
                 </p>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2 @md:grid-cols-2">
                   {(
                     [
                       {
@@ -384,7 +378,7 @@ export function AddMemberPanel({
       </div>
 
       <div
-        className={`flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+        className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
       >
         <p className="min-w-0 truncate text-xs text-(--muted)">
           {target ? (
@@ -411,7 +405,7 @@ export function AddMemberPanel({
           <button
             type="button"
             className={secondaryButtonClassName}
-            onClick={onClose}
+            onClick={panel.cancel}
           >
             Cancel
           </button>
@@ -427,7 +421,7 @@ export function AddMemberPanel({
           </Button>
         </div>
       </div>
-    </SlideOverFrame>
+    </>
   );
 }
 

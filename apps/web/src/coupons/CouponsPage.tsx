@@ -61,6 +61,7 @@ export function CouponsPage({
     refetch,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
   } = useCouponsFilter({ enabled: isAuthorized });
 
@@ -190,12 +191,8 @@ export function CouponsPage({
             isLoading={isLoading}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
             fetchNextPage={fetchNextPage}
-            autoLoadMore={
-              activeTab === "all" &&
-              discountTypeFilter === "all" &&
-              !searchQuery.trim()
-            }
             openCouponId={openCoupon}
             onEditCoupon={
               managesCoupons ? (coupon) => showCoupon(coupon.id) : undefined

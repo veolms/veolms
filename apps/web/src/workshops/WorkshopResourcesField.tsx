@@ -41,7 +41,7 @@ export function WorkshopResourcesField({
       {resources.map((resource) => (
         <div
           key={resource.key}
-          className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] sm:items-center"
+          className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3 @lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] @lg:items-center"
         >
           <input
             type="text"

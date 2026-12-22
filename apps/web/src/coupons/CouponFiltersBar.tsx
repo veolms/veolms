@@ -1,3 +1,4 @@
+import type { CouponSort } from "@veolms/contracts";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { ThemedSelect } from "../ThemedSelect";
@@ -5,11 +6,7 @@ import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../searchShortcut";
-import {
-  inputClass,
-  type CouponSortOption,
-  type CouponTabFilter,
-} from "./couponHelpers";
+import { inputClass, type CouponTabFilter } from "./couponHelpers";
 
 export interface CouponFiltersBarProps {
   activeTab: CouponTabFilter;
@@ -23,13 +20,13 @@ export interface CouponFiltersBarProps {
   };
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  sortBy: CouponSortOption;
-  onSortChange: (sort: CouponSortOption) => void;
+  sortBy: CouponSort;
+  onSortChange: (sort: CouponSort) => void;
   discountTypeFilter: "all" | "percentage" | "fixed";
   onDiscountTypeFilterChange: (type: "all" | "percentage" | "fixed") => void;
 }
 
-const sortOptions: readonly [CouponSortOption, string][] = [
+const sortOptions: readonly [CouponSort, string][] = [
   ["newest", "Newest"],
   ["oldest", "Oldest"],
   ["discount_high", "Highest discount"],
@@ -147,7 +144,7 @@ export function CouponFiltersBar({
           <ThemedSelect
             id="coupons-sort-filter"
             value={sortBy}
-            onValueChange={(value) => onSortChange(value as CouponSortOption)}
+            onValueChange={(value) => onSortChange(value as CouponSort)}
             options={sortOptions}
             ariaLabel="Sort coupons"
             triggerClassName="h-10! p-0! bg-transparent! shadow-none! border-0! text-xs font-semibold text-(--text) hover:bg-transparent! focus:outline-none! flex w-full items-center justify-between"

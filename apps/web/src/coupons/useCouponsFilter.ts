@@ -1,20 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CouponDiscountType, CouponSort } from "@veolms/contracts";
 import { useCouponsList } from "../services/coupons";
-import {
-  getCouponStatus,
-  type CouponSortOption,
-  type CouponTabFilter,
-} from "./couponHelpers";
-import { fuzzyMatches } from "../lib/fuzzySearch";
+import { useDebounce } from "../hooks/useDebounce";
+import { getCouponStatus, type CouponTabFilter } from "./couponHelpers";
 
-export type {
-  CouponStatus,
-  CouponTabFilter,
-  CouponSortOption,
-} from "./couponHelpers";
-export { getCouponStatus } from "./couponHelpers";
-
-/** How often coupon statuses are re-read against the clock. */
+/** How often the loaded coupons are held against the clock. */
 const STATUS_CLOCK_INTERVAL_MS = 60_000;
 
 export function useCouponsFilter(options?: {
@@ -22,6 +12,16 @@ export function useCouponsFilter(options?: {
   enabled?: boolean;
 }) {
   const enabled = options?.enabled ?? true;
+  const [activeTab, setActiveTab] = useState<CouponTabFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<CouponSort>("newest");
+  const [discountTypeFilter, setDiscountTypeFilter] = useState<
+    "all" | CouponDiscountType
+  >("all");
+  const search = useDebounce(searchQuery.trim());
+
+  // The server searches, filters and sorts, so all of it covers every
+  // coupon, not only the pages loaded so far.
   const {
     data,
     isLoading,
@@ -31,31 +31,41 @@ export function useCouponsFilter(options?: {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useCouponsList({ courseId: options?.courseId, limit: 10, enabled });
+    isFetchNextPageError,
+  } = useCouponsList({
+    courseId: options?.courseId,
+    filters: {
+      search: search || undefined,
+      status: activeTab === "all" ? undefined : activeTab,
+      discountType:
+        discountTypeFilter === "all" ? undefined : discountTypeFilter,
+      sortBy,
+    },
+    limit: 10,
+    enabled,
+  });
 
   const coupons = useMemo(
     () => data?.pages.flatMap((page) => page.items) ?? [],
     [data],
   );
 
-  // "Now" decides each coupon's status (scheduled, active, expired), and
-  // those turn over on the minute. Ticking every five seconds re-filtered
-  // and re-sorted the whole list, and redrew the table, twelve times as
-  // often as anything could change.
-  const [now, setNow] = useState(() => Date.now());
+  // A coupon starts or ends while the page is open: only then is the list
+  // read again, so its status, the counts and the filters still agree.
+  const checkedAt = useRef(Date.now());
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(Date.now());
+      const now = Date.now();
+      const turned = coupons.some(
+        (coupon) =>
+          getCouponStatus(coupon, checkedAt.current) !==
+          getCouponStatus(coupon, now),
+      );
+      checkedAt.current = now;
+      if (turned) void refetch();
     }, STATUS_CLOCK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
-
-  const [activeTab, setActiveTab] = useState<CouponTabFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<CouponSortOption>("newest");
-  const [discountTypeFilter, setDiscountTypeFilter] = useState<
-    "all" | "percentage" | "fixed"
-  >("all");
+  }, [coupons, refetch]);
 
   // The library-wide summary arrives with the first page only.
   const serverSummary = data?.pages[0]?.summary;
@@ -84,60 +94,9 @@ export function useCouponsFilter(options?: {
     [serverSummary],
   );
 
-  const filteredCoupons = useMemo(() => {
-    return coupons
-      .filter((coupon) => {
-        const status = getCouponStatus(coupon, now);
-
-        if (activeTab !== "all" && status !== activeTab) {
-          return false;
-        }
-
-        if (
-          discountTypeFilter !== "all" &&
-          coupon.discountType !== discountTypeFilter
-        ) {
-          return false;
-        }
-
-        if (searchQuery.trim()) {
-          if (!fuzzyMatches(searchQuery, coupon.code, coupon.description)) {
-            return false;
-          }
-        }
-
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === "newest") {
-          return (
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        }
-        if (sortBy === "oldest") {
-          return (
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-          );
-        }
-        if (sortBy === "discount_high") {
-          return b.discountValue - a.discountValue;
-        }
-        return (
-          new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
-        );
-      });
-  }, [coupons, now, activeTab, discountTypeFilter, searchQuery, sortBy]);
-
-  // Nothing here asks for the next page on its own. When a search or filter
-  // matched none of the coupons loaded so far, an effect used to fetch the
-  // next page, and the next, until something matched or the library ran
-  // out: a search with no match downloaded every coupon there is, and each
-  // of those pages then refetched on the list's timer. The table offers
-  // "Load more" instead.
-
   return {
-    coupons: filteredCoupons,
-    rawCoupons: coupons,
+    coupons,
+    matchingCount: data?.pages[0]?.matchingCount,
     counts,
     summaryMetrics,
     activeTab,
@@ -149,11 +108,12 @@ export function useCouponsFilter(options?: {
     discountTypeFilter,
     setDiscountTypeFilter,
     isLoading,
-    isError,
+    isError: isError && !data,
     error,
     refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
   };
 }

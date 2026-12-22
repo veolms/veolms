@@ -973,7 +973,7 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "tasks") {
-    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
+    return /^\/tasks(?:\/(?:\d{1,18}|new))?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

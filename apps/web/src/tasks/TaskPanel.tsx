@@ -19,10 +19,12 @@ import { DiscussionAttachmentsList } from "../learning/discussion-attachments/Di
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import { useDeleteTask, useTask, useUpdateTask } from "../services/tasks";
 import { useAuthStore } from "../store/auth.store";
 import { ForwardDialog } from "./ForwardDialog";
+import { NewTaskForm } from "./NewTaskForm";
 import { TaskActivity, toTaskAttachmentItems } from "./TaskActivity";
 import { TaskProperties } from "./TaskProperties";
 import {
@@ -33,16 +35,26 @@ import {
 } from "./taskStyles";
 
 export interface TaskPanelProps {
-  /** The task shown; none while nothing is open. */
+  /** The task shown, "new" for one being made; none while nothing is open. */
   taskId: string | null;
   onClose: () => void;
+  onCreated: (taskId: string) => void;
   /** Shows this one again (the last one shown). */
   onReopen: (taskId: string) => void;
   step: SidePanelStep;
 }
 
-/** The task opened from the list, beside it. */
-export function TaskPanel({ taskId, onClose, onReopen, step }: TaskPanelProps) {
+/** In place of a task's number, in the address too. */
+export const NEW_TASK = "new";
+
+/** The task opened from the list, or a new one, beside it. */
+export function TaskPanel({
+  taskId,
+  onClose,
+  onCreated,
+  onReopen,
+  step,
+}: TaskPanelProps) {
   return (
     <SidePanel
       itemId={taskId}
@@ -50,9 +62,16 @@ export function TaskPanel({ taskId, onClose, onReopen, step }: TaskPanelProps) {
       storageKey="veolms-tasks-panel-width"
       onClose={onClose}
       onReopen={onReopen}
-      step={step}
+      step={taskId === NEW_TASK ? undefined : step}
     >
-      {taskId && <PanelContent taskId={taskId} onClose={onClose} />}
+      {taskId === NEW_TASK ? (
+        <NewTaskForm
+          onClose={onClose}
+          onCreated={(id) => beneathBackEntry(() => onCreated(id))}
+        />
+      ) : (
+        taskId && <PanelContent taskId={taskId} onClose={onClose} />
+      )}
     </SidePanel>
   );
 }

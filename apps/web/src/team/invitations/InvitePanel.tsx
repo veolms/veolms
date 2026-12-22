@@ -7,7 +7,8 @@ import {
 import { useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
-import { SlideOverPanel } from "../../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
+import { useSavedPanel } from "../../components/useSavedPanel";
 import { useCreateTeamInvitations, useTeamRoles } from "../../services/team";
 import { RolePicker } from "../RolePicker";
 import { looksLikeEmail, roleLabel } from "../teamFormat";
@@ -69,8 +70,12 @@ function sendLabel(kind: TeamInvitationKind, count: number): string {
   return `Send ${count} invite${count === 1 ? "" : "s"}`;
 }
 
-/** Invite several people at once, then show what happened for each. */
-export function InvitePanel({ onClose }: { onClose: () => void }) {
+/**
+ * Invite several people at once, then show what happened for each. Drawn in
+ * a `SidePanel`.
+ */
+export function InvitePanel() {
+  const panel = useSavedPanel();
   const [emails, setEmails] = useState<string[]>([]);
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [kind, setKind] = useState<TeamInvitationKind>("invite");
@@ -114,17 +119,15 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <SlideOverPanel
-      label="Invite people"
-      title="Invite people"
-      onClose={onClose}
-      closeLabel="Close"
-      headerContent={
-        <p className="mt-1 text-xs text-(--muted)">
-          They&apos;ll get an email with a link valid for 7 days.
-        </p>
-      }
-    >
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          !results &&
+          (emails.length > 0 || roleIds.length > 0 || Boolean(message.trim()))
+        }
+        description="The invites are not sent yet. If you leave, what you filled in is lost."
+      />
+      <SidePanelHeader title="Invite people" />
       <PanelBody>
         {results ? (
           <ul className="m-0 flex list-none flex-col divide-y divide-(--border) p-0">
@@ -157,6 +160,9 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
           </ul>
         ) : (
           <div className="flex flex-col gap-6">
+            <p className="m-0 text-xs text-(--muted)">
+              They&apos;ll get an email with a link valid for 7 days.
+            </p>
             <div>
               <SectionLabel
                 htmlFor="invite-emails"
@@ -268,7 +274,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
         {results ? (
           <>
             <span />
-            <Button elevation="flat" motion="static" onClick={onClose}>
+            <Button elevation="flat" motion="static" onClick={panel.cancel}>
               Done
             </Button>
           </>
@@ -299,7 +305,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 className={secondaryButtonClassName}
-                onClick={onClose}
+                onClick={panel.cancel}
               >
                 Cancel
               </button>
@@ -315,6 +321,6 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </SlideOverPanel>
+    </>
   );
 }

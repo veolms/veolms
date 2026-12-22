@@ -1,7 +1,7 @@
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { useState } from "react";
 import { Button } from "../components/Button";
-import { SlideOverFrame } from "../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import { useSavedPanel } from "../components/useSavedPanel";
 import { useGrantCourseAccess } from "../services/access";
 import { secondaryButtonClassName } from "../team/TeamBits";
 import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
@@ -11,21 +11,24 @@ const line = "border-(--border)";
 /**
  * Staff open published courses for one student, lifetime or until a date.
  * Courses the student already holds, or lost and can get back with
- * Restore, are not offered. Mounted only while open.
+ * Restore, are not offered. Drawn in the student's `SidePanel`, in place of
+ * their details.
  */
 export function GrantCoursePanel({
   userId,
   studentName,
   heldCourseIds,
-  onClose,
+  onBack,
   onGranted,
 }: {
   userId: string;
   studentName: string;
   heldCourseIds: readonly string[];
-  onClose: () => void;
+  /** Goes back to the student. */
+  onBack: () => void;
   onGranted: (count: number) => void;
 }) {
+  const panel = useSavedPanel(onBack);
   const [courseIds, setCourseIds] = useState<string[]>([]);
   const [accessEnd, setAccessEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +43,10 @@ export function GrantCoursePanel({
     grant.mutate(
       { userId, courseIds, validUntil: accessEndFromInput(accessEnd) },
       {
-        onSuccess: () => onGranted(courseIds.length),
+        onSuccess: () => {
+          onGranted(courseIds.length);
+          panel.done();
+        },
         onError: (cause) =>
           setError(cause.message || "Could not give access. Please try again."),
       },
@@ -48,11 +54,13 @@ export function GrantCoursePanel({
   };
 
   return (
-    <SlideOverFrame
-      label="Grant course access"
-      onClose={onClose}
-      className="max-w-[520px]"
-    >
+    <>
+      <UnsavedPanelGuard
+        unsaved={courseIds.length > 0}
+        allows={panel.allows}
+        description="No course is granted yet. If you leave, what you picked is lost."
+      />
+      <SidePanelHeader title="Grant course access" />
       <form
         noValidate
         className="flex min-h-0 flex-1 flex-col"
@@ -61,28 +69,10 @@ export function GrantCoursePanel({
           save();
         }}
       >
-        <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-xl font-bold text-(--text)">
-                Grant course access
-              </h2>
-              <p className="mt-1 truncate text-xs text-(--muted)">
-                Open published courses for {studentName}. No payment is taken.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-            >
-              <X size={18} weight="bold" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-5">
+          <p className="m-0 text-xs text-(--muted)">
+            Open published courses for {studentName}. No payment is taken.
+          </p>
           <CourseAccessFields
             selectedIds={courseIds}
             onSelectedIdsChange={setCourseIds}
@@ -94,7 +84,7 @@ export function GrantCoursePanel({
         </div>
 
         <div
-          className={`flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+          className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
         >
           <p className="min-w-0 truncate text-xs text-(--muted)">
             {courseIds.length > 0
@@ -105,7 +95,7 @@ export function GrantCoursePanel({
             <button
               type="button"
               className={secondaryButtonClassName}
-              onClick={onClose}
+              onClick={panel.cancel}
             >
               Cancel
             </button>
@@ -120,6 +110,6 @@ export function GrantCoursePanel({
           </div>
         </div>
       </form>
-    </SlideOverFrame>
+    </>
   );
 }

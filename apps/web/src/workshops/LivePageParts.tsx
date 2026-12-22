@@ -16,7 +16,8 @@ import { inputClass } from "./workshopHelpers";
  * full-width page, the header every list page has (Coupons, Orders), and
  * the segmented tabs the lists use.
  */
-export const LIVE_PAGE_CLASS = "mx-auto grid w-full max-w-[1800px] gap-6";
+export const LIVE_PAGE_CLASS =
+  "mx-auto grid w-full max-w-[1800px] grid-cols-[minmax(0,1fr)] gap-6";
 
 /** Meetings and workshops: the two halves of the Live page. */
 export type LiveKind = "meetings" | "workshops";

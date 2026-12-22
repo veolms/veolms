@@ -57,21 +57,24 @@ export function WorkshopsListLoadingRows() {
 export function CoverThumb({
   coverUrl,
   title,
+  className = "sm:w-28",
 }: {
   coverUrl: string | null;
   title: string;
+  /** The width beside its text; full width above it. */
+  className?: string;
 }) {
   return coverUrl ? (
     <img
       src={coverUrl}
       alt=""
       loading="lazy"
-      className="aspect-video w-full rounded-lg object-cover sm:w-28"
+      className={`aspect-video w-full rounded-lg object-cover ${className}`}
     />
   ) : (
     <div
       aria-hidden="true"
-      className="flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:w-28"
+      className={`flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent-ink,var(--accent)) ${className}`}
       title={title}
     >
       <VideoConference size={24} weight="duotone" />
@@ -84,6 +87,7 @@ export function WorkshopsAdminList({
   tab,
   isLoading,
   canManage,
+  openId,
   onOpen,
   onCreate,
   onNewMeeting,
@@ -92,6 +96,8 @@ export function WorkshopsAdminList({
   tab: WorkshopAdminTab;
   isLoading: boolean;
   canManage: boolean;
+  /** The one open in the side panel. */
+  openId: string | null;
   onOpen: (workshop: WorkshopAdminListItem) => void;
   onCreate?: () => void;
   onNewMeeting?: () => void;
@@ -126,22 +132,31 @@ export function WorkshopsAdminList({
   const zone = browserTimeZone();
 
   return (
-    <ul className="divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+    <ul className="@container divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
       {items.map((workshop) => {
         const status = workshopDisplayStatus(workshop);
         return (
-          <li key={workshop.id}>
+          <li
+            key={workshop.id}
+            data-open={workshop.id === openId ? "" : undefined}
+            className="item-look"
+          >
             <button
               type="button"
+              aria-expanded={workshop.id === openId}
               onClick={() => onOpen(workshop)}
-              className="grid w-full gap-3 px-3 py-3 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:outline-none sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-7 sm:py-4 cursor-pointer"
+              className="grid w-full gap-3 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) @xl:grid-cols-[7rem_minmax(0,1fr)_auto] @xl:items-center @xl:gap-5 @xl:px-7 @xl:py-4 cursor-pointer"
               aria-label={`${canManage ? "Edit" : "Open"} ${workshop.title}`}
             >
-              <CoverThumb coverUrl={workshop.coverUrl} title={workshop.title} />
+              <CoverThumb
+                coverUrl={workshop.coverUrl}
+                title={workshop.title}
+                className="@xl:w-28"
+              />
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="truncate text-sm font-semibold text-(--text) sm:text-[15px]">
+                  <h3 className="truncate text-sm font-semibold text-(--text) @xl:text-[15px]">
                     {workshop.title}
                   </h3>
                   <span
@@ -185,7 +200,7 @@ export function WorkshopsAdminList({
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+              <div className="flex items-center justify-between gap-3 @xl:flex-col @xl:items-end @xl:gap-1.5">
                 {workshop.priceMinor ? (
                   <span className="text-sm font-semibold text-(--text)">
                     {formatWorkshopPrice(
