@@ -211,10 +211,10 @@ export function LessonVolumePill({
           // Marked important: the player's stylesheets hide their volume
           // sliders on a narrow screen and keep them closed outside a
           // hovered volume group.
-          "player-volume-slider !block h-8 cursor-pointer touch-none p-0 transition-[width,margin,opacity] duration-200 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text)",
+          "player-volume-slider -my-1.5 !block h-11 cursor-pointer touch-none p-0 transition-[width,padding,opacity] duration-200 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text)",
           open
-            ? "!mr-3 !ml-0.5 !w-20 !opacity-100"
-            : "pointer-events-none m-0 w-0 opacity-0",
+            ? "!mx-0 !w-23.5 !pr-3 !pl-0.5 !opacity-100"
+            : "pointer-events-none mx-0 w-0 opacity-0",
         )}
         style={{ "--video-player-volume": `${shown * 100}%` } as CSSProperties}
         onPointerDown={keepOpen}

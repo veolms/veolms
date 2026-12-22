@@ -1535,7 +1535,7 @@ export function LessonPlayerControls({
   // the row is tight (Lessons has had to move up), it opens 30px less far.
   const volumeOpenWidthClass =
     desktopLayout && desktopEndControlsStage >= 2
-      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-10.5 [&:focus-within_.player-volume-slider]:!w-10.5"
+      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-13.5 [&:focus-within_.player-volume-slider]:!w-13.5"
       : "hover:!w-31.5 focus-within:!w-31.5";
   // Fullscreen shows only the video shell, so the column host is off screen.
   const chaptersSideHost =
@@ -1723,7 +1723,7 @@ export function LessonPlayerControls({
         {volumeKeyShown ? (
           <VolumeControl
             collapsible
-            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!h-8.5`}
+            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!-my-1 [&_.player-volume-slider]:!h-10.5`}
             muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
           />
         ) : null}
