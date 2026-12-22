@@ -366,7 +366,7 @@ export function ExtendValidityPanel({
               <span className="block text-sm font-semibold text-(--text)">
                 Notify student by email
               </span>
-              <span className="block truncate text-xs text-(--muted)">
+              <span className="block text-xs wrap-anywhere text-(--muted)">
                 {studentEmail
                   ? `Sends the new expiry date to ${studentEmail}`
                   : "Sends the new expiry date to the student"}
@@ -444,10 +444,10 @@ function ValidityCard({
         {label}
         <span className={`${tone} @max-md:hidden`}>{icon}</span>
       </div>
-      <p className="m-0 mt-1.5 truncate text-[0.95rem] font-bold text-(--text) @max-md:text-[0.8rem]">
+      <p className="m-0 mt-1.5 text-[0.95rem] font-bold text-(--text) @max-md:text-[0.8rem]">
         {value}
       </p>
-      <p className="m-0 truncate text-[0.7rem] text-(--muted)">{note}</p>
+      <p className="m-0 text-[0.7rem] text-(--muted)">{note}</p>
     </div>
   );
 }
