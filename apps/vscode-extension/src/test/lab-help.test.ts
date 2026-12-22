@@ -60,11 +60,19 @@ describe("hintRows", () => {
     assert.deepEqual(hintRows(hints, 1, false), [
       { n: 1, body: "hint 0" },
       { n: 2, body: "hint 1" },
-      { n: 3, left: 2 },
+      { n: 3, left: 2, counted: true },
     ]);
   });
   it("passing unlocks all", () => {
     assert.ok(hintRows(hints, 0, true).every((r) => r.body && !r.left));
+  });
+
+  it("hintRows says when a failed try is already counted", () => {
+    const hints = [{ body: "a", unlockAfterFailedSubmits: 3 }];
+    assert.deepEqual(hintRows(hints as never, 0, false), [{ n: 1, left: 3 }]);
+    assert.deepEqual(hintRows(hints as never, 1, false), [
+      { n: 1, left: 2, counted: true },
+    ]);
   });
 });
 

@@ -126,6 +126,17 @@ describe("check terminal", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+  it("a clear before the terminal opens drops the run held so far", () => {
+    const core = createPtyCore();
+    let out = "";
+    core.onData((s) => (out += s));
+    core.write(["first run"]);
+    core.clear();
+    core.write(["second run"]);
+    core.opened();
+    assert.ok(!out.includes("first run"), JSON.stringify(out));
+    assert.ok(out.endsWith("second run\r\n"), JSON.stringify(out));
+  });
   it("lines written before the terminal opens come out in order when it opens", () => {
     const core = createPtyCore();
     let out = "";

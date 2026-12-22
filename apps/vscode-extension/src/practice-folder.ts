@@ -12,9 +12,10 @@ export async function makePracticeFolder(
   try {
     await mkdir(folder, { recursive: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     throw new OpenFileError(
-      `There is already a file called ${name} in your home folder. Choose another folder.`,
+      (error as NodeJS.ErrnoException).code === "EEXIST"
+        ? `There is already a file called ${name} in your home folder. Choose another folder.`
+        : "The folder could not be made. Choose a folder instead.",
     );
   }
   return folder;

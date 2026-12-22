@@ -98,10 +98,13 @@ describe("quizStripHtml: question", () => {
 
   it("names the quiz and the place in it", () => {
     const page = html(asked(session([1, 2, 3, 4].map((n) => question(n)))));
-    assert.match(page, /<h1>Arrays quiz<\/h1><span>Question 1 of 4<\/span>/);
+    assert.match(
+      page,
+      /<h1 title="Arrays quiz">Arrays quiz<\/h1><span>Question 1 of 4<\/span>/,
+    );
     assert.match(
       html(asked(session([question(1)]), { title: "<i>x" })),
-      /<h1>&lt;i&gt;x/,
+      /<h1 title="&lt;i&gt;x">&lt;i&gt;x/,
     );
   });
 
@@ -118,15 +121,14 @@ describe("quizStripHtml: question", () => {
     assert.match(many, /class="opts" role="group" aria-label="Answers"/);
     assert.equal(count(many, 'role="checkbox"'), 4);
     assert.equal(count(many, 'role="radio"'), 0);
-    assert.ok(many.includes("Pick all that apply. Keys 1 to 4 also pick."));
+    assert.ok(many.includes('<p class="dim">Pick all that apply.</p>'));
   });
 
-  it("five choices show five numbers, and only keys 1 to 4 are offered", () => {
+  it("five choices show five numbers", () => {
     const q = question(1);
     q.options.push({ id: uid(15), text: "opt5" });
     const page = html(asked(session([q])));
     assert.ok(page.includes('<span class="key">5</span>'));
-    assert.ok(page.includes("Keys 1 to 4 also pick."));
   });
 
   it("every screen offers All lessons", () => {
@@ -348,7 +350,10 @@ describe("quizStripHtml: the result in words", () => {
       }),
     );
     assert.match(failed, /Not passed yet, 1 of 4 right\./);
-    assert.match(r, /<h1>Arrays quiz<\/h1><span>Attempt 1<\/span>/);
+    assert.match(
+      r,
+      /<h1 title="Arrays quiz">Arrays quiz<\/h1><span>Attempt 1<\/span>/,
+    );
   });
 
   it("names each question with Right or Not right yet, escaped and without its code", () => {
@@ -382,6 +387,31 @@ describe("quizStripHtml: the result in words", () => {
     const noNext = html(model({ answers }));
     assert.match(noNext, /data-type="lessons"/);
     assert.doesNotMatch(noNext, /data-type="nextLab"/);
+  });
+
+  it("after a failed try with tries left, Try again is the main button and comes first", () => {
+    const next = { title: "Sum" };
+    const main = (type: string) =>
+      new RegExp(`class="btn" data-type="${type}"`);
+    const quiet = (type: string) =>
+      new RegExp(`class="btn second" data-type="${type}"`);
+    const failed = html(model({ passed: false }, next));
+    assert.match(failed, main("retry"));
+    assert.match(failed, quiet("nextLab"));
+    assert.ok(
+      failed.indexOf('data-type="retry"') <
+        failed.indexOf('data-type="nextLab"'),
+    );
+    for (const page of [
+      html(model({}, next)),
+      html({
+        ...(model({ passed: false }, next) as object),
+        canRetry: false,
+      } as QuizStripModel),
+    ]) {
+      assert.match(page, main("nextLab"));
+      assert.doesNotMatch(page, main("retry"));
+    }
   });
 });
 
@@ -924,11 +954,18 @@ describe("quiz strip picture words", () => {
       over,
     );
 
-  it("kind line, and the keys line only where keys pick", () => {
+  it("kind line, and how many to pick, said once", () => {
     assert.ok(html(one).includes("Question 1 of 1"));
-    assert.ok(html(one).includes("Pick one. Keys 1 to 4 also pick."));
+    assert.ok(html(one).includes('<p class="dim">Pick one.</p>'));
+    assert.doesNotMatch(html(one), /also pick/);
     const written = asked(session([question(1, "short_answer")]));
-    assert.ok(!html(written).includes("Keys 1 to"));
+    assert.ok(!html(written).includes("Pick "));
+  });
+
+  it("a written answer is in the panel's font, and long options wrap", () => {
+    const page = html(one);
+    assert.match(page, /\.nat \.post\.answer\{[^}]*font:inherit/);
+    assert.match(page, /\.nat \.opt \.grow\{[^}]*overflow-wrap:anywhere/);
   });
 
   it("Saved shows only for a picked, saved question", () => {

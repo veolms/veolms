@@ -38,7 +38,7 @@ export type LabResults = ReturnType<typeof createLabResults>;
 
 const checks = (n: number) => `${n} ${n === 1 ? "check" : "checks"} failing`;
 
-/** The badge on a lab row in the list: the failing count. A pass is the row's own green icon. */
+/** The badge on a lab row in the list: the failing count. A passed lab has its green icon and no second mark. */
 export function decorationFor(
   uri: string,
   results: Pick<LabResults, "get">,
@@ -50,6 +50,8 @@ export function decorationFor(
     return undefined;
   }
   if (url.protocol !== `${LAB_SCHEME}:`) return undefined;
+  // VS Code writes the address back with the "=" encoded.
+  if (decodeURIComponent(url.search) === "?done=1") return undefined;
   const result = results.get(url.pathname.slice(1));
   const failing = result ? result.total - result.passed : 0;
   return failing > 0

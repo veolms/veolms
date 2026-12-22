@@ -151,12 +151,19 @@ export interface ContinueDeps {
 
 /** The Continue row and its click. Both drop their answer if the signed-in account changed while reading. */
 export function createContinue(deps: ContinueDeps) {
-  async function read(site: string, fresh: boolean, row = false) {
+  /** `only` is for the row: the one course of the list on screen. A click asks for it itself. */
+  async function read(
+    site: string,
+    fresh: boolean,
+    row = false,
+    only?: string,
+  ) {
     const account = await deps.who(site);
     if (account === undefined) return undefined;
     const last = deps.last(site, account);
     try {
-      const courseId = last?.courseId ?? (await deps.onlyCourse(site));
+      const courseId =
+        last?.courseId ?? (row ? only : await deps.onlyCourse(site));
       if (courseId === undefined) return undefined;
       // Before anything was opened there is no saved copy, so that row may ask the server.
       const outline =
@@ -180,8 +187,9 @@ export function createContinue(deps: ContinueDeps) {
   return {
     async row(
       site: string,
+      only?: string,
     ): Promise<{ title: string; start: boolean } | undefined> {
-      const found = await read(site, false, true);
+      const found = await read(site, false, true, only);
       return found && { title: found.title, start: found.start };
     },
     async click(site: string): Promise<ContinueAction | undefined> {

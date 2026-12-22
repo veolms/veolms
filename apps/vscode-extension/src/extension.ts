@@ -22,6 +22,7 @@ import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
 import { openLesson } from "./open-lesson.ts";
+import { createPassedLab } from "./passed-lab.ts";
 import { createDiscovery } from "./discovery.ts";
 import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import {
@@ -177,9 +178,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     return node;
   };
   void readNode(); // not awaited: starting never waits for it
-  const passedLab = () =>
-    void vscode.commands.executeCommand("setContext", id("passedLab"), true);
-  if (context.globalState.get(id("passedLab"))) passedLab();
+  const passedLab = createPassedLab(
+    context.globalState,
+    () =>
+      void vscode.commands.executeCommand("setContext", id("passedLab"), true),
+  );
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(syncFolder),
   );
@@ -256,7 +259,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     },
     sectionFailed: (site, sectionId) =>
       downloads.get(site, sectionId)?.failed ?? [],
-    continueRow: (site) => continuing.row(site),
+    continueRow: (site, only) => continuing.row(site, only),
+    loaded: passedLab.outline,
     sites,
     tokens,
     api,
@@ -466,6 +470,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     showInfo,
     showError,
     log: (line) => output.appendLine(line),
+    terminalIcon,
     openRunTests: (args) => panel.open(args),
     // A lab on screen ends a quiz: the strip is the lab's again.
     enterFocus: (lab) => {
@@ -498,11 +503,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       statusBar: runBar,
       reportResult: (lab, passed, total) => {
         if (passed === total) refreshToday();
-        // All passed reaches here only as ProCodrr's own verdict.
-        if (total > 0 && passed === total) {
-          void context.globalState.update(id("passedLab"), true);
-          passedLab();
-        }
+        passedLab.result(passed, total);
         if (lab.lessonId === null) return;
         const args = {
           site: lab.site,
@@ -738,8 +739,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   /** What an account change clears, whichever window it happened in. */
   const accountChanged = (site: string) => {
     dropAnswers();
-    // The last account's numbers are never shown beside the next one's name.
-    today.clear();
+    // The last account's numbers are never shown beside the next one's name; another site's change leaves them.
+    if (site === sites.active()) today.clear();
     downloads.accountChanged(site);
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
@@ -800,6 +801,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     server,
     tips,
     outline: (site, courseId) => model.outline(site, courseId),
+    log: (line) => output.appendLine(line),
   });
   stripRef.refresh = strip.refresh;
   stripRef.accountChanged = strip.accountChanged;

@@ -74,7 +74,11 @@ export function createPtyCore() {
     },
     onInterrupt: (l: () => void) => void interrupts.push(l),
     write: (lines: string[]) => emit(lines.map((l) => `${l}\r\n`).join("")),
-    clear: () => emit("\u001b[2J\u001b[3J\u001b[H"),
+    clear() {
+      // Not opened yet: what is held would be wiped on arrival, so only the newest run is kept.
+      if (held) held = [];
+      emit("\u001b[2J\u001b[3J\u001b[H");
+    },
     handleInput(data: string) {
       // The pty is raw: we echo, edit the line and send it to the program on Enter.
       for (const ch of data) {

@@ -3,6 +3,8 @@ import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 
 import { id } from "../flavour.ts";
+import type { QuizStripMessage, QuizStripModel } from "../quiz-strip-html.ts";
+import { createTips } from "../tips.ts";
 
 // quiz-view imports VS Code itself: stand in the little of it that opening a quiz uses.
 let onCommand: (command: string) => void = () => {};
@@ -10,8 +12,13 @@ let onCommand: (command: string) => void = () => {};
   EventEmitter: class {
     fire() {}
   },
+  Uri: { from: (parts: unknown) => parts },
+  ViewColumn: { One: 1 },
   commands: { executeCommand: async (c: string) => onCommand(c) },
-  window: { tabGroups: { all: [], close: async () => {} } },
+  window: {
+    tabGroups: { all: [], close: async () => {} },
+    showTextDocument: async () => {},
+  },
 };
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -89,4 +96,119 @@ describe("quiz view: All lessons while the quiz is opening", () => {
     it(`during ${command}: the quiz is not read or started`, async () => {
       assert.deepEqual(await leaveAt(command), ["show", "enter focus"]);
     });
+});
+
+/** A quiz of one question, open in the panel. */
+async function openOne(questionType: "single_choice" | "short_answer") {
+  const { createQuizView } = await import("../quiz-view.ts");
+  const kept = new Map<string, unknown>();
+  const tips = createTips({
+    get: <T>(key: string) => kept.get(key) as T | undefined,
+    update: async (key: string, value: unknown) => void kept.set(key, value),
+  });
+  const drawn: QuizStripModel[] = [];
+  let send: (m: QuizStripMessage) => void = () => {};
+  const options = [
+    { id: "o1", text: "a" },
+    { id: "o2", text: "b" },
+  ];
+  const view = createQuizView({
+    api: {
+      get: async (_site: string, path: string) => {
+        if (path.endsWith("/quiz-assignments"))
+          return [{ id: "a", quizTitle: "Arrays", maxAttempts: 2 }];
+        if (path === "/me/quizzes") return { assignments: [] };
+        return [];
+      },
+      post: async () => ({
+        id: "t1",
+        attemptNumber: 1,
+        answers: {},
+        questions: [{ id: "q1", prompt: "Why?", questionType, options }],
+      }),
+      put: async () => ({}),
+    } as never,
+    who: async () => "asha",
+    model: {
+      outline: async () => {
+        throw new Error("offline");
+      },
+    },
+    strip: {
+      showQuiz: (model, press) => {
+        drawn.push(model);
+        send = press;
+      },
+      endQuiz: () => {},
+    },
+    focus: { enter: async () => {} },
+    tips,
+    terminal: { dispose: () => {} } as never,
+    storageRoot: "",
+    nodeVersion: async () => "",
+    showInfo: () => {},
+    showError: () => {},
+    log: () => {},
+  });
+  onCommand = () => {};
+  await view.openQuiz({
+    kind: "quiz",
+    site: "https://a.example.com",
+    courseId: "c",
+    lessonId: "l",
+    quizAssignmentId: "a",
+  });
+  const tipOf = () => {
+    const last = drawn.at(-1)!;
+    return last.kind === "question" ? last.tip?.id : undefined;
+  };
+  assert.equal(drawn.at(-1)!.kind, "question");
+  return {
+    view,
+    tips,
+    drawn,
+    send: (m: QuizStripMessage) => send(m),
+    tipOf,
+    keysKnown: () => !tips.for({ in: "quiz", choices: true }),
+  };
+}
+
+describe("quiz view: the keys tip", () => {
+  it("a number key on the page marks it done", async () => {
+    const t = await openOne("single_choice");
+    assert.equal(t.tipOf(), "keys");
+    t.send({ type: "pick", n: 1, key: true });
+    assert.ok(t.keysKnown());
+    assert.equal(t.tipOf(), undefined);
+  });
+
+  it("a number key in the code editor does too", async () => {
+    const t = await openOne("single_choice");
+    t.view.pickKey(0);
+    assert.ok(t.keysKnown());
+  });
+
+  it("a click does not", async () => {
+    const t = await openOne("single_choice");
+    t.send({ type: "pick", n: 1 });
+    assert.ok(!t.keysKnown());
+    assert.equal(t.tipOf(), "keys");
+  });
+
+  it("Show tips again draws the page only when its tip changes", async () => {
+    const written = await openOne("short_answer");
+    const before = written.drawn.length;
+    await written.tips.again();
+    written.view.redraw();
+    // A redraw would wipe the answer being typed.
+    assert.equal(written.drawn.length, before);
+
+    const choice = await openOne("single_choice");
+    await choice.tips.done("keys");
+    choice.view.redraw();
+    assert.equal(choice.tipOf(), undefined);
+    await choice.tips.again();
+    choice.view.redraw();
+    assert.equal(choice.tipOf(), "keys");
+  });
 });

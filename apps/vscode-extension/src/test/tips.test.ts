@@ -92,5 +92,8 @@ describe("tips", () => {
     assert.equal(await tips.labOpened("a"), 1);
     assert.equal(await tips.labOpened("b"), 2);
     assert.equal(await createTips(kept).labOpened("a"), 2);
+    // Only whether there are two is ever asked: the list stops growing.
+    assert.equal(await tips.labOpened("c"), 2);
+    assert.deepEqual(kept.get<string[]>("veolms.tipsLabs"), ["a", "b"]);
   });
 });

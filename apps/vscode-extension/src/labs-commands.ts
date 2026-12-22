@@ -17,8 +17,8 @@ import {
   checkNode,
   folderOf,
   isRunnable,
+  nodeStopped,
   runCommand,
-  RunStopped,
   showLab,
   UNSAFE_NAME,
 } from "./lab-run.ts";
@@ -58,6 +58,8 @@ export interface LabsDeps {
   showInfo(message: string): void;
   showError(message: string): void;
   log(line: string): void;
+  /** The logo on the "Run with Node" terminal. */
+  terminalIcon: vscode.Uri;
   /** Opens the lab's page beside its files. */
   openRunTests(args: OpenArgs): Promise<void>;
   /** What Run & check needs from outside; the lab's own files come from here. */
@@ -179,11 +181,30 @@ export function createLabs(deps: LabsDeps) {
   async function makeFolder(): Promise<void> {
     if (folderPaths().length > 0)
       return showInfo("You already have a folder open. Your labs go there.");
+    const action: PendingSetup = { kind: "start" };
     try {
-      await openPracticeFolder({ kind: "start" });
+      await openPracticeFolder(action);
     } catch (error) {
-      showError(reason(error));
+      if (!(error instanceof OpenFileError)) return showError(reason(error));
+      const choose = "Choose a folder";
+      if (
+        (await vscode.window.showErrorMessage(error.message, choose)) === choose
+      )
+        await chooseFolder(action);
     }
+  }
+
+  /** The learner picks the folder; the request carries on after the reload. */
+  async function chooseFolder(action: PendingSetup): Promise<void> {
+    const [picked] =
+      (await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        openLabel: "Open Folder",
+      })) ?? [];
+    // Cancel saves nothing: another window must not pick the request up.
+    if (picked) await openFolderFor(action, picked);
   }
 
   /** The folder labs go in; with none open, offers to make or choose one and carries on after the reload. */
@@ -202,16 +223,7 @@ export function createLabs(deps: LabsDeps) {
         choose,
       );
       if (choice === make) await openPracticeFolder(action);
-      if (choice !== choose) return undefined;
-      const [picked] =
-        (await vscode.window.showOpenDialog({
-          canSelectFolders: true,
-          canSelectFiles: false,
-          canSelectMany: false,
-          openLabel: "Open Folder",
-        })) ?? [];
-      // Cancel saves nothing: another window must not pick the request up.
-      if (picked) await openFolderFor(action, picked);
+      if (choice === choose) await chooseFolder(action);
       return undefined;
     }
     if (paths.length === 1) return paths[0];
@@ -490,6 +502,7 @@ export function createLabs(deps: LabsDeps) {
       terminal = vscode.window.createTerminal({
         name: FLAVOUR.displayName,
         cwd: folder,
+        iconPath: deps.terminalIcon,
       });
       terminals.set(folder, terminal);
     }
@@ -564,11 +577,7 @@ export function createLabs(deps: LabsDeps) {
 
   const nodeAt = async (file: string) => {
     const check = await checkNode({ exec: nodeVersion }, file);
-    if (!check.ok)
-      throw new RunStopped(
-        check.message,
-        check.link ? { label: "Download Node.js", url: check.link } : undefined,
-      );
+    if (!check.ok) throw nodeStopped(check);
     return "node";
   };
   const runCheckNow = createRunCheck({

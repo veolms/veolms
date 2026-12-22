@@ -339,7 +339,8 @@ describe("continueAtClick and createContinue", () => {
 
   it("before anything was opened, offers to start the only course's first lab", async () => {
     const t = first(async () => "only");
-    assert.deepEqual(await t.c.row(SITE), { title: "A", start: true });
+    // The course list on screen hands the row its only course.
+    assert.deepEqual(await t.c.row(SITE, "only"), { title: "A", start: true });
     assert.deepEqual(t.asked, ["read only"]);
     const action = await t.c.click(SITE);
     assert.equal(action?.command, "openLab");
@@ -348,6 +349,17 @@ describe("continueAtClick and createContinue", () => {
       t.a.assignmentId,
     );
     assert.deepEqual(t.asked, ["read only", "fresh only"]);
+  });
+
+  it("the row never reads the course list itself", async () => {
+    let lists = 0;
+    const t = first(async () => {
+      lists++;
+      return "only";
+    });
+    assert.equal(await t.c.row(SITE), undefined);
+    await t.c.row(SITE, "only");
+    assert.equal(lists, 0);
   });
 
   it("with no single course, or a list that fails, reads and offers nothing", async () => {

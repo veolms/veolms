@@ -217,7 +217,7 @@ body{margin:0;padding:0}
 /* quiz */
 .nat .ask{font-weight:600;white-space:pre-wrap}
 .nat code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
-.nat .post.answer{max-width:560px;height:90px}
+.nat .post.answer{max-width:560px;height:90px;font:inherit}
 .nat .opts{display:grid;gap:4px;max-width:560px}
 .nat .opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;border-radius:4px;border:1px solid var(--vscode-input-border,var(--vscode-widget-border));background:none;text-align:start;cursor:pointer}
 .nat .opt:hover{background:var(--vscode-list-hoverBackground)}
@@ -342,10 +342,10 @@ function checkLine(r: CheckRow, i: number, entry?: string): string {
   );
 }
 
-const lockedHint = ({ n, left = 0 }: HintRow) => {
+const lockedHint = ({ n, left = 0, counted }: HintRow) => {
   const tries = left === 1 ? "try" : "tries";
   return n === 1
-    ? `A hint opens after ${left} wrong ${tries}`
+    ? `A hint opens after ${left} ${counted ? "more " : ""}wrong ${tries}`
     : `Hint ${n} opens after ${left} more ${tries}`;
 };
 
@@ -450,7 +450,7 @@ export const button = (press: string, words: string, second = true) =>
 
 /** The panel's first line: the logo, what this is, and the place in it. */
 export const whoLine = (logo: string, title: string, place?: string) =>
-  `<div class="who"><span class="logo">${logo}</span><h1>${esc(title)}</h1>${place ? `<span>${esc(place)}</span>` : ""}</div>`;
+  `<div class="who"><span class="logo">${logo}</span><h1 title="${esc(title)}">${esc(title)}</h1>${place ? `<span>${esc(place)}</span>` : ""}</div>`;
 
 export const tipBox = (tip?: { text: string }) =>
   tip

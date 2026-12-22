@@ -1,5 +1,7 @@
 import { extname, isAbsolute, relative, sep } from "node:path";
 
+import { NO_NODE } from "./node-ready.ts";
+
 const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 const TYPESCRIPT = new Set([".ts", ".mts", ".cts"]);
 
@@ -71,12 +73,7 @@ export async function checkNode(
   try {
     version = (await deps.exec("node", ["--version"])).trim();
   } catch {
-    return {
-      ok: false,
-      message:
-        "Node.js is not on this computer yet. Install it, then close and reopen VS Code.",
-      link: "https://nodejs.org",
-    };
+    return { ok: false, message: NO_NODE, link: "https://nodejs.org" };
   }
   if (TYPESCRIPT.has(extname(file).toLowerCase()) && !nodeSupportsTs(version))
     return {
@@ -85,6 +82,13 @@ export async function checkNode(
     };
   return { ok: true };
 }
+
+/** A failed Node check as the reason a run stops. */
+export const nodeStopped = (check: Extract<NodeCheck, { ok: false }>) =>
+  new RunStopped(
+    check.message,
+    check.link ? { label: "Download Node.js", url: check.link } : undefined,
+  );
 
 /**
  * Opening a lab shows its entry file. Only a lab that is not node or function

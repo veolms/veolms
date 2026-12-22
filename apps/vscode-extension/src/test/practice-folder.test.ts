@@ -42,6 +42,22 @@ describe("practice folder", () => {
     );
   });
 
+  it("says to choose another when the folder cannot be made", async () => {
+    // Inside a file: not the "already a file" case, any other error.
+    await writeFile(join(home, "plain"), "x");
+    await assert.rejects(
+      makePracticeFolder(join(home, "plain"), "ProCodrr"),
+      (error) => {
+        assert.ok(error instanceof OpenFileError);
+        assert.equal(
+          error.message,
+          "The folder could not be made. Choose a folder instead.",
+        );
+        return true;
+      },
+    );
+  });
+
   it("says so when a file has that name", async () => {
     await writeFile(join(home, "ProCodrr"), "mine");
     await assert.rejects(makePracticeFolder(home, "ProCodrr"), (error) => {

@@ -158,11 +158,14 @@ export interface TreeDeps {
   who?(site: string): Promise<string | undefined>;
   /**
    * The item to pick up where the learner stopped, or with `start` the first lab, if any:
-   * shown as the first row.
+   * shown as the first row. `only` is the id of the one course in the list being drawn.
    */
   continueRow?(
     site: string,
+    only: string | undefined,
   ): Promise<{ title: string; start: boolean } | undefined>;
+  /** Told of each outline the site answered with (never of a saved copy). */
+  loaded?(outline: EditorOutline): void;
   /** The last "Download for offline" result for a section (until VS Code restarts), shown on its row. */
   sectionNote?(site: string, sectionId: string): string | undefined;
   /** Titles that the last download for that section could not get: the row's tooltip. */
@@ -205,6 +208,7 @@ export function createTreeModel({
   sectionNote,
   sectionFailed,
   fixedSite,
+  loaded,
 }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
@@ -252,7 +256,10 @@ export function createTreeModel({
       online = false;
     }
     // A saved copy is not remembered, so the next refresh asks the server again.
-    if (online) outlines.set(key, fresh);
+    if (online) {
+      outlines.set(key, fresh);
+      loaded?.(fresh);
+    }
     const labs = hasLabs(fresh);
     const progress = progressOf(fresh.sections.flatMap((s) => s.lessons));
     if (
@@ -326,7 +333,9 @@ export function createTreeModel({
           courseRows.set(`${site}|${course.id}`, row);
           return row;
         });
-        const next = await continueRow?.(site).catch(() => undefined);
+        // Handed over, not read again: offline the list is not remembered.
+        const only = list.length === 1 ? list[0]!.id : undefined;
+        const next = await continueRow?.(site, only).catch(() => undefined);
         return next
           ? [
               {
@@ -580,7 +589,7 @@ export function createTreeModel({
     cachedOutline,
     children,
     describe,
-    /** The course id when the learner has exactly one; reads the list if the view has not yet. */
+    /** For a click: the course id when the learner has exactly one; reads the list if it is not remembered. */
     async onlyCourse(site: string): Promise<string | undefined> {
       const list = await courseList(site);
       return list.length === 1 ? list[0]!.id : undefined;

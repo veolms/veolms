@@ -103,7 +103,7 @@ describe("strip html", () => {
     const out = html(model({ position: "Lab 1 of 3", state: failedRun() }));
     assert.match(
       out,
-      /<h1>Answer \/health with JSON<\/h1><span>Lab 1 of 3<\/span>/,
+      /<h1 title="Answer \/health with JSON">Answer \/health with JSON<\/h1><span>Lab 1 of 3<\/span>/,
     );
     assert.match(out, /Reply to GET \/health\./);
     assert.match(out, /data-type="task">Read the whole task</);
@@ -118,7 +118,7 @@ describe("strip html", () => {
     assert.deepEqual(marks(out), [0, 2, 0]);
     // The rows say it: no score, no bar.
     assert.doesNotMatch(out, /checks passed|class="seg/);
-    const order = ["<h1>", "Reply to GET", 'id="run"', "Adds 2 and 3"].map(
+    const order = ["<h1 ", "Reply to GET", 'id="run"', "Adds 2 and 3"].map(
       (x) => out.indexOf(x),
     );
     assert.deepEqual(
@@ -499,6 +499,20 @@ describe("strip html", () => {
       assert.match(
         helped({ hints: [{ n: 1, left: 2 }] }),
         /A hint opens after 2 wrong tries</,
+      );
+    });
+
+    it("says more once a failed try is counted", () => {
+      const locked = (left: number) =>
+        helped({ hints: [{ n: 1, left, counted: true }] });
+      assert.match(locked(2), /A hint opens after 2 more wrong tries</);
+      assert.match(locked(1), /A hint opens after 1 more wrong try</);
+    });
+
+    it("a cut title can be read whole, escaped", () => {
+      assert.match(
+        html(model({ title: 'Say "hi" <now>' })),
+        /<h1 title="Say &quot;hi&quot; &lt;now&gt;">/,
       );
     });
 

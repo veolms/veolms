@@ -60,10 +60,11 @@ export function createTips(memento: {
     async again(): Promise<void> {
       await memento.update(DONE, undefined);
     },
-    /** Remembers this lab as opened; how many different labs that makes. */
+    /** Remembers this lab as opened; how many different labs that makes, counted up to two. */
     async labOpened(labKey: string): Promise<number> {
       const labs = memento.get<string[]>(LABS) ?? [];
-      if (labs.includes(labKey)) return labs.length;
+      // Only whether there are two is ever asked.
+      if (labs.length >= 2 || labs.includes(labKey)) return labs.length;
       await memento.update(LABS, [...labs, labKey]);
       return labs.length + 1;
     },

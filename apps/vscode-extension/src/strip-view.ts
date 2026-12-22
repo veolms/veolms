@@ -72,6 +72,7 @@ export interface StripDeps {
   /** The learner's own server, started from the "Send a request" box. */
   server: MyServer;
   tips: Tips;
+  log(line: string): void;
 }
 
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
@@ -494,10 +495,20 @@ export function createStripView(deps: StripDeps) {
       const file = join(run.folder, at.file);
       // The file's name comes from the server: it must lie inside the lab folder.
       if (!folderOf(file, [run.folder])) return;
-      await vscode.window.showTextDocument(vscode.Uri.file(file), {
-        viewColumn: columnOf(file, vscode.window.tabGroups.all),
-        selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
-      });
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.file(file), {
+          viewColumn: columnOf(file, vscode.window.tabGroups.all),
+          selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
+        });
+      } catch (error) {
+        deps.log(`Could not open ${file}: ${String(error)}`);
+        note.set(
+          current.labKey,
+          await deps.attempts.who(current.labKey),
+          "That file is not there any more.",
+        );
+        await render();
+      }
     } else if (m.type === "lessons") {
       await vscode.commands.executeCommand(id("leaveFocus"));
       await vscode.commands.executeCommand(id("showView"));
@@ -563,13 +574,16 @@ export function createStripView(deps: StripDeps) {
     const cur = current;
     if (!cur) return;
     const who = await deps.attempts.who(cur.labKey);
-    const picked = await vscode.window.showQuickPick(
-      (await deps.attempts.list(cur.labKey, who)).map((a) => ({
-        ...attemptItem(a),
-        n: a.n,
-      })),
-      { title: "Your attempts" },
-    );
+    const items = (await deps.attempts.list(cur.labKey, who)).map((a) => ({
+      ...attemptItem(a),
+      n: a.n,
+    }));
+    const picked = await vscode.window.showQuickPick(items, {
+      title: "Your attempts",
+      ...(!items.length && {
+        placeHolder: "No attempts yet. Press Run & check.",
+      }),
+    });
     const lab = await labFor(cur);
     if (!picked || !lab) return;
     // The list was for the lab and the account on screen then.

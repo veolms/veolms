@@ -101,11 +101,20 @@ describe("decorationFor", () => {
     assert.equal(decorationFor(uri(a, 1), r), undefined);
   });
 
-  it("lets a fresh failing result win over an older done mark", () => {
+  it("adds no badge to a passed lab, also when a later run fails", () => {
     const r = createLabResults();
     const a = args();
     r.set(a, 0, 2);
-    assert.equal(decorationFor(uri(a, 1), r)?.badge, "2");
+    assert.equal(decorationFor(uri(a, 1), r), undefined);
+    // As VS Code writes the row's address back: the "=" is encoded.
+    assert.equal(
+      decorationFor(uri(a, 1).replace("done=", "done%3D"), r),
+      undefined,
+    );
+    assert.equal(
+      decorationFor(uri(a, 0).replace("done=", "done%3D"), r)?.badge,
+      "2",
+    );
   });
 
   it("shows nothing for an unknown lab, or another kind of address", () => {

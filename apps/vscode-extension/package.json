@@ -99,7 +99,7 @@
           {
             "id": "signIn",
             "title": "Sign in",
-            "description": "Use the same account as on the website. Your browser opens, then brings you back here.\n[Sign in](command:veolms.signIn)",
+            "description": "Use the same account as on the website. Your browser opens, then brings you back here.\n[Sign in to VeoLMS](command:veolms.signIn)",
             "media": {
               "svg": "media/walkthrough/sign-in.svg",
               "altText": "Look for this logo: your courses are always one click away, in the bar on the left."

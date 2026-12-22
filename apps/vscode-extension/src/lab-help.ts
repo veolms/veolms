@@ -31,7 +31,13 @@ export function labPassed(
   );
 }
 
-export type HintRow = { n: number; body?: string; left?: number };
+export type HintRow = {
+  n: number;
+  body?: string;
+  left?: number;
+  /** A failed try already counts toward `left`. */
+  counted?: boolean;
+};
 
 export function hintRows(
   hints: CodingHint[],
@@ -41,7 +47,11 @@ export function hintRows(
   return hints.map((h, i) =>
     passed || failed >= h.unlockAfterFailedSubmits
       ? { n: i + 1, body: h.body }
-      : { n: i + 1, left: h.unlockAfterFailedSubmits - failed },
+      : {
+          n: i + 1,
+          left: h.unlockAfterFailedSubmits - failed,
+          ...(failed > 0 && { counted: true }),
+        },
   );
 }
 

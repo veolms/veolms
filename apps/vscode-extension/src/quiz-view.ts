@@ -162,10 +162,16 @@ export function createQuizView(deps: QuizViewDeps) {
     return { ...model, tip: deps.tips.for({ in: "quiz", choices }) };
   }
 
+  const tipOf = (model: QuizStripModel) =>
+    model.kind === "question" ? model.tip?.id : undefined;
+
   /** Draws the page again, for a tip that has gone or come back. */
   function redraw(): void {
     if (!last) return;
-    last = withTip(last);
+    const next = withTip(last);
+    // A new page wipes an answer being typed: only a changed tip is worth that.
+    if (tipOf(next) === tipOf(last)) return;
+    last = next;
     deps.strip.showQuiz(last, send);
   }
 

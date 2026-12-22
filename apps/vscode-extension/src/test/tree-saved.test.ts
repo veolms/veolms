@@ -5,6 +5,7 @@ import type { z } from "zod";
 
 import { ApiError } from "../api.ts";
 import { labLocations } from "../lab-layout.ts";
+import { createContinue } from "../last-opened.ts";
 import type { SavedOutlines } from "../saved-outline.ts";
 import { createTreeModel } from "../tree-model.ts";
 
@@ -239,5 +240,70 @@ describe("tree with a saved copy", () => {
     fail = true;
     const kids = await model.children(row!);
     assert.equal(kids[0]!.kind, "message");
+  });
+});
+
+describe("offline, the list and its first row", () => {
+  it("one draw asks the server for the course list once", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    let asked = 0;
+    const continuing = createContinue({
+      who: async () => "a",
+      last: () => undefined,
+      onlyCourse: (site) => model.onlyCourse(site),
+      cachedOutline: (site, id) => model.cachedOutline(site, id),
+      outline: (site, id, fresh) => model.outline(site, id, fresh),
+      quizPassed: async () => undefined,
+    });
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      continueRow: (site: string, only?: string) => continuing.row(site, only),
+      api: {
+        get: async (_s: string, path: string) => {
+          if (path === "/editor/courses") asked++;
+          throw new ApiError(0, "offline");
+        },
+      },
+    } as never);
+    const [first] = await model.children(undefined);
+    assert.equal(model.describe(first!).label, "Start: Lab");
+    assert.equal(asked, 1);
+    await model.children(undefined);
+    assert.equal(asked, 2);
+  });
+});
+
+describe("an outline the site answered with", () => {
+  it("is told to the listener; a saved copy is not", async () => {
+    const saved = memory();
+    const told: unknown[] = [];
+    let down = false;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      loaded: (outline: unknown) => void told.push(outline),
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) => {
+          if (down) throw new ApiError(0, "offline");
+          return schema.parse(outlineOf([lesson()]));
+        },
+      },
+    } as never);
+    await model.outline(SITE, course.id);
+    assert.equal(told.length, 1);
+    down = true;
+    await model.outline(SITE, course.id, true);
+    assert.equal(told.length, 1);
   });
 });

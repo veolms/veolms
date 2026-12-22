@@ -12,7 +12,7 @@ import { ApiError, WrongAccountError } from "../api.ts";
 import { mayMove, type Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
-import { checkNode, RunStopped, showLab } from "../lab-run.ts";
+import { checkNode, nodeStopped, showLab } from "../lab-run.ts";
 import { createOutbox } from "../outbox.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
@@ -585,10 +585,7 @@ const noNode = async (): Promise<string> => {
     "main.js",
   );
   assert.ok(!check.ok);
-  throw new RunStopped(check.message, {
-    label: "Download Node.js",
-    url: check.link!,
-  });
+  throw nodeStopped(check);
 };
 const BROKEN = async () => ({ results: [], durationMs: 1, error: "boom" });
 

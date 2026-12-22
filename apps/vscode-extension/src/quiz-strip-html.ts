@@ -136,7 +136,7 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
 
   const hint = written
     ? ""
-    : `<p class="dim">${many ? "Pick all that apply" : "Pick one"}. Keys 1 to ${Math.min(q.options.length, 4)} also pick.</p>`;
+    : `<p class="dim">${many ? "Pick all that apply" : "Pick one"}.</p>`;
   const input = written
     ? `<label class="dim" for="answer">Your answer</label>
 <textarea class="post answer" id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
@@ -209,13 +209,15 @@ function resultBody(m: Extract<QuizStripModel, { kind: "result" }>) {
       `${promptHtml(splitPrompt(a.prompt).text || `Question ${i + 1}`)}<small class="plain">${a.isCorrect ? "Right" : "Not right yet"}</small>`,
     ),
   );
-  const actions = [
-    m.next
-      ? button('data-type="nextLab"', `Next: ${esc(m.next.title)}`, false)
-      : "",
-    m.canRetry ? button('data-type="retry"', "Try again") : "",
-    ALL_LESSONS,
-  ];
+  // After a failed try with tries left, trying again is the way on.
+  const again = !r.passed && m.canRetry;
+  const retry = m.canRetry
+    ? button('data-type="retry"', "Try again", !again)
+    : "";
+  const next = m.next
+    ? button('data-type="nextLab"', `Next: ${esc(m.next.title)}`, again)
+    : "";
+  const actions = [...(again ? [retry, next] : [next, retry]), ALL_LESSONS];
   return `${whoLine(m.logo, m.title, `Attempt ${r.attemptNumber}`)}
 <div class="cols${rows.length ? "" : " one"}"><div class="col">
 <p role="status"><b>${r.passed ? "Passed" : "Not passed yet"}, ${got}.</b></p>

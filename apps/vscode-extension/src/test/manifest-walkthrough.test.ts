@@ -39,7 +39,7 @@ describe("the Get started page", () => {
     assert.deepEqual(
       stepsOf(pro).map((s) => s.description),
       [
-        "Use the same account as on procodrr.com. Your browser opens, then brings you back here.\n[Sign in](command:procodrr.signIn)",
+        "Use the same account as on procodrr.com. Your browser opens, then brings you back here.\n[Sign in to ProCodrr](command:procodrr.signIn)",
         "Your labs are saved here. VS Code will ask if you trust the folder. It is your own, so choose Yes.\n[Make it for me](command:procodrr.makeFolder)",
         "Node.js runs your code. Many computers do not have it yet.\n[Check now](command:procodrr.checkNode)\n[Download Node.js](https://nodejs.org)",
         "Write a few lines, press Run & check, and see what passed.\n[Open my first lab](command:procodrr.continue)",
@@ -47,7 +47,7 @@ describe("the Get started page", () => {
     );
     assert.equal(
       stepsOf(veo)[0].description,
-      "Use the same account as on the website. Your browser opens, then brings you back here.\n[Sign in](command:veolms.signIn)",
+      "Use the same account as on the website. Your browser opens, then brings you back here.\n[Sign in to VeoLMS](command:veolms.signIn)",
     );
   });
 
