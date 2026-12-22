@@ -1238,6 +1238,9 @@ export default function AcademyLayout() {
                 refreshPlaybackToken:
                   registration.playerProps.refreshPlaybackToken ??
                   existing.playerProps.refreshPlaybackToken,
+                // The player already has all it needs: left "pending", it was swapped
+                // for the waiting surface and started again (black for a second).
+                playbackBootstrapPending: false,
               },
             }
           : registration;
