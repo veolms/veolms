@@ -54,13 +54,13 @@ void test("who to send to, and what to say", () => {
     [
       "Tell Rahul Sharma that his video is fixed",
       "Rahul Sharma",
-      "His video is fixed",
+      "Your video is fixed",
     ],
     ["message @rahul: your refund is done", "@rahul", "Your refund is done"],
     ["Please let Ann know that class is at 5", "Ann", "Class is at 5"],
     ["send a message to a.b@x.com saying hi", "a.b@x.com", "Hi"],
     ["send Rahul a message: hello", "Rahul", "Hello"],
-    ["tell rahul his video is fixed", "rahul", "His video is fixed"],
+    ["tell rahul his video is fixed", "rahul", "Your video is fixed"],
     ["message Rahul Sharma", "Rahul Sharma", ""],
   ];
   for (const [text, to, body] of cases) {
