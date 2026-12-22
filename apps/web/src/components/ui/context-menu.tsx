@@ -7,6 +7,18 @@ import { useScreenEdgePadding } from "../../shell/useScreenEdgePadding";
 
 export type ContextMenuAnchor = ContextMenuPrimitive.Positioner.Props["anchor"];
 
+type DismissThen = (afterDismiss: () => void) => void;
+
+const ContextMenuDismissContext = React.createContext<DismissThen | null>(null);
+
+/**
+ * Closes the context menu the caller is in, then runs `afterDismiss` once the
+ * menu's history entry is gone. An item that navigates must go through this.
+ */
+export function useContextMenuDismissThen(): DismissThen {
+  return React.useContext(ContextMenuDismissContext) ?? ((run) => run());
+}
+
 function ContextMenu({
   open: openProp,
   defaultOpen = false,
@@ -20,7 +32,7 @@ function ContextMenu({
     null,
   );
 
-  useBackDismiss({
+  const dismissThen = useBackDismiss({
     open,
     onDismiss: () => menuActionsRef.current?.close(),
   });
@@ -51,13 +63,15 @@ function ContextMenu({
   );
 
   return (
-    <ContextMenuPrimitive.Root
-      data-slot="context-menu"
-      open={open}
-      onOpenChange={handleOpenChange}
-      actionsRef={actionsRef}
-      {...props}
-    />
+    <ContextMenuDismissContext.Provider value={dismissThen}>
+      <ContextMenuPrimitive.Root
+        data-slot="context-menu"
+        open={open}
+        onOpenChange={handleOpenChange}
+        actionsRef={actionsRef}
+        {...props}
+      />
+    </ContextMenuDismissContext.Provider>
   );
 }
 
@@ -168,12 +182,23 @@ const itemClasses =
 
 function ContextMenuItem({
   className,
+  dismissBeforeClick = false,
+  onClick,
   ...props
-}: ContextMenuPrimitive.Item.Props) {
+}: ContextMenuPrimitive.Item.Props & {
+  /** Closes the menu and pops its Back entry before running `onClick` (for items that navigate). */
+  dismissBeforeClick?: boolean;
+}) {
+  const dismissThen = useContextMenuDismissThen();
   return (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       className={cn(itemClasses, className)}
+      onClick={
+        dismissBeforeClick && onClick
+          ? (event) => dismissThen(() => onClick(event))
+          : onClick
+      }
       {...props}
     />
   );

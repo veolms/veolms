@@ -104,6 +104,8 @@ interface CoursesPageProps {
   ) => void;
   onNavigatePage: NavigateTo;
   onNavigateBack?: () => void;
+  /** Destination URL for `onNavigateBack`. */
+  navigateBackPath?: string;
   /** The menu page `onNavigateBack` returns to, as the menu names it. */
   navigateBackSection?: string;
   onExitSettings?: () => void;
@@ -157,6 +159,7 @@ export function CoursesPage({
   onOpenCourse,
   onNavigatePage,
   onNavigateBack,
+  navigateBackPath,
   navigateBackSection,
   onExitSettings,
   showPageBackButton = false,
@@ -1105,6 +1108,7 @@ export function CoursesPage({
     initialGuestHomeCopy,
     initialGuestHomePage,
     initialPublishedCoursePage,
+    navigateBackPath,
     navigateBackSection,
     onExitSettings,
     onNavigateBack,

@@ -1,5 +1,5 @@
 /* lilac palette - dark mode. */
-:root[data-palette="lilac"] {
+:root:not([data-theme="light"])[data-palette="lilac"] {
   --canvas: #1d1823;
   --header: #1c171f;
   --surface: #32283c;
@@ -30,7 +30,7 @@
   --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="lilac"] {
+:root:not([data-theme="light"])[data-high-contrast="true"][data-palette="lilac"] {
   --text: #fff8ff;
   --text-secondary: #eadbef;
   --muted: #bea9c5;

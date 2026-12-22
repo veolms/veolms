@@ -9,6 +9,8 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { resolveLearningBackgroundSurface } from "../learningPagePreview";
+import { getLearningReturnLocation } from "../learningReturnLocation";
 import {
   VideoProcessingGears,
   describeTimeLeft,
@@ -32,6 +34,7 @@ import type {
 } from "@veolms/contracts";
 import type { CourseVideo } from "../courseContent";
 import {
+  useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
 } from "../../native-bridge";
@@ -600,6 +603,7 @@ export function LessonVideoPlayer({
   protectedPlayback = false,
 }: LessonVideoPlayerProps) {
   const nativeScreenHandlers = useNativeMediaScreenHandlers();
+  const haptic = useHaptics();
   // Inside the app, the player's volume is the phone's media volume (see
   // useNativeMediaVolume) and the element's volume rests at 1. The saved
   // volume is then neither applied (it would change the phone's volume on
@@ -803,6 +807,7 @@ export function LessonVideoPlayer({
         : protectedPlayback,
       segmentToken: playbackBootstrap?.segmentToken,
       segmentTokenExpiresAt: playbackBootstrap?.segmentTokenExpiresAt,
+      pathToken: playbackBootstrap?.pathToken,
       inlinedMasterManifest: playbackBootstrap?.inlinedMasterManifest,
       subtitles: playbackBootstrap?.subtitles,
       refreshSegmentToken:
@@ -1610,8 +1615,15 @@ export function LessonVideoPlayer({
         return;
       }
     }
+    // The shrink reveals the page behind the video. A page with no preview
+    // (the chat) is black there: the video shrank over nothing and the page
+    // came a second later, after it had been built. Go straight to it.
+    if (!resolveLearningBackgroundSurface(getLearningReturnLocation().path)) {
+      minimizePlayer();
+      return;
+    }
     minimizeGesture.animateMinimize();
-  }, [minimizeGesture, onMinimize]);
+  }, [minimizeGesture, minimizePlayer, onMinimize]);
 
   // A reading lesson stands where the video would, on the surface of a
   // lesson with no video, and goes full screen on its own.
@@ -2318,6 +2330,7 @@ export function LessonVideoPlayer({
       swipeAdjustments={presentation === "full" ? "fullscreen" : "off"}
       {...nativeScreenHandlers}
       systemVolume={nativeVolume}
+      onHaptic={haptic}
       zoomOverflowBoundary={
         presentation === "full" && mobileLandscapeFullscreen
           ? "shell"
@@ -2376,6 +2389,8 @@ export function LessonVideoPlayer({
             // is in the middle, so its room starts a little above their
             // lower edge.
             contentClassName="z-40 top-9! bottom-20!"
+            // Nothing of the full player's is in the room's top corners.
+            fullWidth
             // The drawing takes whatever height the title and the action
             // leave in that room (`cqh` is the room's own height), so it is
             // as large as the player allows at every size: 5rem to 10rem

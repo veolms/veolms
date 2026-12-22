@@ -1,4 +1,5 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import type {
   SupportAdminTicketSummary,
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { PageHeading } from "../../components/PageHeading";
 import { TimeAgo } from "../../components/TimeAgo";
 import { DiscussionAvatar } from "../../learning/DiscussionAvatar";
@@ -41,6 +43,7 @@ import {
 } from "../supportCatalog";
 import { supportInboxPageClasses } from "../supportLayout";
 import { SupportSelect } from "../SupportSelect";
+import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
 import { StaffTicketPanel } from "./StaffTicketPanel";
 import {
@@ -92,6 +95,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
   const [assignee, setAssignee] = useState<string>(ANYONE);
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const team = useSupportTeam(canManage);
+  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
   // Filters belong to one tab.
   useEffect(() => {
     setStatus(kind === "problem" ? ACTIVE : ALL);
@@ -159,15 +163,31 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
           title="Support"
           description="Problems reported by learners, and their feedback on ProCodrr."
         />
-        <SearchField
-          value={searchInput}
-          onChange={setSearchInput}
-          label={kind === "problem" ? "Search reports" : "Search feedback"}
-          placeholder="Search by name, email, text or #number"
-          shortcut
-          className="max-w-sm min-w-60"
-        />
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <SearchField
+            value={searchInput}
+            onChange={setSearchInput}
+            label={kind === "problem" ? "Search reports" : "Search feedback"}
+            placeholder="Search by name, email, text or #number"
+            shortcut
+            className="max-w-sm min-w-60 max-sm:flex-1"
+          />
+          {canManage ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setAutoAssignOpen(true)}
+              className={filterTriggerClasses}
+            >
+              <UsersThree size={16} weight="duotone" aria-hidden="true" />
+              Auto-assign
+            </button>
+          ) : null}
+        </div>
       </div>
+      {autoAssignOpen ? (
+        <AutoAssignPanel onClose={() => setAutoAssignOpen(false)} />
+      ) : null}
 
       <nav
         aria-label="Support"

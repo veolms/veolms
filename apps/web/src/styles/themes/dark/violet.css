@@ -1,5 +1,5 @@
 /* violet palette - dark mode. */
-:root[data-palette="violet"] {
+:root:not([data-theme="light"])[data-palette="violet"] {
   --app-shell: #141516;
   --main-surface: #232526;
   --canvas: #191a1b;

@@ -1,6 +1,6 @@
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useRef } from "react";
-import { FileVideoPlayer } from "../../components/video";
+import { ChatVideoFrame } from "../../chat/ChatVideoFrame";
 import {
   type AttachmentVisualItem,
   getAttachmentCategory,
@@ -73,21 +73,24 @@ export function AttachmentViewerDialog({
       {attachment && visualUrl && (
         <div className="relative flex max-h-[calc(92dvh-var(--app-inset-top)-var(--app-inset-bottom))] max-w-[calc(94vw-var(--app-inset-left)-var(--app-inset-right))] items-center justify-center">
           {isVideo ? (
-            // The app's player, at the video's shape inside the screen.
+            // The app's player, at the video's own shape inside the screen (same as Chat).
             <div
-              className="aspect-video w-[min(calc(92vw-var(--app-inset-left)-var(--app-inset-right)),calc((88dvh-var(--app-inset-top)-var(--app-inset-bottom))*16/9))] overflow-hidden rounded-xl bg-black shadow-2xl"
+              className="h-[calc(88dvh-var(--app-inset-top)-var(--app-inset-bottom))] w-[calc(92vw-var(--app-inset-left)-var(--app-inset-right))] overflow-hidden"
               onKeyDown={(event) => {
                 // Esc still closes the dialog; the player's own keys stay
                 // inside it.
                 if (event.key !== "Escape") event.stopPropagation();
               }}
             >
-              <FileVideoPlayer
+              <ChatVideoFrame
                 src={visualUrl}
                 mimeType={attachment.mimeType}
                 title={attachment.fileName}
+                width={attachment.width}
+                height={attachment.height}
                 autoPlay
-                downloadUrl={attachment.localPreviewUrl ? null : visualUrl}
+                downloadUrl={attachment.localPreviewUrl ? undefined : visualUrl}
+                className="overflow-hidden rounded-xl bg-black shadow-2xl"
               />
             </div>
           ) : (

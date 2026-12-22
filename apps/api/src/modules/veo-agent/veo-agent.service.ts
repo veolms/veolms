@@ -1,0 +1,1765 @@
+import { createHash } from "node:crypto";
+
+import {
+  VEO_AGENT_LIMITS,
+  supportCategoryFitsKind,
+  taskCategories,
+  type ChatAttachment,
+  type ChatMessage,
+  type SupportTicketCategory,
+  type TaskPerson,
+  type VeoAgentCard,
+  type VeoAgentEditRequest,
+  type VeoAgentInfoResponse,
+  type VeoAgentQuestion,
+} from "@veolms/contracts";
+import { VEO_AGENT_USER_ID, type Database } from "@veolms/database";
+import type { Kysely } from "kysely";
+
+import { config } from "../../config.ts";
+import { AppError, httpError } from "../../lib/errors.ts";
+import { createAcademyBrandService } from "../academy/academy-brand.service.ts";
+import type { AiService } from "../ai/index.ts";
+import { findUserById } from "../auth/authentication/authentication.repository.ts";
+import type {
+  AiDecisionAnswer,
+  AiDecisionPart,
+} from "../ai/providers/provider.ts";
+import type { ChatAssistantBridge } from "../chat/index.ts";
+import type { SupportService } from "../support/support.service.ts";
+import { assertRealDay, indiaClock } from "../tasks/tasks.dates.ts";
+import type { TasksService } from "../tasks/tasks.service.ts";
+import {
+  failureText,
+  isTeamOnly,
+  presentCard,
+  renderBody,
+  resultOf,
+  storedDraftOf,
+  type ProposalRow,
+  type StoredAsk,
+  type StoredDraft,
+  type StoredMessage,
+  type StoredResult,
+  type StoredTask,
+  type StoredTicket,
+} from "./veo-agent.cards.ts";
+import {
+  PROMPT_VERSION,
+  buildInput,
+  buildQuestions,
+  buildWhoQuestion,
+  pickWho,
+  understand,
+  type Intent,
+  type Understanding,
+} from "./veo-agent.decisions.ts";
+import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
+import { canEditVeoAgent, veoAgentName } from "./veo-agent.profile.ts";
+import {
+  UNKNOWN_QUESTION,
+  firstNameOf,
+  pickTopic,
+  ticketsReply,
+  topicReply,
+  welcomeText,
+  type Listener,
+  type Topic,
+} from "./veo-agent.replies.ts";
+import * as repo from "./veo-agent.repository.ts";
+import {
+  findDueDate,
+  makeTitle,
+  messageRequest,
+  splitItems,
+  withoutCommand,
+  withoutIntro,
+  withoutSpan,
+} from "./veo-agent.text.ts";
+
+const MB = 1024 * 1024;
+/** How long a file sent without words waits for them. */
+const FILE_WAITS_MS = 30 * 60_000;
+const FILE_TEXT_CHARS = 20_000;
+const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
+const INFRA_CODES = new Set([
+  "AI_DISABLED",
+  "AI_NOT_CONFIGURED",
+  "AI_RATE_LIMITED",
+  "AI_BUDGET_REACHED",
+]);
+
+export interface VeoAgentDeps {
+  database: Kysely<Database>;
+  chat: ChatAssistantBridge;
+  ai: Pick<AiService, "decide" | "decisionsReady">;
+  tasks: TasksService;
+  support: SupportService;
+  logger: { warn: (...args: unknown[]) => void };
+  now?: () => Date;
+}
+
+/** The message the agent is reading, and who sent it. */
+interface Turn {
+  userId: string;
+  roomId: string;
+  /** The message the card comes from: its files come along. */
+  seq: number;
+  /** The message with the words: `seq`, unless a file was sent first. */
+  wordsSeq: number;
+  isTeam: boolean;
+  /** A team member who may write to learners first. */
+  canMessage: boolean;
+  senderName: string;
+  text: string;
+  attachments: ChatAttachment[];
+  directory: TaskPerson[];
+}
+
+type Outcome =
+  | { type: "draft"; draft: StoredTask | StoredTicket | StoredMessage }
+  | { type: "ask"; ask: StoredAsk; question: VeoAgentQuestion }
+  | { type: "chat" };
+
+/** The same text always gives the same uuid, so a retry sends nothing twice. */
+const stableId = (key: string) => {
+  const hex = createHash("sha1").update(key).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+const errorCode = (error: unknown) =>
+  error instanceof AppError ? error.code : "AI_FAILED";
+
+const notFound = () =>
+  httpError(404, "VEO_AGENT_CARD_NOT_FOUND", "I can't find that.");
+
+const conflict = (message: string) =>
+  httpError(409, "VEO_AGENT_CARD_STATE", message);
+
+/**
+ * The Veo Agent: reads what a person writes, asks Jev
+ * closed questions about it, and shows what it understood as a card. Nothing
+ * is made until the person confirms; then the Tasks or Support service makes
+ * it as that person, so every permission check still applies.
+ */
+export function createVeoAgentService(deps: VeoAgentDeps) {
+  const { database, chat, ai, tasks, support, logger } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  const audit = (entry: repo.AuditEntry) =>
+    repo.insertAudit(database, entry).catch((error) => {
+      logger.warn({ err: error }, "veo-agent audit write failed");
+    });
+
+  // ---------------------------------------------------------------- chat
+
+  /** The agent's chat message for a card: written once, edited as it changes. */
+  async function showCard(row: ProposalRow): Promise<ProposalRow> {
+    try {
+      if (row.message_seq === null) {
+        const sent = await chat.send(VEO_AGENT_USER_ID, row.room_id, {
+          clientId: row.id,
+          body: renderBody(row),
+          replyToSeq: Number(row.source_seq),
+        });
+        return await repo.updateProposal(database, row.id, {
+          messageSeq: sent.message.seq,
+        });
+      }
+      await chat.edit(
+        VEO_AGENT_USER_ID,
+        row.room_id,
+        Number(row.message_seq),
+        renderBody(row),
+      );
+    } catch (error) {
+      logger.warn({ err: error }, "veo-agent could not write its message");
+    }
+    return row;
+  }
+
+  async function say(
+    roomId: string,
+    replyTo: number,
+    body: string,
+    id: string,
+  ) {
+    await chat
+      .send(VEO_AGENT_USER_ID, roomId, {
+        clientId: stableId(id),
+        body,
+        replyToSeq: replyTo,
+      })
+      .catch((error) =>
+        logger.warn({ err: error }, "veo-agent could not write its message"),
+      );
+  }
+
+  /** Changes a card, then tells the chat. */
+  async function change(
+    id: string,
+    patch: repo.ProposalPatch,
+  ): Promise<ProposalRow> {
+    const row = await repo.updateProposal(database, id, patch);
+    return await showCard(row);
+  }
+
+  // ------------------------------------------------------------- reading
+
+  async function readMessage(roomId: string, seq: number) {
+    const [message] = await chat.messagesAfter(roomId, seq - 1, 1);
+    return message && message.seq === seq && !message.deleted ? message : null;
+  }
+
+  async function turnOf(
+    userId: string,
+    message: ChatMessage,
+    text: string,
+  ): Promise<Turn> {
+    const isTeam = await tasks.isTeamMember(userId);
+    return {
+      userId,
+      roomId: message.roomId,
+      seq: message.seq,
+      wordsSeq: message.seq,
+      isTeam,
+      canMessage: isTeam && (await chat.isChatStaff(userId)),
+      senderName: message.sender?.name ?? "you",
+      text,
+      attachments: message.attachments,
+      directory: isTeam ? (await tasks.team(userId)).people : [],
+    };
+  }
+
+  /**
+   * Small text files, read as text. Jev reads words only: photos, voice,
+   * video and PDFs are attached as they are, and the person's own words
+   * (the caption) are what gets read.
+   */
+  async function readFiles(turn: Turn) {
+    const fileTexts: Array<{ name: string; text: string }> = [];
+    let skipped = 0;
+    for (const file of turn.attachments) {
+      if (!TEXT_MIMES.test(file.mimeType)) continue;
+      try {
+        const opened = await chat.openFile(
+          VEO_AGENT_USER_ID,
+          turn.roomId,
+          file.id,
+          FILE_TEXT_CHARS * 4,
+        );
+        if (!opened) {
+          skipped += 1;
+          continue;
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of opened.stream) {
+          chunks.push(Buffer.from(chunk as Uint8Array));
+        }
+        fileTexts.push({
+          name: file.name,
+          text: Buffer.concat(chunks)
+            .toString("utf8")
+            .slice(0, FILE_TEXT_CHARS),
+        });
+      } catch (error) {
+        skipped += 1;
+        logger.warn({ err: error }, "veo-agent could not read a file");
+      }
+    }
+    return { fileTexts, skipped };
+  }
+
+  async function decide(
+    turn: Turn,
+    itemText: string,
+    questions: Parameters<AiService["decide"]>[0]["questions"],
+    files: Awaited<ReturnType<typeof readFiles>>,
+  ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
+    return ai.decide({
+      feature: "agent.decide",
+      userId: turn.userId,
+      subjectId: turn.roomId,
+      input: buildInput({
+        sender: turn.isTeam ? "team" : "learner",
+        text: itemText,
+        fileTexts: files.fileTexts,
+      }),
+      questions,
+    });
+  }
+
+  // -------------------------------------------------------- conversation
+
+  async function listenerOf(userId: string): Promise<Listener> {
+    const user = await database
+      .selectFrom("users")
+      .select("display_name")
+      .where("id", "=", userId)
+      .executeTakeFirst();
+    const isTeam = await tasks.isTeamMember(userId);
+    return {
+      firstName: firstNameOf(user?.display_name ?? "") || "there",
+      isTeam,
+      canMessage: isTeam && (await chat.isChatStaff(userId)),
+    };
+  }
+
+  async function answerFor(topic: Topic, userId: string, who: Listener) {
+    const origin = new URL(config.WEB_URL).origin;
+    if (topic === "my_tickets") {
+      return ticketsReply((await support.listMine(userId)).tickets, origin);
+    }
+    return topicReply(topic, who, origin) ?? UNKNOWN_QUESTION;
+  }
+
+  // ------------------------------------------------ messages to learners
+
+  /** A learner this team member may write to, or not. */
+  const mayMessage = async (userId: string, learnerId: string) =>
+    (await tasks.isTeamMember(userId)) &&
+    (await chat.isChatStaff(userId)) &&
+    !(await tasks.isTeamMember(learnerId)) &&
+    (await chat.mayWriteTo(userId, learnerId));
+
+  /**
+   * Who was named: the learners they may write to whose name holds every
+   * word of it. `sure` is false for near misses, which are only offered.
+   */
+  async function findLearners(userId: string, name: string) {
+    if (name.replace(/^@/, "").length < 2) return { people: [], sure: false };
+    const found = [];
+    for (const person of await chat.reachable(userId, name)) {
+      if (!(await tasks.isTeamMember(person.id))) found.push(person);
+      if (found.length >= 30) break;
+    }
+    const wanted = name.toLowerCase().replace(/^@/, "");
+    const exact = found.filter(
+      (person) =>
+        person.username?.toLowerCase() === wanted ||
+        wanted
+          .split(/\s+/)
+          .every((word) => person.display_name.toLowerCase().includes(word)),
+    );
+    // An e-mail matches nobody's name: what the database found is it.
+    const byEmail = /^\S+@\S+\.\S+$/.test(name);
+    const people = (exact.length > 0 ? exact : found).map((person) => ({
+      id: person.id,
+      name: person.display_name,
+      avatarUrl: person.avatar_data_url,
+      username: person.username || null,
+    }));
+    return { people, sure: exact.length > 0 || byEmail };
+  }
+
+  /** The card for a message, or the question still missing from it. */
+  async function resolveMessage(
+    turn: Turn,
+    item: { text: string; preamble: string; index: number },
+    u: Understanding,
+    message: { name: string; to: TaskPerson | null; text: string },
+  ): Promise<Outcome> {
+    const base = {
+      kind: "ask" as const,
+      understanding: u,
+      itemText: item.text,
+      preamble: item.preamble,
+      itemIndex: item.index,
+    };
+    const text = message.text.trim().slice(0, VEO_AGENT_LIMITS.messageMax);
+    let to = message.to;
+    if (!to) {
+      const { people, sure } = await findLearners(turn.userId, message.name);
+      if (people.length === 1 && sure) to = people[0]!;
+      else if (people.length > 0) {
+        const shown = people.slice(0, 8);
+        return {
+          type: "ask",
+          ask: {
+            ...base,
+            awaiting: "recipient",
+            people: shown,
+            message: { to: null, text },
+          },
+          question: {
+            text: "Who do you mean?",
+            options: shown.map((person) => ({
+              id: person.id,
+              label: person.name,
+              hint: person.username ? `@${person.username}` : null,
+            })),
+          },
+        };
+      } else {
+        return {
+          type: "ask",
+          ask: {
+            ...base,
+            awaiting: "recipient_name",
+            people: [],
+            message: { to: null, text },
+          },
+          question: {
+            text: message.name
+              ? `I couldn't find a learner called "${message.name}" that you can message. Type their name, @username or email.`
+              : "Who should I send it to? Type their name, @username or email.",
+            options: [],
+          },
+        };
+      }
+    }
+    if (!text) {
+      return {
+        type: "ask",
+        ask: {
+          ...base,
+          awaiting: "message_text",
+          people: [],
+          message: { to, text },
+        },
+        question: {
+          text: `What should I tell ${to.name}?`,
+          options: [],
+        },
+      };
+    }
+    return { type: "draft", draft: { kind: "message", to, text } };
+  }
+
+  // ------------------------------------------------------------ planning
+
+  const selfOf = (turn: Turn): TaskPerson =>
+    turn.directory.find((person) => person.id === turn.userId) ?? {
+      id: turn.userId,
+      name: turn.senderName,
+      avatarUrl: null,
+    };
+
+  const fallbackTitle = (turn: Turn) => {
+    const first = turn.attachments[0];
+    const label =
+      first?.kind === "audio"
+        ? "Voice note"
+        : first?.kind === "image"
+          ? "Photo"
+          : first?.kind === "video"
+            ? "Video"
+            : first
+              ? "File"
+              : "Request";
+    return `${label} from ${turn.senderName}`;
+  };
+
+  const peopleQuestion = (
+    text: string,
+    people: TaskPerson[],
+    withSelf: boolean,
+  ): VeoAgentQuestion => ({
+    text,
+    options: [
+      ...people.slice(0, 6).map((person) => ({
+        id: person.id,
+        label: person.name,
+        hint: person.username ? `@${person.username}` : null,
+      })),
+      ...(withSelf ? [{ id: "me", label: "Me", hint: null }] : []),
+      { id: "nobody", label: "Nobody yet", hint: null },
+    ].slice(0, 8),
+  });
+
+  /** From the words and the decisions to a card (or one more question). */
+  async function resolve(
+    turn: Turn,
+    item: { text: string; preamble: string; index: number; first: boolean },
+    u: Understanding,
+    picked: { assignee?: TaskPerson | null },
+    files: Awaited<ReturnType<typeof readFiles>>,
+  ): Promise<Outcome> {
+    const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
+    const intent = u.intent;
+    if (intent === "chat") return { type: "chat" };
+    if (intent === "message") {
+      const request = messageRequest(item.text);
+      return await resolveMessage(turn, item, u, {
+        name: request?.to ?? "",
+        to: null,
+        text: request?.body ?? "",
+      });
+    }
+
+    const base = {
+      understanding: u,
+      itemText: item.text,
+      preamble: item.preamble,
+      itemIndex: item.index,
+      people: [] as TaskPerson[],
+    };
+
+    if (intent === "task") {
+      let assignee: TaskPerson | null | undefined = picked.assignee;
+      let unsure = u.unsure.filter(
+        (one): one is "category" | "priority" => one !== undefined,
+      ) as StoredTask["unsure"];
+      let span: string | null = null;
+      if (assignee === undefined) {
+        const found = searchNames(full, turn.directory, turn.userId);
+        if (found.kind === "one") {
+          assignee = found.person;
+          span = found.mention.span;
+          if (found.mention.fuzzy) unsure = [...unsure, "assignee"];
+        } else if (found.kind === "none") {
+          assignee = selfOf(turn);
+        } else if (found.kind === "ambiguous") {
+          const people = found.mention.people.slice(0, 8);
+          return {
+            type: "ask",
+            ask: { kind: "ask", awaiting: "assignee", ...base, people },
+            question: peopleQuestion(
+              `Which ${found.mention.span} do you mean?`,
+              people,
+              false,
+            ),
+          };
+        } else if (found.kind === "several") {
+          const people = [
+            ...new Map(
+              found.mentions
+                .flatMap((mention) => mention.people)
+                .map((person) => [person.id, person]),
+            ).values(),
+          ].slice(0, 8);
+          const who = await decide(turn, full, buildWhoQuestion(people), {
+            fileTexts: [],
+            skipped: 0,
+          }).then(
+            (result) => pickWho(result.answers, people),
+            () => null,
+          );
+          const person = people.find((one) => one.id === who);
+          if (person) {
+            assignee = person;
+            span = found.mentions[0]?.span ?? null;
+          } else {
+            return {
+              type: "ask",
+              ask: { kind: "ask", awaiting: "assignee", ...base, people },
+              question: peopleQuestion("Who should do this?", people, true),
+            };
+          }
+        } else {
+          return {
+            type: "ask",
+            ask: { kind: "ask", awaiting: "assignee_name", ...base },
+            question: peopleQuestion(
+              `I couldn't find "${found.name}" on the team. Who should get this?`,
+              [],
+              true,
+            ),
+          };
+        }
+      }
+      if (MEANS_SELF.test(full) && assignee === undefined) {
+        assignee = selfOf(turn);
+      }
+      let cleaned = withoutCommand(item.text);
+      if (span) cleaned = withoutSpan(cleaned, span);
+      const title = makeTitle(cleaned) || fallbackTitle(turn);
+      const dueOn = findDueDate(full, indiaClock(now()).date);
+      const duplicate = await tasks
+        .similarOpen(turn.userId, assignee?.id ?? null, title)
+        .then((found) =>
+          found
+            ? { id: found.id, title: found.title, path: `/tasks/${found.id}` }
+            : null,
+        )
+        .catch(() => null);
+      return {
+        type: "draft",
+        draft: {
+          kind: "task",
+          title,
+          description: full.trim().slice(0, VEO_AGENT_LIMITS.textMax),
+          assignee: assignee ?? null,
+          category: u.taskCategory,
+          priority: u.priority,
+          dueOn,
+          unsure,
+          duplicate,
+          withFiles: item.first && turn.attachments.length > 0,
+          attachmentCount: item.first ? turn.attachments.length : 0,
+        },
+      };
+    }
+
+    // Support: everyone, for themselves.
+    const content = withoutIntro(full).slice(0, VEO_AGENT_LIMITS.textMax);
+    const title =
+      makeTitle(withoutCommand(withoutIntro(item.text))) || fallbackTitle(turn);
+    const duplicate = content
+      ? await support
+          .similarOpenTicket(turn.userId, content)
+          .then((found) =>
+            found
+              ? {
+                  id: found.id,
+                  title: found.title,
+                  path: `/support/${found.id}`,
+                }
+              : null,
+          )
+          .catch(() => null)
+      : null;
+    return {
+      type: "draft",
+      draft: {
+        kind: "ticket",
+        ticketKind: u.ticketKind,
+        category: u.ticketCategory,
+        title,
+        content: content || `${title} (see the attached files)`,
+        priority: u.priority,
+        unsure: u.unsure,
+        duplicate,
+        attachmentCount: item.first ? turn.attachments.length : 0,
+        routing: null,
+      },
+    };
+  }
+
+  /** Saves the outcome as a card and writes it into the chat. */
+  async function place(
+    turn: Turn,
+    index: number,
+    outcome: Outcome,
+    meta: { model: string | null },
+  ): Promise<ProposalRow | null> {
+    if (outcome.type === "chat") return null;
+    const isDraft = outcome.type === "draft";
+    const row = await repo.insertProposal(database, {
+      id: crypto.randomUUID(),
+      roomId: turn.roomId,
+      userId: turn.userId,
+      sourceSeq: turn.seq,
+      item: index,
+      kind: isDraft ? outcome.draft.kind : "ask",
+      state: isDraft ? "pending" : "needs_input",
+      draft: isDraft ? outcome.draft : outcome.ask,
+      question: isDraft ? null : outcome.question,
+      decisionModel: meta.model,
+      promptVersion: PROMPT_VERSION,
+    });
+    if (!row) return null;
+    await audit({
+      userId: turn.userId,
+      roomId: turn.roomId,
+      sourceSeq: turn.seq,
+      proposalId: row.id,
+      action: isDraft ? "propose" : "ask",
+      model: meta.model,
+      promptVersion: PROMPT_VERSION,
+      detail: {
+        kind: row.kind,
+        category:
+          isDraft && outcome.draft.kind !== "message"
+            ? outcome.draft.category
+            : undefined,
+      },
+    });
+    return await showCard(row);
+  }
+
+  async function planItem(
+    turn: Turn,
+    item: { text: string; preamble: string; index: number; first: boolean },
+    files: Awaited<ReturnType<typeof readFiles>>,
+    /** Set when these words answer "tell me more": what was being made. */
+    answered?: Intent,
+  ) {
+    const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
+    let model: string | null = null;
+    try {
+      const result = await decide(
+        turn,
+        full,
+        buildQuestions({
+          canMakeTasks: turn.isTeam,
+          canMessage: turn.canMessage,
+        }),
+        item.first || turn.attachments.length === 0
+          ? files
+          : { fileTexts: [], skipped: 0 },
+      );
+      model = result.model;
+      let u = understand(result.answers, {
+        canMakeTasks: turn.isTeam,
+        canMessage: turn.canMessage,
+      });
+      // One question per request: draft with what there is now.
+      if (
+        answered &&
+        !["greeting", "thanks"].includes(
+          u.intent === "chat" ? pickTopic(result.answers) : "",
+        )
+      ) {
+        u = { ...u, intent: answered, complete: true };
+      }
+      await audit({
+        userId: turn.userId,
+        roomId: turn.roomId,
+        sourceSeq: turn.seq,
+        action: "decide",
+        model,
+        promptVersion: PROMPT_VERSION,
+        detail: {
+          intent: u.intent,
+          unsure: u.unsure,
+          skippedFiles: files.skipped,
+        },
+      });
+      // A message to a learner takes no file sent before it.
+      if (u.intent === "message") {
+        turn = { ...turn, seq: turn.wordsSeq, attachments: [] };
+      }
+      if (u.intent === "chat") {
+        const topic = pickTopic(result.answers);
+        if (topic !== "other") return { type: "chat" as const, topic };
+        await place(
+          // Just talk: a file sent before it does not go along.
+          turn.seq === turn.wordsSeq
+            ? turn
+            : { ...turn, seq: turn.wordsSeq, attachments: [] },
+          item.index,
+          {
+            type: "ask",
+            ask: {
+              kind: "ask",
+              awaiting: "intent",
+              understanding: u,
+              itemText: item.text,
+              preamble: item.preamble,
+              itemIndex: item.index,
+              people: [],
+            },
+            question: {
+              text: UNKNOWN_QUESTION,
+              options: [
+                { id: "support", label: "Send to support", hint: null },
+                { id: "none", label: "No thanks", hint: null },
+              ],
+            },
+          },
+          { model },
+        );
+        return { type: "asked" as const };
+      }
+      if (u.intent === "unclear") {
+        const options = [
+          ...(turn.isTeam
+            ? [{ id: "task", label: "Make a task", hint: null }]
+            : []),
+          ...(turn.canMessage && u.closest.includes("message")
+            ? [{ id: "message", label: "Send a message", hint: null }]
+            : []),
+          { id: "support", label: "Send to support", hint: null },
+          { id: "none", label: "Neither", hint: null },
+        ];
+        await place(
+          turn,
+          item.index,
+          {
+            type: "ask",
+            ask: {
+              kind: "ask",
+              awaiting: "intent",
+              understanding: u,
+              itemText: item.text,
+              preamble: item.preamble,
+              itemIndex: item.index,
+              people: [],
+            },
+            question: {
+              text: turn.isTeam
+                ? "What should I do with this?"
+                : "Do you want me to send this to support?",
+              options,
+            },
+          },
+          { model },
+        );
+        return { type: "asked" as const };
+      }
+      if (!u.complete && turn.attachments.length === 0) {
+        await place(
+          turn,
+          item.index,
+          {
+            type: "ask",
+            ask: {
+              kind: "ask",
+              awaiting: "details",
+              understanding: u,
+              itemText: item.text,
+              preamble: item.preamble,
+              itemIndex: item.index,
+              people: [],
+            },
+            question: {
+              text:
+                u.intent === "task"
+                  ? "What should the task say? Tell me a bit more."
+                  : u.ticketKind === "feedback"
+                    ? "What would you like to be able to do?"
+                    : "What happens, and where do you see it?",
+              options: [],
+            },
+          },
+          { model },
+        );
+        return { type: "asked" as const };
+      }
+      const outcome = await resolve(turn, item, u, {}, files);
+      await place(turn, item.index, outcome, { model });
+      return outcome;
+    } catch (error) {
+      const code = errorCode(error);
+      await audit({
+        userId: turn.userId,
+        roomId: turn.roomId,
+        sourceSeq: turn.seq,
+        action: "fail",
+        ok: false,
+        model,
+        promptVersion: PROMPT_VERSION,
+        errorCode: code,
+      });
+      const row = await repo.insertProposal(database, {
+        id: crypto.randomUUID(),
+        roomId: turn.roomId,
+        userId: turn.userId,
+        sourceSeq: turn.seq,
+        item: item.index,
+        kind: "ask",
+        state: "failed",
+        draft: {
+          kind: "ask",
+          awaiting: "details",
+          understanding: null,
+          itemText: item.text,
+          preamble: item.preamble,
+          itemIndex: item.index,
+          people: [],
+        } satisfies StoredAsk,
+        question: null,
+        decisionModel: model,
+        promptVersion: PROMPT_VERSION,
+        failureCode: code,
+      });
+      if (row) await showCard(row);
+      return { type: "failed" as const };
+    }
+  }
+
+  // --------------------------------------------------------------- turns
+
+  /** A typed answer to "who?" or "what should I say?": no AI needed. */
+  async function continueMessage(
+    userId: string,
+    open: ProposalRow,
+    message: ChatMessage,
+    body: string,
+  ) {
+    const ask = storedDraftOf(open);
+    if (ask?.kind !== "ask" || !ask.message || !ask.understanding) return false;
+    if (ask.awaiting !== "recipient_name" && ask.awaiting !== "message_text") {
+      return false;
+    }
+    // A new order, not the answer. Words to send may start with "tell us",
+    // so there it takes a name or an @username to count.
+    const order = messageRequest(body);
+    if (ask.awaiting === "recipient_name") {
+      // A name is short: a sentence means they moved on to something else.
+      if (order || body.split(/\s+/).length > 5) return false;
+    } else if (order && /^[@\p{Lu}]/u.test(order.to)) {
+      return false;
+    }
+    const turn = await turnOf(userId, message, body);
+    if (!turn.canMessage) return false;
+    await change(open.id, { state: "cancelled", question: null });
+    const outcome = await resolveMessage(
+      turn,
+      { text: ask.itemText, preamble: ask.preamble, index: 0 },
+      ask.understanding,
+      ask.awaiting === "recipient_name"
+        ? { name: body, to: null, text: ask.message.text }
+        : { name: "", to: ask.message.to, text: body },
+    );
+    await place(turn, 0, outcome, { model: null });
+    return true;
+  }
+
+  /**
+   * The person's own file sent without words, that these words are about:
+   * the one they reply to, else their message just before.
+   */
+  async function fileWaitingForWords(userId: string, words: ChatMessage) {
+    const { roomId, seq } = words;
+    const waiting = async (message: ChatMessage | null | undefined) =>
+      Boolean(
+        message &&
+        !message.deleted &&
+        message.sender?.id === userId &&
+        message.attachments.length > 0 &&
+        !message.body.trim() &&
+        Date.parse(words.createdAt) - Date.parse(message.createdAt) <=
+          FILE_WAITS_MS &&
+        !(await repo.hasProposalsFor(database, roomId, message.seq)),
+      );
+    if (words.replyTo) {
+      const replied = await readMessage(roomId, words.replyTo.seq);
+      if (await waiting(replied)) return replied;
+    }
+    const before = (
+      await chat.messagesAfter(roomId, Math.max(0, seq - 21), 20)
+    ).findLast(
+      (one) => one.seq < seq && !one.deleted && one.sender?.id === userId,
+    );
+    return (await waiting(before)) ? before! : null;
+  }
+
+  /** A person wrote to the agent: read it and answer with cards. */
+  async function handleTurn(userId: string, roomId: string, seq: number) {
+    if (await repo.hasProposalsFor(database, roomId, seq)) return;
+    const message = await readMessage(roomId, seq);
+    if (!message || message.sender?.id !== userId) return;
+    const body = message.body.trim().slice(0, VEO_AGENT_LIMITS.textMax);
+    if (!body && message.attachments.length === 0) return;
+
+    const hourAgo = new Date(now().getTime() - 3_600_000);
+    const dayAgo = new Date(now().getTime() - 86_400_000);
+    const [hour, day] = await Promise.all([
+      repo.countTurnsSince(database, userId, hourAgo),
+      repo.countTurnsSince(database, userId, dayAgo),
+    ]);
+    if (
+      hour >= config.VEO_AGENT_TURNS_PER_HOUR ||
+      day >= config.VEO_AGENT_TURNS_PER_DAY
+    ) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        action: "limit",
+        ok: false,
+        errorCode: "VEO_AGENT_LIMIT",
+      });
+      await say(
+        roomId,
+        seq,
+        hour >= config.VEO_AGENT_TURNS_PER_HOUR
+          ? "You've sent me a lot in the last hour. Please try again a little later."
+          : "That's the most I can read for you today. Please try again tomorrow.",
+        `limit-${roomId}-${seq}`,
+      );
+      return;
+    }
+    await audit({ userId, roomId, sourceSeq: seq, action: "turn" });
+
+    // An answer typed to a question: what it said so far plus this.
+    const open = await repo.findOpenQuestion(database, roomId, userId);
+    if (open && body && (await continueMessage(userId, open, message, body))) {
+      return;
+    }
+    let text = body;
+    let supersede: ProposalRow | null = null;
+    const openDraft = open ? storedDraftOf(open) : null;
+    if (
+      open &&
+      openDraft?.kind === "ask" &&
+      (openDraft.awaiting === "details" ||
+        openDraft.awaiting === "assignee_name") &&
+      body
+    ) {
+      text =
+        `${openDraft.preamble ? `${openDraft.preamble}\n` : ""}${openDraft.itemText}\n${body}`.slice(
+          0,
+          VEO_AGENT_LIMITS.textMax,
+        );
+      supersede = open;
+    } else if (open) {
+      // A new message about something else leaves the old question behind.
+      await change(open.id, { state: "cancelled", question: null });
+    }
+    if (supersede) {
+      await change(supersede.id, { state: "cancelled", question: null });
+    }
+
+    const source =
+      !supersede && body && message.attachments.length === 0
+        ? await fileWaitingForWords(userId, message)
+        : null;
+    const turn = {
+      ...(await turnOf(userId, source ?? message, text)),
+      wordsSeq: seq,
+    };
+    const files = await readFiles(turn);
+    // Jev reads words only: a photo, voice note or video needs a caption.
+    if (!text.trim() && files.fileTexts.length === 0) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        action: "needs_caption",
+      });
+      await say(
+        roomId,
+        seq,
+        `I can't see or hear files yet. Tell me in a few words what this is about${turn.isTeam ? " and who it's for" : ""}.`,
+        `caption-${roomId}-${seq}`,
+      );
+      return;
+    }
+    const earlier = supersede && openDraft?.kind === "ask" ? openDraft : null;
+    const answered = earlier?.understanding?.intent;
+    // A message to send stays whole, lists and all.
+    const split =
+      turn.canMessage && messageRequest(text)
+        ? { preamble: "", items: [text.trim()], truncated: false }
+        : splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
+    let made = 0;
+    let topic: Topic | null = null;
+    for (const [index, itemText] of split.items.entries()) {
+      const outcome = await planItem(
+        turn,
+        {
+          text: itemText,
+          preamble: split.preamble,
+          index,
+          first: index === 0,
+        },
+        files,
+        answered,
+      );
+      if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
+      else made += 1;
+    }
+    if (topic && made === 0) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        action: "no_action",
+        detail: { topic },
+      });
+      await say(
+        roomId,
+        seq,
+        await answerFor(topic, userId, await listenerOf(userId)),
+        `chat-${roomId}-${seq}`,
+      );
+    } else if (split.truncated) {
+      await say(
+        roomId,
+        seq,
+        `I took the first ${VEO_AGENT_LIMITS.itemsPerMessage} items. Send the rest in another message.`,
+        `more-${roomId}-${seq}`,
+      );
+    }
+  }
+
+  /** The chat's hook: only a person's message in their own agent chat. */
+  async function onMessage(event: {
+    roomId: string;
+    seq: number;
+    senderId: string;
+  }) {
+    if (!config.VEO_AGENT_ENABLED || event.senderId === VEO_AGENT_USER_ID) {
+      return;
+    }
+    const conversation = await repo.findConversationByRoom(
+      database,
+      event.roomId,
+    );
+    if (!conversation || conversation.user_id !== event.senderId) return;
+    try {
+      await handleTurn(event.senderId, event.roomId, event.seq);
+    } catch (error) {
+      logger.warn({ err: error }, "veo-agent turn failed");
+    }
+  }
+
+  // ------------------------------------------------------------- the API
+
+  async function canUse(userId: string) {
+    return (
+      config.VEO_AGENT_ENABLED &&
+      (await chat.canUseAssistant(userId, VEO_AGENT_USER_ID))
+    );
+  }
+
+  function suggestionsFor(isTeam: boolean, canMessage: boolean) {
+    const problem = {
+      id: "problem",
+      label: "Report a problem",
+      text: "I have a problem: ",
+    };
+    return isTeam
+      ? [
+          { id: "task", label: "Make a task", text: "Task for me: " },
+          ...(canMessage
+            ? [{ id: "message", label: "Message a learner", text: "Tell " }]
+            : []),
+          problem,
+        ]
+      : [
+          problem,
+          {
+            id: "idea",
+            label: "Suggest a feature",
+            text: "I have a feature idea: ",
+          },
+          { id: "tickets", label: "My tickets", text: "Show my tickets" },
+        ];
+  }
+
+  async function info(userId: string): Promise<VeoAgentInfoResponse> {
+    const available = await canUse(userId);
+    const canMakeTasks = available && (await tasks.isTeamMember(userId));
+    const conversation = available
+      ? await repo.findConversationByUser(database, userId)
+      : null;
+    const agent = available
+      ? await findUserById(database, VEO_AGENT_USER_ID)
+      : undefined;
+    return {
+      available,
+      agent: agent
+        ? {
+            userId: VEO_AGENT_USER_ID,
+            name: agent.display_name ?? "Veo",
+            avatarUrl: agent.avatar_data_url ?? null,
+          }
+        : null,
+      canEditProfile: available && (await canEditVeoAgent(database, userId)),
+      roomId: conversation?.room_id ?? null,
+      canMakeTasks,
+      ready: available && (await ai.decisionsReady()),
+      suggestions: available
+        ? suggestionsFor(
+            canMakeTasks,
+            canMakeTasks && (await chat.isChatStaff(userId)),
+          )
+        : [],
+    };
+  }
+
+  async function openConversation(userId: string) {
+    if (!(await canUse(userId))) {
+      throw httpError(
+        404,
+        "VEO_AGENT_UNAVAILABLE",
+        "The agent is not available.",
+      );
+    }
+    const { roomId, created } = await chat.openConversation(
+      userId,
+      VEO_AGENT_USER_ID,
+    );
+    await repo.insertConversation(database, { roomId, userId });
+    if (created) {
+      await chat
+        .send(VEO_AGENT_USER_ID, roomId, {
+          clientId: stableId(`welcome-${roomId}`),
+          body: welcomeText(
+            await listenerOf(userId),
+            await veoAgentName(database),
+          ),
+        })
+        .catch((error) => {
+          logger.warn({ err: error }, "veo-agent welcome failed");
+        });
+    }
+    return { roomId };
+  }
+
+  /** Theirs, and still something they may see. */
+  async function assertMine(
+    userId: string,
+    row: ProposalRow | undefined,
+  ): Promise<ProposalRow> {
+    if (!row || row.user_id !== userId) throw notFound();
+    if (isTeamOnly(row) && !(await tasks.isTeamMember(userId))) {
+      throw notFound();
+    }
+    return row;
+  }
+
+  const ownCard = async (userId: string, cardId: string) =>
+    await assertMine(userId, await repo.findProposal(database, cardId));
+
+  async function viewer(userId: string) {
+    return { isTeam: await tasks.isTeamMember(userId) };
+  }
+
+  async function listCards(userId: string, roomId: string) {
+    const conversation = await repo.findConversationByRoom(database, roomId);
+    if (!conversation || conversation.user_id !== userId) throw notFound();
+    const rows = await repo.listProposals(database, roomId, 100);
+    const who = await viewer(userId);
+    return {
+      cards: rows
+        .filter((row) => who.isTeam || !isTeamOnly(row))
+        .map((row) => presentCard(row, who)),
+    };
+  }
+
+  async function getCard(userId: string, cardId: string) {
+    const row = await ownCard(userId, cardId);
+    return { card: presentCard(row, await viewer(userId)) };
+  }
+
+  async function respond(userId: string, row: ProposalRow) {
+    return { card: presentCard(row, await viewer(userId)) };
+  }
+
+  async function cancel(userId: string, cardId: string) {
+    const row = await ownCard(userId, cardId);
+    if (row.state === "cancelled") return respond(userId, row);
+    if (row.state !== "pending" && row.state !== "needs_input") {
+      throw conflict("This can no longer be cancelled.");
+    }
+    const done = await change(row.id, { state: "cancelled", question: null });
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      action: "cancel",
+    });
+    return respond(userId, done);
+  }
+
+  async function edit(
+    userId: string,
+    cardId: string,
+    body: VeoAgentEditRequest,
+  ) {
+    const row = await ownCard(userId, cardId);
+    if (row.state !== "pending")
+      throw conflict("This can no longer be edited.");
+    const draft = storedDraftOf(row);
+    if (!draft || draft.kind === "ask") throw conflict("Nothing to edit yet.");
+    const next: StoredTask | StoredTicket | StoredMessage =
+      structuredClone(draft);
+    if (next.kind === "message") {
+      const text = body.description?.trim();
+      if (
+        Object.keys(body).length !== 1 ||
+        !text ||
+        text.length > VEO_AGENT_LIMITS.messageMax
+      ) {
+        throw httpError(
+          400,
+          "VEO_AGENT_EDIT_INVALID",
+          `Write a message of up to ${VEO_AGENT_LIMITS.messageMax} characters.`,
+        );
+      }
+      next.text = text;
+    } else if (next.kind === "task") {
+      if (body.title !== undefined) next.title = body.title;
+      if (body.description !== undefined) next.description = body.description;
+      if (body.priority !== undefined) next.priority = body.priority;
+      if (body.dueOn !== undefined) {
+        assertRealDay(body.dueOn);
+        next.dueOn = body.dueOn;
+      }
+      if (body.category !== undefined) {
+        if (!(taskCategories as readonly string[]).includes(body.category)) {
+          throw httpError(
+            400,
+            "TASK_CATEGORY_INVALID",
+            "Pick a task category.",
+          );
+        }
+        next.category = body.category as StoredTask["category"];
+      }
+      if (body.assigneeId !== undefined) {
+        if (body.assigneeId === null) next.assignee = null;
+        else {
+          const person = (await tasks.team(userId)).people.find(
+            (one) => one.id === body.assigneeId,
+          );
+          if (!person) {
+            throw httpError(
+              400,
+              "TASK_ASSIGNEE_INVALID",
+              "Pick someone on the team.",
+            );
+          }
+          next.assignee = person;
+        }
+      }
+      next.unsure = next.unsure.filter(
+        (one) =>
+          !(one === "category" && body.category !== undefined) &&
+          !(one === "priority" && body.priority !== undefined) &&
+          !(one === "assignee" && body.assigneeId !== undefined),
+      );
+      next.duplicate = await tasks
+        .similarOpen(userId, next.assignee?.id ?? null, next.title)
+        .then((found) =>
+          found
+            ? { id: found.id, title: found.title, path: `/tasks/${found.id}` }
+            : null,
+        )
+        .catch(() => null);
+    } else {
+      if (
+        body.title !== undefined ||
+        body.assigneeId !== undefined ||
+        body.dueOn !== undefined
+      ) {
+        throw httpError(
+          400,
+          "VEO_AGENT_EDIT_INVALID",
+          "A support ticket only has a description and a category.",
+        );
+      }
+      if (body.description !== undefined) {
+        next.content = body.description.trim() || next.content;
+        next.title = makeTitle(next.content) || next.title;
+      }
+      if (body.category !== undefined) {
+        if (
+          !supportCategoryFitsKind(
+            next.ticketKind,
+            body.category as SupportTicketCategory,
+          )
+        ) {
+          throw httpError(
+            400,
+            "SUPPORT_CATEGORY_INVALID",
+            "That category does not fit.",
+          );
+        }
+        next.category = body.category as SupportTicketCategory;
+      }
+      if (body.priority !== undefined) next.priority = body.priority;
+      next.unsure = next.unsure.filter(
+        (one) =>
+          !(one === "category" && body.category !== undefined) &&
+          !(one === "priority" && body.priority !== undefined),
+      );
+    }
+    const done = await change(row.id, { draft: next });
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      action: "edit",
+      detail: { fields: Object.keys(body) },
+    });
+    return respond(userId, done);
+  }
+
+  /** The person pressed one of a question's buttons. */
+  async function answer(userId: string, cardId: string, optionId: string) {
+    const row = await ownCard(userId, cardId);
+    const ask = storedDraftOf(row);
+    if (row.state !== "needs_input" || ask?.kind !== "ask") {
+      throw conflict("This was already answered.");
+    }
+    const question = row.question as VeoAgentQuestion | null;
+    if (!question?.options.some((option) => option.id === optionId)) {
+      throw httpError(
+        400,
+        "VEO_AGENT_ANSWER_INVALID",
+        "Pick one of the choices.",
+      );
+    }
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      action: "answer",
+      detail: { awaiting: ask.awaiting },
+    });
+    if (optionId === "none") {
+      return respond(
+        userId,
+        await change(row.id, { state: "cancelled", question: null }),
+      );
+    }
+    const message = await readMessage(row.room_id, Number(row.source_seq));
+    if (!message) throw conflict("That message is gone.");
+    const turn = await turnOf(userId, message, message.body);
+    const files = { fileTexts: [], skipped: 0 };
+    const item = {
+      text: ask.itemText,
+      preamble: ask.preamble,
+      index: ask.itemIndex,
+      first: ask.itemIndex === 0,
+    };
+    let u = ask.understanding;
+    let picked: { assignee?: TaskPerson | null } = {};
+    if (ask.awaiting === "intent" && u) {
+      if (
+        optionId !== "task" &&
+        optionId !== "support" &&
+        optionId !== "message"
+      ) {
+        throw httpError(
+          400,
+          "VEO_AGENT_ANSWER_INVALID",
+          "Pick one of the choices.",
+        );
+      }
+      if (
+        (optionId === "task" && !turn.isTeam) ||
+        (optionId === "message" && !turn.canMessage)
+      ) {
+        throw httpError(403, "VEO_AGENT_FORBIDDEN", "You can't do that.");
+      }
+      u = { ...u, intent: optionId };
+    } else if (u && ask.awaiting !== "recipient") {
+      picked = {
+        assignee:
+          optionId === "me"
+            ? selfOf(turn)
+            : optionId === "nobody"
+              ? null
+              : (ask.people.find((person) => person.id === optionId) ?? null),
+      };
+      u = { ...u, intent: "task" };
+    }
+    if (!u) throw conflict("This was already answered.");
+    const chosen = ask.people.find((person) => person.id === optionId);
+    const outcome =
+      ask.awaiting === "recipient"
+        ? await resolveMessage(turn, item, u, {
+            name: "",
+            to: chosen ?? null,
+            text: ask.message?.text ?? "",
+          })
+        : await resolve(turn, item, u, picked, files);
+    if (outcome.type === "chat") {
+      return respond(
+        userId,
+        await change(row.id, { state: "cancelled", question: null }),
+      );
+    }
+    const done = await change(
+      row.id,
+      outcome.type === "draft"
+        ? {
+            kind: outcome.draft.kind,
+            state: "pending",
+            draft: outcome.draft,
+            question: null,
+          }
+        : { draft: outcome.ask, question: outcome.question },
+    );
+    return respond(userId, done);
+  }
+
+  /** Reads the message again after the AI could not be used. */
+  async function retry(userId: string, cardId: string) {
+    const row = await ownCard(userId, cardId);
+    const failed = storedDraftOf(row);
+    if (row.state !== "failed" || failed?.kind !== "ask") {
+      throw conflict("Only a failed request can be tried again.");
+    }
+    const message = await readMessage(row.room_id, Number(row.source_seq));
+    if (!message) throw conflict("That message is gone.");
+    await repo.deleteProposal(database, row.id);
+    const turn = await turnOf(userId, message, message.body);
+    const files = await readFiles(turn);
+    await audit({
+      userId,
+      roomId: row.room_id,
+      sourceSeq: Number(row.source_seq),
+      action: "retry",
+    });
+    await planItem(
+      turn,
+      {
+        text: failed.itemText,
+        preamble: failed.preamble,
+        index: failed.itemIndex,
+        first: failed.itemIndex === 0,
+      },
+      files,
+    );
+    const again = (await repo.listProposals(database, row.room_id, 100)).find(
+      (one) =>
+        Number(one.source_seq) === Number(row.source_seq) &&
+        one.item === row.item,
+    );
+    if (!again) throw conflict("I could not read that again.");
+    return respond(userId, again);
+  }
+
+  /** Copies the message's files to a support ticket (its own storage). */
+  async function ticketFiles(userId: string, roomId: string, turn: Turn) {
+    const ids: string[] = [];
+    for (const file of turn.attachments.slice(0, 5)) {
+      const opened = await chat.openFile(
+        VEO_AGENT_USER_ID,
+        roomId,
+        file.id,
+        50 * MB,
+      );
+      if (!opened) continue;
+      const stored = await support.uploadAttachment(userId, {
+        filename: opened.name,
+        mimetype: opened.mimeType,
+        stream: opened.stream,
+        isTruncated: () => false,
+        dimensions: () => ({ width: null, height: null }),
+      });
+      ids.push(stored.id);
+    }
+    return ids;
+  }
+
+  /** The confirm button: makes it, as the person, through their own service. */
+  async function confirm(userId: string, cardId: string) {
+    let stuck: unknown = null;
+    const done = await database.transaction().execute(async (trx) => {
+      const row = await assertMine(
+        userId,
+        await repo.lockProposal(trx, cardId),
+      );
+      if (row.state === "confirmed") return row;
+      const draft = storedDraftOf(row);
+      if (row.state !== "pending" || !draft || draft.kind === "ask") {
+        throw conflict("This can no longer be confirmed.");
+      }
+      try {
+        const result =
+          draft.kind === "task"
+            ? await makeTask(userId, row, draft)
+            : draft.kind === "ticket"
+              ? await makeTicket(userId, row, draft)
+              : await sendMessage(userId, row, draft);
+        return await repo.updateProposal(trx, row.id, {
+          state: "confirmed",
+          result,
+          confirmedAt: now(),
+          ...(draft.kind === "ticket" && result?.routing
+            ? { draft: { ...draft, routing: result.routing } }
+            : {}),
+        });
+      } catch (error) {
+        stuck = error;
+        return null;
+      }
+    });
+    if (!done || stuck) {
+      await audit({
+        userId,
+        roomId: null,
+        proposalId: cardId,
+        action: "confirm",
+        ok: false,
+        errorCode: errorCode(stuck),
+      });
+      throw stuck;
+    }
+    if (done.state === "confirmed") {
+      const result = resultOf(done.result);
+      await audit({
+        userId,
+        roomId: done.room_id,
+        proposalId: done.id,
+        action: "confirm",
+        detail: { kind: done.kind, id: result?.id },
+      });
+    }
+    return respond(userId, await showCard(done));
+  }
+
+  async function makeTask(
+    userId: string,
+    row: ProposalRow,
+    draft: StoredTask,
+  ): Promise<StoredResult & { routing?: undefined }> {
+    const common = {
+      title: draft.title,
+      assigneeId: draft.assignee?.id ?? null,
+      dueOn: draft.dueOn,
+      priority: draft.priority,
+      category: draft.category,
+    };
+    let id: string;
+    if (draft.withFiles && draft.attachmentCount > 0) {
+      const made = await tasks.createFromMessage(userId, {
+        roomId: row.room_id,
+        seq: Number(row.source_seq),
+        ...common,
+      });
+      id = made.detail.task.id;
+      if (made.detail.description !== draft.description) {
+        await tasks.update(userId, id, { description: draft.description });
+      }
+    } else {
+      const made = await tasks.create(userId, {
+        ...common,
+        description: draft.description,
+      });
+      id = made.task.id;
+    }
+    return {
+      kind: "task",
+      id,
+      number: Number(id),
+      title: draft.title,
+      path: `/tasks/${id}`,
+      ref: id,
+    };
+  }
+
+  async function makeTicket(
+    userId: string,
+    row: ProposalRow,
+    draft: StoredTicket,
+  ): Promise<StoredResult & { routing: StoredTicket["routing"] }> {
+    const message = await readMessage(row.room_id, Number(row.source_seq));
+    const attachmentIds =
+      draft.attachmentCount > 0 && message
+        ? await ticketFiles(
+            userId,
+            row.room_id,
+            await turnOf(userId, message, ""),
+          )
+        : [];
+    const created = await support.createTicket(
+      userId,
+      {
+        kind: draft.ticketKind,
+        category: draft.category,
+        content: draft.content,
+        contactAllowed: true,
+        attachmentIds,
+      },
+      {
+        priority: draft.ticketKind === "problem" ? draft.priority : null,
+      },
+    );
+    let routing: StoredTicket["routing"] = null;
+    if (created.assignment) {
+      const person = await database
+        .selectFrom("users")
+        .select("display_name")
+        .where("id", "=", created.assignment.assigneeId)
+        .executeTakeFirst();
+      routing = {
+        name: person?.display_name ?? "Support",
+        reason: created.assignment.reason,
+      };
+    }
+    return {
+      kind: "ticket",
+      id: created.id,
+      number: created.number,
+      title: draft.title,
+      path: `/support/${created.id}`,
+      ref: created.id,
+      routing,
+    };
+  }
+
+  /**
+   * Writes to the learner in their own agent chat, as the agent. Sending is
+   * not undone, so there is no result to take back.
+   */
+  async function sendMessage(
+    userId: string,
+    row: ProposalRow,
+    draft: StoredMessage,
+  ): Promise<null> {
+    if (!(await mayMessage(userId, draft.to.id))) {
+      throw httpError(
+        403,
+        "VEO_AGENT_RECIPIENT_FORBIDDEN",
+        "You can't send this person a message.",
+      );
+    }
+    const [who, brand, { roomId }] = await Promise.all([
+      database
+        .selectFrom("users")
+        .select("display_name")
+        .where("id", "=", userId)
+        .executeTakeFirstOrThrow(),
+      createAcademyBrandService({ database }).getBrand(),
+      chat.openConversation(draft.to.id, VEO_AGENT_USER_ID),
+    ]);
+    await repo.insertConversation(database, { roomId, userId: draft.to.id });
+    await chat.send(VEO_AGENT_USER_ID, roomId, {
+      clientId: stableId(`message-${row.id}`),
+      body: `Message from ${who.display_name}, ${brand.name} team:\n\n${draft.text}`,
+    });
+    return null;
+  }
+
+  /** Takes back what was just made (within a few minutes). */
+  async function undo(userId: string, cardId: string) {
+    const row = await ownCard(userId, cardId);
+    if (row.state === "undone") return respond(userId, row);
+    const result = resultOf(row.result);
+    const confirmedAt = row.confirmed_at;
+    if (row.state !== "confirmed" || !result || !confirmedAt) {
+      throw conflict("There is nothing to undo.");
+    }
+    if (
+      now().getTime() - confirmedAt.getTime() >
+      VEO_AGENT_LIMITS.undoMinutes * 60_000
+    ) {
+      throw httpError(
+        409,
+        "VEO_AGENT_UNDO_EXPIRED",
+        "It's too late to undo this. Open it to change it.",
+      );
+    }
+    try {
+      if (result.kind === "task") await tasks.remove(userId, result.ref);
+      else await support.withdrawTicket(userId, result.ref);
+    } catch (error) {
+      await audit({
+        userId,
+        roomId: row.room_id,
+        proposalId: row.id,
+        action: "undo",
+        ok: false,
+        errorCode: errorCode(error),
+      });
+      throw error;
+    }
+    const done = await change(row.id, { state: "undone" });
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      action: "undo",
+      detail: { kind: result.kind, id: result.ref },
+    });
+    return respond(userId, done);
+  }
+
+  return {
+    onMessage,
+    handleTurn,
+    info,
+    openConversation,
+    listCards,
+    getCard,
+    edit,
+    answer,
+    cancel,
+    confirm,
+    undo,
+    retry,
+    failureText,
+  };
+}
+
+export type VeoAgentService = ReturnType<typeof createVeoAgentService>;
+export type { VeoAgentCard, StoredDraft };

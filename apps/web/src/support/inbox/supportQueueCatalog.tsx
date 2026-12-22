@@ -174,7 +174,8 @@ export function AssigneeAvatar({
   person,
   size = 22,
 }: {
-  person: SupportPerson | null;
+  /** Tasks use it too: only the name and picture are read. */
+  person: Pick<SupportPerson, "name" | "avatarUrl"> | null;
   size?: number;
 }) {
   if (!person) {

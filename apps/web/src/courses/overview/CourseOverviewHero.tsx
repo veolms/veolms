@@ -5,7 +5,10 @@ import { Clock } from "@phosphor-icons/react/Clock";
 import { Play } from "@phosphor-icons/react/Play";
 import { Stack } from "@phosphor-icons/react/Stack";
 import type { Course } from "../catalogue";
-import { PageBackButton } from "../../components/PageBackButton";
+import {
+  isModifiedLinkClick,
+  PageBackButton,
+} from "../../components/PageBackButton";
 import { CourseWishlistHeartButton } from "../CourseWishlistHeartButton";
 import { CourseHeroArtwork } from "./CourseHeroArtwork";
 import { presumedGuestOnlyClasses } from "./courseViewerState";
@@ -29,6 +32,8 @@ export interface CourseOverviewHeroProps {
   banner?: string;
   bannerSrcSet?: Course["bannerSrcSet"];
   onBack?: () => void;
+  /** Destination URL for the back link so middle-click and copy-link work. */
+  backHref?: string;
   /** Where the back link leads, as the link reads: "All courses", "Home". */
   backLabel?: string;
   /** Left out for someone who manages the course. */
@@ -229,6 +234,7 @@ export function CourseOverviewHero({
   banner,
   bannerSrcSet,
   onBack,
+  backHref,
   backLabel = "Back",
   wishlist,
   preview,
@@ -335,6 +341,7 @@ export function CourseOverviewHero({
                 left corner, dark over the picture (a little see-through, a light edge and a
                 white arrow); it says where it leads to screen readers. */}
             <PageBackButton
+              href={backHref}
               label={backLabel}
               title={backLabel}
               onClick={onBack}
@@ -346,26 +353,50 @@ export function CourseOverviewHero({
                 see-through, its left edge in line with the title. It rests
                 slightly dull and comes up to its full colour under the
                 pointer, the pill a little stronger; nothing moves and nothing is underlined. */}
-            <button
-              type="button"
-              className="pointer-events-auto hidden h-8 cursor-pointer items-center gap-2 rounded-full border-0 bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-3 text-[0.9rem] font-medium text-[color-mix(in_srgb,var(--accent)_72%,white)] opacity-85 transition-[opacity,background-color] duration-160 ease-out hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white @3xl/hero:inline-flex [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
-              onClick={onBack}
-            >
-              <ArrowLeft size={17} weight="bold" aria-hidden="true" />
-              {hydrated ? (
-                <span>{backLabel}</span>
-              ) : (
-                // The built page names the Courses page; a page opened from
-                // another section is named by the document's head before
-                // the first paint (see navigationOriginEarlyState.ts).
-                <>
-                  <span className="[:root[data-navigation-origin]_&]:hidden">
-                    {backLabel}
-                  </span>
-                  <span className="hidden after:content-(--navigation-origin-label) [:root[data-navigation-origin]_&]:inline" />
-                </>
-              )}
-            </button>
+            {backHref ? (
+              <a
+                href={backHref}
+                className="pointer-events-auto hidden h-8 cursor-pointer items-center gap-2 rounded-full border-0 bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-3 text-[0.9rem] font-medium text-[color-mix(in_srgb,var(--accent)_72%,white)] no-underline opacity-85 transition-[opacity,background-color] duration-160 ease-out hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white @3xl/hero:inline-flex [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
+                onClick={(event) => {
+                  if (isModifiedLinkClick(event)) return;
+                  event.preventDefault();
+                  onBack();
+                }}
+              >
+                <ArrowLeft size={17} weight="bold" aria-hidden="true" />
+                {hydrated ? (
+                  <span>{backLabel}</span>
+                ) : (
+                  <>
+                    <span className="[:root[data-navigation-origin]_&]:hidden">
+                      {backLabel}
+                    </span>
+                    <span className="hidden after:content-(--navigation-origin-label) [:root[data-navigation-origin]_&]:inline" />
+                  </>
+                )}
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="pointer-events-auto hidden h-8 cursor-pointer items-center gap-2 rounded-full border-0 bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-3 text-[0.9rem] font-medium text-[color-mix(in_srgb,var(--accent)_72%,white)] opacity-85 transition-[opacity,background-color] duration-160 ease-out hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white @3xl/hero:inline-flex [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
+                onClick={onBack}
+              >
+                <ArrowLeft size={17} weight="bold" aria-hidden="true" />
+                {hydrated ? (
+                  <span>{backLabel}</span>
+                ) : (
+                  // The built page names the Courses page; a page opened from
+                  // another section is named by the document's head before
+                  // the first paint (see navigationOriginEarlyState.ts).
+                  <>
+                    <span className="[:root[data-navigation-origin]_&]:hidden">
+                      {backLabel}
+                    </span>
+                    <span className="hidden after:content-(--navigation-origin-label) [:root[data-navigation-origin]_&]:inline" />
+                  </>
+                )}
+              </button>
+            )}
           </>
         ) : (
           <span />

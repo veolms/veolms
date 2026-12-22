@@ -185,7 +185,7 @@ export function readAmbientPreference(
   } catch {
     // A device-sensitive default still works when storage is unavailable.
   }
-  return !constrainedDevice;
+  return false;
 }
 
 export function readResumePosition(

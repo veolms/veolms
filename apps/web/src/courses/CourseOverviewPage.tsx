@@ -1630,6 +1630,8 @@ export interface CourseOverviewPageProps {
   /** The course as the page was built with it (see `useCoursePageData`). */
   initialCurriculum?: CourseCurriculumPreview;
   onNavigateCourses?: () => void;
+  /** Destination URL for the back link ("All courses", "Home", etc.). */
+  backHref?: string;
   /** The menu page the back link returns to, as the menu names it. */
   backSection?: string;
   onNavigatePage?: NavigateTo;
@@ -2204,6 +2206,7 @@ function CourseOverviewContent({
   courseSlug,
   adaptedFromPreview,
   onNavigateCourses,
+  backHref,
   backSection,
   onNavigatePage,
   onSelectLesson,
@@ -2541,6 +2544,7 @@ function CourseOverviewContent({
       banner={course.banner}
       bannerSrcSet={course.bannerSrcSet}
       onBack={onNavigateCourses}
+      backHref={isReadOnlyPreview ? undefined : backHref}
       // The link names the page it returns to. The course list is "All
       // courses" from here, where one course is open; any other page keeps
       // the name the menu gives it. In the editor's preview it closes the

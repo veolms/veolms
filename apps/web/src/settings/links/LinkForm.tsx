@@ -261,8 +261,8 @@ export function LinkForm({
                 className="mt-0.5 block text-xs text-(--muted)"
               >
                 Lets the page remember things like its theme and panel sizes
-                after a reload. It then shares this site&apos;s storage and sign-in,
-                so turn it on only for pages we wrote ourselves.
+                after a reload. It then shares this site&apos;s storage and
+                sign-in, so turn it on only for pages we wrote ourselves.
               </span>
             </span>
           </label>

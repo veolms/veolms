@@ -12,6 +12,7 @@ import {
   isPageFullscreenTurned,
   PAGE_FULLSCREEN_CHANGE_EVENT,
   useChapters,
+  usePlayerController,
   usePlayerMobileInteraction,
   usePlayerState,
   usePlayerTheme,
@@ -49,6 +50,7 @@ import {
   isEditingShortcutTarget,
 } from "../../keyboardShortcuts";
 import { useShortcutPlatform } from "../../useShortcutPlatform";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 import {
   layoutQuery,
   layoutQueryMatches,
@@ -129,6 +131,9 @@ function useLandscapeOrientation(): boolean {
 // pageFullscreen.ts in the video player) is laid out as on a sideways phone,
 // but the screen is still narrow, so the `sm:` placements of a sideways phone
 // are repeated for it: the timeline 44px up, the corner controls 64px up.
+// A phone full screen upright (a portrait chat video) takes the same
+// placements: with the timeline centred on the bottom edge, half of it was
+// off the screen.
 const QUARTER_TURN_TIMELINE_CLASS =
   "[[data-player-quarter-turn]_&]:!bottom-11 [[data-player-quarter-turn]_&]:!translate-y-0";
 const QUARTER_TURN_CORNER_CLASS = "[[data-player-quarter-turn]_&]:!bottom-16";
@@ -1453,6 +1458,7 @@ export function LessonPlayerControls({
   const autoplayInBar = showAutoplayControl && !autoplayInSettings;
   const AutoplayIcon = playerTheme.icons.play;
   const mobileInteraction = usePlayerMobileInteraction();
+  const controller = usePlayerController();
   const {
     stalled,
     controlsVisible,
@@ -1461,7 +1467,7 @@ export function LessonPlayerControls({
     lifecycle,
     previewing,
     scrubbing,
-    settingsOpen,
+    settingsView,
   } = usePlayerState(
     ({ media, ui }) => ({
       stalled: isPlaybackStalled(media),
@@ -1473,7 +1479,7 @@ export function LessonPlayerControls({
       // move over the timeline, and this whole bar re-rendered for each.
       previewing: ui.previewTime !== null,
       scrubbing: ui.scrubbing,
-      settingsOpen: ui.settingsView !== "closed",
+      settingsView: ui.settingsView,
     }),
     (left, right) =>
       left.stalled === right.stalled &&
@@ -1483,8 +1489,27 @@ export function LessonPlayerControls({
       left.lifecycle === right.lifecycle &&
       left.previewing === right.previewing &&
       left.scrubbing === right.scrubbing &&
-      left.settingsOpen === right.settingsOpen,
+      left.settingsView === right.settingsView,
   );
+  const settingsOpen = settingsView !== "closed";
+  const settingsSubmenuOpen =
+    settingsView !== "closed" && settingsView !== "main";
+  const captionsOptionsOpen = settingsView === "captions-options";
+
+  // System / mobile back button: step back through nested settings submenus
+  // before closing the settings menu (Task #84).
+  useBackDismiss({
+    open: settingsOpen,
+    onDismiss: () => controller.setSettingsView("closed"),
+  });
+  useBackDismiss({
+    open: settingsSubmenuOpen,
+    onDismiss: () => controller.setSettingsView("main"),
+  });
+  useBackDismiss({
+    open: captionsOptionsOpen,
+    onDismiss: () => controller.setSettingsView("captions"),
+  });
   const ready = lifecycle === "ready";
   const hasError = lifecycle === "error" || Boolean(error);
   // Held up for data (not the raw buffering flag: see isPlaybackStalled).
@@ -1587,7 +1612,7 @@ export function LessonPlayerControls({
     <div
       data-player-timeline-wrap=""
       data-player-timeline-layer=""
-      className={`pointer-events-none absolute inset-x-0 bottom-0 translate-y-1/2 z-80 overflow-visible max-sm:z-170 transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none sm:inset-x-3 sm:bottom-16 sm:translate-y-0 ${EXPAND_MOTION_HIDDEN_CLASS} ${wideLessonsBeside ? "sm:!right-[calc(100%-var(--learning-fullscreen-video-width)+0.75rem)]" : ""} ${timelineDisplayed ? "visible opacity-100" : "invisible opacity-0"} ${visible ? "" : "[&_*]:!pointer-events-none"} ${mobileInteraction ? (mobileFullscreen ? (fullscreenCoursePanelVisible ? `!left-(--learning-fullscreen-video-offset-x) !right-auto !bottom-0 !z-170 !w-(--learning-fullscreen-video-width) !max-w-full !translate-x-0 !translate-y-1/2 !px-3 sm:!left-(--learning-fullscreen-video-offset-x) sm:!right-auto sm:!bottom-11 sm:!w-(--learning-fullscreen-video-width) sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${QUARTER_TURN_TIMELINE_CLASS}` : `!left-(--player-fullscreen-edge) !right-(--player-fullscreen-edge) !bottom-0 !z-170 !w-auto !max-w-none !translate-x-0 !translate-y-1/2 !px-3 sm:!left-(--player-fullscreen-edge) sm:!right-(--player-fullscreen-edge) sm:!bottom-11 sm:!w-auto sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${FULLSCREEN_EDGE_CLASS} ${QUARTER_TURN_TIMELINE_CLASS}`) : "!z-170 sm:!inset-x-0 sm:!bottom-2 sm:!translate-y-0") : ""}`}
+      className={`pointer-events-none absolute inset-x-0 bottom-0 translate-y-1/2 z-80 overflow-visible max-sm:z-170 transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none sm:inset-x-3 sm:bottom-16 sm:translate-y-0 ${EXPAND_MOTION_HIDDEN_CLASS} ${wideLessonsBeside ? "sm:!right-[calc(100%-var(--learning-fullscreen-video-width)+0.75rem)]" : ""} ${timelineDisplayed ? "visible opacity-100" : "invisible opacity-0"} ${visible ? "" : "[&_*]:!pointer-events-none"} ${mobileInteraction ? (mobileFullscreen ? (fullscreenCoursePanelVisible ? `!left-(--learning-fullscreen-video-offset-x) !right-auto !bottom-11 !z-170 !w-(--learning-fullscreen-video-width) !max-w-full !translate-x-0 !translate-y-0 !px-3 sm:!left-(--learning-fullscreen-video-offset-x) sm:!right-auto sm:!bottom-11 sm:!w-(--learning-fullscreen-video-width) sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${QUARTER_TURN_TIMELINE_CLASS}` : `!left-(--player-fullscreen-edge) !right-(--player-fullscreen-edge) !bottom-11 !z-170 !w-auto !max-w-none !translate-x-0 !translate-y-0 !px-3 sm:!left-(--player-fullscreen-edge) sm:!right-(--player-fullscreen-edge) sm:!bottom-11 sm:!w-auto sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${FULLSCREEN_EDGE_CLASS} ${QUARTER_TURN_TIMELINE_CLASS}`) : "!z-170 sm:!inset-x-0 sm:!bottom-2 sm:!translate-y-0") : ""}`}
       aria-hidden={visible ? undefined : true}
       inert={visible ? undefined : true}
     >
@@ -1650,7 +1675,7 @@ export function LessonPlayerControls({
     <div
       data-mobile-player-corner="time"
       data-preview-obscured={previewing ? "true" : "false"}
-      className={`pointer-events-none absolute bottom-2.5 left-2 flex h-11 w-fit items-center transition-opacity duration-150 ease-out motion-reduce:transition-none sm:bottom-2.5 sm:left-3 sm:right-auto sm:h-auto ${mobileInteraction ? `sm:!h-11 ${mobileFullscreen ? `!bottom-15 !left-3 sm:!bottom-16 sm:!left-3 ${QUARTER_TURN_CORNER_CLASS}` : "sm:!left-2"}` : ""} ${
+      className={`pointer-events-none absolute bottom-2.5 left-2 flex h-11 w-fit items-center transition-opacity duration-150 ease-out motion-reduce:transition-none sm:bottom-2.5 sm:left-3 sm:right-auto sm:h-auto ${mobileInteraction ? `sm:!h-11 ${mobileFullscreen ? `!bottom-16 !left-3 sm:!bottom-16 sm:!left-3 ${QUARTER_TURN_CORNER_CLASS}` : "sm:!left-2"}` : ""} ${
         fullscreenCoursePanelVisible && mobileInteraction
           ? "!static sm:!static"
           : ""
@@ -1708,7 +1733,7 @@ export function LessonPlayerControls({
     <div
       data-mobile-player-corner="fullscreen"
       data-preview-obscured={previewing ? "true" : "false"}
-      className={`pointer-events-auto absolute bottom-2.5 right-2 z-60 transition-opacity duration-150 ease-out motion-reduce:transition-none sm:hidden ${mobileInteraction ? `sm:!block ${mobileFullscreen ? `!bottom-15 !right-3 sm:!bottom-16 sm:!right-3 ${QUARTER_TURN_CORNER_CLASS}` : ""}` : ""} ${
+      className={`pointer-events-auto absolute bottom-2.5 right-2 z-60 transition-opacity duration-150 ease-out motion-reduce:transition-none sm:hidden ${mobileInteraction ? `sm:!block ${mobileFullscreen ? `!bottom-16 !right-3 sm:!bottom-16 sm:!right-3 ${QUARTER_TURN_CORNER_CLASS}` : ""}` : ""} ${
         fullscreenCoursePanelVisible && mobileInteraction
           ? "!static sm:!static"
           : ""
@@ -2230,6 +2255,14 @@ export interface LessonCentralControlsProps {
   onGoPrevious: () => void;
 }
 
+/**
+ * The buttons and the loader share the middle of the picture, so they never
+ * show together. The loader's wait (play asked for, first frame, a stall)
+ * is wider than `loading` below, and it shows or hides on its own timer.
+ */
+const SPINNER_SHOWN_HIDES_CLASS =
+  "in-[:has(>[data-video-player-buffering-visible=true])]:invisible in-[:has(>[data-video-player-buffering-visible=true])]:opacity-0 in-[:has(>[data-video-player-buffering-visible=true])]:transition-none";
+
 export function LessonCentralControls({
   canGoNext,
   canGoPrevious,
@@ -2276,7 +2309,7 @@ export function LessonCentralControls({
   // the controls up: the play button in the middle is the one in reach.
   return (
     <div
-      className={`pointer-events-none absolute inset-0 z-20 hidden place-items-center transition-[opacity,visibility] duration-200 ease-in-out max-sm:grid [@media(any-pointer:coarse)]:grid ${EXPAND_MOTION_HIDDEN_CLASS} ${mobileInteraction ? "sm:!grid" : ""} ${
+      className={`pointer-events-none absolute inset-0 z-20 hidden place-items-center transition-[opacity,visibility] duration-200 ease-in-out max-sm:grid [@media(any-pointer:coarse)]:grid ${EXPAND_MOTION_HIDDEN_CLASS} ${mobileInteraction ? "sm:!grid" : ""} ${SPINNER_SHOWN_HIDES_CLASS} ${
         visible
           ? "visible opacity-100"
           : `invisible opacity-0 [&_*]:!pointer-events-none ${

@@ -161,6 +161,32 @@ test("a signed-out visitor signs in first and then lands on the connect page", a
   await expect(page).toHaveURL(/\/editor\/connect$/u);
 });
 
+test("a signed-out visitor who signs in first still sends the extension's state back", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.createLearner("laterstate");
+  const addresses = await watchRequestedAddresses(page);
+
+  await page.goto(`/editor/connect?state=${STATE}`);
+  const signIn = page.getByRole("dialog");
+  await signIn.getByRole("textbox", { name: "Email" }).fill(learner.email);
+  await signIn.getByRole("button", { name: "Continue with email" }).click();
+  await expect(
+    signIn.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Verification code" })
+    .fill(await academy.emailedCode(learner.email));
+
+  await page.getByRole("button", { name: "Connect VS Code" }).click();
+
+  await expect.poll(() => editorLink(addresses, "vscode")).not.toBeNull();
+  const link = editorLink(addresses, "vscode")!;
+  expect(link.searchParams.get("state")).toBe(STATE);
+  expect(link.searchParams.get("code")?.length ?? 0).toBeGreaterThan(0);
+});
+
 test("the signed-out page tells the learner to sign in again from VS Code", async ({
   page,
 }) => {

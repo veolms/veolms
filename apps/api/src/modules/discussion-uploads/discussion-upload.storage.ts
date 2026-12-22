@@ -149,7 +149,15 @@ export interface DiscussionUploadStore {
     mimeType: string;
     stream: Readable;
   }): Promise<StoredDiscussionUpload>;
-  get(fileName: string): Promise<DiscussionUploadFile | null>;
+  /**
+   * A file, or with `range` (bytes, both ends included) only that part of a
+   * file on disk; `size` is always the whole file. Object storage ignores
+   * `range`: callers there use a signed link, which the storage ranges itself.
+   */
+  get(
+    fileName: string,
+    range?: { start: number; end: number },
+  ): Promise<DiscussionUploadFile | null>;
   remove(fileName: string): Promise<void>;
   /**
    * Removes a stored file and says so when it could not: `remove` is for
@@ -256,7 +264,7 @@ export function createDiscussionUploadStore(
       });
     },
 
-    async get(fileName) {
+    async get(fileName, range) {
       if (!isSafeDiscussionUploadFileName(fileName)) return null;
 
       if (s3) {
@@ -275,7 +283,7 @@ export function createDiscussionUploadStore(
         const fileStats = await stat(filePath);
         if (!fileStats.isFile()) return null;
         return {
-          stream: createReadStream(filePath),
+          stream: createReadStream(filePath, range),
           mimeType: mimeFromFileName(fileName, "application/octet-stream"),
           size: fileStats.size,
         };

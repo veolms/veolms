@@ -53,6 +53,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/settings",
   "/support",
   "/support-inbox",
+  "/tasks",
   "/coupons",
   "/workshops",
   "/home-page",
@@ -110,6 +111,8 @@ export function isCourseAuthorPath(pathname: string): boolean {
     /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalized) ||
     normalized === "/support-inbox" ||
     normalized.startsWith("/support-inbox/") ||
+    normalized === "/tasks" ||
+    normalized.startsWith("/tasks/") ||
     normalized === "/home-page" ||
     normalized === "/platform" ||
     normalized.startsWith("/platform/") ||
@@ -240,6 +243,7 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/notifications",
   "/support",
   "/support-inbox",
+  "/tasks",
   "/chat",
   "/practice",
   "/coupons",

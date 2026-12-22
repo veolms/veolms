@@ -1,4 +1,7 @@
-import type { PresignMediaRequest } from "@veolms/contracts";
+import {
+  SINGLE_PUT_MAX_BYTES,
+  type PresignMediaRequest,
+} from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
 import {
   mediaService,
@@ -36,6 +39,10 @@ export interface ResumableVideoUploadOptions {
   scope?: string;
   /** The course whose lesson the video is for (its forensic watermark). */
   courseId?: string | null;
+  /** A file of another type too large for one request; default video. */
+  type?: PresignMediaRequest["type"];
+  /** Overrides `file.type` (empty for some files). */
+  contentType?: string;
 }
 
 export interface ResumableVideoUploadResult {
@@ -444,8 +451,9 @@ export async function uploadVideoResumable(
   if (!mediaAssetId) {
     const started = await mediaService.startMultipartVideoUpload({
       filename: file.name,
-      contentType: file.type,
+      contentType: options.contentType ?? file.type,
       fileSize: file.size,
+      type: options.type,
       visibility,
       ...(options.courseId ? { courseId: options.courseId } : {}),
     });
@@ -588,6 +596,40 @@ export async function uploadVideoResumable(
   } finally {
     signal.removeEventListener("abort", onExternalAbort);
   }
+}
+
+/**
+ * Uploads a non-video file and confirms it: in one request, or in parts
+ * when it is larger than one request may carry. Resolves with its media id.
+ */
+export async function uploadMediaFile(
+  payload: PresignMediaRequest,
+  file: File,
+  onProgress?: UploadProgressHandler,
+): Promise<string> {
+  if (file.size > SINGLE_PUT_MAX_BYTES) {
+    const result = await uploadVideoResumable({
+      file,
+      type: payload.type,
+      contentType: payload.contentType,
+      visibility: payload.visibility,
+      // The same file sent as another type must not resume this asset.
+      scope: payload.type,
+      onProgress,
+    });
+    return result.mediaAssetId;
+  }
+  const presigned = await mediaService.presignMediaUpload(payload);
+  await mediaService.uploadFileToPresignedUrl(
+    presigned.uploadUrl,
+    file,
+    onProgress,
+  );
+  const confirmation = await mediaService.confirmUpload(presigned.mediaAssetId);
+  if (confirmation.status !== "uploaded" && confirmation.status !== "ready") {
+    throw new Error("The uploaded file could not be verified.");
+  }
+  return presigned.mediaAssetId;
 }
 
 /**

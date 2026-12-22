@@ -3,6 +3,8 @@ import type {
   CreateSupportMessageRequest,
   CreateSupportTicketRequest,
   CreateSupportTicketResponse,
+  SupportRoutesResponse,
+  SupportTicketCategory,
   SupportTicketDetail,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
@@ -84,5 +86,15 @@ export function useSupportMessageAction(ticketId: string) {
           ? supportService.pinNote(ticketId, action.messageId, action.pinned)
           : supportService.deleteMessage(ticketId, action.messageId),
     onSuccess: storeTicket,
+  });
+}
+
+export function useSetSupportRoute(category: SupportTicketCategory) {
+  const queryClient = useQueryClient();
+  return useMutation<SupportRoutesResponse, ApiError, string[]>({
+    mutationFn: (userIds) => supportService.setRoute(category, userIds),
+    // Waited for, so the picked names stay shown until the list has them.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),
   });
 }

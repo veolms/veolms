@@ -375,6 +375,7 @@ export async function createDelivery(
     .values({
       id: crypto.randomUUID(),
       notification_id: input.notificationId,
+      digest_id: null,
       channel: input.channel,
       status: input.status,
       lane: input.lane ?? "transactional",
@@ -418,8 +419,23 @@ export async function claimEmailDeliveries(
     leaseUntil: Date;
     now: Date;
     maxAttempts: number;
+    /**
+     * Opening quiet-hour occurrences failed globally or was incomplete: hold
+     * originals for users with an enabled schedule fail-closed, narrowed to
+     * `holdScheduleUserIds` when the affected accounts are known. Digests and
+     * overridden notifications remain claimable.
+     */
+    holdEnabledSchedules?: boolean;
+    holdScheduleUserIds?: readonly string[];
   },
 ): Promise<ClaimedDelivery[]> {
+  const holdScheduleUserIds = [...(input.holdScheduleUserIds ?? [])];
+  const holdsRecipient =
+    input.holdEnabledSchedules === true
+      ? sql<boolean>`true`
+      : holdScheduleUserIds.length > 0
+        ? sql<boolean>`n.recipient_user_id = any(${holdScheduleUserIds}::uuid[])`
+        : sql<boolean>`false`;
   return await database.transaction().execute(async (transaction) => {
     // One lane at a time: transactional mail first, bulk mail behind it and
     // capped, so a course-wide notice can never hold up a receipt.
@@ -433,6 +449,55 @@ export async function claimEmailDeliveries(
         .selectAll()
         .where("channel", "=", "email")
         .where("lane", "=", lane)
+        // Held original notification deliveries wait out the user's quiet
+        // hours and are skipped when the window ends; digest emails are not
+        // held. Notifications created while a temporary override was active
+        // are released at claim time too. The filter leaves held rows
+        // untouched (no attempt burned, lease kept) so the finalizer sees
+        // them exactly as they were queued.
+        .where(
+          sql<boolean>`(
+            notification_deliveries.digest_id is not null
+            or not exists (
+              select 1
+              from notifications n
+              where n.id = notification_deliveries.notification_id
+                and (
+                  exists (
+                    select 1
+                    from notification_quiet_hours_occurrences o
+                    where o.user_id = n.recipient_user_id
+                      and o.status = 'open'
+                      and n.created_at >= o.scheduled_start_at
+                      and n.created_at < o.scheduled_end_at
+                      and not exists (
+                        select 1
+                        from notification_quiet_hours_overrides ov
+                        where ov.user_id = n.recipient_user_id
+                          and ov.starts_at <= n.created_at
+                          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+                      )
+                  )
+                  or (
+                    ${holdsRecipient}
+                    and exists (
+                      select 1
+                      from notification_quiet_hours_schedules s
+                      where s.user_id = n.recipient_user_id
+                        and s.enabled
+                    )
+                    and not exists (
+                      select 1
+                      from notification_quiet_hours_overrides ov
+                      where ov.user_id = n.recipient_user_id
+                        and ov.starts_at <= n.created_at
+                        and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+                    )
+                  )
+                )
+            )
+          )`,
+        )
         .where((expression) =>
           expression.or([
             expression.and([

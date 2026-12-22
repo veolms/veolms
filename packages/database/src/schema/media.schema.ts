@@ -47,6 +47,13 @@ export interface MediaAssetTable {
   upload_id: string | null;
   /** Exact part size chosen for the in-flight resumable upload. */
   upload_part_size: number | null;
+  /** The Veo Media video that holds this file (VEO_MEDIA_API_URL); null otherwise. */
+  veo_media_video_id: string | null;
+  /**
+   * Where the Veo Media video's current revision is, to sign its playback
+   * links here: { folder, revision, hls, dash, final }. Null until known.
+   */
+  veo_media_playback: Json | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

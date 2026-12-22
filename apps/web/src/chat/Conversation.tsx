@@ -1,12 +1,23 @@
+import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
+import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
+import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
+import { BoxArrowUpIcon as BoxArrowUp } from "@phosphor-icons/react/BoxArrowUp";
+import { BroomIcon as Broom } from "@phosphor-icons/react/Broom";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
+import { PushPinSlashIcon as PushPinSlash } from "@phosphor-icons/react/PushPinSlash";
+import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { UserIcon as User } from "@phosphor-icons/react/User";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import type {
   ChatAttachment,
   ChatMessage,
@@ -34,7 +45,6 @@ import {
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
-  useChatTask,
   useChatThread,
   useDeleteMessage,
   useLeaveChat,
@@ -60,6 +70,12 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import {
+  useVeoAgentCards,
+  useVeoAgentInfo,
+  veoAgentKeys,
+} from "../services/veo-agent";
 import { chatKeys } from "../services/chat/chat.keys";
 import { copyImage } from "./copyImage";
 import { roomAvatarUrl } from "./chatIcon";
@@ -86,8 +102,9 @@ import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
 import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
-import { ForwardTaskDialog } from "./ForwardTaskDialog";
-import { TaskDialog } from "./TaskDialog";
+import { ForwardDialog as ForwardTaskDialog } from "../tasks/ForwardDialog";
+import { MessageTaskDialog } from "../tasks/MessageTaskDialog";
+import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
@@ -148,6 +165,8 @@ export function Conversation({
   onMessagePerson,
   onToast,
   focusComposerToken,
+  pendingDropFiles,
+  onConsumePendingDropFiles,
 }: {
   room: ChatRoomDetail;
   viewerId: string | null;
@@ -164,6 +183,8 @@ export function Conversation({
   onMessagePerson: (person: DraftChatPerson) => void;
   onToast: (message: string) => void;
   focusComposerToken: number;
+  pendingDropFiles?: { files: File[]; token: number } | null;
+  onConsumePendingDropFiles?: () => void;
 }) {
   const client = useQueryClient();
   const thread = useChatThread(room.id);
@@ -171,6 +192,24 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
+  // The Veo Agent's own chat: its cards and welcome.
+  const agent = useVeoAgentInfo(room.kind === "direct");
+  const isAgentRoom =
+    Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
+  const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  // Its messages are written and edited as a card changes: load the cards
+  // again when any of them does.
+  const agentSignature = useMemo(() => {
+    if (!isAgentRoom) return "";
+    return (thread.data?.messages ?? [])
+      .filter((message) => message.sender?.id !== viewerId)
+      .map((message) => `${message.seq}:${message.editedAt ?? ""}`)
+      .join(",");
+  }, [isAgentRoom, thread.data, viewerId]);
+  useEffect(() => {
+    if (!agentSignature) return;
+    void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+  }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
     let oldest: number | undefined;
@@ -366,7 +405,8 @@ export function Conversation({
   const pinMessage = usePinMessage();
   const react = useReactToMessage();
   const star = useStarMessage();
-  const chatTask = useChatTask();
+  const navigate = useNavigate();
+  const updateTask = useUpdateAnyTask();
   const report = useReportMessage();
   const restrict = useRestrictMember();
   const startDirect = useStartDirect();
@@ -401,6 +441,20 @@ export function Conversation({
   useEffect(() => {
     if (focusComposerToken > 0) composerRef.current?.focus();
   }, [focusComposerToken]);
+
+  const handledDropTokenRef = useRef(0);
+  useEffect(() => {
+    if (
+      !pendingDropFiles ||
+      pendingDropFiles.token === handledDropTokenRef.current
+    )
+      return;
+    handledDropTokenRef.current = pendingDropFiles.token;
+    if (room.me.canPost && pendingDropFiles.files.length > 0) {
+      composerRef.current?.addFiles(pendingDropFiles.files);
+    }
+    onConsumePendingDropFiles?.();
+  }, [onConsumePendingDropFiles, pendingDropFiles, room.me.canPost]);
 
   // A search result, a report or a link (notification) asked to show this
   // message: once the chat's messages are in.
@@ -483,6 +537,9 @@ export function Conversation({
         return next.size > 0 ? next : null;
       }),
     knownPerson,
+    ...(isAgentRoom
+      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      : {}),
     ...(isAssistantRoom
       ? {
           assistantCards: assistantCards.bySeq,
@@ -603,23 +660,22 @@ export function Conversation({
         star.mutate({ ...base, starred: action === "star" }, { onError: fail });
         return;
       case "task":
-      case "task-edit":
         setDialog({ kind: "task", message });
+        return;
+      case "task-open":
+        if (message.task?.id) void navigate(`/tasks/${message.task.id}`);
         return;
       case "task-forward":
         setDialog({ kind: "task-forward", message });
         return;
-      case "untask":
-        chatTask.mutate({ ...base, change: "remove" }, { onError: fail });
-        return;
       case "task-todo":
       case "task-doing":
       case "task-done":
-        chatTask.mutate(
+        if (!message.task?.id) return;
+        updateTask.mutate(
           {
-            ...base,
-            change: "update",
-            task: { status: action.slice(5) as "todo" | "doing" | "done" },
+            taskId: message.task.id,
+            body: { status: action.slice(5) as "todo" | "doing" | "done" },
           },
           { onError: fail },
         );
@@ -730,27 +786,31 @@ export function Conversation({
         ? "online"
         : "offline · messages wait until it is back"))
     : null;
-  const subtitle = assistantSubtitle
+  const subtitle = isAgentRoom
     ? typing.length > 0
       ? "typing…"
-      : assistantSubtitle
-    : typing.length > 0
-      ? room.kind === "direct"
+      : "Bot"
+    : assistantSubtitle
+      ? typing.length > 0
         ? "typing…"
-        : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
-      : room.kind === "direct"
-        ? presence?.online
-          ? "online"
-          : presence?.lastSeenAt
-            ? lastSeenLabel(presence.lastSeenAt)
-            : room.peer
-              ? (teamBadge(room.peer.role, room.peer.title) ??
-                "click here for contact info")
-              : ""
-        : room.memberNames.length > 0
-          ? ["You", ...room.memberNames].join(", ") +
-            ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
-          : "click here for group info";
+        : assistantSubtitle
+      : typing.length > 0
+        ? room.kind === "direct"
+          ? "typing…"
+          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
+        : room.kind === "direct"
+          ? presence?.online
+            ? "online"
+            : presence?.lastSeenAt
+              ? lastSeenLabel(presence.lastSeenAt)
+              : room.peer
+                ? (teamBadge(room.peer.role, room.peer.title) ??
+                  "click here for contact info")
+                : ""
+          : room.memberNames.length > 0
+            ? ["You", ...room.memberNames].join(", ") +
+              ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
+            : "click here for group info";
   const iconButton = chatIconButton;
 
   return (
@@ -785,6 +845,7 @@ export function Conversation({
           }}
           onDrop={(event) => {
             event.preventDefault();
+            event.stopPropagation();
             setDragging(false);
             const files = [...event.dataTransfer.files];
             if (files.length > 0) composerRef.current?.addFiles(files);
@@ -900,7 +961,7 @@ export function Conversation({
         avatar={{
           url: roomAvatarUrl(room),
           group: room.kind !== "direct",
-          assistant: isAssistantRoom,
+          assistant: isAssistantRoom || isAgentRoom,
         }}
         infoLabel={room.kind === "direct" ? "Contact info" : "Group info"}
         onBack={onBack}
@@ -925,13 +986,23 @@ export function Conversation({
           <DropdownMenuContent className="w-56 min-w-0">
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={onOpenInfo}>
-                {room.kind === "direct" ? "Contact info" : "Group info"}
+                {room.kind === "direct" ? (
+                  <>
+                    <User size={18} aria-hidden="true" /> Contact info
+                  </>
+                ) : (
+                  <>
+                    <UsersThree size={18} aria-hidden="true" /> Group info
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onOpenSearch}>
-                Search messages
+                <MagnifyingGlass size={18} aria-hidden="true" /> Search messages
               </DropdownMenuItem>
               {room.tasksEnabled ? (
-                <DropdownMenuItem onClick={onOpenTasks}>Tasks</DropdownMenuItem>
+                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
+                  <ListChecks size={18} aria-hidden="true" /> Tasks
+                </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem
                 onClick={() =>
@@ -943,9 +1014,16 @@ export function Conversation({
                     : setDialog({ kind: "mute" })
                 }
               >
-                {isRoomMuted(room.me)
-                  ? "Unmute notifications"
-                  : "Mute notifications"}
+                {isRoomMuted(room.me) ? (
+                  <>
+                    <Bell size={18} aria-hidden="true" /> Unmute notifications
+                  </>
+                ) : (
+                  <>
+                    <BellSlash size={18} aria-hidden="true" /> Mute
+                    notifications
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -955,7 +1033,15 @@ export function Conversation({
                   )
                 }
               >
-                {room.me.pinned ? "Unpin chat" : "Pin chat"}
+                {room.me.pinned ? (
+                  <>
+                    <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
+                  </>
+                ) : (
+                  <>
+                    <PushPin size={18} aria-hidden="true" /> Pin chat
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -965,12 +1051,20 @@ export function Conversation({
                   )
                 }
               >
-                {room.me.archived ? "Unarchive chat" : "Archive chat"}
+                {room.me.archived ? (
+                  <>
+                    <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
+                  </>
+                ) : (
+                  <>
+                    <Archive size={18} aria-hidden="true" /> Archive chat
+                  </>
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => setDialog({ kind: "clear-chat", mode: "clear" })}
               >
-                Clear chat
+                <Broom size={18} aria-hidden="true" /> Clear chat
               </DropdownMenuItem>
               {room.kind === "direct" && !room.notices ? (
                 <DropdownMenuItem
@@ -979,7 +1073,7 @@ export function Conversation({
                     setDialog({ kind: "clear-chat", mode: "delete" })
                   }
                 >
-                  Delete chat
+                  <Trash size={18} aria-hidden="true" /> Delete chat
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
@@ -999,6 +1093,7 @@ export function Conversation({
                     )
                   }
                 >
+                  <Prohibit size={18} aria-hidden="true" />{" "}
                   {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
                   {room.peer.name}
                 </DropdownMenuItem>
@@ -1013,7 +1108,7 @@ export function Conversation({
                     leave.mutate(room.id, { onSuccess: onBack, onError: fail })
                   }
                 >
-                  Exit group
+                  <SignOut size={18} aria-hidden="true" /> Exit group
                 </DropdownMenuItem>
               </>
             ) : null}
@@ -1087,10 +1182,21 @@ export function Conversation({
         className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]"
       >
         <div className="chat-wallpaper" aria-hidden="true" />
-        {isAssistantRoom &&
+        {isAgentRoom &&
+        agent.data &&
         thread.data &&
         thread.data.messages.length === 0 &&
         outgoing.length === 0 ? (
+          <div className="relative flex min-h-0 flex-1 overflow-y-auto">
+            <VeoAgentWelcome
+              info={agent.data}
+              onPick={(text) => composerRef.current?.startWith(text)}
+            />
+          </div>
+        ) : isAssistantRoom &&
+          thread.data &&
+          thread.data.messages.length === 0 &&
+          outgoing.length === 0 ? (
           <div className="relative flex min-h-0 flex-1 overflow-y-auto">
             <AssistantWelcome
               name={assistant.data?.assistant?.name ?? room.title}
@@ -1208,22 +1314,21 @@ export function Conversation({
       />
 
       {dialog?.kind === "task" ? (
-        <TaskDialog
+        <MessageTaskDialog
           message={dialog.message}
-          viewerId={viewerId}
+          isDirect={room.kind === "direct"}
           onClose={() => setDialog(null)}
           onToast={onToast}
         />
       ) : null}
 
-      {dialog?.kind === "task-forward" && dialog.message.task ? (
+      {dialog?.kind === "task-forward" && dialog.message.task?.id ? (
         <ForwardTaskDialog
-          taskId={dialog.message.task.id}
-          title={dialog.message.task.title}
-          currentAssigneeId={dialog.message.task.assignee?.id ?? null}
-          viewerId={viewerId}
+          task={{
+            id: dialog.message.task.id,
+            assignee: dialog.message.task.assignee,
+          }}
           onClose={() => setDialog(null)}
-          onToast={onToast}
         />
       ) : null}
 

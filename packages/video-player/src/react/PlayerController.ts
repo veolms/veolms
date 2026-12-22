@@ -23,6 +23,7 @@ import {
   getPageFullscreenElement,
   PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "./pageFullscreen";
+import type { PlayerHapticEffect, PlayerHapticHandler } from "./playerHaptics";
 import {
   forwardedVideoEngineEvents,
   type VideoPlayerEvent,
@@ -185,6 +186,7 @@ export class PlayerController {
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
   #systemBrightnessHandler: ((brightness: number) => void) | null = null;
+  #hapticHandler: PlayerHapticHandler | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -203,6 +205,8 @@ export class PlayerController {
    * shown again for it. Another video may be asked again.
    */
   #strainDismissedSource: string | null = null;
+  /** Suppresses false strain popups right after entering/exiting fullscreen (Task #25). */
+  #fullscreenStrainGraceUntil = 0;
   // The speed this player was last asked for (`setPlaybackRate`). A loaded
   // video playing at another speed was set so from outside the player (see
   // `isOutsideRateChange`).
@@ -1168,6 +1172,35 @@ export class PlayerController {
     this.updateUi({ brightness: clamped });
   }
 
+  /**
+   * Gives the player the page's haptic feedback (`onHaptic`), or takes it
+   * away (`null`).
+   */
+  setHapticHandler(handler: PlayerHapticHandler | null): void {
+    this.#hapticHandler = handler;
+  }
+
+  /**
+   * Plays the feedback for a gesture: the page's handler when it gave one,
+   * otherwise the browser's vibration for `fallbackMs`. Never throws, so a
+   * failing handler cannot stop the gesture that called it; an async
+   * handler's rejection is caught too.
+   */
+  haptic(effect: PlayerHapticEffect, fallbackMs: number): void {
+    if (this.#hapticHandler) {
+      const warn = (error: unknown) =>
+        console.warn("[VideoPlayer] onHaptic failed:", error);
+      try {
+        const result: unknown = this.#hapticHandler(effect, fallbackMs);
+        if (result instanceof Promise) result.catch(warn);
+      } catch (error) {
+        warn(error);
+      }
+      return;
+    }
+    if (typeof navigator !== "undefined") navigator.vibrate?.(fallbackMs);
+  }
+
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
     this.updateUi({ temporarySpeedBoost });
   }
@@ -1285,6 +1318,7 @@ export class PlayerController {
   ): void {
     const source = this.engine.getSnapshot().source?.src ?? null;
     if (source !== null && source === this.#strainDismissedSource) return;
+    if (Date.now() < this.#fullscreenStrainGraceUntil) return;
     const shown = this.#snapshot.ui.strainNotice;
     if (shown?.rate === rate && shown.cause === cause) return;
     this.updateUi({
@@ -1654,7 +1688,9 @@ export class PlayerController {
   private syncFullscreen(): void {
     const active = this.isFullscreenActive();
     if (active === this.#snapshot.ui.fullscreen) return;
+    this.#fullscreenStrainGraceUntil = Date.now() + 6_000;
     this.updateUi({ fullscreen: active });
+    if (!active) this.resetZoom();
     this.emit({ type: "fullscreenchange", detail: { active } });
   }
 

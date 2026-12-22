@@ -58,6 +58,10 @@ export type {
   VideoEngineFactory,
   VideoPlayerHandle,
 } from "./react/PlayerRoot";
+export type {
+  PlayerHapticEffect,
+  PlayerHapticHandler,
+} from "./react/playerHaptics";
 export { PlayerChromePreview } from "./react/PlayerChromePreview";
 export type { PlayerChromePreviewProps } from "./react/PlayerChromePreview";
 export { PlayerMedia } from "./react/PlayerMedia";
@@ -81,6 +85,28 @@ export type {
   PlayerSettingsView,
   PlayerZoomState,
 } from "./react/playerState";
+export {
+  DEFAULT_CAPTION_LAYOUT,
+  DEFAULT_CAPTION_STYLE,
+  getCaptionLayout,
+  getCaptionStyle,
+  resetCaptionPreferences,
+  setCaptionLayout,
+  setCaptionStyle,
+  useCaptionLayout,
+  useCaptionStyle,
+} from "./captions/captionPreferences";
+export type {
+  CaptionColorId,
+  CaptionEdgeStyleId,
+  CaptionFontFamilyId,
+  CaptionFontOpacityPercent,
+  CaptionFontSizePercent,
+  CaptionLayout,
+  CaptionOpacityPercent,
+  CaptionOptionKey,
+  CaptionStyle,
+} from "./captions/captionPreferences";
 export {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isCurrentPositionBuffered,

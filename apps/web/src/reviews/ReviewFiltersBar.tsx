@@ -140,7 +140,7 @@ export function ReviewFiltersBar({
           <span
             className={`flex h-4 w-4 items-center justify-center rounded transition-colors ${
               verifiedOnly
-                ? "bg-(--accent) text-white"
+                ? "bg-(--accent) text-(--on-accent)"
                 : "border border-(--border-strong,var(--border)) bg-transparent"
             }`}
           >

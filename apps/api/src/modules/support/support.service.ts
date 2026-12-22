@@ -15,7 +15,11 @@ import {
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
-import type { Database } from "@veolms/database";
+import {
+  VEO_AGENT_USER_ID,
+  type Database,
+  type SupportTicketPriority,
+} from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
@@ -34,8 +38,15 @@ import {
   isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
+import * as staffRepository from "./support-staff.repository.ts";
+import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
-import { createSupportStaffService } from "./support-staff.service.ts";
+import {
+  createSupportStaffService,
+  isFinishedStatus,
+  type FinishedTicket,
+} from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
 
 const OBJECT_PREFIX = "protected/support-uploads";
@@ -125,9 +136,12 @@ function resolveExtension(fileName: string, mimeType: string): string {
 export function createSupportService({
   database,
   services,
+  onTicketFinished,
 }: {
   database: Kysely<Database>;
   services: AppServices;
+  /** Called after the team finishes someone else's ticket. Must not throw. */
+  onTicketFinished?: (ticket: FinishedTicket) => Promise<void>;
 }) {
   const outbox = createOutboxService();
   const staff = createSupportStaffService({ database });
@@ -179,10 +193,20 @@ export function createSupportService({
     return { ticket, isStaff };
   }
 
+  /**
+   * Every new ticket goes to a support person by its category, logged as
+   * the Veo Agent's doing. `options` is for the agent only (it is no part
+   * of the HTTP body): it sets the priority.
+   */
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-  ): Promise<{ id: string; number: number }> {
+    options: { priority?: SupportTicketPriority | null } = {},
+  ): Promise<{
+    id: string;
+    number: number;
+    assignment: { assigneeId: string; reason: string } | null;
+  }> {
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
@@ -226,11 +250,53 @@ export function createSupportService({
           "One of the files is no longer available. Remove it and add it again.",
         );
       }
-      const recipientUserIds = await listPlatformPermissionHolders(
-        trx,
-        "support.manage",
-        200,
-      );
+      const routed = await routeTicket(trx, body.category);
+      const now = new Date();
+      if (routed || options.priority) {
+        await staffRepository.updateTicketFields(trx, id, {
+          ...(options.priority ? { priority: options.priority } : {}),
+          ...(routed
+            ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
+            : {}),
+        });
+      }
+      if (options.priority) {
+        await staffRepository.insertEvent(trx, {
+          ticketId: id,
+          actorId: VEO_AGENT_USER_ID,
+          type: "priority_changed",
+          data: { from: null, to: options.priority, auto: true },
+        });
+      }
+      if (routed) {
+        await staffRepository.insertEvent(trx, {
+          ticketId: id,
+          actorId: VEO_AGENT_USER_ID,
+          type: "assigned",
+          data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+        });
+        // Taking your own ticket needs no message.
+        if (routed.id !== userId) {
+          await outbox.publish(trx, {
+            type: "support.assigned",
+            version: 1,
+            dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
+            occurredAt: now,
+            payload: {
+              recipientUserId: routed.id,
+              ticketId: id,
+              ticketNumber: Number(ticket.number),
+              ticketKind: kind,
+              ticketTitle: title.slice(0, 200),
+              assignedByName: await veoAgentName(trx),
+            },
+          });
+        }
+      }
+      // The assignee already hears of it through `support.assigned`.
+      const recipientUserIds = (
+        await listPlatformPermissionHolders(trx, "support.manage", 200)
+      ).filter((holder) => holder !== routed?.id);
       if (recipientUserIds.length > 0) {
         await outbox.publish(trx, {
           type: "support.ticket_created",
@@ -246,9 +312,67 @@ export function createSupportService({
           },
         });
       }
-      return ticket;
+      return { ticket, routed };
     });
-    return { id: created.id, number: Number(created.number) };
+    return {
+      id: created.ticket.id,
+      number: Number(created.ticket.number),
+      assignment: created.routed
+        ? { assigneeId: created.routed.id, reason: created.routed.reason }
+        : null,
+    };
+  }
+
+  /**
+   * The sender takes back a ticket made a moment ago (the agent's Undo): it
+   * must be theirs, still unanswered, and is closed as resolved, with its
+   * Activity saying so. Nothing is deleted.
+   */
+  async function withdrawTicket(
+    userId: string,
+    ticketId: string,
+  ): Promise<void> {
+    await database.transaction().execute(async (trx) => {
+      const ticket = await staffRepository.lockTicket(trx, ticketId);
+      const owner = await trx
+        .selectFrom("support_tickets")
+        .select(["user_id"])
+        .where("id", "=", ticketId)
+        .executeTakeFirst();
+      if (!ticket || owner?.user_id !== userId) {
+        throw httpError(
+          404,
+          "SUPPORT_TICKET_NOT_FOUND",
+          "We couldn't find this.",
+        );
+      }
+      const answered = await trx
+        .selectFrom("support_messages")
+        .select("id")
+        .where("ticket_id", "=", ticketId)
+        .where("author_role", "=", "staff")
+        .limit(1)
+        .executeTakeFirst();
+      if (answered) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_ANSWERED",
+          "The team has already answered this, so it can't be taken back.",
+        );
+      }
+      const finished = ticket.kind === "problem" ? "resolved" : "planned";
+      if (ticket.status === finished) return;
+      await staffRepository.updateTicketFields(trx, ticketId, {
+        status: finished,
+        resolvedAt: new Date(),
+      });
+      await staffRepository.insertEvent(trx, {
+        ticketId,
+        actorId: userId,
+        type: "status_changed",
+        data: { from: ticket.status, to: finished, withdrawn: true },
+      });
+    });
   }
 
   async function listMine(userId: string): Promise<SupportTicketListResponse> {
@@ -418,6 +542,7 @@ export function createSupportService({
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
     const messageId = crypto.randomUUID();
     const now = new Date();
+    let finished = false;
 
     await database.transaction().execute(async (trx) => {
       // The status as it stands now, held until this reply is saved, so a
@@ -434,6 +559,10 @@ export function createSupportService({
             (currentStatus === "waiting" || currentStatus === "resolved")
           ? "open"
           : undefined;
+      finished =
+        nextStatus !== undefined &&
+        nextStatus !== currentStatus &&
+        isFinishedStatus(ticket.kind, nextStatus);
       await supportRepository.insertMessage(trx, {
         id: messageId,
         ticketId,
@@ -488,6 +617,18 @@ export function createSupportService({
         });
       }
     });
+    if (finished && ticket.user_id !== viewerId) {
+      await onTicketFinished?.({
+        id: ticketId,
+        number: Number(ticket.number),
+        kind: ticket.kind,
+        category: ticket.category,
+        title: ticket.title,
+        userId: ticket.user_id,
+        contactAllowed: ticket.contact_allowed,
+        finishedAt: now,
+      });
+    }
 
     return await getTicket(viewerId, ticketId, asStaff);
   }
@@ -498,7 +639,10 @@ export function createSupportService({
     ticketId: string,
     body: UpdateSupportTicketRequest,
   ): Promise<SupportTicketDetail> {
-    await staff.updateTicket(staffId, ticketId, body);
+    const finished = await staff.updateTicket(staffId, ticketId, body);
+    if (finished && finished.userId !== staffId) {
+      await onTicketFinished?.(finished);
+    }
     return await getTicket(staffId, ticketId, true);
   }
 
@@ -805,8 +949,26 @@ export function createSupportService({
     return removed.map((row) => row.id);
   }
 
+  /** An unfinished ticket of this person that looks like this text. */
+  async function similarOpenTicket(userId: string, content: string) {
+    const title = titleFrom(
+      markdownToPlainText(content.trim()),
+      "Problem report",
+    );
+    const found = await supportRepository.findSimilarOpenTicket(
+      database,
+      userId,
+      title,
+    );
+    return found
+      ? { id: found.id, number: Number(found.number), title: found.title }
+      : null;
+  }
+
   return {
     createTicket,
+    withdrawTicket,
+    similarOpenTicket,
     listMine,
     unreadCount,
     getTicket,
@@ -816,6 +978,8 @@ export function createSupportService({
     pinNote,
     deleteMessage,
     listTeam: staff.listTeam,
+    listRoutes: staff.listRoutes,
+    setRoute: staff.setRoute,
     listForStaff,
     statsForStaff,
     uploadAttachment,

@@ -81,6 +81,8 @@ export interface ConfirmActionModalProps {
    * For a short question that needs no fields.
    */
   appearance?: "default" | "loginCard";
+  /** "loginCard" only: leave out the round icon above the title. */
+  hideIcon?: boolean;
   /**
    * Larger, clearer buttons for a warning that must not be missed: both at
    * least 44px tall, the confirming one in the danger style and Cancel the
@@ -94,7 +96,7 @@ const CONFIRM_CLOSE_BUTTON_CLASS =
   "flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-50";
 
 const ACTION_BUTTON_CLASS =
-  "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:w-full";
+  "min-w-32 flex-1 font-bold! sm:flex-none max-[480px]:min-h-11 max-[480px]:w-full";
 
 const QUIET_ACTION_BUTTON_CLASS =
   "bg-(--surface-strong)! text-(--text-secondary)! shadow-none! hover:bg-(--hover)! hover:text-(--text)!";
@@ -121,6 +123,7 @@ export function ConfirmActionModal({
   cancelOnly = false,
   children,
   appearance = "default",
+  hideIcon = false,
   emphasizedActions = false,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -180,6 +183,13 @@ export function ConfirmActionModal({
     };
 
     window.addEventListener("keydown", handleKeyDown);
+
+    // Freeze the page behind the dialog. If another panel already holds the
+    // lock, leave it alone so it is not released early (see OrderRefundModal).
+    const originalOverflow = document.body.style.overflow;
+    const lockedHere = originalOverflow !== "hidden";
+    if (lockedHere) document.body.style.overflow = "hidden";
+
     const focusTimer = window.setTimeout(
       () =>
         (
@@ -192,6 +202,7 @@ export function ConfirmActionModal({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.clearTimeout(focusTimer);
+      if (lockedHere) document.body.style.overflow = originalOverflow;
       previousActiveElement?.focus();
     };
   }, [dismissModal, isOpen]);
@@ -258,7 +269,8 @@ export function ConfirmActionModal({
           cancelEmphasized
             ? loginButtonClasses.secondary
             : isDanger
-              ? "border-0 bg-(--danger) text-white hover:bg-[color-mix(in_srgb,var(--danger)_88%,black)] disabled:opacity-70"
+              ? // The Logout row's look: red text and icon on a soft red tint.
+                "border-0 bg-[color-mix(in_srgb,var(--danger)_9%,var(--surface-strong))] text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_15%,var(--surface-strong))] disabled:opacity-70"
               : loginButtonClasses.primary,
         )}
         onClick={
@@ -279,6 +291,8 @@ export function ConfirmActionModal({
             className="animate-spin motion-reduce:animate-none"
             aria-hidden="true"
           />
+        ) : isDanger && !cancelEmphasized ? (
+          <Icon size={20} weight="regular" />
         ) : null}
         {isPending ? pendingLabel : confirmLabel}
       </button>
@@ -327,18 +341,23 @@ export function ConfirmActionModal({
           >
             <X size={18} weight="bold" aria-hidden="true" />
           </button>
-          <div
-            className={cn(
-              "flex size-12 items-center justify-center rounded-[14px]",
-              iconClassName,
-            )}
-            aria-hidden="true"
-          >
-            <Icon size={24} weight={iconWeight} />
-          </div>
+          {hideIcon ? null : (
+            <div
+              className={cn(
+                "flex size-12 items-center justify-center rounded-[14px]",
+                iconClassName,
+              )}
+              aria-hidden="true"
+            >
+              <Icon size={24} weight={iconWeight} />
+            </div>
+          )}
           <h2
             id={titleId}
-            className="mt-5 mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)"
+            className={cn(
+              "mb-0 text-2xl leading-7.5 font-bold tracking-[-0.3px] text-(--text)",
+              hideIcon ? "mt-0 pr-9" : "mt-5",
+            )}
           >
             {title}
           </h2>
@@ -364,6 +383,7 @@ export function ConfirmActionModal({
   return createPortal(
     <ModalOverlay
       tone="page"
+      className="overscroll-contain"
       onClick={dismissModal}
       role={alert ? "alertdialog" : "dialog"}
       aria-modal="true"
@@ -372,7 +392,7 @@ export function ConfirmActionModal({
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
+        className="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6"
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >

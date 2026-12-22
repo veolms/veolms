@@ -7,6 +7,8 @@ import {
   FEATURES,
   newWebhookSecret,
   publicSummary,
+  EMAIL_FEATURES,
+  restoreSettings,
   saveSettings,
   testFeature,
   type Feature,
@@ -55,8 +57,8 @@ export interface DeployTool {
 export const DEFAULT_INSTALL_COMMAND =
   "curl -fsSL https://veolms.org/install | sh -s --";
 const VEOLMS_DIR = "/opt/veolms";
-const JOB_LOG = "/var/log/veolms-deploy.log";
-const JOB_PID = "/var/run/veolms-deploy.pid";
+const JOB_LOG = "/var/log/veolms-setup.log";
+const JOB_PID = "/var/run/veolms-setup.pid";
 const JOB_EXIT = "VEOLMS_JOB_EXIT=";
 
 const domainSchema = z
@@ -503,7 +505,7 @@ const configureFeature = defineTool({
   name: "configure_feature",
   title: "Set up a feature",
   description:
-    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; you never see the values. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
+    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files with VeoLMS Media, the recommended choice), storage_own (their own S3-compatible bucket, only if they decline VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; you never see the values. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
   schema: z.object({
     feature: z.enum(FEATURE_IDS),
     domain: domainSchema
@@ -550,6 +552,9 @@ const configureFeature = defineTool({
       `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
     if (test) lines.push(`Test: ${test}`);
+    // Email that cannot log in would stop sign-in codes arriving: put the old settings back.
+    if (EMAIL_FEATURES.includes(feature) && test?.includes("could not log in"))
+      return `${definition.title} was NOT kept: the server refused the login, so the earlier settings were put back (${await restoreSettings(ssh)}). Check the user name and password and try again.\n${lines.join("\n")}`;
     if (webhookSecret) {
       const webhook = [
         "In Razorpay: Account & Settings → Webhooks → Add New Webhook.",

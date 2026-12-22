@@ -134,7 +134,7 @@ export interface AiModelInfo {
   kind?: AiModelKind;
 }
 
-/** What a model can do: write text (JSON), or only score (Jev). */
+/** What a model can do: write text (JSON), or only score and decide (Jev). */
 export const aiModelKindSchema = z.enum(["text", "score"]);
 export type AiModelKind = z.infer<typeof aiModelKindSchema>;
 
@@ -313,6 +313,12 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
  * no key, the Economy model scores instead.
  */
 export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
+/**
+ * The model behind the Veo Agent's decisions (category, priority, who):
+ * Jev, which answers closed questions about a text and writes none. Uses
+ * the same TypeSafe key as Written answers.
+ */
+export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -384,6 +390,7 @@ export const aiFeatureSchema = z.enum([
   "quiz.revise",
   "course.questions",
   "quiz.grade",
+  "agent.decide",
 ]);
 
 export const aiSettingsSchema = z.strictObject({

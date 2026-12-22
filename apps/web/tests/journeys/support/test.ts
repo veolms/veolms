@@ -164,7 +164,7 @@ export class Academy {
    * Staff write a quiz with these questions, publish it and attach it to
    * lesson N, with the answers shown after submitting and the options in
    * the order written. Left out, the title
-   * is "Journey quiz".
+   * is "Journey quiz" and the quiz allows one try; `maxAttempts` allows more.
    */
   createQuiz(
     course: TestCourse,
@@ -172,6 +172,7 @@ export class Academy {
     quiz: {
       title?: string;
       questions: CreateQuizQuestionRequest[];
+      maxAttempts?: number;
     },
   ): Promise<{ quizId: string; assignmentId: string; questionIds: string[] }> {
     return callTestServer("POST", "/quizzes", {

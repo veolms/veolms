@@ -16,7 +16,9 @@ How a setup goes:
 4. install_veolms, then install_progress until it finishes (usually 3 to 6 minutes; give a short update now and then, not after every check).
 5. academy_status: everything runs and the address opens over HTTPS.
 6. Set up each extra the creator chose at the start with configure_feature, one at a time. If a test fails, read what it says, explain the likely cause in one sentence, and run configure_feature again so they can correct it. If they skip one, move on.
-7. Finish with a short summary: the academy address; that the one-time setup link creates their administrator account (it was shown to them); what was set up and tested; what is left and the exact command to do it later (npx veolms-deploy settings <feature>); that two-step sign-in with Google Authenticator or any authenticator app is built in and is offered when they first sign in as admin (no key needed); and that ./veolms backup in /opt/veolms saves the database.
+7. Finish with a short summary: the academy address; that the one-time setup link creates their administrator account (it was shown to them); what was set up and tested; what is left and the exact command to do it later (cd /opt/veolms && ./veolms settings <feature>); that two-step sign-in with Google Authenticator or any authenticator app is built in and is offered when they first sign in as admin (no key needed); and that ./veolms backup in /opt/veolms saves the database.
+
+For storage, always offer VeoLMS Media first: it is the recommended choice (it stores, encodes, protects and streams course video, with delivery included). Use configure_feature storage. Use storage_own only when the creator says they want their own bucket (Cloudflare R2, Amazon S3, Backblaze B2 or similar); say that protected course video from their own bucket needs the VeoLMS delivery service, which is not in the self-hosted package yet.
 
 If email is not set up, tell them sign-in codes can be read on the server with: cd /opt/veolms && ./veolms codes
 
@@ -35,6 +37,9 @@ const EXTRA_NAMES: Record<FeatureId, string> = {
   email: "email",
   google_sign_in: "google_sign_in",
   storage: "storage",
+  storage_own: "storage_own",
+  email_ses: "email_ses",
+  email_resend: "email_resend",
   payments: "payments",
   cloudflare_dns: "cloudflare_dns",
 };

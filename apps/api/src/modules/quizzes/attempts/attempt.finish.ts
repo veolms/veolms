@@ -4,6 +4,7 @@ import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import type { FindAttemptCourse } from "./attempt.closing.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 
 type AttemptRow = NonNullable<Awaited<ReturnType<typeof repo.findAttempt>>>;
 
@@ -168,6 +169,8 @@ export async function finishAttempt(
   // caller missed it, and the attempt stays being checked.
   if (answers.some((answer) => answer.points_awarded === null))
     throw new Error("QUIZ_ANSWER_NOT_SCORED");
+  // A re-score keeps the mark the try was graded by; a new try has none yet.
+  const passMark = passMarkOf(locked, assignment);
   const totals = totalsFor(
     questions.map((question) => Number(question.points)),
     answers
@@ -175,7 +178,7 @@ export async function finishAttempt(
         questions.some((question) => question.id === answer.question_id),
       )
       .map((answer) => Number(answer.points_awarded)),
-    Number(assignment.pass_percentage),
+    passMark,
   );
   const { passed } = totals;
   const closed = await repo.updateAttempt(trx, locked.id, {
@@ -184,6 +187,7 @@ export async function finishAttempt(
     max_score: totals.maxScore,
     score_percentage: totals.percentage,
     is_passed: passed,
+    pass_percentage: passMark,
     grading_next_at: null,
     grading_lease_until: null,
     grading_since: null,

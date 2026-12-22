@@ -1,0 +1,264 @@
+import type {
+  DatabaseExecutor,
+  VeoAgentProposalKind,
+  VeoAgentProposalState,
+} from "@veolms/database";
+
+/** Everything the Veo Agent keeps: its chats, cards and audit trail. */
+
+export async function findConversationByUser(
+  database: DatabaseExecutor,
+  userId: string,
+) {
+  return await database
+    .selectFrom("veo_agent_conversations")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+}
+
+export async function findConversationByRoom(
+  database: DatabaseExecutor,
+  roomId: string,
+) {
+  return await database
+    .selectFrom("veo_agent_conversations")
+    .selectAll()
+    .where("room_id", "=", roomId)
+    .executeTakeFirst();
+}
+
+export async function insertConversation(
+  database: DatabaseExecutor,
+  values: { roomId: string; userId: string },
+) {
+  await database
+    .insertInto("veo_agent_conversations")
+    .values({ room_id: values.roomId, user_id: values.userId })
+    .onConflict((conflict) => conflict.column("user_id").doNothing())
+    .execute();
+}
+
+export interface NewProposal {
+  id: string;
+  roomId: string;
+  userId: string;
+  sourceSeq: number;
+  item: number;
+  kind: VeoAgentProposalKind;
+  state: VeoAgentProposalState;
+  draft: unknown;
+  question: unknown;
+  decisionModel: string | null;
+  promptVersion: string | null;
+  failureCode?: string | null;
+}
+
+/** Null when this item of this message already has a card (a retry). */
+export async function insertProposal(
+  database: DatabaseExecutor,
+  values: NewProposal,
+) {
+  const row = await database
+    .insertInto("veo_agent_proposals")
+    .values({
+      id: values.id,
+      room_id: values.roomId,
+      user_id: values.userId,
+      source_seq: values.sourceSeq,
+      item: values.item,
+      kind: values.kind,
+      state: values.state,
+      draft: values.draft === null ? null : JSON.stringify(values.draft),
+      question:
+        values.question === null ? null : JSON.stringify(values.question),
+      decision_model: values.decisionModel,
+      prompt_version: values.promptVersion,
+      failure_code: values.failureCode ?? null,
+    })
+    .onConflict((conflict) =>
+      conflict.columns(["room_id", "source_seq", "item"]).doNothing(),
+    )
+    .returningAll()
+    .executeTakeFirst();
+  return row ?? null;
+}
+
+export async function findProposal(database: DatabaseExecutor, id: string) {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
+/** The card's row, locked until the transaction ends. */
+export async function lockProposal(database: DatabaseExecutor, id: string) {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("id", "=", id)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+export async function hasProposalsFor(
+  database: DatabaseExecutor,
+  roomId: string,
+  sourceSeq: number,
+) {
+  const row = await database
+    .selectFrom("veo_agent_proposals")
+    .select("id")
+    .where("room_id", "=", roomId)
+    .where("source_seq", "=", String(sourceSeq))
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+export interface ProposalPatch {
+  kind?: VeoAgentProposalKind;
+  state?: VeoAgentProposalState;
+  draft?: unknown;
+  question?: unknown;
+  result?: unknown;
+  messageSeq?: number | null;
+  failureCode?: string | null;
+  confirmedAt?: Date | null;
+}
+
+/** Applies a change, bumps the version and the time. */
+export async function updateProposal(
+  database: DatabaseExecutor,
+  id: string,
+  patch: ProposalPatch,
+) {
+  const json = (value: unknown) =>
+    value === null ? null : JSON.stringify(value);
+  return await database
+    .updateTable("veo_agent_proposals")
+    .set((eb) => ({
+      ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+      ...(patch.state !== undefined ? { state: patch.state } : {}),
+      ...(patch.draft !== undefined ? { draft: json(patch.draft) } : {}),
+      ...(patch.question !== undefined
+        ? { question: json(patch.question) }
+        : {}),
+      ...(patch.result !== undefined ? { result: json(patch.result) } : {}),
+      ...(patch.messageSeq !== undefined
+        ? { message_seq: patch.messageSeq }
+        : {}),
+      ...(patch.failureCode !== undefined
+        ? { failure_code: patch.failureCode }
+        : {}),
+      ...(patch.confirmedAt !== undefined
+        ? { confirmed_at: patch.confirmedAt }
+        : {}),
+      version: eb("version", "+", 1),
+      updated_at: new Date(),
+    }))
+    .where("id", "=", id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function deleteProposal(database: DatabaseExecutor, id: string) {
+  await database
+    .deleteFrom("veo_agent_proposals")
+    .where("id", "=", id)
+    .execute();
+}
+
+export async function listProposals(
+  database: DatabaseExecutor,
+  roomId: string,
+  limit: number,
+) {
+  const rows = await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("room_id", "=", roomId)
+    .orderBy("created_at", "desc")
+    .orderBy("item", "desc")
+    .limit(limit)
+    .execute();
+  return rows.reverse();
+}
+
+/** The card still waiting for this person's next message (a question). */
+export async function findOpenQuestion(
+  database: DatabaseExecutor,
+  roomId: string,
+  userId: string,
+) {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("room_id", "=", roomId)
+    .where("user_id", "=", userId)
+    .where("state", "=", "needs_input")
+    .orderBy("created_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+}
+
+export interface AuditEntry {
+  userId: string;
+  roomId?: string | null;
+  sourceSeq?: number | null;
+  proposalId?: string | null;
+  action: string;
+  ok?: boolean;
+  model?: string | null;
+  promptVersion?: string | null;
+  errorCode?: string | null;
+  detail?: Record<string, unknown>;
+}
+
+/** Appends one line to the audit trail. It is never changed or deleted. */
+export async function insertAudit(
+  database: DatabaseExecutor,
+  entry: AuditEntry,
+) {
+  await database
+    .insertInto("veo_agent_audit")
+    .values({
+      user_id: entry.userId,
+      room_id: entry.roomId ?? null,
+      source_seq: entry.sourceSeq ?? null,
+      proposal_id: entry.proposalId ?? null,
+      action: entry.action,
+      ok: entry.ok ?? true,
+      model: entry.model ?? null,
+      prompt_version: entry.promptVersion ?? null,
+      error_code: entry.errorCode ?? null,
+      detail: JSON.stringify(entry.detail ?? {}),
+    })
+    .execute();
+}
+
+/** Messages the agent started reading for this person since a moment. */
+export async function countTurnsSince(
+  database: DatabaseExecutor,
+  userId: string,
+  since: Date,
+) {
+  const row = await database
+    .selectFrom("veo_agent_audit")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("user_id", "=", userId)
+    .where("action", "=", "turn")
+    .where("at", ">", since)
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
+
+/** Every chat with the agent, to tell them it changed. */
+export async function listConversationRoomIds(database: DatabaseExecutor) {
+  const rows = await database
+    .selectFrom("veo_agent_conversations")
+    .select("room_id")
+    .execute();
+  return rows.map((row) => row.room_id);
+}

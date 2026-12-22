@@ -133,15 +133,16 @@ jobs:
         run: |
           bash -n deploy/install.sh
           bash -n deploy/veolms
+          bash -n deploy/admin.sh
           sh -n deploy/get.sh
           sh -n deploy/helper.sh
-          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh
+          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh deploy/admin.sh
 
       - name: Pack the kit
         run: |
           mkdir -p dist
           tar -czf dist/veolms-deploy.tar.gz -C deploy \
-            compose.yaml Caddyfile setup install.sh veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
+            compose.yaml Caddyfile setup install.sh admin.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
           (cd dist && sha256sum veolms-deploy.tar.gz > veolms-deploy.tar.gz.sha256)
           cp deploy/get.sh dist/get.sh
           cat dist/veolms-deploy.tar.gz.sha256

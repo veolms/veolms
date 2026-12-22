@@ -210,5 +210,19 @@ export function preloadPrerenderedBodies(): Promise<unknown> | null {
   ) {
     pending.push(persistentLearningPlayerHostBody.preload());
   }
+  // Settings is a lazy route body with no prerendered preload placeholder;
+  // in development the document is not prerendered at all. Start its page
+  // (and signed-in sections) with hydration instead of waiting for the
+  // shell and session check to render the route first.
+  const isDevelopmentSettingsPage =
+    import.meta.env.DEV &&
+    (window.location.pathname === "/settings" ||
+      window.location.pathname.startsWith("/settings/"));
+  if (isDevelopmentSettingsPage) {
+    // Start loading the page without delaying hydration on it. A detached
+    // preload must still consume its own failure so it never emits an
+    // unhandled rejection if the route has not consumed it yet.
+    void settingsPageBody.preload().catch(() => undefined);
+  }
   return pending.length ? Promise.all(pending) : null;
 }

@@ -567,12 +567,14 @@ export function CourseCard({
                     <MenuAction
                       Icon={Eye}
                       label="Course Overview"
+                      href={overviewPath}
                       onClick={() => closeThen(() => onExplore(course))}
                     />
                     {canOpenAnalytics && (
                       <MenuAction
                         Icon={ChartBar}
                         label="Analytics"
+                        href={`/analytics?course=${course.id}`}
                         onClick={() =>
                           closeThen(() =>
                             onNavigatePage(`/analytics?course=${course.id}`),
@@ -584,6 +586,7 @@ export function CourseCard({
                       <MenuAction
                         Icon={UsersThree}
                         label="Manage Students"
+                        href={`/students?course=${course.id}`}
                         onClick={() =>
                           closeThen(() =>
                             onNavigatePage(`/students?course=${course.id}`),
@@ -637,12 +640,14 @@ export function CourseCard({
                     <MenuAction
                       Icon={ListBullets}
                       label="View Curriculum"
+                      href={overviewPath}
                       onClick={() => closeThen(() => onExplore(course))}
                     />
                     {canOpenAnalytics && (
                       <MenuAction
                         Icon={ChartBar}
                         label="Analytics"
+                        href={`/analytics?course=${course.id}`}
                         onClick={() =>
                           closeThen(() =>
                             onNavigatePage(`/analytics?course=${course.id}`),
@@ -663,11 +668,13 @@ export function CourseCard({
                   <MenuAction
                     Icon={Eye}
                     label="Course Overview"
+                    href={overviewPath}
                     onClick={() => closeThen(() => onExplore(course))}
                   />
                   <MenuAction
                     Icon={PaperPlaneTilt}
                     label="Open Discussions"
+                    href={`/discussions?course=${course.id}`}
                     onClick={() =>
                       closeThen(() =>
                         onNavigatePage(`/discussions?course=${course.id}`),
@@ -696,6 +703,7 @@ export function CourseCard({
                     <MenuAction
                       Icon={Certificate}
                       label="Certificate"
+                      href={overviewPath}
                       onClick={() =>
                         closeThen(() => onNavigatePage(overviewPath))
                       }
@@ -704,6 +712,12 @@ export function CourseCard({
                   <MenuAction
                     Icon={Flag}
                     label="Report an Issue"
+                    href={`/support/new?${new URLSearchParams({
+                      type: "problem",
+                      from: overviewPath,
+                      fromLabel: course.title,
+                      courseId: course.id,
+                    }).toString()}`}
                     // The Report a problem form, with this course as the
                     // place it happened.
                     onClick={() =>
@@ -736,6 +750,7 @@ export function CourseCard({
                   <MenuAction
                     Icon={Eye}
                     label="Course Overview"
+                    href={overviewPath}
                     onClick={() => closeThen(() => onExplore(course))}
                   />
                   <MenuAction

@@ -322,7 +322,8 @@ export const creatorRegisterRequestSchema = z.object({
 });
 
 export const academyRequestSchema = z.object({
-  name: z.string().min(1).max(255).meta({ example: "Acme Academy" }),
+  // Left out, the academy takes the name the installer was given (ACADEMY_NAME).
+  name: z.string().min(1).max(255).optional().meta({ example: "Acme Academy" }),
   logoUrl: z
     .url()
     .meta({ example: "https://cdn.example.com/logo.png" })
@@ -346,6 +347,17 @@ export const academyResponseSchema = z.object({
 
 export const setupTokenRequestSchema = z.object({
   token: z.string().meta({ example: "veo_setup_token_123" }),
+});
+
+/** The page the browser goes to, to sign in with Google through VeoLMS. */
+export const setupGoogleStartResponseSchema = z.object({
+  url: z.string(),
+});
+
+/** What the VeoLMS sign-in service adds when it sends the browser back. */
+export const setupGoogleCallbackQuerySchema = z.object({
+  state: z.string().min(1).max(600),
+  ticket: z.string().min(1).max(600),
 });
 
 export type OtpSendRequest = z.input<typeof otpSendRequestSchema>;
@@ -389,3 +401,6 @@ export type CreatorRegisterRequest = z.input<
 export type AcademyRequest = z.input<typeof academyRequestSchema>;
 export type AcademyResponse = z.output<typeof academyResponseSchema>;
 export type SetupTokenRequest = z.input<typeof setupTokenRequestSchema>;
+export type SetupGoogleCallbackQuery = z.input<
+  typeof setupGoogleCallbackQuerySchema
+>;

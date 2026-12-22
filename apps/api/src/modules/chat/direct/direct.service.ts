@@ -135,6 +135,36 @@ export function createDirectService(
   }
 
   return {
+    /** Whether `userId` may write to `peerId` under the private-chat rules. */
+    async mayWriteTo(userId: string, peerId: string) {
+      return (
+        peerId !== userId && (await newChatBlocker(userId, peerId)) === null
+      );
+    },
+
+    /**
+     * People matching a name, @username or e-mail whom `userId` may write
+     * to; matched as New chat matches them.
+     */
+    async reachable(userId: string, term: string) {
+      // shortcut: the closest 100 names, each checked in turn; filter in SQL
+      // if a name is ever shared by more people than that.
+      const found = await repository.searchPeople(
+        database,
+        term,
+        userId,
+        (await staffRole(userId)) !== "learner",
+        100,
+      );
+      const people: typeof found = [];
+      for (const person of found) {
+        if ((await newChatBlocker(userId, person.id)) === null) {
+          people.push(person);
+        }
+      }
+      return people;
+    },
+
     /**
      * A person's card: who they are, your chat with them, whether a new one
      * can start, and the groups you share. Only for someone you share a chat
@@ -143,7 +173,7 @@ export function createDirectService(
     async card(userId: string, peerId: string) {
       if (
         isAssistantUserId(peerId) &&
-        !(await access.canUseAssistant(database, userId))
+        !(await access.canUseAssistant(database, userId, peerId))
       ) {
         throw ChatErrors.userNotFound();
       }

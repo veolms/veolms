@@ -1,5 +1,5 @@
 /* aurora palette - dark mode. */
-:root[data-palette="aurora"] {
+:root:not([data-theme="light"])[data-palette="aurora"] {
   --canvas: #081813;
   --header: #091b16;
   --surface: #102b25;
@@ -30,7 +30,7 @@
   --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="aurora"] {
+:root:not([data-theme="light"])[data-high-contrast="true"][data-palette="aurora"] {
   --text: #ffffff;
   --text-secondary: #e4fff8;
   --muted: #c0eee2;

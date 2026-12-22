@@ -11,6 +11,7 @@ import {
   CHAT_UPLOAD_MULTIPART_FROM_BYTES,
   CHAT_UPLOAD_STAFF_MAX_BYTES,
   chatUploadMaxBytes,
+  SINGLE_PUT_MAX_BYTES,
 } from "@veolms/contracts";
 
 import { multipartPartSize } from "./uploads.service.ts";
@@ -21,8 +22,8 @@ const GB = 1000 * 1000 * 1000;
 void it("staff are not held to 5 GB; learners keep 200 MB", () => {
   assert.ok(chatUploadMaxBytes(true) > 1000 * GB);
   assert.equal(chatUploadMaxBytes(false), CHAT_UPLOAD_LEARNER_MAX_BYTES);
-  // A learner's largest file still goes up in one request.
-  assert.ok(CHAT_UPLOAD_LEARNER_MAX_BYTES <= CHAT_UPLOAD_MULTIPART_FROM_BYTES);
+  // No single request carries more than Cloudflare's 100 MB body limit.
+  assert.ok(CHAT_UPLOAD_MULTIPART_FROM_BYTES <= SINGLE_PUT_MAX_BYTES);
 });
 
 for (const size of [

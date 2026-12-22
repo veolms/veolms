@@ -609,7 +609,7 @@ export function StudentDetailsPage({
                   type="button"
                   onClick={() => setGrantingCourses(true)}
                   aria-haspopup="dialog"
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent)/12 px-3.5 text-sm font-semibold text-(--accent) transition-colors hover:bg-(--accent)/20"
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent)/12 px-3.5 text-sm font-semibold text-(--accent-ink) transition-colors hover:bg-(--accent)/20"
                 >
                   <Plus size={16} weight="bold" className="shrink-0" />
                   <span>Grant course</span>
@@ -660,7 +660,7 @@ export function StudentDetailsPage({
                     type="button"
                     onClick={() => setGrantingCourses(true)}
                     aria-haspopup="dialog"
-                    className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+                    className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110"
                   >
                     <Plus size={16} weight="bold" className="shrink-0" />
                     <span>Grant course</span>

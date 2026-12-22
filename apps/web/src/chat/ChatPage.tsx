@@ -37,7 +37,6 @@ import { DraftConversation, useDraftRoom } from "./DraftConversation";
 import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
-import { TasksPanel } from "./TasksPanel";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatListWidth } from "./useChatListWidth";
 import { useChatPrefs } from "../store/chatPrefs.store";
@@ -45,6 +44,7 @@ import { CHAT_TEXT_SIZES, CHAT_WALLPAPERS } from "./chatWallpapers";
 import { useChatShortcuts } from "./useChatShortcuts";
 import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
+import { useCapabilities } from "../services/authorization";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { hasTeamRole } from "../shell/workspaceRole";
 import { usePhoneLayout } from "./usePhoneLayout";
@@ -71,7 +71,6 @@ function whenIdle(work: () => void): () => void {
 type Drawer =
   | { kind: "info" }
   | { kind: "search" }
-  | { kind: "tasks" }
   | { kind: "message"; message: ChatMessage };
 
 /**
@@ -91,6 +90,9 @@ type Drawer =
 export function ChatPage() {
   const { roomId = null } = useParams<{ roomId?: string }>();
   const navigate = useNavigate();
+  const capabilities = useCapabilities();
+  const canSeeTeam =
+    capabilities.can("tasks.read") || capabilities.can("tasks.manage");
   const queryClient = useQueryClient();
   const me = useCurrentUser();
   const viewerId = me.data?.id ?? null;
@@ -127,6 +129,11 @@ export function ChatPage() {
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusComposer, setFocusComposer] = useState(0);
+  const [pendingDropFiles, setPendingDropFiles] = useState<{
+    roomId: string;
+    files: File[];
+    token: number;
+  } | null>(null);
   // "Go to this message" from search, a report, a starred message or a link
   // (a notification's ?seq=): that chat opens at it, blinking.
   const [jump, setJump] = useState<{
@@ -171,33 +178,14 @@ export function ChatPage() {
     );
   }, [roomId, linkedSeq, jumpIn, setSearchParams]);
 
-  // A reminder's tap (`?tasks=1`) opens the chat's task list.
-  const openTasksFromLink = searchParams.get("tasks") === "1";
+  // Old reminder links (`?tasks=1`, `?tasks=all`) now open the Tasks module.
+  const tasksLink = searchParams.get("tasks");
   useEffect(() => {
-    if (!roomId || !openTasksFromLink) return;
-    setDrawer({ kind: "tasks" });
-    setSearchParams(
-      (params) => {
-        params.delete("tasks");
-        return params;
-      },
-      { replace: true },
-    );
-  }, [roomId, openTasksFromLink, setSearchParams]);
-
-  // The reminder to an assignee (`/chat?tasks=all`) opens everyone's tasks.
-  const openAllTasks = !roomId && searchParams.get("tasks") === "all";
-  useEffect(() => {
-    if (!openAllTasks) return;
-    setPanel("tasks");
-    setSearchParams(
-      (params) => {
-        params.delete("tasks");
-        return params;
-      },
-      { replace: true },
-    );
-  }, [openAllTasks, setSearchParams]);
+    if (!tasksLink) return;
+    void navigate(roomId ? `/tasks?room=${roomId}` : "/tasks", {
+      replace: true,
+    });
+  }, [roomId, tasksLink, navigate]);
 
   const prefs = useChatPrefs();
   // A file dropped where Chats has no use for it is ignored, not opened by
@@ -471,6 +459,15 @@ export function ChatPage() {
           jumpIn(id, seq);
           open(id);
         }}
+        onDropFiles={(targetRoomId, files) => {
+          if (files.length === 0) return;
+          setPendingDropFiles((prev) => ({
+            roomId: targetRoomId,
+            files,
+            token: (prev?.token ?? 0) + 1,
+          }));
+          open(targetRoomId);
+        }}
         onShowShortcuts={() => setShortcutsOpen(true)}
         onToast={setToast}
       />
@@ -480,6 +477,24 @@ export function ChatPage() {
     <ChatIconTheme>
       <div
         ref={areaRef}
+        onDragOver={(event) => {
+          if (!current || !current.me.canPost) return;
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={(event) => {
+          if (!current || !current.me.canPost) return;
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          const files = [...event.dataTransfer.files];
+          if (files.length === 0) return;
+          setPendingDropFiles((prev) => ({
+            roomId: current.id,
+            files,
+            token: (prev?.token ?? 0) + 1,
+          }));
+        }}
         className={cn(
           CHAT_THEME,
           "@container/chat relative flex overflow-hidden bg-(--chat-panel) text-(--text)",
@@ -558,13 +573,23 @@ export function ChatPage() {
                 setDrawer({ kind: "message", message })
               }
               onOpenSearch={() => setDrawer({ kind: "search" })}
-              onOpenTasks={() => setDrawer({ kind: "tasks" })}
+              onOpenTasks={() =>
+                void navigate(
+                  `/tasks?room=${current.id}${canSeeTeam ? "&view=team" : ""}`,
+                )
+              }
               jumpRequest={jump?.roomId === current.id ? jump : null}
               mediaRequest={mediaRequest}
               onOpenChat={(id) => open(id)}
               onMessagePerson={messagePerson}
               onToast={setToast}
               focusComposerToken={focusComposer}
+              pendingDropFiles={
+                pendingDropFiles?.roomId === current.id
+                  ? pendingDropFiles
+                  : null
+              }
+              onConsumePendingDropFiles={() => setPendingDropFiles(null)}
             />
           ) : draftUserId ? (
             <DraftConversation
@@ -634,18 +659,16 @@ export function ChatPage() {
                   }))
                 }
               />
-            ) : !roomId || !current ? null : drawer.kind === "tasks" ? (
-              <TasksPanel
-                roomId={current.id}
-                onClose={() => setDrawer(null)}
-                onJumpTo={jumpTo}
-                onToast={setToast}
-              />
-            ) : drawer.kind === "search" ? (
+            ) : !roomId || !current ? null : drawer.kind === "search" ? (
               <MessageSearchPanel
                 roomId={current.id}
                 onClose={() => setDrawer(null)}
-                onJumpTo={jumpTo}
+                onJumpTo={(seq) => {
+                  jumpTo(seq);
+                  // On a phone the panel covers the chat: close it so the
+                  // message (and its blink) is on screen, as in WhatsApp.
+                  if (phone) setDrawer(null);
+                }}
               />
             ) : (
               <MessageInfoPanel

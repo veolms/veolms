@@ -147,11 +147,7 @@ export function createMessagesService(runtime: ChatRuntime) {
   }
 
   /** Throws unless the person may post here now. */
-  async function assertCanPost(
-    userId: string,
-    ctx: RoomAccess,
-    teamToTeam = false,
-  ) {
+  async function assertCanPost(userId: string, ctx: RoomAccess) {
     const { room } = ctx;
     if (room.status !== "active") {
       throw room.status === "locked"
@@ -194,7 +190,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (isSystemNoticesUserId(userId)) return { peerId: peer.user_id };
       if (isSystemNoticesUserId(peer.user_id)) throw ChatErrors.noticesOnly();
       if (isAssistantUserId(peer.user_id)) {
-        if (!(await access.canUseAssistant(database, userId))) {
+        if (!(await access.canUseAssistant(database, userId, peer.user_id))) {
           throw ChatErrors.assistantNotAllowed();
         }
         return { peerId: peer.user_id };
@@ -217,8 +213,6 @@ export function createMessagesService(runtime: ChatRuntime) {
         throw ChatErrors.blocked();
       }
       if (room.direct_status === "declined") throw ChatErrors.requestDeclined();
-      // A task forwarded between team members needs no learner chat policy.
-      if (teamToTeam) return { peerId: peer.user_id };
       const settings = await repository.getSettings(database);
       if (
         !(await access.directAllowed(
@@ -643,8 +637,6 @@ export function createMessagesService(runtime: ChatRuntime) {
          * stream joins it before its first message arrives.
          */
         beforePublish?: () => Promise<void>;
-        /** Both are team members (a task being forwarded). */
-        teamToTeam?: boolean;
       } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
@@ -656,7 +648,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       const ctx = await views.assertCanRead(database, userId, roomId);
       const { room } = ctx;
-      await assertCanPost(userId, ctx, options.teamToTeam);
+      await assertCanPost(userId, ctx);
 
       const level = ROLE_LEVEL[ctx.role];
       const isStaff = level >= ROLE_LEVEL.staff;
@@ -814,6 +806,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (result.outcome === "sent") {
         await options.beforePublish?.();
         await publishMessage("message", message);
+        for (const listener of runtime.messageSentListeners) {
+          try {
+            listener({ roomId, seq, senderId: userId });
+          } catch (error) {
+            runtime.logger.warn({ err: error }, "message listener failed");
+          }
+        }
         // Phone pushes: the notification worker decides who gets one.
         await queueMessagePush({
           roomId,
