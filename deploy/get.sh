@@ -17,12 +17,9 @@
 # Example with no menu:
 #   curl -fsSL https://veolms.org/install | sh -s -- --domain learn.example.com --yes
 #
-# What it does: installs Docker if it is missing, downloads the VeoLMS deploy
-# kit (a few small files), checks it, and runs its installer with the
-# ready-made VeoLMS image. Nothing is built on your server. Safe to run again:
-# your settings, secrets and data are kept.
-#
-# The whole script is inside main(), so a download cut off half-way never runs.
+# Installs Docker if missing, downloads and checks the VeoLMS deploy kit, and
+# runs its installer with the ready-made image. Safe to run again.
+# All inside main(), so a download cut off half-way never runs.
 set -eu
 
 main() {
@@ -132,8 +129,7 @@ main() {
   ok "Installed in $DIR"
 
   cd "$DIR"
-  # The menu is read from the terminal, also when this script arrives
-  # through a pipe (curl | sh).
+  # The menu reads the terminal, also under curl | sh.
   if [ -t 0 ]; then TTY=stdin
   elif (exec </dev/tty) 2>/dev/null; then TTY=/dev/tty
   else TTY=none; fi
@@ -159,8 +155,8 @@ main() {
   esac
 
   # The installer for this release, also used by the AI.
-  # sudo drops the environment, so the ports and address the person set must be
-  # handed on by name, or install.sh falls back to 80/443.
+  # sudo drops the environment: hand the ports and address on by name, or
+  # install.sh falls back to 80/443.
   pass_env=""
   for v in HTTP_PORT HTTPS_PORT PUBLIC_URL; do
     eval "val=\${$v:-}"

@@ -134,6 +134,8 @@ jobs:
           bash -n deploy/install.sh
           bash -n deploy/veolms
           sh -n deploy/get.sh
+          # Old releases rewrite get.sh while it runs and read on at the old length.
+          [ "$(wc -c < deploy/get.sh)" -le 10760 ]
           sh -n deploy/helper.sh
           shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh
 
