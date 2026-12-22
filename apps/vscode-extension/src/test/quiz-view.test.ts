@@ -54,6 +54,7 @@ async function leaveAt(command: string) {
       endQuiz: () => {},
     },
     focus: { enter: async () => void did.push("enter focus") },
+    tips: { for: () => undefined, done: async () => {} },
     terminal: { dispose: () => {} } as never,
     storageRoot: "",
     nodeVersion: async () => "",

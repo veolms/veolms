@@ -15,6 +15,7 @@ import {
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
+import type { Tips } from "./tips.ts";
 import {
   lockMessage,
   type LabArgs,
@@ -40,6 +41,7 @@ export interface QuizViewDeps {
     endQuiz(): void;
   };
   focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
+  tips: Pick<Tips, "for" | "done">;
   /** The quiz's own terminal, in the editor area: closed when the quiz ends. */
   terminal: Pick<
     CheckTerminal,
@@ -151,12 +153,35 @@ export function createQuizView(deps: QuizViewDeps) {
     await vscode.commands.executeCommand(id("showView"));
   }
 
+  /** The page with the tip it has now: only a question has one. */
+  function withTip(model: QuizStripModel): QuizStripModel {
+    if (model.kind !== "question") return model;
+    const q = model.session.questions[model.session.index];
+    const choices = !!q && q.questionType !== "short_answer";
+    return { ...model, tip: deps.tips.for({ in: "quiz", choices }) };
+  }
+
+  /** Draws the page again, for a tip that has gone or come back. */
+  function redraw(): void {
+    if (!last) return;
+    last = withTip(last);
+    deps.strip.showQuiz(last, send);
+  }
+
+  /** A number key was used, or the tip closed. */
+  function keysKnown(): void {
+    void deps.tips.done("keys");
+    if (last?.kind === "question" && last.tip) redraw();
+  }
+
   /** A press in the panel: leaving and moving on are the view's own, the rest is the quiz's. */
   function send(m: QuizStripMessage): void {
+    if (m.type === "tipClose") return keysKnown();
+    if (m.type === "pick" && m.key) keysKnown();
     if (m.type === "lessons") void allLessons();
     else if (m.type === "nextLab")
       void vscode.commands.executeCommand(id("openLab"), nextArgs);
-    else if (m.type !== "tipClose") void controller.handle(m);
+    else void controller.handle(m);
   }
 
   /** The result is on screen at once; "Next" joins it when the outline is read. */
@@ -186,11 +211,11 @@ export function createQuizView(deps: QuizViewDeps) {
     who: deps.who,
     ...look,
     render: (model) => {
-      last = model;
+      last = withTip(model);
       const shown = showQuestion(model).catch((error) =>
         deps.log(`quiz: could not show the question — ${String(error)}`),
       );
-      deps.strip.showQuiz(model, send, shown);
+      deps.strip.showQuiz(last, send, shown);
       offerNext(model);
     },
     terminal: {
@@ -296,11 +321,14 @@ export function createQuizView(deps: QuizViewDeps) {
 
   return {
     openQuiz,
+    redraw,
     /** Keys 1 to 4 in the code editor: the same as pressing the button. */
     pickKey(index: unknown): void {
       if (!last || typeof index !== "number") return;
       const m = parseQuizStripMessage({ type: "pick", n: index + 1 }, last);
-      if (m) void controller.handle(m);
+      if (!m) return;
+      keysKnown();
+      void controller.handle(m);
     },
     /** Ctrl+Enter in the code editor: the same as "Run this code" (nothing when the question has no code to run). */
     runKey(): void {

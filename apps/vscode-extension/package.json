@@ -108,6 +108,11 @@
         "category": "VeoLMS"
       },
       {
+        "command": "veolms.showTips",
+        "title": "Show tips again",
+        "category": "VeoLMS"
+      },
+      {
         "command": "veolms.signOut",
         "title": "Sign out",
         "category": "VeoLMS"

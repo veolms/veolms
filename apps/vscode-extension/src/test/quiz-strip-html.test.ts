@@ -415,9 +415,9 @@ describe("page script", () => {
     return JSON.parse(JSON.stringify(posted)) as unknown[];
   };
 
-  it("keys 1 to 4 pick when no text box is focused", () => {
-    assert.deepEqual(run(undefined, "3"), [{ type: "pick", n: 3 }]);
-    assert.deepEqual(run("BODY", "1"), [{ type: "pick", n: 1 }]);
+  it("keys 1 to 4 pick when no text box is focused, and say a key did it", () => {
+    assert.deepEqual(run(undefined, "3"), [{ type: "pick", n: 3, key: true }]);
+    assert.deepEqual(run("BODY", "1"), [{ type: "pick", n: 1, key: true }]);
   });
 
   /** Ctrl+Enter pressed with `activeTag` focused: what the page posted and which event methods it called. */
@@ -722,6 +722,19 @@ describe("parseQuizStripMessage", () => {
     assert.equal(parse({ type: "pick", n: 0 }), null);
     assert.equal(parse({ type: "pick", n: 1.5 }), null);
     assert.equal(parse({ type: "pick", n: "1" }), null);
+  });
+
+  it("keeps a pick's key mark only when it is true", () => {
+    assert.deepEqual(parse({ type: "pick", n: 2, key: true }), {
+      type: "pick",
+      n: 2,
+      key: true,
+    });
+    for (const key of [false, "true", 1])
+      assert.deepEqual(parse({ type: "pick", n: 2, key }), {
+        type: "pick",
+        n: 2,
+      });
   });
 
   it("refuses a pick on a short answer question, accepts its text", () => {

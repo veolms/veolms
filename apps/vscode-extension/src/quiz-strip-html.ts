@@ -64,7 +64,7 @@ export type QuizStripModel = Frame &
 
 /** `n` is the number on the button and the key (1 to 4), not a list position. */
 export type QuizStripMessage =
-  | { type: "pick"; n: number }
+  | { type: "pick"; n: number; key?: true }
   | { type: "text"; value: string }
   | {
       type:
@@ -96,7 +96,7 @@ document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-typ
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
 document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;flush();const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)flush()});
-document.addEventListener("keydown",e=>{pressing=false;if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();if(/^(TEXTAREA|INPUT)$/.test(e.target.tagName))return;vs.postMessage({type:"run"});return}if(e.ctrlKey||e.metaKey||e.altKey)return;if(/^Arrow/.test(e.key)){const b=e.target.closest("[role=radio]");if(!b)return;e.preventDefault();const all=[...document.querySelectorAll("[role=radio]")];all[(all.indexOf(b)+(/Down|Right/.test(e.key)?1:all.length-1))%all.length].focus();return}if(!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+document.addEventListener("keydown",e=>{pressing=false;if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();if(/^(TEXTAREA|INPUT)$/.test(e.target.tagName))return;vs.postMessage({type:"run"});return}if(e.ctrlKey||e.metaKey||e.altKey)return;if(/^Arrow/.test(e.key)){const b=e.target.closest("[role=radio]");if(!b)return;e.preventDefault();const all=[...document.querySelectorAll("[role=radio]")];all[(all.indexOf(b)+(/Down|Right/.test(e.key)?1:all.length-1))%all.length].focus();return}if(!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key),key:true})});`;
 
 // VS Code's radio marks, and its checkbox: the codicons circle-outline, circle-filled, chrome-maximize and check.
 const OFF =
@@ -272,7 +272,10 @@ export function parseQuizStripMessage(
   model: QuizStripModel,
 ): QuizStripMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { type, n, value, attemptId, height } = raw as Record<string, unknown>;
+  const { type, n, key, value, attemptId, height } = raw as Record<
+    string,
+    unknown
+  >;
   if (type === "lessons") return { type };
   if (model.kind === "message") {
     if (type === "website" && model.website) return { type };
@@ -302,7 +305,7 @@ export function parseQuizStripMessage(
         Number.isInteger(n) &&
         (n as number) >= 1 &&
         (n as number) <= q.options.length
-        ? { type, n: n as number }
+        ? { type, n: n as number, ...(key === true && { key }) }
         : null;
     case "text":
       return q.questionType === "short_answer" && typeof value === "string"

@@ -16,6 +16,7 @@ import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
+import { labPassed } from "./lab-help.ts";
 import { META_DIR } from "./lab-layout.ts";
 import { LabFilesError } from "./lab-read.ts";
 import { folderOf } from "./lab-run.ts";
@@ -40,6 +41,7 @@ import {
   plainTask,
   stripHtml,
 } from "./strip-html.ts";
+import type { TipId, Tips } from "./tips.ts";
 
 export interface StripDeps {
   nonce(): string;
@@ -69,6 +71,7 @@ export interface StripDeps {
   openExternal(url: string): void;
   /** The learner's own server, started from the "Send a request" box. */
   server: MyServer;
+  tips: Tips;
 }
 
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
@@ -95,6 +98,10 @@ export function createStripView(deps: StripDeps) {
   // Who was signed in when each lab last reported: a win is never shown to another account.
   const ranUnder = new Map<string, Account>();
   const tasks = new Map<string, string>(); // hash -> statement
+  /** The tip on the lab page as last drawn: what its × closes. */
+  let tipShown: TipId | undefined;
+  /** The tips about a failure that were shown: the next run is the end of them. */
+  const leaveOnRun = new Set<TipId>();
   // The request box and the stop points of the learner's own server (vscode-free).
   const requests = createRequestSession({
     server: deps.server,
@@ -192,6 +199,7 @@ export function createStripView(deps: StripDeps) {
     const cur = current;
     const mine = ++renderGen;
     if (!cur) {
+      tipShown = undefined;
       webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
       return;
     }
@@ -208,6 +216,7 @@ export function createStripView(deps: StripDeps) {
         ? await outlineOf(at)
         : undefined;
     const me = await deps.api.account(cur.state.site);
+    const labsOpened = await deps.tips.labOpened(cur.labKey);
     // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
     if (mine !== renderGen || current !== cur) return;
     // Another account is signed in now: the selection (and its Restore) is not theirs.
@@ -234,9 +243,24 @@ export function createStripView(deps: StripDeps) {
         ? runState.report.results.find((r) => !r.passed)
         : undefined;
     const entry = me ? asks.view(cur.labKey, me) : undefined;
+    const tip = deps.tips.for({
+      in: "lab",
+      phase: runState.phase,
+      runs: attempts.length,
+      failed:
+        runState.phase === "finished" &&
+        checkRows(runState).some((r) => !r.passed),
+      // A lab passed earlier has no tips either.
+      win: win || labPassed(attempts, known),
+      hintOpen: !!help?.hints.some((h) => h.body !== undefined),
+      labsOpened,
+    });
+    tipShown = tip?.id;
+    if (tip?.id === "wrong" || tip?.id === "hint") leaveOnRun.add(tip.id);
     webview.html = stripHtml(
       {
         help,
+        tip,
         ask: {
           canAsk: !!failing && !!cur.state.lessonId,
           open: !!entry,
@@ -328,7 +352,10 @@ export function createStripView(deps: StripDeps) {
     if (!m) return;
     const lab = await labFor();
     if (!lab) return;
-    if (m.type === "draft") {
+    if (m.type === "tipClose") {
+      if (tipShown) await deps.tips.done(tipShown);
+      await render();
+    } else if (m.type === "draft") {
       requests.draft(current.labKey, m.input, m.open);
     } else if (m.type === "ask") {
       const cur = current;
@@ -553,6 +580,7 @@ export function createStripView(deps: StripDeps) {
   return {
     retarget,
     pickAttempt,
+    redraw: () => void render(),
     /** Whether the run starting now was pressed in the panel, so the keyboard is there. Asked once per run. */
     pressedRun(): boolean {
       const here = pressed && !!view?.visible;
@@ -598,6 +626,11 @@ export function createStripView(deps: StripDeps) {
     register(): vscode.Disposable {
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
+        if (state.phase === "running") {
+          void deps.tips.done("run");
+          for (const tip of leaveOnRun) void deps.tips.done(tip);
+          leaveOnRun.clear();
+        }
         if (state.phase === "running" || state.phase === "stopped")
           viewing = undefined;
         if (current?.labKey === labKey) void render();

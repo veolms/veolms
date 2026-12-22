@@ -50,6 +50,7 @@ import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
 import { SiteList, normaliseSite } from "./sites.ts";
 import { createAccountWatch } from "./account-watch.ts";
+import { createTips } from "./tips.ts";
 import { createTokenStore, originOfKey } from "./tokens.ts";
 import {
   createContinue,
@@ -135,6 +136,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   // Each signed-in account keeps its own attempts, so one learner's never show for another.
   const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
   const lastOpened = createLastOpened(context.globalState, Date.now);
+  // Per computer, not per account.
+  const tips = createTips(context.globalState);
   // Remembered for the account signed in now; the first Continue row reads it back.
   const remember = createRemember({
     who: (site) => tokens.account(site),
@@ -181,7 +184,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         JSON.stringify([`${site}/settings/learning`]),
       );
       hover.appendMarkdown(
-        `\n\n---\n\n[Continue](command:${id("continue")}) &nbsp; [Change goal](command:vscode.open?${goal})`,
+        `\n\n---\n\n[Continue](command:${id("continue")}) &nbsp; [Change goal](command:vscode.open?${goal}) &nbsp; [Show tips again](command:${id("showTips")})`,
       );
     }
     hover.isTrusted = {
@@ -754,6 +757,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     labFileContents: (lab) => readLabFiles(lab),
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     server,
+    tips,
     outline: (site, courseId) => model.outline(site, courseId),
   });
   stripRef.refresh = strip.refresh;
@@ -878,6 +882,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     model,
     strip,
     focus,
+    tips,
     terminal: quizTerminal,
     storageRoot,
     nodeVersion: execNode,
@@ -1074,7 +1079,14 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         });
       }
     }),
+    vscode.commands.registerCommand(id("showTips"), async () => {
+      await tips.again();
+      strip.redraw();
+      quiz.redraw();
+    }),
     vscode.commands.registerCommand(id("leaveFocus"), async () => {
+      // Here, not where focus ends: restoring the layout after a reload is not the learner leaving.
+      void tips.done("lessons").then(strip.redraw);
       quiz.end();
       await focus.leave();
     }),
