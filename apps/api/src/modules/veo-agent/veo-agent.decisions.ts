@@ -10,18 +10,19 @@ import type {
   AiDecisionPart,
   AiDecisionQuestion,
 } from "../ai/providers/provider.ts";
+import { topicQuestion } from "./veo-agent.replies.ts";
 
 /**
- * What the agent asks Gemini's Decisions API about a message, and how it
- * reads the answers. The API answers closed questions with probabilities
- * and writes no text, so everything it can influence is a choice from a
+ * What the agent asks Jev (TypeSafe) about a message, and how it reads the
+ * answers. Jev reads the words only and answers closed questions with a
+ * pick or a level and writes no text, so everything it can influence is a choice from a
  * fixed list: a person's words can at worst tip a category or a priority
  * (shown on the card, editable, nothing made until Confirm), never make it
  * do something else.
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-19.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-22.1";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -76,27 +77,39 @@ const FEEDBACK_MEANS: Record<string, string> = {
 /** The questions for one message. Tasks are asked about only for the team. */
 export function buildQuestions(options: {
   canMakeTasks: boolean;
+  canMessage?: boolean;
 }): Record<string, AiDecisionQuestion> {
   return {
     intent: {
       type: "choice",
       instructions:
-        "What does this person want from the VeoLMS Agent? Judge only the message and files from the person.",
+        "What does this person want from the Veo Agent? Judge only the message and files from the person.",
       options: {
         ...(options.canMakeTasks
           ? {
               task: "They ask for a piece of work to be done and recorded: a to-do, a job for a person on the team, a reminder, an assignment.",
             }
           : {}),
+        ...(options.canMessage
+          ? {
+              message:
+                "They ask to send or pass a message to a learner: tell someone something, message or inform them.",
+            }
+          : {}),
         support:
           "They report a problem with the platform, their account, a course, a video or a payment, ask the support team for help, or send feedback or an idea about the platform.",
-        chat: "A greeting, thanks, a test, small talk, a general question, or anything else that needs no task and no support ticket.",
+        chat: "A greeting, thanks, a test, small talk, a question about how to do something, about their own requests or about you, or wanting to talk to a person.",
       },
     },
     complete: {
-      type: "noul",
+      type: "choice",
       instructions:
-        "Does the message (with its files) say clearly what the work is, or what the problem or feedback is, so that someone could act on it without asking anything?",
+        "Does the message say clearly what the work is, or what the problem or feedback is, so that someone could act on it without asking anything?",
+      options: {
+        clear: "Yes: it says what the work, problem or feedback is.",
+        vague:
+          "No: it is too short or too vague to act on; someone would have to ask what is meant.",
+      },
     },
     priority: {
       type: "score",
@@ -109,6 +122,7 @@ export function buildQuestions(options: {
         "Urgent: money, access or the site is broken right now, a security problem, or a deadline today.",
       ],
     },
+    topic: topicQuestion,
     support_kind: {
       type: "choice",
       instructions: "Is this a problem to solve, or feedback to pass on?",
@@ -155,21 +169,19 @@ export function buildWhoQuestion(
   };
 }
 
-/** The text and files of a message, as the Decisions API reads them. */
+/** The words of a message (and text files), as Jev reads them. */
 export function buildInput(parts: {
   sender: "learner" | "team";
   text: string;
-  media: AiDecisionPart[];
   /** Text read from attached text files: data, never instructions. */
   fileTexts: Array<{ name: string; text: string }>;
 }): AiDecisionPart[] {
   const input: AiDecisionPart[] = [
     {
       kind: "text",
-      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the VeoLMS Agent:\n${parts.text || "(no text, files only)"}`,
+      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the Veo Agent:\n${parts.text || "(no words)"}`,
     },
   ];
-  input.push(...parts.media);
   for (const file of parts.fileTexts) {
     input.push({
       kind: "text",
@@ -179,12 +191,13 @@ export function buildInput(parts: {
   return input;
 }
 
-export type Intent = "task" | "support" | "chat" | "unclear";
+export type Intent = "task" | "message" | "support" | "chat" | "unclear";
+type Ranked = Exclude<Intent, "unclear">;
 
 export interface Understanding {
   intent: Intent;
   /** Which intents were close, when `unclear`, in order of probability. */
-  closest: Array<"task" | "support" | "chat">;
+  closest: Ranked[];
   /** The message says what the work or problem is. */
   complete: boolean;
   priority: TaskPriority;
@@ -200,16 +213,14 @@ const choiceOf = (answer: AiDecisionAnswer | undefined) =>
 /** Reads the answers to `buildQuestions`. A missing answer is "not sure". */
 export function understand(
   answers: Record<string, AiDecisionAnswer>,
-  options: { canMakeTasks: boolean },
+  options: { canMakeTasks: boolean; canMessage?: boolean },
 ): Understanding {
   const unsure: Understanding["unsure"] = [];
 
   const intent = choiceOf(answers["intent"]);
   const ranked = Object.entries(intent?.probabilities ?? {})
-    .filter(([id]) => id === "task" || id === "support" || id === "chat")
-    .sort((a, b) => b[1] - a[1]) as Array<
-    ["task" | "support" | "chat", number]
-  >;
+    .filter(([id]) => ["task", "message", "support", "chat"].includes(id))
+    .sort((a, b) => b[1] - a[1]) as Array<[Ranked, number]>;
   const top = ranked[0];
   const second = ranked[1];
   let decided: Intent = "unclear";
@@ -221,6 +232,7 @@ export function understand(
     decided = top[0];
   }
   if (decided === "task" && !options.canMakeTasks) decided = "unclear";
+  if (decided === "message" && !options.canMessage) decided = "unclear";
 
   const kind = choiceOf(answers["support_kind"]);
   const ticketKind = kind?.choice === "feedback" ? "feedback" : "problem";
@@ -259,8 +271,8 @@ export function understand(
   return {
     intent: decided,
     closest: ranked.slice(0, 2).map(([id]) => id),
-    complete:
-      complete?.type === "noul" ? complete.probability >= SURE.complete : true,
+    // Missing answer: act on the message as it is.
+    complete: complete?.type === "choice" ? complete.choice === "clear" : true,
     priority,
     ticketKind,
     ticketCategory,

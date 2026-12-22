@@ -1,6 +1,6 @@
 /**
  * What the agent reads from a message without any AI: the items in it, a
- * title, a due day. The Decisions API answers closed questions only (it
+ * title, a due day. Jev answers closed questions only (it
  * writes no text), so wording the title is plain code, and the person can
  * edit it on the card before anything is made.
  */
@@ -37,7 +37,7 @@ const LEADING: RegExp[] = [
   /^(?:please|pls|plz|kindly)\b[\s,:-]*/i,
   /^(?:can|could|would|will)\s+you\s+(?:please\s+)?/i,
   /^(?:i\s+(?:want|need)\s+(?:you\s+)?to|i'd\s+like\s+to|let's|lets)\s+/i,
-  /^(?:create|make|add|raise|open|log|file|new|set\s*up)\s+(?:a|an|the|one)?\s*(?:new\s+)?(?:support\s+)?(?:task|ticket|todo|to-do|issue|request|reminder)\b[\s,:-]*(?:for|to|about|regarding|on|that)?\s*/i,
+  /^(?:create|make|add|raise|open|log|file|new|set\s*up)\s+(?:(?:this|that|it)\s+(?:as\s+)?)?(?:a|an|the|one)?\s*(?:new\s+)?(?:support\s+)?(?:task|ticket|todo|to-do|issue|request|reminder)\b[\s,:-]*(?:for|to|about|regarding|on|that)?\s*/i,
 ];
 
 /** The message without its "please create a task for …" opening. */
@@ -49,6 +49,55 @@ export function withoutCommand(text: string): string {
     if (result === before) break;
   }
   return result.trim();
+}
+
+/** A report without the "I have a problem:" the quick buttons start it with. */
+export function withoutIntro(text: string): string {
+  const rest = text
+    .trim()
+    .replace(
+      /^i have (?:a|an) (?:feature )?(?:problem|issue|idea|suggestion)\s*[:,-]\s*/i,
+      "",
+    );
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : text.trim();
+}
+
+const SEND_COMMAND =
+  /^(?:tell|message|msg|inform|notify|ping|text|dm|reply\s+to|write\s+to|send\s+(?:a\s+)?(?:message|msg)\s+to|let(?=(?:\s+\S+){1,3}?\s+know\b)|send(?=(?:\s+\S+){1,3}?\s+(?:a\s+)?(?:message|msg)\b))\s+(?:(?:the\s+)?(?:learner|student)\s+)?([\s\S]*)$/i;
+const NAME_END =
+  /^([^\n:,]*?)(?:\s*:\s*|\s*,\s+|\s*\n\s*|\s+-\s+|\s+(?:know(?:\s+that)?|that|saying(?:\s+that)?)\s+)([\s\S]*)$/i;
+
+/**
+ * "Tell Rahul Sharma that his video is fixed" as who and what. Null when the
+ * words are not an order to send something.
+ */
+export function messageRequest(
+  text: string,
+): { to: string; body: string } | null {
+  const cleaned = text
+    .trim()
+    .replace(
+      /^(?:(?:hey|hi|hello|please|pls|plz|kindly)\b[\s,!.:-]*)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i,
+      "",
+    );
+  const rest = SEND_COMMAND.exec(cleaned)?.[1]?.trim();
+  if (rest === undefined) return null;
+  const split = NAME_END.exec(rest);
+  let to = split?.[1] ?? "";
+  let body = split?.[2] ?? "";
+  if (!split) {
+    // No separator: a name is the first word and the capitalised ones after.
+    const words = rest.split(/\s+/);
+    let end = 1;
+    if (words.length <= 2) end = words.length;
+    else while (end < 3 && /^\p{Lu}/u.test(words[end] ?? "")) end += 1;
+    to = words.slice(0, end).join(" ");
+    body = words.slice(end).join(" ");
+  }
+  to = to.replace(/\s+(?:a\s+)?(?:message|msg)$/i, "").replace(/[.!?]+$/, "");
+  // The learner reads it: "his video is fixed" is "your video is fixed".
+  body = body.trim().replace(/^(?:his|her|their)\s+/i, "your ");
+  return { to: to.trim(), body: body.charAt(0).toUpperCase() + body.slice(1) };
 }
 
 /** Cuts a span out of the text, with the "for"/"to" that led to it. */

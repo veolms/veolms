@@ -4,8 +4,8 @@ import { ChatAvatar } from "../ChatAvatar";
 
 /**
  * What an empty agent chat shows: what the agent does, and suggestion chips
- * that start the message (the person finishes it by typing, speaking or
- * attaching a photo, video or file).
+ * that start the message (the person finishes it by typing, or by attaching
+ * a photo, voice note, video or file with a caption).
  */
 export function VeoAgentWelcome({
   info,
@@ -16,14 +16,12 @@ export function VeoAgentWelcome({
 }) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-8 text-center">
-      <ChatAvatar name="VeoLMS Agent" assistant size="xl" />
-      <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">
-        VeoLMS Agent
-      </h2>
+      <ChatAvatar name="Veo" assistant size="xl" />
+      <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">Veo</h2>
       <p className="m-0 text-[0.88rem] text-(--muted)">
         {info.canMakeTasks
-          ? "Tell me what needs doing and who it's for, or what went wrong. Type it, say it, or attach a photo, video or file. I'll show you what I understood, and nothing is made until you confirm."
-          : "Tell me about a problem or share feedback. Type it, say it, or attach a photo, video or file. I'll show you what I understood and send it to the support team once you confirm."}
+          ? "I'm your team bot. Tell me what needs doing, what to send a learner, or what went wrong. You can add a photo, voice note, video or file with a few words. Nothing happens until you confirm."
+          : "I'm your support bot. How may I help you? Tell me about a problem or share an idea. I'll create a support ticket and message you here when it's resolved."}
       </p>
       {!info.ready ? (
         <p className="m-0 text-[0.8rem] text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">

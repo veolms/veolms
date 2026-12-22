@@ -935,11 +935,11 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
 
-  // The VeoLMS Agent (tasks and support tickets in plain words, in chat)
+  // The Veo Agent (tasks and support tickets in plain words, in chat)
   /**
-   * Turns the VeoLMS Agent on. Off, its routes answer 404, nobody sees it
-   * in Chats, and no message is read. It decides with Gemini's Decisions
-   * API (key and on/off in Platform → AI).
+   * Turns the Veo Agent on. Off, its routes answer 404, nobody sees it
+   * in Chats, and no message is read. It decides with Jev (the TypeSafe
+   * key and on/off in Platform → AI).
    */
   VEO_AGENT_ENABLED: booleanEnvironmentValueSchema.default(false),
   /** Messages the agent reads for one person per hour / per day. */
@@ -955,8 +955,6 @@ const serverConfigSchema = z.object({
     .min(1)
     .max(10000)
     .default(200),
-  /** The most a message's files may weigh for the agent to read them (MB). */
-  VEO_AGENT_MEDIA_MAX_MB: z.coerce.number().int().min(1).max(100).default(15),
 
   // SMS Delivery
   /**

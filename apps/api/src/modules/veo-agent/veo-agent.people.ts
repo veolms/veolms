@@ -26,7 +26,7 @@ export type NameSearch<T extends DirectoryPerson = DirectoryPerson> =
   | { kind: "one"; person: T; mention: Mention<T> }
   /** A name that fits several people (two Anurags): ask which. */
   | { kind: "ambiguous"; mention: Mention<T> }
-  /** Several different names: the Decisions API says who the work is for. */
+  /** Several different names: Jev says who the work is for. */
   | { kind: "several"; mentions: Mention<T>[] }
   /** "for Zed" and nobody on the team is called that. */
   | { kind: "unknown"; name: string };
