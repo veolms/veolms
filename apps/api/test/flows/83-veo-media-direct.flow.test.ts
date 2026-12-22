@@ -352,6 +352,15 @@ const callsTo = (videoId: string, method?: string) =>
       (!method || call.method === method),
   );
 
+/** A ready event is answered before the poster is asked for: waits for that call. */
+async function posterAsked(videoId: string) {
+  for (let i = 0; i < 100 && !callsTo(videoId, "POST").some(isPlayback); i++) {
+    await sleep(20);
+  }
+  assert.ok(callsTo(videoId, "POST").some(isPlayback), "the poster is asked");
+}
+const isPlayback = (call: FakeCall) => call.path.endsWith("/playback");
+
 /**
  * A paid course whose lesson 2 (locked) is a Veo Media video Veo Media has
  * made ready; lesson 1 is a free preview and lesson 3 an ordinary video.
@@ -365,6 +374,7 @@ async function courseWithReadyVeoMediaLesson() {
   await playInLesson(course.lessons[1]!.id, upload.mediaId);
   const ready = await deliver("video.ready", readyVideo(upload.videoId));
   assert.equal(ready.status, 200, JSON.stringify(ready.body));
+  await posterAsked(upload.videoId);
   return { course, ...upload };
 }
 
@@ -456,6 +466,7 @@ await test("a forged webhook is refused; Veo Media's own ready event makes the l
   assert.equal(ready.body.data?.status, "completed");
   assert.equal((await jobOf(mediaId)).media, "ready");
 
+  await posterAsked(videoId);
   const asked = veoMedia.calls.length;
   const played = await play(admin, course, 2, "?pathToken=1");
   assert.equal(played.status, 200, JSON.stringify(played.body));

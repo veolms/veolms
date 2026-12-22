@@ -9,6 +9,23 @@ const COURSE_MEDIA_CDN_BASE_URL = String(
 export const COURSE_THUMBNAIL_WIDTHS = [
   160, 240, 320, 480, 640, 960, 1280,
 ] as const;
+export type CourseThumbnailWidth = (typeof COURSE_THUMBNAIL_WIDTHS)[number];
+
+const SIZED_THUMBNAIL_URL =
+  /^([^?#]*\/public\/thumbnails\/[^/?#]+)\/\d+\.webp(?=$|[?#])/;
+
+/**
+ * For an <img> whose picture failed to load: when that was a resized copy,
+ * loads the original instead (no copy can be made for some older videos) and
+ * returns true. The element is changed, not React's `src`, so a re-render
+ * keeps the original and another `src` starts over.
+ */
+export function showOriginalThumbnail(image: HTMLImageElement): boolean {
+  const original = image.src.replace(SIZED_THUMBNAIL_URL, "$1/original.webp");
+  if (original === image.src) return false;
+  image.src = original;
+  return true;
+}
 
 export function getCourseThumbnailCdnUrl(
   mediaId: string | null | undefined,
