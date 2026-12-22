@@ -11,7 +11,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { ListFilters } from "../../components/ListFilters";
 import { PageHeading } from "../../components/PageHeading";
 import { TimeAgo } from "../../components/TimeAgo";
@@ -52,6 +51,9 @@ import {
   QUEUE_PRIORITIES,
   StatusIcon,
 } from "./supportQueueCatalog";
+
+const menuButtonClasses =
+  "inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 text-sm font-semibold text-(--text) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)]";
 
 const ALL = "all";
 /** Reports not resolved yet. */
@@ -169,7 +171,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
               type="button"
               aria-haspopup="dialog"
               onClick={() => setAutoAssignOpen(true)}
-              className={filterTriggerClasses}
+              className={menuButtonClasses}
             >
               <UsersThree size={16} weight="duotone" aria-hidden="true" />
               Auto-assign

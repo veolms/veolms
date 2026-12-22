@@ -25,6 +25,11 @@ test("Back, then Stay, keeps the new coupon and asks again", async ({
       await page.goBack();
       await question.getByRole("button", { name: "Stay" }).click();
       await expect(question).toBeHidden();
+      // The closed question's own Back step goes a moment later. A Back in
+      // that same moment only takes that step, and loses nothing.
+      await page.waitForFunction(
+        () => !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+      );
       await expect(page).toHaveURL(/\/coupons\/create/u);
       await expect(code).toHaveValue("STAYHERE");
     });

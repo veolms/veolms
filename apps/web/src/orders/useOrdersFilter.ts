@@ -86,8 +86,6 @@ export interface UseOrdersFilterReturn {
   setCoupons: (ids: readonly string[], mode: OrderFilterMode) => void;
   setCountries: (codes: readonly string[], mode: OrderFilterMode) => void;
   resetFilters: () => void;
-  /** Every filter back to its start; the search stays. */
-  clearFilters: () => void;
   isFiltered: boolean;
 
   orders: readonly AdminOrder[];
@@ -465,12 +463,6 @@ export function useOrdersFilter(options?: {
     );
   }, [setSearchParams, state.pageSize]);
 
-  const clearFilters = useCallback(() => {
-    const { search, page, pageSize, orderId, ...initial } =
-      DEFAULT_FILTER_STATE;
-    update({ ...initial, orderId: null });
-  }, [update]);
-
   const isFiltered =
     serializeFilterState({
       ...state,
@@ -522,7 +514,6 @@ export function useOrdersFilter(options?: {
       [update],
     ),
     resetFilters,
-    clearFilters,
     isFiltered,
     orders,
     headOrders,
