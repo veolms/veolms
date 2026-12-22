@@ -15,6 +15,7 @@ import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { TextBIcon as TextB } from "@phosphor-icons/react/TextB";
 import { TextItalicIcon as TextItalic } from "@phosphor-icons/react/TextItalic";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -88,6 +89,27 @@ export function CommentFormattingToolbar({
     setLinkUrl(formattingState.linkUrl);
     setLinkOpen(true);
   };
+
+  /** Shows the link box over the toolbar, and keeps it there on a scroll. */
+  const placeLinkBox = useCallback((box: HTMLFormElement | null) => {
+    const toolbar = box?.parentElement;
+    if (!box || !toolbar) return;
+    box.showPopover();
+    const place = () => {
+      const bar = toolbar.getBoundingClientRect();
+      const above = bar.top - box.offsetHeight - 12;
+      box.style.left = `${Math.max(8, Math.min(bar.left, window.innerWidth - box.offsetWidth - 8))}px`;
+      box.style.top = `${above >= 8 ? above : bar.bottom + 12}px`;
+    };
+    place();
+    box.querySelector("input")?.focus({ preventScroll: true });
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, []);
 
   const applyLink = () => {
     const href = normalizeLink(linkUrl);
@@ -181,8 +203,12 @@ export function CommentFormattingToolbar({
     >
       {linkOpen && (
         <form
+          ref={placeLinkBox}
+          // In the browser's top layer: the toolbar and the box it is in
+          // both cut off what reaches past them.
+          popover="manual"
           aria-label="Edit link"
-          className="absolute bottom-[calc(100%+0.75rem)] left-0 z-30 flex w-[min(22rem,calc(100vw-2rem))] items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
+          className="fixed inset-auto m-0 flex w-[min(22rem,calc(100vw-1rem))] border-0 items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
           onSubmit={(event) => {
             event.preventDefault();
             // Inside a form of its own (Help and feedback), the submit
@@ -199,7 +225,6 @@ export function CommentFormattingToolbar({
           }}
         >
           <input
-            autoFocus
             type="text"
             inputMode="url"
             aria-label="Link URL"

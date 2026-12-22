@@ -174,7 +174,7 @@ export function ListFilters({
         {search ? (
           <SearchField
             {...search}
-            shortcut
+            shortcut={!phone}
             className={phone ? "" : "min-w-64"}
           />
         ) : null}

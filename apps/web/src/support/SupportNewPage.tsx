@@ -66,7 +66,11 @@ export function SupportNewPage() {
     kind === "problem" && params.get("category") === "post" && Boolean(origin);
   const [problemCategory, setProblemCategory] =
     useState<SupportTicketCategory | null>(() =>
-      reportingPost ? "post" : null,
+      reportingPost
+        ? "post"
+        : params.get("category") === "payment"
+          ? "payment"
+          : null,
     );
   const [feedbackCategory, setFeedbackCategory] =
     useState<SupportTicketCategory>("idea");

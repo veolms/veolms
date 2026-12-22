@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from "react";
 import { Button } from "../../components/Button";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
@@ -25,7 +26,7 @@ import {
   TextField,
   surfaceClass,
 } from "../../home-page-settings/homePageSettingsControls";
-import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
+import { LeaveGuard } from "../../editing/LeaveGuard";
 import type { LegalDocument } from "../../legal/legalDocument";
 import {
   legalDocumentFromPage,
@@ -110,12 +111,15 @@ export function LegalPageForm({
   name,
   builtIn,
   saved,
+  unsavedRef,
   setNotice,
 }: {
   slug: LegalPageSlug;
   name: string;
   builtIn: LegalDocument;
   saved: LegalPage | null;
+  /** Says whether something typed here is not saved. */
+  unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
   const builtInDraft = useBuiltInDraft(builtIn, !saved);
@@ -164,6 +168,7 @@ export function LegalPageForm({
         builtIn={builtIn}
         start={start}
         saved={saved}
+        unsavedRef={unsavedRef}
         setNotice={setNotice}
       />
     </>
@@ -176,6 +181,7 @@ function LegalPageDraftForm({
   builtIn,
   start,
   saved,
+  unsavedRef,
   setNotice,
 }: {
   slug: LegalPageSlug;
@@ -183,6 +189,8 @@ function LegalPageDraftForm({
   builtIn: LegalDocument;
   start: Draft;
   saved: LegalPage | null;
+  /** Says whether something typed here is not saved. */
+  unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(start);
@@ -191,7 +199,12 @@ function LegalPageDraftForm({
   const save = useSaveLegalPage();
 
   const isDirty = !sameDraft(draft, start);
-  useBeforeUnloadWarning(isDirty || save.isPending);
+  useEffect(() => {
+    unsavedRef.current = isDirty;
+    return () => {
+      unsavedRef.current = false;
+    };
+  }, [isDirty, unsavedRef]);
 
   // The preview and the anchor checks follow the text a moment behind the
   // typing, so a long page stays quick to edit.
@@ -266,6 +279,13 @@ function LegalPageDraftForm({
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
+      <LeaveGuard
+        id="legal-page-unsaved"
+        active={isDirty}
+        warnOnUnload={isDirty || save.isPending}
+        title="Leave without saving?"
+        description={`Your changes to ${name} are not saved yet. If you leave, they are lost.`}
+      />
       <p className="text-sm text-(--muted)">
         {saved ? (
           <>

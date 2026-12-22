@@ -228,7 +228,7 @@ export function SupportTicketView({
         </section>
       )}
 
-      <SupportReplyBox ticket={ticket} canReply={canReply} />
+      <SupportReplyBox key={ticket.id} ticket={ticket} canReply={canReply} />
     </div>
   );
 }

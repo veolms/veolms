@@ -1272,6 +1272,11 @@ export const CommentCard = React.memo(function CommentCard({
                     isQuestion={isQuestion}
                     canParticipate={canParticipate}
                     onParticipationRequired={onParticipationRequired}
+                    isAccepted={
+                      Boolean(comment.acceptedAnswerId) &&
+                      comment.acceptedAnswerId ===
+                        String(getServerEntityId(reply) ?? reply.id)
+                    }
                     canAcceptAnswer={canAcceptAnswer}
                     onToggleAccept={(replyId, accepted) =>
                       onToggleAcceptReply?.(
@@ -1387,6 +1392,7 @@ interface ReplyCardProps {
   /** See CommentCard's: liking asks a visitor to log in or get access. */
   onParticipationRequired?: () => void;
   canAcceptAnswer?: boolean;
+  isAccepted?: boolean;
   onToggleAccept?: (
     replyId: string | number,
     accepted: boolean,
@@ -1429,6 +1435,7 @@ function ReplyCard({
   canParticipate = true,
   onParticipationRequired,
   canAcceptAnswer = false,
+  isAccepted = false,
   onToggleAccept,
   onReply,
   onEdit,
@@ -1553,6 +1560,7 @@ function ReplyCard({
                       {reply.isOwn ? " (You)" : null}
                     </ProfileLink>
                   </h3>
+                  {isAccepted ? <AcceptedAnswerBadge /> : null}
                   {reply.badge && (
                     <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                       {reply.badge}
@@ -1587,6 +1595,9 @@ function ReplyCard({
                 <CommentActionMenu
                   name={reply.name}
                   kind="reply"
+                  canAcceptAnswer={canAcceptAnswer}
+                  isAccepted={isAccepted}
+                  onToggleAccept={() => onToggleAccept?.(reply.id, !isAccepted)}
                   textToCopy={reply.content?.markdown ?? reply.text}
                   onCopyTextNotice={onCopyTextNotice}
                   isOwn={Boolean(reply.isOwn)}
@@ -2125,6 +2136,16 @@ export function CommentActionMenu({
         </>
       )}
     </CourseActionMenu>
+  );
+}
+
+/** On the reply that answered the question. */
+export function AcceptedAnswerBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--status-live)_14%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-(--status-live)">
+      <CheckCircle size={13} weight="fill" aria-hidden="true" />
+      Accepted answer
+    </span>
   );
 }
 

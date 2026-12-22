@@ -350,6 +350,9 @@ export function WorkshopBuilderPage({
   const unpublishMutation = useUnpublishWorkshop();
   const cancelMutation = useCancelWorkshop();
   const [editorTab, setEditorTab] = useState<EditorTab>("details");
+  const [recordingsOpened, setRecordingsOpened] = useState(false);
+  if (editorTab === "recordings" && !recordingsOpened)
+    setRecordingsOpened(true);
   const deleteMutation = useDeleteWorkshop();
 
   const defaultZone = useMemo(
@@ -772,9 +775,11 @@ export function WorkshopBuilderPage({
             </div>
           ) : null}
 
-          {editorTab === "recordings" && workshop ? (
+          {/* Stays while the other tabs are used: a recording may still be
+              uploading. */}
+          {recordingsOpened && workshop ? (
             workshop.sessions.length > 0 ? (
-              <div className="grid gap-3">
+              <div className="grid gap-3" hidden={editorTab !== "recordings"}>
                 {workshop.sessions.map((session, index) => (
                   <WorkshopRecordingField
                     key={session.id}
@@ -794,7 +799,12 @@ export function WorkshopBuilderPage({
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-(--muted)">No sessions yet.</p>
+              <p
+                className="text-sm text-(--muted)"
+                hidden={editorTab !== "recordings"}
+              >
+                No sessions yet.
+              </p>
             )
           ) : null}
 

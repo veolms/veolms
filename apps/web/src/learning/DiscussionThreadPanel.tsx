@@ -34,6 +34,7 @@ import {
   DrawerTitle,
 } from "../components/ui/drawer";
 import {
+  AcceptedAnswerBadge,
   CommentActionMenu,
   InlineEditForm,
   shareDiscussionEntry,
@@ -1239,6 +1240,11 @@ function ThreadSlide({
                 reply={reply}
                 isBackendMode={isBackendMode}
                 isQuestion={isQuestion}
+                isAccepted={
+                  Boolean(entry.acceptedAnswerId) &&
+                  entry.acceptedAnswerId ===
+                    String(getServerEntityId(reply) ?? reply.id)
+                }
                 canAcceptAnswer={canAcceptAnswer}
                 onToggleAcceptReply={(replyId, accepted) =>
                   onToggleAcceptReply?.(
@@ -1676,6 +1682,7 @@ function ThreadReplyEntry({
   canParticipate = true,
   isQuestion = false,
   canAcceptAnswer = false,
+  isAccepted = false,
   onToggleAcceptReply,
   onReply,
   onEdit,
@@ -1697,6 +1704,7 @@ function ThreadReplyEntry({
   canParticipate?: boolean;
   isQuestion?: boolean;
   canAcceptAnswer?: boolean;
+  isAccepted?: boolean;
   onToggleAcceptReply?: (
     replyId: string | number,
     accepted: boolean,
@@ -1834,6 +1842,7 @@ function ThreadReplyEntry({
                       {reply.name}
                     </ProfileLink>
                   </h3>
+                  {isAccepted ? <AcceptedAnswerBadge /> : null}
                   {reply.badge && (
                     <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                       {reply.badge}
@@ -1851,6 +1860,11 @@ function ThreadReplyEntry({
                 <CommentActionMenu
                   name={reply.name}
                   kind="reply"
+                  canAcceptAnswer={canAcceptAnswer}
+                  isAccepted={isAccepted}
+                  onToggleAccept={() =>
+                    onToggleAcceptReply?.(reply.id, !isAccepted)
+                  }
                   textToCopy={reply.content?.markdown ?? reply.text}
                   onCopyTextNotice={onCopyTextNotice}
                   isOwn={Boolean(reply.isOwn)}

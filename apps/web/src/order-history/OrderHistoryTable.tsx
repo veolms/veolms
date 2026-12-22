@@ -149,10 +149,15 @@ function OrderActions({
         label="Get support"
         onClick={() => {
           setOpen(false);
-          setNotice?.(
-            `Include order ${order.orderNumber} when asking for help.`,
+          onNavigatePage?.(
+            `/support/new?${new URLSearchParams({
+              type: "problem",
+              category: "payment",
+              from: `/purchase-history?order=${order.id}`,
+              fromLabel: `Order ${order.orderNumber}`,
+              courseId: order.courseId,
+            })}`,
           );
-          onNavigatePage?.("/discussions");
         }}
       />
     </CourseActionMenu>
