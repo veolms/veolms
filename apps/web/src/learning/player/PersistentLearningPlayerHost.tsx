@@ -123,9 +123,16 @@ function hideLessonContentBehindPlayer(scrollport: HTMLElement | null) {
   }
 }
 
-/** A shortened video stays at the top of the lesson page as it scrolls. */
+/**
+ * A shortened video, and one held for a linked comment (keepEntryCentered),
+ * stays at the top of the lesson page as it scrolls.
+ */
 function videoStaysInView(column: HTMLElement | null) {
-  return Boolean(column?.querySelector("[data-learning-player-shortened]"));
+  return Boolean(
+    column?.querySelector(
+      "[data-learning-player-shortened], [data-learning-player-held]",
+    ),
+  );
 }
 
 export interface PersistentLearningPlayerRegistration {
