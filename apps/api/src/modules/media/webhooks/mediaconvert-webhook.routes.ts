@@ -7,43 +7,10 @@ import {
   mediaConvertWebhookPayloadSchema,
   mediaConvertWebhookResponseSchema,
 } from "./mediaconvert-webhook.schema.ts";
-
-declare module "fastify" {
-  interface FastifyRequest {
-    rawBody?: Buffer;
-  }
-}
+import { keepRawJsonBody } from "./raw-json-body.ts";
 
 const mediaconvertWebhookRoutes: RoutePlugin = async (app, options) => {
-  // Retain the raw byte buffer for HMAC signature verification (MediaConvert
-  // webhooks). Registered here rather than app-wide: Fastify scopes content
-  // type parsers to the plugin (and its children) they're registered in, so
-  // this only affects requests to routes registered below — every other
-  // route in the API keeps the default JSON parser instead of holding both
-  // the raw buffer and the parsed body in memory on every request.
-  app.addContentTypeParser(
-    "application/json",
-    { parseAs: "buffer" },
-    (req, body: Buffer, done) => {
-      req.rawBody = body;
-      if (body.length === 0) {
-        done(null, null);
-        return;
-      }
-      try {
-        const json = JSON.parse(body.toString("utf-8"));
-        done(null, json);
-      } catch (err: unknown) {
-        const parseErr = (
-          err instanceof Error ? err : new Error("Invalid JSON")
-        ) as Error & {
-          statusCode?: number;
-        };
-        parseErr.statusCode = 400;
-        done(parseErr, undefined);
-      }
-    },
-  );
+  keepRawJsonBody(app);
 
   const service = createMediaService({
     database: options.database,

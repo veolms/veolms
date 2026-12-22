@@ -1,3 +1,4 @@
+import { pathTokenCacheKey } from "@veolms/video-player/hls-inline-manifest";
 import { onShakaRuntimeLoaded } from "@veolms/video-player/shaka-runtime-hooks";
 import {
   bytesShortForSegment,
@@ -64,10 +65,11 @@ const available = () =>
 let cachePromise: Promise<Cache> | null = null;
 const openCache = () => (cachePromise ??= window.caches.open(CACHE_NAME));
 
-/** A segment's address without its token, or null when it is not one. */
+/** A segment's address without its token's expiry, or null when it is not one. */
 function segmentCacheKey(uri: string): string | null {
   try {
-    const url = new URL(uri);
+    // A Veo Media token sits in the path (`/t/<token>/`).
+    const url = new URL(pathTokenCacheKey(uri));
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     for (const name of TOKEN_PARAMETERS) url.searchParams.delete(name);
     url.hash = "";
