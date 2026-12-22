@@ -138,7 +138,7 @@ export function ticketsReply(
   origin: string,
 ): string {
   const open = tickets
-    .filter((ticket) => ticket.status !== "resolved")
+    .filter(({ status }) => status !== "resolved" && status !== "planned")
     .slice(0, 5);
   if (open.length === 0) return "You have no open support tickets.";
   return [
