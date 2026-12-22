@@ -28,7 +28,7 @@ import {
   type InteractionCapabilities,
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
-import { DiscussionLoadError } from "../DiscussionLoadError";
+import { LoadError } from "../../components/LoadError";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -1111,9 +1111,9 @@ export function ThreadSurface({
   ) : isAllInitialLoading ? (
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
-  // `DiscussionLoadError`), so it is checked before the loading state.
+  // `LoadError`), so it is checked before the loading state.
   entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="your notes"
       testId="learning-notes-error"
       onRetry={onRetryNotes}
@@ -1122,7 +1122,7 @@ export function ThreadSurface({
   ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
     discussionLoadingContent
   ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="the discussion"
       testId="learning-threads-error"
       onRetry={onRetryThreads}

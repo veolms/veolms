@@ -1,21 +1,32 @@
 import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { Button } from "../components/Button";
-import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { getApiError } from "../lib/api-error";
+import { Button } from "./Button";
+import { LoadingSpinnerIcon } from "./LoadingSpinner";
 
 /**
- * What the lesson's discussion shows when its list could not be loaded: what
- * happened in plain words, and a button to try again.
+ * What a page, panel or list shows when it could not be loaded: what
+ * happened in plain words, and a button to try again. Only for a failed
+ * load with nothing to show; a failed refresh keeps what is on screen.
  */
-export function DiscussionLoadError({
+export function LoadError({
   subject,
+  message = "Something went wrong on our side or with your connection.",
+  error,
+  compact = false,
   testId,
   onRetry,
   retrying = false,
 }: {
   /** What failed to load, as it reads in a sentence: "the discussion". */
-  subject: "the discussion" | "your notes";
-  testId: string;
+  subject: string;
+  /** The line under it, when there is something more useful to say. */
+  message?: string;
+  /** The failed request's error: a refusal (4xx) says why in its own words. */
+  error?: unknown;
+  /** Inside a form field or at the end of a list: no icon, less room. */
+  compact?: boolean;
+  testId?: string;
   onRetry?: () => void;
   /**
    * The list is being asked for again. The message stays where it is, with
@@ -25,33 +36,38 @@ export function DiscussionLoadError({
    */
   retrying?: boolean;
 }) {
+  const refusal = error ? getApiError(error) : null;
+  const refused =
+    refusal !== null && refusal.status >= 400 && refusal.status < 500;
   return (
     // It fills the room under the lesson's header when there is room, and is
     // never squeezed below its own height when there is not (a long
     // description opened above it): squeezed, its words spilled up over the
     // filters and the list had nothing left to scroll.
     <div
-      className="flex flex-1 shrink-0 flex-col items-center justify-center px-4 py-12 text-center"
+      className={`flex flex-1 shrink-0 flex-col items-center justify-center px-4 text-center ${compact ? "py-4" : "py-12"}`}
       data-testid={testId}
       role="alert"
     >
-      <span
-        className="mb-3 grid size-12 place-items-center rounded-full bg-rose-500/12 text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
-        aria-hidden="true"
-      >
-        <WarningCircle size={26} weight="fill" />
-      </span>
-      <p className="font-semibold text-(--text)">
+      {compact ? null : (
+        <span
+          className="mb-3 grid size-12 place-items-center rounded-full bg-rose-500/12 text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
+          aria-hidden="true"
+        >
+          <WarningCircle size={26} weight="fill" />
+        </span>
+      )}
+      <p className={`font-semibold text-(--text) ${compact ? "text-sm" : ""}`}>
         We couldn&rsquo;t load {subject}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
-        Something went wrong on our side or with your connection.
+        {refused ? refusal.message : message}
       </p>
       {onRetry ? (
         <Button
           motion="static"
           // The margin is the phone's bottom menu and some room above it.
-          className="mt-4 scroll-mb-28"
+          className={`scroll-mb-28 ${compact ? "mt-3" : "mt-4"}`}
           onClick={(event) => {
             // A button pressed while partly under the bottom menu is
             // brought clear of it, so its answer can be seen.
