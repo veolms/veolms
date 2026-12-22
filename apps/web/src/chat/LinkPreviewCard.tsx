@@ -103,14 +103,14 @@ export function LinkPreviewCard({ text }: { text: string }) {
 
   return (
     <a
-      href={preview.url}
+      href={url ?? preview.url}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(event) => event.stopPropagation()}
-      className="mb-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-black/10 bg-black/[0.04] no-underline transition-colors hover:bg-black/[0.07] dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
+      className="mb-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-solid border-(--chat-line) bg-[color-mix(in_srgb,var(--text)_5%,transparent)] no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)]"
     >
       {preview.imageUrl && !imageFailed ? (
-        <div className="aspect-[1.91/1] w-full overflow-hidden bg-black/10">
+        <div className="aspect-[1.91/1] w-full overflow-hidden bg-[color-mix(in_srgb,var(--text)_8%,transparent)]">
           <img
             src={preview.imageUrl}
             alt=""
