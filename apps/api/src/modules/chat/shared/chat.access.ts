@@ -224,7 +224,7 @@ export function createChatAccess(repository: ChatRepository) {
     a: string,
     b: string,
   ): Promise<boolean> {
-    // The VeoLMS Agent is open to everyone, whatever the private-chat policy.
+    // The Veo Agent is open to everyone, whatever the private-chat policy.
     if (a === VEO_AGENT_USER_ID || b === VEO_AGENT_USER_ID) return true;
     const [aStaff, bStaff] = await Promise.all([
       isPlatformModerator(db, a),
@@ -411,7 +411,7 @@ export function createChatAccess(repository: ChatRepository) {
       assistantId: string = CLAUDE_ASSISTANT_USER_ID,
     ): Promise<boolean> {
       if (isAssistantUserId(userId)) return false;
-      // The VeoLMS Agent is for everyone who is signed in.
+      // The Veo Agent is for everyone who is signed in.
       if (assistantId === VEO_AGENT_USER_ID) return config.VEO_AGENT_ENABLED;
       if (!config.ASSISTANT_ENABLED) return false;
       return assistantAccessCache.fetch(userId, async () => {

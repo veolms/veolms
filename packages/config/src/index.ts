@@ -940,9 +940,9 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
 
-  // The VeoLMS Agent (tasks and support tickets in plain words, in chat)
+  // The Veo Agent (tasks and support tickets in plain words, in chat)
   /**
-   * Turns the VeoLMS Agent on. Off, its routes answer 404, nobody sees it
+   * Turns the Veo Agent on. Off, its routes answer 404, nobody sees it
    * in Chats, and no message is read. It decides with Jev (the TypeSafe
    * key and on/off in Platform → AI).
    */

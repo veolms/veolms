@@ -10,6 +10,9 @@ import {
   supportMessageParamsSchema,
   supportNoteParamsSchema,
   supportTeamResponseSchema,
+  supportRouteParamsSchema,
+  supportRoutesResponseSchema,
+  updateSupportRouteRequestSchema,
   updateSupportMessageRequestSchema,
   supportAdminListResponseSchema,
   supportAdminStatsResponseSchema,
@@ -28,6 +31,8 @@ import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
+import { createChatAssistantBridge } from "../chat/index.ts";
+import { createVeoAgentNotifier } from "../veo-agent/veo-agent.notify.ts";
 import { createSupportController } from "./support.controller.ts";
 import { createSupportService } from "./support.service.ts";
 
@@ -47,9 +52,19 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   });
 
   const { signedIn, requires } = createPermissionPreHandlers(options.database);
+  const notifier = createVeoAgentNotifier({
+    database: options.database,
+    chat: createChatAssistantBridge(
+      app,
+      options.database,
+      options.services.storage,
+    ),
+    logger: app.log,
+  });
   const service = createSupportService({
     database: options.database,
     services: options.services,
+    onTicketFinished: (ticket) => notifier.ticketFinished(ticket),
   });
   const controller = createSupportController({ service });
   const tags = ["Support"];
@@ -272,6 +287,53 @@ const supportRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listTeam,
+  );
+
+  app.get(
+    "/support/admin/routes",
+    {
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "listSupportRoutes",
+        tags,
+        summary: "Who new tickets of each category go to",
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.listRoutes,
+  );
+
+  app.put(
+    "/support/admin/routes/:category",
+    {
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "setSupportRoute",
+        tags,
+        summary: "Set who new tickets of a category go to",
+        description:
+          "Replaces the people for this category; an empty list clears it. Everyone listed needs support.manage.",
+        params: supportRouteParamsSchema,
+        body: updateSupportRouteRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          400: errorResponse("Invalid category or person"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.setRoute,
   );
 
   app.get(

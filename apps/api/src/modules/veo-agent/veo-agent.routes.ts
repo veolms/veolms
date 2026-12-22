@@ -35,7 +35,7 @@ const perUser = (max: number, timeWindow: string) =>
   }) as const;
 
 /**
- * The VeoLMS Agent: a chat member for everyone. Its chat messages go through
+ * The Veo Agent: a chat member for everyone. Its chat messages go through
  * normal chat; these routes only serve its cards (confirm, edit, answer,
  * cancel, undo, retry) and open the person's chat with it.
  */
@@ -72,7 +72,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   });
 
   const controller = createVeoAgentController({ service });
-  const tags = ["VeoLMS Agent"];
+  const tags = ["Veo Agent"];
   const preHandler = [...signedIn];
   const common = {
     401: errorResponse("Authentication required"),
@@ -88,7 +88,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "getVeoAgent",
         tags,
-        summary: "Whether you can use the VeoLMS Agent, and your chat with it",
+        summary: "Whether you can use the Veo Agent, and your chat with it",
         response: {
           200: jsonResponse("The agent for you", veoAgentInfoResponseSchema),
           401: common[401],
@@ -106,7 +106,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "openVeoAgentConversation",
         tags,
-        summary: "Open your chat with the VeoLMS Agent",
+        summary: "Open your chat with the Veo Agent",
         response: {
           200: jsonResponse("Your chat", veoAgentConversationResponseSchema),
           ...common,

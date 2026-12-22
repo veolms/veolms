@@ -7,7 +7,7 @@ import type {
 
 import api from "../../lib/api-client";
 
-/** The VeoLMS Agent: makes tasks and support tickets from plain messages. */
+/** The Veo Agent: makes tasks and support tickets from plain messages. */
 export const veoAgentService = {
   getInfo: () => api.get<VeoAgentInfoResponse>("/veo-agent"),
 
