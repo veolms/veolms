@@ -1,3 +1,4 @@
+import { InPanelSlot } from "../../components/PanelSlot";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
@@ -10,7 +11,6 @@ import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive } from "../teamFormat";
 import {
   EmptyState,
-  InTeamPanelSlot,
   ListSkeleton,
   LoadError,
   PersonAvatar,
@@ -200,7 +200,7 @@ export function TaAccountsTab({
         </ElevatedCard>
       )}
 
-      <InTeamPanelSlot>
+      <InPanelSlot>
         <SidePanel
           noun="account"
           storageKey="veolms-team-panel-width"
@@ -217,7 +217,7 @@ export function TaAccountsTab({
             />
           ) : null}
         </SidePanel>
-      </InTeamPanelSlot>
+      </InPanelSlot>
     </div>
   );
 }

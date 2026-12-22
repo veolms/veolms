@@ -8,6 +8,9 @@ import { useMemo, useState } from "react";
 
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
+import { InPanelSlot } from "../../components/PanelSlot";
+import { SidePanel } from "../../components/SidePanel";
+import { usePanelItem } from "../../components/usePanelItem";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { useDebounce } from "../../hooks/useDebounce";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
@@ -79,7 +82,7 @@ function Summary({
  * discussion and support files take), who asked for more, and who is
  * blocked. Sorted on the server and loaded as you scroll (thousands of
  * students), as the app's other lists are. A
- * student's details and actions open in a drawer. For staff with
+ * student's details and actions open in the side panel. For staff with
  * `storage.read`; changes need `storage.manage`.
  */
 export function StudentStorageSettings({
@@ -107,7 +110,16 @@ export function StudentStorageSettings({
     () => learners.data?.pages.flatMap((page) => page.learners) ?? [],
     [learners.data],
   );
-  const [opened, setOpened] = useState<StorageLearner | null>(null);
+  // As last shown: an action can move the open student out of a filtered
+  // list (approved: no longer asking).
+  const [lastShown, setLastShown] = useState<StorageLearner[]>([]);
+  const panel = usePanelItem(
+    "student",
+    rows,
+    (learner) => learner.userId,
+    lastShown,
+  );
+  if (panel.item && panel.item !== lastShown[0]) setLastShown([panel.item]);
   const [editingDefault, setEditingDefault] = useState(false);
   const updateDefault = useUpdateStorageSettings();
 
@@ -123,15 +135,6 @@ export function StudentStorageSettings({
   }
 
   const data = learners.data?.pages[0];
-  // The open student's row in the list (fresher), else as opened: an
-  // action can move them out of a filtered list (approved: no longer asking).
-  const open: StorageLearner | null =
-    rows.find((learner) => learner.userId === opened?.userId) ?? opened;
-  const openIndex = open ? rows.findIndex((r) => r.userId === open.userId) : -1;
-  const stepTo = (index: number) => {
-    const next = rows[index];
-    if (next) setOpened(next);
-  };
   const defaultLimit = data?.summary.defaultLimitBytes ?? null;
 
   return (
@@ -195,7 +198,11 @@ export function StudentStorageSettings({
           }
           aria-busy={learners.isPlaceholderData}
         >
-          <StudentStorageTable learners={rows} onOpen={setOpened} />
+          <StudentStorageTable
+            learners={rows}
+            openId={panel.item?.userId ?? null}
+            onOpen={(learner) => panel.open(learner.userId)}
+          />
           <InfiniteListEnd
             hasNextPage={learners.hasNextPage}
             isFetchingNextPage={learners.isFetchingNextPage}
@@ -205,19 +212,22 @@ export function StudentStorageSettings({
         </div>
       )}
 
-      {open ? (
-        <StudentStoragePanel
-          learner={open}
-          canManage={canManage}
-          onClose={() => setOpened(null)}
-          step={{
-            hasPrev: openIndex > 0,
-            hasNext: openIndex >= 0 && openIndex < rows.length - 1,
-            onPrev: () => stepTo(openIndex - 1),
-            onNext: () => stepTo(openIndex + 1),
-          }}
-        />
-      ) : null}
+      <InPanelSlot>
+        <SidePanel
+          {...panel.props}
+          noun="student"
+          storageKey="veolms-student-storage-panel-width"
+          wideList
+        >
+          {panel.item ? (
+            <StudentStoragePanel
+              key={panel.item.userId}
+              learner={panel.item}
+              canManage={canManage}
+            />
+          ) : null}
+        </SidePanel>
+      </InPanelSlot>
 
       {defaultLimit !== null ? (
         <StorageLimitDialog

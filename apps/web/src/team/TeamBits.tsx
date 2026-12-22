@@ -332,17 +332,6 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/**
- * Where a tab's side panel is drawn: beside the tabs, not in them, because
- * the swiping tabs clip what reaches past their own edges.
- */
-export const TeamPanelSlotContext = createContext<HTMLElement | null>(null);
-
-export function InTeamPanelSlot({ children }: { children: ReactNode }) {
-  const slot = useContext(TeamPanelSlotContext);
-  return slot ? createPortal(children, slot) : null;
-}
-
 /** A panel's scrolling body and its sticky footer. */
 export function PanelBody({ children }: { children: ReactNode }) {
   return (

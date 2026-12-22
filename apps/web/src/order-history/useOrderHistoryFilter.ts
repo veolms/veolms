@@ -28,8 +28,6 @@ export interface UseOrderHistoryFilterReturn {
   totalPages: number;
   sortOrder: OrderSortOrder;
   toggleSortOrder: () => void;
-  selectedReceiptOrder: OrderHistoryItem | null;
-  setSelectedReceiptOrder: (order: OrderHistoryItem | null) => void;
   resetFilters: () => void;
   isLoading: boolean;
   isError: boolean;
@@ -73,8 +71,6 @@ export function useOrderHistoryFilter(
   const [paymentMethodFilter, setPaymentMethodFilterState] = useState("all");
   const [currentPage, setCurrentPageState] = useState(1);
   const [sortOrder, setSortOrder] = useState<OrderSortOrder>("desc");
-  const [selectedReceiptOrder, setSelectedReceiptOrder] =
-    useState<OrderHistoryItem | null>(null);
   const pageSize = 10;
 
   const dateBounds = useMemo(
@@ -180,8 +176,6 @@ export function useOrderHistoryFilter(
     totalPages,
     sortOrder,
     toggleSortOrder,
-    selectedReceiptOrder,
-    setSelectedReceiptOrder,
     resetFilters,
     isLoading,
     isError,

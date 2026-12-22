@@ -12,11 +12,15 @@ export function usePanelItem<Item>(
   param: string,
   items: readonly Item[],
   getId: (item: Item) => string,
+  /** Items that stay open though the list no longer shows them (a filter). */
+  others: readonly Item[] = [],
 ) {
   const [searchParams, setSearchParams] = useSearchParams();
   const openId = searchParams.get(param);
   const index =
     openId === null ? -1 : items.findIndex((item) => getId(item) === openId);
+
+  const item = items[index] ?? others.find((other) => getId(other) === openId);
 
   const select = useCallback(
     (id: string | null) =>
@@ -33,18 +37,18 @@ export function usePanelItem<Item>(
   );
   const close = useCallback(() => select(null), [select]);
   const stepTo = (at: number) => {
-    const item = items[at];
-    if (item) select(getId(item));
+    const next = items[at];
+    if (next) select(getId(next));
   };
 
   return {
     /** The open item; none for one that is not in the list. */
-    item: items[index],
+    item,
     open: select,
     close,
     /** For `SidePanel`. */
     props: {
-      itemId: index >= 0 ? openId : null,
+      itemId: item ? openId : null,
       onClose: close,
       onReopen: select,
       step: {

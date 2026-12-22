@@ -3,9 +3,10 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { ShortLink, ShortLinkMode } from "@veolms/contracts";
-import { useState, type ComponentType, type FormEvent } from "react";
+import { useRef, useState, type ComponentType, type FormEvent } from "react";
 
 import { Button } from "../../components/Button";
+import { UnsavedPanelGuard } from "../../components/SidePanel";
 import {
   filterControlClasses,
   filterSelectTriggerClasses,
@@ -48,7 +49,7 @@ const STATUS_OPTIONS = [
 const fieldLabel = "mb-1.5 block text-xs font-semibold text-(--text-secondary)";
 
 /**
- * Creates a link, or edits one (`link`), inside the Links drawer. The path
+ * Creates a link, or edits one (`link`), in the Links side panel. The path
  * is checked as it is typed: a page of the app, a reserved address, a
  * profile or another link is refused, with a free path to use instead.
  */
@@ -69,6 +70,14 @@ export function LinkForm({
   );
   const [keepStorage, setKeepStorage] = useState(link?.keepStorage ?? false);
   const [error, setError] = useState<string | null>(null);
+  // The new link is saved and its details open: nothing is left to ask about.
+  const finishedRef = useRef(false);
+  const unsaved =
+    path !== (link?.path.slice(1) ?? "") ||
+    destination !== (link?.destination ?? "") ||
+    mode !== (link?.mode ?? "redirect") ||
+    status !== (link?.redirectStatus === 301 ? "301" : "302") ||
+    keepStorage !== (link?.keepStorage ?? false);
   const create = useCreateShortLink();
   const update = useUpdateShortLink();
   const saving = create.isPending || update.isPending;
@@ -100,6 +109,7 @@ export function LinkForm({
       const saved = link
         ? await update.mutateAsync({ id: link.id, body })
         : await create.mutateAsync(body);
+      finishedRef.current = true;
       onSaved(saved);
     } catch (caught) {
       setError(getApiError(caught).message);
@@ -112,7 +122,8 @@ export function LinkForm({
       className="flex min-h-0 flex-1 flex-col"
       aria-label={link ? `Edit ${link.path}` : "New link"}
     >
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
+      <UnsavedPanelGuard unsaved={unsaved} allows={() => finishedRef.current} />
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
         <div>
           <label htmlFor={`link-path-${idSuffix}`} className={fieldLabel}>
             Short address
@@ -298,7 +309,7 @@ export function LinkForm({
         )}
       </div>
 
-      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4 sm:px-6">
+      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4">
         <Button
           variant="quiet"
           className="h-10 rounded-[10px] px-4 text-sm font-semibold"

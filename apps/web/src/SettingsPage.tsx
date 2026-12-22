@@ -34,6 +34,7 @@ import {
 } from "./routing/tabSessionState";
 import type { SettingsTab } from "./routing/tabSessionState";
 import { isEditingShortcutTarget } from "./keyboardShortcuts";
+import { PanelSlotContext } from "./components/PanelSlot";
 import { SwipeableTabPanel } from "./navigation/SwipeableTabPanel";
 import { cn } from "./lib/utils";
 import { authStore, useAuthStore } from "./store/auth.store";
@@ -193,6 +194,7 @@ export function SettingsPage({
   const isConfirmedGuest = isAuthReady && !isAuthenticated;
   // Staff with link.manage also get Links. Added once the page has mounted,
   // so the first render matches the prerendered tab row.
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const capabilities = useCapabilities({
@@ -471,26 +473,29 @@ export function SettingsPage({
           {renderSettingsTab(activeTab)}
         </div>
       ) : (
-        <SwipeableTabPanel
-          tabs={visibleTabIds}
-          activeTab={activeTab}
-          onTabChange={(nextTab) => void navigateTab(nextTab)}
-          tabListRef={tabListRef}
-          id="settings-tab-panel"
-          className="settings-tab-content pb-8"
-          stateAttribute="data-settings-tab"
-          labelledBy={`settings-tab-${activeTab}`}
-          onSwipeStart={prepareSwipeNeighbors}
-          nativeOnFinePointer
-          focusable={false}
-        >
-          {(panelTab) =>
-            panelTab === activeTab || preparedTabs.has(panelTab)
-              ? renderSettingsTab(panelTab)
-              : null
-          }
-        </SwipeableTabPanel>
+        <PanelSlotContext value={panelSlot}>
+          <SwipeableTabPanel
+            tabs={visibleTabIds}
+            activeTab={activeTab}
+            onTabChange={(nextTab) => void navigateTab(nextTab)}
+            tabListRef={tabListRef}
+            id="settings-tab-panel"
+            className="settings-tab-content pb-8"
+            stateAttribute="data-settings-tab"
+            labelledBy={`settings-tab-${activeTab}`}
+            onSwipeStart={prepareSwipeNeighbors}
+            nativeOnFinePointer
+            focusable={false}
+          >
+            {(panelTab) =>
+              panelTab === activeTab || preparedTabs.has(panelTab)
+                ? renderSettingsTab(panelTab)
+                : null
+            }
+          </SwipeableTabPanel>
+        </PanelSlotContext>
       )}
+      <div ref={setPanelSlot} className="contents" />
     </div>
   );
 }

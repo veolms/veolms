@@ -10,10 +10,7 @@ import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/Button";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
-import {
-  SlideOverPanel,
-  SlideOverStepButtons,
-} from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import { TimeAgo } from "../../components/TimeAgo";
 import {
   useStorageAdminAction,
@@ -114,25 +111,16 @@ function Breakdown({ detail }: { detail: StorageLearnerDetailResponse }) {
 }
 
 /**
- * One student's space in the drawer: what their files take, their open
+ * One student's space in the side panel: what their files take, their open
  * request (approve with a new limit, or turn down), their limit, the block,
  * and every change made, by whom. Actions need `storage.manage`.
  */
 export function StudentStoragePanel({
   learner,
   canManage,
-  onClose,
-  step,
 }: {
   learner: StorageLearner;
   canManage: boolean;
-  onClose: () => void;
-  step: {
-    hasPrev: boolean;
-    hasNext: boolean;
-    onPrev: () => void;
-    onNext: () => void;
-  };
 }) {
   const detail = useStorageLearner(learner.userId);
   const action = useStorageAdminAction();
@@ -150,21 +138,15 @@ export function StudentStoragePanel({
   };
 
   return (
-    <SlideOverPanel
-      label={`${name}'s storage`}
-      title={name}
-      onClose={onClose}
-      headerActions={<SlideOverStepButtons {...step} noun="student" />}
-      headerContent={
-        <div className="mt-2 grid gap-2">
-          <span className="truncate text-sm text-(--muted)">
-            {current.email ?? (current.username ? `@${current.username}` : "")}
-          </span>
-          <StudentStorageBadges learner={current} />
-        </div>
-      }
-    >
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-5 sm:p-6">
+    <>
+      <SidePanelHeader title={name} />
+      <div className="grid shrink-0 gap-2 px-5 pt-4">
+        <span className="truncate text-sm text-(--muted)">
+          {current.email ?? (current.username ? `@${current.username}` : "")}
+        </span>
+        <StudentStorageBadges learner={current} />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
         <Section title="Space used">
           <p className="m-0 mb-2 text-sm text-(--text)">
             <span className="font-bold tabular-nums">
@@ -264,7 +246,7 @@ export function StudentStoragePanel({
       </div>
 
       {canManage ? (
-        <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4">
           {current.blocked ? (
             <Button
               variant="quiet"
@@ -383,6 +365,6 @@ export function StudentStoragePanel({
           run({ kind: "block", userId: current.userId, reason })
         }
       />
-    </SlideOverPanel>
+    </>
   );
 }

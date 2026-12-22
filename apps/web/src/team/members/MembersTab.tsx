@@ -1,3 +1,4 @@
+import { InPanelSlot } from "../../components/PanelSlot";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
@@ -25,7 +26,6 @@ import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive, formatTeamDate, roleLabel } from "../teamFormat";
 import {
   EmptyState,
-  InTeamPanelSlot,
   ListSkeleton,
   PanelBody,
   LoadError,
@@ -526,7 +526,7 @@ export function MembersTab({
         </div>
       ) : null}
 
-      <InTeamPanelSlot>
+      <InPanelSlot>
         <SidePanel
           noun="person"
           storageKey="veolms-team-panel-width"
@@ -554,7 +554,7 @@ export function MembersTab({
             )
           ) : null}
         </SidePanel>
-      </InTeamPanelSlot>
+      </InPanelSlot>
 
       <ConfirmActionModal
         id="team-member-confirm"

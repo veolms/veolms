@@ -16,7 +16,7 @@ import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
 import { InvitePanel } from "./invitations/InvitePanel";
 import { AddMemberPanel } from "./members/AddMemberPanel";
-import { TeamPanelSlotContext } from "./TeamBits";
+import { PanelSlotContext } from "../components/PanelSlot";
 import { MembersTab } from "./members/MembersTab";
 import { RoleEditorPanel } from "./roles/RoleEditorPanel";
 import { RolesTab } from "./roles/RolesTab";
@@ -171,7 +171,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
         />
       </header>
 
-      <TeamPanelSlotContext value={panelSlot}>
+      <PanelSlotContext value={panelSlot}>
         <SwipeableTabPanel
           tabs={visibleTabs}
           activeTab={activeTab}
@@ -203,7 +203,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
             )
           }
         </SwipeableTabPanel>
-      </TeamPanelSlotContext>
+      </PanelSlotContext>
       <div ref={setPanelSlot} className="contents" />
 
       {panel === "add-member" ? (

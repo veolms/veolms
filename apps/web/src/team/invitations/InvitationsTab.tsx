@@ -1,3 +1,4 @@
+import { InPanelSlot } from "../../components/PanelSlot";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
@@ -33,7 +34,6 @@ import {
   secondaryButtonClassName,
   tableHeaderClassName,
   type RowMenuItem,
-  InTeamPanelSlot,
   PanelBody,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
@@ -343,7 +343,7 @@ export function InvitationsTab({
         </div>
       ) : null}
 
-      <InTeamPanelSlot>
+      <InPanelSlot>
         <SidePanel
           noun="invitation"
           storageKey="veolms-team-panel-width"
@@ -375,7 +375,7 @@ export function InvitationsTab({
             )
           ) : null}
         </SidePanel>
-      </InTeamPanelSlot>
+      </InPanelSlot>
 
       <ConfirmActionModal
         id="team-invitation-revoke"

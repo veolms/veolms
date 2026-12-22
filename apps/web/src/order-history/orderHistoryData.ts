@@ -65,3 +65,8 @@ export interface OrderHistoryItem {
 
 export type OrderHistoryTabId =
   "all" | "completed" | "processing" | "refunded" | "failed" | "canceled";
+
+/** An invoice exists only once an order has been paid (refunded orders were
+ * paid first). For any other order the download opened a raw error page. */
+export const hasInvoice = (order: OrderHistoryItem): boolean =>
+  order.status === "completed" || order.status === "refunded";

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { PanelRowButton } from "../components/PanelRowButton";
+import { OrderStatusBadge } from "./OrderStatusBadge";
 import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/ArrowDown";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/ArrowUp";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
@@ -16,17 +18,17 @@ import type { NavigateTo } from "../routing/navigation";
 import type { OrderSortOrder } from "@veolms/contracts";
 import {
   formatOrderHistoryPayment,
+  hasInvoice,
   type OrderHistoryItem,
 } from "./orderHistoryData";
-import {
-  getCourseBrandBadge,
-  getOrderStatusStyle,
-} from "../orders/orderHelpers";
+import { getCourseBrandBadge } from "../orders/orderHelpers";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { RefundMenuItem } from "./RefundMenuItem";
 
 export interface OrderHistoryTableProps {
   orders: readonly OrderHistoryItem[];
+  /** The one open in the side panel. */
+  openOrderId: string | null;
   sortOrder: OrderSortOrder;
   onToggleSortOrder: () => void;
   onViewInvoice: (order: OrderHistoryItem) => void;
@@ -65,11 +67,6 @@ function OrderActions({
     }
   };
 
-  // An invoice exists only once an order has been paid (refunded orders were
-  // paid first). For any other order the download opened a raw error page.
-  const hasInvoice =
-    order.status === "completed" || order.status === "refunded";
-
   return (
     <CourseActionMenu
       open={open}
@@ -79,7 +76,7 @@ function OrderActions({
       className="relative z-30 ml-auto shrink-0 inline-block"
       dismissOnScroll
     >
-      {hasInvoice && (
+      {hasInvoice(order) && (
         <>
           <MenuAction
             Icon={FileText}
@@ -200,20 +197,9 @@ function OrderCourseImage({ order }: { order: OrderHistoryItem }) {
   );
 }
 
-function OrderStatusBadge({ order }: { order: OrderHistoryItem }) {
-  const statusStyle = getOrderStatusStyle(order.status);
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.pillClass}`}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dotColor}`} />
-      <span>{order.statusLabel || statusStyle.label}</span>
-    </span>
-  );
-}
-
 export function OrderHistoryTable({
   orders,
+  openOrderId,
   sortOrder,
   onToggleSortOrder,
   onViewInvoice,
@@ -287,14 +273,20 @@ export function OrderHistoryTable({
               return (
                 <tr
                   key={order.id}
-                  className="border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] last:border-0 hover:bg-(--hover) transition-colors"
+                  className="border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] last:border-0 relative item-look"
+                  data-open={order.id === openOrderId ? "" : undefined}
                 >
                   <td className="px-5 py-3.5">
                     <div className="flex min-w-0 items-center gap-3">
                       <OrderCourseImage order={order} />
                       <div className="min-w-0">
                         <span className="block truncate font-semibold text-sm text-(--text)">
-                          {order.courseTitle}
+                          <PanelRowButton
+                            open={order.id === openOrderId}
+                            onOpen={() => onViewInvoice(order)}
+                          >
+                            {order.courseTitle}
+                          </PanelRowButton>
                         </span>
                         <span className="mt-0.5 block truncate text-xs text-(--muted)">
                           {order.purchaseNote ?? order.itemCount}
@@ -329,16 +321,20 @@ export function OrderHistoryTable({
                     <OrderStatusBadge order={order} />
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    <OrderActions
-                      order={order}
-                      open={openMenuId === order.id}
-                      setOpen={(open) => setOpenMenuId(open ? order.id : null)}
-                      onViewInvoice={onViewInvoice}
-                      onDownloadReceipt={onDownloadReceipt}
-                      onRequestRefund={onRequestRefund}
-                      onNavigatePage={onNavigatePage}
-                      setNotice={setNotice}
-                    />
+                    <div className="relative">
+                      <OrderActions
+                        order={order}
+                        open={openMenuId === order.id}
+                        setOpen={(open) =>
+                          setOpenMenuId(open ? order.id : null)
+                        }
+                        onViewInvoice={onViewInvoice}
+                        onDownloadReceipt={onDownloadReceipt}
+                        onRequestRefund={onRequestRefund}
+                        onNavigatePage={onNavigatePage}
+                        setNotice={setNotice}
+                      />
+                    </div>
                   </td>
                 </tr>
               );
@@ -353,30 +349,38 @@ export function OrderHistoryTable({
           return (
             <article
               key={order.id}
-              className="p-4 transition-colors hover:bg-(--hover)"
+              className="relative p-4 item-look"
+              data-open={order.id === openOrderId ? "" : undefined}
             >
               <div className="flex min-w-0 items-start gap-3">
                 <OrderCourseImage order={order} />
                 <div className="min-w-0 flex-1">
                   <h2 className="truncate font-semibold text-sm text-(--text)">
-                    {order.courseTitle}
+                    <PanelRowButton
+                      open={order.id === openOrderId}
+                      onOpen={() => onViewInvoice(order)}
+                    >
+                      {order.courseTitle}
+                    </PanelRowButton>
                   </h2>
                   <p className="mt-0.5 text-xs text-(--muted)">
                     {order.purchaseNote ?? order.itemCount}
                   </p>
                 </div>
-                <OrderActions
-                  order={order}
-                  open={openMenuId === `mobile-${order.id}`}
-                  setOpen={(open) =>
-                    setOpenMenuId(open ? `mobile-${order.id}` : null)
-                  }
-                  onViewInvoice={onViewInvoice}
-                  onDownloadReceipt={onDownloadReceipt}
-                  onRequestRefund={onRequestRefund}
-                  onNavigatePage={onNavigatePage}
-                  setNotice={setNotice}
-                />
+                <div className="relative">
+                  <OrderActions
+                    order={order}
+                    open={openMenuId === `mobile-${order.id}`}
+                    setOpen={(open) =>
+                      setOpenMenuId(open ? `mobile-${order.id}` : null)
+                    }
+                    onViewInvoice={onViewInvoice}
+                    onDownloadReceipt={onDownloadReceipt}
+                    onRequestRefund={onRequestRefund}
+                    onNavigatePage={onNavigatePage}
+                    setNotice={setNotice}
+                  />
+                </div>
               </div>
 
               <div className="mt-3.5 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-[color-mix(in_srgb,var(--text)_6%,transparent)] pt-3 text-xs">

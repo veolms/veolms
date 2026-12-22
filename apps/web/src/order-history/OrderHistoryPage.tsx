@@ -6,7 +6,9 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type { NavigateTo } from "../routing/navigation";
 import { PageHeading } from "../components/PageHeading";
 import { OrderHistoryFiltersBar } from "./OrderHistoryFiltersBar";
-import { OrderHistoryInvoiceModal } from "./OrderHistoryInvoiceModal";
+import { SidePanel } from "../components/SidePanel";
+import { usePanelItem } from "../components/usePanelItem";
+import { OrderHistoryDetails } from "./OrderHistoryDetails";
 import { OrderHistoryPagination } from "./OrderHistoryPagination";
 import { OrderHistoryTable } from "./OrderHistoryTable";
 import { useOrderHistoryFilter } from "./useOrderHistoryFilter";
@@ -44,8 +46,6 @@ export function OrderHistoryPage({
     totalPages,
     sortOrder,
     toggleSortOrder,
-    selectedReceiptOrder,
-    setSelectedReceiptOrder,
     resetFilters,
     isLoading,
     isError,
@@ -57,6 +57,7 @@ export function OrderHistoryPage({
 
   usePageSearchShortcut("order-history-search-input");
 
+  const panel = usePanelItem("order", paginatedOrders, (order) => order.id);
   const requestRefund = useRequestRefund();
   const [refundOrder, setRefundOrder] = useState<OrderHistoryItem | null>(null);
   const [refundError, setRefundError] = useState<string | null>(null);
@@ -177,7 +178,8 @@ export function OrderHistoryPage({
               orders={paginatedOrders}
               sortOrder={sortOrder}
               onToggleSortOrder={toggleSortOrder}
-              onViewInvoice={setSelectedReceiptOrder}
+              openOrderId={panel.item?.id ?? null}
+              onViewInvoice={(order) => panel.open(order.id)}
               onDownloadReceipt={handleDownloadReceipt}
               onRequestRefund={openRefund}
               onNavigatePage={onNavigatePage}
@@ -285,13 +287,19 @@ export function OrderHistoryPage({
         )}
       </section>
 
-      {/* Invoice Modal */}
-      <OrderHistoryInvoiceModal
-        order={selectedReceiptOrder}
-        isOpen={Boolean(selectedReceiptOrder)}
-        onClose={() => setSelectedReceiptOrder(null)}
-        onDownloadReceipt={handleDownloadReceipt}
-      />
+      <SidePanel
+        {...panel.props}
+        noun="purchase"
+        storageKey="veolms-purchase-panel-width"
+        wideList
+      >
+        {panel.item ? (
+          <OrderHistoryDetails
+            order={panel.item}
+            onDownloadReceipt={handleDownloadReceipt}
+          />
+        ) : null}
+      </SidePanel>
 
       <RefundRequestDialog
         key={refundOrder?.id ?? "closed"}
