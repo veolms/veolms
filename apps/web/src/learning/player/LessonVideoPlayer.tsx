@@ -1876,6 +1876,14 @@ export function LessonVideoPlayer({
       } as FullscreenCoursePanelStyle)
     : undefined;
 
+  // In full screen the screen is larger than the picture (bands beside it on
+  // a longer screen, above and below it with the lessons open): with ambient
+  // mode on they show the glow behind (LessonAmbientProjection), not black.
+  // The player and the zoom layers the video lies in (PlayerZoomMedia) are
+  // black of their own, so they go see-through.
+  const ambientBehindFullscreen =
+    presentation === "full" && playerFullscreen && ambientEnabled && !audioOnly;
+
   if (
     (playbackBootstrapPending && !holdingPreviousLesson) ||
     playbackAccessError
@@ -2459,28 +2467,24 @@ export function LessonVideoPlayer({
       playerClassName={
         presentation === "mini"
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
-          : fullscreenCoursePanelActive
-            ? cn(
-                "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
-                // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
-                // on the player (player.css), which with `!h-auto` left it
-                // no height at all: the video and its controls vanished once
-                // the lessons opened. The wide layout below sets its own.
-                // Full screen with the lessons beside it, the video's pane
-                // is taller than the picture: with ambient mode on, the
-                // bands above and below it show the glow behind (the
-                // full-screen projection, LessonAmbientProjection), not
-                // black. The zoom layers the video lies in (PlayerZoomMedia)
-                // are black of their own, so they go see-through too.
-                ambientEnabled &&
-                  "!bg-transparent [&_[data-player-zoom-viewport]]:!bg-transparent [&_[data-player-zoom-media-plane]]:!bg-transparent",
-              )
-            : "border-0 !rounded-none"
+          : cn(
+              ambientBehindFullscreen &&
+                "!bg-transparent [&_[data-player-zoom-viewport]]:!bg-transparent [&_[data-player-zoom-media-plane]]:!bg-transparent",
+              fullscreenCoursePanelActive
+                ? cn(
+                    "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                    // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
+                    // on the player (player.css), which with `!h-auto` left it
+                    // no height at all: the video and its controls vanished once
+                    // the lessons opened. The wide layout below sets its own.
+                  )
+                : "border-0 !rounded-none",
+            )
       }
       mediaClassName={
         presentation === "mini"
           ? MINI_PLAYER_VIDEO_CORNERS_CLASS
-          : fullscreenCoursePanelActive && ambientEnabled
+          : ambientBehindFullscreen
             ? "!bg-transparent"
             : undefined
       }
