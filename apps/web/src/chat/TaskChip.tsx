@@ -2,6 +2,7 @@ import { ArrowBendUpRightIcon as ArrowBendUpRight } from "@phosphor-icons/react/
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
 
@@ -24,6 +25,7 @@ import {
 export const STATUS_ICON = {
   todo: Circle,
   doing: CircleHalf,
+  review: Eye,
   done: CheckCircle,
 } as const;
 
@@ -64,7 +66,7 @@ export function TaskChip({
         <Icon
           size={13}
           weight={
-            task.status === "doing" || task.status === "done"
+            STATUS_ICON[task.status] && task.status !== "todo"
               ? "fill"
               : "regular"
           }

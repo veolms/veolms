@@ -4,7 +4,7 @@ import type { ColumnType, Generated } from "kysely";
 
 type BigIntColumn = ColumnType<string, number | string, number | string>;
 
-export type TaskStatus = "todo" | "doing" | "done";
+export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 /** What kind of work a task is (null: not sorted yet). */
 export type TaskCategory =

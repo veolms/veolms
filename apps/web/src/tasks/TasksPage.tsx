@@ -33,7 +33,7 @@ import { TeamOverview } from "./TeamOverview";
 
 type View = "mine" | "given" | "team";
 type StatusChip =
-  "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
+  "open" | "todo" | "doing" | "review" | "done" | "overdue" | "stuck" | "all";
 const ANY = "any";
 const PRIORITY_ORDER: readonly TaskPriority[] = [
   "urgent",
@@ -131,11 +131,18 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
 
   const withRoom = (path: string) =>
     roomId ? `${path}${path.includes("?") ? "&" : "?"}room=${roomId}` : path;
-  const open = stats.data ? stats.data.todo + stats.data.doing : undefined;
+  const open = stats.data
+    ? stats.data.todo + stats.data.doing + stats.data.review
+    : undefined;
   const chips = [
     { id: "open" as const, label: "Open", count: open },
     { id: "todo" as const, label: "To do", count: stats.data?.todo },
     { id: "doing" as const, label: "Doing", count: stats.data?.doing },
+    {
+      id: "review" as const,
+      label: "Manual review",
+      count: stats.data?.review,
+    },
     { id: "done" as const, label: "Done", count: stats.data?.done },
     { id: "overdue" as const, label: "Overdue", count: stats.data?.overdue },
     { id: "stuck" as const, label: "Stuck", count: stats.data?.stuck },

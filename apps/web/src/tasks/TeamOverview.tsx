@@ -21,7 +21,7 @@ export function TeamOverview({
   return (
     <section aria-label="Who has what" className="flex flex-col gap-2">
       <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2.5 p-0">
-        {people.map(({ person, todo, doing, overdue, stuck }) => {
+        {people.map(({ person, todo, doing, review, overdue, stuck }) => {
           const selected = selectedId === person.id;
           return (
             <li key={person.id}>
@@ -40,6 +40,7 @@ export function TeamOverview({
                   <span className="mt-0.5 flex flex-wrap gap-x-2.5 text-xs text-(--muted)">
                     <span>{todo} to do</span>
                     <span>{doing} doing</span>
+                    {review > 0 ? <span>{review} in review</span> : null}
                   </span>
                   {overdue > 0 || stuck > 0 ? (
                     <span className="mt-0.5 flex flex-wrap gap-x-2.5 text-xs font-semibold">

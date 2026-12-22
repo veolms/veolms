@@ -415,6 +415,7 @@ export function createTasksService({
                 person,
                 todo: row.todo,
                 doing: row.doing,
+                review: row.review,
                 overdue: row.overdue,
                 stuck: row.stuck,
               },

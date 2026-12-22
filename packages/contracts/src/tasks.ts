@@ -7,7 +7,7 @@ import { z } from "zod";
  * Numbers (ids) are strings: they are bigint in the database.
  */
 
-export const taskStatuses = ["todo", "doing", "done"] as const;
+export const taskStatuses = ["todo", "doing", "review", "done"] as const;
 export const taskStatusSchema = z.enum(taskStatuses);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
@@ -243,7 +243,7 @@ export type TaskScope = z.infer<typeof taskScopeSchema>;
 export const taskListQuerySchema = z.strictObject({
   scope: taskScopeSchema.default("mine"),
   /** Left out: every status. */
-  /** "open": To do and Doing together. */
+  /** "open": everything not Done. */
   status: z.union([taskStatusSchema, z.literal("open")]).optional(),
   /** A person's id, "me" or "none" (unassigned). Team scope only. */
   assignee: z.union([z.literal("me"), z.literal("none"), z.uuid()]).optional(),
@@ -277,6 +277,7 @@ export const taskStatsQuerySchema = z.strictObject({
 export const taskStatsResponseSchema = z.object({
   todo: z.number().int(),
   doing: z.number().int(),
+  review: z.number().int(),
   done: z.number().int(),
   overdue: z.number().int(),
   stuck: z.number().int(),
@@ -287,6 +288,7 @@ export const taskStatsResponseSchema = z.object({
         person: taskPersonSchema,
         todo: z.number().int(),
         doing: z.number().int(),
+        review: z.number().int(),
         overdue: z.number().int(),
         stuck: z.number().int(),
       }),

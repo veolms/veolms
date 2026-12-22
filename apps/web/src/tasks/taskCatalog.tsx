@@ -1,6 +1,7 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import type { Icon } from "@phosphor-icons/react";
 import type { TaskEvent, TaskStatus, TaskSummary } from "@veolms/contracts";
 
@@ -13,7 +14,7 @@ export interface TaskStatusInfo {
   description: string;
 }
 
-export const TASK_STATUS_ORDER = ["todo", "doing", "done"] as const;
+export const TASK_STATUS_ORDER = ["todo", "doing", "review", "done"] as const;
 
 export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
   todo: {
@@ -29,6 +30,13 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
     weight: "fill",
     tone: "text-amber-500 [:root[data-theme=dark]_&]:text-amber-300",
     description: "Someone is working on it",
+  },
+  review: {
+    label: "Manual review",
+    icon: Eye,
+    weight: "fill",
+    tone: "text-violet-500 [:root[data-theme=dark]_&]:text-violet-300",
+    description: "Finished; waiting to be tested by hand",
   },
   done: {
     label: "Done",

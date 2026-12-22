@@ -89,7 +89,7 @@ export interface MessageRow {
   task_seq?: string | null;
   task_row_id?: string | null;
   task_title?: string | null;
-  task_status?: "todo" | "doing" | "done" | null;
+  task_status?: "todo" | "doing" | "review" | "done" | null;
   task_due_on?: string | null;
   task_status_changed_at?: Date | null;
   task_assignee_id?: string | null;
@@ -1916,7 +1916,7 @@ export function createChatRepository() {
     },
 
     /**
-     * To do and doing tasks per chat for one person: tasks made from a message
+     * Not-done tasks per chat for one person: tasks made from a message
      * here or forwarded into this chat, while that message is still there and
      * not cleared for them. Chats without any are left out.
      */

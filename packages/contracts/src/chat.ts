@@ -293,7 +293,7 @@ export const chatSenderSchema = chatPersonSchema.extend({
 });
 
 /** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
-export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "review", "done"]);
 export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
 /** A day, as `yyyy-mm-dd`. */
 const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
