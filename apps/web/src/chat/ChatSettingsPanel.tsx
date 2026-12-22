@@ -15,7 +15,11 @@ import { Link } from "react-router";
 
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { useAssistantInfo } from "../services/assistant";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useChatProfile, useUpdateChatProfile } from "../services/chat";
@@ -155,6 +159,8 @@ export function ChatSettingsPanel({
   const me = useCurrentUser();
   const canManageChat = useCapabilities().can("chat.manage");
   const assistant = useAssistantInfo();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
   const profile = useChatProfile();
   const update = useUpdateChatProfile();
   const prefs = useChatPrefs();
@@ -486,6 +492,9 @@ export function ChatSettingsPanel({
         ) : null}
         {assistant.data?.available && assistant.data.canEditAvatar ? (
           <AssistantAvatarMenu
+            name={assistant.data.assistant?.name ?? "Claude"}
+            upload={uploadAssistantAvatar}
+            remove={removeAssistantAvatar}
             hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
             onToast={onToast}
             triggerAriaLabel="Update Claude assistant profile image"
