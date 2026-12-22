@@ -147,7 +147,8 @@ export function createDirectService(
      * to; matched as New chat matches them.
      */
     async reachable(userId: string, term: string) {
-      // A wide search, as most matches may be people they cannot write to.
+      // shortcut: the closest 100 names, each checked in turn; filter in SQL
+      // if a name is ever shared by more people than that.
       const found = await repository.searchPeople(
         database,
         term,

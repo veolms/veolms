@@ -712,6 +712,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           skippedFiles: files.skipped,
         },
       });
+      // A message to a learner takes no file sent before it.
+      if (u.intent === "message") {
+        turn = { ...turn, seq: turn.wordsSeq, attachments: [] };
+      }
       if (u.intent === "chat") {
         const topic = pickTopic(result.answers);
         if (topic !== "other") return { type: "chat" as const, topic };
@@ -868,10 +872,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     // A new order, not the answer. Words to send may start with "tell us",
     // so there it takes a name or an @username to count.
     const order = messageRequest(body);
-    if (
-      order &&
-      (ask.awaiting === "recipient_name" || /^[@\p{Lu}]/u.test(order.to))
-    ) {
+    if (ask.awaiting === "recipient_name") {
+      // A name is short: a sentence means they moved on to something else.
+      if (order || body.split(/\s+/).length > 5) return false;
+    } else if (order && /^[@\p{Lu}]/u.test(order.to)) {
       return false;
     }
     const turn = await turnOf(userId, message, body);
