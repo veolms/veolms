@@ -43,15 +43,17 @@ function stopTree(child) {
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
     return;
   }
-  const signalAll = (signal) => {
-    try {
-      process.kill(-child.pid, signal);
-    } catch {
-      // Already gone.
-    }
-  };
-  signalAll("SIGINT");
-  setTimeout(() => signalAll("SIGKILL"), GRACE_MS).unref();
+  signalGroup(child, "SIGINT");
+  setTimeout(() => signalGroup(child, "SIGKILL"), GRACE_MS).unref();
+}
+
+function signalGroup(child, signal) {
+  if (WINDOWS) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // Already gone.
+  }
 }
 
 // For Ctrl+C or a kill of this tool: nothing it started may live on.
@@ -92,6 +94,7 @@ export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
     );
     const done = (code, message) => {
       running.delete(child);
+      if (stopped || stopping) signalGroup(child, "SIGKILL"); // whatever ignored the first ask
       if (message) fs.appendFileSync(log, `\n${message}\n`);
       if (stopping) {
         if (running.size === 0) process.exit(130);

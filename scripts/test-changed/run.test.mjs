@@ -195,7 +195,16 @@ test("a command that goes silent is stopped, with its children, and its log says
   assert.notEqual(code, 0);
   assert.match(fs.readFileSync(log, "utf8"), /stopped: no output for/);
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
-  assert.throws(() => process.kill(pid, 0), "the child is still running");
+  const alive = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 25 && alive(); i++)
+    await new Promise((r) => setTimeout(r, 200)); // Linux clears a dead process a moment later
+  assert.ok(!alive(), "the child is still running");
 });
 
 test("a command that keeps printing is left alone past the silent limit", async () => {
