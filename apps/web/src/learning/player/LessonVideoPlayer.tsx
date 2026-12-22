@@ -263,6 +263,12 @@ export interface LessonVideoPlayerProps {
   canGoPrevious?: boolean;
   nextLessonInfo?: NextLessonInfo;
   courseLessonsOpen?: boolean;
+  /**
+   * The lessons beside the video in full screen. Its own value: `courseLessonsOpen`
+   * means the page's column until the page has re-rendered for full screen, a
+   * moment later, so full screen was drawn as the page's layout and back.
+   */
+  courseLessonsFullscreenOpen?: boolean;
   courseLessonsDrawerOpen?: boolean;
   courseLessonsPanel?: ReactNode;
   courseLessonsSecondPressHold?: CourseLessonsSecondPressHoldProps;
@@ -546,6 +552,7 @@ export function LessonVideoPlayer({
   canGoPrevious = false,
   nextLessonInfo,
   courseLessonsOpen = false,
+  courseLessonsFullscreenOpen = false,
   courseLessonsDrawerOpen = false,
   courseLessonsPanel,
   courseLessonsSecondPressHold,
@@ -1850,8 +1857,9 @@ export function LessonVideoPlayer({
 
   const fullscreenCoursePanelActive =
     presentation === "full" &&
+    playerFullscreen &&
     mobileLandscapeFullscreen &&
-    courseLessonsOpen &&
+    courseLessonsFullscreenOpen &&
     Boolean(courseLessonsPanel);
   const playerShellStyle = fullscreenCoursePanelActive
     ? ({
@@ -1893,7 +1901,7 @@ export function LessonVideoPlayer({
     const readingLessonsPanelVisible =
       Boolean(reading) &&
       readingLessonsBeside &&
-      courseLessonsOpen &&
+      courseLessonsFullscreenOpen &&
       Boolean(courseLessonsPanel);
     const gateIllustration =
       presentation === "full" &&
@@ -2049,9 +2057,11 @@ export function LessonVideoPlayer({
                 onCourseLessonsToggle ? (
                   <CourseLessonsButton
                     open={
-                      readingLessonsBeside || courseLessonsSidePanel
-                        ? courseLessonsOpen
-                        : courseLessonsDrawerOpen
+                      readingLessonsBeside
+                        ? courseLessonsFullscreenOpen
+                        : courseLessonsSidePanel
+                          ? courseLessonsOpen
+                          : courseLessonsDrawerOpen
                     }
                     onToggle={() => void toggleLessonsFromReading()}
                     shortcutLabel={courseLessonsShortcutLabel}
@@ -2522,6 +2532,7 @@ export function LessonVideoPlayer({
               endScreenOpen={endScreenVisible}
               onEndScreenDismiss={dismissEndScreen}
               courseLessonsOpen={courseLessonsOpen}
+              courseLessonsFullscreenOpen={courseLessonsFullscreenOpen}
               courseLessonsDrawerOpen={courseLessonsDrawerOpen}
               courseLessonsPanel={courseLessonsPanel}
               courseLessonsSecondPressHold={courseLessonsSecondPressHold}
