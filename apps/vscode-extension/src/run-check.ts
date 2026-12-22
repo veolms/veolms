@@ -81,7 +81,12 @@ export interface RunCheckDeps {
   nodePath(): Promise<string>;
   saveFiles(folder: string): Promise<void>;
   readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
-  statusBar: { text: string; show(): void; hide?(): void };
+  statusBar: {
+    text: string;
+    show(): void;
+    hide?(): void;
+    dropPage?(): void;
+  };
   /** Tells the course list how the lab did. */
   reportResult?(lab: LabState, passed: number, total: number): void;
   /** Takes back what the course list was told: the lab has no result to show. */
@@ -647,6 +652,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       // A run that ended with no result must not leave another lab's result on show.
       if (newest && !finished && !keepBar) {
         deps.statusBar.hide?.();
+        deps.statusBar.dropPage?.();
         barLab = undefined;
       }
     }

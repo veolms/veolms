@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   createCheckLine,
   createLabResults,
+  createPageSide,
   decorationFor,
   runStatusBar,
   statusFor,
@@ -153,9 +154,36 @@ describe("the one check item", () => {
     assert.equal(drawn.at(-1), undefined);
   });
 
+  it("drops the page's words once the run takes the line", () => {
+    const { drawn, line } = setup();
+    line.page("p");
+    line.run("r");
+    line.run(undefined);
+    assert.equal(drawn.at(-1), undefined);
+  });
+
+  it("never gets page words from what a run tells the results", () => {
+    const { drawn, line } = setup();
+    const results = createLabResults();
+    const page = createPageSide(results, line.page);
+    const a = args();
+    const b = args();
+    results.set(a, 1, 2);
+    assert.equal(drawn.at(-1), "$(error) 1 check failing");
+    assert.equal(page.shown?.args, a);
+
+    page.fromRun(() => results.set(b, 2, 2));
+    page.fromRun(() => results.clear(b.assignmentId));
+    assert.deepEqual(drawn, ["$(error) 1 check failing"]);
+
+    page.fromRun(() => results.clear(a.assignmentId));
+    assert.equal(drawn.at(-1), undefined, "a taken-back result leaves");
+    assert.equal(page.shown, undefined);
+  });
+
   it("gives run & check a bar that hides, keeps its words and shows them again", () => {
     const { drawn, line } = setup();
-    const bar = runStatusBar(line.run);
+    const bar = runStatusBar(line.run, line.page);
     bar.text = "r";
     assert.deepEqual(drawn, [], "nothing shows before show()");
     bar.show();
@@ -170,5 +198,10 @@ describe("the one check item", () => {
     assert.equal(drawn.at(-1), "r2");
     bar.text = "r3";
     assert.equal(drawn.at(-1), "r3");
+
+    line.page("p2");
+    bar.hide();
+    bar.dropPage();
+    assert.equal(drawn.at(-1), undefined);
   });
 });

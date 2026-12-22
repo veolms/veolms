@@ -27,9 +27,9 @@ import { FLAVOUR, id, siteFor } from "./flavour.ts";
 import {
   createCheckLine,
   createLabResults,
+  createPageSide,
   decorationFor,
   runStatusBar,
-  statusFor,
 } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
 import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
@@ -57,7 +57,7 @@ import {
   createRemember,
 } from "./last-opened.ts";
 import { createSavedOutlines } from "./saved-outline.ts";
-import { createTreeModel, type LabArgs, type OpenArgs } from "./tree-model.ts";
+import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
 import { whenTrusted } from "./trust.ts";
 
@@ -331,25 +331,24 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     -1,
   );
   let runOnScreen = false;
-  let pageResult: { tooltip: string; args: LabArgs } | undefined;
   const checkLine = createCheckLine((text) => {
     if (!text) return checkItem.hide();
     checkItem.text = text;
-    checkItem.tooltip = runOnScreen ? undefined : pageResult?.tooltip;
+    checkItem.tooltip = runOnScreen ? undefined : pageSide.shown?.tooltip;
     checkItem.command = runOnScreen
       ? `${id("strip")}.focus`
       : {
           command: id("openLab"),
           title: "Open lab",
-          arguments: [pageResult?.args],
+          arguments: [pageSide.shown?.args],
         };
     checkItem.show();
   });
   const runBar = runStatusBar((text) => {
     runOnScreen = text !== undefined;
     checkLine.run(text);
-  });
-  let fromRun = false;
+  }, checkLine.page);
+  const pageSide = createPageSide(labResults, checkLine.page);
   const suites = createSuiteStore(storageRoot);
   // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
   const markPort = createMarksPort(() => {
@@ -426,20 +425,16 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       reportResult: (lab, passed, total) => {
         if (passed === total) refreshToday();
         if (lab.lessonId === null) return;
-        fromRun = true;
-        labResults.set(
-          {
-            site: lab.site,
-            courseId: lab.courseId,
-            lessonId: lab.lessonId,
-            assignmentId: lab.assignmentId,
-          },
-          passed,
-          total,
-        );
-        fromRun = false;
+        const args = {
+          site: lab.site,
+          courseId: lab.courseId,
+          lessonId: lab.lessonId,
+          assignmentId: lab.assignmentId,
+        };
+        pageSide.fromRun(() => labResults.set(args, passed, total));
       },
-      clearResult: (lab) => labResults.clear(lab.assignmentId),
+      clearResult: (lab) =>
+        pageSide.fromRun(() => labResults.clear(lab.assignmentId)),
     },
   });
   labsRef.labs = labs;
@@ -455,15 +450,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   };
   // What the lab pages reported: a badge on the lab's row, and words on the check item.
   const decorationsChanged = new vscode.EventEmitter<undefined>();
-  const showResult = () => {
-    const latest = labResults.latest();
-    const view = statusFor(latest);
-    pageResult = latest && view && { tooltip: view.tooltip, args: latest.args };
-    checkLine.page(view?.text);
-  };
   const stopResults = labResults.onChange(() => {
-    // A run's result is shown by the run's own words, never as the page's.
-    if (!fromRun) showResult();
     decorationsChanged.fire(undefined);
     model.redraw();
   });
@@ -918,6 +905,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     labs,
     decorationsChanged,
     { dispose: stopResults },
+    pageSide,
     vscode.window.registerFileDecorationProvider({
       onDidChangeFileDecorations: decorationsChanged.event,
       provideFileDecoration: (uri) => {

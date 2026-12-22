@@ -69,12 +69,46 @@ export function statusFor(
   };
 }
 
+/** The lab page's side of the check item: words only for what a page reported, never for what a run did. */
+export function createPageSide(
+  results: LabResults,
+  page: (text?: string) => void,
+) {
+  let shown: { tooltip: string; args: LabArgs } | undefined;
+  let running = false;
+  const dispose = results.onChange(() => {
+    if (running) return;
+    const latest = results.latest();
+    const view = statusFor(latest);
+    shown = latest && view && { tooltip: view.tooltip, args: latest.args };
+    page(view?.text);
+  });
+  return {
+    get shown() {
+      return shown;
+    },
+    /** A run reports or takes back a result: that can only remove the page's words. */
+    fromRun(change: () => void): void {
+      running = true;
+      change();
+      running = false;
+      if (shown && !results.get(shown.args.assignmentId)) {
+        shown = undefined;
+        page(undefined);
+      }
+    },
+    dispose,
+  };
+}
+
 /** The one check item has two writers: Run & check and the lab page. While the run has words, they win. */
 export function createCheckLine(draw: (text: string | undefined) => void) {
   let ofRun: string | undefined;
   let ofPage: string | undefined;
   return {
     run(text?: string): void {
+      // The page's words are older now, maybe another lab's: they must not come back after the run's.
+      if (text !== undefined) ofPage = undefined;
       ofRun = text;
       draw(ofRun ?? ofPage);
     },
@@ -86,7 +120,10 @@ export function createCheckLine(draw: (text: string | undefined) => void) {
 }
 
 /** Run & check's side of the check item, as the bar it writes to. Hidden, its words are only kept. */
-export function runStatusBar(run: (text?: string) => void) {
+export function runStatusBar(
+  run: (text?: string) => void,
+  page: (text?: string) => void,
+) {
   let text = "";
   let shown = false;
   return {
@@ -104,6 +141,10 @@ export function runStatusBar(run: (text?: string) => void) {
     hide() {
       shown = false;
       run(undefined);
+    },
+    /** A run ended before it had words: the page's, maybe another lab's, go too. */
+    dropPage() {
+      page(undefined);
     },
   };
 }

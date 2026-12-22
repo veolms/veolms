@@ -118,6 +118,7 @@ function setup(
     text: "",
     show: () => calls.push("show"),
     hide: () => calls.push("hide"),
+    dropPage: () => calls.push("dropPage"),
   };
   let runIndex = 0;
   const deps = {
@@ -505,7 +506,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     t.interrupts.forEach((l) => l());
     await run;
     assert.equal(seen.at(-1)![1], "idle");
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
     assert.equal(t.attemptsAdded.length, 0);
   });
 
@@ -515,7 +516,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
     assert.deepEqual(seen, []);
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("no Node: the status bar is hidden and no run is shown", async () => {
@@ -529,7 +530,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     await rc.run(lab("function"), "/f");
     assert.deepEqual(seen, []);
     assert.ok(t.written.includes("Node.js is missing."));
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("an error thrown after the run began leaves the lab idle and still throws", async () => {
@@ -540,7 +541,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
       message: "disk full",
     });
     assert.equal(seen.at(-1)![1], "idle");
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("a checker that could not run keeps its own words on the bar", async () => {
