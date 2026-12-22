@@ -231,6 +231,38 @@ await test("connected storage is used at once, saved encrypted, and loaded again
   assert.equal(again.status, 200, JSON.stringify(again.body.error));
 });
 
+await test("an upload route built before storage was connected uses it", async () => {
+  // Take off the flow app's in-memory stand-in, so this reaches the bucket.
+  const storage = flow.services.storage as unknown as Record<string, unknown>;
+  delete storage.putObjectStream;
+  delete storage.getObject;
+  stored.length = 0;
+  const boundary = "flow-boundary";
+  const uploaded = await owner.request<{ id: string }>(
+    "POST",
+    "/v1/support/attachments",
+    [
+      `--${boundary}`,
+      'content-disposition: form-data; name="file"; filename="note.txt"',
+      "content-type: text/plain",
+      "",
+      "hello",
+      `--${boundary}--`,
+      "",
+    ].join("\r\n"),
+    { "content-type": `multipart/form-data; boundary=${boundary}` },
+  );
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body.error));
+  const put = stored.find((line) => line.startsWith("PUT "));
+  assert.match(put ?? "", /^PUT \/academy-bucket\/protected\//u);
+
+  const read = await owner.get(
+    `/v1/support/attachments/${uploaded.body.data?.id}`,
+  );
+  assert.equal(read.status, 200, JSON.stringify(read.body.error));
+  assert.ok(stored.includes(put!.replace("PUT", "GET")), stored.join());
+});
+
 await test("setup then finishes and locks", async () => {
   assert.equal((await owner.post("/v1/auth/setup/finish")).status, 200);
   const status = await statusFor(flow.visitor());
