@@ -7,6 +7,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import { CHAT_FORWARD_MAX_MESSAGES } from "@veolms/contracts";
 import { useEffect, type ReactNode } from "react";
 
+import { isModalOpen } from "../components/layers/useModalLayer";
 import { chatIconButton } from "./ChatControls";
 
 /**
@@ -40,7 +41,8 @@ export function SelectionBar({
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // A pop-up over the chat takes its own Escape.
+      if (event.key !== "Escape" || isModalOpen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onCancel();

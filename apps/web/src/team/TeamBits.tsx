@@ -3,7 +3,8 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { Icon } from "@phosphor-icons/react";
 import type { TeamMemberRole } from "@veolms/contracts";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { filterControlClasses } from "../components/FilterBar";
@@ -331,7 +332,18 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** A slide-over's scrolling body and its sticky footer. */
+/**
+ * Where a tab's side panel is drawn: beside the tabs, not in them, because
+ * the swiping tabs clip what reaches past their own edges.
+ */
+export const TeamPanelSlotContext = createContext<HTMLElement | null>(null);
+
+export function InTeamPanelSlot({ children }: { children: ReactNode }) {
+  const slot = useContext(TeamPanelSlotContext);
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** A panel's scrolling body and its sticky footer. */
 export function PanelBody({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">{children}</div>

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -24,7 +24,8 @@ import { StudentFiltersBar } from "./StudentFiltersBar";
 import { StudentsTableSkeleton } from "./StudentsTableSkeleton";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { withKeepScroll } from "../shell/applicationScroll";
-import { rememberStudentsListSearch } from "./studentsListPath";
+import { SidePanel } from "../components/SidePanel";
+import { StudentDetails } from "./StudentDetails";
 
 const AddStudentPanel = lazy(() =>
   import("./AddStudentPanel").then((module) => ({
@@ -33,11 +34,18 @@ const AddStudentPanel = lazy(() =>
 );
 
 export interface StudentsPageProps {
+  /** The student open in the panel (`/students/<username>`). */
+  openUsername?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
-export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
+export function StudentsPage({
+  openUsername = null,
+  onNavigatePage,
+  setNotice,
+}: StudentsPageProps) {
+  const navigate = useNavigate();
   // The search is kept in the address (`?q=`): Back from a student, a
   // reload or a shared link brings the same results back.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,11 +115,6 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     // Follows the typed search only; the address is what it writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
-  useEffect(() => {
-    rememberStudentsListSearch(
-      addressQuery ? `?q=${encodeURIComponent(addressQuery)}` : "",
-    );
-  }, [addressQuery]);
 
   const cleanSearch = debouncedSearch.replace(/^@+/, "").trim();
 
@@ -178,6 +181,26 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     setCourseFilter("all");
     setStatusFilter("all");
     setSortBy("recent");
+  };
+
+  // Opening adds a step for Back; moving on and closing replace it. The search
+  // stays in the address throughout.
+  const showStudent = (username: string | null) =>
+    void navigate(
+      {
+        pathname: username
+          ? `/students/${encodeURIComponent(username)}`
+          : "/students",
+        search: searchParams.toString(),
+      },
+      { replace: openUsername !== null, state: withKeepScroll(null) },
+    );
+  const openIndex = students.findIndex(
+    (student) => student.username === openUsername,
+  );
+  const stepTo = (index: number) => {
+    const student = students[index];
+    if (student) showStudent(student.username);
   };
 
   return (
@@ -365,6 +388,8 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           // Modern ProCodrr Students Table
           <StudentsTable
             students={students}
+            openUsername={openUsername}
+            onOpenStudent={showStudent}
             totalCount={totalCount}
             isLoading={isLoading}
             isTransitioning={
@@ -408,6 +433,30 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           </ElevatedCard>
         )}
       </main>
+
+      <SidePanel
+        itemId={openUsername}
+        noun="student"
+        storageKey="veolms-student-panel-width"
+        onClose={() => showStudent(null)}
+        onReopen={showStudent}
+        wideList
+        step={{
+          hasPrev: openIndex > 0,
+          hasNext: openIndex >= 0 && openIndex < students.length - 1,
+          onPrev: () => stepTo(openIndex - 1),
+          onNext: () => stepTo(openIndex + 1),
+        }}
+      >
+        {openUsername ? (
+          <StudentDetails
+            key={openUsername}
+            username={openUsername}
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        ) : null}
+      </SidePanel>
     </div>
   );
 }

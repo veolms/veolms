@@ -25,6 +25,7 @@ import {
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
 import { QuestionDrawer } from "./QuestionDrawer";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
 
 // The editor and runner are the heavy part: their own chunk, fetched ahead
 // by the lecture and list pages while they are idle.
@@ -72,13 +73,9 @@ export function PracticeQuestionPage() {
   );
 
   // The page under the question must not scroll with it.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Counted with the pop-ups over it: a lock on the body as well as theirs
+  // on the root broke sticky headers.
+  useLockPageScroll();
 
   // Back steps back only onto the page the question was opened from; a
   // shared link, a new tab or an older lecture link opens that page (or the

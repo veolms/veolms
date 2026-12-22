@@ -25,7 +25,6 @@ import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { getApiError } from "../lib/api-error";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCreateMeeting,
   useInviteToMeeting,
@@ -68,22 +67,13 @@ export function MeetingDialog({
   onCreated?: (meeting: Meeting) => void;
 }) {
   const titleId = useId();
-  useBackDismiss({ open, onDismiss: onClose });
   const [createdId, setCreatedId] = useState<string | null>(null);
   const shownId = meetingId ?? createdId;
   const existing = useMeeting(open ? shownId : null);
 
   useEffect(() => {
-    if (!open) {
-      setCreatedId(null);
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, open]);
+    if (!open) setCreatedId(null);
+  }, [open]);
 
   if (!open) return null;
 
@@ -92,15 +82,12 @@ export function MeetingDialog({
       tone="editor"
       bottomBelow="480"
       flushBelow="480"
-      onClick={onClose}
+      onClose={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
     >
-      <div
-        className="relative flex max-h-[min(680px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="relative flex max-h-[min(680px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)">
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
           <h3
             id={titleId}

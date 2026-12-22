@@ -101,6 +101,7 @@ import {
   quizErrorMessage,
   toDateTimeLocal,
 } from "./quizAuthoringModel";
+import { askFirst } from "../../shell/askFirst";
 
 export interface QuizAuthoringProps {
   courseId?: string;
@@ -3581,34 +3582,43 @@ export function useQuizAuthoring({
       return;
     }
     if (!isPageMode) {
-      if (editingQuestionId === question.id) {
-        setEditingQuestionId(null);
-      }
-      if (quizId) {
-        deleteQuestion.mutate(
-          { quizId, questionId: question.id },
-          // Its kept work is of a question that is gone now.
-          {
-            onSuccess: () => {
-              keptWorkRef.current?.forgetDeletedQuestion(question.id);
-              deletedQuestionIdsRef.current.add(question.id);
-              queuedQuestionSavesRef.current.delete(question.id);
-              // Only its own failed save goes; another question's stays.
-              failedQuestionSavesRef.current.delete(question.id);
-              if (!hasFailedSave(quizId)) {
-                setQuestionSaveStatus((curr) =>
-                  curr === "failed" ? null : curr,
-                );
-                // Clears the error shown for it (not while another save is
-                // on its way: resetting would cut it loose from its
-                // callbacks).
-                if (updateQuestion.error && !questionSaveInFlightRef.current)
-                  updateQuestion.reset();
-              }
+      if (!quizId) return;
+      askFirst(
+        {
+          title: "Delete this question?",
+          description:
+            "It is taken out of the quiz and cannot be brought back.",
+          confirmLabel: "Delete",
+        },
+        () => {
+          if (editingQuestionId === question.id) {
+            setEditingQuestionId(null);
+          }
+          deleteQuestion.mutate(
+            { quizId, questionId: question.id },
+            // Its kept work is of a question that is gone now.
+            {
+              onSuccess: () => {
+                keptWorkRef.current?.forgetDeletedQuestion(question.id);
+                deletedQuestionIdsRef.current.add(question.id);
+                queuedQuestionSavesRef.current.delete(question.id);
+                // Only its own failed save goes; another question's stays.
+                failedQuestionSavesRef.current.delete(question.id);
+                if (!hasFailedSave(quizId)) {
+                  setQuestionSaveStatus((curr) =>
+                    curr === "failed" ? null : curr,
+                  );
+                  // Clears the error shown for it (not while another save is
+                  // on its way: resetting would cut it loose from its
+                  // callbacks).
+                  if (updateQuestion.error && !questionSaveInFlightRef.current)
+                    updateQuestion.reset();
+                }
+              },
             },
-          },
-        );
-      }
+          );
+        },
+      );
       return;
     }
     if (!quizId) return;

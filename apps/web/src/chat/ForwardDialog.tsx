@@ -93,6 +93,22 @@ export function ForwardDialog({
     <ChatDialog
       title={`Forward ${seqs.length === 1 ? "message" : `${seqs.length} messages`} to`}
       onClose={onClose}
+      footer={
+        <div className="mt-3 flex items-center gap-3">
+          <span className="min-w-0 flex-1 truncate text-[0.82rem] text-(--muted)">
+            {names || `Pick up to ${CHAT_FORWARD_MAX_CHATS} chats`}
+          </span>
+          <button
+            type="button"
+            onClick={send}
+            disabled={picked.length === 0 || forward.isPending}
+            aria-label="Forward"
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <PaperPlaneRight size={19} weight="fill" />
+          </button>
+        </div>
+      }
     >
       <label className="mb-2 flex h-10 items-center gap-2 rounded-xl bg-(--chat-input) px-3">
         <MagnifyingGlass
@@ -147,26 +163,12 @@ export function ForwardDialog({
             </li>
           );
         })}
-        {list.length === 0 ? (
+        {list.length === 0 && !rooms.isLoading ? (
           <li className="px-2 py-6 text-center text-[0.85rem] text-(--muted)">
             No chats found
           </li>
         ) : null}
       </ul>
-      <div className="mt-3 flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate text-[0.82rem] text-(--muted)">
-          {names || `Pick up to ${CHAT_FORWARD_MAX_CHATS} chats`}
-        </span>
-        <button
-          type="button"
-          onClick={send}
-          disabled={picked.length === 0 || forward.isPending}
-          aria-label="Forward"
-          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <PaperPlaneRight size={19} weight="fill" />
-        </button>
-      </div>
     </ChatDialog>
   );
 }

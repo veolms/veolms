@@ -13,6 +13,8 @@ import {
   REACTION_CONFIGS,
   REACTION_TYPES,
 } from "./reactionConstants";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 
 interface WhoReactedModalProps {
   isOpen: boolean;
@@ -49,19 +51,6 @@ export function WhoReactedModal({
     }
   }, [isOpen]);
 
-  // The page behind the modal stays still: a finger on the dim area scrolled
-  // it (and pulled the phone's address bar in and out), which flickered.
-  useEffect(() => {
-    if (!isOpen) return;
-    const root = document.documentElement.style;
-    const previous = [root.overflow, root.overscrollBehavior] as const;
-    root.overflow = "hidden";
-    root.overscrollBehavior = "none";
-    return () => {
-      [root.overflow, root.overscrollBehavior] = previous;
-    };
-  }, [isOpen]);
-
   const {
     data,
     isLoading,
@@ -85,6 +74,11 @@ export function WhoReactedModal({
       onClose();
     }
   };
+
+  // The page behind the modal stays still: a finger on the dim area scrolled
+  // it (and pulled the phone's address bar in and out), which flickered.
+  useLockPageScroll(isOpen);
+  useBackDismiss({ open: isOpen, onDismiss: closeDialog });
 
   if (!isOpen) return null;
 

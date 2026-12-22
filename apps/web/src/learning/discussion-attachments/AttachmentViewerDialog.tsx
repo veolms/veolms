@@ -1,6 +1,8 @@
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useRef } from "react";
 import { ChatVideoFrame } from "../../chat/ChatVideoFrame";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 import {
   type AttachmentVisualItem,
   getAttachmentCategory,
@@ -43,6 +45,9 @@ export function AttachmentViewerDialog({
       onClose();
     }
   };
+
+  useLockPageScroll(attachment !== null);
+  useBackDismiss({ open: attachment !== null, onDismiss: closeViewer });
 
   const visualUrl = attachment ? getAttachmentVisualUrl(attachment) : undefined;
   const isVideo =

@@ -72,6 +72,7 @@ import { teamBadge } from "../team/teamBadge";
 import { ChatImage } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
 
 const SLOW_MODES = [
   { label: "Off", seconds: 0 },
@@ -910,13 +911,24 @@ export function RoomInfoPanel({
                               <DropdownMenuItem
                                 className="text-red-500"
                                 onClick={() =>
-                                  removeMember.mutate(
-                                    { roomId: room.id, userId: member.id },
+                                  askFirst(
                                     {
-                                      onSuccess: () =>
-                                        onToast(`${member.name} was removed.`),
-                                      onError: fail,
+                                      title: `Remove ${member.name} from the group?`,
+                                      description:
+                                        "They stop getting its messages. You can add them again later.",
+                                      confirmLabel: "Remove",
                                     },
+                                    () =>
+                                      removeMember.mutate(
+                                        { roomId: room.id, userId: member.id },
+                                        {
+                                          onSuccess: () =>
+                                            onToast(
+                                              `${member.name} was removed.`,
+                                            ),
+                                          onError: fail,
+                                        },
+                                      ),
                                   )
                                 }
                               >

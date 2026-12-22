@@ -1,8 +1,11 @@
-import type { ReactNode, Ref } from "react";
+import { useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { XIcon as X } from "@phosphor-icons/react/X";
+
+import { useModalLayer } from "./layers/useModalLayer";
+import type { DrawerDismissThen } from "./ui/drawer";
 
 /** The header's small square buttons: previous, next, and the like. */
 const slideOverIconButtonClasses =
@@ -51,7 +54,9 @@ export function SlideOverStepButtons({
 /**
  * The bare slide-over: a dimmed backdrop that closes it when pressed, and a
  * panel from the right edge, drawn at the end of `<body>` above the whole
- * shell. `SlideOverPanel` adds the standard header.
+ * shell. The page behind stays still and the keyboard stays inside; Escape
+ * and Back close it (useModalLayer). `SlideOverPanel` adds the standard
+ * header.
  */
 export function SlideOverFrame({
   label,
@@ -60,10 +65,12 @@ export function SlideOverFrame({
   backdropClassName = "bg-black/65 backdrop-blur-xs",
   side = "right",
   layerClassName = "z-50",
+  dismissThenRef,
   children,
 }: {
   label: string;
-  onClose: () => void;
+  /** `false`: it stays open (it asks first). */
+  onClose: () => unknown;
   /** The panel's width limit and any extra classes. */
   className?: string;
   /** How the page behind is dimmed. */
@@ -72,8 +79,14 @@ export function SlideOverFrame({
   side?: "left" | "right";
   /** Its stacking layer: higher over a full-screen dialog. */
   layerClassName?: string;
+  /** Closes it, then does something else, such as opening another page. */
+  dismissThenRef?: Ref<DrawerDismissThen>;
   children: ReactNode;
 }) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  const dismissThen = useModalLayer(panelRef, onClose);
+  useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
+
   return createPortal(
     <div
       className={`fixed inset-0 flex ${layerClassName} ${side === "left" ? "justify-start" : "justify-end"}`}
@@ -87,10 +100,12 @@ export function SlideOverFrame({
           keeps clear of the iPhone's status bar, island and home indicator,
           while its background runs under them (0 where the screen has none). */}
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-label={label}
         aria-modal="true"
-        className={`relative z-10 flex h-full w-full flex-col border-(--border) bg-(--card-surface,var(--surface)) pt-(--app-inset-top) pb-(--app-inset-bottom) shadow-2xl animate-in duration-200 ${side === "left" ? "border-r pl-(--app-inset-left) slide-in-from-left" : "border-l pr-(--app-inset-right) slide-in-from-right"} ${className}`}
+        className={`relative z-10 flex h-full w-full flex-col outline-none border-(--border) bg-(--card-surface,var(--surface)) pt-(--app-inset-top) pb-(--app-inset-bottom) shadow-2xl animate-in duration-200 ${side === "left" ? "border-r pl-(--app-inset-left) slide-in-from-left" : "border-l pr-(--app-inset-right) slide-in-from-right"} ${className}`}
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
       >
         {children}

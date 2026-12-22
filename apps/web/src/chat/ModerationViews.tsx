@@ -14,6 +14,7 @@ import {
 import { ChatAvatar } from "./ChatAvatar";
 import { REASONS } from "./ChatDialogs";
 import { listTime, messageTime } from "./chatFormat";
+import { askFirst } from "../shell/askFirst";
 
 const reasonLabel = (value: string) =>
   REASONS.find((r) => r.value === value)?.label ?? value;
@@ -59,15 +60,23 @@ export function ReportsView({
       );
     if (action === "dismiss") return done();
     if (action === "delete") {
-      remove.mutate(
-        { roomId, seq: report.seq, scope: "everyone" },
+      askFirst(
         {
-          onSuccess: () => {
-            done();
-            onToast("Message deleted for everyone.");
-          },
-          onError: fail,
+          title: "Delete this message for everyone?",
+          description: "It cannot be brought back.",
+          confirmLabel: "Delete",
         },
+        () =>
+          remove.mutate(
+            { roomId, seq: report.seq, scope: "everyone" },
+            {
+              onSuccess: () => {
+                done();
+                onToast("Message deleted for everyone.");
+              },
+              onError: fail,
+            },
+          ),
       );
       return;
     }

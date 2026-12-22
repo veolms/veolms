@@ -317,10 +317,21 @@ export function ThemedDateTimePicker({
       closePicker();
     };
 
+    // Escape closes the calendar only, wherever the focus is: it stays on
+    // the field as the calendar opens.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker(true);
+    };
+
+    document.addEventListener("keydown", handleEscape, true);
     document.addEventListener("pointerdown", closeFromOutside, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
+      document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", closeFromOutside, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", handleScroll, true);
@@ -403,14 +414,6 @@ export function ThemedDateTimePicker({
       event.preventDefault();
       if (!open) openPicker();
       else closePicker();
-    }
-  };
-
-  const handleContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker(true);
     }
   };
 
@@ -508,7 +511,6 @@ export function ThemedDateTimePicker({
             role="dialog"
             aria-label={ariaLabel ?? "Date and time picker"}
             aria-modal="true"
-            onKeyDown={handleContentKeyDown}
             style={
               {
                 position: "fixed",
@@ -517,7 +519,8 @@ export function ThemedDateTimePicker({
                 bottom: position.bottom,
                 width: position.width,
                 boxSizing: "border-box",
-                zIndex: 700,
+                // The menus' layer: above every pop-up.
+                zIndex: 1600,
               } as CSSProperties
             }
             className={joinClasses(pickerContentClassName, contentClassName)}

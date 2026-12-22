@@ -99,6 +99,7 @@ import { useReplyHeartMutation } from "../services/learning-interactions/thread-
 import type { LessonParticipationState } from "./Discussion";
 import { TimeAgo } from "../components/TimeAgo";
 import { cheerLike } from "../components/likeFeedback";
+import { XIcon as X } from "@phosphor-icons/react/X";
 
 const THREAD_PANEL_MIN_HEIGHT = 360;
 const THREAD_PANEL_PHONE_QUERY = "(max-width: 639px)";
@@ -586,6 +587,16 @@ export function DiscussionThreadPanel({
           <DrawerDescription className="sr-only">
             Read the selected lesson discussion and write a reply.
           </DrawerDescription>
+          {isPhone && (
+            <button
+              type="button"
+              aria-label="Close discussion thread"
+              onClick={() => onOpenChange(false)}
+              className="grid size-10 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            >
+              <X size={22} weight="bold" aria-hidden="true" />
+            </button>
+          )}
           {!isPhone && (
             <button
               type="button"

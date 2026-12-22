@@ -18,6 +18,7 @@ import {
   type NotificationDateGroup,
   type NotificationItem,
 } from "./notificationsData";
+import { askFirst } from "../shell/askFirst";
 
 export interface UseNotificationsFilterReturn {
   groupedNotifications: Record<
@@ -117,7 +118,19 @@ export function useNotificationsFilter(
         onError: () =>
           setNotice?.("Couldn't mark this as read. Please try again."),
       }),
-    deleteNotification: (id) => archiveMutation.mutate(id),
+    deleteNotification: (id) =>
+      askFirst(
+        {
+          title: "Delete this notification?",
+          description: "It cannot be brought back.",
+          confirmLabel: "Delete",
+        },
+        () =>
+          archiveMutation.mutate(id, {
+            onError: () =>
+              setNotice?.("Couldn't delete this. Please try again."),
+          }),
+      ),
     markAsUnread: (id) =>
       markUnreadMutation.mutate(id, {
         onError: () =>

@@ -77,6 +77,8 @@ import {
 } from "../services/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRoleDisplayName, getUserRoles } from "../shell/workspaceRole";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { useBackdropPress } from "../components/layers/useBackdropPress";
 
 type EditableProfile = ProfilePreferences & {
   bio: string;
@@ -618,13 +620,6 @@ export function ProfileSettings({
     open: mobileVisibilityPromptOpen,
     onDismiss: () => setMobileVisibilityPromptOpen(false),
   });
-  const dismissVerificationThen = useBackDismiss({
-    open: verificationModalOpen,
-    onDismiss: closeVerificationDialog,
-  });
-  const dismissVerificationModal = useCallback(() => {
-    dismissVerificationThen(() => {});
-  }, [dismissVerificationThen]);
   const [mobileVisibilityAcknowledged, setMobileVisibilityAcknowledged] =
     useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -792,54 +787,13 @@ export function ProfileSettings({
 
   useEffect(() => {
     if (!verificationModalOpen) return undefined;
-
-    const previousActiveElement =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dismissVerificationModal();
-        return;
-      }
-
-      if (event.key !== "Tab") return;
-
-      const dialog = verificationDialogRef.current;
-      if (!dialog) return;
-      const focusableElements = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), input:not([disabled])",
-        ),
-      );
-      if (!focusableElements.length) return;
-
-      const first = focusableElements[0]!;
-      const last = focusableElements[focusableElements.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
     const focusTimer = window.setTimeout(() => {
       verificationDialogRef.current
         ?.querySelector<HTMLInputElement>(`#${OTP_CODE_FIELD_ID}`)
         ?.focus();
     }, 50);
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.clearTimeout(focusTimer);
-      previousActiveElement?.focus();
-    };
-  }, [dismissVerificationModal, verificationModalOpen]);
+    return () => window.clearTimeout(focusTimer);
+  }, [verificationModalOpen]);
 
   const updateText = (field: keyof EditableProfile, value: string) => {
     if (
@@ -976,6 +930,9 @@ export function ProfileSettings({
     setMobileVisibilityPromptOpen(false);
     setMobileVisibilityAcknowledged(false);
   };
+  const mobileVisibilityBackdropPress = useBackdropPress(
+    closeMobileVisibilityPrompt,
+  );
 
   const requestMobileVisibilityChange = (value: boolean) => {
     if (!value) {
@@ -1938,8 +1895,9 @@ export function ProfileSettings({
 
         {verificationModalOpen && typeof document !== "undefined"
           ? createPortal(
-              <div
+              <ModalOverlay
                 ref={verificationDialogRef}
+                onClose={closeVerificationDialog}
                 id="profile-verification-dialog"
                 className="settings-profile__verification-dialog-overlay"
                 role="dialog"
@@ -1947,7 +1905,7 @@ export function ProfileSettings({
                 aria-labelledby="profile-verification-dialog-title"
                 aria-describedby="profile-verification-dialog-description"
               >
-                <div className="settings-profile__verification-dialog-card">
+                <div className="settings-profile__verification-dialog-card max-h-full overflow-y-auto!">
                   <span
                     className="settings-profile__verification-dialog-top-line"
                     aria-hidden="true"
@@ -1957,7 +1915,7 @@ export function ProfileSettings({
                     type="button"
                     className="settings-profile__verification-dialog-close"
                     aria-label="Close verification dialog"
-                    onClick={dismissVerificationModal}
+                    onClick={closeVerificationDialog}
                   >
                     <X size={14} weight="bold" />
                   </button>
@@ -2068,7 +2026,7 @@ export function ProfileSettings({
                       ref={verificationCancelButtonRef}
                       type="button"
                       className="settings-profile__verification-dialog-cancel"
-                      onClick={dismissVerificationModal}
+                      onClick={closeVerificationDialog}
                     >
                       Cancel
                     </button>
@@ -2099,7 +2057,7 @@ export function ProfileSettings({
                     </button>
                   </div>
                 </div>
-              </div>,
+              </ModalOverlay>,
               document.body,
             )
           : null}
@@ -2116,6 +2074,7 @@ export function ProfileSettings({
             className="settings-profile__privacy-dialog"
             aria-modal="true"
             aria-labelledby="mobile-visibility-dialog-title"
+            {...mobileVisibilityBackdropPress}
             aria-describedby="mobile-visibility-dialog-description"
             onCancel={(event) => {
               event.preventDefault();

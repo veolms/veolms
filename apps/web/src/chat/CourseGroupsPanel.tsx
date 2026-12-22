@@ -12,6 +12,7 @@ import type { ChatRoomList } from "../services/chat/chat.service";
 import { useMyCourses } from "../services/courses";
 import { ChatToggle, ListPanelHeader } from "./ChatControls";
 import { ChatListSkeleton } from "./ChatSkeletons";
+import { askFirst } from "../shell/askFirst";
 
 /**
  * Staff: a group per course, like adding groups to a WhatsApp community.
@@ -167,7 +168,16 @@ export function CourseGroupsPanel({
             onChange={(next) =>
               next
                 ? void turnOn(course.id, room)
-                : room && void turnOff(course.id, room)
+                : room &&
+                  askFirst(
+                    {
+                      title: `Turn off the group for ${course.title}?`,
+                      description:
+                        "It disappears from every learner's Chats. Its messages are kept, and you can turn it on again.",
+                      confirmLabel: "Turn off",
+                    },
+                    () => void turnOff(course.id, room),
+                  )
             }
           />
         </span>

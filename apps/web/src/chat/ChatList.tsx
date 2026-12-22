@@ -80,6 +80,8 @@ import { usePullToRefresh } from "./usePullToRefresh";
 import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
@@ -873,12 +875,15 @@ function ChatRow({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() =>
-                      block.mutate({
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      })
-                    }
+                    onClick={() => {
+                      const userId = room.peer!.id;
+                      if (room.me.cannotPostReason === "blocked")
+                        block.mutate({ userId, blocked: false });
+                      else
+                        askFirst(blockQuestion(room.peer!.name), () =>
+                          block.mutate({ userId, blocked: true }),
+                        );
+                    }}
                   >
                     <Prohibit size={18} aria-hidden="true" />
                     {room.me.cannotPostReason === "blocked"
@@ -898,7 +903,11 @@ function ChatRow({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() => leave.mutate(room.id)}
+                    onClick={() =>
+                      askFirst(leaveGroupQuestion(room.title), () =>
+                        leave.mutate(room.id),
+                      )
+                    }
                   >
                     <SignOut size={18} aria-hidden="true" /> Exit group
                   </DropdownMenuItem>

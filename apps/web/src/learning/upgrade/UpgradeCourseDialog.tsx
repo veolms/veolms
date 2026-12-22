@@ -4,6 +4,8 @@ import { formatMoney } from "@veolms/contracts/commerce/money";
 import { Button } from "../../components/Button";
 import { useCheckoutPreview } from "../../services/payments";
 import { useCourseUpgradePurchase } from "./useCourseUpgradePurchase";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 
 const PhoneVerificationDialog = lazy(
   () => import("../../auth/PhoneVerificationDialog"),
@@ -78,6 +80,10 @@ export default function UpgradeCourseDialog({
       dialog.showModal();
     }
   }, [purchase.gatewayOpen]);
+
+  // The payment window draws in the page: it gets the scrolling back.
+  useLockPageScroll(!purchase.gatewayOpen);
+  useBackDismiss({ enabled: !purchase.busy, open: true, onDismiss: onClose });
 
   const pricing = preview.data?.pricing;
   useEffect(() => {

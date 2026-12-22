@@ -37,6 +37,9 @@ const joinedDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 export interface StudentsTableProps {
   students: readonly StudentListItem[];
+  /** The one open in the side panel. */
+  openUsername?: string | null;
+  onOpenStudent: (username: string) => void;
   totalCount?: number;
   isLoading: boolean;
   isTransitioning?: boolean;
@@ -189,6 +192,8 @@ interface StudentVirtualRowProps {
   measureElement: (element: Element | null) => void;
   transform: string;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  /** Open in the side panel. */
+  open: boolean;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -200,6 +205,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   measureElement,
   transform,
   onCopyEmail,
+  open,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -219,12 +225,13 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
     <div
       ref={measureElement}
       data-index={dataIndex}
+      data-open={open ? "" : undefined}
       role="row"
       tabIndex={0}
       aria-label={`View profile of ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
-      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors hover:bg-(--hover) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
+      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 item-look focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
       style={{ transform }}
     >
       <div
@@ -430,6 +437,7 @@ interface VirtualizedStudentSurfaceProps {
   scrollMargin: number;
   feedRef: RefObject<HTMLDivElement | null>;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  openUsername: string | null;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -447,6 +455,7 @@ function VirtualizedStudentSurface({
   scrollMargin,
   feedRef,
   onCopyEmail,
+  openUsername,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -493,6 +502,7 @@ function VirtualizedStudentSurface({
             measureElement={virtualizer.measureElement}
             transform={`translateY(${virtualItem.start - scrollMargin}px)`}
             onCopyEmail={onCopyEmail}
+            open={student.username === openUsername}
             onNavigateStudent={onNavigateStudent}
             onMessageStudent={onMessageStudent}
             messagingStudentId={messagingStudentId}
@@ -563,6 +573,8 @@ function ScrollportVirtualizedStudentList(props: VirtualizedStudentListProps) {
 
 export function StudentsTable({
   students,
+  openUsername = null,
+  onOpenStudent,
   totalCount,
   isLoading,
   isTransitioning = false,
@@ -589,13 +601,6 @@ export function StudentsTable({
     [setNotice],
   );
 
-  const handleNavigateStudent = useCallback(
-    (username: string) => {
-      onNavigatePage?.(`/students/${encodeURIComponent(username)}`);
-    },
-    [onNavigatePage],
-  );
-
   const handleMessageStudent = useCallback(
     (studentId: string, event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
@@ -613,7 +618,8 @@ export function StudentsTable({
     isFetchingNextPage,
     fetchNextPage,
     onCopyEmail: handleCopyEmail,
-    onNavigateStudent: handleNavigateStudent,
+    onNavigateStudent: onOpenStudent,
+    openUsername,
     onMessageStudent: handleMessageStudent,
     messagingStudentId: directChat.pendingKey,
   };

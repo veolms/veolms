@@ -42,6 +42,7 @@ const subscribeToPasskeySupport = () => () => undefined;
 const getPasskeyServerSupport = () => false;
 
 import { downloadBackupCodesTxt } from "../auth/backupCodes.ts";
+import { askFirst } from "../shell/askFirst";
 
 interface BackupCodesModalProps {
   codes: string[];
@@ -69,6 +70,7 @@ function BackupCodesModal({ codes, onClose }: BackupCodesModalProps) {
   };
 
   return (
+    // No onClose: the codes are shown once, and a stray press must not lose them.
     <SettingsModalOverlay labelledBy="backup-codes-title">
       <div className="auth-mfa-setup__modal">
         <div className="auth-mfa-setup__modal-header">
@@ -205,7 +207,7 @@ function TotpSetupModal({ onSuccess, onClose }: TotpSetupModalProps) {
   };
 
   return (
-    <SettingsModalOverlay labelledBy="totp-modal-title">
+    <SettingsModalOverlay labelledBy="totp-modal-title" onClose={onClose}>
       <div className="auth-mfa-setup__modal">
         <div className="auth-mfa-setup__modal-header">
           <h3 id="totp-modal-title">
@@ -670,7 +672,17 @@ export function SecuritySettings({
                           disabled={
                             !isAuthenticated || deletePasskeysMutation.isPending
                           }
-                          onClick={handleRemovePasskey}
+                          onClick={() =>
+                            askFirst(
+                              {
+                                title: "Remove your passkey?",
+                                description:
+                                  "You can no longer sign in with it. You can add a new one later.",
+                                confirmLabel: "Remove",
+                              },
+                              () => void handleRemovePasskey(),
+                            )
+                          }
                           type="button"
                         >
                           {deletePasskeysMutation.isPending
@@ -775,7 +787,17 @@ export function SecuritySettings({
                         disabled={
                           !isAuthenticated || disableTotpMutation.isPending
                         }
-                        onClick={handleDisableTotp}
+                        onClick={() =>
+                          askFirst(
+                            {
+                              title: "Remove the authenticator app?",
+                              description:
+                                "Signing in no longer asks for its code, so your account is less protected.",
+                              confirmLabel: "Remove",
+                            },
+                            () => void handleDisableTotp(),
+                          )
+                        }
                         type="button"
                       >
                         {disableTotpMutation.isPending ? "Removing…" : "Remove"}
@@ -841,7 +863,17 @@ export function SecuritySettings({
                     disabled={
                       !isAuthenticated || regenerateBackupCodes.isPending
                     }
-                    onClick={handleRegenerateBackupCodes}
+                    onClick={() =>
+                      askFirst(
+                        {
+                          title: "Create new backup codes?",
+                          description:
+                            "The codes you saved before stop working. Save the new ones.",
+                          confirmLabel: "Create new codes",
+                        },
+                        () => void handleRegenerateBackupCodes(),
+                      )
+                    }
                     type="button"
                   >
                     {regenerateBackupCodes.isPending

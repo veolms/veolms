@@ -58,14 +58,17 @@ export function CourseCategoriesModal({
     <ModalOverlay
       tone="editor"
       className="le-scale-text"
-      onClick={handleCloseAddCategoryModal}
+      onClose={
+        createCategoryMutation.isPending || deleteCategoryMutation.isPending
+          ? undefined
+          : handleCloseAddCategoryModal
+      }
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-category-modal-title"
     >
       <div
-        className="relative w-full max-w-[460px] rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)]"
-        onClick={(e) => e.stopPropagation()}
+        className="relative max-h-full w-full max-w-[460px] overflow-y-auto overscroll-contain rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)]"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-4">

@@ -1,10 +1,7 @@
-import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_CHARS,
@@ -12,19 +9,16 @@ import {
 } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
-import { SlideOverFrame } from "../components/SlideOverPanel";
 import {
-  SplitFrameGutter,
-  SplitFramePane,
-  useSplitFrameWidth,
-} from "../components/SplitFramePane";
-import { Drawer, DrawerContent } from "../components/ui/drawer";
-import { useSidePanelVariant } from "../components/useSidePanelVariant";
+  SidePanel,
+  SidePanelHeader,
+  sidePanelIconButtonClasses,
+  type SidePanelStep,
+} from "../components/SidePanel";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
 import { copyTextToClipboard } from "../lib/clipboard";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import { useDeleteTask, useTask, useUpdateTask } from "../services/tasks";
 import { useAuthStore } from "../store/auth.store";
@@ -42,186 +36,33 @@ export interface TaskPanelProps {
   /** The task shown; none while nothing is open. */
   taskId: string | null;
   onClose: () => void;
-  /** The desktop gutter was dragged or double-clicked open: show the last one again. */
+  /** Shows this one again (the last one shown). */
   onReopen: (taskId: string) => void;
-  hasPrev: boolean;
-  hasNext: boolean;
-  onPrev: () => void;
-  onNext: () => void;
+  step: SidePanelStep;
 }
 
-const LINE = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
-
-/**
- * The task opened from the list, in the same panel Support's reports use:
- * beside the list on a desktop, over the page from the right on a tablet,
- * a sheet from the bottom on a phone.
- */
-export function TaskPanel(props: TaskPanelProps) {
-  const variant = useSidePanelVariant();
-  usePanelKeys(props);
-  if (variant === "desktop") return <DesktopPanel {...props} />;
-  if (!props.taskId) return null;
-  if (variant === "tablet") return <TabletPanel {...props} />;
-  return <PhonePanel {...props} />;
-}
-
-/** Esc closes it; ← and → step through the list. Left to a field, a menu or a dialog that has the keyboard. */
-function usePanelKeys({
-  taskId,
-  onClose,
-  hasPrev,
-  hasNext,
-  onPrev,
-  onNext,
-}: TaskPanelProps) {
-  useEffect(() => {
-    if (!taskId) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey
-      )
-        return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          "input, textarea, select, [contenteditable=true], .cm-editor, [role=menu], [role=listbox]",
-        ) ||
-        document.querySelector(
-          "dialog[open], [role=alertdialog], [role=dialog]",
-        )
-      )
-        return;
-      if (event.key === "Escape") onClose();
-      else if (event.key === "ArrowLeft" && hasPrev) onPrev();
-      else if (event.key === "ArrowRight" && hasNext) onNext();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [taskId, onClose, hasPrev, hasNext, onPrev, onNext]);
-}
-
-function DesktopPanel(props: TaskPanelProps) {
-  const { taskId, onClose, onReopen } = props;
-  const open = Boolean(taskId);
-  const lastIdRef = useRef<string | null>(null);
-  if (taskId) lastIdRef.current = taskId;
-  // Following the page must not report back to it as a change of the user's.
-  const followingPageRef = useRef(false);
-  const {
-    paneRef,
-    contentRef,
-    paneWidth,
-    collapsed,
-    setCollapsed,
-    gutterProps,
-  } = useSplitFrameWidth({
-    storageKey: "veolms-tasks-panel-width",
-    closedLabel: "Task panel closed",
-    defaultCollapsed: !open,
-    onCollapsedChange: (nowCollapsed) => {
-      if (followingPageRef.current) return;
-      if (nowCollapsed) onClose();
-      else if (lastIdRef.current) onReopen(lastIdRef.current);
-      else setCollapsed(true);
-    },
-  });
-  useEffect(() => {
-    if (collapsed === !open) return;
-    followingPageRef.current = true;
-    setCollapsed(!open);
-    followingPageRef.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows `open` only
-  }, [open]);
-
+/** The task opened from the list, beside it. */
+export function TaskPanel({ taskId, onClose, onReopen, step }: TaskPanelProps) {
   return (
-    <SplitFramePane
-      aria-label="Task details"
-      paneRef={paneRef}
-      width={paneWidth}
-      slide
-      className="flex flex-col"
-    >
-      <SplitFrameGutter
-        aria-label="Resize task panel"
-        title={
-          collapsed
-            ? "Open task panel · drag or double-click"
-            : "Resize task panel · double-click to close"
-        }
-        {...gutterProps}
-      />
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-[inherit]">
-        <div
-          ref={contentRef}
-          className="flex min-h-0 w-full min-w-75 shrink-0 flex-col"
-        >
-          {!collapsed && taskId && (
-            <PanelContent {...props} taskId={taskId} showClose stepButtons />
-          )}
-        </div>
-      </div>
-    </SplitFramePane>
-  );
-}
-
-function TabletPanel(props: TaskPanelProps) {
-  const { onClose } = props;
-  // The panel covers the page, so Back closes it rather than leaving Tasks.
-  useBackDismiss({ open: true, onDismiss: onClose });
-  return (
-    <SlideOverFrame
-      label="Task details"
+    <SidePanel
+      itemId={taskId}
+      noun="task"
+      storageKey="veolms-tasks-panel-width"
       onClose={onClose}
-      className="max-w-[560px]"
-      backdropClassName="bg-black/35"
+      onReopen={onReopen}
+      step={step}
     >
-      <PanelContent {...props} taskId={props.taskId!} stepButtons />
-    </SlideOverFrame>
-  );
-}
-
-function PhonePanel(props: TaskPanelProps) {
-  const { onClose } = props;
-  const [open, setOpen] = useState(true);
-  return (
-    <Drawer
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setOpen(false);
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) onClose();
-      }}
-      showSwipeHandle
-    >
-      <DrawerContent
-        aria-label="Task details"
-        finalFocus={false}
-        className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
-      >
-        <PanelContent {...props} taskId={props.taskId!} />
-      </DrawerContent>
-    </Drawer>
+      {taskId && <PanelContent taskId={taskId} onClose={onClose} />}
+    </SidePanel>
   );
 }
 
 function PanelContent({
   taskId,
   onClose,
-  hasPrev,
-  hasNext,
-  onPrev,
-  onNext,
-  showClose = false,
-  stepButtons = false,
-}: TaskPanelProps & {
+}: {
   taskId: string;
-  showClose?: boolean;
-  stepButtons?: boolean;
+  onClose: () => void;
 }) {
   const task = useTask(taskId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -242,73 +83,32 @@ function PanelContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        className={`flex h-14 shrink-0 items-center gap-1 border-b ${LINE} px-2.5`}
-      >
-        {showClose && (
+      <SidePanelHeader
+        title={
           <>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close panel"
-              title="Close (Esc)"
-              className={taskIconButtonClasses}
-            >
-              <X size={17} weight="bold" aria-hidden="true" />
-            </button>
-            {stepButtons && (
-              <span
-                className="mx-1 h-5 w-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-                aria-hidden="true"
-              />
+            Tasks
+            <span aria-hidden="true"> / </span>
+            <span className="font-mono font-semibold text-(--text-secondary)">
+              #{taskId}
+            </span>
+          </>
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => void copyLink()}
+            aria-label="Copy link"
+            title={copied ? "Link copied" : "Copy link"}
+            className={sidePanelIconButtonClasses}
+          >
+            {copied ? (
+              <Check size={16} weight="bold" aria-hidden="true" />
+            ) : (
+              <LinkSimple size={16} aria-hidden="true" />
             )}
-          </>
-        )}
-        {stepButtons && (
-          <>
-            <button
-              type="button"
-              onClick={onPrev}
-              disabled={!hasPrev}
-              aria-label="Previous"
-              title="Previous (←)"
-              className={taskIconButtonClasses}
-            >
-              <CaretLeft size={15} weight="bold" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onNext}
-              disabled={!hasNext}
-              aria-label="Next"
-              title="Next (→)"
-              className={taskIconButtonClasses}
-            >
-              <CaretRight size={15} weight="bold" aria-hidden="true" />
-            </button>
-          </>
-        )}
-        <span className="ml-1.5 min-w-0 truncate text-xs text-(--muted)">
-          Tasks
-          <span aria-hidden="true"> / </span>
-          <span className="font-mono font-semibold text-(--text-secondary)">
-            #{taskId}
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={() => void copyLink()}
-          aria-label="Copy link"
-          title={copied ? "Link copied" : "Copy link"}
-          className={`${taskIconButtonClasses} ml-auto`}
-        >
-          {copied ? (
-            <Check size={16} weight="bold" aria-hidden="true" />
-          ) : (
-            <LinkSimple size={16} aria-hidden="true" />
-          )}
-        </button>
-      </div>
+          </button>
+        }
+      />
 
       <div
         ref={scrollRef}

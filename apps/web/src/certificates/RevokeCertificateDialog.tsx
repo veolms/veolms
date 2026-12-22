@@ -4,7 +4,6 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { certificateInputClass } from "./certificateUi";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 
@@ -29,20 +28,10 @@ export function RevokeCertificateDialog({
   const [reason, setReason] = useState("");
   const titleId = useId();
   const inputId = useId();
-  useBackDismiss({ open, onDismiss: onCancel });
 
   useEffect(() => {
     if (open) setReason("");
   }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !pending) onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel, open, pending]);
 
   if (!certificate) return null;
   const trimmed = reason.trim();
@@ -50,20 +39,19 @@ export function RevokeCertificateDialog({
   return createPortal(
     <ModalOverlay
       tone="editor"
-      onClick={pending ? undefined : onCancel}
+      onClose={pending ? undefined : onCancel}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
     >
       <form
-        className="relative w-full max-w-[440px] rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:p-5"
-        onClick={(event) => event.stopPropagation()}
+        className="relative flex max-h-full w-full max-w-[440px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:p-5"
         onSubmit={(event) => {
           event.preventDefault();
           if (trimmed && !pending) onRevoke(trimmed);
         }}
       >
-        <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="mb-3 flex shrink-0 items-start justify-between gap-3">
           <div className="min-w-0">
             <h3
               id={titleId}
@@ -85,31 +73,33 @@ export function RevokeCertificateDialog({
             <X size={18} />
           </button>
         </div>
-        <p className="m-0 mb-4 text-[0.84rem] text-(--text-secondary)">
-          Its page will say it was revoked and the learner can no longer
-          download it. You can restore it later.
-        </p>
-        <label
-          htmlFor={inputId}
-          className="mb-2 block text-sm font-semibold text-(--text)"
-        >
-          Reason (only staff see it)
-        </label>
-        <input
-          id={inputId}
-          className={certificateInputClass}
-          value={reason}
-          maxLength={500}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="Refunded, shared account, …"
-          autoFocus
-        />
-        {error ? (
-          <p className="m-0 mt-3 text-[0.82rem] text-rose-500" role="alert">
-            {error}
+        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
+          <p className="m-0 mb-4 text-[0.84rem] text-(--text-secondary)">
+            Its page will say it was revoked and the learner can no longer
+            download it. You can restore it later.
           </p>
-        ) : null}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <label
+            htmlFor={inputId}
+            className="mb-2 block text-sm font-semibold text-(--text)"
+          >
+            Reason (only staff see it)
+          </label>
+          <input
+            id={inputId}
+            className={certificateInputClass}
+            value={reason}
+            maxLength={500}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Refunded, shared account, …"
+            autoFocus
+          />
+          {error ? (
+            <p className="m-0 mt-3 text-[0.82rem] text-rose-500" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-5 flex shrink-0 flex-wrap justify-end gap-2">
           <Button variant="quiet" onClick={onCancel} disabled={pending}>
             Cancel
           </Button>

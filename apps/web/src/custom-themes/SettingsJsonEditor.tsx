@@ -25,7 +25,8 @@ import type {
 import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
-import { getApiError } from "../lib/api-error";
+import { getApiError, type ApiError } from "../lib/api-error";
+import { askFirst } from "../shell/askFirst";
 import {
   claimSettingsWriteIntent,
   settingsKeys,
@@ -123,6 +124,8 @@ export default function SettingsJsonEditor({
   const [baseRevision, setBaseRevision] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The save was refused because the file was changed somewhere else.
+  const [newerSaved, setNewerSaved] = useState(false);
   const [baseLoading, setBaseLoading] = useState(false);
   const [baseError, setBaseError] = useState<string | null>(null);
   const [baseAttempt, setBaseAttempt] = useState(0);
@@ -475,8 +478,9 @@ export default function SettingsJsonEditor({
       );
       setNotice(applied ? "Saved and applied." : "Saved.");
     };
-    const onError = (error: { message: string }) => {
+    const onError = (error: ApiError) => {
       if (!isCurrentAccount(initiatingAccount)) return;
+      setNewerSaved(error.status === 409);
       setActionError(error.message);
     };
 
@@ -765,13 +769,28 @@ export default function SettingsJsonEditor({
           >
             <WarningCircle size={15} weight="fill" className="shrink-0" />
             <span className="min-w-0 flex-1">{actionError}</span>
-            <Button
-              variant="quiet"
-              className="h-7! px-2! text-[0.66rem]!"
-              onClick={() => void reloadLatest()}
-            >
-              Load latest
-            </Button>
+            {newerSaved ? (
+              <Button
+                variant="quiet"
+                className="h-7! px-2! text-[0.66rem]!"
+                onClick={() =>
+                  askFirst(
+                    {
+                      title: "Load the latest version?",
+                      description:
+                        "What you typed here is replaced by the version saved somewhere else. Export yours first to keep it.",
+                      confirmLabel: "Load latest",
+                    },
+                    () => {
+                      setNewerSaved(false);
+                      void reloadLatest();
+                    },
+                  )
+                }
+              >
+                Load latest
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

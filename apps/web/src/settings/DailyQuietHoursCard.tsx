@@ -2365,81 +2365,20 @@ function ConfirmTodayDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
-  const close = useCallback(() => onClose(), [onClose]);
-  const dismiss = useBackDismiss({ open, onDismiss: close });
-
-  useEffect(() => {
-    if (!open) return;
-    restoreFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const frame = window.requestAnimationFrame(() => {
-      dialogRef.current
-        ?.querySelector<HTMLButtonElement>('[data-autofocus="true"]')
-        ?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      const opener = restoreFocusRef.current;
-      restoreFocusRef.current = null;
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [open]);
-
-  // Escape closes the dialog; Tab stays inside it.
-  const onKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dismiss(() => undefined);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((element) => !element.hasAttribute("hidden"));
-      if (focusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const current = document.activeElement;
-      if (event.shiftKey) {
-        if (current === first || !dialog.contains(current)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (current === last || !dialog.contains(current)) {
-        event.preventDefault();
-        first.focus();
-      }
-    },
-    [dismiss],
-  );
-
   if (!open) return null;
 
   return createPortal(
     <ModalOverlay
       tone="page"
-      className="fixed inset-0 z-[1500] grid place-items-center p-4"
-      onKeyDown={onKeyDown}
+      className="z-[1500] grid place-items-center p-4"
+      onClose={onClose}
     >
       <div
-        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-6 text-(--text) shadow-[0_20px_48px_rgb(0_0_0/50%),0_4px_16px_rgb(0_0_0/30%),inset_0_1px_0_rgb(255_255_255/8%)]"
+        className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-6 text-(--text) shadow-[0_20px_48px_rgb(0_0_0/50%),0_4px_16px_rgb(0_0_0/30%),inset_0_1px_0_rgb(255_255_255/8%)]"
       >
         <div className="flex items-start gap-3">
           <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--accent-soft) text-(--accent-ink)">
@@ -2470,7 +2409,7 @@ function ConfirmTodayDialog({
             type="button"
             className="ml-auto grid size-7 shrink-0 place-items-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
             aria-label="Close"
-            onClick={() => dismiss(() => undefined)}
+            onClick={onClose}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -2480,8 +2419,8 @@ function ConfirmTodayDialog({
             type="button"
             className="settings-action settings-action--quiet"
             disabled={busy}
-            data-autofocus="true"
-            onClick={() => dismiss(() => undefined)}
+            autoFocus
+            onClick={onClose}
           >
             Keep quiet hours
           </button>

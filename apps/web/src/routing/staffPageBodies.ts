@@ -20,10 +20,6 @@ export const studentsPageBody = definePrerenderedBody(
   () => import("../students/StudentsPage"),
   (module) => module.StudentsPage,
 );
-export const studentDetailsPageBody = definePrerenderedBody(
-  () => import("../students/StudentDetailsPage"),
-  (module) => module.StudentDetailsPage,
-);
 export const analyticsDashboardPageBody = definePrerenderedBody(
   () => import("../analytics/AnalyticsDashboardPage"),
   (module) => module.AnalyticsDashboardPage,
@@ -47,10 +43,9 @@ export const notificationsPageBody = definePrerenderedBody(
 
 const PAGES_BY_ADDRESS: [RegExp, { preload: () => Promise<unknown> }][] = [
   [/^\/orders\/?$/u, ordersPageBody],
-  [/^\/students\/?$/u, studentsPageBody],
-  [/^\/students\/[^/]+\/?$/u, studentDetailsPageBody],
+  [/^\/students(\/|$)/u, studentsPageBody],
   [/^\/analytics(\/|$)/u, analyticsDashboardPageBody],
-  [/^\/coupons\/?$/u, couponsPageBody],
+  [/^\/coupons(\/|$)/u, couponsPageBody],
   [/^\/platform(\/|$)/u, platformPageBody],
   [/^\/team\/?$/u, teamPageBody],
   [/^\/notifications\/?$/u, notificationsPageBody],

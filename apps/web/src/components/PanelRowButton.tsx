@@ -1,0 +1,27 @@
+import type { ReactNode } from "react";
+
+/**
+ * The name in a list row that opens the item in the `SidePanel`. Its press
+ * area is the whole row, which must be `relative`; other controls in the row
+ * are `relative` too, so that they stay above it.
+ */
+export function PanelRowButton({
+  open,
+  onOpen,
+  children,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onOpen}
+      className="min-w-0 cursor-pointer truncate text-left font-[inherit] text-inherit outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-(--accent)"
+    >
+      {children}
+    </button>
+  );
+}

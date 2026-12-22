@@ -7,7 +7,6 @@ import { LoadingRows } from "../components/analytics/StatTiles";
 import { AnalyticsPageLoading } from "../analytics/AnalyticsPageChrome";
 import { ProgressPageSkeleton } from "../progress/ProgressPageSkeleton";
 import { QuizAuthoringLoadingSkeleton } from "../quizzes/QuizAuthoringLoadingSkeleton";
-import { StudentDetailsSkeleton } from "../students/StudentDetailsSkeleton";
 import { StudentsTableSkeleton } from "../students/StudentsTableSkeleton";
 import { CourseEditorRouteFallback } from "../shell/academyPageFallbacks";
 
@@ -54,12 +53,8 @@ export function AcademyRouteSkeleton({
     return <AnalyticsPageLoading isAdmin={isAdmin} tab={analyticsTab} />;
   }
 
-  if (page === "students") {
+  if (page === "students" || page === "student-details") {
     return <StudentsTableSkeleton />;
-  }
-
-  if (page === "student-details") {
-    return <StudentDetailsSkeleton />;
   }
 
   if (page === "progress") {

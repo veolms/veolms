@@ -3,7 +3,7 @@ import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/Chat
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { UserCircleIcon as UserCircle } from "@phosphor-icons/react/UserCircle";
 import type { ChatPersonCardResponse } from "@veolms/contracts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
@@ -11,7 +11,7 @@ import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { screenBox } from "../shell/readAppInsets";
 import { useAppInsetsKey } from "../shell/useScreenEdgePadding";
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
 import { useBlockUser, useChatPersonCard } from "../services/chat";
@@ -79,7 +79,7 @@ export function PersonCard({
   const [sheet, setSheet] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 640,
   );
-  const dismissThen = useBackDismiss({ open: true, onDismiss: onClose });
+  const dismissThen = useModalLayer(boxRef, onClose);
   useSwipeDownToClose({
     sheetRef: boxRef,
     backdropRef,
@@ -87,17 +87,6 @@ export function PersonCard({
     enabled: sheet,
     onClose,
   });
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
 
   // Placed again when the insets change (the phone is turned) while open,
   // and once more after it turns from the bottom sheet into the card, so it
@@ -163,6 +152,7 @@ export function PersonCard({
           role="dialog"
           aria-modal="true"
           aria-label={shown.name}
+          tabIndex={-1}
           onClick={(event) => event.stopPropagation()}
           style={
             sheet
@@ -174,7 +164,7 @@ export function PersonCard({
                 }
           }
           className={cn(
-            "overflow-hidden bg-(--chat-panel) text-(--text) shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
+            "overflow-hidden bg-(--chat-panel) text-(--text) outline-none shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
             sheet
               ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-(--app-inset-bottom)"
               : "fixed max-h-[80vh] overflow-y-auto rounded-2xl border border-solid border-(--chat-line)",

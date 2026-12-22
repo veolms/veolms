@@ -917,8 +917,6 @@ function CourseEditorPage({
     triggerPublishSavedBriefly,
     publishOverallStatus,
   } = usePublishStatus({
-    isPreviewModalOpen,
-    setIsPreviewModalOpen,
     isSavingPublish,
   });
 
