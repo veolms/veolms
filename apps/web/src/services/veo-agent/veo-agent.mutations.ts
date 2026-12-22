@@ -5,6 +5,7 @@ import type {
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
+import { syncBotProfile } from "../chat/bot-profile";
 import { chatKeys } from "../chat/chat.keys";
 import { taskKeys } from "../tasks/tasks.keys";
 import { veoAgentKeys } from "./veo-agent.keys";
@@ -57,6 +58,28 @@ export const useEditVeoAgentCard = (roomId: string) =>
     roomId,
     (input: { cardId: string; body: VeoAgentEditRequest }) =>
       veoAgentService.edit(input.cardId, input.body),
+  );
+
+/** Its name and photo, changed for everyone (admins). */
+function useProfileAction<
+  Input,
+  Saved extends { name?: string; avatarUrl?: string | null },
+>(run: (input: Input) => Promise<Saved>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (saved) =>
+      syncBotProfile(client, veoAgentKeys.info(), "agent", saved),
+  });
+}
+
+export const useRenameVeoAgent = () =>
+  useProfileAction((name: string) => veoAgentService.rename(name));
+export const useUploadVeoAgentAvatar = () =>
+  useProfileAction((file: File) => veoAgentService.uploadAvatarPhoto(file));
+export const useRemoveVeoAgentAvatar = () =>
+  useProfileAction<void, { avatarUrl: string | null }>(() =>
+    veoAgentService.removeAvatarPhoto(),
   );
 
 /** Opens (or finds) your private chat with the agent. */

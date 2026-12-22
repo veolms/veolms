@@ -951,7 +951,7 @@ export function Conversation({
         avatar={{
           url: roomAvatarUrl(room),
           group: room.kind !== "direct",
-          assistant: isAssistantRoom,
+          assistant: isAssistantRoom || isAgentRoom,
         }}
         infoLabel={room.kind === "direct" ? "Contact info" : "Group info"}
         onBack={onBack}
