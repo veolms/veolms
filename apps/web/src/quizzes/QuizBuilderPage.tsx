@@ -1,31 +1,22 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 
-import { EditorDraftsProvider, KeptWorkNotice } from "../editing/drafts";
 import { useMyCourses } from "../services/courses";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { QuizAuthoringLoadingSkeleton } from "./QuizAuthoringLoadingSkeleton";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 
-const QuizAuthoringPanel = lazy(() =>
-  import("./QuizAuthoringPanel").then((module) => ({
-    default: module.QuizAuthoringPanel,
-  })),
-);
-
 interface Props {
-  quizId?: string;
   onNavigatePage?: (destination: string) => void;
 }
 
-export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
-  const coursesQuery = useMyCourses({ enabled: !quizId });
+export function QuizBuilderPage({ onNavigatePage }: Props) {
+  const coursesQuery = useMyCourses();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
 
@@ -46,33 +37,6 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
       `/courses/create?edit=${encodeURIComponent(courseId)}&tab=curriculum`,
     );
   };
-
-  if (quizId) {
-    // This page has no course or lesson of its own: what is typed here is
-    // kept under the quiz, as a page of its own.
-    return (
-      <EditorDraftsProvider
-        key={quizId}
-        page="lesson"
-        courseId="quizzes"
-        lessonId={quizId}
-      >
-        <main
-          data-quiz-surface=""
-          className="mx-auto w-full max-w-[1320px] px-0 py-0.5 sm:px-4 sm:py-6 lg:px-8"
-        >
-          <KeptWorkNotice thing="quiz" />
-          <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
-            <QuizAuthoringPanel
-              saveMode="self"
-              initialQuizId={quizId}
-              onBack={() => onNavigatePage?.("/quizzes")}
-            />
-          </Suspense>
-        </main>
-      </EditorDraftsProvider>
-    );
-  }
 
   return (
     <main data-quiz-surface="" className="mx-auto w-full max-w-[1800px]">

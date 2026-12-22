@@ -6,7 +6,6 @@ import { CouponsTableLoadingRows } from "../coupons/CouponsTableLoadingRows";
 import { LoadingRows } from "../components/analytics/StatTiles";
 import { AnalyticsPageLoading } from "../analytics/AnalyticsPageChrome";
 import { ProgressPageSkeleton } from "../progress/ProgressPageSkeleton";
-import { QuizAuthoringLoadingSkeleton } from "../quizzes/QuizAuthoringLoadingSkeleton";
 import { StudentsTableSkeleton } from "../students/StudentsTableSkeleton";
 import { CourseEditorRouteFallback } from "../shell/academyPageFallbacks";
 
@@ -39,12 +38,8 @@ export function AcademyRouteSkeleton({
     return <CouponsTableLoadingRows />;
   }
 
-  if (page === "quizzes") {
+  if (page === "quizzes" || (page === "quiz-builder" && quizId)) {
     return <LoadingRows />;
-  }
-
-  if (page === "quiz-builder" && quizId) {
-    return <QuizAuthoringLoadingSkeleton />;
   }
 
   if (page === "analytics") {

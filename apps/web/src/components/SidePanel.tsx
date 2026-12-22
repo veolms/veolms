@@ -19,6 +19,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { LeaveGuard } from "../editing/LeaveGuard";
 import { SlideOverFrame } from "./SlideOverPanel";
+import { SPLIT_FRAME_MAX_WIDTH } from "./splitFrame";
 import {
   SplitFrameGutter,
   SplitFramePane,
@@ -62,6 +63,9 @@ export interface SidePanelProps {
    * and never squeezes it under 720px. Narrower, it slides over the list.
    */
   wideList?: boolean;
+  /** With `wideList`: the item needs room too (a quiz with its questions), so
+   * the panel starts wider and the list may get narrower. */
+  wideItem?: boolean;
   /** `SidePanelHeader`, then the item, usually in a scrolling box. */
   children: ReactNode;
 }
@@ -97,13 +101,16 @@ const WIDE_LIST_MIN_WIDTH = 720;
 const SHELL_ALLOWANCE = 300;
 const WIDE_LIST_PANEL_MIN = 340;
 const WIDE_LIST_PANEL_MAX = 520;
+/** The same with `wideItem`. */
+const WIDE_ITEM_LIST_MIN_WIDTH = 592;
+const WIDE_ITEM_PANEL_WIDTH = 548;
 
 const subscribeToResize = (listener: () => void) => {
   window.addEventListener("resize", listener);
   return () => window.removeEventListener("resize", listener);
 };
 
-function useWideListPanelMax() {
+function useWideListPanelMax(wideItem: boolean) {
   const viewport = useSyncExternalStore(
     subscribeToResize,
     () => window.innerWidth,
@@ -112,8 +119,10 @@ function useWideListPanelMax() {
   return Math.max(
     WIDE_LIST_PANEL_MIN,
     Math.min(
-      WIDE_LIST_PANEL_MAX,
-      viewport - SHELL_ALLOWANCE - WIDE_LIST_MIN_WIDTH,
+      wideItem ? SPLIT_FRAME_MAX_WIDTH : WIDE_LIST_PANEL_MAX,
+      viewport -
+        SHELL_ALLOWANCE -
+        (wideItem ? WIDE_ITEM_LIST_MIN_WIDTH : WIDE_LIST_MIN_WIDTH),
     ),
   );
 }
@@ -262,6 +271,7 @@ function DesktopPanel({
   shortcut,
   step,
   wideList = false,
+  wideItem = false,
   children,
 }: SidePanelProps) {
   const open = Boolean(itemId);
@@ -283,6 +293,7 @@ function DesktopPanel({
     storageKey,
     closedLabel: `${capitalize(noun)} panel closed`,
     defaultCollapsed: !open,
+    defaultWidth: wideItem ? WIDE_ITEM_PANEL_WIDTH : undefined,
     onCollapsedChange: (nowCollapsed) => {
       if (followingPageRef.current) return;
       if (nowCollapsed) onClose();
@@ -300,7 +311,7 @@ function DesktopPanel({
     followingPageRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- follows `open` only
   }, [open]);
-  const wideListMax = useWideListPanelMax();
+  const wideListMax = useWideListPanelMax(wideItem);
 
   return (
     <SplitFramePane

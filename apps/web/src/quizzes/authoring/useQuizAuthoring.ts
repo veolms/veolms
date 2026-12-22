@@ -110,6 +110,9 @@ export interface QuizAuthoringProps {
   initialQuizId?: string | null;
   onBack?: () => void;
   onQuizDeleted?: () => void;
+  /** The page opens the quiz picked in "Active quiz" (its address names the
+   * quiz); without it the builder changes quiz by itself. */
+  onSelectQuiz?: (quizId: string) => void;
   /**
    * A quiz made for a lesson's notes (the notes' builder panel): it stays
    * on no lesson, so the course assignment card is left out.
@@ -192,6 +195,7 @@ export function useQuizAuthoring({
   initialQuizId = null,
   onBack,
   onQuizDeleted,
+  onSelectQuiz,
   forNote = false,
   lessonPreviewElsewhere,
   lessonDetailsVersion,
@@ -4232,6 +4236,7 @@ export function useQuizAuthoring({
     initialQuizId,
     onBack,
     onQuizDeleted,
+    onSelectQuiz,
     forNote,
     lessonPreviewElsewhere,
     lessonDetailsVersion,

@@ -784,17 +784,13 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quiz-builder") {
+    if (surfacePage === "quiz-builder" && !quizId) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
-        <Suspense
-          fallback={
-            <AcademyRouteSkeleton page="quiz-builder" quizId={quizId} />
-          }
-        >
-          <QuizBuilderPage quizId={quizId} onNavigatePage={onNavigatePage} />
+        <Suspense fallback={<AcademyRouteSkeleton page="quiz-builder" />}>
+          <QuizBuilderPage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }
@@ -808,10 +804,18 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quizzes") {
+    if (
+      surfacePage === "quizzes" ||
+      // One quiz: the same page with its panel open.
+      (surfacePage === "quiz-builder" && effectiveRole === "creator")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="quizzes" />}>
-          <QuizAnalyticsPage role={role} onNavigatePage={onNavigatePage} />
+          <QuizAnalyticsPage
+            role={role}
+            openQuiz={surfacePage === "quiz-builder" ? (quizId ?? null) : null}
+            onNavigatePage={onNavigatePage}
+          />
         </Suspense>
       );
     }

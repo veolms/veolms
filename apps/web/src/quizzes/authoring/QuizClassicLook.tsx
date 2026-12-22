@@ -65,7 +65,10 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
       authoring.lastLoadedQuizIdRef.current ? (
         <div className="space-y-3 sm:space-y-5">
           {/* Card 1: Quiz Details */}
-          <ElevatedCard as="div" className="le-card p-2.5 sm:p-6">
+          <ElevatedCard
+            as="div"
+            className="le-card p-2.5 sm:p-6 @max-2xl/quiz-panel:p-2.5"
+          >
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">
@@ -179,7 +182,10 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
           </ElevatedCard>
 
           {/* Card 2: Questions with In-Place Curriculum-Style Accordion Authoring */}
-          <ElevatedCard as="div" className="le-card p-2.5 sm:p-6">
+          <ElevatedCard
+            as="div"
+            className="le-card p-2.5 sm:p-6 @max-2xl/quiz-panel:p-2.5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-(--text) tracking-tight">
@@ -264,7 +270,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                           {question.points}{" "}
                           {question.points === 1 ? "pt" : "pts"}
                         </span>
-                        <span className="hidden md:inline-block text-[0.72rem] text-(--muted)">
+                        <span className="hidden md:inline-block @max-2xl/quiz-panel:hidden text-[0.72rem] text-(--muted)">
                           {question.questionType === "short_answer"
                             ? "Free response"
                             : `${correctCount} correct choice${correctCount === 1 ? "" : "s"}`}
@@ -360,7 +366,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
             <ElevatedCard
               as="div"
               hidden={!authoring.noteQuizDraft || !authoring.publishesQuizzes}
-              className="le-card space-y-3 p-2.5 sm:p-6"
+              className="le-card space-y-3 p-2.5 sm:p-6 @max-2xl/quiz-panel:p-2.5"
             >
               {authoring.noteQuizHasUnpublishedChanges ? (
                 <div
@@ -396,7 +402,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
           <ElevatedCard
             as="div"
             hidden={authoring.forNote}
-            className="le-card p-2.5 sm:p-6"
+            className="le-card p-2.5 sm:p-6 @max-2xl/quiz-panel:p-2.5"
           >
             <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4">
               <div>
@@ -426,7 +432,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                 <span className="block text-xs font-bold text-(--text) mb-2.5 uppercase tracking-wider">
                   Attach to Course & Lesson
                 </span>
-                <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-2 @max-2xl/quiz-panel:grid-cols-1">
                   <label className="block">
                     <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
                       Target course

@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { useQueries } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import { LoadError } from "../components/LoadError";
+import { PanelRowButton } from "../components/PanelRowButton";
+import { SidePanel } from "../components/SidePanel";
+import { withKeepScroll } from "../shell/applicationScroll";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -50,6 +54,7 @@ import {
   useStudentQuizReport,
   useMyQuizzes,
 } from "../services/quizzes";
+import { QuizPanel } from "./QuizPanel";
 import { SelectCourseForQuizModal } from "./SelectCourseForQuizModal";
 import { formatMarksOutOf } from "./quizMarks";
 import { useStudentOutcomeFilter } from "./useStudentOutcomeFilter";
@@ -74,6 +79,8 @@ const preloadSubmissionPanel = () => void loadSubmissionPanel();
 
 interface Props {
   role: "student" | "creator";
+  /** The quiz open in the panel; none when closed. */
+  openQuiz?: string | null;
   onNavigatePage?: (destination: string) => void;
 }
 
@@ -190,14 +197,20 @@ function InfiniteScrollSentinel({
   );
 }
 
-export function QuizAnalyticsPage({ role, onNavigatePage }: Props) {
+export function QuizAnalyticsPage({
+  role,
+  openQuiz = null,
+  onNavigatePage,
+}: Props) {
   const capabilities = useCapabilities({ enabled: role === "creator" });
   // A team member without quiz.read (a thumbnail editor) sees the quizzes
   // they take, as a learner does, not an authoring hub they cannot use.
   // Nothing is asked for until that is known.
   if (role === "creator" && !capabilities.isFetched) return null;
   if (role === "creator" && capabilities.can("quiz.read")) {
-    return <InstructorQuizHub onNavigatePage={onNavigatePage} />;
+    return (
+      <InstructorQuizHub openQuiz={openQuiz} onNavigatePage={onNavigatePage} />
+    );
   }
   return <LearnerQuizDashboard onNavigatePage={onNavigatePage} />;
 }
@@ -266,7 +279,11 @@ function HubTabs({
   );
 }
 
-function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
+function InstructorQuizHub({
+  openQuiz,
+  onNavigatePage,
+}: Pick<Props, "onNavigatePage"> & { openQuiz: string | null }) {
+  const navigate = useNavigate();
   const [view, setView] = useState<InstructorView>("overview");
   const [isSelectCourseModalOpen, setSelectCourseModalOpen] = useState(false);
   const quizzes = useMyQuizzes();
@@ -280,6 +297,30 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
         onRetry={() => void quizzes.refetch()}
       />
     ) : null;
+
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, DEFAULT_DEBOUNCE_DELAY_MS);
+  const [status, setStatus] = useState<QuizStatus | "all">("all");
+  const allQuizzes = quizzes.data ?? [];
+  const visible = allQuizzes.filter(
+    (quiz) =>
+      (status === "all" || quiz.status === status) &&
+      fuzzyMatches(debouncedSearch, quiz.title),
+  );
+
+  // Opening adds a step for Back; moving on and closing replace it.
+  const showQuiz = (id: string | null) =>
+    void navigate(id ? `/quizzes/${id}` : "/quizzes", {
+      replace: openQuiz !== null,
+      state: withKeepScroll(null),
+    });
+  // The panel's arrows follow the list in view.
+  const listed = view === "library" ? visible : allQuizzes;
+  const openIndex = listed.findIndex((quiz) => quiz.id === openQuiz);
+  const stepTo = (index: number) => {
+    const quiz = listed[index];
+    if (quiz) showQuiz(quiz.id);
+  };
 
   // Without quiz.create no button offers to start one.
   const handleOpenCreateQuiz = can("quiz.create")
@@ -310,9 +351,11 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
       <HubTabs value={view} onChange={setView} />
       {view === "overview" ? (
         <InstructorOverview
-          quizzes={quizzes.data ?? []}
+          quizzes={allQuizzes}
           isLoading={quizzes.isLoading}
           loadError={quizzesLoadError}
+          openQuiz={openQuiz}
+          onOpenQuiz={showQuiz}
           onNavigatePage={onNavigatePage}
           onSelectView={setView}
           onOpenCreateQuiz={handleOpenCreateQuiz}
@@ -320,10 +363,16 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
       ) : null}
       {view === "library" ? (
         <QuizLibrary
-          quizzes={quizzes.data ?? []}
+          hasQuizzes={allQuizzes.length > 0}
+          visible={visible}
+          search={search}
+          onSearchChange={setSearch}
+          status={status}
+          onStatusChange={setStatus}
           isLoading={quizzes.isLoading}
           loadError={quizzesLoadError}
-          onNavigatePage={onNavigatePage}
+          openQuiz={openQuiz}
+          onOpenQuiz={showQuiz}
           onOpenCreateQuiz={handleOpenCreateQuiz}
         />
       ) : null}
@@ -334,6 +383,26 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
         onClose={() => setSelectCourseModalOpen(false)}
         onNavigatePage={onNavigatePage}
       />
+
+      <SidePanel
+        itemId={openQuiz}
+        noun="quiz"
+        storageKey="veolms-quiz-panel-width"
+        onClose={() => showQuiz(null)}
+        onReopen={showQuiz}
+        wideList
+        wideItem
+        step={{
+          hasPrev: openIndex > 0,
+          hasNext: openIndex >= 0 && openIndex < listed.length - 1,
+          onPrev: () => stepTo(openIndex - 1),
+          onNext: () => stepTo(openIndex + 1),
+        }}
+      >
+        {openQuiz ? (
+          <QuizPanel quizId={openQuiz} onSelectQuiz={showQuiz} />
+        ) : null}
+      </SidePanel>
     </main>
   );
 }
@@ -342,6 +411,8 @@ function InstructorOverview({
   quizzes,
   isLoading,
   loadError,
+  openQuiz,
+  onOpenQuiz,
   onNavigatePage,
   onSelectView,
   onOpenCreateQuiz,
@@ -350,6 +421,8 @@ function InstructorOverview({
   isLoading: boolean;
   /** Shown in place of the numbers and lists when the quizzes failed. */
   loadError: ReactNode;
+  openQuiz: string | null;
+  onOpenQuiz: (quizId: string) => void;
   onNavigatePage?: (destination: string) => void;
   onSelectView?: (view: InstructorView) => void;
   onOpenCreateQuiz?: () => void;
@@ -505,7 +578,7 @@ function InstructorOverview({
   };
 
   return (
-    <div className="grid gap-3.5 sm:gap-6">
+    <div className="@container/quiz-hub grid gap-3.5 sm:gap-6">
       <section
         className="relative overflow-hidden rounded-[14px] sm:rounded-[24px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[linear-gradient(120deg,color-mix(in_srgb,var(--accent)_18%,var(--surface)),var(--surface)_55%,color-mix(in_srgb,var(--canvas)_80%,var(--surface)))] p-3 sm:p-8"
         style={{ boxShadow: "var(--card-shadow)" }}
@@ -514,7 +587,7 @@ function InstructorOverview({
           className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-(--accent)/10 blur-3xl"
           aria-hidden="true"
         />
-        <div className="relative grid gap-4 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-center">
+        <div className="relative grid gap-4 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] @max-3xl/quiz-hub:grid-cols-1 lg:items-center">
           <div>
             <div className="flex size-9 sm:size-11 items-center justify-center rounded-xl bg-(--accent) text-(--on-accent) shadow-lg shadow-(--accent-shadow)/30">
               <ChartBar
@@ -579,7 +652,7 @@ function InstructorOverview({
               />
             </section>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4 @max-3xl/quiz-hub:grid-cols-2">
               <StatCard
                 icon={<ChartBar size={20} weight="bold" />}
                 label="Total quizzes"
@@ -664,7 +737,7 @@ function InstructorOverview({
               />
             </div>
           )}
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)] @max-3xl/quiz-hub:grid-cols-1">
             <section
               className={`${surfaceClass} overflow-hidden`}
               aria-labelledby="recent-quizzes-title"
@@ -691,7 +764,8 @@ function InstructorOverview({
                   <QuizLibraryRow
                     key={quiz.id}
                     quiz={quiz}
-                    onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
+                    open={quiz.id === openQuiz}
+                    onEdit={() => onOpenQuiz(quiz.id)}
                   />
                 ))}
                 <InfiniteScrollSentinel
@@ -761,26 +835,31 @@ function InstructorOverview({
 }
 
 function QuizLibrary({
-  quizzes,
+  hasQuizzes,
+  visible,
+  search,
+  onSearchChange,
+  status,
+  onStatusChange,
   isLoading,
   loadError,
-  onNavigatePage,
+  openQuiz,
+  onOpenQuiz,
   onOpenCreateQuiz,
 }: {
-  quizzes: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  /** The academy has quizzes, whatever the search and filter leave. */
+  hasQuizzes: boolean;
+  visible: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  search: string;
+  onSearchChange: (search: string) => void;
+  status: QuizStatus | "all";
+  onStatusChange: (status: QuizStatus | "all") => void;
   isLoading: boolean;
   loadError: ReactNode;
-  onNavigatePage?: (destination: string) => void;
+  openQuiz: string | null;
+  onOpenQuiz: (quizId: string) => void;
   onOpenCreateQuiz?: () => void;
 }) {
-  const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounce(search, DEFAULT_DEBOUNCE_DELAY_MS);
-  const [status, setStatus] = useState<QuizStatus | "all">("all");
-  const visible = quizzes.filter(
-    (quiz) =>
-      (status === "all" || quiz.status === status) &&
-      fuzzyMatches(debouncedSearch, quiz.title),
-  );
   const {
     displayedItems: displayedLibraryQuizzes,
     hasMore: hasMoreLibraryQuizzes,
@@ -827,7 +906,7 @@ function QuizLibrary({
             />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Search quizzes by title..."
               className={`${inputClass} w-full !pl-9 !pr-16`}
               aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
@@ -837,7 +916,7 @@ function QuizLibrary({
           </label>
           <ThemedSelect
             value={status}
-            onValueChange={(val) => setStatus(val as QuizStatus | "all")}
+            onValueChange={(val) => onStatusChange(val as QuizStatus | "all")}
             options={[
               ["all", "All statuses"],
               ["published", "Published"],
@@ -856,8 +935,8 @@ function QuizLibrary({
               <QuizLibraryRow
                 key={quiz.id}
                 quiz={quiz}
-                expanded
-                onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
+                open={quiz.id === openQuiz}
+                onEdit={() => onOpenQuiz(quiz.id)}
               />
             ))
           : null}
@@ -871,12 +950,12 @@ function QuizLibrary({
             icon={<MagnifyingGlass size={22} />}
             title="No matching quizzes"
             message={
-              quizzes.length
+              hasQuizzes
                 ? "Try another search or status filter."
                 : "Create your first quiz to build your assessment library."
             }
             action={
-              !quizzes.length && onOpenCreateQuiz ? (
+              !hasQuizzes && onOpenCreateQuiz ? (
                 <Button onClick={onOpenCreateQuiz}>
                   <Plus size={17} weight="bold" />
                   <span>Create quiz</span>
@@ -1008,7 +1087,7 @@ function InstructorAnalytics() {
   } = useInfiniteList(outcomes.visible, 20);
 
   return (
-    <div className="grid gap-3.5 sm:gap-6">
+    <div className="@container/quiz-hub grid gap-3.5 sm:gap-6">
       <section className={`${surfaceClass} p-3 sm:p-7`}>
         <div className="flex flex-col gap-3.5 md:flex-row md:items-end md:justify-between">
           <div>
@@ -1041,7 +1120,7 @@ function InstructorAnalytics() {
           </div>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 @max-3xl/quiz-hub:grid-cols-4">
         <StatCard
           label="Assigned"
           value={assignmentAnalytics.data?.assignedStudents ?? "—"}
@@ -1099,7 +1178,7 @@ function InstructorAnalytics() {
           tone="danger"
         />
       </div>
-      <div className="grid gap-3.5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.6fr)]">
+      <div className="grid gap-3.5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.6fr)] @max-3xl/quiz-hub:grid-cols-1">
         <section
           className={`${surfaceClass} overflow-hidden`}
           aria-labelledby="assessment-breakdown-title"
@@ -1785,17 +1864,18 @@ function LearnerQuizCard({
 
 function QuizLibraryRow({
   quiz,
+  open,
   onEdit,
-  expanded = false,
 }: {
   quiz: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>[number];
+  open: boolean;
   onEdit: () => void;
-  expanded?: boolean;
 }) {
   const published = quiz.publishedVersionCount;
   return (
     <div
-      className={`flex flex-col gap-3 sm:gap-4 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4 ${expanded ? "hover:bg-(--hover)" : ""}`}
+      data-open={open ? "" : undefined}
+      className={`item-look relative flex flex-col gap-3 sm:gap-4 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4`}
     >
       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
         <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
@@ -1804,7 +1884,9 @@ function QuizLibraryRow({
         </div>
         <div className="min-w-0">
           <p className="truncate font-semibold text-sm sm:text-base">
-            {quiz.title}
+            <PanelRowButton open={open} onOpen={onEdit}>
+              {quiz.title}
+            </PanelRowButton>
           </p>
           <p className="mt-0.5 sm:mt-1 text-[0.72rem] sm:text-xs text-(--muted)">
             {quiz.questionCount} questions · {published} published version
@@ -1832,7 +1914,7 @@ function QuizLibraryRow({
         <button
           type="button"
           onClick={onEdit}
-          className="inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] px-2.5 sm:px-3.5 text-xs font-semibold text-(--text) shadow-[var(--card-compact-shadow)] hover:border-[color-mix(in_srgb,var(--text)_25%,transparent)] hover:bg-(--hover) transition-all cursor-pointer"
+          className="relative inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] px-2.5 sm:px-3.5 text-xs font-semibold text-(--text) shadow-[var(--card-compact-shadow)] hover:border-[color-mix(in_srgb,var(--text)_25%,transparent)] hover:bg-(--hover) transition-all cursor-pointer"
         >
           <span>Open</span>
           <ArrowRight size={14} weight="bold" />
