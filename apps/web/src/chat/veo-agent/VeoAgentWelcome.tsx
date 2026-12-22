@@ -14,10 +14,11 @@ export function VeoAgentWelcome({
   info: VeoAgentInfoResponse;
   onPick: (text: string) => void;
 }) {
+  const name = info.agent?.name ?? "Veo";
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-8 text-center">
-      <ChatAvatar name="Veo" assistant size="xl" />
-      <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">Veo</h2>
+      <ChatAvatar name={name} url={info.agent?.avatarUrl} assistant size="xl" />
+      <h2 className="m-0 text-[1.1rem] font-semibold text-(--text)">{name}</h2>
       <p className="m-0 text-[0.88rem] text-(--muted)">
         {info.canMakeTasks
           ? "I'm your team bot. Tell me what needs doing, what to send a learner, or what went wrong. You can add a photo, voice note, video or file with a few words. Nothing happens until you confirm."
