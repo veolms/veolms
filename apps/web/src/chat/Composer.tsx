@@ -26,6 +26,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -542,15 +543,30 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  const isLongText = text.includes("\n") || text.length > 60;
+  // Text that no longer fits on one line beside the buttons gets the full
+  // width. It keeps it until cut back to less than where it wrapped, so the
+  // box never flips to and fro. Not the send screen's caption.
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  const isLongText =
+    !staged &&
+    (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
   // Grow with the text, up to about eight lines.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
+    if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+    else if (
+      wrapAt === null &&
+      !isLongText &&
+      text &&
+      area.scrollHeight > area.clientHeight + 4
+    ) {
+      setWrapAt(text.length);
+    }
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText]);
+  }, [text, staged, isLongText, wrapAt]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
