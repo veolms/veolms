@@ -7,6 +7,7 @@ import {
   messageRequest,
   splitItems,
   withoutCommand,
+  withoutIntro,
   withoutSpan,
 } from "./veo-agent.text.ts";
 
@@ -85,4 +86,16 @@ void test("due days: words, weekdays, dates", () => {
   assert.equal(findDueDate("2026-12-31", TODAY), "2026-12-31");
   assert.equal(findDueDate("30 feb", TODAY), null);
   assert.equal(findDueDate("no day here", TODAY), null);
+});
+
+void test("a report loses the quick button's opening, never all its words", () => {
+  assert.equal(
+    withoutIntro("I have a feature idea: add dark mode"),
+    "Add dark mode",
+  );
+  assert.equal(withoutIntro("I have a problem:"), "I have a problem:");
+  assert.equal(
+    withoutIntro("I have a problem with sound"),
+    "I have a problem with sound",
+  );
 });

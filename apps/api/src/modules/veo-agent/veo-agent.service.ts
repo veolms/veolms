@@ -71,6 +71,7 @@ import {
   messageRequest,
   splitItems,
   withoutCommand,
+  withoutIntro,
   withoutSpan,
 } from "./veo-agent.text.ts";
 
@@ -589,8 +590,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
 
     // Support: everyone, for themselves.
-    const content = full.trim().slice(0, VEO_AGENT_LIMITS.textMax);
-    const title = makeTitle(withoutCommand(item.text)) || fallbackTitle(turn);
+    const content = withoutIntro(full).slice(0, VEO_AGENT_LIMITS.textMax);
+    const title =
+      makeTitle(withoutCommand(withoutIntro(item.text))) || fallbackTitle(turn);
     const duplicate = content
       ? await support
           .similarOpenTicket(turn.userId, content)

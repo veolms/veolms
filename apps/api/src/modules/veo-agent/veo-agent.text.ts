@@ -51,6 +51,17 @@ export function withoutCommand(text: string): string {
   return result.trim();
 }
 
+/** A report without the "I have a problem:" the quick buttons start it with. */
+export function withoutIntro(text: string): string {
+  const rest = text
+    .trim()
+    .replace(
+      /^i have (?:a|an) (?:feature )?(?:problem|issue|idea|suggestion)\s*[:,-]\s*/i,
+      "",
+    );
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : text.trim();
+}
+
 const SEND_COMMAND =
   /^(?:tell|message|msg|inform|notify|ping|text|dm|reply\s+to|write\s+to|send\s+(?:a\s+)?(?:message|msg)\s+to|let(?=(?:\s+\S+){1,3}?\s+know\b)|send(?=(?:\s+\S+){1,3}?\s+(?:a\s+)?(?:message|msg)\b))\s+(?:(?:the\s+)?(?:learner|student)\s+)?([\s\S]*)$/i;
 const NAME_END =
