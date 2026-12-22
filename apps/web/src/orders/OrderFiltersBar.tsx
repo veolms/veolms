@@ -6,16 +6,15 @@ import {
   type OrderFilterMode,
 } from "@veolms/contracts";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
+import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { XIcon as X } from "@phosphor-icons/react/X";
 import { CountryFlag } from "../auth/CountryFlag";
 import { useCouponsList } from "../services/coupons";
-import { ListFilters, pickedControlClasses } from "../components/ListFilters";
-import { CourseThumb } from "./CourseThumb";
-import { DateRangeControl } from "./filters/DateRangeControl";
 import {
-  DEFAULT_DATE_RANGE,
-  dateRangeText,
-  type DateRangeKey,
-} from "./ordersDateRange";
+  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
+  SearchShortcutHint,
+} from "../searchShortcut";
+import { CourseThumb } from "./CourseThumb";
 import {
   DEFAULT_STATUSES,
   STATUS_OPTIONS,
@@ -47,11 +46,6 @@ export interface OrderFiltersBarProps {
   onCoursesChange: (selection: CourseSelection, mode: OrderFilterMode) => void;
   onCouponsChange: (ids: readonly string[], mode: OrderFilterMode) => void;
   onCountriesChange: (codes: readonly string[], mode: OrderFilterMode) => void;
-  onRangeChange: (range: Exclude<DateRangeKey, "custom">) => void;
-  onCustomRange: (from: Date, to: Date) => void;
-  onClearFilters: () => void;
-  /** How many match; undefined while they load. */
-  total?: number;
 }
 
 const STATUS_GROUPS: readonly MultiSelectGroup[] = [
@@ -70,8 +64,7 @@ const STATUS_GROUPS: readonly MultiSelectGroup[] = [
   },
 ];
 
-const triggerClass = (picked: boolean) =>
-  `max-w-[16rem] max-[780px]:w-full max-[780px]:max-w-none ${picked ? pickedControlClasses : ""}`;
+const filterButtonWidth = "w-full @lg/orders:w-auto @lg/orders:max-w-[15rem]";
 
 function countryLeadingIcon(code: string, width = 18, height = 13) {
   return code === ORDER_COUNTRY_UNKNOWN ? (
@@ -85,7 +78,10 @@ function countryLeadingIcon(code: string, width = 18, height = 13) {
   );
 }
 
-/** The Orders filters: status, course, coupon, country and date. */
+/**
+ * Status, Course, Coupon and Country, then a search box taking the rest of
+ * the row. On a phone the four filters form a 2x2 grid above the search box.
+ */
 export const OrderFiltersBar = memo(function OrderFiltersBar({
   state,
   courses,
@@ -98,10 +94,6 @@ export const OrderFiltersBar = memo(function OrderFiltersBar({
   onCoursesChange,
   onCouponsChange,
   onCountriesChange,
-  onRangeChange,
-  onCustomRange,
-  onClearFilters,
-  total,
 }: OrderFiltersBarProps) {
   const { data: couponsData, isLoading: couponsLoading } = useCouponsList({
     limit: 100,
@@ -178,185 +170,136 @@ export const OrderFiltersBar = memo(function OrderFiltersBar({
       ? state.countries[0]
       : undefined;
 
-  const courseLabel = courseFilterLabel(
-    state.courses,
-    state.courseMode,
-    courses,
-  );
-  const couponLabel = couponFilterLabel(
-    state.coupons,
-    state.couponMode,
-    couponCodes,
-  );
-  const statusPicked =
-    state.statusMode !== "include" ||
-    state.statuses.join() !== DEFAULT_STATUSES.join();
-  const coursePicked =
-    state.courses !== "default" || state.courseMode !== "include";
-  const couponPicked = state.coupons.length > 0;
-  const countryPicked = state.countries.length > 0;
-  const { range, customFrom, customTo } = state;
-
   return (
-    <ListFilters
-      search={{
-        id: "orders-search-input",
-        value: searchText,
-        onChange: onSearchChange,
-        placeholder: "Search by name, email or order ID",
-        label: "Search by name, email or order ID",
-        maxLength: 100,
-      }}
-      filters={[
-        {
-          id: "status",
-          name: "Status",
-          picked: statusPicked ? statusLabel : undefined,
-          onClear: () => onStatusesChange(DEFAULT_STATUSES, "include"),
-          control: (
-            <MultiSelectFilter
-              name="Status"
-              noun="statuses"
-              buttonLabel={`Status: ${statusLabel}`}
-              buttonLeading={
-                state.statuses.length === 1 &&
-                state.statusMode === "include" &&
-                firstStatus ? (
-                  <span
-                    aria-hidden="true"
-                    className={`size-2 shrink-0 rounded-full ${getStatusTone(firstStatus.statuses[0]).dot}`}
-                  />
-                ) : undefined
-              }
-              groups={STATUS_GROUPS}
-              value={{ selected: state.statuses, mode: state.statusMode }}
-              defaultValue={{ selected: DEFAULT_STATUSES, mode: "include" }}
-              onChange={({ selected, mode }) =>
-                onStatusesChange(selected as StatusKey[], mode)
-              }
-              triggerClassName={triggerClass(statusPicked)}
-              contentClassName="w-[19rem]"
-            />
-          ),
-        },
-        {
-          id: "course",
-          name: "Course",
-          picked: coursePicked ? courseLabel : undefined,
-          onClear: () => onCoursesChange("default", "include"),
-          control: (
-            <MultiSelectFilter
-              name="Course"
-              noun="courses"
-              buttonLabel={`Course: ${courseLabel}`}
-              groups={courseGroups}
-              isLoading={coursesLoading}
-              emptyText="No courses yet."
-              value={{
-                selected: selectedCourseIds(state.courses, courses),
-                mode: state.courseMode,
-              }}
-              defaultValue={{ selected: paidIds, mode: "include" }}
-              onChange={({ selected, mode }) => {
-                const allPaid =
-                  mode === "include" &&
-                  selected.length === paidIds.length &&
-                  selected.every((id) => paidIds.includes(id));
-                onCoursesChange(allPaid ? "default" : selected, mode);
-              }}
-              searchPlaceholder="Find a course"
-              triggerClassName={triggerClass(coursePicked)}
-              contentClassName="w-[24rem]"
-            />
-          ),
-        },
-        {
-          id: "coupon",
-          name: "Coupon",
-          picked: couponPicked ? couponLabel : undefined,
-          onClear: () => onCouponsChange([], "include"),
-          control: (
-            <MultiSelectFilter
-              name="Coupon"
-              noun="coupons"
-              buttonLabel={couponPicked ? `Coupon: ${couponLabel}` : "Coupon"}
-              groups={[
-                {
-                  id: "coupons",
-                  options: coupons.map((coupon) => ({
-                    id: coupon.id,
-                    label: coupon.code,
-                  })),
-                },
-              ]}
-              isLoading={couponsLoading}
-              emptyText="No coupons yet."
-              value={{ selected: state.coupons, mode: state.couponMode }}
-              defaultValue={{ selected: [], mode: "include" }}
-              onChange={({ selected, mode }) => onCouponsChange(selected, mode)}
-              searchPlaceholder="Find a coupon"
-              triggerClassName={triggerClass(couponPicked)}
-              contentClassName="w-[20rem]"
-            />
-          ),
-        },
-        {
-          id: "country",
-          name: "Country",
-          picked: countryPicked ? countryLabel : undefined,
-          onClear: () => onCountriesChange([], "include"),
-          control: (
-            <MultiSelectFilter
-              name="Country"
-              noun="countries"
-              buttonLabel={
-                countryPicked ? `Country: ${countryLabel}` : "Country"
-              }
-              buttonLeading={
-                singleCountry
-                  ? countryLeadingIcon(singleCountry, 16, 12)
-                  : undefined
-              }
-              groups={countryGroups}
-              isLoading={countriesLoading}
-              emptyText="No countries recorded yet."
-              value={{ selected: state.countries, mode: state.countryMode }}
-              defaultValue={{ selected: [], mode: "include" }}
-              onChange={({ selected, mode }) =>
-                onCountriesChange(selected, mode)
-              }
-              searchPlaceholder="Find a country"
-              triggerClassName={triggerClass(countryPicked)}
-              contentClassName="w-[20rem]"
-            />
-          ),
-        },
-        {
-          id: "date",
-          name: "Date",
-          picked:
-            range === DEFAULT_DATE_RANGE
-              ? undefined
-              : dateRangeText(range, customFrom, customTo),
-          onClear: () => onRangeChange(DEFAULT_DATE_RANGE),
-          control: (
-            <DateRangeControl
-              range={range}
-              customFrom={customFrom}
-              customTo={customTo}
-              onRangeChange={onRangeChange}
-              onCustomRange={onCustomRange}
-              triggerClassName={triggerClass(range !== DEFAULT_DATE_RANGE)}
-            />
-          ),
-        },
-      ]}
-      onClearAll={onClearFilters}
-      count={
-        total === undefined
-          ? undefined
-          : `${total.toLocaleString("en-IN")} ${total === 1 ? "order" : "orders"}`
-      }
-    />
+    <div className="flex flex-col gap-2.5 @4xl/orders:flex-row @4xl/orders:items-center">
+      <div className="grid grid-cols-2 gap-2 @lg/orders:flex @lg/orders:flex-wrap @4xl/orders:flex-nowrap @4xl/orders:shrink-0">
+        <MultiSelectFilter
+          name="Status"
+          noun="statuses"
+          buttonLabel={statusLabel}
+          buttonLeading={
+            state.statuses.length === 1 &&
+            state.statusMode === "include" &&
+            firstStatus ? (
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full ${getStatusTone(firstStatus.statuses[0]).dot}`}
+              />
+            ) : undefined
+          }
+          groups={STATUS_GROUPS}
+          value={{ selected: state.statuses, mode: state.statusMode }}
+          defaultValue={{ selected: DEFAULT_STATUSES, mode: "include" }}
+          onChange={({ selected, mode }) =>
+            onStatusesChange(selected as StatusKey[], mode)
+          }
+          triggerClassName={filterButtonWidth}
+          contentClassName="w-[19rem]"
+        />
+        <MultiSelectFilter
+          name="Course"
+          noun="courses"
+          buttonLabel={courseFilterLabel(
+            state.courses,
+            state.courseMode,
+            courses,
+          )}
+          groups={courseGroups}
+          isLoading={coursesLoading}
+          emptyText="No courses yet."
+          value={{
+            selected: selectedCourseIds(state.courses, courses),
+            mode: state.courseMode,
+          }}
+          defaultValue={{ selected: paidIds, mode: "include" }}
+          onChange={({ selected, mode }) => {
+            const allPaid =
+              mode === "include" &&
+              selected.length === paidIds.length &&
+              selected.every((id) => paidIds.includes(id));
+            onCoursesChange(allPaid ? "default" : selected, mode);
+          }}
+          searchPlaceholder="Find a course"
+          triggerClassName={filterButtonWidth}
+          contentClassName="w-[24rem]"
+        />
+        <MultiSelectFilter
+          name="Coupon"
+          noun="coupons"
+          buttonLabel={couponFilterLabel(
+            state.coupons,
+            state.couponMode,
+            couponCodes,
+          )}
+          groups={[
+            {
+              id: "coupons",
+              options: coupons.map((coupon) => ({
+                id: coupon.id,
+                label: coupon.code,
+              })),
+            },
+          ]}
+          isLoading={couponsLoading}
+          emptyText="No coupons yet."
+          value={{ selected: state.coupons, mode: state.couponMode }}
+          defaultValue={{ selected: [], mode: "include" }}
+          onChange={({ selected, mode }) => onCouponsChange(selected, mode)}
+          searchPlaceholder="Find a coupon"
+          triggerClassName={filterButtonWidth}
+          contentClassName="w-[20rem]"
+        />
+        <MultiSelectFilter
+          name="Country"
+          noun="countries"
+          buttonLabel={countryLabel}
+          buttonLeading={
+            singleCountry
+              ? countryLeadingIcon(singleCountry, 16, 12)
+              : undefined
+          }
+          groups={countryGroups}
+          isLoading={countriesLoading}
+          emptyText="No countries recorded yet."
+          value={{ selected: state.countries, mode: state.countryMode }}
+          defaultValue={{ selected: [], mode: "include" }}
+          onChange={({ selected, mode }) => onCountriesChange(selected, mode)}
+          searchPlaceholder="Find a country"
+          triggerClassName={filterButtonWidth}
+          contentClassName="w-[20rem]"
+        />
+      </div>
+
+      <label className="flex h-11 min-w-0 flex-1 cursor-text items-center gap-2.5 rounded-xl border border-(--border) bg-(--card-surface) px-3.5 focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/20">
+        <MagnifyingGlass
+          size={17}
+          className="shrink-0 text-(--muted)"
+          aria-hidden="true"
+        />
+        <input
+          id="orders-search-input"
+          type="text"
+          value={searchText}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Search by name, email or order ID"
+          aria-label="Search by name, email or order ID"
+          aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
+          data-search-shortcut-target
+          maxLength={100}
+          className="w-full min-w-0 border-0 bg-transparent p-0 text-sm text-(--text) outline-none placeholder:text-(--muted)"
+        />
+        <SearchShortcutHint />
+        {searchText && (
+          <button
+            type="button"
+            onClick={() => onSearchChange("")}
+            aria-label="Clear search"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
+      </label>
+    </div>
   );
 });

@@ -1,13 +1,11 @@
 /**
- * The Orders screen's date ranges: quick ranges, and a custom
- * range of whole days. Every range is in the
+ * The Orders screen's date ranges: three chips (1D, 7D, 30D), the calendar's
+ * quick ranges, and a custom range of whole days. Every range is in the
  * viewer's own time zone and ends no later than today.
  */
 
+export const DATE_CHIPS = ["1d", "7d", "30d"] as const;
 export const QUICK_RANGES = [
-  "1d",
-  "7d",
-  "30d",
   "this_month",
   "last_month",
   "3m",
@@ -15,15 +13,16 @@ export const QUICK_RANGES = [
   "1y",
 ] as const;
 
+export type DateChip = (typeof DATE_CHIPS)[number];
 export type QuickRange = (typeof QUICK_RANGES)[number];
-export type DateRangeKey = QuickRange | "custom";
+export type DateRangeKey = DateChip | QuickRange | "custom";
 
-export const DEFAULT_DATE_RANGE = "1d" satisfies DateRangeKey;
+export const DEFAULT_DATE_RANGE: DateRangeKey = "1d";
 
 const RANGE_LABELS: Record<Exclude<DateRangeKey, "custom">, string> = {
-  "1d": "Today",
-  "7d": "Last 7 days",
-  "30d": "Last 30 days",
+  "1d": "1D",
+  "7d": "7D",
+  "30d": "30D",
   this_month: "This month",
   last_month: "Last month",
   "3m": "Last 3 months",
@@ -148,18 +147,4 @@ export function formatDayRange(from: Date, to: Date): string {
   if (toDayKey(from) === toDayKey(to)) return LONG.format(from);
   const sameYear = from.getFullYear() === to.getFullYear();
   return `${(sameYear ? SHORT : LONG).format(from)} – ${LONG.format(to)}`;
-}
-
-/** The range in words: "Last 7 days", or its days for a custom one. */
-export function dateRangeText(
-  range: DateRangeKey,
-  customFrom: Date | null,
-  customTo: Date | null,
-): string {
-  if (range !== "custom") return dateRangeLabel(range);
-  const { from, to } = resolveDateRange(range, new Date(), {
-    from: customFrom,
-    to: customTo,
-  });
-  return formatDayRange(from, to);
 }

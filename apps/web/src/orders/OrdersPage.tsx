@@ -10,6 +10,7 @@ import { useFetchOrder, useOrdersNeedingRefund } from "../services/orders";
 import { useAuthStore } from "../store/auth.store";
 import { getWorkspaceRoleStorageKey } from "../shell/workspaceRole";
 import { useOrdersFilter } from "./useOrdersFilter";
+import { DateRangeControl } from "./filters/DateRangeControl";
 import { OrderSummaryCards } from "./OrderSummaryCards";
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { OrdersTable } from "./OrdersTable";
@@ -156,6 +157,13 @@ export function OrdersPage({
             Manage purchases, transactions, and refunds across your academy.
           </p>
         </div>
+        <DateRangeControl
+          range={filters.state.range}
+          customFrom={filters.state.customFrom}
+          customTo={filters.state.customTo}
+          onRangeChange={filters.setRange}
+          onCustomRange={filters.setCustomRange}
+        />
       </header>
 
       {/* Payments that need a manual refund. Renders nothing when there are
@@ -181,12 +189,6 @@ export function OrdersPage({
         onCoursesChange={filters.setCourses}
         onCouponsChange={filters.setCoupons}
         onCountriesChange={filters.setCountries}
-        onRangeChange={filters.setRange}
-        onCustomRange={filters.setCustomRange}
-        onClearFilters={filters.clearFilters}
-        total={
-          filters.isLoading || filters.loadError ? undefined : filters.total
-        }
       />
 
       {/* Left out when the list was refused or failed: a row of zeros
