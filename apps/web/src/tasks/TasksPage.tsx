@@ -338,33 +338,34 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         taskId={taskId ?? null}
         onClose={() => select(null)}
         onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requestedView = { taskId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.taskId !== requestedView.taskId ||
-              current.filters !== requestedView.filters
-            )
+        step={{
+          hasPrev: selectedIndex > 0,
+          hasNext:
+            selectedIndex >= 0 &&
+            (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage)),
+          onPrev: () => {
+            if (prevId) select(prevId);
+          },
+          onNext: () => {
+            if (nextId) {
+              select(nextId);
               return;
-            const first = result.data?.pages.at(-1)?.items[0];
-            if (first) select(first.id);
-          });
+            }
+            // The last one loaded: bring the next page and open its first.
+            if (!list.hasNextPage || list.isFetchingNextPage) return;
+            const requestedView = { taskId, filters };
+            void list.fetchNextPage().then((result) => {
+              // Another one opened, or the filters changed, while it loaded.
+              const current = latestView.current;
+              if (
+                current.taskId !== requestedView.taskId ||
+                current.filters !== requestedView.filters
+              )
+                return;
+              const first = result.data?.pages.at(-1)?.items[0];
+              if (first) select(first.id);
+            });
+          },
         }}
       />
 

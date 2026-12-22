@@ -450,33 +450,34 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
         canManage={canManage}
         onClose={() => select(null)}
         onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requested = { selectedId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.selectedId !== requested.selectedId ||
-              current.filters !== requested.filters
-            )
+        step={{
+          hasPrev: selectedIndex > 0,
+          hasNext:
+            selectedIndex >= 0 &&
+            (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage)),
+          onPrev: () => {
+            if (prevId) select(prevId);
+          },
+          onNext: () => {
+            if (nextId) {
+              select(nextId);
               return;
-            const first = result.data?.pages.at(-1)?.tickets[0];
-            if (first) select(first.id);
-          });
+            }
+            // The last one loaded: bring the next page and open its first.
+            if (!list.hasNextPage || list.isFetchingNextPage) return;
+            const requested = { selectedId, filters };
+            void list.fetchNextPage().then((result) => {
+              // Another one opened, or the filters changed, while it loaded.
+              const current = latestView.current;
+              if (
+                current.selectedId !== requested.selectedId ||
+                current.filters !== requested.filters
+              )
+                return;
+              const first = result.data?.pages.at(-1)?.tickets[0];
+              if (first) select(first.id);
+            });
+          },
         }}
       />
     </main>

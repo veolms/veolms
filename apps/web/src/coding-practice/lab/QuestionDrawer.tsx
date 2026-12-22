@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import type { LecturePracticeResponse } from "@veolms/contracts";
 import { SlideOverPanel } from "../../components/SlideOverPanel";
@@ -57,13 +56,6 @@ export function QuestionDrawer({
   onPick: (assignmentId: string) => void;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   const solved = items.filter((item) => item.status === "done").length;
   const share = items.length ? solved / items.length : 0;
   return (

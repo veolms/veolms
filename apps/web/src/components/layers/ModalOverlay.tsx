@@ -1,6 +1,12 @@
-import type { ComponentPropsWithRef } from "react";
+import {
+  useCallback,
+  useRef,
+  type ComponentPropsWithRef,
+  type MouseEvent,
+} from "react";
 
 import { cn } from "../../lib/utils";
+import { useModalLayer } from "./useModalLayer";
 
 /**
  * The full-screen layer behind a modal: it covers the whole screen (its tint
@@ -13,10 +19,12 @@ import { cn } from "../../lib/utils";
  * none (desktop). A card limited by the viewport's height (`100dvh - …`)
  * also subtracts `--app-inset-top` and `--app-inset-bottom`.
  *
- * It owns only that layout, the part every hand-built modal repeated; see
- * "Layers and edges" in apps/web/AGENTS.md. The caller keeps its own
- * portal, focus handling, Escape, dismissal and ARIA attributes, and sets
- * the tint, blur, z-index and entrance animation with `tone` or `className`.
+ * It also holds the page behind still and keeps the keyboard inside
+ * (useModalLayer), and with `onClose` closes on Escape, Back and a press
+ * outside the card. See "Layers and edges" in apps/web/AGENTS.md. The caller
+ * keeps its own portal and ARIA attributes, is on the page only while open,
+ * and sets the tint, blur, z-index and entrance animation with `tone` or
+ * `className`.
  */
 export type ModalOverlayTone = "editor" | "page";
 
@@ -48,6 +56,12 @@ export interface ModalOverlayProps extends ComponentPropsWithRef<"div"> {
    * `--app-inset-bottom`.
    */
   flushBelow?: "sm" | "480";
+  /**
+   * Closes the modal: on Escape, the phone's Back and a press on the tint.
+   * Left out while it must stay open (saving) or when the caller has its own
+   * ways to close.
+   */
+  onClose?: () => void;
 }
 
 const toneClasses: Record<ModalOverlayTone, string> = {
@@ -85,13 +99,42 @@ export function ModalOverlay({
   bottomBelow,
   flushBelow,
   className,
+  onClose,
+  onMouseDown,
+  onClick,
+  ref,
   ...props
 }: ModalOverlayProps) {
+  const ownRef = useRef<HTMLDivElement | null>(null);
+  const setRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      ownRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  useModalLayer(ownRef, onClose);
+  // Only a press that starts and ends on the tint closes it: selecting text
+  // in a field and letting go outside the card does not.
+  const pressedTintRef = useRef(false);
+
   return (
     <div
+      tabIndex={-1}
       {...props}
+      ref={setRef}
+      onMouseDown={(event) => {
+        pressedTintRef.current = event.target === event.currentTarget;
+        onMouseDown?.(event);
+      }}
+      onClick={(event: MouseEvent<HTMLDivElement>) => {
+        onClick?.(event);
+        if (event.target === event.currentTarget && pressedTintRef.current)
+          onClose?.();
+      }}
       className={cn(
-        "fixed inset-0 flex items-center justify-center",
+        "fixed inset-0 flex items-center justify-center outline-none",
         tone && toneClasses[tone],
         paddingClasses[padding],
         bottomBelow && bottomBelowClasses[bottomBelow],

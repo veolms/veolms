@@ -1,0 +1,117 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+
+import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { lockPageScroll } from "./pageScrollLock";
+
+interface ModalLayer {
+  element: HTMLElement;
+  close: (() => void) | null;
+}
+
+/** Open pop-ups, the newest last: only that one answers the keyboard. */
+const layers: ModalLayer[] = [];
+
+const FOCUSABLE =
+  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
+
+function handleKeyDown(event: KeyboardEvent) {
+  const top = layers[layers.length - 1];
+  if (!top || event.defaultPrevented) return;
+
+  if (event.key === "Escape") {
+    const target = event.target instanceof Element ? event.target : null;
+    // A menu inside it, or a native dialog over it, closes first.
+    if (!top.close || target?.closest("[role=menu], [role=listbox]")) return;
+    const nativeDialog = document.querySelector("dialog[open]");
+    if (nativeDialog && !nativeDialog.contains(top.element)) return;
+    event.preventDefault();
+    // Whatever is under this pop-up must not take the same press.
+    event.stopImmediatePropagation();
+    top.close();
+    return;
+  }
+
+  if (event.key !== "Tab") return;
+  const active = document.activeElement;
+  // In a menu of its own, drawn elsewhere on the page: left to that menu.
+  if (active && active !== document.body && !top.element.contains(active))
+    return;
+  const items = [
+    ...top.element.querySelectorAll<HTMLElement>(FOCUSABLE),
+  ].filter((item) => item.getClientRects().length > 0);
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) {
+    event.preventDefault();
+    return;
+  }
+  const atEdge =
+    active === (event.shiftKey ? first : last) ||
+    active === top.element ||
+    active === document.body;
+  if (!atEdge) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
+}
+
+/**
+ * How every pop-up over the page behaves while it is on screen: the page
+ * behind stays still, the keyboard stays inside and goes back to where it
+ * was afterwards, and Escape and the phone's Back close the top one only.
+ *
+ * `ModalOverlay` and `SlideOverFrame` use it, so a pop-up built on either has
+ * it already. Without `onClose` the pop-up keeps its own ways to close.
+ *
+ * Returns a function that closes it and then does something else, such as
+ * opening another page: Back from there returns to the page, not to a closed
+ * pop-up.
+ */
+export function useModalLayer(
+  ref: RefObject<HTMLElement | null>,
+  onClose?: () => void,
+) {
+  // Read before the pop-up is on the page: a field in it may take the focus
+  // as it appears.
+  const [openedFrom] = useState(() =>
+    typeof document === "undefined" ? null : document.activeElement,
+  );
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  const canClose = Boolean(onClose);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    const layer: ModalLayer = {
+      element,
+      close: canClose ? () => onCloseRef.current?.() : null,
+    };
+    if (layers.push(layer) === 1)
+      window.addEventListener("keydown", handleKeyDown);
+    const releaseScroll = lockPageScroll();
+    if (!element.contains(document.activeElement))
+      element.focus({ preventScroll: true });
+
+    return () => {
+      layers.splice(layers.indexOf(layer), 1);
+      if (layers.length === 0)
+        window.removeEventListener("keydown", handleKeyDown);
+      releaseScroll();
+      const active = document.activeElement;
+      if (
+        openedFrom instanceof HTMLElement &&
+        openedFrom.isConnected &&
+        (!active || active === document.body || element.contains(active))
+      )
+        openedFrom.focus({ preventScroll: true });
+    };
+  }, [canClose, openedFrom, ref]);
+
+  return useBackDismiss({
+    enabled: canClose,
+    open: true,
+    onDismiss: () => onCloseRef.current?.(),
+  });
+}

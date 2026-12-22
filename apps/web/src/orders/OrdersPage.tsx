@@ -236,10 +236,12 @@ export function OrdersPage({
         }
         onClose={closeOrder}
         onReopen={selectOrder}
-        hasPrev={filters.hasPrevOrder}
-        hasNext={filters.hasNextOrder}
-        onPrev={filters.selectPrevOrder}
-        onNext={filters.selectNextOrder}
+        step={{
+          hasPrev: filters.hasPrevOrder,
+          hasNext: filters.hasNextOrder,
+          onPrev: filters.selectPrevOrder,
+          onNext: filters.selectNextOrder,
+        }}
         onRequestRefund={filters.setRefundTargetOrder}
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}

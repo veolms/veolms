@@ -3577,8 +3577,8 @@ export function DiscussionsWorkspace({
             step={
               openPanelIndex >= 0
                 ? {
-                    index: openPanelIndex,
-                    count: cards.length,
+                    hasPrev: openPanelIndex > 0,
+                    hasNext: openPanelIndex < cards.length - 1,
                     onPrev: () => stepPanel(-1),
                     onNext: () => stepPanel(1),
                   }
