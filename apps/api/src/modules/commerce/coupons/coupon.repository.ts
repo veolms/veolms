@@ -5,9 +5,7 @@ import type {
   CouponDiscountType,
 } from "@veolms/database";
 import type { Executor } from "../shared/repository.types.ts";
-import { fuzzyMatchesAny } from "../../../lib/fuzzy-search.ts";
 import { exactCursorTimestamp } from "../../../lib/keyset.ts";
-import { escapeLikePattern } from "../../../lib/like-pattern.ts";
 
 export async function findCouponByCode(database: Executor, code: string) {
   return await database
@@ -227,8 +225,8 @@ export interface CouponScope {
 }
 
 export interface CouponFilters extends CouponScope {
-  /** Contained in, or close to, the code or the description. */
-  search?: string;
+  /** Only these coupons: the ones a search found. */
+  ids?: string[];
   status?: CouponStatus;
   discountType?: CouponDiscountType;
 }
@@ -283,24 +281,24 @@ function hasCouponStatus(status: CouponStatus, now: Date) {
 
 function matchingCoupons(
   database: Executor,
-  { search, status, discountType, ...scope }: CouponFilters,
+  { ids, status, discountType, ...scope }: CouponFilters,
   now: Date,
 ) {
   let query = scopedCoupons(database, scope);
   if (status) query = query.where(hasCouponStatus(status, now));
   if (discountType) query = query.where("discount_type", "=", discountType);
-  if (search) {
-    // The same way as the students search: the text as typed, or near it.
-    const term = `%${escapeLikePattern(search)}%`;
-    query = query.where((eb) =>
-      eb.or([
-        eb("code", "ilike", term),
-        eb("description", "ilike", term),
-        fuzzyMatchesAny(search, [sql.ref("code"), sql.ref("description")]),
-      ]),
-    );
-  }
+  if (ids) query = query.where(sql<boolean>`id = any(${ids}::uuid[])`);
   return query;
+}
+
+/** What a search looks in, for every coupon of the scope. */
+export async function listCouponSearchTexts(
+  database: Executor,
+  scope: CouponScope,
+) {
+  return await scopedCoupons(database, scope)
+    .select(["id", "code", "description"])
+    .execute();
 }
 
 export async function countMatchingCoupons(

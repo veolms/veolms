@@ -10,6 +10,7 @@ import type {
   ListCouponsQuery,
   UpdateCouponRequest,
 } from "@veolms/contracts";
+import { matchesFuzzyText } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { isCursorUuid } from "../../../lib/keyset.ts";
 import { hasAcademyPermission } from "../../authorization/index.ts";
@@ -283,6 +284,22 @@ export function createCouponService({
     };
   }
 
+  /**
+   * The coupons a search finds, by the app's own search rule
+   * (`matchesFuzzyText`), which forgives a typo in a short code where the
+   * database's `word_similarity` does not.
+   * shortcut: reads every code and description, for up to a few thousand
+   * coupons; beyond that, search in the database.
+   */
+  async function findCouponIds(search: string, scope: couponRepo.CouponScope) {
+    const coupons = await couponRepo.listCouponSearchTexts(database, scope);
+    return coupons
+      .filter((coupon) =>
+        matchesFuzzyText(search, coupon.code, coupon.description),
+      )
+      .map((coupon) => coupon.id);
+  }
+
   async function listCoupons(
     actor: CouponActor,
     query?: ListCouponsQuery,
@@ -299,7 +316,7 @@ export function createCouponService({
     const scope = { courseId: query?.courseId, createdBy };
     const filters = {
       ...scope,
-      search: query?.search,
+      ids: query?.search ? await findCouponIds(query.search, scope) : undefined,
       status: query?.status,
       discountType: query?.discountType,
     };

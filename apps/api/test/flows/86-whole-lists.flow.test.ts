@@ -280,7 +280,12 @@ test("a coupon beyond the first page is found by its code, a typo or its descrip
     code.toLowerCase().slice(0, 8),
     `diwli${process.pid}`,
     "returning learners",
-    "retuning learners",
+    // A letter missing, wrong, or swapped; the words in another order.
+    "diwal",
+    "dixali",
+    "idwali",
+    "festval",
+    "learners offer",
   ]) {
     const [page] = await coupons({ search });
     assert.ok(
