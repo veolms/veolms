@@ -6,6 +6,10 @@
      phone in dark mode (24 Nov 2026). Without this the base `:root` rule
      left light palettes at `color-scheme: dark`. */
   color-scheme: only light;
+  /* Dark enough to read on white. The base `:root` values are the dark ones,
+     and only graphite's file, loaded for some sessions, replaced them. */
+  --success: #16803b;
+  --danger: #c0263e;
   /* The default palette's light colours, for when the palette's own light
      stylesheet fails to load: without them the dark base tokens of
      theme-contract.css stayed under the light page (task #73). Every palette
