@@ -127,7 +127,7 @@ export function LessonChaptersPanel({
               "flex items-center gap-2 text-xs font-semibold tracking-[0.08em] uppercase",
               inPlayer
                 ? "text-(--video-player-menu-text-muted)"
-                : "text-(--accent)",
+                : "text-(--accent-ink,var(--accent))",
             )}
           >
             Chapters

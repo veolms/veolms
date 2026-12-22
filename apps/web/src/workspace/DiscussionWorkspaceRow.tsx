@@ -353,7 +353,7 @@ export function DiscussionWorkspaceRow({
                   className="aspect-video h-11 w-auto shrink-0 rounded-md object-cover"
                   fallback={
                     <span
-                      className="grid size-11 shrink-0 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)"
+                      className="grid size-11 shrink-0 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))"
                       aria-hidden="true"
                     >
                       <BookOpen size={22} weight="duotone" />

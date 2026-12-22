@@ -133,7 +133,7 @@ export function StudentCourseCard({
               className="h-14 w-20 shrink-0 rounded-xl object-cover border border-(--border) shadow-xs md:row-span-2 md:h-16 md:w-24"
             />
           ) : (
-            <div className="flex h-14 w-20 shrink-0 items-center md:row-span-2 md:h-16 md:w-24 justify-center rounded-xl font-bold text-xs text-(--accent) bg-(--accent)/10 border border-(--border) shadow-xs">
+            <div className="flex h-14 w-20 shrink-0 items-center md:row-span-2 md:h-16 md:w-24 justify-center rounded-xl font-bold text-xs text-(--accent-ink,var(--accent)) bg-(--accent)/10 border border-(--border) shadow-xs">
               <BookOpen size={24} weight="duotone" />
             </div>
           )}
@@ -141,7 +141,7 @@ export function StudentCourseCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3
-                className="text-base font-bold text-(--text) hover:text-(--accent) transition-colors cursor-pointer"
+                className="text-base font-bold text-(--text) hover:text-(--accent-ink,var(--accent)) transition-colors cursor-pointer"
                 onClick={() => onOpenCourse(course)}
               >
                 {course.courseTitle}
@@ -208,7 +208,9 @@ export function StudentCourseCard({
               </span>
               <span
                 className={`font-bold font-mono text-xs ${
-                  isCompleted ? "text-emerald-500" : "text-(--accent)"
+                  isCompleted
+                    ? "text-emerald-500"
+                    : "text-(--accent-ink,var(--accent))"
                 }`}
               >
                 {course.progressPercent}%

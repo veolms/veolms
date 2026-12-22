@@ -148,7 +148,7 @@ export function PageSaveControls({
               >{`Save · ${state.count}`}</span>
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 min-w-4 rounded-full bg-(--canvas) px-1 text-[0.62rem] leading-4 font-bold text-(--accent) sm:hidden"
+                className="absolute top-1 right-1 min-w-4 rounded-full bg-(--canvas) px-1 text-[0.62rem] leading-4 font-bold text-(--accent-ink,var(--accent)) sm:hidden"
               >
                 {state.count}
               </span>

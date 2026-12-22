@@ -172,7 +172,7 @@ const StudentAvatar = memo(function StudentAvatar({
 
   return (
     <div
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-(--border) text-xs font-bold text-(--accent) shadow-xs"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-(--border) text-xs font-bold text-(--accent-ink,var(--accent)) shadow-xs"
       style={{
         background: "color-mix(in srgb, var(--accent) 15%, var(--surface))",
       }}
@@ -234,7 +234,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
         <div className="flex items-center gap-3">
           <StudentAvatar student={student} />
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold leading-snug text-(--text) transition-colors group-hover:text-(--accent)">
+            <span className="block truncate text-sm font-bold leading-snug text-(--text) transition-colors group-hover:text-(--accent-ink,var(--accent))">
               {student.displayName}
             </span>
             <span className="mt-0.5 block truncate font-mono text-xs leading-tight text-(--muted)">
@@ -253,11 +253,11 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
             type="button"
             onClick={(event) => onCopyEmail(student.email!, event)}
             title="Click to copy email"
-            className="group/email inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-xs text-(--text-secondary) transition-all hover:border-(--border) hover:bg-(--surface-strong) hover:text-(--accent)"
+            className="group/email inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-xs text-(--text-secondary) transition-all hover:border-(--border) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent))"
           >
             <EnvelopeSimple
               size={14}
-              className="shrink-0 text-(--muted) transition-colors group-hover/email:text-(--accent)"
+              className="shrink-0 text-(--muted) transition-colors group-hover/email:text-(--accent-ink,var(--accent))"
             />
             <span className="truncate font-mono text-[12px]">
               {student.email}
@@ -287,7 +287,10 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
         </span>
         <div className="inline-flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 py-1 text-xs font-semibold text-(--text)">
-            <BookOpen size={13} className="shrink-0 text-(--accent)" />
+            <BookOpen
+              size={13}
+              className="shrink-0 text-(--accent-ink,var(--accent))"
+            />
             <span>
               {student.enrolledCoursesCount}{" "}
               {student.enrolledCoursesCount === 1 ? "course" : "courses"}
@@ -362,7 +365,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           disabled={isMessaging}
           aria-label={`Message ${student.displayName}`}
           title="Direct message"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isMessaging ? (
             <CircleNotch size={15} className="animate-spin" />
@@ -378,7 +381,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           }}
           aria-label={`View profile of ${student.displayName}`}
           title="View student profile"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95"
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95"
         >
           <ArrowSquareOut size={16} weight="bold" />
         </button>
@@ -667,7 +670,10 @@ export function StudentsTable({
           aria-label="Loading more students"
           className="flex items-center justify-center py-6"
         >
-          <CircleNotch size={18} className="animate-spin text-(--accent)" />
+          <CircleNotch
+            size={18}
+            className="animate-spin text-(--accent-ink,var(--accent))"
+          />
         </div>
       )}
     </div>

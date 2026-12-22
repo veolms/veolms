@@ -231,7 +231,7 @@ export function AddStudentPanel({
           <div
             className={`mt-7 flex items-start gap-3 rounded-xl border bg-(--card-surface) p-3.5 ${line}`}
           >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <EnvelopeSimple size={16} weight="bold" />
             </span>
             <p className="m-0 text-xs leading-5 text-(--muted)">

@@ -80,7 +80,10 @@ export function AcademyRouteSkeleton({
       role="status"
       aria-label="Loading page"
     >
-      <CircleNotch size={26} className="animate-spin text-(--accent)" />
+      <CircleNotch
+        size={26}
+        className="animate-spin text-(--accent-ink,var(--accent))"
+      />
     </div>
   );
 }

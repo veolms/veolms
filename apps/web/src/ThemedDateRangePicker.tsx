@@ -78,7 +78,7 @@ function shiftMonth(year: number, month: number, by: number) {
 
 /** A month title: opens the month and year chooser. */
 const monthTitleClassName =
-  "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold tracking-tight text-(--text) transition-colors hover:bg-(--accent)/15 hover:text-(--accent) sm:text-sm";
+  "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold tracking-tight text-(--text) transition-colors hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent)) sm:text-sm";
 
 /** A month or a year in the chooser, drawn as the day cells are. */
 function chooserCellClassName(selected: boolean, blocked: boolean): string {
@@ -88,7 +88,7 @@ function chooserCellClassName(selected: boolean, blocked: boolean): string {
       ? "cursor-not-allowed text-(--muted)/25"
       : selected
         ? "cursor-pointer bg-(--accent) font-bold text-(--on-accent-glyph,#000) shadow-xs"
-        : "cursor-pointer text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)",
+        : "cursor-pointer text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
   );
 }
 
@@ -452,7 +452,7 @@ export function ThemedDateRangePicker({
         <CalendarBlank
           size={16}
           weight="duotone"
-          className="shrink-0 text-(--accent)"
+          className="shrink-0 text-(--accent-ink,var(--accent))"
         />
       </button>
 
@@ -598,10 +598,10 @@ export function ThemedDateRangePicker({
                                         : isEdge
                                           ? "z-1 cursor-pointer bg-(--accent) font-bold text-(--on-accent-glyph,#000) shadow-xs"
                                           : inBand
-                                            ? "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/20 hover:text-(--accent)"
+                                            ? "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/20 hover:text-(--accent-ink,var(--accent))"
                                             : key === today
-                                              ? "cursor-pointer border border-(--accent)/70 font-semibold text-(--accent)"
-                                              : "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)",
+                                              ? "cursor-pointer border border-(--accent)/70 font-semibold text-(--accent-ink,var(--accent))"
+                                              : "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
                                     )}
                                   >
                                     {cell.day}

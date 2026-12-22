@@ -106,7 +106,7 @@ export function KeptWorkNotice({
           <ClockCounterClockwise
             size={18}
             weight="bold"
-            className="shrink-0 text-(--accent)"
+            className="shrink-0 text-(--accent-ink,var(--accent))"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">
@@ -162,7 +162,7 @@ export function KeptWorkNotice({
                 </p>
                 <Link
                   to={link.href}
-                  className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-(--accent) hover:underline"
+                  className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                 >
                   Open
                 </Link>

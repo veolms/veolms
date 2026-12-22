@@ -358,7 +358,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                 type="checkbox"
                 checked={preserveAccess}
                 onChange={(e) => setPreserveAccess(e.target.checked)}
-                className="h-4 w-4 rounded-[5px] border-none bg-[color-mix(in_srgb,var(--text)_15%,var(--surface))] text-(--accent) accent-(--accent) focus:ring-0 cursor-pointer"
+                className="h-4 w-4 rounded-[5px] border-none bg-[color-mix(in_srgb,var(--text)_15%,var(--surface))] text-(--accent-ink,var(--accent)) accent-(--accent) focus:ring-0 cursor-pointer"
               />
               <span>Preserve student course access after refund</span>
             </label>

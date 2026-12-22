@@ -246,7 +246,7 @@ export function LessonDescription({
             aria-controls={contentId}
             aria-label="Show less of the lesson description"
             onClick={() => collapse()}
-            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
+            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
           >
             Show less
           </button>

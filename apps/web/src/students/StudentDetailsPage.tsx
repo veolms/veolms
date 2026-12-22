@@ -254,7 +254,7 @@ export function StudentDetailsPage({
                   />
                 ) : (
                   <div
-                    className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 items-center justify-center rounded-2xl font-black text-2xl sm:text-3xl tracking-tight text-(--accent) bg-(--accent)/15 border border-[color-mix(in_srgb,var(--text)_12%,transparent)] shadow-sm"
+                    className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 items-center justify-center rounded-2xl font-black text-2xl sm:text-3xl tracking-tight text-(--accent-ink,var(--accent)) bg-(--accent)/15 border border-[color-mix(in_srgb,var(--text)_12%,transparent)] shadow-sm"
                     aria-hidden="true"
                   >
                     {initials}
@@ -269,7 +269,7 @@ export function StudentDetailsPage({
                     >
                       {student.displayName}
                     </h1>
-                    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-(--accent) bg-(--accent)/12 border border-(--accent)/20 uppercase tracking-wider">
+                    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-(--accent-ink,var(--accent)) bg-(--accent)/12 border border-(--accent)/20 uppercase tracking-wider">
                       Learner
                     </span>
                     <span
@@ -313,7 +313,7 @@ export function StudentDetailsPage({
                     <div className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted)">
                       <CalendarBlank
                         size={14}
-                        className="shrink-0 text-(--accent)"
+                        className="shrink-0 text-(--accent-ink,var(--accent))"
                       />
                       <span>
                         Joined{" "}
@@ -331,7 +331,7 @@ export function StudentDetailsPage({
                       <button
                         type="button"
                         onClick={handleCopyEmail}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--text-secondary) hover:text-(--accent) hover:border-(--accent) transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--text-secondary) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors cursor-pointer"
                         title="Click to copy email"
                       >
                         <EnvelopeSimple
@@ -348,7 +348,7 @@ export function StudentDetailsPage({
                       <a
                         href={`tel:${student.phoneNo.replace(/[^\d+]/g, "")}`}
                         title="Call this number"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                       >
                         <Phone size={14} className="shrink-0" />
                         <span className="font-mono text-[11.5px]">
@@ -362,7 +362,7 @@ export function StudentDetailsPage({
                         type="button"
                         onClick={() => setEditingContact(true)}
                         aria-haspopup="dialog"
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                       >
                         <PencilSimple size={14} className="shrink-0" />
                         <span>Edit contact</span>
@@ -374,7 +374,7 @@ export function StudentDetailsPage({
                         type="button"
                         onClick={() => setMakingTeamMember(true)}
                         aria-haspopup="dialog"
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                       >
                         <UserPlus size={14} className="shrink-0" />
                         <span>Make team member</span>
@@ -386,7 +386,7 @@ export function StudentDetailsPage({
                         type="button"
                         onClick={() => setTaPanel("manage")}
                         aria-haspopup="dialog"
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent) transition-colors hover:border-(--accent)"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:border-(--accent)"
                       >
                         <ChalkboardTeacher size={14} className="shrink-0" />
                         <span>
@@ -402,7 +402,7 @@ export function StudentDetailsPage({
                         type="button"
                         onClick={() => setTaPanel("make")}
                         aria-haspopup="dialog"
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent)"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                       >
                         <ChalkboardTeacher size={14} className="shrink-0" />
                         <span>Make TA</span>
@@ -443,7 +443,7 @@ export function StudentDetailsPage({
                         `/progress/${encodeURIComponent(student.username)}`,
                       )
                     }
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] px-3 text-xs font-semibold text-(--text) transition-colors hover:border-(--accent) hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] px-3 text-xs font-semibold text-(--text) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
                   >
                     <ChartLineUp size={16} weight="bold" aria-hidden="true" />
                     View progress
@@ -454,7 +454,7 @@ export function StudentDetailsPage({
                     href={githubUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent) hover:border-(--accent) transition-colors"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
                     title="GitHub Profile"
                   >
                     <GithubLogo size={18} weight="duotone" />
@@ -465,7 +465,7 @@ export function StudentDetailsPage({
                     href={linkedinUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent) hover:border-(--accent) transition-colors"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
                     title="LinkedIn Profile"
                   >
                     <LinkedinLogo size={18} weight="duotone" />
@@ -476,7 +476,7 @@ export function StudentDetailsPage({
                     href={websiteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent) hover:border-(--accent) transition-colors"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
                     title="Personal Website"
                   >
                     <Globe size={18} weight="duotone" />
@@ -500,7 +500,7 @@ export function StudentDetailsPage({
                 <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
                   Enrolled
                 </p>
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                   <GraduationCap size={16} weight="duotone" />
                 </span>
               </div>
@@ -561,7 +561,7 @@ export function StudentDetailsPage({
                 <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
                   Lessons Done
                 </p>
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                   <BookOpen size={16} weight="duotone" />
                 </span>
               </div>
@@ -582,7 +582,7 @@ export function StudentDetailsPage({
                 <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
                   Avg Progress
                 </p>
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                   <TrendUp size={16} weight="duotone" />
                 </span>
               </div>
@@ -644,7 +644,7 @@ export function StudentDetailsPage({
                 as="div"
                 className="flex flex-col items-center justify-center p-8 sm:p-10 text-center"
               >
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent) mb-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent)) mb-3">
                   <GraduationCap size={26} weight="duotone" />
                 </div>
 

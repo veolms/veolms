@@ -102,7 +102,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
       <ElevatedCard as="div" className="p-5 sm:p-7">
         <div className="flex items-center justify-between gap-4 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] pb-4 mb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent)">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent-ink,var(--accent))">
               <PuzzlePiece size={22} weight="duotone" />
             </div>
             <div>
@@ -143,7 +143,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
             />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent) mb-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent-ink,var(--accent)) mb-3">
                 <BookOpen size={24} weight="duotone" />
               </div>
               <h3 className="text-sm font-semibold text-(--text) mb-1">

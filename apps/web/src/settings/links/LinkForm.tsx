@@ -159,7 +159,7 @@ export function LinkForm({
                   {result.suggestion && (
                     <button
                       type="button"
-                      className="font-semibold text-(--accent) underline-offset-2 hover:underline"
+                      className="font-semibold text-(--accent-ink,var(--accent)) underline-offset-2 hover:underline"
                       onClick={() => setPath(result.suggestion!.slice(1))}
                     >
                       Use {result.suggestion}

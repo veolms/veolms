@@ -38,7 +38,7 @@ export function OrderReceiptModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)]">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent)">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent-ink,var(--accent))">
               <Receipt size={22} weight="duotone" />
             </div>
             <div>
@@ -143,7 +143,9 @@ export function OrderReceiptModal({
           </div>
           <div className="mt-2 pt-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] flex justify-between text-sm font-bold text-(--text)">
             <span>Total Amount Paid</span>
-            <span className="text-(--accent)">{order.formattedPrice}</span>
+            <span className="text-(--accent-ink,var(--accent))">
+              {order.formattedPrice}
+            </span>
           </div>
         </div>
 

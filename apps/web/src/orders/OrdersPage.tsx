@@ -106,7 +106,7 @@ export function OrdersPage({
       >
         <CircleNotch
           size={32}
-          className="animate-spin text-(--accent)"
+          className="animate-spin text-(--accent-ink,var(--accent))"
           aria-hidden="true"
         />
       </main>
@@ -122,7 +122,10 @@ export function OrdersPage({
             className="grid min-h-52 place-items-center"
             aria-label="Loading order history"
           >
-            <CircleNotch size={26} className="animate-spin text-(--accent)" />
+            <CircleNotch
+              size={26}
+              className="animate-spin text-(--accent-ink,var(--accent))"
+            />
           </div>
         }
       >

@@ -52,7 +52,7 @@ export function QuizDirectAttemptPage({ assignmentId, onNavigatePage }: Props) {
           <button
             type="button"
             onClick={() => onNavigatePage?.("/quizzes")}
-            className="mt-4 sm:mt-5 inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface-raised,var(--surface-strong)) px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-(--accent) hover:border-(--accent)/30 transition-all cursor-pointer"
+            className="mt-4 sm:mt-5 inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface-raised,var(--surface-strong)) px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-(--accent-ink,var(--accent)) hover:border-(--accent)/30 transition-all cursor-pointer"
             style={{ boxShadow: "var(--card-compact-shadow)" }}
           >
             <ArrowLeft size={16} weight="bold" /> Back to quizzes
@@ -76,7 +76,7 @@ export function QuizDirectAttemptPage({ assignmentId, onNavigatePage }: Props) {
               `/learn/${encodeURIComponent(assignment.courseId)}?lessonId=${encodeURIComponent(assignment.lessonId)}&view=quiz`,
             )
           }
-          className="mt-3 inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface-raised,var(--surface-strong)) px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-(--accent) hover:border-(--accent)/30 transition-all cursor-pointer"
+          className="mt-3 inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface-raised,var(--surface-strong)) px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-(--accent-ink,var(--accent)) hover:border-(--accent)/30 transition-all cursor-pointer"
         >
           Go to lesson quiz
         </button>

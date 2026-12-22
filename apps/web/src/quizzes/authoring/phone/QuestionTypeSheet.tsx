@@ -56,7 +56,7 @@ export function QuestionTypeSheet({
               size={20}
               weight="bold"
               aria-hidden="true"
-              className="shrink-0 text-(--accent)"
+              className="shrink-0 text-(--accent-ink,var(--accent))"
             />
           ) : null}
         </button>

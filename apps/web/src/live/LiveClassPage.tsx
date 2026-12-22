@@ -854,7 +854,7 @@ function StateScreen({
       >
         <AccentGlow />
         {icon ? (
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/25">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent-ink,var(--accent)) ring-1 ring-(--accent)/25">
             {icon}
           </span>
         ) : null}
@@ -977,7 +977,7 @@ function TurnOnPrompt({
       aria-label={`${by} asks you to turn on your ${what}`}
       className="absolute inset-x-0 bottom-4 z-30 mx-auto flex w-[min(26rem,calc(100%-2rem))] items-center gap-3 rounded-2xl bg-(--surface) p-3 pl-4 shadow-[0_18px_48px_rgb(0_0_0/0.35)] ring-1 ring-(--border)"
     >
-      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-(--accent)">
+      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-(--accent-ink,var(--accent))">
         {what === "microphone" ? (
           <Microphone size={20} weight="fill" />
         ) : (

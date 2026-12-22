@@ -122,7 +122,7 @@ export function RolePicker({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="w-full cursor-pointer border-t border-(--border) px-3.5 py-2.5 text-left text-xs font-semibold text-(--accent) hover:bg-(--hover)"
+          className="w-full cursor-pointer border-t border-(--border) px-3.5 py-2.5 text-left text-xs font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
         >
           Show {hiddenCount} more role{hiddenCount === 1 ? "" : "s"}
         </button>

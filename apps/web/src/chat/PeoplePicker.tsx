@@ -115,7 +115,7 @@ export function PeoplePicker({
                     <Check
                       size={20}
                       weight="bold"
-                      className="shrink-0 text-(--accent)"
+                      className="shrink-0 text-(--accent-ink,var(--accent))"
                       aria-hidden="true"
                     />
                   ) : null}

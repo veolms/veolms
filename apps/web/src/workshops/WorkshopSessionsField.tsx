@@ -191,7 +191,7 @@ export function WorkshopSessionsField({
             {sessions.length > 1 ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent-ink,var(--accent))">
                     {index + 1}
                   </span>
                   <input

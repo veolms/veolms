@@ -709,7 +709,7 @@ export default function SettingsJsonEditor({
                     {problemCount} {problemCount === 1 ? "problem" : "problems"}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent)">
+                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent-ink,var(--accent))">
                     <Check size={9} weight="bold" />
                     Valid
                   </span>
@@ -806,7 +806,7 @@ export default function SettingsJsonEditor({
                 <UploadSimple
                   size={24}
                   weight="bold"
-                  className="text-(--accent)"
+                  className="text-(--accent-ink,var(--accent))"
                   aria-hidden="true"
                 />
                 <p className="m-0 text-[0.9rem] font-bold text-(--text)">

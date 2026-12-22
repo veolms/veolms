@@ -133,7 +133,7 @@ export function MakeTaPanel({
             size={15}
             weight="bold"
             aria-hidden="true"
-            className="mt-px shrink-0 text-(--accent)"
+            className="mt-px shrink-0 text-(--accent-ink,var(--accent))"
           />
           <span>
             Sign-in codes for the TA account arrive in this learner&apos;s
@@ -209,7 +209,7 @@ export function MakeTaPanel({
             <button
               type="button"
               onClick={() => setShowRoles(true)}
-              className="mt-3 cursor-pointer text-xs font-semibold text-(--accent) hover:underline"
+              className="mt-3 cursor-pointer text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Give more roles
             </button>

@@ -78,7 +78,7 @@ export function AssistantReply({
           {working && !stopping ? (
             <CircleNotch
               size={13}
-              className="shrink-0 animate-spin text-(--accent)"
+              className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
           ) : null}

@@ -108,7 +108,7 @@ export function LoginProfileButton({
       ) : (
         <i
           aria-hidden="true"
-          className="courses-profile__login-arrow ml-auto flex shrink-0 items-center justify-center text-(--accent)"
+          className="courses-profile__login-arrow ml-auto flex shrink-0 items-center justify-center text-(--accent-ink,var(--accent))"
         >
           <CaretRight size={arrowSize} weight="bold" />
         </i>
@@ -125,7 +125,7 @@ export function LoginProfileIcon() {
   return (
     <i
       aria-hidden="true"
-      className="courses-profile__login-icon flex size-13.5 shrink-0 items-center justify-center text-(--accent) [.mobile-menu-sheet\_\_profile_&]:size-13 [&>svg]:size-[52px] [&>svg]:shrink-0"
+      className="courses-profile__login-icon flex size-13.5 shrink-0 items-center justify-center text-(--accent-ink,var(--accent)) [.mobile-menu-sheet\_\_profile_&]:size-13 [&>svg]:size-[52px] [&>svg]:shrink-0"
     >
       <GuestProfileIcon size={45.36} />
     </i>

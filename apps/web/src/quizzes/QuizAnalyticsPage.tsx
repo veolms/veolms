@@ -629,7 +629,7 @@ function InstructorOverview({
                     ? onSelectView("library")
                     : onNavigatePage?.("/quizzes")
                 }
-                className="text-sm font-semibold text-(--accent) hover:underline cursor-pointer"
+                className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
               >
                 View library
               </button>
@@ -1117,7 +1117,7 @@ function InstructorAnalytics() {
                   setAssignmentId(quiz.assignmentId);
                   setStudentId(null);
                 }}
-                className="text-left font-semibold hover:text-(--accent)"
+                className="text-left font-semibold hover:text-(--accent-ink,var(--accent))"
               >
                 {quiz.quizTitle}
                 <span className="mt-1 block text-xs font-normal text-(--muted) sm:hidden">
@@ -1646,7 +1646,7 @@ function LearnerQuizCard({
       className="flex min-h-56 flex-col p-3 sm:p-5 transition-all duration-200 hover:-translate-y-0.5"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent)">
+        <div className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
           <ChartBar size={20} weight="bold" />
         </div>
         <span
@@ -1726,7 +1726,7 @@ function QuizLibraryRow({
       className={`flex flex-col gap-3 sm:gap-4 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4 ${expanded ? "hover:bg-(--hover)" : ""}`}
     >
       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-        <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ChartBar size={18} className="sm:hidden" weight="bold" />
           <ChartBar size={20} className="hidden sm:block" weight="bold" />
         </div>
@@ -1742,7 +1742,7 @@ function QuizLibraryRow({
       </div>
       <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 sm:shrink-0">
         {quiz.inNote ? (
-          <span className="rounded-full border border-(--accent)/20 bg-(--accent)/10 px-2.5 py-0.5 text-[0.65rem] font-bold text-(--accent) sm:py-1 sm:text-[0.68rem]">
+          <span className="rounded-full border border-(--accent)/20 bg-(--accent)/10 px-2.5 py-0.5 text-[0.65rem] font-bold text-(--accent-ink,var(--accent)) sm:py-1 sm:text-[0.68rem]">
             In a note
           </span>
         ) : null}
@@ -1842,7 +1842,7 @@ function QuickAction({
       onClick={onClick}
       className="flex items-center gap-2.5 sm:gap-3.5 rounded-[12px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] p-2.5 sm:p-3.5 text-left shadow-[var(--card-compact-shadow)] transition-all hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--surface-strong)_90%,var(--surface))] cursor-pointer group"
     >
-      <span className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent) group-hover:scale-105 transition-transform">
+      <span className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent)) group-hover:scale-105 transition-transform">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -1854,7 +1854,7 @@ function QuickAction({
         </span>
       </span>
       <ArrowRight
-        className="ml-auto text-(--muted) group-hover:text-(--accent) transition-colors"
+        className="ml-auto text-(--muted) group-hover:text-(--accent-ink,var(--accent)) transition-colors"
         size={16}
         weight="bold"
       />

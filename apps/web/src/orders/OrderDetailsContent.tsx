@@ -421,7 +421,7 @@ export function OrderDetailsContent({
                       copy(payment.gatewayPaymentId!, "transaction ID")
                     }
                     title="Copy transaction ID"
-                    className="inline-flex max-w-full items-center gap-1 font-mono text-xs hover:text-(--accent)"
+                    className="inline-flex max-w-full items-center gap-1 font-mono text-xs hover:text-(--accent-ink,var(--accent))"
                   >
                     <span className="truncate">{payment.gatewayPaymentId}</span>
                     <Copy size={12} aria-hidden="true" className="shrink-0" />

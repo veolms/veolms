@@ -104,7 +104,7 @@ export function CouponsTable({
             </div>
           ) : (
             <>
-              <span className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+              <span className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
                 <Tag size={22} weight="bold" />
               </span>
               <h3 className="mt-2.5 sm:mt-3 text-sm font-semibold">
@@ -164,7 +164,7 @@ export function CouponsTable({
             className="flex flex-col gap-3 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4 hover:bg-(--hover) transition-colors"
           >
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-              <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+              <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
                 <Tag size={18} weight="bold" />
               </div>
               <div className="min-w-0">

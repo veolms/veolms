@@ -108,14 +108,16 @@ export function SegmentTabs<T extends string>({
               <TabIcon
                 size={large ? 17 : 14}
                 weight={active ? "fill" : "regular"}
-                className={active ? "text-(--accent)" : ""}
+                className={active ? "text-(--accent-ink,var(--accent))" : ""}
               />
             ) : null}
             <span>{tab.label}</span>
             {tab.count !== undefined ? (
               <span
                 className={`rounded-full px-1.5 text-[0.68rem] leading-4 ${
-                  active ? "bg-(--accent)/12 text-(--accent)" : "opacity-70"
+                  active
+                    ? "bg-(--accent)/12 text-(--accent-ink,var(--accent))"
+                    : "opacity-70"
                 }`}
               >
                 {tab.count}

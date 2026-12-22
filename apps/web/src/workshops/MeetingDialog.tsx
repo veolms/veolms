@@ -128,7 +128,7 @@ export function MeetingDialog({
               <button
                 type="button"
                 onClick={() => void existing.refetch()}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               >
                 Try again
               </button>
@@ -521,7 +521,7 @@ function NotifyChoice({
     disabled = false,
   ) => (
     <div className="flex items-center gap-3 px-3.5 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -617,7 +617,7 @@ function Avatar({ person }: { person: Person }) {
       className="size-7 shrink-0 rounded-full object-cover"
     />
   ) : (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-xs font-bold text-(--accent)">
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-xs font-bold text-(--accent-ink,var(--accent))">
       {person.name.slice(0, 1).toUpperCase()}
     </span>
   );

@@ -167,7 +167,7 @@ export default function UpgradeCourseDialog({
               )}
               <div className="mt-2 flex justify-between border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] pt-2 text-base font-bold">
                 <span>To pay</span>
-                <span className="text-(--accent)">
+                <span className="text-(--accent-ink,var(--accent))">
                   {money(pricing.totalAmount)}
                 </span>
               </div>

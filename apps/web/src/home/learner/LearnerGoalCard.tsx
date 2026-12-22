@@ -174,7 +174,7 @@ export function LearnerGoalCard({
               onClick={editor.open}
               aria-label="Edit your daily goal"
               title="Edit your daily goal"
-              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent)"
+              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
             >
               <Target size={24} weight="bold" aria-hidden="true" />
             </button>

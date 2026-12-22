@@ -51,7 +51,7 @@ function LinkRow({
     >
       <div role="cell" className={`${cell} pr-20 @3xl/links:pl-5`}>
         <span
-          className={`block truncate font-mono text-sm font-bold transition-colors group-hover:text-(--accent) ${
+          className={`block truncate font-mono text-sm font-bold transition-colors group-hover:text-(--accent-ink,var(--accent)) ${
             link.isActive ? "text-(--text)" : "text-(--muted)"
           }`}
         >

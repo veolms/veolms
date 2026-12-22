@@ -63,7 +63,8 @@ export function StatusChip({
 }) {
   const tones = {
     neutral: "border-(--border) bg-(--hover) text-(--muted)",
-    accent: "border-(--accent)/20 bg-(--accent)/10 text-(--accent)",
+    accent:
+      "border-(--accent)/20 bg-(--accent)/10 text-(--accent-ink,var(--accent))",
     success: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
     warning: "border-amber-500/20 bg-amber-500/10 text-amber-500",
     danger: "border-rose-500/20 bg-rose-500/10 text-rose-500",

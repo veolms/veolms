@@ -32,7 +32,7 @@ function InviteCard({
         padded
         className="flex w-full max-w-md flex-col items-center gap-3 text-center"
       >
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <IconComponent size={26} weight="duotone" />
         </span>
         <h1 className="text-xl font-bold text-(--text)">{title}</h1>

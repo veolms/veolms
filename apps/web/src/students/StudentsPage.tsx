@@ -212,7 +212,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             </button>
           ) : null}
           <span
-            className="hidden sm:inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent)"
+            className="hidden sm:inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent-ink,var(--accent))"
             aria-hidden="true"
           >
             <Users size={26} weight="duotone" />
@@ -248,7 +248,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
               Total Learners
             </p>
-            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <Users size={18} weight="duotone" />
             </span>
           </div>
@@ -286,7 +286,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
               Total Enrollments
             </p>
-            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <GraduationCap size={18} weight="duotone" />
             </span>
           </div>

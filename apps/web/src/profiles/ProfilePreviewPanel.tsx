@@ -422,7 +422,7 @@ function ProfilePreviewCard({
               <a
                 href={path}
                 onClick={onOpenPage}
-                className="relative flex min-h-12 flex-1 items-center justify-center gap-2 text-sm font-semibold text-(--accent) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+                className="relative flex min-h-12 flex-1 items-center justify-center gap-2 text-sm font-semibold text-(--accent-ink,var(--accent)) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
               >
                 View profile
                 <ArrowRight size={16} weight="bold" aria-hidden="true" />

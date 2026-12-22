@@ -65,7 +65,7 @@ function MemberAvatars({ role }: { role: TeamRole }) {
             <span
               key={member.userId}
               title={member.name ?? member.email}
-              className="flex size-6 items-center justify-center rounded-full border-2 border-(--card-surface,var(--surface)) bg-(--accent)/20 text-[0.6rem] font-bold text-(--accent)"
+              className="flex size-6 items-center justify-center rounded-full border-2 border-(--card-surface,var(--surface)) bg-(--accent)/20 text-[0.6rem] font-bold text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             >
               {initials(member.name, member.email)}
@@ -314,7 +314,7 @@ export function RoleEditorPanel({
                           type="button"
                           aria-pressed={active}
                           onClick={() => startFrom(role)}
-                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${active ? "border-(--accent) bg-(--accent)/15 text-(--accent)" : `${line} text-(--muted) hover:text-(--text)`}`}
+                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${active ? "border-(--accent) bg-(--accent)/15 text-(--accent-ink,var(--accent))" : `${line} text-(--muted) hover:text-(--text)`}`}
                         >
                           {role ? roleLabel(role.name) : "Blank"}
                         </button>

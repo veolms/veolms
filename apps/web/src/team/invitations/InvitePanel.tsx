@@ -209,7 +209,7 @@ export function InvitePanel({ onClose }: { onClose: () => void }) {
                       className={`cursor-pointer rounded-lg px-3 py-2 text-left transition-colors ${active ? "bg-[color-mix(in_srgb,var(--text)_9%,transparent)]" : "hover:bg-(--hover)"}`}
                     >
                       <span
-                        className={`block text-sm font-semibold ${active ? "text-(--accent)" : "text-(--muted)"}`}
+                        className={`block text-sm font-semibold ${active ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
                       >
                         {mode.label}
                       </span>

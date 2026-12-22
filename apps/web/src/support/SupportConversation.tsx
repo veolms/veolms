@@ -100,7 +100,7 @@ function MessageItem({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold text-(--text)">{name}</span>
           {fromTeam ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent) uppercase">
+            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
               ProCodrr team
             </span>

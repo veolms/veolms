@@ -278,7 +278,7 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
 function EmptyState({ title, text }: { title: string; text: string }) {
   return (
     <div className="grid place-items-center p-6 text-center sm:p-12">
-      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent) sm:size-11">
+      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:size-11">
         <VideoConference size={22} weight="bold" />
       </span>
       <h3 className="mt-3 text-sm font-semibold">{title}</h3>
@@ -373,7 +373,7 @@ function LiveRow({
           <button
             type="button"
             onClick={onOpen}
-            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-(--accent)"
+            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-(--accent-ink,var(--accent))"
           >
             Open
             <ArrowRight size={14} weight="bold" />

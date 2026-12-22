@@ -138,7 +138,7 @@ export function StudentStorageSettings({
     <div className="flex flex-col gap-5" aria-label="Student storage">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent)">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             <HardDrives size={22} weight="duotone" aria-hidden />
           </span>
           <div>

@@ -89,7 +89,7 @@ export function StatusPill({ status }: { status: AdminOrder["status"] }) {
 export function CouponLine({ order }: { order: AdminOrder }) {
   if (!order.admin.coupon && order.discountAmount <= 0) return null;
   return (
-    <span className="mt-1 inline-block max-w-full truncate rounded-md bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-(--accent)">
+    <span className="mt-1 inline-block max-w-full truncate rounded-md bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-(--accent-ink,var(--accent))">
       {order.admin.coupon?.code ?? "Discount"}
       {order.discountAmount > 0 &&
         ` −${formatCurrency(order.discountAmount, order.currency)}`}

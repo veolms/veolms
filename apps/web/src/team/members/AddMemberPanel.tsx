@@ -248,7 +248,7 @@ export function AddMemberPanel({
                     key={way.title}
                     className={`flex items-start gap-3 rounded-xl border p-3.5 ${line} ${softSurface}`}
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                       <way.icon size={16} weight="bold" />
                     </span>
                     <span>
@@ -301,7 +301,7 @@ export function AddMemberPanel({
                         {user.isMember ? (
                           <RoleChips roles={user.roles} />
                         ) : (
-                          <span className="text-xs font-semibold text-(--accent)">
+                          <span className="text-xs font-semibold text-(--accent-ink,var(--accent))">
                             Select
                           </span>
                         )}
@@ -357,7 +357,7 @@ export function AddMemberPanel({
                       }
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition-colors hover:border-(--accent) hover:bg-(--accent)/6 ${line} ${softSurface}`}
                     >
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                         <option.icon size={16} weight="bold" />
                       </span>
                       <span>
@@ -477,7 +477,7 @@ function ChosenTarget({
           avatarUrl={target.user.avatarUrl}
         />
       ) : (
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-(--accent)">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-(--accent-ink,var(--accent))">
           <EnvelopeSimple size={18} weight="bold" />
         </span>
       )}
@@ -490,7 +490,7 @@ function ChosenTarget({
             <CheckCircle
               size={15}
               weight="fill"
-              className="shrink-0 text-(--accent)"
+              className="shrink-0 text-(--accent-ink,var(--accent))"
               aria-label="Already on the team"
             />
           ) : null}
@@ -507,7 +507,7 @@ function ChosenTarget({
         <button
           type="button"
           onClick={onChange}
-          className="shrink-0 cursor-pointer text-xs font-semibold text-(--accent) hover:underline"
+          className="shrink-0 cursor-pointer text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline"
         >
           Change
         </button>

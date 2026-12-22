@@ -48,7 +48,7 @@ function StudentRow({
       >
         <StudentStorageAvatar learner={learner} />
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-(--text) transition-colors group-hover:text-(--accent)">
+          <span className="block truncate text-sm font-semibold text-(--text) transition-colors group-hover:text-(--accent-ink,var(--accent))">
             {name}
           </span>
           <span className="block truncate text-xs text-(--muted)">

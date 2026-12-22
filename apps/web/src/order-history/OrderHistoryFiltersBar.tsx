@@ -126,7 +126,7 @@ export function OrderHistoryFiltersBar({
             onClick={() => setFiltersOpen((open) => !open)}
             className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs md:text-sm font-medium transition-colors cursor-pointer ${
               filtersOpen || activeFilterCount > 0
-                ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--card-surface))] text-(--accent)"
+                ? "border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--card-surface))] text-(--accent-ink,var(--accent))"
                 : "border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] text-(--muted) hover:bg-(--hover) hover:text-(--text)"
             }`}
           >

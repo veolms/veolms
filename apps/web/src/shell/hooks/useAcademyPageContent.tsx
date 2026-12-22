@@ -753,7 +753,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading orders"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -775,7 +778,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading order history"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >

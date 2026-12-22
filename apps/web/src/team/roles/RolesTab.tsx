@@ -39,11 +39,11 @@ function RoleListItem({
         type="button"
         aria-current={active ? "true" : undefined}
         onClick={onSelect}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${active ? "bg-(--accent)/12 font-semibold text-(--accent)" : "font-medium text-(--text) hover:bg-(--hover)"}`}
+        className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${active ? "bg-(--accent)/12 font-semibold text-(--accent-ink,var(--accent))" : "font-medium text-(--text) hover:bg-(--hover)"}`}
       >
         <span className="truncate">{roleLabel(role.name)}</span>
         <span
-          className={`${chipClassName} shrink-0 tabular-nums ${active ? "text-(--accent)!" : "text-(--muted)!"}`}
+          className={`${chipClassName} shrink-0 tabular-nums ${active ? "text-(--accent-ink,var(--accent))!" : "text-(--muted)!"}`}
         >
           {countOfferedPermissions(role.permissions)}
         </span>
@@ -171,7 +171,7 @@ export function RolesTab({
             <button
               type="button"
               onClick={() => setEditor({ mode: "create" })}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-(--accent) hover:bg-(--hover)"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
             >
               <Plus size={14} weight="bold" />
               Custom role

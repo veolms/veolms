@@ -263,13 +263,13 @@ export function OrderHistoryTable({
                     <ArrowDown
                       size={13}
                       weight="bold"
-                      className="text-(--accent)"
+                      className="text-(--accent-ink,var(--accent))"
                     />
                   ) : (
                     <ArrowUp
                       size={13}
                       weight="bold"
-                      className="text-(--accent)"
+                      className="text-(--accent-ink,var(--accent))"
                     />
                   )}
                 </button>

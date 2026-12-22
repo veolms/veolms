@@ -36,7 +36,7 @@ export function MyCertificatesPage() {
           <button
             type="button"
             onClick={() => void certificates.refetch()}
-            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Try again
           </button>

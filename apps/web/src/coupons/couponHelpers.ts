@@ -43,7 +43,7 @@ export function couponStatusClass(status: CouponStatus) {
     return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
   }
   if (status === "scheduled") {
-    return "bg-(--accent)/12 text-(--accent) border border-(--accent)/20";
+    return "bg-(--accent)/12 text-(--accent-ink,var(--accent)) border border-(--accent)/20";
   }
   if (status === "expired") {
     return "bg-rose-500/12 text-rose-500 border border-rose-500/20";

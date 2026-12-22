@@ -71,7 +71,7 @@ export function CoverThumb({
   ) : (
     <div
       aria-hidden="true"
-      className="flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent) sm:w-28"
+      className="flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:w-28"
       title={title}
     >
       <VideoConference size={24} weight="duotone" />
@@ -102,7 +102,7 @@ export function WorkshopsAdminList({
     const copy = EMPTY_COPY[tab];
     return (
       <div className="grid place-items-center p-6 text-center sm:p-12">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent) sm:size-11">
+        <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:size-11">
           <VideoConference size={22} weight="bold" />
         </span>
         <h3 className="mt-3 text-sm font-semibold">{copy.title}</h3>
@@ -196,7 +196,7 @@ export function WorkshopsAdminList({
                 ) : (
                   <span />
                 )}
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-(--accent)">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-(--accent-ink,var(--accent))">
                   {workshop.kind === "meeting"
                     ? workshop.live
                       ? "Live · Open"

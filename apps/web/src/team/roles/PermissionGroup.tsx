@@ -76,13 +76,13 @@ export function PermissionGroup({
           <button
             type="button"
             onClick={() => onSelectAll(keys, !allHeld)}
-            className="cursor-pointer rounded-md px-1.5 py-0.5 text-xs font-semibold text-(--accent) transition-colors hover:bg-(--accent)/10"
+            className="cursor-pointer rounded-md px-1.5 py-0.5 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--accent)/10"
           >
             {allHeld ? "Clear" : "Select all"}
           </button>
         )}
         <span
-          className={`${chipClassName} tabular-nums ${held > 0 ? "text-(--accent)!" : "text-(--muted)!"}`}
+          className={`${chipClassName} tabular-nums ${held > 0 ? "text-(--accent-ink,var(--accent))!" : "text-(--muted)!"}`}
         >
           {held}/{keys.length}
         </span>
@@ -102,7 +102,7 @@ export function PermissionGroup({
                     <Check
                       size={14}
                       weight="bold"
-                      className="mt-0.5 shrink-0 text-(--accent)"
+                      className="mt-0.5 shrink-0 text-(--accent-ink,var(--accent))"
                     />
                   ) : (
                     <span className="mt-1.5 h-0.5 w-3 shrink-0 rounded bg-[color-mix(in_srgb,var(--text)_22%,transparent)]" />
@@ -147,7 +147,7 @@ export function PermissionGroup({
                       {entry.label}
                     </span>
                     <span
-                      className={`block text-xs ${!checked && needs && !locked ? "text-(--accent)" : "text-(--muted)"}`}
+                      className={`block text-xs ${!checked && needs && !locked ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
                     >
                       {needed
                         ? "Needed by another permission you ticked"

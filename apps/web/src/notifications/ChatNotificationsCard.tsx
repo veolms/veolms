@@ -58,7 +58,7 @@ export function ChatNotificationsCard({
       <ChatsCircle
         size={20}
         weight="fill"
-        className="shrink-0 text-(--accent)"
+        className="shrink-0 text-(--accent-ink,var(--accent))"
         aria-hidden="true"
       />
       <p className="m-0 min-w-0 flex-1 text-[13px] leading-snug text-(--text-secondary)">

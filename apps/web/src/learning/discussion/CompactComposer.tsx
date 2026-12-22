@@ -213,7 +213,7 @@ export function CompactComposer({
         // It is pinned to the box's centre: left to the grid, the oversized
         // mark was laid at the box's top-left corner, 6px off each way.
         <span
-          className={`pointer-events-none relative shrink-0 text-(--accent) ${avatarSize}`}
+          className={`pointer-events-none relative shrink-0 text-(--accent-ink,var(--accent)) ${avatarSize}`}
           aria-hidden="true"
         >
           <GuestProfileIcon

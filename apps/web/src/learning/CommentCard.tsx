@@ -1130,7 +1130,7 @@ export const CommentCard = React.memo(function CommentCard({
                         toggleReplies();
                       }}
                       aria-expanded={repliesOpen}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
                     >
                       View {replyCount} {replyCount === 1 ? "reply" : "replies"}
                       <CaretDown

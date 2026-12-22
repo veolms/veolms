@@ -123,7 +123,7 @@ export function OrderHistoryPage({
         />
 
         <span
-          className="inline-flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent)"
+          className="inline-flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent-ink,var(--accent))"
           aria-hidden="true"
         >
           <Receipt size={26} weight="duotone" />
@@ -150,7 +150,7 @@ export function OrderHistoryPage({
           <ElevatedCard as="div" className="grid min-h-72 place-items-center">
             <CircleNotch
               size={32}
-              className="animate-spin text-(--accent)"
+              className="animate-spin text-(--accent-ink,var(--accent))"
               aria-label="Loading"
             />
           </ElevatedCard>
@@ -200,7 +200,7 @@ export function OrderHistoryPage({
                     <span className="inline-flex items-center">
                       <CircleNotch
                         size={15}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                         aria-hidden="true"
                       />
                     </span>
@@ -235,7 +235,7 @@ export function OrderHistoryPage({
             }}
           >
             <div
-              className="mb-4 flex size-14 sm:size-16 items-center justify-center rounded-2xl sm:rounded-[20px] border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-strong))] text-(--accent) shadow-[0_12px_24px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)]"
+              className="mb-4 flex size-14 sm:size-16 items-center justify-center rounded-2xl sm:rounded-[20px] border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-strong))] text-(--accent-ink,var(--accent)) shadow-[0_12px_24px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)]"
               aria-hidden="true"
             >
               <Receipt size={30} weight="duotone" />

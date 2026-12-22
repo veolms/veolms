@@ -149,7 +149,7 @@ export function CourseSupportAmountPicker({
               key="custom-input-pill"
               className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-(--accent) bg-[color-mix(in_srgb,var(--surface-strong)_85%,var(--canvas))] px-2.5 transition-all focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
             >
-              <span className="text-xs font-bold text-(--accent)">
+              <span className="text-xs font-bold text-(--accent-ink,var(--accent))">
                 {getCurrencySymbol(currency)}
               </span>
               <input

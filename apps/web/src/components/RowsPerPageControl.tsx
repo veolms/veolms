@@ -118,7 +118,7 @@ export function RowsPerPageControl({
                 onClick={() => pickPreset(preset)}
                 className={`flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
                   active
-                    ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)"
+                    ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))"
                     : "text-(--text) hover:bg-(--hover)"
                 }`}
               >
@@ -142,7 +142,7 @@ export function RowsPerPageControl({
             }}
             className={`flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
               isCustomActive
-                ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)"
+                ? "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))"
                 : "text-(--text) hover:bg-(--hover)"
             }`}
           >

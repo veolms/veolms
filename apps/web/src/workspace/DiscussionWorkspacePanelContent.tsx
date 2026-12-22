@@ -83,7 +83,7 @@ const ghostIconButtonClasses =
 function RoleBadge({ role }: { role?: string }) {
   if (role !== "Instructor") return null;
   return (
-    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent) uppercase">
+    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
       {role}
     </span>
   );
@@ -1382,7 +1382,7 @@ export function DiscussionPanelContent({
                   type="button"
                   onClick={() => void replies.fetchNextPage()}
                   disabled={replies.isFetchingNextPage}
-                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {replies.isFetchingNextPage
                     ? "Loading…"

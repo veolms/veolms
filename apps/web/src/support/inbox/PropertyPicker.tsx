@@ -216,7 +216,7 @@ export function PropertyPicker<Value extends string>({
                       size={15}
                       weight="bold"
                       aria-hidden="true"
-                      className="shrink-0 text-(--accent)"
+                      className="shrink-0 text-(--accent-ink,var(--accent))"
                     />
                   ) : option.shortcut ? (
                     <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 font-sans text-[0.68rem] font-semibold text-(--muted)">

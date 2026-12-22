@@ -125,7 +125,7 @@ export function DateRangeControl({
                     onRangeChange(quick);
                     setOpen(false);
                   }}
-                  className={`rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${range === quick ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent)" : "text-(--text) hover:bg-(--hover)"}`}
+                  className={`rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${range === quick ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent-ink,var(--accent))" : "text-(--text) hover:bg-(--hover)"}`}
                 >
                   {dateRangeLabel(quick)}
                 </button>

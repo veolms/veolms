@@ -181,7 +181,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           </span>
           <Link
             to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
-            className="font-semibold text-(--accent) hover:underline"
+            className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Show all tasks
           </Link>
@@ -284,7 +284,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
             <button
               type="button"
               onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
@@ -297,7 +297,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
             <Tray
               size={36}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">No tasks here</p>
@@ -455,7 +455,7 @@ export function TasksAccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

@@ -163,7 +163,7 @@ export function NotificationCard({
           className={`whitespace-nowrap pr-2 pt-0.5 text-xs ${
             notification.isRead
               ? "text-(--text-secondary)"
-              : "font-semibold text-(--accent)"
+              : "font-semibold text-(--accent-ink,var(--accent))"
           }`}
           title={notification.fullTimestamp}
         >

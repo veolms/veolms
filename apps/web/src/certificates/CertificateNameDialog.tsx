@@ -134,7 +134,7 @@ export function CertificateNameDialog({
         </p>
         <Link
           to={PROFILE_SETTINGS_PATH}
-          className="mt-1 inline-flex items-center gap-1 text-[0.82rem] font-semibold text-(--accent) no-underline hover:underline"
+          className="mt-1 inline-flex items-center gap-1 text-[0.82rem] font-semibold text-(--accent-ink,var(--accent)) no-underline hover:underline"
         >
           Edit your profile name
           <ArrowRight size={13} weight="bold" aria-hidden="true" />

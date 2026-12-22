@@ -259,7 +259,7 @@ export function LessonPlayerSlot({
         </div>
       ) : isDedicatedQuizLesson && !hasLessonQuiz(selectedLesson) ? (
         <div className="w-full max-w-4xl mx-auto p-8 sm:p-12 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
             <Exam size={28} weight="duotone" />
           </div>
           <h2 className="text-base font-semibold text-(--text)">

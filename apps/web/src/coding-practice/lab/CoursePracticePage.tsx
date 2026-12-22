@@ -84,7 +84,7 @@ export function CoursePracticePage() {
             are on your{" "}
             <Link
               to="/progress#coding-practice"
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Progress
             </Link>

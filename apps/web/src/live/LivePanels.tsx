@@ -350,7 +350,7 @@ function SectionTitle({
   );
 }
 
-const textAction = `inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[12px] font-semibold text-(--accent) transition-colors hover:bg-(--accent)/10 ${focusRing}`;
+const textAction = `inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[12px] font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--accent)/10 ${focusRing}`;
 
 /** A pill button over the people list (Mute all, Cameras off). */
 const pillAction = `inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-(--surface-strong) px-3 text-[12.5px] font-semibold text-(--text) ring-1 ring-(--border) transition-colors ring-inset hover:bg-(--hover) ${focusRing}`;
@@ -436,7 +436,7 @@ function DeviceButton({
 
 function RoleChip({ children }: { children: ReactNode }) {
   return (
-    <span className="shrink-0 rounded-md bg-(--accent)/12 px-1.5 text-[11px] leading-4.5 font-semibold text-(--accent)">
+    <span className="shrink-0 rounded-md bg-(--accent)/12 px-1.5 text-[11px] leading-4.5 font-semibold text-(--accent-ink,var(--accent))">
       {children}
     </span>
   );
@@ -664,7 +664,7 @@ export function LivePeoplePanel({
                     ) : null
                   }
                 >
-                  <span className="inline-flex h-7 items-center gap-1 rounded-full bg-(--accent)/12 px-2 text-[12px] font-semibold text-(--accent)">
+                  <span className="inline-flex h-7 items-center gap-1 rounded-full bg-(--accent)/12 px-2 text-[12px] font-semibold text-(--accent-ink,var(--accent))">
                     <HandPalm size={14} weight="fill" />
                     {index + 1}
                   </span>
@@ -736,7 +736,7 @@ export function LivePeoplePanel({
                         <PushPin
                           size={13}
                           weight="fill"
-                          className="shrink-0 text-(--accent)"
+                          className="shrink-0 text-(--accent-ink,var(--accent))"
                           aria-label="Pinned"
                         />
                       ) : null}
@@ -909,7 +909,7 @@ function MessageText({ text, mine }: { text: string; mine: boolean }) {
             href={part}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            className={`break-all underline underline-offset-2 ${mine ? "text-(--on-accent)" : "text-(--accent)"}`}
+            className={`break-all underline underline-offset-2 ${mine ? "text-(--on-accent)" : "text-(--accent-ink,var(--accent))"}`}
           >
             {part}
           </a>
@@ -1086,7 +1086,7 @@ function ChatMessage({
                   onClick={() => void controller.reactToChat(message.id, emoji)}
                   className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2 text-[12px] font-semibold tabular-nums transition-colors ${
                     reacted
-                      ? "bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/50"
+                      ? "bg-(--accent)/15 text-(--accent-ink,var(--accent)) ring-1 ring-(--accent)/50"
                       : "bg-(--surface-strong) text-(--muted) ring-1 ring-(--border) hover:text-(--text)"
                   }`}
                 >
@@ -1202,7 +1202,7 @@ export function LiveChatPanel({
       >
         {count === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent) ring-1 ring-(--accent)/25">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent-ink,var(--accent)) ring-1 ring-(--accent)/25">
               <ChatsCircle size={26} weight="duotone" />
             </span>
             <p className="m-0 text-sm font-semibold">No messages yet</p>
@@ -1629,7 +1629,11 @@ export function LiveHostPanel({
                 }}
                 className={`flex h-11 cursor-pointer items-center gap-3 rounded-2xl bg-(--surface-strong) px-3 text-left text-sm font-medium hover:bg-(--hover) ${focusRing}`}
               >
-                <Check size={18} weight="bold" className="text-(--accent)" />
+                <Check
+                  size={18}
+                  weight="bold"
+                  className="text-(--accent-ink,var(--accent))"
+                />
                 <span className="flex-1">Admit everyone waiting</span>
                 <span className="text-(--muted) tabular-nums">
                   {asks.length}
@@ -1642,7 +1646,11 @@ export function LiveHostPanel({
                 onClick={() => void controller.lowerAllHands()}
                 className={`flex h-11 cursor-pointer items-center gap-3 rounded-2xl bg-(--surface-strong) px-3 text-left text-sm font-medium hover:bg-(--hover) ${focusRing}`}
               >
-                <HandPalm size={18} weight="bold" className="text-(--accent)" />
+                <HandPalm
+                  size={18}
+                  weight="bold"
+                  className="text-(--accent-ink,var(--accent))"
+                />
                 <span className="flex-1">Lower all hands</span>
                 <span className="text-(--muted) tabular-nums">{hands}</span>
               </button>

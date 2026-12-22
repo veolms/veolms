@@ -346,7 +346,7 @@ export function AvatarStylePicker({
                   >
                     <CircleNotch
                       size={32}
-                      className="animate-spin text-(--accent)"
+                      className="animate-spin text-(--accent-ink,var(--accent))"
                     />
                   </div>
                 )}
@@ -373,7 +373,7 @@ export function AvatarStylePicker({
                 <>
                   <CircleNotch
                     size={13}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                     aria-hidden="true"
                   />
                   Shuffling...

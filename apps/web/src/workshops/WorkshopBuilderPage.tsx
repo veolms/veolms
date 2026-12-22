@@ -71,7 +71,7 @@ export interface WorkshopBuilderPageProps {
 }
 
 function RequiredMark() {
-  return <span className="text-(--accent)"> *</span>;
+  return <span className="text-(--accent-ink,var(--accent))"> *</span>;
 }
 
 function FieldLabel({

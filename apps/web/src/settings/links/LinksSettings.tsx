@@ -101,7 +101,7 @@ export function LinksSettings({
     <div className="flex flex-col gap-5" aria-label="Links">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent)">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             <LinkSimple size={22} weight="duotone" aria-hidden />
           </span>
           <div>
@@ -129,7 +129,11 @@ export function LinksSettings({
           as="div"
           className="flex flex-col items-center gap-3 px-6 py-10 text-center"
         >
-          <LinkSimple size={32} weight="duotone" className="text-(--accent)" />
+          <LinkSimple
+            size={32}
+            weight="duotone"
+            className="text-(--accent-ink,var(--accent))"
+          />
           <p className="text-sm text-(--muted)">
             No links yet. Make one such as /nodejs for a course&apos;s syllabus.
           </p>

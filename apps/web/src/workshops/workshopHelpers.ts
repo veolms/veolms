@@ -62,7 +62,7 @@ export function workshopStatusLabel(status: WorkshopDisplayStatus): string {
 export function workshopStatusClass(status: WorkshopDisplayStatus): string {
   switch (status) {
     case "upcoming":
-      return "bg-(--accent)/12 text-(--accent) border border-(--accent)/20";
+      return "bg-(--accent)/12 text-(--accent-ink,var(--accent)) border border-(--accent)/20";
     case "live":
       return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
     case "cancelled":

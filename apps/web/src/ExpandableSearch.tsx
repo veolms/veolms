@@ -116,7 +116,7 @@ export function ExpandableSearch({
     : "";
   const foregroundClass = overlay
     ? "text-white/80 hover:text-white active:text-white"
-    : "text-(--text) hover:text-(--accent) active:text-(--accent-hover)";
+    : "text-(--text) hover:text-(--accent-ink,var(--accent)) active:text-(--accent-hover)";
   const fieldClass = overlay
     ? "bg-[rgba(5,10,20,0.58)] text-white focus-within:bg-[rgba(5,10,20,0.76)]"
     : "bg-[color-mix(in_srgb,var(--surface)_72%,transparent)] text-(--muted) focus-within:bg-(--surface-strong)";

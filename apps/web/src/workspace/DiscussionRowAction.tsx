@@ -39,7 +39,7 @@ export function DiscussionRowAction({
             ? "text-(--accent-ink,var(--accent))"
             : "text-(--muted) hover:text-(--text)"
           : pressed
-            ? "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)"
+            ? "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))"
             : "text-(--muted) hover:bg-(--hover) hover:text-(--text)"
       }`}
     >

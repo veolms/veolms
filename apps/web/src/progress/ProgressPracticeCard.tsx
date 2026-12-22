@@ -115,7 +115,7 @@ export function ProgressPracticeCard() {
                         className="h-9 w-12 shrink-0 rounded-md object-cover sm:h-10 sm:w-16"
                       />
                     ) : (
-                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) sm:h-10 sm:w-16">
+                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent)) sm:h-10 sm:w-16">
                         <CodeGlyph size={18} weight="bold" aria-hidden="true" />
                       </span>
                     )}

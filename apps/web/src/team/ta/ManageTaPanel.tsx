@@ -550,7 +550,7 @@ function AdminSignInCard({
       className="rounded-xl border border-(--accent)/25 bg-(--accent)/6 p-4"
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
           <SignIn size={18} weight="bold" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
@@ -563,7 +563,7 @@ function AdminSignInCard({
             </h3>
             {open ? (
               <span
-                className="inline-flex items-center gap-1 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[11px] font-semibold text-(--accent) tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[11px] font-semibold text-(--accent-ink,var(--accent)) tabular-nums"
                 aria-label={`${formatLeft(left)} left`}
               >
                 <Timer size={12} weight="bold" aria-hidden="true" />
@@ -616,7 +616,7 @@ function AdminSignInCard({
                 key={step}
                 className="flex items-start gap-2.5 text-xs leading-relaxed text-(--text-secondary)"
               >
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-[11px] font-bold text-(--accent-ink,var(--accent))">
                   {index + 1}
                 </span>
                 <span className="pt-0.5">{step}</span>
@@ -727,7 +727,7 @@ function RelinkPicker({
                     {user.email}
                   </span>
                 </span>
-                <span className="text-xs font-semibold text-(--accent)">
+                <span className="text-xs font-semibold text-(--accent-ink,var(--accent))">
                   Link
                 </span>
               </button>

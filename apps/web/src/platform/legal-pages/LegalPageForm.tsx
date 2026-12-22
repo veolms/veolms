@@ -260,7 +260,7 @@ function LegalPageDraftForm({
   const tabClass = (active: boolean) =>
     `flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[0.82rem] font-bold transition-colors ${
       active
-        ? "border-(--accent) text-(--accent)"
+        ? "border-(--accent) text-(--accent-ink,var(--accent))"
         : "border-transparent text-(--muted) hover:text-(--text)"
     }`;
 
@@ -304,7 +304,7 @@ function LegalPageDraftForm({
           <p className="text-xs font-medium text-(--muted)">
             Search result preview
           </p>
-          <p className="mt-1.5 truncate text-[15px] font-semibold text-(--accent)">
+          <p className="mt-1.5 truncate text-[15px] font-semibold text-(--accent-ink,var(--accent))">
             {draft.title || "Page title"}
           </p>
           <p className="truncate text-xs text-(--muted)">

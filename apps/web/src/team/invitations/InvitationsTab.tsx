@@ -49,7 +49,7 @@ const FILTERS = [
 type Filter = (typeof FILTERS)[number]["id"];
 
 const TONES: Record<InvitationTone, { text: string; bar: string }> = {
-  pending: { text: "text-(--accent)", bar: "bg-(--accent)" },
+  pending: { text: "text-(--accent-ink,var(--accent))", bar: "bg-(--accent)" },
   soon: { text: "text-orange-400", bar: "bg-orange-400" },
   accepted: { text: "text-emerald-400", bar: "bg-emerald-400" },
   muted: { text: "text-(--muted)", bar: "bg-(--muted)" },
@@ -248,7 +248,7 @@ export function InvitationsTab({
                   className={`grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent) shadow-xs">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent-ink,var(--accent)) shadow-xs">
                       <EnvelopeSimple size={16} weight="duotone" />
                     </span>
                     <span className="min-w-0">

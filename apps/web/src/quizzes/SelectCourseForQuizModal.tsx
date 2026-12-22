@@ -136,7 +136,7 @@ export function SelectCourseForQuizModal({
         <div className="flex items-start justify-between gap-4 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] pb-4">
           <div className="flex min-w-0 items-center gap-3">
             <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             >
               <PuzzlePiece size={22} weight="duotone" />
@@ -194,7 +194,7 @@ export function SelectCourseForQuizModal({
             />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent) mb-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent-ink,var(--accent)) mb-3">
                 <BookOpen size={24} weight="duotone" />
               </div>
               <h4 className="text-sm font-semibold text-(--text) mb-1">

@@ -102,7 +102,7 @@ function StateMark({ state }: { state: "running" | "done" | "failed" }) {
     return (
       <CircleNotch
         size={14}
-        className="shrink-0 animate-spin text-(--accent) motion-reduce:animate-none"
+        className="shrink-0 animate-spin text-(--accent-ink,var(--accent)) motion-reduce:animate-none"
         aria-label="running"
       />
     );
@@ -317,7 +317,7 @@ function PlanList({ block }: { block: AssistantPlanBlock }) {
             ) : item.state === "active" ? (
               <CircleNotch
                 size={16}
-                className="mt-px shrink-0 animate-spin text-(--accent) motion-reduce:animate-none"
+                className="mt-px shrink-0 animate-spin text-(--accent-ink,var(--accent)) motion-reduce:animate-none"
                 aria-hidden="true"
               />
             ) : (
@@ -541,7 +541,7 @@ export function AssistantBlocksReply({
         {working && !stopping ? (
           <CircleNotch
             size={13}
-            className="shrink-0 animate-spin text-(--accent) motion-reduce:animate-none"
+            className="shrink-0 animate-spin text-(--accent-ink,var(--accent)) motion-reduce:animate-none"
             aria-hidden="true"
           />
         ) : finished && card.state === "done" ? (

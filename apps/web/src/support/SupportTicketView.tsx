@@ -105,7 +105,7 @@ export function SupportTicketView({
             {staff && ticket.requester.email ? (
               <a
                 href={`mailto:${ticket.requester.email}`}
-                className="block truncate text-xs text-(--muted) hover:text-(--accent)"
+                className="block truncate text-xs text-(--muted) hover:text-(--accent-ink,var(--accent))"
               >
                 {ticket.requester.email}
                 {ticket.kind === "feedback"
@@ -144,7 +144,7 @@ export function SupportTicketView({
               size={15}
               weight="duotone"
               aria-hidden="true"
-              className="shrink-0 text-(--accent)"
+              className="shrink-0 text-(--accent-ink,var(--accent))"
             />
             <span className="min-w-0 truncate">
               {ticket.kind === "problem" ? "Reported from " : "About "}
@@ -155,7 +155,7 @@ export function SupportTicketView({
             {isSitePath(ticket.pagePath) ? (
               <Link
                 to={ticket.pagePath}
-                className="ml-auto inline-flex shrink-0 items-center gap-1 font-semibold text-(--accent) hover:underline"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               >
                 Open
                 <ArrowSquareOut size={13} weight="bold" aria-hidden="true" />

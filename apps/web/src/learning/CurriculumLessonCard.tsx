@@ -56,14 +56,14 @@ function NowPlayingGlyph({
       <Icon
         size={15}
         weight="fill"
-        className={`text-(--accent) ${className}`}
+        className={`text-(--accent-ink,var(--accent)) ${className}`}
         aria-hidden="true"
       />
     );
   }
   return (
     <span
-      className={`flex size-3.5 items-end justify-center gap-[2.5px] text-(--accent) ${className}`}
+      className={`flex size-3.5 items-end justify-center gap-[2.5px] text-(--accent-ink,var(--accent)) ${className}`}
       aria-hidden="true"
     >
       {NOW_PLAYING_BARS.map((bar) => (

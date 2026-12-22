@@ -316,7 +316,7 @@ function EmptyState({
   return (
     <div className="flex min-h-72 flex-col items-center justify-center px-8 text-center">
       <div
-        className="mb-3 flex size-14 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)"
+        className="mb-3 flex size-14 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))"
         aria-hidden="true"
       >
         {icon}

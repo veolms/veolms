@@ -314,7 +314,7 @@ export function MembersTab({
           ) : canAssign ? (
             <button
               type="button"
-              className="cursor-pointer font-semibold text-(--accent) hover:underline"
+              className="cursor-pointer font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               onClick={onAddMember}
             >
               Add someone to start your team.
