@@ -67,8 +67,8 @@ const abilities = ({ isTeam, canMessage }: Listener) =>
 
 export const welcomeText = (who: Listener) =>
   who.isTeam
-    ? `Hi ${who.firstName}, I'm Veo Agent, your team bot. How may I help you? ${abilities(who)}`
-    : `Hi ${who.firstName}, I'm Veo Agent, your support bot. How may I help you? Tell me about a problem or share an idea. I'll create a support ticket and message you here when it's resolved.`;
+    ? `Hi ${who.firstName}, I'm Veo, your team bot. How may I help you? ${abilities(who)}`
+    : `Hi ${who.firstName}, I'm Veo, your support bot. How may I help you? Tell me about a problem or share an idea. I'll create a support ticket and message you here when it's resolved.`;
 
 const STUCK = "Still stuck? Tell me what happens and I'll send it to the team.";
 
