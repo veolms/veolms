@@ -22,6 +22,10 @@ const POPUP_LOCAL_PROPERTIES = [
   "--stack-shrink",
   "--stack-peek-offset",
   "--stack-height",
+  // Base UI writes these on the popup, and only the popup reads them.
+  "--drawer-height",
+  "--drawer-frontmost-height",
+  "--nested-drawers",
 ];
 /**
  * Base UI's own, as its DrawerPopup registers them when the first drawer
@@ -389,7 +393,7 @@ function DrawerContent({
             // Stack.
             "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
             // Transitions.
-            "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)]",
+            "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:transition-[transform,opacity,filter] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)]",
             // Axis: y. Full width: its content keeps clear of the cutout on
             // an iPhone held sideways (0 elsewhere). A transparent side
             // border its background paints under, so each sheet keeps its
