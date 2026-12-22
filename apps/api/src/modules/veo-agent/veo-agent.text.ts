@@ -95,7 +95,8 @@ export function messageRequest(
     body = words.slice(end).join(" ");
   }
   to = to.replace(/\s+(?:a\s+)?(?:message|msg)$/i, "").replace(/[.!?]+$/, "");
-  body = body.trim();
+  // The learner reads it: "his video is fixed" is "your video is fixed".
+  body = body.trim().replace(/^(?:his|her|their)\s+/i, "your ");
   return { to: to.trim(), body: body.charAt(0).toUpperCase() + body.slice(1) };
 }
 
