@@ -360,6 +360,46 @@ export const setupGoogleCallbackQuerySchema = z.object({
   ticket: z.string().min(1).max(600),
 });
 
+export const setupStorageProviderSchema = z.enum([
+  "veolms_media",
+  "s3",
+  "gcs",
+  "spaces",
+]);
+
+export const setupStatusResponseSchema = z.object({
+  setupCompleted: z.boolean(),
+  academyName: z.string().max(255),
+  idServiceAvailable: z.boolean(),
+  storageConfigured: z.boolean(),
+});
+
+export const setupStorageRequestSchema = z.object({
+  provider: setupStorageProviderSchema,
+  endpoint: z.string().trim().url().optional(),
+  region: z.string().trim().min(1).max(64),
+  bucket: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z0-9][a-z0-9.-]{1,62}$/,
+      "Bucket name must use lowercase letters, numbers, dots, and dashes.",
+    ),
+  accessKeyId: z.string().trim().min(1, "Access Key ID is required").max(255),
+  secretAccessKey: z
+    .string()
+    .trim()
+    .min(1, "Secret Access Key is required")
+    .max(512),
+  mediaconvertEndpoint: z.string().trim().url().optional(),
+});
+
+export const setupStorageResponseSchema = z.object({
+  message: z.string(),
+  provider: setupStorageProviderSchema,
+  bucket: z.string(),
+});
+
 export type OtpSendRequest = z.input<typeof otpSendRequestSchema>;
 export type OtpVerifyRequest = z.input<typeof otpVerifyRequestSchema>;
 export type PhoneVerificationSendRequest = z.input<
@@ -404,3 +444,7 @@ export type SetupTokenRequest = z.input<typeof setupTokenRequestSchema>;
 export type SetupGoogleCallbackQuery = z.input<
   typeof setupGoogleCallbackQuerySchema
 >;
+export type SetupStorageProvider = z.output<typeof setupStorageProviderSchema>;
+export type SetupStatusResponse = z.output<typeof setupStatusResponseSchema>;
+export type SetupStorageRequest = z.input<typeof setupStorageRequestSchema>;
+export type SetupStorageResponse = z.output<typeof setupStorageResponseSchema>;
