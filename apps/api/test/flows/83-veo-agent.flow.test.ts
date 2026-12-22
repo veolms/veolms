@@ -30,6 +30,7 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -103,8 +104,21 @@ function answer(
     ),
   });
   if (id === "complete") return pick(has(/^\W*$/) ? "vague" : "clear");
+  if (id === "topic") {
+    if (has(/^(hi|hello)\b/i)) return pick("greeting");
+    if (has(/^thanks\b/i)) return pick("thanks");
+    if (has(/certificate/i)) return pick("certificates");
+    if (has(/my tickets/i)) return pick("my_tickets");
+    return pick("other");
+  }
   if (id === "intent") {
-    if (has(/^(hi|hello|thanks)\b/i)) return pick("chat");
+    if (has(/^(tell|message)\b/i) && "message" in question.options) {
+      return pick("message");
+    }
+    if (has(/^(hi|hello|thanks)\b|certificate\?|my tickets|weather/i)) {
+      return pick("chat");
+    }
+    if (has(/idea|suggest/i)) return pick("support");
     if (has(/maybe|whatever/i)) {
       return {
         type: "choice",
@@ -170,7 +184,8 @@ type Card = {
   id: string;
   roomId: string;
   sourceSeq: number;
-  kind: "task" | "ticket" | "ask";
+  messageSeq: number | null;
+  kind: "task" | "ticket" | "ask" | "message";
   state: string;
   draft: Record<string, unknown> | null;
   question: {
@@ -234,7 +249,11 @@ async function waitFor(
     const cards = (await cardsOf(client, roomId)).filter(
       (card) => card.sourceSeq === seq,
     );
-    if (cards.length >= count) return cards;
+    // Its chat message is written just after the card: wait for both, as the
+    // page only draws a card that has one.
+    if (cards.length >= count && cards.every((card) => card.messageSeq)) {
+      return cards;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.fail("the agent made no card");
@@ -491,7 +510,9 @@ await test("casual chat makes no card", async () => {
     }>(await ann.client.get(`/v1/chat/rooms/${annRoom}/messages`)).messages;
     if (
       messages.some(
-        (m) => m.sender.id === VEO_AGENT_USER_ID && /Hi!/.test(m.body),
+        (m) =>
+          m.sender.id === VEO_AGENT_USER_ID &&
+          /Hi Ann, how may I help you/.test(m.body),
       )
     )
       break;
@@ -537,7 +558,7 @@ await test("a photo with no caption is not read: the agent asks for words, no AI
       messages: Array<{ body: string; sender: { id: string } }>;
     }>(await ann.client.get(`/v1/chat/rooms/${annRoom}/messages`)).messages;
     said = messages.some(
-      (m) => m.sender.id === VEO_AGENT_USER_ID && /caption/.test(m.body),
+      (m) => m.sender.id === VEO_AGENT_USER_ID && /in a few words/.test(m.body),
     );
     if (!said) await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -761,4 +782,305 @@ await test("the per-person limit stops a flood, with a plain reply", async () =>
     0,
   );
 });
+// ------------------------------------------------------------ the chatbot
+
+async function person(label: string, name: string) {
+  const made = await signedUpLearner(flow, label);
+  await flow.database
+    .updateTable("users")
+    .set({ display_name: name })
+    .where("id", "=", made.userId)
+    .execute();
+  return made;
+}
+
+async function agentSaid(client: FlowClient, roomId: string) {
+  return ok<{ messages: Array<{ body: string; sender: { id: string } }> }>(
+    await client.get(`/v1/chat/rooms/${roomId}/messages`),
+  )
+    .messages.filter((message) => message.sender.id === VEO_AGENT_USER_ID)
+    .map((message) => message.body);
+}
+
+/** Sends, then waits for the agent to say something that matches. */
+async function hears(
+  client: FlowClient,
+  roomId: string,
+  body: string,
+  expected: RegExp,
+) {
+  const before = (await agentSaid(client, roomId)).length;
+  await write(client, roomId, body);
+  for (let wait = 0; wait < 100; wait += 1) {
+    const reply = (await agentSaid(client, roomId))
+      .slice(before)
+      .find((one) => expected.test(one));
+    if (reply) return reply;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(`the agent never said ${expected}`);
+}
+
+const lena = await person("valena", "Lena Roy");
+let lenaRoom = "";
+
+await test("a learner is greeted by name, helped with a how-to and told their tickets", async () => {
+  lenaRoom = await openChat(lena.client);
+  const [welcome] = await agentSaid(lena.client, lenaRoom);
+  assert.match(welcome!, /^Hi Lena, I'm Veo Agent, your support bot\./);
+  await hears(lena.client, lenaRoom, "hello", /Hi Lena, how may I help you/);
+  await hears(
+    lena.client,
+    lenaRoom,
+    "Where is my certificate?",
+    /\/certificates\n.*Still stuck\?/s,
+  );
+  await hears(
+    lena.client,
+    lenaRoom,
+    "Show my tickets",
+    /no open support tickets/,
+  );
+  assert.equal((await cardsOf(lena.client, lenaRoom)).length, 0);
+});
+
+await test("a question it cannot answer is offered to the team, then listed", async () => {
+  const [ask] = await turn(
+    lena.client,
+    lenaRoom,
+    "What is the weather like for the workshop",
+  );
+  assert.equal(ask!.state, "needs_input");
+  assert.match(ask!.question!.text, /I don't have an answer for that/);
+  assert.deepEqual(
+    ask!.question!.options.map((option) => option.label),
+    ["Send to support", "No thanks"],
+  );
+  const card = ok<{ card: Card }>(
+    await post(lena.client, `${ask!.id}/answer`, { optionId: "support" }),
+  ).card;
+  assert.equal(card.kind, "ticket");
+  ok(await post(lena.client, `${card.id}/confirm`));
+  await hears(lena.client, lenaRoom, "Show my tickets", /#\d+ .*\/support\//s);
+});
+
+await test("a feature request is an idea for the team to review", async () => {
+  const [card] = await turn(
+    lena.client,
+    lenaRoom,
+    "I have an idea: add a dark mode to the player",
+  );
+  assert.equal(card!.kind, "ticket");
+  assert.equal(card!.draft?.ticketKind, "feedback");
+  assert.equal(card!.draft?.category, "idea");
+  ok(await post(lena.client, `${card!.id}/confirm`));
+  const said = await agentSaid(lena.client, lenaRoom);
+  assert.ok(
+    said.some((one) => /Your idea is with the team for review/.test(one)),
+  );
+});
+
+await test("a photo sent first goes with the words that follow", async () => {
+  const fileSeq = await writeWithImage(ann.client, annRoom, "");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await write(ann.client, annRoom, "create this task for Rahul");
+  const [card] = await waitFor(ann.client, annRoom, fileSeq);
+  assert.equal(card!.kind, "task");
+  assert.equal(card!.draft?.title, "Photo from Ann Archer");
+  assert.equal(card!.draft?.attachmentCount, 1);
+  const made = ok<{ card: Card }>(
+    await post(ann.client, `${card!.id}/confirm`),
+  ).card;
+  const task = ok<Record<string, unknown>>(
+    await ann.client.get(`/v1/tasks/${made.result!.id}`),
+  );
+  assert.match(JSON.stringify(task), /screen\.png/);
+});
+
+// ------------------------------------------------------ messages to learners
+
+const karan = await person("vakaran", "Karan Mehta");
+const priyaNair = await person("vapriyan", "Priya Nair");
+const priyaShah = await person("vapriyas", "Priya Shah");
+const meera = await person("vameera", "Meera Iyer");
+const teacher = await person("vateacher", "Tara Teacher");
+await grantPlatformRole(flow.database, {
+  userId: teacher.userId,
+  roleId: SYSTEM_ROLES.instructor.id,
+});
+const course = await createCourse(flow, { pricing: "free" });
+await flow.database
+  .updateTable("courses")
+  .set({ creator_id: teacher.userId })
+  .where("id", "=", course.id)
+  .execute();
+await enrollForFree(meera.client, course);
+
+const received = async (client: FlowClient) =>
+  (await agentSaid(client, await openChat(client))).filter((one) =>
+    one.startsWith("Message from"),
+  );
+type Draft = { to: { id: string }; text: string };
+
+await test("a team member writes to a learner; a double Send delivers once", async () => {
+  const room = await openChat(admin);
+  const [card] = await turn(
+    admin,
+    room,
+    "Tell Karan Mehta that your video is fixed",
+  );
+  assert.equal(card!.kind, "message");
+  const draft = card!.draft as Draft;
+  assert.equal(draft.to.id, karan.userId);
+  assert.equal(draft.text, "Your video is fixed");
+  assert.equal((await received(karan.client)).length, 0, "nothing before Send");
+  ok(
+    await admin.patch(`/v1/veo-agent/cards/${card!.id}`, {
+      description: "Your video is fixed now",
+    }),
+  );
+  const [first, second] = await Promise.all([
+    post<{ card: Card }>(admin, `${card!.id}/confirm`),
+    post<{ card: Card }>(admin, `${card!.id}/confirm`),
+  ]);
+  assert.equal(ok<{ card: Card }>(first).card.state, "confirmed");
+  assert.equal(ok<{ card: Card }>(second).card.undoUntil, null);
+  const got = await received(karan.client);
+  assert.equal(got.length, 1);
+  assert.match(got[0]!, /^Message from .+ team:\n\nYour video is fixed now$/);
+  assert.equal((await post(admin, `${card!.id}/undo`)).status, 409);
+});
+
+await test("several matches are offered, none is asked for, missing words are asked for", async () => {
+  const room = await openChat(admin);
+  const [several] = await turn(admin, room, "Tell Priya that class is at 5");
+  assert.deepEqual(
+    several!.question!.options.map((option) => option.id).sort(),
+    [priyaNair.userId, priyaShah.userId].sort(),
+  );
+  assert.doesNotMatch(JSON.stringify(several!.question), /@example|\.test"/);
+  const chosen = ok<{ card: Card }>(
+    await post(admin, `${several!.id}/answer`, {
+      optionId: priyaShah.userId,
+    }),
+  ).card;
+  assert.equal((chosen.draft as Draft).to.id, priyaShah.userId);
+
+  const [none] = await turn(admin, room, "Tell Zorbo Qux that hello");
+  assert.match(none!.question!.text, /couldn't find a learner/);
+  const [found] = await turn(admin, room, "Karan Mehta");
+  assert.equal((found!.draft as Draft).to.id, karan.userId);
+  assert.equal((found!.draft as Draft).text, "Hello");
+
+  const [empty] = await turn(admin, room, "message Karan Mehta");
+  assert.equal(empty!.question!.text, "What should I tell Karan Mehta?");
+  const [worded] = await turn(admin, room, "See you on Monday");
+  assert.equal((worded!.draft as Draft).text, "See you on Monday");
+});
+
+await test("an instructor reaches only their own learners, checked again at Send", async () => {
+  const room = await openChat(teacher.client);
+  const [stranger] = await turn(
+    teacher.client,
+    room,
+    "Tell Priya Nair that hello",
+  );
+  assert.equal(stranger!.state, "needs_input");
+  assert.deepEqual(stranger!.question!.options, []);
+  const [mine] = await turn(
+    teacher.client,
+    room,
+    "Tell Meera Iyer that see you in class",
+  );
+  assert.equal((mine!.draft as Draft).to.id, meera.userId);
+  await flow.database
+    .insertInto("chat_user_blocks")
+    .values({ blocker_id: meera.userId, blocked_id: teacher.userId })
+    .execute();
+  assert.equal((await post(teacher.client, `${mine!.id}/confirm`)).status, 403);
+  assert.equal((await received(meera.client)).length, 0);
+});
+
+await test("a learner can never make a task or send a message, whatever they call", async () => {
+  const [spoken] = await turn(
+    lena.client,
+    lenaRoom,
+    "Tell Karan Mehta that hi",
+  );
+  assert.notEqual(spoken!.kind, "message");
+
+  const drafts = {
+    task: {
+      kind: "task",
+      title: "Sneaky",
+      description: "Sneaky",
+      assignee: null,
+      category: "other",
+      priority: "low",
+      dueOn: null,
+      unsure: [],
+      duplicate: null,
+      withFiles: false,
+      attachmentCount: 0,
+    },
+    message: {
+      kind: "message",
+      to: { id: karan.userId, name: "Karan Mehta", avatarUrl: null },
+      text: "Sneaky",
+    },
+  } as const;
+  const before = (await received(karan.client)).length;
+  let item = 0;
+  for (const kind of ["task", "message"] as const) {
+    const id = crypto.randomUUID();
+    await flow.database
+      .insertInto("veo_agent_proposals")
+      .values({
+        id,
+        room_id: lenaRoom,
+        user_id: lena.userId,
+        source_seq: 1,
+        item: (item += 1),
+        kind,
+        state: "pending",
+        draft: JSON.stringify(drafts[kind]),
+      })
+      .execute();
+    const card = `/v1/veo-agent/cards/${id}`;
+    const responses = [
+      await lena.client.get(card),
+      await lena.client.patch(card, { description: "changed" }),
+      await post(lena.client, `${id}/answer`, { optionId: kind }),
+      await post(lena.client, `${id}/confirm`),
+      await post(lena.client, `${id}/cancel`),
+      await post(lena.client, `${id}/undo`),
+      await post(lena.client, `${id}/retry`),
+    ];
+    assert.deepEqual(
+      responses.map((response) => response.status),
+      Array(responses.length).fill(404),
+    );
+    const listed = await cardsOf(lena.client, lenaRoom);
+    assert.ok(!listed.some((one) => one.id === id));
+  }
+  assert.equal((await received(karan.client)).length, before);
+});
+
+await test("nothing a learner is shown mentions tasks", async () => {
+  down = true;
+  await turn(lena.client, lenaRoom, "my video has a problem again");
+  down = false;
+  const info = ok<{ suggestions: unknown[] }>(
+    await lena.client.get("/v1/veo-agent"),
+  );
+  const cards = await cardsOf(lena.client, lenaRoom);
+  const shown = JSON.stringify([
+    info.suggestions,
+    await agentSaid(lena.client, lenaRoom),
+    cards.map((card) => [card.question, card.failure]),
+  ]);
+  // "Tell Karan..." above is the learner's own words, not ours.
+  assert.doesNotMatch(shown, /\btask/i);
+});
+
 await flow.close();
