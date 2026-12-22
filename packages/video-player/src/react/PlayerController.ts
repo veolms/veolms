@@ -556,12 +556,19 @@ export class PlayerController {
     this.#loadGeneration += 1;
     this.#media?.pause();
     const engine = this.engine;
+    const earlier = this.#stopping;
     const stopping = (async () => {
       try {
         engine.pause();
       } catch {
         // Nothing loaded to pause.
       }
+      // One stop at a time: the first one's late clean-up emptied the element
+      // the second had already given to the next video.
+      await earlier;
+      // No element attached yet means nothing to take down, and stopping the
+      // engine then cancels the attach: every later load waited for ever.
+      if (!this.isMediaReady()) return;
       await (engine.stop ? engine.stop() : engine.unload());
     })().catch(() => undefined);
     this.#stopping = stopping;
