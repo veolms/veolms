@@ -4,10 +4,16 @@ const OVERLAY_HISTORY_STATE_KEY = "__veolmsOverlayHistoryEntry";
 
 interface BackDismissLayer {
   dismiss: () => void;
+  keep: boolean;
 }
 
 interface UseBackDismissOptions {
   enabled?: boolean;
+  /**
+   * Back does not close this one: the layer and the page stay, and
+   * `onDismiss` is only told that Back was pressed.
+   */
+  keepOnBack?: boolean;
   open: boolean;
   onDismiss: () => void;
 }
@@ -99,6 +105,11 @@ const handlePopState = (event: PopStateEvent) => {
         leavingEntryId,
         leavingLayer,
       ];
+      if (topmostLayer.keep) {
+        topmostLayer.dismiss();
+        scheduleActiveLayerRestoration();
+        return;
+      }
       activeLayers.delete(topmostEntryId);
       topmostLayer.dismiss();
     }
@@ -160,6 +171,7 @@ const unregisterBackDismissLayer = (entryId: string) => {
  */
 export function useBackDismiss({
   enabled = true,
+  keepOnBack = false,
   open,
   onDismiss,
 }: UseBackDismissOptions) {
@@ -190,6 +202,7 @@ export function useBackDismiss({
       entryIdRef.current = entryId;
       registerBackDismissLayer(entryId, {
         dismiss: () => onDismissRef.current(),
+        keep: keepOnBack,
       });
     }
 
@@ -206,7 +219,7 @@ export function useBackDismiss({
         unregisterBackDismissLayer(entryId);
       });
     };
-  }, [enabled, open, reactId]);
+  }, [enabled, keepOnBack, open, reactId]);
 
   return useCallback((afterDismiss: () => void) => {
     if (typeof window === "undefined") {
