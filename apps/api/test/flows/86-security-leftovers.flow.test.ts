@@ -11,13 +11,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  signedInAdmin,
   signedUpLearner,
   startFlowApp,
   type FlowApp,
 } from "./setup/flow-app.ts";
-import { createCourse } from "./setup/flow-courses.ts";
+import { createCourse, myCourseIds } from "./setup/flow-courses.ts";
 
 const flow: FlowApp = await startFlowApp();
+const admin = await signedInAdmin(flow);
 
 /** A team member whose custom role holds just `permissionKeys`. */
 async function teamMemberWith(permissionKeys: string[], label: string) {
@@ -65,6 +67,37 @@ await test("only someone who may publish lessons can make one free to preview", 
   const publisher = await teamMemberWith(["lesson.publish"], "publisher");
   const made = await publisher.patch(path, { isPreview: true });
   assert.equal(made.status, 200, JSON.stringify(made.body.error));
+});
+
+await test("a bundle that costs nothing never grants a course only staff may grant", async () => {
+  const restricted = await createCourse(flow, {
+    pricing: "free",
+    access: "restricted",
+  });
+  const bundle = async (price: number) => {
+    const made = await admin.post<{ id: string }>("/v1/bundles", {
+      slug: `leftover-${price}-${Date.now()}`,
+      title: "Leftover bundle",
+      status: "published",
+      price,
+      courseIds: [restricted.id],
+    });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    return { itemType: "bundle", bundleId: made.body.data!.id };
+  };
+  const { client } = await signedUpLearner(flow, "freebundle");
+
+  const free = await client.post("/v1/checkout/orders", {
+    items: [await bundle(0)],
+  });
+  assert.equal(free.status, 403, JSON.stringify(free.body));
+  assert.equal(free.body.error?.code, "COURSE_ACCESS_RESTRICTED");
+  assert.deepEqual(await myCourseIds(client), []);
+
+  const priced = await client.post("/v1/checkout/orders", {
+    items: [await bundle(500)],
+  });
+  assert.ok(priced.status < 300, JSON.stringify(priced.body));
 });
 
 await flow.close();
