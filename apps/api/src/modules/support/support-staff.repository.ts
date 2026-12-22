@@ -25,6 +25,8 @@ export async function lockTicket(database: DatabaseExecutor, ticketId: string) {
       "title",
       "assignee_id",
       "priority",
+      "user_id",
+      "contact_allowed",
     ])
     .where("id", "=", ticketId)
     .forUpdate()

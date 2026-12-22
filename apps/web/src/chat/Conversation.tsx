@@ -192,7 +192,7 @@ export function Conversation({
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
     Boolean(assistant.data?.roomId) && assistant.data?.roomId === room.id;
-  // The VeoLMS Agent's own chat: its cards and welcome.
+  // The Veo Agent's own chat: its cards and welcome.
   const agent = useVeoAgentInfo(room.kind === "direct");
   const isAgentRoom =
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
@@ -786,27 +786,31 @@ export function Conversation({
         ? "online"
         : "offline · messages wait until it is back"))
     : null;
-  const subtitle = assistantSubtitle
+  const subtitle = isAgentRoom
     ? typing.length > 0
       ? "typing…"
-      : assistantSubtitle
-    : typing.length > 0
-      ? room.kind === "direct"
+      : "Bot"
+    : assistantSubtitle
+      ? typing.length > 0
         ? "typing…"
-        : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
-      : room.kind === "direct"
-        ? presence?.online
-          ? "online"
-          : presence?.lastSeenAt
-            ? lastSeenLabel(presence.lastSeenAt)
-            : room.peer
-              ? (teamBadge(room.peer.role, room.peer.title) ??
-                "click here for contact info")
-              : ""
-        : room.memberNames.length > 0
-          ? ["You", ...room.memberNames].join(", ") +
-            ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
-          : "click here for group info";
+        : assistantSubtitle
+      : typing.length > 0
+        ? room.kind === "direct"
+          ? "typing…"
+          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
+        : room.kind === "direct"
+          ? presence?.online
+            ? "online"
+            : presence?.lastSeenAt
+              ? lastSeenLabel(presence.lastSeenAt)
+              : room.peer
+                ? (teamBadge(room.peer.role, room.peer.title) ??
+                  "click here for contact info")
+                : ""
+          : room.memberNames.length > 0
+            ? ["You", ...room.memberNames].join(", ") +
+              ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
+            : "click here for group info";
   const iconButton = chatIconButton;
 
   return (

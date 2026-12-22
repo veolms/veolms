@@ -16,7 +16,7 @@ export const taskPrioritySchema = z.enum(taskPriorities);
 export type TaskPriority = z.infer<typeof taskPrioritySchema>;
 
 /**
- * What kind of work a task is. The VeoLMS Agent sorts new tasks into one;
+ * What kind of work a task is. The Veo Agent sorts new tasks into one;
  * lists filter by it. Null: not sorted.
  */
 export const taskCategories = [
