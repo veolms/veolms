@@ -318,17 +318,27 @@ function readyVideo(videoId: string, revision = 1, final = true) {
 
 /**
  * Checks a path token as Veo Media's delivery server would
- * (`<kid>.<exp>.<b64url folder>.<b64url viewer>.<hex HMAC>`), and returns
+ * (`<kid>.<exp>.<b64url folder>[.<b64url viewer>].<hex HMAC>`), and returns
  * what it names.
  */
 function verifyPathToken(token: string) {
-  const [kid, exp, folder64, viewer64, sig] = token.split(".");
+  const parts = token.split(".");
+  assert.ok(parts.length === 4 || parts.length === 5, token);
+  const [kid, exp, folder64] = parts;
+  const sig = parts.at(-1);
   assert.equal(kid, KEY_ID);
   const folder = Buffer.from(folder64!, "base64url").toString();
-  const viewer = Buffer.from(viewer64!, "base64url").toString();
+  const viewer =
+    parts.length === 5
+      ? Buffer.from(parts[3]!, "base64url").toString()
+      : undefined;
   const expected = crypto
     .createHmac("sha256", KEY_SECRET)
-    .update(`${kid}.${exp}.${folder}.${viewer}`)
+    .update(
+      viewer === undefined
+        ? `${kid}.${exp}.${folder}`
+        : `${kid}.${exp}.${folder}.${viewer}`,
+    )
     .digest("hex");
   assert.equal(sig, expected, "signed with the playback secret");
   assert.ok(Number(exp) > Date.now() / 1000, "not expired");
@@ -458,10 +468,10 @@ await test("a forged webhook is refused; Veo Media's own ready event makes the l
   assert.equal((played.body.data as { pathToken?: boolean }).pathToken, true);
   const signed = verifyPathToken(token!);
   assert.equal(signed.folder, folderOf(videoId));
-  assert.equal(signed.viewer, FLOW_ADMIN.id);
+  assert.equal(signed.viewer, undefined, "no account id: watermark is off");
   assert.equal(veoMedia.calls.length, asked, "signed here, not at Veo Media");
 
-  // Renewed a moment later: a new token, for the same video and viewer.
+  // Renewed a moment later: a new token, for the same video.
   await sleep(1_100);
   const renewed = await admin.get<{
     token: string;
@@ -473,9 +483,57 @@ await test("a forged webhook is refused; Veo Media's own ready event makes the l
   assert.notEqual(renewed.body.data!.token, token);
   const again = verifyPathToken(renewed.body.data!.token);
   assert.equal(again.folder, folderOf(videoId));
-  assert.equal(again.viewer, FLOW_ADMIN.id);
+  assert.equal(again.viewer, undefined);
   assert.equal(again.expiresAt, renewed.body.data!.expiresAt);
   assert.ok(again.expiresAt > signed.expiresAt);
+
+  // With the course's forensic watermark on, the token names the viewer.
+  // (The switch locks once a course has a video, so it is set here.)
+  await flow.database
+    .updateTable("courses")
+    .set({ forensic_watermark: true })
+    .where("id", "=", course.id)
+    .execute();
+  const marked = await play(admin, course, 2, "?pathToken=1");
+  assert.equal(marked.status, 200, JSON.stringify(marked.body));
+  const markedToken = /\/t\/([^/]+)\//u.exec(
+    marked.body.data!.manifestUrl,
+  )?.[1];
+  assert.equal(verifyPathToken(markedToken!).viewer, FLOW_ADMIN.id);
+});
+
+await test("cancelling an upload while Veo Media is down keeps it, so cancelling again removes it there too", async () => {
+  const course = await createCourse(flow, { lessons: [{ video: "none" }] });
+  const started = await admin.post<{ mediaAssetId: string }>(
+    "/v1/media/multipart/start",
+    {
+      filename: "lesson.mp4",
+      contentType: "video/mp4",
+      fileSize: 20 * 1024 * 1024,
+      type: "video",
+      visibility: "protected",
+      courseId: course.id,
+    },
+  );
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const id = started.body.data!.mediaAssetId;
+  const row = () =>
+    flow.database
+      .selectFrom("media_assets")
+      .select(["veo_media_video_id"])
+      .where("id", "=", id)
+      .executeTakeFirst();
+  const videoId = (await row())!.veo_media_video_id!;
+
+  veoMedia.state.failDeletes = 1;
+  const failed = await admin.post(`/v1/media/${id}/multipart/abort`, {});
+  assert.ok(failed.status >= 500, JSON.stringify(failed.body));
+  assert.ok(await row(), "kept: it is the only way to find the video again");
+
+  const aborted = await admin.post(`/v1/media/${id}/multipart/abort`, {});
+  assert.equal(aborted.status, 200, JSON.stringify(aborted.body));
+  assert.equal(await row(), undefined);
+  assert.equal(callsTo(videoId, "DELETE").length, 2);
 });
 
 await test("an older or first-sizes event arriving after ready does not take the video back", async () => {
