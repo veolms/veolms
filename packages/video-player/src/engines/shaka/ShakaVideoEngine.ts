@@ -72,6 +72,7 @@ import {
   getEarlyShakaPreloadSession,
   noteEarlyShakaPreloadAdopted,
   noteShakaSourceLoading,
+  forgetAdoptedShakaPreload,
   onSpeculativeShakaPreload,
   releaseEarlyShakaLicence,
   waitForEarlyShakaPreloadSession,
@@ -3169,7 +3170,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const preloadSession = clean
         ? null
         : (speculativeSession ?? this.takeMatchingPreloadSession(source));
-      if (!preloadSession) noteShakaSourceLoading(source.src);
+      if (!preloadSession) noteShakaSourceLoading(source.src, this);
       const keepPreloadStreaming = Boolean(preloadSession?.preloadPromise);
       if (
         !configureShakaPlayer(player, source, runtime, {
@@ -3324,6 +3325,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const previous = this.#player;
     const generation = this.beginOperation();
+    forgetAdoptedShakaPreload(this);
     media?.pause();
     if (!media || !runtime || !previous) return;
     this.setBufferingHold(false);
@@ -3369,6 +3371,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.requireMedia();
     const player = this.requirePlayer();
     const generation = this.beginOperation();
+    forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
     rememberShakaBandwidthEstimate(player);
     this.clearNetworkingFilters();
@@ -3612,7 +3615,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       claimEarlyShakaPreloadSession(preloadSession, this)
     ) {
       markPlayback("preload-adopted-on-attach");
-      noteEarlyShakaPreloadAdopted(preloadSession);
+      noteEarlyShakaPreloadAdopted(preloadSession, this);
       this.#player = preloadSession.player;
       this.#adoptedPreloadSession = preloadSession;
       if (preloadSession.networkingFilters) {
@@ -3678,6 +3681,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override async onDestroying(
     _media: HTMLMediaElement | null,
   ): Promise<void> {
+    forgetAdoptedShakaPreload(this);
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline);
     }
@@ -5404,7 +5408,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (!player || !standby) return;
 
     markPlayback("standby-switched");
-    noteEarlyShakaPreloadAdopted(session);
+    noteEarlyShakaPreloadAdopted(session, this);
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
 
@@ -5519,7 +5523,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
     // Claimed before any await, so a newer hover cannot abandon it mid-swap.
     markPlayback("preload-adopted-on-load");
-    noteEarlyShakaPreloadAdopted(session);
+    noteEarlyShakaPreloadAdopted(session, this);
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
     const previous = this.#player;
