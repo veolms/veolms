@@ -10,7 +10,8 @@
  * Config fields (default scripts/verification/changed-tests.config.json):
  * - tempDir: directory for reports/logs, relative to the repository root or
  *   absolute (default ".tmp")
- * - concurrency: maximum number of commands to run at once (default 2)
+ * - concurrency: maximum number of commands to run at once (default 2, or
+ *   "auto" to resolve from available CPU parallelism capped at 8)
  * - runners: object of runner id -> {
  *     packageDir: package directory containing package.json,
  *     command: argument array with a "{test}" placeholder for the test file
@@ -22,9 +23,17 @@
  *     setupCommand: optional argument array run once before tests from this
  *       runner,
  *     setupLabel: optional human-readable setup label,
+ *     maxConcurrency: optional positive integer limiting simultaneous tasks
+ *       for this runner alongside the global concurrency limit,
+ *     batch: optional boolean; when true, compatible test files for this
+ *       runner are executed together in one command. Batching is only used
+ *       when the command has exactly one standalone "{test}" argument and
+ *       does not disable test isolation; otherwise files run individually
  *     resources: optional shared-resource locks; commands naming the same
  *       resource never run at the same time
  *   }
+ * - batchPolicy: optional "fail" (default) or "warn"; controls whether a
+ *   failed batch whose members pass individually makes the run fail
  * - mappings[]: {
  *     id: unique name,
  *     runner: runner id,
@@ -42,7 +51,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import {
   mkdir,
   open,
@@ -62,6 +71,8 @@ import { fileURLToPath } from "node:url";
 const DEFAULT_CONFIG = "scripts/verification/changed-tests.config.json";
 const DEFAULT_TEMP_DIR = ".tmp";
 const DEFAULT_CONCURRENCY = 2;
+const AUTO_CONCURRENCY = "auto";
+const AUTO_CONCURRENCY_CAP = 8;
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const DEFAULT_KILL_GRACE_MS = 5000;
 const DEFAULT_UNMAPPED_POLICY = "warn";
@@ -212,10 +223,21 @@ function parseArgs(argv) {
   }
 
   if (args.concurrency !== null) {
-    if (!/^[1-9]\d*$/u.test(args.concurrency)) {
-      throw new UsageError("--concurrency must be a positive integer.");
+    if (args.concurrency === AUTO_CONCURRENCY) {
+      // Resolved locally when the runner executes.
+    } else if (/^[1-9]\d*$/u.test(args.concurrency)) {
+      const parsed = Number(args.concurrency);
+      if (!Number.isSafeInteger(parsed)) {
+        throw new UsageError(
+          '--concurrency must be "auto" or a positive integer.',
+        );
+      }
+      args.concurrency = parsed;
+    } else {
+      throw new UsageError(
+        '--concurrency must be "auto" or a positive integer.',
+      );
     }
-    args.concurrency = Number(args.concurrency);
   }
   if (args.format !== "human" && args.format !== "ai") {
     throw new UsageError('--format must be "human" or "ai".');
@@ -237,6 +259,46 @@ function parseArgs(argv) {
   }
 
   return args;
+}
+
+function defaultAvailableParallelism() {
+  if (typeof os.availableParallelism === "function") {
+    return os.availableParallelism();
+  }
+  return null;
+}
+
+function resolveConcurrencySetting(
+  value,
+  {
+    availableParallelism = defaultAvailableParallelism,
+    cpuCount = () => os.cpus()?.length ?? 0,
+  } = {},
+) {
+  if (value === AUTO_CONCURRENCY) {
+    let parallelism = null;
+    try {
+      parallelism =
+        typeof availableParallelism === "function"
+          ? availableParallelism()
+          : null;
+    } catch {
+      parallelism = null;
+    }
+    if (!Number.isInteger(parallelism) || parallelism < 1) {
+      try {
+        parallelism = typeof cpuCount === "function" ? cpuCount() : null;
+      } catch {
+        parallelism = null;
+      }
+    }
+    if (!Number.isInteger(parallelism) || parallelism < 1) parallelism = 1;
+    return Math.min(AUTO_CONCURRENCY_CAP, Math.max(1, parallelism));
+  }
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error('Concurrency must be "auto" or a positive integer.');
+  }
+  return value;
 }
 
 function parseTimeoutSeconds(value, flag) {
@@ -271,8 +333,9 @@ Options:
                         (default: scripts/verification/changed-tests.config.json)
   --temp-dir <path>     Report/log directory inside the repository
                         (default: .tmp, or config tempDir)
-  --concurrency <n>     Maximum number of test commands to run at once
-                        (default: 2, or config concurrency)
+  --concurrency <n|auto>  Maximum number of test commands to run at once
+                        (default: 2, or config concurrency; "auto" uses
+                        available parallelism capped at 8)
   --timeout <seconds>   Default execution timeout per command
                         (default: 900, or config timeoutMs)
   --lock-timeout <seconds>  Maximum time to wait for a shared resource lock
@@ -473,8 +536,13 @@ async function loadConfig(configPath, repoRoot) {
     }
   }
   if (config.concurrency !== undefined) {
-    if (!Number.isInteger(config.concurrency) || config.concurrency < 1) {
-      throw new Error("Config concurrency must be a positive integer.");
+    const validConfigConcurrency =
+      config.concurrency === AUTO_CONCURRENCY ||
+      (Number.isSafeInteger(config.concurrency) && config.concurrency >= 1);
+    if (!validConfigConcurrency) {
+      throw new Error(
+        'Config concurrency must be "auto" or a positive integer.',
+      );
     }
   }
   if (config.timeoutMs !== undefined) {
@@ -577,6 +645,14 @@ async function loadConfig(configPath, repoRoot) {
         );
       }
     }
+    if (runnerEntry.maxConcurrency !== undefined) {
+      if (
+        !Number.isSafeInteger(runnerEntry.maxConcurrency) ||
+        runnerEntry.maxConcurrency < 1
+      ) {
+        throw new Error(`${label}.maxConcurrency must be a positive integer.`);
+      }
+    }
     if (
       runnerEntry.pathEscaping !== undefined &&
       !PATH_ESCAPING_MODES.has(runnerEntry.pathEscaping)
@@ -624,6 +700,7 @@ async function loadConfig(configPath, repoRoot) {
         `${label}.resources`,
       ),
       timeoutMs: runnerEntry.timeoutMs ?? null,
+      maxConcurrency: runnerEntry.maxConcurrency ?? null,
       pathEscaping: runnerEntry.pathEscaping ?? "none",
       batch: runnerEntry.batch === true,
     });
@@ -1254,6 +1331,8 @@ const NODE_GLOB_ESCAPES: Record<string, string> = {
   "?": "[?]",
   "[": "[[]",
   "]": "[]]",
+  "(": "[(]",
+  ")": "[)]",
 };
 
 function escapeTestPath(runner, relativePath) {
@@ -1263,7 +1342,7 @@ function escapeTestPath(runner, relativePath) {
   // matches only the literal test file (e.g. "a[1].test.mjs" becomes
   // "a[[]1[]].test.mjs"), which shell quoting cannot do on its own.
   return relativePath.replaceAll(
-    /[*?[\]]/gu,
+    /[*?[\]()]/gu,
     (character) => NODE_GLOB_ESCAPES[character],
   );
 }
@@ -1285,6 +1364,180 @@ function testCommandArgsForMany(runner, relativePaths) {
     }
   }
   return args;
+}
+
+function runnerSupportsSelectiveBatching(runner) {
+  if (runner.batch !== true) return false;
+  const placeholderParts = runner.command.filter((part) =>
+    part.includes("{test}"),
+  );
+  // Multiple files are only safe to append when the command has one explicit,
+  // standalone test-path slot. Embedded or repeated placeholders fall back to
+  // individual execution instead of guessing how to expand them.
+  if (placeholderParts.length !== 1 || placeholderParts[0] !== "{test}") {
+    return false;
+  }
+  for (let index = 0; index < runner.command.length; index += 1) {
+    const part = runner.command[index].toLowerCase();
+    if (
+      /^(?:--(?:experimental-)?test-isolation)=none$/u.test(part) ||
+      (/^(?:--(?:experimental-)?test-isolation)$/u.test(part) &&
+        runner.command[index + 1]?.toLowerCase() === "none")
+    ) {
+      // Node's no-isolation mode shares one process between files. Keep those
+      // tests separate so their process-level state cannot leak into a batch.
+      return false;
+    }
+  }
+  return true;
+}
+
+function batchCompatibilityKey(task, runner) {
+  return JSON.stringify({
+    runnerId: task.runnerId,
+    packageDir: task.packageDir,
+    command: runner.command,
+    setupCommand: runner.setupCommand,
+    prerequisiteKey: task.prerequisiteKey,
+    resources: [...task.resources].sort(compareStrings),
+    timeoutMs: task.timeoutMs,
+    maxConcurrency: runner.maxConcurrency,
+    pathEscaping: runner.pathEscaping,
+  });
+}
+
+function buildExecutionTasks({ config, plan, timeoutOverrideMs = null }) {
+  const tasks = [];
+  const logNameTasks = [];
+  const allTestTasks = [];
+  const setupKeys = new Map();
+  const taskTimeoutMs = (runner) =>
+    timeoutOverrideMs ?? runner.timeoutMs ?? config.timeoutMs;
+
+  for (const setup of plan.setups) {
+    const runner = config.runners.get(setup.runnerId);
+    const key = `setup:${setup.runnerId}`;
+    setupKeys.set(setup.runnerId, key);
+    const task = {
+      key,
+      kind: "setup",
+      runnerId: setup.runnerId,
+      packageDir: runner.packageDir,
+      args: runner.setupCommand,
+      commandDisplay: setup.command,
+      resources: runner.resources,
+      label: setup.label,
+      testPath: null,
+      testIndex: null,
+      prerequisiteKey: null,
+      mappings: [],
+      sources: [],
+      timeoutMs: taskTimeoutMs(runner),
+      state: "pending",
+      logFileAbs: null,
+      logFile: null,
+      detailsFileAbs: null,
+      detailsFile: null,
+    };
+    tasks.push(task);
+    logNameTasks.push(task);
+  }
+
+  const testTasks = plan.selectedTests.map((test, index) => {
+    const runner = config.runners.get(test.runnerId);
+    const relativePath = relativeTestPath(
+      runner,
+      test.path,
+      test.mappings.join(", "),
+    );
+    const args = testCommandArgs(runner, relativePath);
+    return {
+      key: `test:${test.path}`,
+      kind: "test",
+      runnerId: test.runnerId,
+      packageDir: runner.packageDir,
+      relativePath,
+      args,
+      commandDisplay: test.command,
+      resources: runner.resources,
+      label: test.path,
+      testPath: test.path,
+      testIndex: index + 1,
+      prerequisiteKey: setupKeys.get(test.runnerId) ?? null,
+      mappings: test.mappings,
+      sources: test.sources,
+      timeoutMs: taskTimeoutMs(runner),
+      state: "pending",
+      logFileAbs: null,
+      logFile: null,
+      detailsFileAbs: null,
+      detailsFile: null,
+    };
+  });
+
+  const groupsByCompatibility = new Map();
+  for (const task of testTasks) {
+    const runner = config.runners.get(task.runnerId);
+    if (!runnerSupportsSelectiveBatching(runner)) continue;
+    const compatibilityKey = batchCompatibilityKey(task, runner);
+    let group = groupsByCompatibility.get(compatibilityKey);
+    if (!group) {
+      group = { runner, testTasks: [] };
+      groupsByCompatibility.set(compatibilityKey, group);
+    }
+    group.testTasks.push(task);
+  }
+
+  let batchNumber = 0;
+  for (const task of testTasks) {
+    allTestTasks.push(task);
+    logNameTasks.push(task);
+    const runner = config.runners.get(task.runnerId);
+    const group = runnerSupportsSelectiveBatching(runner)
+      ? groupsByCompatibility.get(batchCompatibilityKey(task, runner))
+      : null;
+    if (!group || group.testTasks.length < 2) {
+      tasks.push(task);
+      continue;
+    }
+    if (!group.batch) {
+      batchNumber += 1;
+      const orderedMembers = [...group.testTasks].sort((left, right) =>
+        compareStrings(left.testPath, right.testPath),
+      );
+      const batch = {
+        key: `batch:${task.runnerId}:${batchNumber}`,
+        kind: "batch",
+        runnerId: task.runnerId,
+        packageDir: runner.packageDir,
+        relativePaths: orderedMembers.map((member) => member.relativePath),
+        args: [],
+        commandDisplay: "",
+        resources: runner.resources,
+        label: `${task.runnerId} batch ${batchNumber}`,
+        testPath: null,
+        testIndex: null,
+        prerequisiteKey: setupKeys.get(task.runnerId) ?? null,
+        mappings: [],
+        sources: [],
+        testTasks: orderedMembers,
+        timeoutMs: taskTimeoutMs(runner),
+        state: "pending",
+        logFileAbs: null,
+        logFile: null,
+        detailsFileAbs: null,
+        detailsFile: null,
+      };
+      batch.args = testCommandArgsForMany(runner, batch.relativePaths);
+      batch.commandDisplay = displayPnpmExec(batch.packageDir, batch.args);
+      batch.label = `${batch.runnerId} batch (${batch.testTasks.length} test files)`;
+      group.batch = batch;
+      tasks.push(batch);
+      logNameTasks.push(batch);
+    }
+  }
+
+  return { tasks, logNameTasks, allTestTasks };
 }
 
 function testCommandArgs(runner, relativePath) {
@@ -1354,10 +1607,17 @@ function buildPlan({ config, inventoryEntries, inventoryGroups, repoFiles }) {
       statusLabels: changedFile.statusLabels,
     };
 
-    const excludedBy = config.excluded.filter((rule) =>
-      matchesGlob(changedFile.path, rule.pattern),
+    const sourceCandidates = [changedFile.path, ...changedFile.oldPaths];
+    const retainedSourceCandidates = sourceCandidates.filter(
+      (sourcePath) =>
+        !config.excluded.some((rule) => matchesGlob(sourcePath, rule.pattern)),
     );
-    if (excludedBy.length > 0) {
+    if (retainedSourceCandidates.length === 0) {
+      const excludedBy = config.excluded.filter((rule) =>
+        sourceCandidates.some((sourcePath) =>
+          matchesGlob(sourcePath, rule.pattern),
+        ),
+      );
       const reasons = [...new Set(excludedBy.map((rule) => rule.reason))];
       const patterns = [...new Set(excludedBy.map((rule) => rule.pattern))];
       const reason = reasons.join("; ");
@@ -1379,11 +1639,10 @@ function buildPlan({ config, inventoryEntries, inventoryGroups, repoFiles }) {
       continue;
     }
 
-    const sourceCandidates = [changedFile.path, ...changedFile.oldPaths];
     const mappings = [];
     for (const mapping of config.mappings) {
       const runner = config.runners.get(mapping.runnerId);
-      const matchedSources = sourceCandidates.filter(
+      const matchedSources = retainedSourceCandidates.filter(
         (sourcePath) =>
           matchesGlob(sourcePath, mapping.source) &&
           !mapping.excludeSources.some((excludedPattern) =>
@@ -1539,11 +1798,36 @@ function buildPlan({ config, inventoryEntries, inventoryGroups, repoFiles }) {
   };
 }
 
+function concurrencyDisplay(concurrency, concurrencyMode = null) {
+  return concurrencyMode === AUTO_CONCURRENCY
+    ? `${concurrency} (${AUTO_CONCURRENCY})`
+    : String(concurrency);
+}
+
+function configuredRunnerConcurrencyLimits(config) {
+  return Object.fromEntries(
+    [...config.runners.values()]
+      .filter((runner) => runner.maxConcurrency !== null)
+      .sort((left, right) => compareStrings(left.id, right.id))
+      .map((runner) => [runner.id, runner.maxConcurrency]),
+  );
+}
+
+function formatRunnerConcurrencyLimits(limits) {
+  const entries = Object.entries(limits ?? {}).sort(([left], [right]) =>
+    compareStrings(left, right),
+  );
+  if (entries.length === 0) return null;
+  return entries.map(([runnerId, limit]) => `${runnerId}=${limit}`).join(", ");
+}
+
 function printPlan({
   repoRoot,
   base,
   configPath,
   concurrency,
+  concurrencyMode = null,
+  runnerConcurrencyLimits = {},
   tempDirAbs,
   runDirAbs,
   plan,
@@ -1554,7 +1838,15 @@ function printPlan({
   console.log(`Config: ${displayPath(repoRoot, configPath)}`);
   console.log(`Temp directory: ${displayPath(repoRoot, tempDirAbs)}`);
   console.log(`Run directory: ${displayPath(repoRoot, runDirAbs)}`);
-  console.log(`Concurrency: ${concurrency}`);
+  console.log(
+    `Concurrency: ${concurrencyDisplay(concurrency, concurrencyMode)}`,
+  );
+  const runnerLimitsText = formatRunnerConcurrencyLimits(
+    runnerConcurrencyLimits,
+  );
+  if (runnerLimitsText) {
+    console.log(`Runner concurrency limits: ${runnerLimitsText}`);
+  }
   console.log("");
   console.log("========== CHANGED FILE INVENTORY ==========");
   console.log(
@@ -1634,7 +1926,12 @@ function printPlan({
     }
   }
   console.log("");
-  console.log(`Concurrency: ${concurrency}`);
+  console.log(
+    `Concurrency: ${concurrencyDisplay(concurrency, concurrencyMode)}`,
+  );
+  if (runnerLimitsText) {
+    console.log(`Runner concurrency limits: ${runnerLimitsText}`);
+  }
   console.log("");
 }
 
@@ -2274,6 +2571,66 @@ function processIsAlive(pid) {
   }
 }
 
+function getProcessInstanceId(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (process.platform === "linux") {
+    try {
+      const statText = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = statText.slice(statText.lastIndexOf(")") + 2).split(" ");
+      const startTime = fields[19];
+      if (!startTime) return null;
+      let bootId = "";
+      try {
+        bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      } catch {
+        // Fall back to the kernel start time alone.
+      }
+      return `${bootId}:${startTime}`;
+    } catch {
+      return null;
+    }
+  }
+  if (process.platform === "darwin") {
+    const result = spawnSync("ps", ["-p", String(pid), "-o", "lstart="], {
+      encoding: "utf8",
+      timeout: 2000,
+      windowsHide: true,
+    });
+    const identity = result.status === 0 ? result.stdout.trim() : "";
+    return identity ? `ps:${identity}` : null;
+  }
+  if (process.platform === "win32") {
+    const result = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $p.CreationDate.ToUniversalTime().ToString("o") }`,
+      ],
+      { encoding: "utf8", timeout: 5000, windowsHide: true },
+    );
+    const identity = result.status === 0 ? result.stdout.trim() : "";
+    return identity ? `windows:${identity}` : null;
+  }
+  return null;
+}
+
+function isSameProcessInstance(info) {
+  if (
+    !info ||
+    typeof info !== "object" ||
+    typeof info.processInstanceId !== "string" ||
+    info.processInstanceId === ""
+  ) {
+    // Legacy or unsupported-platform locks only carry PID/hostname metadata.
+    return true;
+  }
+  const current = getProcessInstanceId(info.pid);
+  if (current === null) return true;
+  return current === info.processInstanceId;
+}
+
 async function readLockRaw(lockPath) {
   try {
     return await readFile(lockPath, "utf8");
@@ -2301,7 +2658,13 @@ async function lockIsStale(lockPath, raw) {
   try {
     const metadata = await stat(lockPath);
     const age = Date.now() - metadata.mtimeMs;
-    if (info && age > LOCK_STALE_MS) return true;
+    if (info && age > LOCK_STALE_MS) {
+      const sameHostLive =
+        info.hostname === os.hostname() &&
+        processIsAlive(info.pid) &&
+        isSameProcessInstance(info);
+      if (!sameHostLive) return true;
+    }
     if (!info && age > 60_000) return true;
   } catch {
     return false;
@@ -2330,6 +2693,7 @@ async function acquireReclaimGuard(lockPath) {
       JSON.stringify({
         pid: process.pid,
         hostname: os.hostname(),
+        processInstanceId: getProcessInstanceId(process.pid),
         createdAt: new Date().toISOString(),
       }),
       "utf8",
@@ -2431,6 +2795,7 @@ async function acquireResourceLocks(
               owner,
               pid: process.pid,
               hostname: os.hostname(),
+              processInstanceId: getProcessInstanceId(process.pid),
               createdAt: new Date().toISOString(),
             }),
             "utf8",
@@ -2589,6 +2954,156 @@ function requestTaskTermination(entry, signal, killGraceMs) {
   }
 }
 
+const WINDOWS_DIRECT_EXTENSIONS = new Set([".exe", ".com"]);
+const WINDOWS_SHIM_EXTENSIONS = new Set([".cmd", ".bat"]);
+const WINDOWS_CMD_UNSAFE_CHARS = /["%!^&|<>()\r\n\0]/u;
+
+function directBinDirs(packageDirAbs, repoRootAbs) {
+  const packageBin = path.resolve(packageDirAbs, "node_modules", ".bin");
+  const rootBin = path.resolve(repoRootAbs, "node_modules", ".bin");
+  return packageBin === rootBin ? [packageBin] : [packageBin, rootBin];
+}
+
+function isExecutableFile(filePath, platform) {
+  try {
+    const stats = statSync(filePath);
+    if (!stats.isFile()) return false;
+    if (platform === "win32") return true;
+    return (stats.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+function isSupportedWindowsExecutable(filePath) {
+  const extension = path.extname(filePath).toLowerCase();
+  return (
+    extension === "" ||
+    WINDOWS_DIRECT_EXTENSIONS.has(extension) ||
+    WINDOWS_SHIM_EXTENSIONS.has(extension)
+  );
+}
+
+function isWindowsShellScriptShim(filePath) {
+  let descriptor;
+  try {
+    descriptor = openSync(filePath, "r");
+    const header = Buffer.alloc(2);
+    const bytesRead = readSync(descriptor, header, 0, header.length, 0);
+    return (
+      bytesRead === header.length && header[0] === 0x23 && header[1] === 0x21
+    );
+  } catch {
+    return false;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+function isRunnableWindowsExecutable(filePath) {
+  if (!isSupportedWindowsExecutable(filePath)) return false;
+  if (path.extname(filePath) !== "") return true;
+  // pnpm and npm create extensionless POSIX shell shims beside .cmd/.bat
+  // wrappers on Windows. Node cannot execute those shell scripts directly, so
+  // skip them and let resolution prefer a runnable shim or fall back to pnpm.
+  return !isWindowsShellScriptShim(filePath);
+}
+
+function windowsExecutableCandidates(executable, env) {
+  if (path.extname(executable) !== "") return [executable];
+  const candidates = [executable];
+  const rawPathExt = env.PATHEXT ?? env.PathExt ?? ".COM;.EXE;.BAT;.CMD";
+  for (const entry of String(rawPathExt).split(";")) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const extension = trimmed.startsWith(".") ? trimmed : `.${trimmed}`;
+    const normalized = extension.toLowerCase();
+    if (
+      !WINDOWS_DIRECT_EXTENSIONS.has(normalized) &&
+      !WINDOWS_SHIM_EXTENSIONS.has(normalized)
+    ) {
+      continue;
+    }
+    const candidate = `${executable}${extension}`;
+    if (!candidates.includes(candidate)) candidates.push(candidate);
+  }
+  return candidates;
+}
+
+function resolveDirectExecutable(
+  packageDirAbs,
+  repoRootAbs,
+  executable,
+  { platform = process.platform, env = process.env } = {},
+) {
+  const packageDir = path.resolve(packageDirAbs);
+  const repositoryRoot = path.resolve(repoRootAbs);
+  const hasPathSeparator =
+    executable.includes("/") ||
+    executable.includes("\\") ||
+    path.isAbsolute(executable);
+  if (hasPathSeparator) {
+    const candidate = path.resolve(packageDir, executable);
+    if (!isExecutableFile(candidate, platform)) return null;
+    if (platform === "win32" && !isRunnableWindowsExecutable(candidate)) {
+      return null;
+    }
+    return candidate;
+  }
+  const candidates =
+    platform === "win32"
+      ? windowsExecutableCandidates(executable, env)
+      : [executable];
+  for (const binDir of directBinDirs(packageDir, repositoryRoot)) {
+    for (const name of candidates) {
+      const candidate = path.join(binDir, name);
+      if (!isExecutableFile(candidate, platform)) continue;
+      if (platform === "win32" && !isRunnableWindowsExecutable(candidate)) {
+        continue;
+      }
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function buildDirectEnvironment(
+  baseEnv,
+  packageDirAbs,
+  repoRootAbs,
+  platform = process.platform,
+) {
+  const environment = { ...baseEnv };
+  const pathKey =
+    platform === "win32"
+      ? (Object.keys(environment).find((key) => key.toLowerCase() === "path") ??
+        "Path")
+      : "PATH";
+  const delimiter = platform === "win32" ? ";" : ":";
+  const existing = environment[pathKey];
+  const binDirs = directBinDirs(
+    path.resolve(packageDirAbs),
+    path.resolve(repoRootAbs),
+  );
+  environment[pathKey] =
+    typeof existing === "string" && existing !== ""
+      ? [...binDirs, existing].join(delimiter)
+      : binDirs.join(delimiter);
+  return environment;
+}
+
+function buildWindowsShimInvocation(shimPath, childArgs, env = process.env) {
+  const parts = [shimPath, ...childArgs];
+  if (parts.some((value) => WINDOWS_CMD_UNSAFE_CHARS.test(value))) {
+    return null;
+  }
+  const commandLine = parts.map((value) => `"${value}"`).join(" ");
+  return {
+    command: env.ComSpec || env.COMSPEC || "cmd.exe",
+    args: ["/d", "/s", "/c", `"${commandLine}"`],
+  };
+}
+
 function spawnPnpm(packageDir, childArgs, options) {
   const pnpmArgs = ["--dir", packageDir, "exec", "--", ...childArgs];
   if (process.platform === "win32") {
@@ -2599,6 +3114,60 @@ function spawnPnpm(packageDir, childArgs, options) {
     );
   }
   return spawn(PNPM_COMMAND, pnpmArgs, { ...options, detached: true });
+}
+
+function spawnTaskProcess(repoRoot, packageDir, childArgs, options) {
+  const packageDirAbs = path.resolve(repoRoot, packageDir);
+  const repositoryRootAbs = path.resolve(repoRoot);
+  const baseEnv = options.env ?? process.env;
+  const directExecutable = resolveDirectExecutable(
+    packageDirAbs,
+    repositoryRootAbs,
+    childArgs[0],
+    { env: baseEnv },
+  );
+  if (directExecutable !== null) {
+    const executableArgs = childArgs.slice(1);
+    const directOptions = {
+      ...options,
+      cwd: packageDirAbs,
+      env: buildDirectEnvironment(baseEnv, packageDirAbs, repositoryRootAbs),
+      shell: false,
+    };
+    if (process.platform === "win32") {
+      const extension = path.extname(directExecutable).toLowerCase();
+      if (WINDOWS_SHIM_EXTENSIONS.has(extension)) {
+        const invocation = buildWindowsShimInvocation(
+          directExecutable,
+          executableArgs,
+          baseEnv,
+        );
+        if (invocation !== null) {
+          return spawn(invocation.command, invocation.args, {
+            ...directOptions,
+            detached: false,
+            windowsHide: true,
+            windowsVerbatimArguments: true,
+          });
+        }
+      } else {
+        return spawn(directExecutable, executableArgs, {
+          ...directOptions,
+          detached: false,
+          windowsHide: true,
+        });
+      }
+    } else {
+      return spawn(directExecutable, executableArgs, {
+        ...directOptions,
+        detached: true,
+      });
+    }
+  }
+  // Commands that are not available in a package or repository node_modules
+  // binary directory keep using pnpm so its resolution and error reporting
+  // remain unchanged.
+  return spawnPnpm(packageDir, childArgs, options);
 }
 
 async function executePlan({
@@ -2616,131 +3185,11 @@ async function executePlan({
   verbose = false,
   jsonMode = false,
 }) {
-  const tasks = [];
-  const logNameTasks = [];
-  const allTestTasks = [];
-  const setupKeys = new Map();
-  const taskTimeoutMs = (runner) =>
-    timeoutOverrideMs ?? runner.timeoutMs ?? config.timeoutMs;
-
-  for (const setup of plan.setups) {
-    const runner = config.runners.get(setup.runnerId);
-    const key = `setup:${setup.runnerId}`;
-    setupKeys.set(setup.runnerId, key);
-    const task = {
-      key,
-      kind: "setup",
-      runnerId: setup.runnerId,
-      packageDir: runner.packageDir,
-      args: runner.setupCommand,
-      commandDisplay: setup.command,
-      resources: runner.resources,
-      label: setup.label,
-      testPath: null,
-      testIndex: null,
-      prerequisiteKey: null,
-      mappings: [],
-      sources: [],
-      timeoutMs: taskTimeoutMs(runner),
-      state: "pending",
-      logFileAbs: null,
-      logFile: null,
-      detailsFileAbs: null,
-      detailsFile: null,
-    };
-    tasks.push(task);
-    logNameTasks.push(task);
-  }
-
-  const testTasks = plan.selectedTests.map((test, index) => {
-    const runner = config.runners.get(test.runnerId);
-    const relativePath = relativeTestPath(
-      runner,
-      test.path,
-      test.mappings.join(", "),
-    );
-    const args = testCommandArgs(runner, relativePath);
-    return {
-      key: `test:${test.path}`,
-      kind: "test",
-      runnerId: test.runnerId,
-      packageDir: runner.packageDir,
-      relativePath,
-      args,
-      commandDisplay: test.command,
-      resources: runner.resources,
-      label: test.path,
-      testPath: test.path,
-      testIndex: index + 1,
-      prerequisiteKey: setupKeys.get(test.runnerId) ?? null,
-      mappings: test.mappings,
-      sources: test.sources,
-      timeoutMs: taskTimeoutMs(runner),
-      state: "pending",
-      logFileAbs: null,
-      logFile: null,
-      detailsFileAbs: null,
-      detailsFile: null,
-    };
+  const { tasks, logNameTasks, allTestTasks } = buildExecutionTasks({
+    config,
+    plan,
+    timeoutOverrideMs,
   });
-
-  const batchCounts = new Map();
-  for (const task of testTasks) {
-    const runner = config.runners.get(task.runnerId);
-    if (runner.batch) {
-      batchCounts.set(task.runnerId, (batchCounts.get(task.runnerId) ?? 0) + 1);
-    }
-  }
-  const batchByRunner = new Map();
-  let batchNumber = 0;
-  for (const task of testTasks) {
-    allTestTasks.push(task);
-    logNameTasks.push(task);
-    const runner = config.runners.get(task.runnerId);
-    const canBatch = runner.batch && (batchCounts.get(task.runnerId) ?? 0) > 1;
-    if (!canBatch) {
-      tasks.push(task);
-      continue;
-    }
-    let batch = batchByRunner.get(task.runnerId);
-    if (!batch) {
-      batchNumber += 1;
-      batch = {
-        key: `batch:${task.runnerId}:${batchNumber}`,
-        kind: "batch",
-        runnerId: task.runnerId,
-        packageDir: runner.packageDir,
-        relativePaths: [],
-        args: [],
-        commandDisplay: "",
-        resources: runner.resources,
-        label: `${task.runnerId} batch ${batchNumber}`,
-        testPath: null,
-        testIndex: null,
-        prerequisiteKey: setupKeys.get(task.runnerId) ?? null,
-        mappings: [],
-        sources: [],
-        testTasks: [],
-        timeoutMs: task.timeoutMs,
-        state: "pending",
-        logFileAbs: null,
-        logFile: null,
-        detailsFileAbs: null,
-        detailsFile: null,
-      };
-      batchByRunner.set(task.runnerId, batch);
-      tasks.push(batch);
-      logNameTasks.push(batch);
-    }
-    batch.testTasks.push(task);
-    batch.relativePaths.push(task.relativePath);
-  }
-  for (const batch of batchByRunner.values()) {
-    const runner = config.runners.get(batch.runnerId);
-    batch.args = testCommandArgsForMany(runner, batch.relativePaths);
-    batch.commandDisplay = displayPnpmExec(batch.packageDir, batch.args);
-    batch.label = `${batch.runnerId} batch (${batch.testTasks.length} test files)`;
-  }
 
   logNameTasks.forEach((task, index) => {
     const slug =
@@ -2771,6 +3220,7 @@ async function executePlan({
   const batchAttemptResults = [];
   const infrastructureErrors = [];
   const activeResources = new Map();
+  const activeByRunner = new Map();
   const activeTasks = new Map();
   const ownerPrefix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   let activeCount = 0;
@@ -3195,6 +3645,10 @@ async function executePlan({
     const startedAtMs = Date.now();
     task.state = "running";
     activeCount += 1;
+    activeByRunner.set(
+      task.runnerId,
+      (activeByRunner.get(task.runnerId) ?? 0) + 1,
+    );
     for (const resource of task.resources) {
       activeResources.set(resource, task.key);
     }
@@ -3233,6 +3687,12 @@ async function executePlan({
         }
       }
       activeCount -= 1;
+      const remainingForRunner = (activeByRunner.get(task.runnerId) ?? 1) - 1;
+      if (remainingForRunner > 0) {
+        activeByRunner.set(task.runnerId, remainingForRunner);
+      } else {
+        activeByRunner.delete(task.runnerId);
+      }
       task.state = "finalizing";
       const capture = data.capture;
       const materialized = capture
@@ -3365,7 +3825,7 @@ async function executePlan({
         return;
       }
       const capture = createOutputCapture();
-      const child = spawnPnpm(task.packageDir, task.args, {
+      const child = spawnTaskProcess(repoRoot, task.packageDir, task.args, {
         cwd: repoRoot,
         env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -3469,12 +3929,21 @@ async function executePlan({
           resolvedBlocked = true;
         }
       }
+      const runnerHasCapacity = (task) => {
+        const runner = config.runners.get(task.runnerId);
+        if (!runner) return false;
+        return (
+          runner.maxConcurrency === null ||
+          (activeByRunner.get(task.runnerId) ?? 0) < runner.maxConcurrency
+        );
+      };
       while (activeCount < concurrency) {
         const next = tasks.find(
           (task) =>
             task.state === "pending" &&
             (!task.prerequisiteKey ||
               resultsByKey.get(task.prerequisiteKey)?.status === "passed") &&
+            runnerHasCapacity(task) &&
             task.resources.every((resource) => !activeResources.has(resource)),
         );
         if (!next) break;
@@ -3551,6 +4020,8 @@ function buildRunPlanDocument({
   base,
   configPath,
   concurrency,
+  concurrencyMode = null,
+  runnerConcurrencyLimits = {},
   tempDirAbs,
   runDirAbs,
   logsDirAbs,
@@ -3566,6 +4037,8 @@ function buildRunPlanDocument({
       base,
       configPath: displayPath(repoRoot, configPath),
       concurrency,
+      concurrencyMode,
+      runnerConcurrencyLimits,
       tempDir: displayPath(repoRoot, tempDirAbs),
       runDirectory: displayPath(repoRoot, runDirAbs),
       logsDirectory: displayPath(repoRoot, logsDirAbs),
@@ -3721,7 +4194,15 @@ function renderMarkdownPlan(document) {
   lines.push(`- Repository: ${inlineCode(run.repository)}`);
   lines.push(`- Base: ${inlineCode(run.base)}`);
   lines.push(`- Config: ${inlineCode(run.configPath)}`);
-  lines.push(`- Concurrency: ${run.concurrency}`);
+  lines.push(
+    `- Concurrency: ${concurrencyDisplay(run.concurrency, run.concurrencyMode)}`,
+  );
+  const runnerLimitsText = formatRunnerConcurrencyLimits(
+    run.runnerConcurrencyLimits,
+  );
+  if (runnerLimitsText) {
+    lines.push(`- Runner concurrency limits: ${runnerLimitsText}`);
+  }
   lines.push(`- Temp directory: ${inlineCode(run.tempDir)}`);
   lines.push(`- Run directory: ${inlineCode(run.runDirectory)}`);
   lines.push(`- Planned: ${run.startedAt}`);
@@ -3738,7 +4219,15 @@ function renderMarkdownReport(report) {
   lines.push(`- Repository: ${inlineCode(run.repository)}`);
   lines.push(`- Base: ${inlineCode(run.base)}`);
   lines.push(`- Config: ${inlineCode(run.configPath)}`);
-  lines.push(`- Concurrency: ${run.concurrency}`);
+  lines.push(
+    `- Concurrency: ${concurrencyDisplay(run.concurrency, run.concurrencyMode)}`,
+  );
+  const runnerLimitsText = formatRunnerConcurrencyLimits(
+    run.runnerConcurrencyLimits,
+  );
+  if (runnerLimitsText) {
+    lines.push(`- Runner concurrency limits: ${runnerLimitsText}`);
+  }
   lines.push(`- Run directory: ${inlineCode(run.runDirectory)}`);
   lines.push(`- Started: ${run.startedAt}`);
   lines.push(`- Finished: ${run.finishedAt}`);
@@ -3963,6 +4452,8 @@ function buildReport({
   base,
   configPath,
   concurrency,
+  concurrencyMode = null,
+  runnerConcurrencyLimits = {},
   tempDirAbs,
   runDirAbs,
   logsDirAbs,
@@ -4087,6 +4578,8 @@ function buildReport({
       base,
       configPath: displayPath(repoRoot, configPath),
       concurrency,
+      concurrencyMode,
+      runnerConcurrencyLimits,
       tempDir: displayPath(repoRoot, tempDirAbs),
       runDirectory: displayPath(repoRoot, runDirAbs),
       logsDirectory: displayPath(repoRoot, logsDirAbs),
@@ -4255,6 +4748,9 @@ function buildAiOutput(report, { explain = false } = {}) {
     status: summary.overallStatus,
     exitCode: run.exitCode,
     durationMs: run.durationMs,
+    concurrency: run.concurrency,
+    concurrencyMode: run.concurrencyMode ?? null,
+    runnerConcurrencyLimits: run.runnerConcurrencyLimits ?? {},
     summary: {
       changedFiles: summary.changedFiles,
       selectedTests: summary.selectedTestFiles,
@@ -4438,7 +4934,11 @@ async function main(argv = process.argv.slice(2)) {
         : path.resolve(process.cwd(), args.config)
       : path.join(repoRoot, DEFAULT_CONFIG);
     const config = await loadConfig(configPath, repoRoot);
-    const concurrency = args.concurrency ?? config.concurrency;
+    const concurrencySetting = args.concurrency ?? config.concurrency;
+    const concurrency = resolveConcurrencySetting(concurrencySetting);
+    const concurrencyMode =
+      concurrencySetting === AUTO_CONCURRENCY ? AUTO_CONCURRENCY : null;
+    const runnerConcurrencyLimits = configuredRunnerConcurrencyLimits(config);
     const tempDirSetting = args.tempDir ?? config.tempDir;
     if (typeof tempDirSetting !== "string" || tempDirSetting.trim() === "") {
       throw new Error("Temp directory must be a non-empty string.");
@@ -4510,6 +5010,8 @@ async function main(argv = process.argv.slice(2)) {
       base,
       configPath,
       concurrency,
+      concurrencyMode,
+      runnerConcurrencyLimits,
       tempDirAbs,
       runDirAbs,
       logsDirAbs,
@@ -4534,6 +5036,8 @@ async function main(argv = process.argv.slice(2)) {
           base,
           configPath,
           concurrency,
+          concurrencyMode,
+          runnerConcurrencyLimits,
           tempDirAbs,
           runDirAbs,
           plan,
@@ -4590,6 +5094,8 @@ async function main(argv = process.argv.slice(2)) {
         base,
         configPath,
         concurrency,
+        concurrencyMode,
+        runnerConcurrencyLimits,
         tempDirAbs,
         runDirAbs,
         plan,
@@ -4656,6 +5162,8 @@ async function main(argv = process.argv.slice(2)) {
       base,
       configPath,
       concurrency,
+      concurrencyMode,
+      runnerConcurrencyLimits,
       tempDirAbs,
       runDirAbs,
       logsDirAbs,
@@ -4747,7 +5255,10 @@ if (invokedFilePath === fileURLToPath(import.meta.url)) {
 
 export {
   analyzeOutput,
+  buildDirectEnvironment,
+  buildExecutionTasks,
   buildPlan,
+  buildWindowsShimInvocation,
   collectFeatureBranchInventory,
   collectInventory,
   expandTemplate,
@@ -4755,5 +5266,8 @@ export {
   loadConfig,
   matchesGlob,
   normalizeFailurePath,
+  resolveConcurrencySetting,
+  resolveDirectExecutable,
+  runnerSupportsSelectiveBatching,
   stripAnsi,
 };

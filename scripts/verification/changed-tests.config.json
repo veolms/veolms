@@ -21,6 +21,7 @@
       "pathEscaping": "node-glob",
       "setupCommand": ["node", "test/flows/setup/prepare-database.ts"],
       "setupLabel": "Prepare flow test database",
+      "maxConcurrency": 2,
       "resources": ["docker-postgres"],
       "batch": true
     },
@@ -32,6 +33,7 @@
     "web-browser": {
       "packageDir": "apps/web",
       "command": ["playwright", "test", "{test}"],
+      "maxConcurrency": 1,
       "resources": ["docker-postgres"],
       "batch": true
     },

@@ -3,10 +3,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -20,13 +22,18 @@ import { fileURLToPath } from "node:url";
 
 import {
   analyzeOutput,
+  buildDirectEnvironment,
   buildPlan,
+  buildWindowsShimInvocation,
   collectFeatureBranchInventory,
   collectInventory,
   expandTemplate,
   loadConfig,
   matchesGlob,
   normalizeFailurePath,
+  resolveConcurrencySetting,
+  resolveDirectExecutable,
+  runnerSupportsSelectiveBatching,
   stripAnsi,
 } from "./run-changed-tests.ts";
 
@@ -64,6 +71,15 @@ async function writeRepoFiles(
   }
 }
 
+async function writeExecutableFile(
+  root: string,
+  relativePath: string,
+  content: string,
+): Promise<void> {
+  await writeRepoFiles(root, { [relativePath]: content });
+  await chmod(path.join(root, relativePath), 0o755);
+}
+
 function runGit(repoRoot: string, args: string[]): string {
   const result = spawnSync("git", ["-C", repoRoot, ...args], {
     encoding: "utf8",
@@ -90,19 +106,29 @@ async function initGitRepo(
   return repoRoot;
 }
 
-function runnerEnvironment() {
-  const environment = { ...process.env };
+function runnerEnvironment(overrides: Record<string, string | undefined> = {}) {
+  const environment: Record<string, string | undefined> = {
+    ...process.env,
+  };
   // Node's own test runner marks test child processes. The runner under test
   // must execute its commands as if started directly from a shell.
   delete environment.NODE_TEST_CONTEXT;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete environment[key];
+    else environment[key] = value;
+  }
   return environment;
 }
 
-function runRunner(repoRoot: string, args: string[] = []) {
+function runRunner(
+  repoRoot: string,
+  args: string[] = [],
+  envOverrides: Record<string, string | undefined> = {},
+) {
   return spawnSync(process.execPath, [RUNNER_PATH, ...args], {
     cwd: repoRoot,
     encoding: "utf8",
-    env: runnerEnvironment(),
+    env: runnerEnvironment(envOverrides),
     timeout: 60_000,
   });
 }
@@ -2368,6 +2394,578 @@ test("missing executable is reported as an infrastructure-style task failure", a
   assert.equal(report.summary.overallStatus, "failed");
 });
 
+test(
+  "direct executable resolution prefers package-local bins, then repository-root bins",
+  { skip: process.platform === "win32" },
+  async () => {
+    const root = await makeTempDir("direct-resolve");
+    const packageDir = path.join(root, "apps", "example");
+    const packageBin = path.join(packageDir, "node_modules", ".bin");
+    const rootBin = path.join(root, "node_modules", ".bin");
+    await writeExecutableFile(
+      root,
+      "apps/example/node_modules/.bin/package-only",
+      "#!/bin/sh\nexit 0\n",
+    );
+    await writeExecutableFile(
+      root,
+      "apps/example/node_modules/.bin/shared",
+      "#!/bin/sh\nexit 0\n",
+    );
+    await writeExecutableFile(
+      root,
+      "node_modules/.bin/root-only",
+      "#!/bin/sh\nexit 0\n",
+    );
+    await writeExecutableFile(
+      root,
+      "node_modules/.bin/shared",
+      "#!/bin/sh\nexit 0\n",
+    );
+    await writeRepoFiles(root, {
+      "apps/example/node_modules/.bin/non-executable": "#!/bin/sh\nexit 0\n",
+    });
+    await writeExecutableFile(
+      root,
+      "node_modules/.bin/non-executable",
+      "#!/bin/sh\nexit 0\n",
+    );
+
+    assert.equal(
+      resolveDirectExecutable(packageDir, root, "package-only"),
+      path.join(packageBin, "package-only"),
+    );
+    assert.equal(
+      resolveDirectExecutable(packageDir, root, "root-only"),
+      path.join(rootBin, "root-only"),
+    );
+    assert.equal(
+      resolveDirectExecutable(packageDir, root, "shared"),
+      path.join(packageBin, "shared"),
+    );
+    assert.equal(
+      resolveDirectExecutable(packageDir, root, "non-executable"),
+      path.join(rootBin, "non-executable"),
+    );
+    assert.equal(
+      resolveDirectExecutable(packageDir, root, "missing-tool"),
+      null,
+    );
+  },
+);
+
+test("direct environments prepend package and root bins and preserve the base environment", async () => {
+  const root = await makeTempDir("direct-env");
+  const packageDir = path.join(root, "apps", "example");
+  const packageBin = path.join(packageDir, "node_modules", ".bin");
+  const rootBin = path.join(root, "node_modules", ".bin");
+  const base = { PATH: "/usr/bin:/bin", CUSTOM: "keep-me" };
+  const environment = buildDirectEnvironment(base, packageDir, root);
+  assert.equal(
+    environment.PATH,
+    [packageBin, rootBin, "/usr/bin:/bin"].join(path.delimiter),
+  );
+  assert.equal(environment.CUSTOM, "keep-me");
+  assert.equal(base.PATH, "/usr/bin:/bin");
+  assert.equal(
+    buildDirectEnvironment(base, root, root).PATH,
+    [rootBin, "/usr/bin:/bin"].join(path.delimiter),
+  );
+
+  const windowsEnvironment = buildDirectEnvironment(
+    { Path: "C:\\Windows", CUSTOM: "keep-me" },
+    packageDir,
+    root,
+    "win32",
+  );
+  assert.equal(windowsEnvironment.Path, `${packageBin};${rootBin};C:\\Windows`);
+  assert.equal(windowsEnvironment.PATH, undefined);
+});
+
+test("Windows direct resolution recognizes .cmd shims and refuses unsafe shell arguments", async () => {
+  const root = await makeTempDir("windows-shim");
+  const packageDir = path.join(root, "apps", "example");
+  const binDir = path.join(packageDir, "node_modules", ".bin");
+  await writeRepoFiles(root, {
+    "apps/example/node_modules/.bin/tool.CMD": "@echo off\r\n",
+  });
+  const resolved = resolveDirectExecutable(packageDir, root, "tool", {
+    platform: "win32",
+    env: { PATHEXT: ".CMD;.EXE" },
+  });
+  assert.equal(resolved, path.join(binDir, "tool.CMD"));
+  const invocation = buildWindowsShimInvocation(resolved, ["arg with space"], {
+    ComSpec: "C:\\Windows\\System32\\cmd.exe",
+  });
+  assert.ok(invocation);
+  assert.equal(invocation.command, "C:\\Windows\\System32\\cmd.exe");
+  assert.deepEqual(invocation.args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.ok(invocation.args[3].includes('"arg with space"'));
+  assert.equal(
+    buildWindowsShimInvocation(resolved, ["a&b"], { ComSpec: "cmd.exe" }),
+    null,
+  );
+});
+
+test(
+  "direct spawning preserves cwd, arguments, environment, PATH, and skips pnpm",
+  { skip: process.platform === "win32" },
+  async () => {
+    const repoRoot = await initGitRepo("direct-exec", {
+      ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+      "package.json": JSON.stringify({
+        name: "runner-direct-exec-fixture",
+        private: true,
+        type: "module",
+      }),
+      "apps/example/package.json": JSON.stringify({
+        name: "example-package",
+        private: true,
+        type: "module",
+      }),
+      "apps/example/src/source.ts": "export const value = 1;\n",
+      "apps/example/src/a.test.mjs": "// selected test fixture\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 1,
+        runners: {
+          local: {
+            packageDir: "apps/example",
+            command: ["direct-tool", "literal arg", "semi;colon", "{test}"],
+          },
+        },
+        mappings: [
+          {
+            id: "local",
+            runner: "local",
+            source: "apps/example/src/source.ts",
+            tests: ["apps/example/src/a.test.mjs"],
+          },
+        ],
+      }),
+    });
+    await writeExecutableFile(
+      repoRoot,
+      "apps/example/node_modules/.bin/direct-tool",
+      `#!/usr/bin/env node
+import fs from "node:fs";
+fs.writeFileSync(
+  process.env.DIRECT_MARKER,
+  JSON.stringify({
+    cwd: process.cwd(),
+    args: process.argv.slice(2),
+    path: process.env.PATH,
+    custom: process.env.DIRECT_CUSTOM,
+  }),
+);
+`,
+    );
+    const fakeBin = await makeTempDir("fake-pnpm-direct");
+    const pnpmProbe = path.join(fakeBin, "pnpm-probe.txt");
+    const marker = path.join(fakeBin, "direct-marker.json");
+    await writeExecutableFile(
+      fakeBin,
+      "pnpm",
+      "#!/bin/sh\nprintf 'pnpm-invoked\\n' > \"$PNPM_PROBE_FILE\"\nexit 97\n",
+    );
+    await writeRepoFiles(repoRoot, {
+      "apps/example/src/source.ts": "export const value = 2;\n",
+    });
+    const originalPath = process.env.PATH ?? "";
+    const runnerPath = `${fakeBin}${path.delimiter}${originalPath}`;
+    const result = runRunner(repoRoot, ["--config", "config.json"], {
+      PATH: runnerPath,
+      DIRECT_MARKER: marker,
+      DIRECT_CUSTOM: "kept-value",
+      PNPM_PROBE_FILE: pnpmProbe,
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.equal(
+      existsSync(pnpmProbe),
+      false,
+      "a directly resolved command must not invoke pnpm",
+    );
+    const info = JSON.parse(readFileSync(marker, "utf8"));
+    assert.equal(
+      info.cwd,
+      await realpath(path.join(repoRoot, "apps", "example")),
+    );
+    assert.deepEqual(info.args, [
+      "literal arg",
+      "semi;colon",
+      "src/a.test.mjs",
+    ]);
+    assert.equal(info.custom, "kept-value");
+    assert.equal(
+      info.path,
+      [
+        path.join(repoRoot, "apps/example/node_modules/.bin"),
+        path.join(repoRoot, "node_modules/.bin"),
+        runnerPath,
+      ].join(path.delimiter),
+    );
+    const { report } = await readLatestReport(repoRoot);
+    assert.equal(report.execution.testResults[0].status, "passed");
+  },
+);
+
+test(
+  "commands unavailable in node_modules bins fall back to pnpm",
+  { skip: process.platform === "win32" },
+  async () => {
+    const repoRoot = await initGitRepo("direct-fallback", {
+      ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+      "package.json": JSON.stringify({
+        name: "runner-direct-fallback-fixture",
+        private: true,
+        type: "module",
+      }),
+      "apps/example/package.json": JSON.stringify({
+        name: "example-package",
+        private: true,
+        type: "module",
+      }),
+      "apps/example/src/source.ts": "export const value = 1;\n",
+      "apps/example/src/a.test.mjs": "// selected test fixture\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 1,
+        runners: {
+          fallback: {
+            packageDir: "apps/example",
+            command: ["fallback-tool", "{test}"],
+          },
+        },
+        mappings: [
+          {
+            id: "fallback",
+            runner: "fallback",
+            source: "apps/example/src/source.ts",
+            tests: ["apps/example/src/a.test.mjs"],
+          },
+        ],
+      }),
+    });
+    await writeRepoFiles(repoRoot, {
+      "apps/example/src/source.ts": "export const value = 2;\n",
+    });
+    const fakeBin = await makeTempDir("fake-pnpm-fallback");
+    const probe = path.join(fakeBin, "pnpm-fallback.txt");
+    await writeExecutableFile(
+      fakeBin,
+      "pnpm",
+      `#!/bin/sh
+{
+  pwd
+  printf '%s\\n' "$@"
+} > "$PNPM_PROBE_FILE"
+exit 0
+`,
+    );
+    const result = runRunner(repoRoot, ["--config", "config.json"], {
+      PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}`,
+      PNPM_PROBE_FILE: probe,
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const lines = readFileSync(probe, "utf8").trimEnd().split("\n");
+    assert.equal(lines[0], await realpath(repoRoot));
+    assert.deepEqual(lines.slice(1), [
+      "--dir",
+      "apps/example",
+      "exec",
+      "--",
+      "fallback-tool",
+      "src/a.test.mjs",
+    ]);
+    const { report } = await readLatestReport(repoRoot);
+    assert.equal(report.execution.testResults[0].status, "passed");
+  },
+);
+
+test(
+  "direct spawning propagates exit codes and signal termination",
+  { skip: process.platform === "win32" },
+  async () => {
+    const repoRoot = await initGitRepo("direct-exit", {
+      ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+      "package.json": JSON.stringify({
+        name: "runner-direct-exit-fixture",
+        private: true,
+        type: "module",
+      }),
+      "src/exit.ts": "export const exitSource = 1;\n",
+      "src/signal.ts": "export const signalSource = 1;\n",
+      "src/exit.test.mjs": "// exit fixture\n",
+      "src/signal.test.mjs": "// signal fixture\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 2,
+        runners: {
+          exitRunner: {
+            packageDir: ".",
+            command: ["exit-tool", "{test}"],
+          },
+          signalRunner: {
+            packageDir: ".",
+            command: ["signal-tool", "{test}"],
+          },
+        },
+        mappings: [
+          {
+            id: "exit",
+            runner: "exitRunner",
+            source: "src/exit.ts",
+            tests: ["src/exit.test.mjs"],
+          },
+          {
+            id: "signal",
+            runner: "signalRunner",
+            source: "src/signal.ts",
+            tests: ["src/signal.test.mjs"],
+          },
+        ],
+      }),
+    });
+    await writeExecutableFile(
+      repoRoot,
+      "node_modules/.bin/exit-tool",
+      "#!/usr/bin/env node\nprocess.exit(7);\n",
+    );
+    await writeExecutableFile(
+      repoRoot,
+      "node_modules/.bin/signal-tool",
+      '#!/usr/bin/env node\nprocess.kill(process.pid, "SIGTERM");\nsetInterval(() => {}, 1000);\n',
+    );
+    await writeRepoFiles(repoRoot, {
+      "src/exit.ts": "export const exitSource = 2;\n",
+      "src/signal.ts": "export const signalSource = 2;\n",
+    });
+    const result = runRunner(repoRoot, ["--config", "config.json"]);
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    const { report } = await readLatestReport(repoRoot);
+    const exitResult = report.execution.testResults.find(
+      (entry) => entry.testFile === "src/exit.test.mjs",
+    );
+    const signalResult = report.execution.testResults.find(
+      (entry) => entry.testFile === "src/signal.test.mjs",
+    );
+    assert.equal(exitResult.status, "failed");
+    assert.match(exitResult.error, /Command exited with code 7/u);
+    assert.equal(signalResult.status, "failed");
+    assert.match(signalResult.error, /signal SIGTERM/u);
+  },
+);
+
+test(
+  "direct spawning timeout kills the process tree and releases resources",
+  { skip: process.platform === "win32" },
+  async () => {
+    const lockResource = "direct-timeout-lock-fixture";
+    const repoRoot = await initGitRepo("direct-timeout", {
+      ".gitignore":
+        ".tmp/\nnode_modules/\npnpm-lock.yaml\ndirect-timeout-*.pid\ndirect-timeout-*.pid.tmp\n",
+      "package.json": JSON.stringify({
+        name: "runner-direct-timeout-fixture",
+        private: true,
+        type: "module",
+      }),
+      "src/source.ts": "export const value = 1;\n",
+      "src/source.test.mjs": "// timeout fixture\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 1,
+        killGraceMs: 150,
+        runners: {
+          timeoutRunner: {
+            packageDir: ".",
+            command: ["hang-tool", "{test}"],
+            timeoutMs: 2500,
+            resources: [lockResource],
+          },
+        },
+        mappings: [
+          {
+            id: "source",
+            runner: "timeoutRunner",
+            source: "src/source.ts",
+            tests: ["src/source.test.mjs"],
+          },
+        ],
+      }),
+    });
+    await writeExecutableFile(
+      repoRoot,
+      "node_modules/.bin/hang-tool",
+      `#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { renameSync, writeFileSync } from "node:fs";
+const publish = (name, value) => {
+  writeFileSync(\`\${name}.tmp\`, String(value));
+  renameSync(\`\${name}.tmp\`, name);
+};
+const child = spawn(
+  process.execPath,
+  ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"],
+  { stdio: "ignore" },
+);
+publish("direct-timeout-grandchild.pid", child.pid);
+publish("direct-timeout-leader.pid", process.pid);
+process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+`,
+    );
+    await writeRepoFiles(repoRoot, {
+      "src/source.ts": "export const value = 2;\n",
+    });
+    const startedAt = Date.now();
+    const result = runRunner(repoRoot, ["--config", "config.json"]);
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.ok(Date.now() - startedAt < 15_000);
+    const { report } = await readLatestReport(repoRoot);
+    const testResult = report.execution.testResults[0];
+    assert.equal(testResult.status, "timed_out");
+    assert.match(testResult.error, /Timed out after 2500ms/u);
+    assert.equal(existsSync(lockPathFor(lockResource)), false);
+
+    const leaderPid = await waitForPidFile(
+      path.join(repoRoot, "direct-timeout-leader.pid"),
+      2000,
+    );
+    const grandchildPid = await waitForPidFile(
+      path.join(repoRoot, "direct-timeout-grandchild.pid"),
+      2000,
+    );
+    for (const pid of [leaderPid, grandchildPid]) {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && processAlive(pid)) {
+        await delay(25);
+      }
+      assert.equal(processAlive(pid), false, `pid ${pid} must be terminated`);
+    }
+  },
+);
+
+test(
+  "direct spawning preserves SIGINT cancellation and cleanup",
+  { skip: process.platform === "win32" },
+  async () => {
+    const repoRoot = await initGitRepo("direct-cancel", {
+      ".gitignore":
+        ".tmp/\nnode_modules/\npnpm-lock.yaml\ndirect-cancel-started.txt\ndirect-cancel.pid\n",
+      "package.json": JSON.stringify({
+        name: "runner-direct-cancel-fixture",
+        private: true,
+        type: "module",
+      }),
+      "src/source.ts": "export const value = 1;\n",
+      "src/source.test.mjs": "// cancellation fixture\n",
+      "config.json": JSON.stringify({
+        tempDir: ".tmp",
+        concurrency: 1,
+        timeoutMs: 30_000,
+        runners: {
+          cancelRunner: {
+            packageDir: ".",
+            command: ["cancel-tool", "{test}"],
+          },
+        },
+        mappings: [
+          {
+            id: "source",
+            runner: "cancelRunner",
+            source: "src/source.ts",
+            tests: ["src/source.test.mjs"],
+          },
+        ],
+      }),
+    });
+    await writeExecutableFile(
+      repoRoot,
+      "node_modules/.bin/cancel-tool",
+      `#!/usr/bin/env node
+import fs from "node:fs";
+fs.writeFileSync("direct-cancel-started.txt", "yes");
+fs.writeFileSync("direct-cancel.pid", String(process.pid));
+setInterval(() => {}, 1000);
+`,
+    );
+    await writeRepoFiles(repoRoot, {
+      "src/source.ts": "export const value = 2;\n",
+    });
+    const child = spawn(
+      process.execPath,
+      [RUNNER_PATH, "--config", "config.json"],
+      {
+        cwd: repoRoot,
+        env: runnerEnvironment(),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const closed = new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve) => {
+      child.on("close", (code, signal) => resolve({ code, signal }));
+    });
+    let activePid: number | undefined;
+    try {
+      await waitForFile(
+        path.join(repoRoot, "direct-cancel-started.txt"),
+        15_000,
+      );
+      activePid = await waitForPidFile(
+        path.join(repoRoot, "direct-cancel.pid"),
+        5000,
+      );
+      child.kill("SIGINT");
+      let timer: NodeJS.Timeout | undefined;
+      const outcome: AnyRecord = await Promise.race([
+        closed,
+        new Promise<{ timedOut: true }>((resolve) => {
+          timer = setTimeout(() => resolve({ timedOut: true }), 15_000);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (outcome.timedOut) {
+        child.kill("SIGKILL");
+        await closed;
+        assert.fail(
+          `Runner did not exit after SIGINT. stdout: ${stdout} stderr: ${stderr}`,
+        );
+      }
+      assert.equal(outcome.code, 130, stderr);
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && processAlive(activePid)) {
+        await delay(25);
+      }
+      assert.equal(
+        processAlive(activePid),
+        false,
+        `pid ${activePid} must be terminated after cancellation`,
+      );
+      const { report } = await readLatestReport(repoRoot);
+      assert.equal(report.run.interruptedSignal, "SIGINT");
+      assert.equal(report.execution.testResults[0].status, "cancelled");
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await closed;
+      }
+      if (activePid !== undefined && processAlive(activePid)) {
+        process.kill(activePid, "SIGKILL");
+      }
+    }
+  },
+);
+
 test("SIGTERM terminates the runner with exit 143 and a cancelled report", async () => {
   const repoRoot = await initGitRepo("sigterm", {
     ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
@@ -2762,6 +3360,1745 @@ test(
     assert.deepEqual(names, ["one", "two"]);
   },
 );
+
+const CONCURRENCY_FIXTURE_TASK = `
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+const behaviorFile = process.argv[2];
+const behaviors = JSON.parse(readFileSync("behaviors.json", "utf8"));
+const name = path.basename(behaviorFile, ".test.mjs");
+const behavior = behaviors[name] ?? {};
+const runner = behavior.runner ?? "unknown";
+mkdirSync("started", { recursive: true });
+mkdirSync("finished", { recursive: true });
+function log(event) {
+  appendFileSync(
+    "events.log",
+    JSON.stringify({ ts: Date.now(), event, name, runner }) + "\\n",
+  );
+}
+async function waitForFile(filePath, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for " + filePath);
+}
+writeFileSync(path.join("started", name + ".marker"), String(process.pid));
+log("start");
+for (const target of behavior.waitForStarted ?? []) {
+  await waitForFile(path.join("started", target + ".marker"));
+}
+for (const target of behavior.waitForFinished ?? []) {
+  await waitForFile(path.join("finished", target + ".marker"));
+}
+if (behavior.hang) {
+  await new Promise((resolve) => setTimeout(resolve, 60000));
+}
+if (behavior.holdMs) {
+  await new Promise((resolve) => setTimeout(resolve, behavior.holdMs));
+}
+log("end");
+writeFileSync(path.join("finished", name + ".marker"), String(process.pid));
+process.exit(behavior.exitCode ?? 0);
+`;
+
+function concurrencyFixtureFiles({
+  config,
+  tests,
+  behaviors,
+}: {
+  config: AnyRecord;
+  tests: string[];
+  behaviors: AnyRecord;
+}) {
+  const files: Record<string, string> = {
+    ".gitignore":
+      ".tmp/\nnode_modules/\npnpm-lock.yaml\nstarted/\nfinished/\nevents.log\n",
+    "package.json": JSON.stringify({
+      name: "runner-concurrency-task-fixture",
+      private: true,
+      type: "module",
+    }),
+    "task.mjs": CONCURRENCY_FIXTURE_TASK,
+    "behaviors.json": JSON.stringify(behaviors),
+    "config.json": JSON.stringify(config),
+    "src/changed.ts": "export const changed = 1;\n",
+  };
+  for (const testPath of tests) {
+    files[testPath] =
+      "// Concurrency fixture task; executed through task.mjs.\n";
+  }
+  return files;
+}
+
+function readTaskEvents(repoRoot: string): Array<AnyRecord> {
+  const filePath = path.join(repoRoot, "events.log");
+  if (!existsSync(filePath)) return [];
+  return readFileSync(filePath, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function peakTaskConcurrency(
+  events: Array<AnyRecord>,
+  predicate: (event: AnyRecord) => boolean = () => true,
+): number {
+  const ordered: Array<AnyRecord> = events
+    .map((event, index) => ({ ...event, index }))
+    .filter(predicate);
+  ordered.sort((left, right) => {
+    if (left.ts !== right.ts) return left.ts - right.ts;
+    if (left.event === right.event) return left.index - right.index;
+    return left.event === "end" ? -1 : 1;
+  });
+  let active = 0;
+  let peak = 0;
+  for (const event of ordered) {
+    if (event.event === "start") {
+      active += 1;
+      peak = Math.max(peak, active);
+    } else if (event.event === "end") {
+      active -= 1;
+    }
+  }
+  return peak;
+}
+
+const SELECTIVE_BATCH_FIXTURE_TASK = `
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+const rawArgs = process.argv.slice(2);
+let label = "default";
+if (rawArgs[0]?.startsWith("--label=")) {
+  label = rawArgs.shift().slice("--label=".length);
+}
+const files = rawArgs.map((arg) =>
+  arg.startsWith("--file=") ? arg.slice("--file=".length) : arg,
+);
+const behaviors = JSON.parse(readFileSync("behaviors.json", "utf8"));
+const names = files.map((filePath) => path.basename(filePath, ".test.mjs"));
+const invocation = { pid: process.pid, label, files: names };
+function log(event) {
+  appendFileSync(
+    "batch-invocations.log",
+    JSON.stringify({ ts: Date.now(), ...event }) + "\\n",
+  );
+}
+log({ event: "start", ...invocation });
+mkdirSync("started", { recursive: true });
+mkdirSync("finished", { recursive: true });
+for (const name of names) {
+  writeFileSync(path.join("started", name + ".marker"), String(process.pid));
+}
+const fileBehaviors = names.map((name) => behaviors[name] ?? {});
+for (const [index, behavior] of fileBehaviors.entries()) {
+  if (typeof behavior.stdout === "string") {
+    process.stdout.write(behavior.stdout.replaceAll("{{name}}", names[index]));
+  }
+  if (typeof behavior.stderr === "string") {
+    process.stderr.write(behavior.stderr.replaceAll("{{name}}", names[index]));
+  }
+}
+if (
+  fileBehaviors.some((behavior) => behavior.requireSetup) &&
+  !existsSync("setup.marker")
+) {
+  process.stderr.write("setup marker missing\\n");
+  process.exit(2);
+}
+async function waitForFile(filePath, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for " + filePath);
+}
+const waitForStarted = new Set(
+  fileBehaviors.flatMap((behavior) => behavior.waitForStarted ?? []),
+);
+for (const target of waitForStarted) {
+  await waitForFile(path.join("started", target + ".marker"));
+}
+const waitForFinished = new Set(
+  fileBehaviors.flatMap((behavior) => behavior.waitForFinished ?? []),
+);
+for (const target of waitForFinished) {
+  await waitForFile(path.join("finished", target + ".marker"));
+}
+const holdMs = Math.max(
+  0,
+  ...fileBehaviors.map((behavior) => Number(behavior.holdMs) || 0),
+);
+if (holdMs > 0) {
+  await new Promise((resolve) => setTimeout(resolve, holdMs));
+}
+if (fileBehaviors.some((behavior) => behavior.hang)) {
+  await new Promise((resolve) => setTimeout(resolve, 60000));
+}
+for (const name of names) {
+  writeFileSync(path.join("finished", name + ".marker"), String(process.pid));
+}
+const exitCode =
+  fileBehaviors.find(
+    (behavior) => Number.isInteger(behavior.exitCode) && behavior.exitCode !== 0,
+  )?.exitCode ?? 0;
+log({ event: "end", ...invocation, exitCode });
+process.exit(exitCode);
+`;
+
+function selectiveBatchFixtureFiles({
+  config,
+  tests,
+  behaviors,
+  extraFiles = {},
+}: {
+  config: AnyRecord;
+  tests: string[];
+  behaviors: AnyRecord;
+  extraFiles?: Record<string, string>;
+}) {
+  const files: Record<string, string> = {
+    ".gitignore":
+      ".tmp*/\nnode_modules/\npnpm-lock.yaml\nstarted/\nfinished/\nbatch-invocations.log\nsetup.log\nsetup.marker\n",
+    "package.json": JSON.stringify({
+      name: "runner-selective-batch-fixture",
+      private: true,
+      type: "module",
+    }),
+    "batch-task.mjs": SELECTIVE_BATCH_FIXTURE_TASK,
+    "behaviors.json": JSON.stringify(behaviors),
+    "config.json": JSON.stringify(config),
+    "src/changed.ts": "export const changed = 1;\n",
+    ...extraFiles,
+  };
+  for (const testPath of tests) {
+    files[testPath] = "// Selective batching fixture task.\\n";
+  }
+  return files;
+}
+
+function readBatchInvocations(repoRoot: string): Array<AnyRecord> {
+  const filePath = path.join(repoRoot, "batch-invocations.log");
+  if (!existsSync(filePath)) return [];
+  return readFileSync(filePath, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+test("selective batching requires explicit opt-in and a safe standalone test placeholder", () => {
+  const runner = (overrides: AnyRecord = {}) => ({
+    batch: true,
+    command: ["node", "--test", "{test}"],
+    ...overrides,
+  });
+  assert.equal(runnerSupportsSelectiveBatching(runner()), true);
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({ command: ["playwright", "test", "{test}"] }),
+    ),
+    true,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(runner({ batch: false })),
+    false,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({ command: ["node", "wrapper.mjs", "--file={test}"] }),
+    ),
+    false,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({ command: ["node", "--test", "{test}", "{test}"] }),
+    ),
+    false,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({
+        command: ["node", "--test", "--test-isolation=none", "{test}"],
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({
+        command: ["node", "--test", "--test-isolation", "none", "{test}"],
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    runnerSupportsSelectiveBatching(
+      runner({
+        command: [
+          "node",
+          "--test",
+          "--experimental-test-isolation=none",
+          "{test}",
+        ],
+      }),
+    ),
+    false,
+  );
+});
+
+test("compatible files run once in deterministic sorted order and capture stdout and stderr", async () => {
+  const tests = ["tests/c.test.mjs", "tests/a.test.mjs", "tests/b.test.mjs"];
+  const repoRoot = await initGitRepo(
+    "selective-batch-compatible",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=unit",
+              "{test}",
+            ],
+            batch: true,
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        a: { stdout: "stdout-{{name}}\\n", stderr: "stderr-{{name}}\\n" },
+        b: { stdout: "stdout-{{name}}\\n", stderr: "stderr-{{name}}\\n" },
+        c: { stdout: "stdout-{{name}}\\n", stderr: "stderr-{{name}}\\n" },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const reports = [];
+  for (const tempDir of [".tmp-first", ".tmp-second"]) {
+    const result = runRunner(repoRoot, [
+      "--config",
+      "config.json",
+      "--temp-dir",
+      tempDir,
+      "--keep-success-logs",
+    ]);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const { report } = await readReport(repoRoot, tempDir);
+    reports.push(report);
+  }
+
+  for (const report of reports) {
+    assert.equal(report.execution.batchResults.length, 1);
+    const batchResult = report.execution.batchResults[0];
+    assert.equal(batchResult.status, "passed");
+    assert.deepEqual(batchResult.testFiles, [
+      "tests/a.test.mjs",
+      "tests/b.test.mjs",
+      "tests/c.test.mjs",
+    ]);
+    assert.equal(report.execution.testResults.length, 3);
+    assert.deepEqual(
+      report.execution.testResults.map((entry) => entry.testFile),
+      ["tests/a.test.mjs", "tests/b.test.mjs", "tests/c.test.mjs"],
+    );
+    assert.ok(
+      report.execution.testResults.every((entry) => entry.status === "passed"),
+    );
+    const batchLog = await readFile(
+      path.join(repoRoot, batchResult.logFile),
+      "utf8",
+    );
+    for (const name of ["a", "b", "c"]) {
+      assert.match(batchLog, new RegExp(`stdout-${name}`, "u"));
+      assert.match(batchLog, new RegExp(`stderr-${name}`, "u"));
+    }
+  }
+
+  const invocations = readBatchInvocations(repoRoot);
+  const starts = invocations.filter((event) => event.event === "start");
+  const ends = invocations.filter((event) => event.event === "end");
+  assert.equal(starts.length, 2);
+  assert.equal(ends.length, 2);
+  for (const start of starts) {
+    assert.equal(start.label, "unit");
+    assert.deepEqual(start.files, ["a", "b", "c"]);
+  }
+});
+
+test("different batch runners stay separate and respect global and per-runner concurrency", async () => {
+  const runnerTests = {
+    alpha: ["tests/alpha-1.test.mjs", "tests/alpha-2.test.mjs"],
+    beta: ["tests/beta-1.test.mjs", "tests/beta-2.test.mjs"],
+    gamma: ["tests/gamma-1.test.mjs", "tests/gamma-2.test.mjs"],
+  };
+  const tests = Object.values(runnerTests).flat();
+  const repoRoot = await initGitRepo(
+    "selective-batch-runner-limits",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: Object.fromEntries(
+          Object.keys(runnerTests).map((runnerId) => [
+            runnerId,
+            {
+              packageDir: ".",
+              command: [
+                process.execPath,
+                "batch-task.mjs",
+                `--label=${runnerId}`,
+                "{test}",
+              ],
+              batch: true,
+              maxConcurrency: 1,
+            },
+          ]),
+        ),
+        mappings: Object.keys(runnerTests).map((runnerId) => ({
+          id: runnerId,
+          runner: runnerId,
+          source: "src/changed.ts",
+          tests: runnerTests[runnerId],
+        })),
+      },
+      tests,
+      behaviors: {
+        "alpha-1": { waitForStarted: ["beta-1"], holdMs: 100 },
+        "alpha-2": { waitForStarted: ["beta-2"] },
+        "beta-1": { waitForStarted: ["alpha-1"], holdMs: 100 },
+        "beta-2": { waitForStarted: ["alpha-2"] },
+        "gamma-1": { holdMs: 30 },
+        "gamma-2": {},
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.summary.tests.passed, 6);
+  assert.equal(report.execution.batchResults.length, 3);
+  for (const batchResult of report.execution.batchResults) {
+    assert.equal(batchResult.status, "passed");
+    assert.equal(batchResult.testFiles.length, 2);
+    assert.ok(
+      batchResult.testFiles.every((testFile: string) =>
+        testFile.includes(`/${batchResult.runnerId}-`),
+      ),
+    );
+  }
+
+  const invocations = readBatchInvocations(repoRoot);
+  const starts = invocations.filter((event) => event.event === "start");
+  const ends = invocations.filter((event) => event.event === "end");
+  assert.equal(starts.length, 3);
+  assert.equal(ends.length, 3);
+  assert.equal(peakTaskConcurrency(invocations), 2);
+  for (const runnerId of Object.keys(runnerTests)) {
+    assert.equal(
+      peakTaskConcurrency(invocations, (event) => event.label === runnerId),
+      1,
+    );
+    const start = starts.find((event) => event.label === runnerId);
+    assert.ok(start);
+    assert.deepEqual(start.files, [`${runnerId}-1`, `${runnerId}-2`]);
+  }
+  const gammaStart = starts.find((event) => event.label === "gamma");
+  const alphaEnd = ends.find((event) => event.label === "alpha");
+  const betaEnd = ends.find((event) => event.label === "beta");
+  assert.ok(gammaStart && alphaEnd && betaEnd);
+  assert.ok(
+    gammaStart.ts >= Math.min(alphaEnd.ts, betaEnd.ts),
+    "queued batch must wait for a global concurrency slot",
+  );
+});
+
+test("batched runners serialize on shared resource locks and release them", async () => {
+  const resource = `selective-batch-lock-${process.pid}-${Date.now()}`;
+  const tests = [
+    "tests/alpha-1.test.mjs",
+    "tests/alpha-2.test.mjs",
+    "tests/beta-1.test.mjs",
+    "tests/beta-2.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "selective-batch-resource-lock",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 4,
+        timeoutMs: 30000,
+        runners: {
+          alpha: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=alpha",
+              "{test}",
+            ],
+            batch: true,
+            resources: [resource],
+          },
+          beta: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=beta",
+              "{test}",
+            ],
+            batch: true,
+            resources: [resource],
+          },
+        },
+        mappings: [
+          {
+            id: "alpha",
+            runner: "alpha",
+            source: "src/changed.ts",
+            tests: ["tests/alpha-1.test.mjs", "tests/alpha-2.test.mjs"],
+          },
+          {
+            id: "beta",
+            runner: "beta",
+            source: "src/changed.ts",
+            tests: ["tests/beta-1.test.mjs", "tests/beta-2.test.mjs"],
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "alpha-1": { holdMs: 100 },
+        "alpha-2": {},
+        "beta-1": { holdMs: 100 },
+        "beta-2": {},
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.summary.tests.passed, 4);
+  assert.equal(report.execution.batchResults.length, 2);
+  const invocations = readBatchInvocations(repoRoot);
+  assert.equal(peakTaskConcurrency(invocations), 1);
+  const alphaStart = invocations.find(
+    (event) => event.event === "start" && event.label === "alpha",
+  );
+  const alphaEnd = invocations.find(
+    (event) => event.event === "end" && event.label === "alpha",
+  );
+  const betaStart = invocations.find(
+    (event) => event.event === "start" && event.label === "beta",
+  );
+  const betaEnd = invocations.find(
+    (event) => event.event === "end" && event.label === "beta",
+  );
+  assert.ok(alphaStart && alphaEnd && betaStart && betaEnd);
+  assert.ok(
+    alphaEnd.ts <= betaStart.ts || betaEnd.ts <= alphaStart.ts,
+    "resource-locked batches must not overlap",
+  );
+  assert.equal(existsSync(lockPathFor(resource)), false);
+});
+
+test("batched runner waits for setup once and does not run when setup fails", async () => {
+  const tests = ["tests/setup-1.test.mjs", "tests/setup-2.test.mjs"];
+  const baseConfig = {
+    tempDir: ".tmp",
+    concurrency: 2,
+    timeoutMs: 30000,
+    runners: {
+      unit: {
+        packageDir: ".",
+        command: [process.execPath, "batch-task.mjs", "--label=unit", "{test}"],
+        batch: true,
+        setupCommand: [process.execPath, "setup.mjs"],
+        setupLabel: "Prepare batch fixture",
+      },
+    },
+    mappings: [
+      {
+        id: "all",
+        runner: "unit",
+        source: "src/changed.ts",
+        tests,
+      },
+    ],
+  };
+  const failingConfig = {
+    ...baseConfig,
+    runners: {
+      unit: {
+        ...baseConfig.runners.unit,
+        setupCommand: [process.execPath, "setup-fail.mjs"],
+      },
+    },
+  };
+  const repoRoot = await initGitRepo(
+    "selective-batch-setup",
+    selectiveBatchFixtureFiles({
+      config: baseConfig,
+      tests,
+      behaviors: {
+        "setup-1": { requireSetup: true },
+        "setup-2": { requireSetup: true },
+      },
+      extraFiles: {
+        "config-fail.json": JSON.stringify(failingConfig),
+        "setup.mjs":
+          'import { appendFileSync, writeFileSync } from "node:fs";\nappendFileSync("setup.log", "ran\\n");\nwriteFileSync("setup.marker", "ready");\n',
+        "setup-fail.mjs":
+          'import { appendFileSync } from "node:fs";\nappendFileSync("setup.log", "failed\\n");\nprocess.exit(1);\n',
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const success = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--temp-dir",
+    ".tmp-setup-ok",
+  ]);
+  assert.equal(success.status, 0, success.stderr || success.stdout);
+  const { report } = await readReport(repoRoot, ".tmp-setup-ok");
+  assert.equal(report.execution.setupResults.length, 1);
+  assert.equal(report.execution.setupResults[0].status, "passed");
+  assert.equal(report.execution.batchResults.length, 1);
+  assert.equal(report.execution.batchResults[0].status, "passed");
+  assert.equal(report.summary.tests.passed, 2);
+  assert.equal(
+    (await readFile(path.join(repoRoot, "setup.log"), "utf8"))
+      .trim()
+      .split("\n").length,
+    1,
+  );
+  assert.equal(
+    readBatchInvocations(repoRoot).filter((event) => event.event === "start")
+      .length,
+    1,
+  );
+
+  const failed = runRunner(repoRoot, [
+    "--config",
+    "config-fail.json",
+    "--temp-dir",
+    ".tmp-setup-fail",
+  ]);
+  assert.equal(failed.status, 1, failed.stderr || failed.stdout);
+  const { report: failedReport } = await readReport(
+    repoRoot,
+    ".tmp-setup-fail",
+  );
+  assert.equal(failedReport.execution.setupResults[0].status, "failed");
+  assert.equal(failedReport.execution.batchResults.length, 1);
+  assert.equal(failedReport.execution.batchResults[0].status, "failed");
+  assert.match(
+    failedReport.execution.batchResults[0].error,
+    /Not run: setup for runner "unit" failed/u,
+  );
+  assert.equal(failedReport.execution.testResults.length, 2);
+  for (const testResult of failedReport.execution.testResults) {
+    assert.equal(testResult.status, "failed");
+    assert.match(testResult.error, /Not run: setup for runner "unit" failed/u);
+  }
+  assert.equal(
+    readBatchInvocations(repoRoot).filter((event) => event.event === "start")
+      .length,
+    1,
+    "failed setup must not launch the batch",
+  );
+});
+
+test("runners without safe batching fall back to individual execution", async () => {
+  const tests = [
+    "tests/unsafe-1.test.mjs",
+    "tests/unsafe-2.test.mjs",
+    "tests/plain-1.test.mjs",
+    "tests/plain-2.test.mjs",
+    "tests/single-1.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "selective-batch-fallback",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 3,
+        timeoutMs: 30000,
+        runners: {
+          unsafe: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=unsafe",
+              "--file={test}",
+            ],
+            batch: true,
+          },
+          plain: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=plain",
+              "{test}",
+            ],
+          },
+          single: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=single",
+              "{test}",
+            ],
+            batch: true,
+          },
+        },
+        mappings: [
+          {
+            id: "unsafe",
+            runner: "unsafe",
+            source: "src/changed.ts",
+            tests: ["tests/unsafe-1.test.mjs", "tests/unsafe-2.test.mjs"],
+          },
+          {
+            id: "plain",
+            runner: "plain",
+            source: "src/changed.ts",
+            tests: ["tests/plain-1.test.mjs", "tests/plain-2.test.mjs"],
+          },
+          {
+            id: "single",
+            runner: "single",
+            source: "src/changed.ts",
+            tests: ["tests/single-1.test.mjs"],
+          },
+        ],
+      },
+      tests,
+      behaviors: {},
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.execution.batchResults.length, 0);
+  assert.equal(report.summary.tests.passed, 5);
+  const starts = readBatchInvocations(repoRoot).filter(
+    (event) => event.event === "start",
+  );
+  assert.equal(starts.length, 5);
+  assert.ok(starts.every((event) => event.files.length === 1));
+  const executed = starts.map((event) => event.files[0]).sort();
+  assert.deepEqual(executed, [
+    "plain-1",
+    "plain-2",
+    "single-1",
+    "unsafe-1",
+    "unsafe-2",
+  ]);
+});
+
+test("failing batches preserve attribution, exit behavior, and captured output", async () => {
+  const tests = ["tests/good.test.mjs", "tests/bad.test.mjs"];
+  const repoRoot = await initGitRepo(
+    "selective-batch-failure",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=unit",
+              "{test}",
+            ],
+            batch: true,
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        bad: {
+          stdout: "bad-stdout\\n",
+          stderr: "bad-stderr\\n",
+          exitCode: 1,
+        },
+        good: { stdout: "good-stdout\\n", stderr: "good-stderr\\n" },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--keep-success-logs",
+  ]);
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.execution.batchResults.length, 1);
+  const batchResult = report.execution.batchResults[0];
+  assert.equal(batchResult.status, "failed");
+  assert.deepEqual(batchResult.testFiles, [
+    "tests/bad.test.mjs",
+    "tests/good.test.mjs",
+  ]);
+  const byPath = new Map<string, AnyRecord>(
+    report.execution.testResults.map((entry) => [entry.testFile, entry]),
+  );
+  assert.equal(byPath.get("tests/good.test.mjs").status, "passed");
+  assert.equal(byPath.get("tests/bad.test.mjs").status, "failed");
+  assert.equal(report.batchOnlyFailures.length, 0);
+  const batchLog = await readFile(
+    path.join(repoRoot, batchResult.logFile),
+    "utf8",
+  );
+  assert.match(batchLog, /bad-stdout/u);
+  assert.match(batchLog, /bad-stderr/u);
+  assert.match(batchLog, /good-stdout/u);
+  const badLog = await readFile(
+    path.join(repoRoot, byPath.get("tests/bad.test.mjs").logFile),
+    "utf8",
+  );
+  assert.match(badLog, /bad-stderr/u);
+  const starts = readBatchInvocations(repoRoot).filter(
+    (event) => event.event === "start",
+  );
+  assert.equal(starts.length, 3);
+  assert.deepEqual(starts[0].files, ["bad", "good"]);
+  assert.deepEqual(
+    starts
+      .slice(1)
+      .map((event) => event.files[0])
+      .sort(),
+    ["bad", "good"],
+  );
+});
+
+test("cancelling a batch releases its lock and does not rerun members", async () => {
+  const resource = `selective-batch-cancel-${process.pid}-${Date.now()}`;
+  const tests = ["tests/cancel-1.test.mjs", "tests/cancel-2.test.mjs"];
+  const repoRoot = await initGitRepo(
+    "selective-batch-cancel",
+    selectiveBatchFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [
+              process.execPath,
+              "batch-task.mjs",
+              "--label=unit",
+              "{test}",
+            ],
+            batch: true,
+            resources: [resource],
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "cancel-1": { hang: true },
+        "cancel-2": {},
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const child = spawn(
+    process.execPath,
+    [RUNNER_PATH, "--config", "config.json"],
+    {
+      cwd: repoRoot,
+      env: runnerEnvironment(),
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const closed = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve) => {
+    child.on("close", (code, signal) => resolve({ code, signal }));
+  });
+  try {
+    const pid = await waitForPidFile(
+      path.join(repoRoot, "started", "cancel-1.marker"),
+      15_000,
+    );
+    child.kill("SIGINT");
+    let timer: NodeJS.Timeout | undefined;
+    const outcome: AnyRecord = await Promise.race([
+      closed,
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), 15_000);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (outcome.timedOut) {
+      child.kill("SIGKILL");
+      await closed;
+      assert.fail(`Runner did not exit after SIGINT. stderr: ${stderr}`);
+    }
+    assert.equal(outcome.code, 130, stderr);
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && processAlive(pid)) {
+      await delay(25);
+    }
+    assert.equal(processAlive(pid), false, `pid ${pid} is still alive`);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await closed;
+    }
+  }
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.run.interruptedSignal, "SIGINT");
+  assert.equal(report.summary.overallStatus, "cancelled");
+  assert.equal(report.summary.tests.cancelled, 2);
+  assert.equal(report.summary.tests.passed, 0);
+  assert.equal(report.execution.batchResults.length, 1);
+  assert.equal(report.execution.batchResults[0].status, "cancelled");
+  assert.ok(
+    report.execution.testResults.every((entry) => entry.status === "cancelled"),
+  );
+  const starts = readBatchInvocations(repoRoot).filter(
+    (event) => event.event === "start",
+  );
+  assert.equal(starts.length, 1);
+  assert.deepEqual(starts[0].files, ["cancel-1", "cancel-2"]);
+  assert.equal(existsSync(lockPathFor(resource)), false);
+});
+
+test("automatic concurrency resolves available parallelism with fallback, validation, and a cap", () => {
+  let calls = 0;
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => {
+        calls += 1;
+        return 5;
+      },
+      cpuCount: () => 99,
+    }),
+    5,
+  );
+  assert.equal(calls, 1);
+  assert.equal(
+    resolveConcurrencySetting("auto", { availableParallelism: () => 3 }),
+    3,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => 128,
+      cpuCount: () => 128,
+    }),
+    8,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: null,
+      cpuCount: () => 12,
+    }),
+    8,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => {
+        throw new Error("unavailable");
+      },
+      cpuCount: () => 3,
+    }),
+    3,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => 0,
+      cpuCount: () => 2,
+    }),
+    2,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => 1.5,
+      cpuCount: () => 4,
+    }),
+    4,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => null,
+      cpuCount: () => 0,
+    }),
+    1,
+  );
+  assert.equal(
+    resolveConcurrencySetting("auto", {
+      availableParallelism: () => {
+        throw new Error("unavailable");
+      },
+      cpuCount: () => {
+        throw new Error("unavailable");
+      },
+    }),
+    1,
+  );
+  assert.equal(resolveConcurrencySetting(2), 2);
+  assert.equal(resolveConcurrencySetting(4), 4);
+  for (const invalid of [
+    0,
+    -1,
+    1.5,
+    "4",
+    Number.NaN,
+    Infinity,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    assert.throws(
+      () => resolveConcurrencySetting(invalid),
+      /must be "auto" or a positive integer/u,
+    );
+  }
+});
+
+test("configuration accepts auto and maxConcurrency and rejects invalid values", async () => {
+  const repoRoot = await makeTempDir("concurrency-config");
+  const baseRunner = {
+    packageDir: ".",
+    command: ["node", "--test", "{test}"],
+  };
+  const makeConfig = (concurrency?: unknown, maxConcurrency?: unknown) => ({
+    ...(concurrency === undefined ? {} : { concurrency }),
+    runners: {
+      api: {
+        ...baseRunner,
+        ...(maxConcurrency === undefined ? {} : { maxConcurrency }),
+      },
+      web: { ...baseRunner, maxConcurrency: 1 },
+      plain: baseRunner,
+    },
+    mappings: [
+      { id: "all", runner: "api", source: "src/a.ts", tests: ["{path}"] },
+    ],
+  });
+  await writeRepoFiles(repoRoot, {
+    "package.json": JSON.stringify({ name: "fixture", private: true }),
+    "src/a.ts": "export const a = 1;\n",
+    "valid.json": JSON.stringify(makeConfig(4, 2)),
+    "auto.json": JSON.stringify(makeConfig("auto", 3)),
+    "valid-without-limit.json": JSON.stringify({
+      runners: { unit: baseRunner },
+      mappings: [
+        { id: "all", runner: "unit", source: "src/a.ts", tests: ["{path}"] },
+      ],
+    }),
+  });
+
+  const valid = await loadConfig(path.join(repoRoot, "valid.json"), repoRoot);
+  assert.equal(valid.concurrency, 4);
+  assert.equal(valid.runners.get("api").maxConcurrency, 2);
+  assert.equal(valid.runners.get("web").maxConcurrency, 1);
+  assert.equal(valid.runners.get("plain").maxConcurrency, null);
+  const autoConfig = await loadConfig(
+    path.join(repoRoot, "auto.json"),
+    repoRoot,
+  );
+  assert.equal(autoConfig.concurrency, "auto");
+  const compatible = await loadConfig(
+    path.join(repoRoot, "valid-without-limit.json"),
+    repoRoot,
+  );
+  assert.equal(compatible.concurrency, 2);
+  assert.equal(compatible.runners.get("unit").maxConcurrency, null);
+
+  for (const [index, invalid] of [0, -1, 1.5, "2", null].entries()) {
+    const filePath = path.join(repoRoot, `bad-concurrency-${index}.json`);
+    await writeFile(filePath, JSON.stringify(makeConfig(invalid, 2)), "utf8");
+    await assert.rejects(
+      loadConfig(filePath, repoRoot),
+      /Config concurrency must be "auto" or a positive integer/u,
+    );
+    await writeFile(filePath, JSON.stringify(makeConfig(2, invalid)), "utf8");
+    await assert.rejects(
+      loadConfig(filePath, repoRoot),
+      /maxConcurrency must be a positive integer/u,
+    );
+  }
+});
+
+test("CLI concurrency accepts auto and explicit overrides, rejects invalid input, and shows resolved limits in plans", async () => {
+  const repoRoot = await initGitRepo("concurrency-cli", {
+    ".gitignore": ".tmp/\nnode_modules/\npnpm-lock.yaml\n",
+    "package.json": JSON.stringify({
+      name: "runner-concurrency-cli-fixture",
+      private: true,
+      type: "module",
+    }),
+    "src/a.ts": "export const a = 1;\n",
+    "src/a.test.mjs": "// fixture test\n",
+    "config.json": JSON.stringify({
+      tempDir: ".tmp",
+      concurrency: 2,
+      runners: {
+        api: {
+          packageDir: ".",
+          command: ["node", "--test", "{test}"],
+          maxConcurrency: 2,
+        },
+        web: {
+          packageDir: ".",
+          command: ["node", "--test", "{test}"],
+          maxConcurrency: 1,
+        },
+        plain: { packageDir: ".", command: ["node", "--test", "{test}"] },
+      },
+      mappings: [
+        {
+          id: "all",
+          runner: "api",
+          source: "src/a.ts",
+          tests: ["src/a.test.mjs"],
+        },
+      ],
+    }),
+    "auto-config.json": JSON.stringify({
+      tempDir: ".tmp",
+      concurrency: "auto",
+      runners: {
+        unit: { packageDir: ".", command: ["node", "--test", "{test}"] },
+      },
+      mappings: [
+        {
+          id: "all",
+          runner: "unit",
+          source: "src/a.ts",
+          tests: ["src/a.test.mjs"],
+        },
+      ],
+    }),
+  });
+  await writeRepoFiles(repoRoot, { "src/a.ts": "export const a = 2;\n" });
+
+  const expectedAuto = resolveConcurrencySetting("auto");
+  assert.ok(expectedAuto >= 1 && expectedAuto <= 8);
+  const autoPlan = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--plan",
+    "--json",
+    "--concurrency",
+    "auto",
+  ]);
+  assert.equal(autoPlan.status, 0, autoPlan.stderr);
+  const parsedAuto = JSON.parse(autoPlan.stdout);
+  assert.equal(parsedAuto.run.concurrency, expectedAuto);
+  assert.equal(parsedAuto.run.concurrencyMode, "auto");
+  assert.deepEqual(parsedAuto.run.runnerConcurrencyLimits, {
+    api: 2,
+    web: 1,
+  });
+
+  const configAutoPlan = runRunner(repoRoot, [
+    "--config",
+    "auto-config.json",
+    "--plan",
+    "--json",
+  ]);
+  assert.equal(configAutoPlan.status, 0, configAutoPlan.stderr);
+  const parsedConfigAuto = JSON.parse(configAutoPlan.stdout);
+  assert.equal(parsedConfigAuto.run.concurrency, expectedAuto);
+  assert.equal(parsedConfigAuto.run.concurrencyMode, "auto");
+
+  const humanAutoPlan = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--plan",
+    "--concurrency=auto",
+  ]);
+  assert.equal(humanAutoPlan.status, 0, humanAutoPlan.stderr);
+  assert.match(
+    humanAutoPlan.stdout,
+    new RegExp(`Concurrency: ${expectedAuto} \\(auto\\)`, "u"),
+  );
+  assert.match(
+    humanAutoPlan.stdout,
+    /Runner concurrency limits: api=2, web=1/u,
+  );
+
+  const defaultPlan = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--plan",
+    "--json",
+  ]);
+  assert.equal(defaultPlan.status, 0, defaultPlan.stderr);
+  const parsedDefault = JSON.parse(defaultPlan.stdout);
+  assert.equal(parsedDefault.run.concurrency, 2);
+  assert.equal(parsedDefault.run.concurrencyMode, null);
+
+  const explicitPlan = runRunner(repoRoot, [
+    "--config",
+    "config.json",
+    "--plan",
+    "--json",
+    "--concurrency",
+    "4",
+  ]);
+  assert.equal(explicitPlan.status, 0, explicitPlan.stderr);
+  const parsedExplicit = JSON.parse(explicitPlan.stdout);
+  assert.equal(parsedExplicit.run.concurrency, 4);
+  assert.equal(parsedExplicit.run.concurrencyMode, null);
+
+  for (const invalid of ["0", "-1", "1.5", "nope", "9007199254740993"]) {
+    const invalidRun = runRunner(repoRoot, [
+      "--config",
+      "config.json",
+      "--concurrency",
+      invalid,
+    ]);
+    assert.equal(invalidRun.status, 2, `${invalid}: ${invalidRun.stderr}`);
+    assert.match(
+      invalidRun.stderr,
+      /--concurrency must be "auto" or a positive integer/u,
+    );
+  }
+});
+
+test("global concurrency caps peak execution and queued tasks make progress", async () => {
+  const tests = [
+    "tests/a.test.mjs",
+    "tests/b.test.mjs",
+    "tests/c.test.mjs",
+    "tests/d.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "global-concurrency-cap",
+    concurrencyFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 4,
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        a: { runner: "unit", waitForStarted: ["b"], holdMs: 150 },
+        b: { runner: "unit", waitForStarted: ["a"], holdMs: 150 },
+        c: { runner: "unit", waitForStarted: ["d"], holdMs: 150 },
+        d: { runner: "unit", waitForStarted: ["c"], holdMs: 150 },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(
+    result.status,
+    0,
+    `status ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+  );
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.summary.tests.passed, 4);
+  const events = readTaskEvents(repoRoot);
+  assert.equal(events.filter((event) => event.event === "start").length, 4);
+  assert.equal(events.filter((event) => event.event === "end").length, 4);
+  assert.equal(peakTaskConcurrency(events), 2);
+  assert.equal(
+    peakTaskConcurrency(events, (event) => event.runner === "unit"),
+    2,
+  );
+});
+
+test("per-runner concurrency interacts with global limits and allows different runners concurrently", async () => {
+  const tests = [
+    "tests/alpha-1.test.mjs",
+    "tests/alpha-2.test.mjs",
+    "tests/beta-1.test.mjs",
+    "tests/beta-2.test.mjs",
+    "tests/beta-3.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "runner-concurrency-limit",
+    concurrencyFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 4,
+        timeoutMs: 30000,
+        runners: {
+          alpha: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 1,
+          },
+          beta: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 2,
+          },
+        },
+        mappings: [
+          {
+            id: "alpha",
+            runner: "alpha",
+            source: "src/alpha.ts",
+            tests: ["tests/alpha-1.test.mjs", "tests/alpha-2.test.mjs"],
+          },
+          {
+            id: "beta",
+            runner: "beta",
+            source: "src/beta.ts",
+            tests: [
+              "tests/beta-1.test.mjs",
+              "tests/beta-2.test.mjs",
+              "tests/beta-3.test.mjs",
+            ],
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "alpha-1": {
+          runner: "alpha",
+          waitForStarted: ["beta-1", "beta-2"],
+          holdMs: 120,
+        },
+        "alpha-2": {
+          runner: "alpha",
+          waitForFinished: ["alpha-1"],
+          holdMs: 50,
+        },
+        "beta-1": {
+          runner: "beta",
+          waitForStarted: ["beta-2", "alpha-1"],
+          holdMs: 120,
+        },
+        "beta-2": {
+          runner: "beta",
+          waitForStarted: ["beta-1"],
+          holdMs: 120,
+        },
+        "beta-3": {
+          runner: "beta",
+          waitForFinished: ["beta-1", "beta-2"],
+          holdMs: 50,
+        },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/alpha.ts": "export const alpha = 2;\n",
+    "src/beta.ts": "export const beta = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(
+    result.status,
+    0,
+    `status ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+  );
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.summary.tests.passed, 5);
+  const events = readTaskEvents(repoRoot);
+  assert.equal(events.filter((event) => event.event === "start").length, 5);
+  assert.equal(
+    peakTaskConcurrency(events, (event) => event.runner === "alpha"),
+    1,
+  );
+  assert.equal(
+    peakTaskConcurrency(events, (event) => event.runner === "beta"),
+    2,
+  );
+  assert.ok(peakTaskConcurrency(events) >= 3);
+  assert.ok(peakTaskConcurrency(events) <= 4);
+  for (const name of ["alpha-1", "alpha-2", "beta-1", "beta-2", "beta-3"]) {
+    assert.equal(
+      events.filter((event) => event.event === "start" && event.name === name)
+        .length,
+      1,
+      `task ${name} should start exactly once`,
+    );
+  }
+});
+
+test("resource locks and runner limits skip blocked tasks without starving later work", async () => {
+  const resource = `concurrency-lock-fixture-${process.pid}-${Date.now()}`;
+  const tests = [
+    "tests/a-holder.test.mjs",
+    "tests/b-waiter.test.mjs",
+    "tests/c-free.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "concurrency-resource-lock",
+    concurrencyFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          locked: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 1,
+            resources: [resource],
+          },
+          other: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 1,
+          },
+        },
+        mappings: [
+          {
+            id: "locked",
+            runner: "locked",
+            source: "src/locked.ts",
+            tests: ["tests/a-holder.test.mjs", "tests/b-waiter.test.mjs"],
+          },
+          {
+            id: "other",
+            runner: "other",
+            source: "src/other.ts",
+            tests: ["tests/c-free.test.mjs"],
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "a-holder": {
+          runner: "locked",
+          waitForStarted: ["c-free"],
+          holdMs: 120,
+        },
+        "b-waiter": {
+          runner: "locked",
+          waitForFinished: ["a-holder"],
+          holdMs: 50,
+        },
+        "c-free": { runner: "other", holdMs: 50 },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/locked.ts": "export const locked = 2;\n",
+    "src/other.ts": "export const other = 2;\n",
+  });
+
+  const result = runRunner(repoRoot, ["--config", "config.json"]);
+  assert.equal(
+    result.status,
+    0,
+    `status ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+  );
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.summary.tests.passed, 3);
+  const events = readTaskEvents(repoRoot);
+  const holderStart = events.find(
+    (event) => event.name === "a-holder" && event.event === "start",
+  );
+  const holderEnd = events.find(
+    (event) => event.name === "a-holder" && event.event === "end",
+  );
+  const waiterStart = events.find(
+    (event) => event.name === "b-waiter" && event.event === "start",
+  );
+  const freeStart = events.find(
+    (event) => event.name === "c-free" && event.event === "start",
+  );
+  assert.ok(holderStart && holderEnd && waiterStart && freeStart);
+  assert.ok(
+    freeStart.ts <= holderEnd.ts,
+    "later free task must run while holder is active",
+  );
+  assert.ok(
+    waiterStart.ts >= holderEnd.ts,
+    "resource-locked waiter must start only after the holder ends",
+  );
+  assert.equal(existsSync(lockPathFor(resource)), false);
+});
+
+test("concurrency slots are released after failure and timeout", async () => {
+  const tests = [
+    "tests/a-fail.test.mjs",
+    "tests/b-after-failure.test.mjs",
+    "tests/c-hang.test.mjs",
+    "tests/d-after-timeout.test.mjs",
+  ];
+  const repoRoot = await initGitRepo(
+    "concurrency-slot-release",
+    concurrencyFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 1,
+        timeoutMs: 1200,
+        killGraceMs: 100,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 1,
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "a-fail": { runner: "unit", exitCode: 1 },
+        "b-after-failure": {
+          runner: "unit",
+          waitForFinished: ["a-fail"],
+        },
+        "c-hang": { runner: "unit", hang: true },
+        "d-after-timeout": { runner: "unit" },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const result = spawnSync(
+    process.execPath,
+    [RUNNER_PATH, "--config", "config.json"],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: runnerEnvironment(),
+      timeout: 20_000,
+    },
+  );
+  assert.equal(
+    result.status,
+    1,
+    `status ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+  );
+  const { report } = await readReport(repoRoot);
+  const byPath = new Map<string, AnyRecord>(
+    report.execution.testResults.map((entry) => [entry.testFile, entry]),
+  );
+  assert.equal(byPath.get("tests/a-fail.test.mjs").status, "failed");
+  assert.equal(byPath.get("tests/b-after-failure.test.mjs").status, "passed");
+  assert.equal(byPath.get("tests/c-hang.test.mjs").status, "timed_out");
+  assert.equal(byPath.get("tests/d-after-timeout.test.mjs").status, "passed");
+  const events = readTaskEvents(repoRoot);
+  assert.equal(events.filter((event) => event.event === "start").length, 4);
+  const afterFailureStart = events.find(
+    (event) => event.name === "b-after-failure" && event.event === "start",
+  );
+  const afterTimeoutStart = events.find(
+    (event) => event.name === "d-after-timeout" && event.event === "start",
+  );
+  assert.ok(afterFailureStart && afterTimeoutStart);
+});
+
+test("per-runner limits release on SIGINT cancellation and queued tasks stay cancelled", async () => {
+  const resource = `concurrency-cancel-lock-${process.pid}-${Date.now()}`;
+  const tests = ["tests/a-hang.test.mjs", "tests/b-pending.test.mjs"];
+  const repoRoot = await initGitRepo(
+    "concurrency-cancel",
+    concurrencyFixtureFiles({
+      config: {
+        tempDir: ".tmp",
+        concurrency: 2,
+        timeoutMs: 30000,
+        runners: {
+          unit: {
+            packageDir: ".",
+            command: [process.execPath, "task.mjs", "{test}"],
+            maxConcurrency: 1,
+            resources: [resource],
+          },
+        },
+        mappings: [
+          {
+            id: "all",
+            runner: "unit",
+            source: "src/changed.ts",
+            tests,
+          },
+        ],
+      },
+      tests,
+      behaviors: {
+        "a-hang": { runner: "unit", hang: true },
+        "b-pending": { runner: "unit" },
+      },
+    }),
+  );
+  await writeRepoFiles(repoRoot, {
+    "src/changed.ts": "export const changed = 2;\n",
+  });
+
+  const child = spawn(
+    process.execPath,
+    [RUNNER_PATH, "--config", "config.json"],
+    {
+      cwd: repoRoot,
+      env: runnerEnvironment(),
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const closed = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve) => {
+    child.on("close", (code, signal) => resolve({ code, signal }));
+  });
+  try {
+    const pid = await waitForPidFile(
+      path.join(repoRoot, "started", "a-hang.marker"),
+      15_000,
+    );
+    assert.equal(
+      existsSync(path.join(repoRoot, "started", "b-pending.marker")),
+      false,
+    );
+    child.kill("SIGINT");
+    let timer: NodeJS.Timeout | undefined;
+    const outcome: AnyRecord = await Promise.race([
+      closed,
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), 15_000);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (outcome.timedOut) {
+      child.kill("SIGKILL");
+      await closed;
+      assert.fail(`Runner did not exit after SIGINT. stderr: ${stderr}`);
+    }
+    assert.equal(outcome.code, 130, stderr);
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && processAlive(pid)) {
+      await delay(25);
+    }
+    assert.equal(processAlive(pid), false, `pid ${pid} is still alive`);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await closed;
+    }
+  }
+  const { report } = await readReport(repoRoot);
+  assert.equal(report.run.interruptedSignal, "SIGINT");
+  assert.equal(report.summary.overallStatus, "cancelled");
+  assert.equal(report.summary.tests.cancelled, 2);
+  assert.equal(report.summary.tests.passed, 0);
+  const events = readTaskEvents(repoRoot);
+  assert.equal(events.filter((event) => event.event === "start").length, 1);
+  assert.equal(
+    events.some((event) => event.name === "b-pending"),
+    false,
+  );
+  assert.equal(existsSync(lockPathFor(resource)), false);
+});
 
 test(
   "ANSI stripping stays linear on repeated unterminated escape introducers",

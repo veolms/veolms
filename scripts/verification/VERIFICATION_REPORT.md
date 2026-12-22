@@ -77,18 +77,18 @@ Each of F2/F3/F5 was confirmed to **fail without its fix** (revert → red, rest
 
 ## 7. Validation results (post-fix, post-merge)
 
-| Command                                                                     | Result                                                               |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `node --test scripts/verification/run-changed-tests.test.ts`                | **Passed — 40/40** (3 consecutive clean runs)                        |
-| `tsc -p scripts/verification/tsconfig.json --noEmit`                        | **Passed (exit 0)**                                                  |
-| `pnpm exec eslint run-changed-tests.ts run-changed-tests.test.ts runner.ts` | **Passed (exit 0)**                                                  |
-| `pnpm exec prettier --check` (scripts files)                                | **Passed**                                                           |
-| `node -e 'JSON.parse(changed-tests.config.json)'`                           | **Passed**                                                           |
-| Concurrency stress (6 tasks, limit 3)                                       | **Passed — peak concurrent 3**                                       |
-| Simultaneous stale-lock recovery (2 processes)                              | **Passed — exit 0,0**                                                |
-| `--plan` on real repo                                                       | **Passed — 0.19 s, ≈ 93 MB RSS**                                     |
-| Import/export external-consumer scan                                        | **0 external imports**                                               |
-| CodeRabbit `--agent --committed --base upstream/dev --fresh`                | Completed; 6 findings verified; valid ones fixed + regression-tested |
+| Command                                                                                                           | Result                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `node --test scripts/verification/run-changed-tests.test.ts`                                                      | **Passed — 40/40** (3 consecutive clean runs)                        |
+| `tsc -p scripts/verification/tsconfig.json --noEmit`                                                              | **Passed (exit 0)**                                                  |
+| `pnpm exec eslint run-changed-tests.ts run-changed-tests.test.ts runner.ts`                                       | **Passed (exit 0)**                                                  |
+| `pnpm exec prettier --check` (scripts files)                                                                      | **Passed**                                                           |
+| `node -e 'JSON.parse(require("node:fs").readFileSync("scripts/verification/changed-tests.config.json", "utf8"))'` | **Passed**                                                           |
+| Concurrency stress (6 tasks, limit 3)                                                                             | **Passed — peak concurrent 3**                                       |
+| Simultaneous stale-lock recovery (2 processes)                                                                    | **Passed — exit 0,0**                                                |
+| `--plan` on real repo                                                                                             | **Passed — 0.19 s, ≈ 93 MB RSS**                                     |
+| Import/export external-consumer scan                                                                              | **0 external imports**                                               |
+| CodeRabbit `--agent --committed --base upstream/dev --fresh`                                                      | Completed; 6 findings verified; valid ones fixed + regression-tested |
 
 Earlier stress/regressions already passed and are unaffected by these changes: large-inventory plan, special/unicode filenames, empty repo, unknown base, detached HEAD, merge-conflict (UU), staged+unstaged, invalid/missing config, malicious `$(...)` test string, SIGTERM tree reap, 8 MB output, malformed TAP/bytes, report-write failure.
 
