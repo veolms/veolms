@@ -807,6 +807,7 @@ export function LessonVideoPlayer({
         : protectedPlayback,
       segmentToken: playbackBootstrap?.segmentToken,
       segmentTokenExpiresAt: playbackBootstrap?.segmentTokenExpiresAt,
+      pathToken: playbackBootstrap?.pathToken,
       inlinedMasterManifest: playbackBootstrap?.inlinedMasterManifest,
       subtitles: playbackBootstrap?.subtitles,
       refreshSegmentToken:

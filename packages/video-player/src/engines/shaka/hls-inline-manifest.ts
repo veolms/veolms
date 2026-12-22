@@ -17,6 +17,30 @@ export function playbackTokenQueryParameter(token: string): "t" | "veo_token" {
   return token.length === 40 ? "t" : "veo_token";
 }
 
+/** A Veo Media playback token in a URL path: `/t/<kid>.<exp>.<folder>[.<viewer>].<sig>/`. */
+const PATH_TOKEN = /\/t\/[\w-]+(?:\.[\w-]+){3,4}\//u;
+
+/**
+ * `uri` with the playback token in its path swapped for `token` (a renewed
+ * one); a URI without one is returned unchanged.
+ */
+export function withPathToken(uri: string, token: string): string {
+  return uri.replace(PATH_TOKEN, () => `/t/${token}/`);
+}
+
+/**
+ * `uri` with its path token (`<kid>.<exp>.<folder>[.<viewer>].<sig>`) cut
+ * to the folder and viewer, for a cache key that a renewed token keeps.
+ * The viewer stays: a watermarked video's segments differ per viewer.
+ * A URI without one is returned unchanged.
+ */
+export function pathTokenCacheKey(uri: string): string {
+  return uri.replace(
+    PATH_TOKEN,
+    (match) => `/t/${match.slice(3, -1).split(".").slice(2, -1).join(".")}/`,
+  );
+}
+
 function resolvePlaylistUri(
   uri: string,
   manifestUrl: string,
