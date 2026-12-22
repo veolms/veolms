@@ -32,6 +32,12 @@ const server = http.createServer((request, response) => {
           `<meta name="description" content="About"><meta property="og:image" content="/a.png">`,
       ),
     );
+  } else if (path === "/private-image") {
+    html(
+      page(
+        `<title>Router</title><meta property="og:image" content="http://192.168.1.1/a.png">`,
+      ),
+    );
   } else if (path === "/to-page") redirect("/page");
   else if (path === "/to-private") redirect("http://10.0.0.1/page");
   else if (path === "/to-metadata")
@@ -125,6 +131,10 @@ void test("reads a page's preview, following a redirect", async () => {
     description: "About",
     imageUrl: "http://site.test/a.png",
   });
+});
+
+void test("gives no picture from a private address", async () => {
+  assert.equal((await preview("/private-image"))?.imageUrl, null);
 });
 
 void test("never asks for other schemes, ports or private hosts", async () => {
