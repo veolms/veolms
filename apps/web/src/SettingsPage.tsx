@@ -381,7 +381,11 @@ export function SettingsPage({
 
   return (
     <div
-      className={cn("settings-page", settingsJsonOpen && "flex flex-col")}
+      className={cn(
+        "settings-page",
+        settingsJsonOpen &&
+          "flex flex-col max-[640px]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]! [:root[data-content-layout=edge-to-edge]_&]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]!",
+      )}
       aria-labelledby="settings-page-title"
     >
       {/* Only the section tabs stay pinned while the page scrolls; the
@@ -418,6 +422,7 @@ export function SettingsPage({
                 <button
                   type="button"
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  aria-label="Open settings.json"
                   title="Open settings.json"
                   onPointerEnter={() =>
                     void preloadSettingsJsonEditor().catch(() => undefined)
@@ -430,8 +435,7 @@ export function SettingsPage({
                   }
                   onClick={() => onNavigatePage?.(SETTINGS_JSON_PATH)}
                 >
-                  <BracketsCurly size={15} weight="bold" />
-                  settings.json
+                  <BracketsCurly size={16} weight="bold" />
                 </button>
               )
             ) : null}
