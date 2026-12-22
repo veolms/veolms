@@ -76,7 +76,7 @@ export async function loadSavedStorage(
   } catch (err) {
     logger.error(
       { err },
-      "Could not load the saved storage settings, so storage is not connected. If MFA_ENCRYPTION_KEY changed, put the old key back or connect storage again.",
+      "Could not load the saved storage settings, so storage is not connected. If MFA_ENCRYPTION_KEY changed, put the old key back, or run `./veolms settings storage`.",
     );
   }
 }
