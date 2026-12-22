@@ -118,6 +118,14 @@ export function assertVisibilityPrefixedKey(key: string): string {
   return normalized;
 }
 
+/** `verifyWritable` wrote its test file but could not delete it. */
+export class StorageDeleteRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("The test file could not be deleted.", { cause });
+    this.name = "StorageDeleteRefusedError";
+  }
+}
+
 /** How long a failed bucket CORS call is left alone before it is retried. */
 const BUCKET_CORS_RETRY_MS = 5 * 60 * 1000;
 
@@ -288,7 +296,9 @@ export class S3StorageService {
           Key: key,
         }),
       )
-      .catch(() => {});
+      .catch((error: unknown) => {
+        throw new StorageDeleteRefusedError(error);
+      });
   }
 
   private bucketForKey(key: string): string {
