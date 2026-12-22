@@ -496,8 +496,10 @@ export const authService = {
     return api.post<AuthMessageResponse>("/auth/verify-token", { token });
   },
 
-  startGoogleSetup: (token: string): Promise<{ url: string }> => {
-    return api.post<{ url: string }>("/auth/setup/google/start", { token });
+  startGoogleSetup: (payload: {
+    academyName?: string;
+  }): Promise<{ url: string }> => {
+    return api.post<{ url: string }>("/auth/setup/google/start", payload);
   },
 
   registerCreator: (payload: {

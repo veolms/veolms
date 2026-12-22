@@ -28,6 +28,7 @@ import type {
   PhoneVerificationSendRequest,
   PhoneVerificationVerifyRequest,
   RegisterRequest,
+  SetupStorageRequest,
   ProfileUpdateRequest,
   TotpEnableRequest,
   TotpVerifyRequest,
@@ -693,4 +694,52 @@ export function useSignOut() {
   }, [queryClient]);
 
   return { isPending, signOut };
+}
+
+/**
+ * A setup write. Whatever it answers (done, owner exists, session ran out),
+ * the status is read again and decides the step.
+ */
+function useSetupMutation<TData, TVariables>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation<TData, ApiError, TVariables>({
+    mutationFn,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: authKeys.setupStatus() }),
+  });
+}
+
+export function useVerifySetupToken() {
+  return useSetupMutation((token: string) =>
+    authService.verifySetupToken(token),
+  );
+}
+
+export function useStartGoogleSetup() {
+  return useSetupMutation((payload: { academyName: string }) =>
+    authService.startGoogleSetup(payload),
+  );
+}
+
+export function useCreateSetupOwner() {
+  return useSetupMutation(
+    async (owner: { academyName: string; name: string; email: string }) => {
+      // The name first: it can be saved again, the owner is made only once.
+      await authService.configureAcademy({ name: owner.academyName });
+      await authService.registerCreator({
+        name: owner.name,
+        email: owner.email,
+      });
+    },
+  );
+}
+
+/** Saves the storage, when given one, then closes setup. */
+export function useFinishSetup() {
+  return useSetupMutation(async (storage: SetupStorageRequest | null) => {
+    if (storage) await authService.configureSetupStorage(storage);
+    await authService.finalizeSetup();
+  });
 }
