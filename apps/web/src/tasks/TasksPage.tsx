@@ -332,7 +332,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
               hasNextPage={Boolean(list.hasNextPage)}
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={() => list.fetchNextPage()}
-              failed={list.isFetchNextPageError}
+              isFetchNextPageError={list.isFetchNextPageError}
               label="tasks"
             />
           </div>

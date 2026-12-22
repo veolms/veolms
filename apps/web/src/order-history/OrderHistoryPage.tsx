@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LoadError } from "../components/LoadError";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
@@ -187,10 +187,12 @@ export function OrderHistoryPage({
               setNotice={setNotice}
             />
             {isFetchNextPageError && !isFetchingNextPage ? (
-              <LoadError
-                compact
-                subject="more purchases"
-                onRetry={() => void fetchNextPage()}
+              <InfiniteListEnd
+                hasNextPage={hasNextPage}
+                isFetchingNextPage={isFetchingNextPage}
+                isFetchNextPageError
+                fetchNextPage={() => fetchNextPage()}
+                label="purchases"
               />
             ) : null}
             {hasNextPage && (!isFetchNextPageError || isFetchingNextPage) && (

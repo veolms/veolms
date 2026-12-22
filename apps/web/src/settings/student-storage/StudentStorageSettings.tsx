@@ -210,7 +210,7 @@ export function StudentStorageSettings({
             hasNextPage={learners.hasNextPage}
             isFetchingNextPage={learners.isFetchingNextPage}
             fetchNextPage={learners.fetchNextPage}
-            failed={learners.isFetchNextPageError}
+            isFetchNextPageError={learners.isFetchNextPageError}
             label="students"
           />
         </div>

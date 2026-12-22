@@ -894,7 +894,7 @@ function ActivityList({ userId }: { userId: string }) {
         hasNextPage={Boolean(activity.hasNextPage)}
         isFetchingNextPage={activity.isFetchingNextPage}
         fetchNextPage={activity.fetchNextPage}
-        failed={activity.isFetchNextPageError}
+        isFetchNextPageError={activity.isFetchNextPageError}
         label="activity"
       />
     </>

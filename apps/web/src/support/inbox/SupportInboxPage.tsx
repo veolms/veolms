@@ -10,7 +10,7 @@ import type {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { LoadError } from "../../components/LoadError";
+import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { ListFilters } from "../../components/ListFilters";
@@ -390,11 +390,12 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
               ))}
             </ul>
             {list.isFetchNextPageError && !list.isFetchingNextPage ? (
-              <LoadError
-                compact
-                subject={`more ${kind === "problem" ? "reports" : "feedback"}`}
-                error={list.error}
-                onRetry={() => void list.fetchNextPage()}
+              <InfiniteListEnd
+                hasNextPage={list.hasNextPage}
+                isFetchingNextPage={list.isFetchingNextPage}
+                isFetchNextPageError
+                fetchNextPage={() => list.fetchNextPage()}
+                label={kind === "problem" ? "reports" : "feedback"}
               />
             ) : list.hasNextPage ? (
               <button
