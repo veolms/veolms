@@ -62,7 +62,7 @@ import {
 import { createSavedOutlines } from "./saved-outline.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
-import { whenTrusted } from "./trust.ts";
+import { pausedWords, whenTrusted } from "./trust.ts";
 
 /** Runs a command and gives back what it printed. */
 const execNode = (command: string, args: string[]) =>
@@ -99,10 +99,10 @@ export function activate(
 /** All that runs in a folder not trusted yet: the welcome, and an answer for each way in. */
 function paused(): vscode.Disposable {
   void vscode.commands.executeCommand("setContext", id("paused"), true);
-  const say = async () => {
+  const say = async (link?: string) => {
     const trust = "Trust this folder";
     const picked = await vscode.window.showInformationMessage(
-      `${FLAVOUR.displayName} is paused in this folder. Trust the folder, then open the lesson again.`,
+      pausedWords(FLAVOUR.displayName, link),
       trust,
     );
     if (picked === trust)
@@ -113,9 +113,9 @@ function paused(): vscode.Disposable {
       getChildren: () => [],
       getTreeItem: (item) => item,
     }),
-    vscode.window.registerUriHandler({ handleUri: say }),
+    vscode.window.registerUriHandler({ handleUri: (uri) => say(uri.path) }),
     ...["signIn", "continue", "getStarted", "makeFolder", "checkNode"].map(
-      (name) => vscode.commands.registerCommand(id(name), say),
+      (name) => vscode.commands.registerCommand(id(name), () => say()),
     ),
     {
       dispose: () =>
@@ -159,6 +159,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   // The live stream's state and site: polling for a verdict is only for when it is not live for that site.
   let streamState: LiveStatus["state"] = "off";
   let streamSite: string | undefined;
+  const streamLive = (site: string) =>
+    streamState === "live" && streamSite === site;
   // Get started ticks its steps off these; signedIn is set with the tree's description.
   const syncFolder = () =>
     void vscode.commands.executeCommand(
@@ -498,11 +500,15 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       nodePath: async () => "node",
       reveal: revealLab,
       beforeProgram: () => strip.beforeProgram(),
-      streamLive: (site) => streamState === "live" && streamSite === site,
+      streamLive,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: runBar,
       reportResult: (lab, passed, total) => {
-        if (passed === total) refreshToday();
+        if (passed === total) {
+          refreshToday();
+          // With the stream down nothing else tells the course list: its tick and "Continue" would stay behind.
+          if (!streamLive(lab.site)) model.refresh(lab.courseId);
+        }
         passedLab.result(passed, total);
         if (lab.lessonId === null) return;
         const args = {
@@ -616,6 +622,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     openNative: (args) => openLessonRow(args),
     openSite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     showInfo,
+    loaded: passedLab.outline,
   });
   // A site a link names is added only once it has said where its API is.
   const linkSites = {

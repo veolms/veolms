@@ -10,7 +10,7 @@ import {
   quizStripHtml,
   type QuizStripModel,
 } from "../quiz-strip-html.ts";
-import { growSteps, isReading, QUIZ_STRIP_MIN_HEIGHT } from "../quiz-fit.ts";
+import { growSteps, isReading } from "../quiz-fit.ts";
 
 type Question = LearnerQuizAttempt["questions"][number];
 const uid = (n: number) =>
@@ -865,15 +865,15 @@ describe("parseQuizStripMessage", () => {
       assert.equal(parse(raw), null);
   });
 
-  it("fit: takes only a sensible page height, and only while a question shows", () => {
-    assert.deepEqual(parse({ type: "fit", height: 180 }), {
-      type: "fit",
-      height: 180,
-    });
-    for (const height of [-1, NaN, Infinity, "180", 99999, undefined])
-      assert.equal(parse({ type: "fit", height }), null);
+  it("fit: takes only sensible heights, and only while a question shows", () => {
+    const fit = { type: "fit", height: 180, need: 320 };
+    assert.deepEqual(parse(fit), fit);
+    for (const bad of [-1, NaN, Infinity, "180", 99999, undefined]) {
+      assert.equal(parse({ ...fit, height: bad }), null);
+      assert.equal(parse({ ...fit, need: bad }), null);
+    }
     const msg: QuizStripModel = { kind: "message", ...frame, text: "Hi" };
-    assert.equal(parse({ type: "fit", height: 180 }, msg), null);
+    assert.equal(parse(fit, msg), null);
   });
 });
 
@@ -909,7 +909,7 @@ describe("quiz strip layout", () => {
     assert.match(h, /\.opt\[aria-checked=true\] \.key\{color:inherit\}/);
   });
 
-  it("the page tells the extension how tall it is", () => {
+  it("the page tells the extension how tall it is, and what it needs", () => {
     const posted: unknown[] = [];
     const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
       html(q),
@@ -917,23 +917,28 @@ describe("quiz strip layout", () => {
     runInNewContext(script, {
       acquireVsCodeApi: () => api(posted),
       window: { innerHeight: 187 },
-      document: { addEventListener: () => {} },
+      // The content's own box: the page's would report the panel's height when the content is shorter.
+      document: {
+        addEventListener: () => {},
+        querySelector: (s: string) =>
+          s === ".nat" ? { scrollHeight: 342 } : null,
+      },
     });
     assert.deepEqual(JSON.parse(JSON.stringify(posted)), [
-      { type: "fit", height: 187 },
+      { type: "fit", height: 187, need: 342 },
     ]);
   });
 });
 
 describe("quiz strip height", () => {
-  it("asks for no growth when the panel is tall enough or unknown", () => {
-    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT), 0);
-    assert.equal(growSteps(600), 0);
+  it("asks for no growth when the panel holds the page", () => {
+    assert.equal(growSteps(342, 342), 0);
+    assert.equal(growSteps(600, 342), 0);
   });
-  it("asks for one step per 60 px short, at most 5", () => {
-    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 1), 1);
-    assert.equal(growSteps(QUIZ_STRIP_MIN_HEIGHT - 61), 2);
-    assert.equal(growSteps(0), 5);
+  it("asks for one step per 60 px the page is short of, at most 5", () => {
+    assert.equal(growSteps(341, 342), 1);
+    assert.equal(growSteps(281, 342), 2);
+    assert.equal(growSteps(200, 900), 5);
   });
   it("a height under 40 px is a hidden or half-laid-out panel, not a reading", () => {
     assert.equal(isReading(0), false);

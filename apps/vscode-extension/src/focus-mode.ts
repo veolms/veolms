@@ -143,6 +143,8 @@ export function createFocusMode(deps: FocusDeps) {
         });
         shownFiles = lab.files;
         await deps.tabs.show(lab.files, lab.files[0]);
+        // Another panel tab may be up (Terminal, Problems, the ended quiz's): a lab shows its own. A quiz shows its own.
+        if (lab.files.length) await deps.reveal();
         return;
       }
       shownFiles = lab.files;

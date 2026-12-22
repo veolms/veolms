@@ -74,6 +74,8 @@ export interface PanelDeps {
   openSite(url: string): void;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
   showInfo(message: string): void;
+  /** Told of each outline the site answered with, as the course list's is. */
+  loaded?(outline: EditorOutline): void;
 }
 
 /**
@@ -404,6 +406,7 @@ export function createPanel(deps: PanelDeps) {
         `/editor/courses/${encodeURIComponent(request.courseId)}/outline`,
         editorOutlineSchema,
       );
+      deps.loaded?.(outline);
       if (mine !== latest) return;
       const lesson = resolveLesson(request.site, outline, request);
       if (!lesson.ok) {

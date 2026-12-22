@@ -162,6 +162,17 @@ describe("focus mode", () => {
     assert.equal(t.setting(), "top");
   });
 
+  it("a lab opened while focus is already on brings its panel up, a quiz does not", async () => {
+    const t = setup(tabs);
+    const reveals = () => t.calls.filter((c) => c === "reveal").length;
+    await t.mode.enter({ folder: "/w/quiz", files: [] });
+    t.calls.length = 0;
+    await t.mode.enter({ folder: "/w/quiz2", files: [] });
+    assert.equal(reveals(), 0);
+    await t.mode.enter(lab);
+    assert.equal(reveals(), 1);
+  });
+
   it("leaving after a switch ends on the new lab's tab, not the first lab's", async () => {
     const t = setup([
       { path: "/w/lab/a.js", dirty: false, active: true },
@@ -187,6 +198,9 @@ describe("focus mode", () => {
     assert.deepEqual(t.compares, [["/w/lab1/a.js"]]);
   });
 
+  const lastClose = (calls: string[]) =>
+    calls.filter((c) => c.startsWith("close:")).at(-1);
+
   it("entering another lab while in focus closes the first lab's clean tabs and keeps unsaved ones", async () => {
     const t = setup([
       { path: "/w/lab1/a.js", dirty: false, active: false },
@@ -198,7 +212,7 @@ describe("focus mode", () => {
       files: ["/w/lab1/a.js", "/w/lab1/notes.js"],
     });
     await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
-    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
     assert.deepEqual(t.shown.at(-1), {
       paths: ["/w/lab2/b.js"],
       active: "/w/lab2/b.js",
@@ -223,7 +237,7 @@ describe("focus mode", () => {
     await t.mode.enter({ folder: "/w/lab1", files: ["/w/lab1/a.js"] });
     await t.tabs.show(["/w/mine.txt"]);
     await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
-    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
   });
 
   it("labs sharing a file keep it open and close only the old-only clean file", async () => {
@@ -237,7 +251,7 @@ describe("focus mode", () => {
       folder: "/w/lab2",
       files: ["/w/shared.js", "/w/lab2/b.js"],
     });
-    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
   });
 
   it("restoreIfLeftOpen restores a layout saved before VS Code closed", async () => {

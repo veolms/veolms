@@ -1,3 +1,14 @@
+/** What a paused extension says. `link` is the path of the link that was opened; left out, a command was pressed. */
+export function pausedWords(name: string, link?: string): string {
+  const then =
+    link === "/open" || link === "/try"
+      ? "open the lesson again"
+      : link === "/auth"
+        ? "press Sign in again"
+        : "try again";
+  return `${name} is paused in this folder. Trust the folder, then ${then}.`;
+}
+
 export interface TrustWorkspace {
   isTrusted: boolean;
   onDidGrantWorkspaceTrust(listener: () => void): { dispose(): void };

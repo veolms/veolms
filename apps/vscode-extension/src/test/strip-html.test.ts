@@ -409,6 +409,44 @@ describe("strip html", () => {
     );
   });
 
+  it("after a reload an unconfirmed result says so, in the finished run's words", () => {
+    const idle = { phase: "idle" } as const;
+    const reloaded = (
+      status: Attempt["status"],
+      over: Partial<StripModel> = {},
+    ) =>
+      html(
+        model({
+          state: idle,
+          attempts: [{ ...row(3, status), passed: 2, total: 2 }],
+          ...over,
+        }),
+      );
+    for (const [status, words] of [
+      [
+        "waiting",
+        "Passed on your computer. It is sent to ProCodrr when you are back online.",
+      ],
+      ["checking", "Passed on your computer. ProCodrr is checking…"],
+      [
+        "not-checked",
+        "ProCodrr could not check this attempt. Run &amp; check again.",
+      ],
+      ["different", "ProCodrr got a different result"],
+    ] as const) {
+      const out = reloaded(status);
+      assert.ok(out.includes(words), `${status}: ${out}`);
+      assert.match(out, /2 of 2 checks passed/);
+    }
+    assert.match(
+      reloaded("not-checked", { signedOut: true }),
+      /Sign in to ProCodrr to have this checked there\./,
+    );
+    const confirmed = reloaded("confirmed");
+    assert.match(confirmed, /2 of 2 checks passed/);
+    assert.doesNotMatch(confirmed, /class="note"/);
+  });
+
   it("draws a tip with its close button only when there is one", () => {
     assert.doesNotMatch(html(model()), /data-type="tipClose"/);
     const out = html(model({ tip: { id: "run", text: "Press <Run>." } }));

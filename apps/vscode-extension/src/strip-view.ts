@@ -304,16 +304,16 @@ export function createStripView(deps: StripDeps) {
   function handleQuiz(raw: unknown): void {
     if (!quiz) return;
     const m = parseQuizStripMessage(raw, quiz.model);
-    if (m?.type === "fit") void growQuizPanel(m.height);
+    if (m?.type === "fit") void growQuizPanel(m.height, m.need);
     else if (m) quiz.send(m);
   }
 
   /** VS Code has no way to set the panel's height; the one thing it allows is "Increase Current View Size" on the focused part. Once per quiz, only when a question is too tight. */
-  async function growQuizPanel(height: number): Promise<void> {
+  async function growQuizPanel(height: number, need: number): Promise<void> {
     // A hidden or half-laid-out panel reads tiny: wait for a real reading.
     if (quizFitted || !isReading(height) || !quizView?.visible) return;
     quizFitted = true;
-    const steps = growSteps(height);
+    const steps = growSteps(height, need);
     if (!steps) return;
     try {
       await questionShown;
@@ -495,6 +495,7 @@ export function createStripView(deps: StripDeps) {
       const file = join(run.folder, at.file);
       // The file's name comes from the server: it must lie inside the lab folder.
       if (!folderOf(file, [run.folder])) return;
+      const goneWords = "That file is not there any more.";
       try {
         await vscode.window.showTextDocument(vscode.Uri.file(file), {
           viewColumn: columnOf(file, vscode.window.tabGroups.all),
@@ -505,8 +506,15 @@ export function createStripView(deps: StripDeps) {
         note.set(
           current.labKey,
           await deps.attempts.who(current.labKey),
-          "That file is not there any more.",
+          goneWords,
         );
+        await render();
+        return;
+      }
+      // Only when those words are up: a redraw puts the panel back at its top.
+      const who = await deps.attempts.who(current.labKey);
+      if (note.get(current.labKey, who) === goneWords) {
+        note.clear();
         await render();
       }
     } else if (m.type === "lessons") {

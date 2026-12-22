@@ -418,16 +418,21 @@ ${left}
 type Finished = Extract<RunState, { phase: "finished" }>;
 
 /** The server's words for how far its check got; "" when there is nothing to say. */
-function serverSays(s: Finished, name: string): string {
+function serverSays(
+  status: AttemptStatus,
+  localPassed: boolean,
+  name: string,
+  server?: Attempt["server"],
+): string {
   const [said = ""] = verdictLines({
-    status: s.status,
+    status,
     name,
-    localPassed:
-      s.report.results.length > 0 && s.report.results.every((r) => r.passed),
-    attempt: s.attempt.n,
+    localPassed,
+    // The first line, the only one used, has no attempt number or files in it.
+    attempt: 0,
     files: [],
     showHiddenInputs: false,
-    server: s.server,
+    server,
   });
   return said;
 }
@@ -441,7 +446,9 @@ function passedLine(s: Finished, name: string): string {
       : total === 2
         ? "Both checks passed."
         : `All ${total} checks passed.`;
-  const by = s.status === "confirmed" ? serverSays(s, name) : "";
+  // Only drawn for a win: every check passed here too.
+  const by =
+    s.status === "confirmed" ? serverSays(s.status, true, name, s.server) : "";
   return by ? `${said} ${by}.` : said;
 }
 
@@ -527,6 +534,19 @@ function labBody(model: StripModel): string {
   else if (state.phase === "running" || !newest) pending = model.checks;
 
   const result: string[] = [];
+  const sayStatus = (status: AttemptStatus, localPassed: boolean) => {
+    const said = serverSays(status, localPassed, name);
+    // "Confirmed" and "Saved" are said with the pass itself, above.
+    if (said && status !== "confirmed")
+      result.push(
+        note(
+          model.signedOut && status === "not-checked"
+            ? `Sign in to ${name} to have this checked there.`
+            : said,
+          status !== "checking",
+        ),
+      );
+  };
   if (!looking && state.phase === "stopped") {
     result.push(note(state.message));
     if (state.link)
@@ -534,21 +554,21 @@ function labBody(model: StripModel): string {
         `<button class="link" data-type="link">${esc(state.link.label)}</button>`,
       );
   } else if (!looking && state.phase === "finished") {
-    const said = serverSays(state, name);
-    // "Confirmed" and "Saved" are said with the pass itself, above.
-    if (said && state.status !== "confirmed")
-      result.push(
-        note(
-          model.signedOut && state.status === "not-checked"
-            ? `Sign in to ${name} to have this checked there.`
-            : said,
-          state.status !== "checking",
-        ),
-      );
+    sayStatus(
+      state.status,
+      state.report.results.length > 0 &&
+        state.report.results.every((r) => r.passed),
+    );
     const version =
       state.status === "different" &&
       versionLine(name, state.localNode, state.server?.nodeVersion);
     if (version) result.push(note(version));
+  } else if (!looking && state.phase === "idle" && newest) {
+    // After a reload only the counts are left: they must not read as a confirmed pass.
+    sayStatus(
+      newest.status,
+      newest.total > 0 && newest.passed === newest.total,
+    );
   }
   // No rows to tell it (a reloaded window, pruned details): the count does.
   const counted = looking

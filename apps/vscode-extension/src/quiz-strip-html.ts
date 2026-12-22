@@ -80,8 +80,8 @@ export type QuizStripMessage =
         | "tipClose";
     }
   | { type: "view"; attemptId: string }
-  /** The page's height in px, so the panel can be grown to fit a question. */
-  | { type: "fit"; height: number };
+  /** The panel's height and the height the content takes, in px, so the panel can be grown to fit a question. */
+  | { type: "fit"; height: number; need: number };
 
 // A written answer goes out when the box loses focus, and only when it changed. Pressing a button also takes the focus,
 // and the page redraws when the answer arrives, which would eat the press: so a press holds the answer back and sends it
@@ -90,7 +90,7 @@ export type QuizStripMessage =
 // The arrow keys only move between the radio options: every pick is saved, so moving must not pick.
 const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
 ${KEEP_FOCUS}
-if(typeof window!=="undefined")vs.postMessage({type:"fit",height:window.innerHeight});
+if(typeof window!=="undefined")vs.postMessage({type:"fit",height:window.innerHeight,need:document.querySelector(".nat").scrollHeight});
 const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
@@ -268,13 +268,16 @@ ${body}
 </body></html>`;
 }
 
+const isHeight = (v: unknown): v is number =>
+  typeof v === "number" && v >= 0 && v <= 10000;
+
 /** A message from the strip, or null when it is not one we sent or makes no sense for what is on screen. */
 export function parseQuizStripMessage(
   raw: unknown,
   model: QuizStripModel,
 ): QuizStripMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { type, n, key, value, attemptId, height } = raw as Record<
+  const { type, n, key, value, attemptId, height, need } = raw as Record<
     string,
     unknown
   >;
@@ -324,9 +327,7 @@ export function parseQuizStripMessage(
     case "tipClose":
       return model.tip ? { type } : null;
     case "fit":
-      return typeof height === "number" && height >= 0 && height <= 10000
-        ? { type, height }
-        : null;
+      return isHeight(height) && isHeight(need) ? { type, height, need } : null;
     default:
       return null;
   }

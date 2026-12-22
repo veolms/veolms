@@ -9,6 +9,7 @@ import type { StripDeps } from "../strip-view.ts";
 let provider: { resolveWebviewView(v: unknown): unknown };
 let picking: { placeHolder?: string } | undefined;
 const file = resolve("lab", "index.js");
+let gone = true;
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
   Disposable: { from: () => ({ dispose() {} }) },
   Range: class {},
@@ -25,7 +26,7 @@ const file = resolve("lab", "index.js");
     showQuickPick: async (_items: unknown, options: typeof picking) =>
       void (picking = options),
     showTextDocument: async () => {
-      throw new Error("cannot open file");
+      if (gone) throw new Error("cannot open file");
     },
   },
 };
@@ -169,5 +170,10 @@ describe("a jump to a line in a file that is gone", () => {
       t.logged.some((l) => l.includes(join("lab", "index.js"))),
       t.logged.join(),
     );
+    // The file is back: the words go with the jump that opens it.
+    gone = false;
+    t.press({ type: "jump", n: 0 });
+    await settle();
+    assert.doesNotMatch(t.webview.html, /That file is not there any more\./);
   });
 });
