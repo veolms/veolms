@@ -700,6 +700,15 @@ describe("page script: the button keeps the keyboard over a redraw", () => {
     const again = redrawn(two, first.state());
     assert.ok(again.buttons.every((b) => b.focused === 0));
   });
+
+  it("a page without that button forgets it at once", () => {
+    const second = asked(session([question(1), question(2)], { index: 1 }));
+    const first = redrawn(second);
+    first.fire("focusin", { target: first.button("back") });
+    const other = redrawn(two, first.state()); // the first question has no Back
+    const later = redrawn(second, other.state());
+    assert.equal(later.button("back").focused, 0);
+  });
 });
 
 describe("parseQuizStripMessage", () => {
