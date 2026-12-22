@@ -14,6 +14,7 @@ import {
   useSearchParams,
 } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
@@ -102,19 +103,27 @@ export function PracticeQuestionPage() {
 
   let body;
   if (practice.isLoading) body = <Waiting label="Opening the question" />;
-  else if (practice.error || !practice.data) {
+  else if (!practice.data) {
     const error = getApiError(practice.error);
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="max-w-md text-sm text-(--text-secondary)">
-          {error.status === 401
-            ? "Sign in to practise."
-            : error.status === 404
-              ? "This question is not available any more."
-              : error.status === 403
-                ? error.message
+        {error.status >= 400 && error.status < 500 ? (
+          <p className="max-w-md text-sm text-(--text-secondary)">
+            {error.status === 401
+              ? "Sign in to practise."
+              : error.status === 404
+                ? "This question is not available any more."
                 : error.message}
-        </p>
+          </p>
+        ) : (
+          <div>
+            <LoadError
+              subject="this question"
+              message="Your saved work is safe. Check your connection and try again."
+              onRetry={() => void practice.refetch()}
+            />
+          </div>
+        )}
         <Button variant="quiet" elevation="flat" onClick={close}>
           <ArrowLeft size={16} weight="bold" aria-hidden="true" />
           Back

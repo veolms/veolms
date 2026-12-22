@@ -438,6 +438,8 @@ export function ChatPage() {
       <ChatList
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
+        error={rooms.error}
+        onRetry={() => void rooms.refetch()}
         requestsCount={rooms.data?.requestsCount ?? 0}
         selectedId={roomId}
         viewerId={viewerId}

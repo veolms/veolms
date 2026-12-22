@@ -53,12 +53,14 @@ export function LabRunPage() {
         <LoadingSpinnerIcon size={24} />
       </main>
     );
-  if (practice.isError)
+  if (!practice.data)
     return (
       <EditorCard
         title="This lab did not open"
         note={getApiError(practice.error).message}
-      />
+      >
+        <Button onClick={() => void practice.refetch()}>Try again</Button>
+      </EditorCard>
     );
   return <LabRun lesson={practice.data} />;
 }

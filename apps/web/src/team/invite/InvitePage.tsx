@@ -5,6 +5,7 @@ import { UserSwitchIcon as UserSwitch } from "@phosphor-icons/react/UserSwitch";
 import type { Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { buildLoginPath } from "../../routing/routeAccess";
@@ -100,6 +101,24 @@ export function InvitePage({
         aria-busy="true"
       >
         <div className="h-64 w-full max-w-md animate-pulse rounded-3xl bg-(--hover)" />
+      </div>
+    );
+  }
+
+  // No answer, or the server's own trouble: the link itself may be fine.
+  if (
+    preview.isError &&
+    !(preview.error.status >= 400 && preview.error.status < 500)
+  ) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center px-4 py-10">
+        <ElevatedCard className="w-full max-w-md">
+          <LoadError
+            subject="your invitation"
+            message="Your link may still be fine. Check your connection and try again."
+            onRetry={() => void preview.refetch()}
+          />
+        </ElevatedCard>
       </div>
     );
   }

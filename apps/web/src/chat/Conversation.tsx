@@ -25,6 +25,7 @@ import type {
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1242,8 +1243,13 @@ export function Conversation({
             typing={typing}
           />
         ) : thread.isError ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(thread.error).message}
+          <div className="relative flex flex-1">
+            <LoadError
+              subject="this chat"
+              message="Your messages are safe. Check your connection and try again."
+              error={thread.error}
+              onRetry={() => void thread.refetch()}
+            />
           </div>
         ) : (
           <ChatThreadSkeleton />

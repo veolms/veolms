@@ -1,5 +1,6 @@
 import type { TeamRole } from "@veolms/contracts";
 import { useState } from "react";
+import { LoadError } from "../components/LoadError";
 import { CheckboxIndicator } from "../components/Checkbox";
 import { useTeamRoles } from "../services/team";
 import { countOfferedPermissions, roleLabel } from "./teamFormat";
@@ -49,11 +50,14 @@ export function RolePicker({
     );
   }
 
-  if (rolesQuery.isError) {
+  if (!rolesQuery.data) {
     return (
-      <p className="text-sm text-rose-500">
-        Roles could not be loaded. {rolesQuery.error.message}
-      </p>
+      <LoadError
+        compact
+        subject="the roles"
+        error={rolesQuery.error}
+        onRetry={() => void rolesQuery.refetch()}
+      />
     );
   }
 

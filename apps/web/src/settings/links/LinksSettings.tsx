@@ -4,6 +4,7 @@ import type { ShortLink } from "@veolms/contracts";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
@@ -115,10 +116,13 @@ export function LinksSettings({
 
       {links.isPending ? (
         <CenteredLoadingSpinner label="Loading links" />
-      ) : links.isError ? (
-        <p role="alert" className="text-sm text-rose-500">
-          {getApiError(links.error).message}
-        </p>
+      ) : !links.data ? (
+        <LoadError
+          subject="your links"
+          message="They are safe and still work. Check your connection and try again."
+          error={links.error}
+          onRetry={() => void links.refetch()}
+        />
       ) : links.data.links.length === 0 ? (
         <ElevatedCard
           as="div"

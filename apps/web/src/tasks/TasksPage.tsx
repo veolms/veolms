@@ -282,7 +282,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <div>
         {list.isPending ? (
           <ListSkeleton />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ElevatedCard padded className="text-sm text-(--muted)">
             {list.error.message}{" "}
             <button
@@ -332,6 +332,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
               hasNextPage={Boolean(list.hasNextPage)}
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={() => list.fetchNextPage()}
+              failed={list.isFetchNextPageError}
               label="tasks"
             />
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { LoadError } from "./LoadError";
 import { LoadingSpinnerIcon } from "./LoadingSpinner";
 
 /**
@@ -14,12 +15,15 @@ export function InfiniteListEnd({
   isFetchingNextPage,
   fetchNextPage,
   label,
+  failed = false,
 }: {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => unknown;
   /** What is loading, for screen readers and the button ("students"). */
   label: string;
+  /** The next page could not be loaded: says so, and waits for the button. */
+  failed?: boolean;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const fetchRef = useRef(fetchNextPage);
@@ -27,7 +31,8 @@ export function InfiniteListEnd({
 
   useEffect(() => {
     const end = endRef.current;
-    if (!end || !hasNextPage || isFetchingNextPage) return;
+    // A failed page is not asked for again by itself: that would never stop.
+    if (!end || !hasNextPage || isFetchingNextPage || failed) return;
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
@@ -37,9 +42,18 @@ export function InfiniteListEnd({
     );
     observer.observe(end);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage]);
+  }, [hasNextPage, isFetchingNextPage, failed]);
 
   if (!hasNextPage) return null;
+  if (failed && !isFetchingNextPage) {
+    return (
+      <LoadError
+        compact
+        subject={`more ${label}`}
+        onRetry={() => void fetchNextPage()}
+      />
+    );
+  }
   return (
     <div ref={endRef} className="flex justify-center p-4">
       {isFetchingNextPage ? (

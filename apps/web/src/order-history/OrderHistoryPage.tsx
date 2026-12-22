@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { LoadError } from "../components/LoadError";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
@@ -49,6 +50,7 @@ export function OrderHistoryPage({
     resetFilters,
     isLoading,
     isError,
+    isFetchNextPageError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -184,7 +186,14 @@ export function OrderHistoryPage({
               onNavigatePage={onNavigatePage}
               setNotice={setNotice}
             />
-            {hasNextPage && (
+            {isFetchNextPageError && !isFetchingNextPage ? (
+              <LoadError
+                compact
+                subject="more purchases"
+                onRetry={() => void fetchNextPage()}
+              />
+            ) : null}
+            {hasNextPage && (!isFetchNextPageError || isFetchingNextPage) && (
               <div className="flex justify-center pt-4">
                 <button
                   type="button"

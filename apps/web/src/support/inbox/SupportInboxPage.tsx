@@ -10,6 +10,7 @@ import type {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
+import { LoadError } from "../../components/LoadError";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { ListFilters } from "../../components/ListFilters";
@@ -337,7 +338,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
       <div>
         {list.isPending ? (
           <ListSkeleton />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ElevatedCard padded className="text-sm text-(--muted)">
             {list.error.message}{" "}
             <button
@@ -388,7 +389,14 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
                 />
               ))}
             </ul>
-            {list.hasNextPage ? (
+            {list.isFetchNextPageError && !list.isFetchingNextPage ? (
+              <LoadError
+                compact
+                subject={`more ${kind === "problem" ? "reports" : "feedback"}`}
+                error={list.error}
+                onRetry={() => void list.fetchNextPage()}
+              />
+            ) : list.hasNextPage ? (
               <button
                 type="button"
                 onClick={() => void list.fetchNextPage()}

@@ -18,6 +18,7 @@ import type {
   TaAdminSignInResponse,
 } from "@veolms/contracts";
 import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { filterChipClassName } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
@@ -143,10 +144,12 @@ export function ManageTaPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-        {query.isError ? (
-          <p role="alert" className="text-sm text-rose-500">
-            {query.error.message || "This TA account could not be loaded."}
-          </p>
+        {query.isError && !query.data ? (
+          <LoadError
+            subject="this TA account"
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : !account ? (
           <div className="flex flex-col gap-3" aria-busy="true">
             {[0, 1, 2].map((index) => (
@@ -832,11 +835,14 @@ function ActivityList({ userId }: { userId: string }) {
       </div>
     );
   }
-  if (activity.isError) {
+  if (!activity.data) {
     return (
-      <p role="alert" className="text-sm text-rose-500">
-        {activity.error.message || "Activity could not be loaded."}
-      </p>
+      <LoadError
+        compact
+        subject="the activity"
+        error={activity.error}
+        onRetry={() => void activity.refetch()}
+      />
     );
   }
   if (events.length === 0) {
@@ -886,6 +892,7 @@ function ActivityList({ userId }: { userId: string }) {
         hasNextPage={Boolean(activity.hasNextPage)}
         isFetchingNextPage={activity.isFetchingNextPage}
         fetchNextPage={activity.fetchNextPage}
+        failed={activity.isFetchNextPageError}
         label="activity"
       />
     </>

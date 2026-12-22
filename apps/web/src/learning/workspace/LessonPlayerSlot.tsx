@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
+import { LoadError } from "../../components/LoadError";
+import { getApiError } from "../../lib/api-error";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { LessonVideoPlayer } from "../player/LessonVideoPlayer";
 import { LessonPlayerChromePlaceholder } from "../player/LessonPlayerChromePlaceholder";
@@ -131,6 +133,11 @@ export function LessonPlayerSlot({
       .getElementById(LESSON_TITLE_TRIGGER_ID)
       ?.focus({ preventScroll: true });
   }, [showingNotes]);
+  // Not a refusal (4xx): the quiz may be theirs, it could not be asked for.
+  const quizFailed =
+    courseQuizAssignments.isError &&
+    !courseQuizAssignments.data &&
+    getApiError(courseQuizAssignments.error).status >= 500;
   // prettier-ignore
   return (
     <div
@@ -203,6 +210,19 @@ export function LessonPlayerSlot({
                 }
               />
             </Suspense>
+          ) : quizFailed && !quizAssignmentLoading ? (
+            <QuizStageMessage
+              lessonBadge={`Lesson ${selectedLesson} Quiz`}
+              onBackToVideo={
+                isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+              }
+            >
+              <LoadError
+                subject="this quiz"
+                message="Your answers and scores are safe. Check your connection and try again."
+                onRetry={() => void courseQuizAssignments.refetch()}
+              />
+            </QuizStageMessage>
           ) : (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}

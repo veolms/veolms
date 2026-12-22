@@ -1,7 +1,8 @@
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { MotionConfig } from "motion/react";
+import { LoadError } from "../../components/LoadError";
 import { LessonEditorDepthContext } from "../../components/lesson-editor/LessonEditorDepthContext";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
@@ -26,13 +27,13 @@ function Message({
   backHref,
   backLabel,
 }: {
-  children: string;
+  children: ReactNode;
   backHref: string;
   backLabel: string;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <p className="max-w-md text-sm text-(--text-secondary)">{children}</p>
+      <div className="max-w-md text-sm text-(--text-secondary)">{children}</div>
       <Link
         to={backHref}
         className="inline-flex h-10 items-center gap-2 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text-secondary) no-underline hover:bg-(--hover) hover:text-(--text)"
@@ -119,11 +120,18 @@ export function LessonEditPage() {
     const error = getApiError(editor.error);
     body = (
       <Message backHref="/courses" backLabel="Back to Courses">
-        {error.status === 403
-          ? "You may not edit this course."
-          : error.status === 404
-            ? "This course does not exist any more."
-            : error.message || "The lesson could not be opened."}
+        {error.status === 403 ? (
+          "You may not edit this course."
+        ) : error.status === 404 ? (
+          "This course does not exist any more."
+        ) : (
+          <LoadError
+            subject="this lesson"
+            message="What you saved is safe. Check your connection and try again."
+            error={error}
+            onRetry={() => void editor.refetch()}
+          />
+        )}
       </Message>
     );
   } else if (!located) {

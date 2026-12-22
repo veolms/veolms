@@ -6,6 +6,7 @@ import type {
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { LoadError } from "../components/LoadError";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import { liveClassPath } from "../live/liveClassLink";
 import type { NavigateTo } from "../routing/navigation";
@@ -118,10 +119,14 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
   const now = useNow();
 
   const meetingsUpcoming = meetings.data?.upcoming ?? [];
-  // Meetings first when one is coming up; else the workshops.
+  // Meetings first when one is coming up, or when that cannot be told (the
+  // page then says so); else the workshops.
   const kind: LiveKind = !signedIn
     ? "workshops"
-    : (chosenKind ?? (meetingsUpcoming.length > 0 ? "meetings" : "workshops"));
+    : (chosenKind ??
+      (meetingsUpcoming.length > 0 || (meetings.isError && !meetings.data)
+        ? "meetings"
+        : "workshops"));
   const chooseKind = (next: LiveKind) => {
     setChosenKind(next);
     setWhen("upcoming");
@@ -230,6 +235,12 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
 
         {loading ? (
           <WorkshopsListLoadingRows />
+        ) : source.isError && !source.data ? (
+          <LoadError
+            subject={kind === "meetings" ? "your meetings" : "the workshops"}
+            error={source.error}
+            onRetry={() => void source.refetch()}
+          />
         ) : items.length === 0 ? (
           <EmptyState
             title={

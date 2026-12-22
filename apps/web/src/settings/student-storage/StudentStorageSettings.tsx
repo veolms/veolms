@@ -6,6 +6,7 @@ import {
 } from "@veolms/contracts";
 import { useMemo, useState } from "react";
 
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { InPanelSlot } from "../../components/PanelSlot";
@@ -183,10 +184,12 @@ export function StudentStorageSettings({
 
       {learners.isPending ? (
         <CenteredLoadingSpinner label="Loading students" />
-      ) : learners.isError ? (
-        <p role="alert" className="text-sm text-rose-500">
-          {learners.error.message}
-        </p>
+      ) : !learners.data ? (
+        <LoadError
+          subject="the students"
+          error={learners.error}
+          onRetry={() => void learners.refetch()}
+        />
       ) : rows.length === 0 ? (
         <ElevatedCard as="p" className="p-6 text-center text-sm text-(--muted)">
           No students match the search and filters.
@@ -207,6 +210,7 @@ export function StudentStorageSettings({
             hasNextPage={learners.hasNextPage}
             isFetchingNextPage={learners.isFetchingNextPage}
             fetchNextPage={learners.fetchNextPage}
+            failed={learners.isFetchNextPageError}
             label="students"
           />
         </div>

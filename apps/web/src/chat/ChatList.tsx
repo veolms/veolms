@@ -21,6 +21,7 @@ import {
   CHAT_TEAM_ROOM_TITLE_MAX,
   type ChatRoomSummary,
 } from "@veolms/contracts";
+import { LoadError } from "../components/LoadError";
 import { getApiError } from "../lib/api-error";
 import { useCapabilities } from "../services/authorization";
 import { useMemo, useRef, useState } from "react";
@@ -98,6 +99,8 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
 export function ChatList({
   rooms,
   loading,
+  error,
+  onRetry,
   requestsCount,
   selectedId,
   viewerId,
@@ -114,6 +117,8 @@ export function ChatList({
 }: {
   rooms: ChatRoomSummary[] | undefined;
   loading: boolean;
+  error: unknown;
+  onRetry: () => void;
   requestsCount: number;
   selectedId: string | null;
   viewerId: string | null;
@@ -397,6 +402,14 @@ export function ChatList({
             </button>
           ) : null}
           {loading && !rooms ? <ChatListSkeleton /> : null}
+          {error && !rooms ? (
+            <LoadError
+              subject="your chats"
+              message="Your messages are safe. Check your connection and try again."
+              error={error}
+              onRetry={onRetry}
+            />
+          ) : null}
           <ul
             className="m-0 flex list-none flex-col gap-0.5 p-0"
             aria-label="Chats"
@@ -464,6 +477,17 @@ export function ChatList({
                 })}
               </ul>
             </section>
+          ) : null}
+          {!archivedView &&
+          peopleTerm.length >= 2 &&
+          people.isError &&
+          !people.data ? (
+            <LoadError
+              compact
+              subject="people"
+              error={people.error}
+              onRetry={() => void people.refetch()}
+            />
           ) : null}
           {rooms &&
           visible.length === 0 &&
@@ -1043,6 +1067,14 @@ function NewChatPanel({
           </button>
         ) : null}
         {candidates.isLoading ? <ChatListSkeleton /> : null}
+        {candidates.isError && !candidates.data ? (
+          <LoadError
+            compact
+            subject="people"
+            error={candidates.error}
+            onRetry={() => void candidates.refetch()}
+          />
+        ) : null}
         {search.trim().length >= 2 && candidates.data ? (
           candidates.data.results.length > 0 ? (
             <>
@@ -1201,6 +1233,15 @@ function StarredPanel({
       <ListPanelHeader title="Starred messages" onBack={onBack} />
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-2 pb-4">
         {stars.isLoading ? <ChatListSkeleton /> : null}
+        {stars.isError && !stars.data ? (
+          <li>
+            <LoadError
+              subject="your starred messages"
+              error={stars.error}
+              onRetry={() => void stars.refetch()}
+            />
+          </li>
+        ) : null}
         {messages.map((message) => (
           <li key={message.id}>
             <button

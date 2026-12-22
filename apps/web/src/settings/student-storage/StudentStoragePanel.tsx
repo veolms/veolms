@@ -8,6 +8,7 @@ import {
 } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { SidePanelHeader } from "../../components/SidePanel";
@@ -232,9 +233,12 @@ export function StudentStoragePanel({
           ) : detail.data ? (
             <History events={detail.data.events} />
           ) : (
-            <p className="m-0 text-sm text-rose-500">
-              {detail.error?.message ?? "Couldn’t load the history."}
-            </p>
+            <LoadError
+              compact
+              subject="the history"
+              error={detail.error}
+              onRetry={() => void detail.refetch()}
+            />
           )}
         </Section>
 

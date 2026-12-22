@@ -2,6 +2,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { useEffect, useRef, useState } from "react";
 
+import { LoadError } from "../../components/LoadError";
 import {
   SidePanel,
   SidePanelHeader,
@@ -125,10 +126,12 @@ function PanelContent({
             <span className="block h-6 w-3/4 rounded bg-(--surface-strong)" />
             <span className="block h-40 rounded-2xl bg-(--surface-strong)" />
           </div>
-        ) : ticket.error ? (
-          <p className="m-0 py-8 text-center text-sm text-(--muted)">
-            {ticket.error.message}
-          </p>
+        ) : !ticket.data ? (
+          <LoadError
+            subject="this ticket"
+            error={ticket.error}
+            onRetry={() => void ticket.refetch()}
+          />
         ) : (
           <SupportTicketView
             ticket={ticket.data}

@@ -30,7 +30,9 @@ export interface UseOrderHistoryFilterReturn {
   toggleSortOrder: () => void;
   resetFilters: () => void;
   isLoading: boolean;
+  /** Nothing could be loaded; a failed refresh or next page keeps the list. */
   isError: boolean;
+  isFetchNextPageError: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
@@ -92,6 +94,7 @@ export function useOrderHistoryFilter(
     data,
     isLoading,
     isError,
+    isFetchNextPageError,
     hasNextPage = false,
     isFetchingNextPage,
     fetchNextPage,
@@ -178,7 +181,8 @@ export function useOrderHistoryFilter(
     toggleSortOrder,
     resetFilters,
     isLoading,
-    isError,
+    isError: isError && !data,
+    isFetchNextPageError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,

@@ -6,8 +6,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useQueries } from "@tanstack/react-query";
+import { LoadError } from "../components/LoadError";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -268,6 +270,15 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
   const [isSelectCourseModalOpen, setSelectCourseModalOpen] = useState(false);
   const quizzes = useMyQuizzes();
   const { can } = useCapabilities();
+  const quizzesLoadError =
+    quizzes.isError && !quizzes.data ? (
+      <LoadError
+        subject="your quizzes"
+        message="They are safe. Check your connection and try again."
+        error={quizzes.error}
+        onRetry={() => void quizzes.refetch()}
+      />
+    ) : null;
 
   // Without quiz.create no button offers to start one.
   const handleOpenCreateQuiz = can("quiz.create")
@@ -299,6 +310,8 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
       {view === "overview" ? (
         <InstructorOverview
           quizzes={quizzes.data ?? []}
+          isLoading={quizzes.isLoading}
+          loadError={quizzesLoadError}
           onNavigatePage={onNavigatePage}
           onSelectView={setView}
           onOpenCreateQuiz={handleOpenCreateQuiz}
@@ -308,6 +321,7 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
         <QuizLibrary
           quizzes={quizzes.data ?? []}
           isLoading={quizzes.isLoading}
+          loadError={quizzesLoadError}
           onNavigatePage={onNavigatePage}
           onOpenCreateQuiz={handleOpenCreateQuiz}
         />
@@ -325,11 +339,16 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
 
 function InstructorOverview({
   quizzes,
+  isLoading,
+  loadError,
   onNavigatePage,
   onSelectView,
   onOpenCreateQuiz,
 }: {
   quizzes: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  isLoading: boolean;
+  /** Shown in place of the numbers and lists when the quizzes failed. */
+  loadError: ReactNode;
   onNavigatePage?: (destination: string) => void;
   onSelectView?: (view: InstructorView) => void;
   onOpenCreateQuiz?: () => void;
@@ -374,6 +393,10 @@ function InstructorOverview({
     (quiz) => quiz.status === "published",
   ).length;
   const drafts = quizzes.filter((quiz) => quiz.status === "draft").length;
+
+  const failedResults = [courses, ...allCourseAnalyticsQueries].filter(
+    (query) => query.isError && !query.data,
+  );
 
   const totalAssignedAssessmentsAcrossAll = useMemo(() => {
     return allCourseAnalyticsQueries.reduce((sum, q) => {
@@ -529,178 +552,206 @@ function InstructorOverview({
               triggerClassName="!h-9 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-2.5 sm:!px-3.5 !text-xs sm:!text-sm !font-semibold !text-(--text) focus:!border-(--accent)"
             />
             <p className="text-xs text-(--muted)">
-              {courseId
-                ? `${assignedCount} assigned assessment${assignedCount === 1 ? "" : "s"} in this course`
-                : `${totalAssignedAssessmentsAcrossAll} assigned assessment${totalAssignedAssessmentsAcrossAll === 1 ? "" : "s"} across ${courseList.length} course${courseList.length === 1 ? "" : "s"}`}
+              {failedResults.length > 0
+                ? "The counts could not be loaded."
+                : courseId
+                  ? `${assignedCount} assigned assessment${assignedCount === 1 ? "" : "s"} in this course`
+                  : `${totalAssignedAssessmentsAcrossAll} assigned assessment${totalAssignedAssessmentsAcrossAll === 1 ? "" : "s"} across ${courseList.length} course${courseList.length === 1 ? "" : "s"}`}
             </p>
           </div>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={<ChartBar size={20} weight="bold" />}
-          label="Total quizzes"
-          value={quizzes.length}
-          detail={`${published} published · ${drafts} drafts`}
-        />
-        <StatCard
-          icon={<Users size={20} weight="bold" />}
-          label="Enrolled learners"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : (analytics?.students ?? 0)
-              : (totalLearnersAcrossAll ?? (studentsQuery.isLoading ? "—" : 0))
-          }
-          detail={courseId ? "Enrolled in this course" : "Across all courses"}
-        />
-        <StatCard
-          icon={<Gauge size={20} weight="bold" />}
-          label="Average score"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : hasCourseAttempts
-                  ? percent(analytics?.averageQuizScore)
-                  : "—"
-              : allCoursesMetrics.averageScore !== null
-                ? `${allCoursesMetrics.averageScore}%`
-                : "—"
-          }
-          detail={
-            courseId
-              ? assignedCount === 0
-                ? "No assessments in this course"
-                : hasCourseAttempts
-                  ? "Course-wide average"
-                  : "No graded attempts yet"
-              : allCoursesMetrics.averageScore !== null
-                ? "Across courses with attempts"
-                : totalAssignedAssessmentsAcrossAll > 0
-                  ? "No graded attempts yet"
-                  : "No assessments assigned yet"
-          }
-        />
-        <StatCard
-          icon={<CheckCircle size={20} weight="bold" />}
-          label="Pass rate"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : hasCourseAttempts
-                  ? percent(analytics?.passRate)
-                  : "—"
-              : allCoursesMetrics.passRate !== null
-                ? `${allCoursesMetrics.passRate}%`
-                : "—"
-          }
-          detail={
-            courseId
-              ? assignedCount === 0
-                ? "No assessments in this course"
-                : hasCourseAttempts
-                  ? "Latest graded outcomes"
-                  : "No graded attempts yet"
-              : allCoursesMetrics.passRate !== null
-                ? "Across courses with attempts"
-                : totalAssignedAssessmentsAcrossAll > 0
-                  ? "No graded attempts yet"
-                  : "No assessments assigned yet"
-          }
-          tone="success"
-        />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
-        <section
-          className={`${surfaceClass} overflow-hidden`}
-          aria-labelledby="recent-quizzes-title"
-        >
-          <SectionHeading
-            title="Recent assessments"
-            description="Your latest quiz content and publishing state."
-            action={
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectView
-                    ? onSelectView("library")
-                    : onNavigatePage?.("/quizzes")
+      {loadError ?? (
+        <>
+          {failedResults.length > 0 ? (
+            <section className={surfaceClass} aria-label="Quiz results">
+              <LoadError
+                compact
+                subject="the quiz results"
+                error={failedResults[0]?.error}
+                onRetry={() =>
+                  failedResults.forEach((query) => void query.refetch())
                 }
-                className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
-              >
-                View library
-              </button>
-            }
-          />
-          <div className="divide-y divide-(--border)">
-            {recentQuizzes.map((quiz) => (
-              <QuizLibraryRow
-                key={quiz.id}
-                quiz={quiz}
-                onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
               />
-            ))}
-            <InfiniteScrollSentinel
-              hasMore={hasMoreRecentQuizzes}
-              onLoadMore={loadMoreRecentQuizzes}
-            />
-            {quizzes.length === 0 ? (
-              <EmptyState
-                icon={<ChartBar size={22} />}
-                title="No quizzes yet"
-                message="Create your first assessment to start measuring learning outcomes."
+            </section>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard
+                icon={<ChartBar size={20} weight="bold" />}
+                label="Total quizzes"
+                value={isLoading ? "—" : quizzes.length}
+                detail={
+                  isLoading
+                    ? "Loading"
+                    : `${published} published · ${drafts} drafts`
+                }
+              />
+              <StatCard
+                icon={<Users size={20} weight="bold" />}
+                label="Enrolled learners"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : (analytics?.students ?? 0)
+                    : (totalLearnersAcrossAll ??
+                      (studentsQuery.isLoading ? "—" : 0))
+                }
+                detail={
+                  courseId ? "Enrolled in this course" : "Across all courses"
+                }
+              />
+              <StatCard
+                icon={<Gauge size={20} weight="bold" />}
+                label="Average score"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : hasCourseAttempts
+                        ? percent(analytics?.averageQuizScore)
+                        : "—"
+                    : allCoursesMetrics.averageScore !== null
+                      ? `${allCoursesMetrics.averageScore}%`
+                      : "—"
+                }
+                detail={
+                  courseId
+                    ? assignedCount === 0
+                      ? "No assessments in this course"
+                      : hasCourseAttempts
+                        ? "Course-wide average"
+                        : "No graded attempts yet"
+                    : allCoursesMetrics.averageScore !== null
+                      ? "Across courses with attempts"
+                      : totalAssignedAssessmentsAcrossAll > 0
+                        ? "No graded attempts yet"
+                        : "No assessments assigned yet"
+                }
+              />
+              <StatCard
+                icon={<CheckCircle size={20} weight="bold" />}
+                label="Pass rate"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : hasCourseAttempts
+                        ? percent(analytics?.passRate)
+                        : "—"
+                    : allCoursesMetrics.passRate !== null
+                      ? `${allCoursesMetrics.passRate}%`
+                      : "—"
+                }
+                detail={
+                  courseId
+                    ? assignedCount === 0
+                      ? "No assessments in this course"
+                      : hasCourseAttempts
+                        ? "Latest graded outcomes"
+                        : "No graded attempts yet"
+                    : allCoursesMetrics.passRate !== null
+                      ? "Across courses with attempts"
+                      : totalAssignedAssessmentsAcrossAll > 0
+                        ? "No graded attempts yet"
+                        : "No assessments assigned yet"
+                }
+                tone="success"
+              />
+            </div>
+          )}
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+            <section
+              className={`${surfaceClass} overflow-hidden`}
+              aria-labelledby="recent-quizzes-title"
+            >
+              <SectionHeading
+                title="Recent assessments"
+                description="Your latest quiz content and publishing state."
                 action={
-                  onOpenCreateQuiz ? (
-                    <Button onClick={onOpenCreateQuiz}>
-                      <Plus size={17} weight="bold" />
-                      <span>Create quiz</span>
-                    </Button>
-                  ) : undefined
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectView
+                        ? onSelectView("library")
+                        : onNavigatePage?.("/quizzes")
+                    }
+                    className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
+                  >
+                    View library
+                  </button>
                 }
               />
-            ) : null}
-          </div>
-        </section>
-        <section
-          className={`${surfaceClass} p-2.5 sm:p-6`}
-          aria-labelledby="quiz-actions-title"
-        >
-          <SectionHeading
-            title="Quick actions"
-            description="Keep your assessment workflow moving."
-          />
-          <div className="mt-5 grid gap-2">
-            {/* Left out without quiz.create, as the header's button is. */}
-            {onOpenCreateQuiz ? (
-              <QuickAction
-                icon={<Plus size={19} weight="bold" />}
-                title="Create a quiz"
-                detail="Start a new draft"
-                onClick={onOpenCreateQuiz}
+              <div className="divide-y divide-(--border)">
+                {recentQuizzes.map((quiz) => (
+                  <QuizLibraryRow
+                    key={quiz.id}
+                    quiz={quiz}
+                    onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
+                  />
+                ))}
+                <InfiniteScrollSentinel
+                  hasMore={hasMoreRecentQuizzes}
+                  onLoadMore={loadMoreRecentQuizzes}
+                />
+                {isLoading ? (
+                  <LoadingRows />
+                ) : quizzes.length === 0 ? (
+                  <EmptyState
+                    icon={<ChartBar size={22} />}
+                    title="No quizzes yet"
+                    message="Create your first assessment to start measuring learning outcomes."
+                    action={
+                      onOpenCreateQuiz ? (
+                        <Button onClick={onOpenCreateQuiz}>
+                          <Plus size={17} weight="bold" />
+                          <span>Create quiz</span>
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : null}
+              </div>
+            </section>
+            <section
+              className={`${surfaceClass} p-2.5 sm:p-6`}
+              aria-labelledby="quiz-actions-title"
+            >
+              <SectionHeading
+                title="Quick actions"
+                description="Keep your assessment workflow moving."
               />
-            ) : null}
-            <QuickAction
-              icon={<ChartBar size={19} weight="bold" />}
-              title="Review analytics"
-              detail="Find learner friction"
-              onClick={() =>
-                onSelectView
-                  ? onSelectView("analytics")
-                  : onNavigatePage?.("/analytics")
-              }
-            />
-            <QuickAction
-              icon={<Eye size={19} weight="bold" />}
-              title="Preview learner view"
-              detail="Check an attempt flow"
-              onClick={handlePreviewLearnerView}
-            />
+              <div className="mt-5 grid gap-2">
+                {/* Left out without quiz.create, as the header's button is. */}
+                {onOpenCreateQuiz ? (
+                  <QuickAction
+                    icon={<Plus size={19} weight="bold" />}
+                    title="Create a quiz"
+                    detail="Start a new draft"
+                    onClick={onOpenCreateQuiz}
+                  />
+                ) : null}
+                <QuickAction
+                  icon={<ChartBar size={19} weight="bold" />}
+                  title="Review analytics"
+                  detail="Find learner friction"
+                  onClick={() =>
+                    onSelectView
+                      ? onSelectView("analytics")
+                      : onNavigatePage?.("/analytics")
+                  }
+                />
+                <QuickAction
+                  icon={<Eye size={19} weight="bold" />}
+                  title="Preview learner view"
+                  detail="Check an attempt flow"
+                  onClick={handlePreviewLearnerView}
+                />
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
     </div>
   );
 }
@@ -708,11 +759,13 @@ function InstructorOverview({
 function QuizLibrary({
   quizzes,
   isLoading,
+  loadError,
   onNavigatePage,
   onOpenCreateQuiz,
 }: {
   quizzes: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
   isLoading: boolean;
+  loadError: ReactNode;
   onNavigatePage?: (destination: string) => void;
   onOpenCreateQuiz?: () => void;
 }) {
@@ -808,7 +861,8 @@ function QuizLibrary({
           hasMore={hasMoreLibraryQuizzes}
           onLoadMore={loadMoreLibraryQuizzes}
         />
-        {!isLoading && visible.length === 0 ? (
+        {loadError}
+        {!isLoading && !loadError && visible.length === 0 ? (
           <EmptyState
             icon={<MagnifyingGlass size={22} />}
             title="No matching quizzes"
@@ -920,6 +974,9 @@ function InstructorAnalytics() {
   }, [assignmentId, assignments.data]);
 
   const analytics = courseAnalytics.data;
+  const courseLoadFailed = [courses, assignments, courseAnalytics].find(
+    (query) => query.isError && !query.data,
+  );
 
   const courseOptions: readonly ThemedSelectOption[] = useMemo(
     () => quizCourses.map((course) => [course.id, course.title] as const),
@@ -1141,7 +1198,18 @@ function InstructorAnalytics() {
             hasMore={hasMoreQuizzes}
             onLoadMore={loadMoreQuizzes}
           />
-          {!analytics?.quizzes.length ? (
+          {courseLoadFailed ? (
+            <LoadError
+              subject="the results"
+              message="They are safe. Check your connection and try again."
+              error={courseLoadFailed.error}
+              onRetry={() => void courseLoadFailed.refetch()}
+            />
+          ) : courses.isLoading ||
+            courseAnalytics.isLoading ||
+            assignments.isLoading ? (
+            <LoadingRows />
+          ) : !analytics?.quizzes.length ? (
             <EmptyState
               icon={<ChartBar size={22} />}
               title="No course analytics yet"

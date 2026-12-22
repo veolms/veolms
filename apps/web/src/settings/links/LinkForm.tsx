@@ -178,6 +178,18 @@ export function LinkForm({
                   )}
                 </span>
               )
+            ) : check.isError && debouncedPath === path.trim() ? (
+              <span className="inline-flex flex-wrap items-center gap-1 text-rose-500">
+                <WarningCircle size={14} weight="fill" aria-hidden />
+                We couldn&rsquo;t check this address.
+                <button
+                  type="button"
+                  className="font-semibold text-(--accent-ink,var(--accent)) underline-offset-2 hover:underline"
+                  onClick={() => void check.refetch()}
+                >
+                  Try again
+                </button>
+              </span>
             ) : (
               "Checking…"
             )}

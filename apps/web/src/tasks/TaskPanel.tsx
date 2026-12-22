@@ -9,6 +9,7 @@ import {
 } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import {
   SidePanel,
   SidePanelHeader,
@@ -120,10 +121,12 @@ function PanelContent({
             <span className="block h-32 rounded-2xl bg-(--surface-strong)" />
             <span className="block h-40 rounded-2xl bg-(--surface-strong)" />
           </div>
-        ) : task.error ? (
-          <p className="m-0 py-8 text-center text-sm text-(--muted)">
-            {task.error.message}
-          </p>
+        ) : !task.data ? (
+          <LoadError
+            subject="this task"
+            error={task.error}
+            onRetry={() => void task.refetch()}
+          />
         ) : (
           <TaskView detail={task.data} onDeleted={onClose} />
         )}
