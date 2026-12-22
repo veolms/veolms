@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -200,9 +201,10 @@ test("a command that goes silent is stopped, with every child, and its log says 
     for (const [name, detached] of [["same.txt", false], ["own-group.txt", true]])
       spawn(process.execPath, ["-e", ${JSON.stringify(child)}, name], { detached, stdio: "ignore" });
     const up = (f) => fs.existsSync(f) && fs.readFileSync(f, "utf8") !== "";
+    const giveUp = Date.now() + 60000; // then it falls silent, is stopped, and the test fails
     const t = setInterval(() => {
       console.log("starting");
-      if (up("same.txt") && up("own-group.txt")) clearInterval(t);
+      if (Date.now() > giveUp || (up("same.txt") && up("own-group.txt"))) clearInterval(t);
     }, 100);
     setInterval(() => {}, 1000);`;
   assert.deepEqual(
@@ -213,6 +215,10 @@ test("a command that goes silent is stopped, with every child, and its log says 
   for (const name of ["same.txt", "own-group.txt"]) {
     const pid = Number(fs.readFileSync(path.join(dir, name), "utf8"));
     const alive = () => {
+      if (process.platform !== "win32") {
+        const { stdout } = spawnSync("ps", ["-o", "stat=", "-p", String(pid)]);
+        return /^\s*[^Z\s]/.test(stdout); // Z: dead, only not cleared away yet
+      }
       try {
         return process.kill(pid, 0);
       } catch {

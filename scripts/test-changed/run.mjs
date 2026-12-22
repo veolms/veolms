@@ -46,9 +46,13 @@ function stopTree(child) {
     return;
   }
   if (families.has(child)) return;
+  // shortcut: a detached program started in the instant between this list and the signal is missed;
+  // track programs at their start if one is ever left behind.
   families.set(child, descendants(child.pid));
   signal(-child.pid, "SIGINT");
-  setTimeout(() => signal(-child.pid, "SIGKILL"), GRACE_MS).unref();
+  setTimeout(() => {
+    if (families.has(child)) signal(-child.pid, "SIGKILL"); // it has not ended yet
+  }, GRACE_MS).unref();
 }
 
 function signal(pid, name) {
