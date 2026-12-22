@@ -70,9 +70,10 @@ describe("decorationFor", () => {
     r.set(a, 1, 4);
     assert.deepEqual(decorationFor(uri(a), r), {
       badge: "3",
-      color: "list.errorForeground",
       tooltip: "3 checks failing",
     });
+    // The lab's name keeps its colour.
+    assert.equal(decorationFor(uri(a), r)?.color, undefined);
     r.set(a, 3, 4);
     assert.equal(decorationFor(uri(a), r)?.tooltip, "1 check failing");
   });
@@ -84,17 +85,13 @@ describe("decorationFor", () => {
     assert.equal(decorationFor(uri(a), r)?.badge, "99");
   });
 
-  it("shows passed for a passing result, or for a lab the server says is done", () => {
+  it("adds no badge to a pass: the row's own green icon is the one mark", () => {
     const r = createLabResults();
     const a = args();
-    const passed = {
-      badge: "✓",
-      color: "gitDecoration.addedResourceForeground",
-      tooltip: "Passed",
-    };
-    assert.deepEqual(decorationFor(uri(a, 1), r), passed);
+    assert.equal(decorationFor(uri(a, 1), r), undefined);
     r.set(a, 2, 2);
-    assert.deepEqual(decorationFor(uri(a, 0), r), passed);
+    assert.equal(decorationFor(uri(a, 0), r), undefined);
+    assert.equal(decorationFor(uri(a, 1), r), undefined);
   });
 
   it("lets a fresh failing result win over an older done mark", () => {
@@ -102,20 +99,6 @@ describe("decorationFor", () => {
     const a = args();
     r.set(a, 0, 2);
     assert.equal(decorationFor(uri(a, 1), r)?.badge, "2");
-  });
-
-  it("reads a lab passed on the server from the address as VS Code hands it back", () => {
-    const r = createLabResults();
-    const a = args();
-    // VS Code's Uri.toString() encodes the "=" of the query.
-    assert.equal(
-      decorationFor(`${LAB_SCHEME}:/${a.assignmentId}?done%3D1`, r)?.badge,
-      "✓",
-    );
-    assert.equal(
-      decorationFor(`${LAB_SCHEME}:/${a.assignmentId}?done%3D0`, r),
-      undefined,
-    );
   });
 
   it("shows nothing for an unknown lab, or another kind of address", () => {

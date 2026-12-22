@@ -38,11 +38,11 @@ export type LabResults = ReturnType<typeof createLabResults>;
 
 const checks = (n: number) => `${n} ${n === 1 ? "check" : "checks"} failing`;
 
-/** The badge on a lab row in the list: the failing count, or a tick. */
+/** The badge on a lab row in the list: the failing count. A pass is the row's own green icon. */
 export function decorationFor(
   uri: string,
   results: Pick<LabResults, "get">,
-): { badge: string; color: string; tooltip: string } | undefined {
+): { badge: string; color?: string; tooltip: string } | undefined {
   let url: URL;
   try {
     url = new URL(uri);
@@ -52,21 +52,9 @@ export function decorationFor(
   if (url.protocol !== `${LAB_SCHEME}:`) return undefined;
   const result = results.get(url.pathname.slice(1));
   const failing = result ? result.total - result.passed : 0;
-  if (failing > 0)
-    return {
-      badge: String(Math.min(failing, 99)),
-      color: "list.errorForeground",
-      tooltip: checks(failing),
-    };
-  // VS Code hands the address back with the query's "=" encoded.
-  const done = new URLSearchParams(decodeURIComponent(url.search)).get("done");
-  if (result || done === "1")
-    return {
-      badge: "✓",
-      color: "gitDecoration.addedResourceForeground",
-      tooltip: "Passed",
-    };
-  return undefined;
+  return failing > 0
+    ? { badge: String(Math.min(failing, 99)), tooltip: checks(failing) }
+    : undefined;
 }
 
 /** The status bar text for the latest result; undefined before there is one. */

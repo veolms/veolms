@@ -191,6 +191,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const continuing = createContinue({
     who: (site) => tokens.account(site),
     last: lastOpened.get,
+    onlyCourse: (site) => model.onlyCourse(site),
     cachedOutline: (site, courseId) => model.cachedOutline(site, courseId),
     outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
     // Unknown (offline or an error) counts as unfinished.
@@ -897,7 +898,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
           new vscode.FileDecoration(
             found.badge,
             found.tooltip,
-            new vscode.ThemeColor(found.color),
+            found.color ? new vscode.ThemeColor(found.color) : undefined,
           )
         );
       },

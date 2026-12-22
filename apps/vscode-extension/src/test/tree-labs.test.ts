@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
+import { decorationFor } from "../lab-results.ts";
 import { createTreeModel, hasLabs } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -100,6 +101,18 @@ describe("lab rows", () => {
     assert.equal(views[2]!.description, "Online");
     assert.equal(views[2]!.resourceUri, undefined);
     assert.equal(model.describe(lessonNode).collapsible, "collapsed");
+  });
+
+  it("a passed lab has one mark: its green icon, and no badge", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const [, , passed] = await model.children(lessonNode);
+    const view = model.describe(passed!);
+    assert.equal(view.icon?.id, "pass-filled");
+    assert.equal(
+      decorationFor(view.resourceUri!, { get: () => undefined }),
+      undefined,
+    );
   });
 
   it("a lab with a check result but no pass shows the filled mark", async () => {

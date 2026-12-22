@@ -15,29 +15,37 @@ export type LastOpened = {
   at: number;
 };
 
-/** P4: the last opened item when it is unlocked and unfinished, else the next unfinished lab. */
+/**
+ * P4: the last opened item when it is unlocked and unfinished, else the next unfinished lab.
+ * With nothing opened yet, the first unfinished lab.
+ */
 export function continueTarget(
   last: LastOpened | undefined,
   outline: EditorOutline | undefined,
   quizPassed?: boolean,
 ): Omit<LastOpened, "at"> | undefined {
-  if (!last || !outline) return undefined;
-  const { at: _at, ...item } = last;
-  const lesson = outline.sections
-    .flatMap((s) => s.lessons)
-    .find((l) => l.id === last.lessonId);
-  if (lesson && !lesson.locked && last.courseId === outline.course.id) {
-    const open =
-      last.kind === "lab"
-        ? labLocations(outline).get(last.assignmentId ?? "")?.lab.done === false
-        : last.kind === "quiz"
-          ? lesson.quizAssignmentId === last.assignmentId && quizPassed !== true
-          : !lesson.done;
-    if (open) return item;
+  if (!outline) return undefined;
+  if (last) {
+    const { at: _at, ...item } = last;
+    const lesson = outline.sections
+      .flatMap((s) => s.lessons)
+      .find((l) => l.id === last.lessonId);
+    if (lesson && !lesson.locked && last.courseId === outline.course.id) {
+      const open =
+        last.kind === "lab"
+          ? labLocations(outline).get(last.assignmentId ?? "")?.lab.done ===
+            false
+          : last.kind === "quiz"
+            ? lesson.quizAssignmentId === last.assignmentId &&
+              quizPassed !== true
+            : !lesson.done;
+      if (open) return item;
+    }
   }
+  // No lesson has the empty id, so with no `last` this starts from the beginning.
   const next = nextLab(outline, {
-    lessonId: last.lessonId,
-    assignmentId: last.assignmentId,
+    lessonId: last?.lessonId ?? "",
+    assignmentId: last?.assignmentId,
   });
   return (
     next && {
@@ -120,7 +128,9 @@ export function createRemember(deps: {
 export interface ContinueDeps {
   who(site: string): Promise<string | undefined>;
   last(site: string, account: string): LastOpened | undefined;
-  /** What is already known (memory or the saved copy): no network. The row uses only this. */
+  /** The course id when the learner has exactly one: where to start before anything was opened. */
+  onlyCourse(site: string): Promise<string | undefined>;
+  /** What is already known (memory or the saved copy): no network. The row of a `last` uses only this. */
   cachedOutline(
     site: string,
     courseId: string,
@@ -145,29 +155,34 @@ export function createContinue(deps: ContinueDeps) {
     const account = await deps.who(site);
     if (account === undefined) return undefined;
     const last = deps.last(site, account);
-    if (!last) return undefined;
     try {
-      const outline = row
-        ? await deps.cachedOutline(site, last.courseId)
-        : await deps.outline(site, last.courseId, fresh);
-      // The row never asks the server: a passed quiz is found out at click time.
+      const courseId = last?.courseId ?? (await deps.onlyCourse(site));
+      if (courseId === undefined) return undefined;
+      // Before anything was opened there is no saved copy, so that row may ask the server.
+      const outline =
+        row && last
+          ? await deps.cachedOutline(site, courseId)
+          : await deps.outline(site, courseId, fresh);
+      // The row never asks about a quiz: a passed one is found out at click time.
       const passed =
-        !row && last.kind === "quiz" && last.assignmentId
+        !row && last?.kind === "quiz" && last.assignmentId
           ? await deps
               .quizPassed(site, last.assignmentId, account)
               .catch(() => undefined)
           : undefined;
       if ((await deps.who(site)) !== account) return undefined;
       const t = continueTarget(last, outline, passed);
-      return t && { title: t.title, action: actionOf(t, site) };
+      return t && { title: t.title, start: !last, action: actionOf(t, site) };
     } catch {
       return undefined;
     }
   }
   return {
-    async row(site: string): Promise<{ title: string } | undefined> {
+    async row(
+      site: string,
+    ): Promise<{ title: string; start: boolean } | undefined> {
       const found = await read(site, false, true);
-      return found && { title: found.title };
+      return found && { title: found.title, start: found.start };
     },
     async click(site: string): Promise<ContinueAction | undefined> {
       return (await read(site, true))?.action;
