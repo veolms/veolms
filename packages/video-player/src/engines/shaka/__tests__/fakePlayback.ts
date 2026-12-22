@@ -101,6 +101,7 @@ export function createFakeShaka() {
   const timing = { attachMs: 5, destroyMs: 0 };
   const log: string[] = [];
   const configs: Record<string, unknown>[] = [];
+  const tracks: { id: number; height: number; active: boolean }[] = [];
   let count = 0;
 
   class Player {
@@ -143,8 +144,8 @@ export function createFakeShaka() {
       configs.push(config);
       return true;
     }
-    getVariantTracks(): never[] {
-      return [];
+    getVariantTracks(): unknown[] {
+      return tracks;
     }
     getAudioTracks(): never[] {
       return [];
@@ -172,6 +173,8 @@ export function createFakeShaka() {
   return {
     timing,
     log,
+    /** The qualities every player offers. */
+    tracks,
     /** Every configuration given to any player, in order. */
     configs,
     /** Puts a preload of `source`, ready on its own player, in the slot. */

@@ -41,7 +41,7 @@ import {
   videoCodecOverride,
 } from "./codec-choice";
 import {
-  backgroundTestAllowed,
+  backgroundTestRefusal,
   browserDecodeText,
   bufferedEndAt,
   DECODE_ERROR_WINDOW_MS,
@@ -2504,7 +2504,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         result,
         height: target,
       });
-      if (result === "ok") {
+      // Where nothing can be tested out of sight (a phone), playing it is
+      // the test: once, since a second failure stays lower.
+      if (result === "ok" || result === "untestable") {
         this.liftDecodeCap(player, true);
       } else if (result === "failed") {
         const lower = this.#decodeCap;
@@ -2519,8 +2521,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           "Because of a playback problem.",
         );
       }
-      // "unknown" (a phone, a poor link, protected video): stays lower
-      // for now, without a word.
+      // "unknown" (a poor link, data saver, protected video on a computer):
+      // stays lower for now, without a word.
     });
   }
 
@@ -2810,15 +2812,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private async testHigherQuality(
     source: VideoSource,
     plan: DecodeTestPlan | string | null,
-  ): Promise<"ok" | "failed" | "unknown"> {
+  ): Promise<"ok" | "failed" | "unknown" | "untestable"> {
     const unknown = (reason: string) => {
       markPlayback("decode-recovery", { step: "test-unknown", reason });
       return "unknown" as const;
     };
+    const refusal = backgroundTestRefusal();
+    if (refusal === "device") {
+      markPlayback("decode-recovery", {
+        step: "test-unknown",
+        reason: "not possible here",
+      });
+      return "untestable";
+    }
     if (plan === null) return unknown("no plan");
     if (typeof plan === "string") return unknown(plan);
     if (source.drm) return unknown("protected");
-    if (!backgroundTestAllowed()) return unknown("not allowed here");
+    if (refusal) return unknown("not allowed here");
     markPlayback("decode-recovery", {
       step: "test-started",
       height: plan.height,
