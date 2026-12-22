@@ -17,10 +17,9 @@
   --border-strong: transparent;
   --text: #f6f6f4;
   --text-secondary: #d4d5d2;
-  --muted: #919592;
+  --muted: #9a9d9b;
   --accent: #8b68ff;
   --accent-hover: #8262f5;
-  --accent-ink: var(--accent);
   --accent-soft: rgba(139, 104, 255, 0.15);
   --accent-border: rgba(139, 104, 255, 0.38);
   --accent-shadow: rgba(119, 80, 255, 0.24);

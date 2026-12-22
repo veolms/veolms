@@ -22,8 +22,6 @@
   --accent-shadow: rgba(101, 66, 234, 0.2);
   --on-accent: #ffffff;
   --on-accent-glyph: var(--on-accent);
-  --success: #16803b;
-  --danger: #c0263e;
 }
 
 :root[data-theme="light"],
@@ -41,7 +39,7 @@
   --border-strong: transparent;
   --text: #1c1f1d;
   --text-secondary: #464b48;
-  --muted: #68706b;
+  --muted: #616864;
   --accent: #7150df;
   --accent-hover: #6242ca;
   --accent-soft: rgba(113, 80, 223, 0.12);
