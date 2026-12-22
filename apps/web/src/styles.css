@@ -2,6 +2,9 @@
    live with their route or component owner and are loaded when that feature
    is rendered. */
 @import "tailwindcss" source("./");
+/* `dark:` follows the app's own light/dark switch. Tailwind's default asks
+   the device, which can disagree with the theme the person chose. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 /* The lesson list as a phone's pull-up sheet: narrower than 820px, but not
    in the Lessons panel beside a full-screen video, which keeps the wide
    panel's look on every phone (no grab-handle notch, rounded corners). */
@@ -21,6 +24,8 @@
 @import "./styles/base/theme-contract.css";
 @import "./styles/base/foundation.css";
 @import "./styles/themes/contracts.css";
+@import "./styles/themes/tone-ink.css";
+@import "./styles/themes/accent-contract.css";
 @import "./styles/global/scrollbars.css";
 @import "./reading-mode.css";
 @import "./settings/scrollbars/scrollbarPreferences.css";
