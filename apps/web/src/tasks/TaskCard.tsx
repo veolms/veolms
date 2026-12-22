@@ -15,8 +15,8 @@ import {
 import {
   dueLabel,
   TASK_OVERDUE_TONE,
-  TASK_STATUSES,
   TaskStatusIcon,
+  taskStatusInfo,
 } from "./taskCatalog";
 
 /** One task in a list: its state, title, who has it and what is going on. */
@@ -49,9 +49,9 @@ export function TaskCard({
         <span className="flex w-full items-start gap-3">
           <span
             className="mt-0.5"
-            title={TASK_STATUSES[task.status].label}
+            title={taskStatusInfo(task.status).label}
             role="img"
-            aria-label={TASK_STATUSES[task.status].label}
+            aria-label={taskStatusInfo(task.status).label}
           >
             <TaskStatusIcon status={task.status} size={20} />
           </span>

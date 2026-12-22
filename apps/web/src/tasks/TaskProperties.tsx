@@ -25,6 +25,7 @@ import {
   TASK_STATUS_ORDER,
   TASK_STATUSES,
   TaskStatusIcon,
+  taskStatusInfo,
 } from "./taskCatalog";
 import { taskQuietClasses } from "./taskStyles";
 
@@ -103,7 +104,7 @@ export function TaskProperties({
               <>
                 <TaskStatusIcon status={task.status} />
                 <span className="truncate">
-                  {TASK_STATUSES[task.status].label}
+                  {taskStatusInfo(task.status).label}
                 </span>
               </>
             }
