@@ -88,6 +88,15 @@ function lenient<T extends object>(target: T): T {
   });
 }
 
+/** What a test of the hidden standby element needs from the page. */
+export function installFakeElementClasses(): void {
+  Object.assign(globalThis, {
+    document: {},
+    HTMLMediaElement: FakeMedia,
+    HTMLVideoElement: FakeMedia,
+  });
+}
+
 export function createFakeShaka() {
   const timing = { attachMs: 5, destroyMs: 0 };
   const log: string[] = [];
@@ -122,9 +131,13 @@ export function createFakeShaka() {
     }
     async load(asset: unknown): Promise<void> {
       this.loaded = asset;
+      if (this.media) this.media.readyState = 4;
       log.push(`load ${this.id} ${String(asset)}`);
     }
     async detach(): Promise<void> {}
+    async preload(src: string): Promise<unknown> {
+      return { src, destroy: async () => {} };
+    }
     configure(): boolean {
       return true;
     }

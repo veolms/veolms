@@ -1076,7 +1076,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #standbyMedia: HTMLMediaElement | null = null;
   /** Settles once the player last playing in the standby element is gone. */
   #standbyReleased: Promise<void> = Promise.resolve();
-  /** A replaced player still letting go of the element on screen. */
+  /** A stopped or replaced player still letting go of the element. */
   #teardown: Promise<void> = Promise.resolve();
   /** Streaming failures retried in a row (see `retryFailedStreaming`). */
   #streamingRetries = 0;
@@ -3061,6 +3061,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * already); a preload it had adopted is let go.
    */
   private async rebuildPlayer(): Promise<void> {
+    await this.#teardown;
     const media = this.mediaElement;
     const runtime = this.#runtime;
     if (!media || !runtime) return;
@@ -3149,6 +3150,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         );
         return;
       }
+
+      // From here on the element on screen is used again.
+      await this.#teardown;
+      if (!this.isCurrentOperation(generation)) return;
 
       const speculativeSession = clean
         ? null
@@ -3308,18 +3313,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * See `VideoEngine.stop`. The Shaka player that played the video is
    * destroyed, which takes its MediaSource, its downloads and its licences
    * with it, and a new one is attached to the same element for the next
-   * load. A load on its way is given up (`beginOperation`). The hidden
-   * standby and what is prepared in it are left alone: they are for the
-   * next video.
+   * load. That teardown is not waited for: a lesson already prepared in the
+   * standby element shows at once, and a load that needs this element waits
+   * for `#teardown`. A load on its way is given up (`beginOperation`). The
+   * hidden standby and what is prepared in it are left alone: they are for
+   * the next video.
    */
   async stop(): Promise<void> {
     const media = this.mediaElement;
     const runtime = this.#runtime;
     const previous = this.#player;
-    this.beginOperation();
+    const generation = this.beginOperation();
     media?.pause();
     if (!media || !runtime || !previous) return;
-    this.updateSnapshot({ lifecycle: "unloading" });
     this.setBufferingHold(false);
     this.#cancelDeferredStreaming?.();
     this.#cancelPrefetchOff?.();
@@ -3331,27 +3337,32 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.unbindShakaEvents(previous);
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
-    if (adoptedSession && !adoptedSession.consumed) {
-      consumeEarlyShakaPreloadSession(adoptedSession);
-      await discardEarlyShakaPreloadManager(adoptedSession);
-    }
     // In place before the old one is gone, so nothing finds no player.
     const next = new runtime.Player();
     this.#player = next;
     this.bindShakaEvents(next);
-    // A load may be destroying this player already: a second destroy returns
-    // before the first has let go of the element.
-    await this.#teardown;
-    await previous.destroy().catch(() => undefined);
-    if (media.currentSrc || media.hasAttribute("src")) {
-      media.removeAttribute("src");
-      media.load();
-    }
-    next.setVideoContainer?.(subtitleLayerFor(media));
-    await next.attach(media);
-    this.revealVideo();
+    this.hideOutgoingVideo(media);
     this.clearTrackMaps();
     this.finishUnloading();
+
+    const earlier = this.#teardown;
+    this.#teardown = (async () => {
+      await earlier;
+      if (adoptedSession && !adoptedSession.consumed) {
+        consumeEarlyShakaPreloadSession(adoptedSession);
+        await discardEarlyShakaPreloadManager(adoptedSession);
+      }
+      await previous.destroy().catch(() => undefined);
+      if (media.currentSrc || media.hasAttribute("src")) {
+        media.removeAttribute("src");
+        media.load();
+      }
+      // Switched to the standby, or stopped again, meanwhile.
+      if (this.#player !== next) return;
+      next.setVideoContainer?.(subtitleLayerFor(media));
+      await next.attach(media);
+      if (this.isCurrentOperation(generation)) this.revealVideo();
+    })().catch(() => undefined);
   }
 
   async unload(): Promise<void> {
@@ -3363,6 +3374,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.clearNetworkingFilters();
 
     try {
+      await this.#teardown;
       await player.unload();
       if (!this.isCurrentOperation(generation)) {
         return;
@@ -3659,6 +3671,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     rememberShakaBandwidthEstimate(this.#player);
     this.clearNetworkingFilters();
     this.clearTrackMaps();
+    await this.#teardown;
     await this.#player?.detach();
   }
 
@@ -3682,6 +3695,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#standbyMedia)
       await this.dropStandbyPreparedIn(this.#standbyMedia);
     this.assignStandbyMedia(null);
+    await this.#teardown;
     const player = this.#player;
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -5416,9 +5430,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.replaceMediaElement(standby, previousMedia);
     // The element that was playing is the hidden standby now.
     this.revealVideo();
-    this.#standbyReleased = previous
-      ? previous.destroy().catch(() => undefined)
-      : Promise.resolve();
+    // After any teardown of this element, so it is empty before it is used
+    // as the standby again.
+    this.#standbyReleased = this.#teardown.then(() =>
+      previous?.destroy().catch(() => undefined),
+    );
   }
 
   /** The rest of a load switched to a standby: its settings and tracks. */
