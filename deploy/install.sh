@@ -66,22 +66,21 @@ if [ -f .env ]; then
   set -a; . ./.env; set +a
   DOMAIN="${DOMAIN:-$VEOLMS_DOMAIN}"
 else
-  if [ -z "$DOMAIN" ] && [ ! -t 0 ]; then
-    fail "No domain given, and there is no terminal to ask in." \
-      "Pass it on the command line: --domain learn.example.com"
-  fi
   if [ -z "$DOMAIN" ]; then
-    printf '    Your academy address, without https:// (example: learn.example.com)\n    Use "localhost" to try it on this computer.\n    > '
-    read -r DOMAIN
-  fi
-  if [ -z "$NAME" ] && [ -z "$YES" ]; then
-    printf '    Academy name (you can change it later) [My Academy]\n    > '
-    read -r NAME
+    public_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS4 --max-time 5 https://ifconfig.me 2>/dev/null || true)
+    if [[ "$public_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      rand_tag=$(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
+      DOMAIN="veo-${rand_tag}-${public_ip//./-}.sslip.io"
+      ok "Generated academy URL: https://$DOMAIN"
+    else
+      DOMAIN="localhost"
+      ok "Using local address: https://localhost"
+    fi
   fi
 fi
 DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 [ -n "$DOMAIN" ] || fail "A domain is required."
-NAME="${NAME:-${ACADEMY_NAME:-My Academy}}"
+NAME="${NAME:-${ACADEMY_NAME:-VeoLMS}}"
 
 if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
   # "|| true": a domain with no A record yet makes getent fail, and under
@@ -267,18 +266,13 @@ done
 echo
 ok "All services are running"
 
-printf '\n%s%s Your academy is online.%s\n\n' "$green" "$bold" "$reset"
-# The first administrator: terms, then a Google link (admin.sh). The one-command
-# install runs it itself after video storage, so it passes --no-admin.
-if [ -z "$NO_ADMIN" ]; then
-  admin_args=()
-  [ -n "$YES" ] && admin_args+=(--yes)
-  [ -n "$ACCEPT_TERMS" ] && admin_args+=(--accept-terms)
-  [ -n "$ADMIN_NAME" ] && admin_args+=(--admin-name "$ADMIN_NAME")
-  [ -n "$ADMIN_EMAIL" ] && admin_args+=(--admin-email "$ADMIN_EMAIL")
-  [ -n "$ADMIN_PHONE" ] && admin_args+=(--admin-phone "$ADMIN_PHONE")
-  bash ./admin.sh ${admin_args[@]+"${admin_args[@]}"} || true
-else
-  printf '  Next: create your admin account with %s./admin.sh%s\n' "$bold" "$reset"
-fi
+setup_token=$(grep -E '^SETUP_TOKEN=' .env | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//')
+port_suffix=""
+if [ -n "${HTTPS_PORT:-}" ] && [ "$HTTPS_PORT" != "443" ]; then port_suffix=":$HTTPS_PORT"; fi
+site_url="https://$DOMAIN$port_suffix"
+
+printf '\n%s%s  Congratulations! Your VeoLMS academy is ready.%s\n' "$green" "$bold" "$reset"
+printf '  Thank you for choosing VeoLMS. Everything is up and running.\n\n'
+printf '  Open this link in your browser to finish setting up your academy:\n\n'
+printf '    %s%s/setup#key=%s%s\n\n' "$bold" "$site_url" "$setup_token" "$reset"
 printf '  Everyday commands: cd %s && ./veolms help\n\n' "$PWD"

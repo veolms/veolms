@@ -197,14 +197,6 @@ main() {
         say "    The full output is in $DIR/install.log. Run this command again after fixing the cause."
         exit 1
       fi
-      # Video storage first, then the first administrator (terms and a Google link).
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras || true; fi
-      run_tty "$SUDO bash ./admin.sh$ADMIN_PASS${YES:+ --yes}" || true
-      # Then how learners sign in: Google and email (each can be skipped).
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras --with google_sign_in,email || true; fi
-      # The first sign-in code (made when the owner asks for it), then a thank-you.
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_tty "$SUDO bash ./veolms first-login" || true; fi
-      run_tty "$SUDO bash ./veolms done" || true
       ;;
   esac
 }

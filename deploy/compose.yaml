@@ -33,7 +33,7 @@ x-api-env: &api-env
   RP_ID: ${VEOLMS_DOMAIN}
   WEBAUTHN_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
   CORS_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
-  ACADEMY_NAME: ${ACADEMY_NAME:-My Academy}
+  ACADEMY_NAME: ${ACADEMY_NAME:-VeoLMS}
   SESSION_SECRET: ${SESSION_SECRET:?run install.sh first}
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?run install.sh first}
   CDN_SIGNING_SECRET: ${CDN_SIGNING_SECRET:?run install.sh first}
