@@ -110,6 +110,8 @@ elif [ -z "$DOMAIN" ]; then
 fi
 [ -n "$DOMAIN" ] || fail "A domain is required."
 NAME="${NAME:-${ACADEMY_NAME:-VeoLMS}}"
+# These would break the quoted line in .env. The setup page takes any name.
+NAME="$(printf '%s' "$NAME" | tr -d '"$`\\')"
 
 if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
   # "|| true": a domain with no A record yet makes getent fail, and under
