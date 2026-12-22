@@ -48,12 +48,16 @@ export async function runChecks(
     dir = await realpath(rawDir);
   } catch (err) {
     // mkdtemp succeeded but realpath did not: clean up the folder it made before giving up.
-    await rm(rawDir, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
+    try {
+      await rm(rawDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+    } catch {
+      // best effort: the realpath error below is the one the caller needs
+    }
     throw err;
   }
   const results: CheckResult[] = [];
