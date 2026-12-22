@@ -207,6 +207,12 @@ await describe("media service multi-bucket storyboard lookup", async () => {
       secondaryBucketPrefixes: parsedConfig.CDN_V2_PREFIXES,
     });
 
+    // The first call starts the storage client, which can outlast the lookup's
+    // 300 ms limit when the whole suite runs at once.
+    await dualBucketStorage.headObject(
+      "transcoded/eac4fc09-test/storyboard/index.json",
+    );
+
     const serviceWithV2 = createMediaService({
       database: db as never,
       services: { config: parsedConfig, storage: dualBucketStorage } as never,
