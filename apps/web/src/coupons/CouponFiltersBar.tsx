@@ -1,5 +1,6 @@
 import { ListFilters } from "../components/ListFilters";
-import type { CouponSortOption, CouponTabFilter } from "./couponHelpers";
+import type { CouponSort } from "@veolms/contracts";
+import type { CouponTabFilter } from "./couponHelpers";
 
 type DiscountTypeFilter = "all" | "percentage" | "fixed";
 
@@ -9,11 +10,11 @@ export interface CouponFiltersBarProps {
   counts: Record<CouponTabFilter, number>;
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  sortBy: CouponSortOption;
-  onSortChange: (sort: CouponSortOption) => void;
+  sortBy: CouponSort;
+  onSortChange: (sort: CouponSort) => void;
   discountTypeFilter: DiscountTypeFilter;
   onDiscountTypeFilterChange: (type: DiscountTypeFilter) => void;
-  /** How many the list shows now; undefined while more are still to load. */
+  /** How many match; undefined while the first of them load. */
   shownCount?: number;
 }
 
@@ -82,7 +83,7 @@ export function CouponFiltersBar({
           ["discount_high", "Highest discount"],
           ["expiring_soon", "Expiring soon"],
         ],
-        onChange: (value) => onSortChange(value as CouponSortOption),
+        onChange: (value) => onSortChange(value as CouponSort),
       }}
       count={
         shownCount === undefined

@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import type { CouponSort, CouponStatus } from "@veolms/contracts";
 import type {
   CouponDiscountRuleTarget,
   CouponDiscountType,
@@ -216,74 +217,180 @@ export async function listCouponRedemptionCounts(
     .execute();
 }
 
-export interface ListCouponsRepositoryOptions {
+/** Whose coupons, and for which course: what every list and count obeys. */
+export interface CouponScope {
   courseId?: string;
   /** Only coupons this user created (non-admin callers). */
   createdBy?: string;
-  cursor?: {
-    createdAt: Date;
-    id: string;
-  };
-  limit?: number;
 }
 
-export async function listCoupons(
-  database: Executor,
-  options?: ListCouponsRepositoryOptions,
-) {
-  // Only what the coupon library renders; the full configuration is served
-  // by the single-coupon endpoints.
-  let query = database
-    .selectFrom("coupons")
-    .select([
-      "id",
-      "code",
-      "description",
-      "discount_type",
-      "discount_value",
-      "starts_at",
-      "expires_at",
-      "global_usage_limit",
-      "is_active",
-      "created_at",
-    ]);
+export interface CouponFilters extends CouponScope {
+  /** Only these coupons: the ones a search found. */
+  ids?: string[];
+  status?: CouponStatus;
+  discountType?: CouponDiscountType;
+}
 
-  if (options?.createdBy) {
-    query = query.where("created_by", "=", options.createdBy);
+/** The last coupon of a page: its place in the sort. */
+export interface CouponCursor {
+  createdAt: Date;
+  id: string;
+  /** What `discount_high` and `expiring_soon` sort by first. */
+  discountValue?: number;
+  expiresAt?: Date;
+}
+
+function scopedCoupons(database: Executor, scope: CouponScope) {
+  let query = database.selectFrom("coupons");
+  if (scope.createdBy) {
+    query = query.where("created_by", "=", scope.createdBy);
   }
-
-  if (options?.courseId) {
-    const courseId = options.courseId;
+  if (scope.courseId) {
     query = query.where(
       sql<boolean>`(
         restricted_course_ids is null
         or cardinality(restricted_course_ids) = 0
-        or ${courseId}::uuid = any(restricted_course_ids)
+        or ${scope.courseId}::uuid = any(restricted_course_ids)
       )`,
     );
   }
+  return query;
+}
 
-  if (options?.cursor) {
-    const cursor = options.cursor;
-    const createdAt = exactCursorTimestamp(
+/**
+ * Whether a coupon has this status at `now`; the web's `getCouponStatus`
+ * reads it the same way. An inactive coupon is a draft whatever its dates.
+ */
+function hasCouponStatus(status: CouponStatus, now: Date) {
+  const at = sql<Date>`${now}::timestamptz`;
+  switch (status) {
+    case "draft":
+      return sql<boolean>`not is_active`;
+    case "scheduled":
+      return sql<boolean>`(is_active and starts_at > ${at})`;
+    case "expired":
+      return sql<boolean>`(
+        is_active and starts_at <= ${at} and expires_at < ${at}
+      )`;
+    case "active":
+      return sql<boolean>`(
+        is_active and starts_at <= ${at} and expires_at >= ${at}
+      )`;
+  }
+}
+
+function matchingCoupons(
+  database: Executor,
+  { ids, status, discountType, ...scope }: CouponFilters,
+  now: Date,
+) {
+  let query = scopedCoupons(database, scope);
+  if (status) query = query.where(hasCouponStatus(status, now));
+  if (discountType) query = query.where("discount_type", "=", discountType);
+  if (ids) query = query.where(sql<boolean>`id = any(${ids}::uuid[])`);
+  return query;
+}
+
+/** What a search looks in, for every coupon of the scope. */
+export async function listCouponSearchTexts(
+  database: Executor,
+  scope: CouponScope,
+) {
+  return await scopedCoupons(database, scope)
+    .select(["id", "code", "description"])
+    .execute();
+}
+
+export async function countMatchingCoupons(
+  database: Executor,
+  filters: CouponFilters,
+  now: Date,
+): Promise<number> {
+  const row = await matchingCoupons(database, filters, now)
+    .select(sql<number>`count(*)::int`.as("count"))
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+export async function listCoupons(
+  database: Executor,
+  {
+    filters,
+    now,
+    sortBy,
+    cursor,
+    limit,
+  }: {
+    filters: CouponFilters;
+    now: Date;
+    sortBy: CouponSort;
+    cursor?: CouponCursor;
+    limit: number;
+  },
+) {
+  // Only what the coupon library renders; the full configuration is served
+  // by the single-coupon endpoints.
+  let query = matchingCoupons(database, filters, now).select([
+    "id",
+    "code",
+    "description",
+    "discount_type",
+    "discount_value",
+    "starts_at",
+    "expires_at",
+    "global_usage_limit",
+    "is_active",
+    "created_at",
+  ]);
+
+  // Coupons that share a discount or an expiry follow newest first, and the
+  // id settles the rest, so every coupon has one place in each sort.
+  if (cursor) {
+    const place = sql`(${exactCursorTimestamp(
       ["coupons"],
       "created_at",
       cursor.id,
       cursor.createdAt,
-    );
-    query = query.where(
-      sql<boolean>`(
-        created_at < ${createdAt}
-        or (created_at = ${createdAt} and id < ${cursor.id}::uuid)
-      )`,
-    );
+    )}, ${cursor.id}::uuid)`;
+    if (sortBy === "discount_high") {
+      const value = cursor.discountValue;
+      query = query.where(
+        sql<boolean>`(
+          discount_value < ${value}
+          or (discount_value = ${value} and (created_at, id) < ${place})
+        )`,
+      );
+    } else if (sortBy === "expiring_soon") {
+      const expiresAt = exactCursorTimestamp(
+        ["coupons"],
+        "expires_at",
+        cursor.id,
+        cursor.expiresAt!,
+      );
+      query = query.where(
+        sql<boolean>`(
+          expires_at > ${expiresAt}
+          or (expires_at = ${expiresAt} and (created_at, id) < ${place})
+        )`,
+      );
+    } else {
+      query = query.where(
+        sortBy === "oldest"
+          ? sql<boolean>`(created_at, id) > ${place}`
+          : sql<boolean>`(created_at, id) < ${place}`,
+      );
+    }
   }
 
-  const limit = options?.limit ?? 30;
-
+  if (sortBy === "discount_high") {
+    query = query.orderBy("discount_value", "desc");
+  } else if (sortBy === "expiring_soon") {
+    query = query.orderBy("expires_at", "asc");
+  }
+  const direction = sortBy === "oldest" ? "asc" : "desc";
   return await query
-    .orderBy("created_at", "desc")
-    .orderBy("id", "desc")
+    .orderBy("created_at", direction)
+    .orderBy("id", direction)
     .limit(limit + 1)
     .execute();
 }
@@ -327,45 +434,19 @@ export async function deleteCoupon(database: Executor, couponId: string) {
 
 export async function getCouponOverallSummary(
   database: Executor,
-  options?: { courseId?: string; createdBy?: string },
+  scope: CouponScope,
+  now: Date,
 ) {
-  function scopedCoupons() {
-    let query = database.selectFrom("coupons");
-    if (options?.createdBy) {
-      query = query.where("created_by", "=", options.createdBy);
-    }
-    if (options?.courseId) {
-      const courseId = options.courseId;
-      query = query.where(
-        sql<boolean>`(
-          restricted_course_ids is null
-          or cardinality(restricted_course_ids) = 0
-          or ${courseId}::uuid = any(restricted_course_ids)
-        )`,
-      );
-    }
-    return query;
-  }
-
-  // An inactive coupon is "inactive" whatever its dates; an active one is
-  // scheduled, expired or live depending on where `now` falls in its window.
-  const now = sql<Date>`${new Date()}::timestamptz`;
+  const countOf = (status: CouponStatus) =>
+    sql<number>`(count(*) filter (where ${hasCouponStatus(status, now)}))::int`;
   const [counts, redemptions] = await Promise.all([
-    scopedCoupons()
+    scopedCoupons(database, scope)
       .select([
         sql<number>`count(*)::int`.as("total_count"),
-        sql<number>`(count(*) filter (where not is_active))::int`.as(
-          "inactive_count",
-        ),
-        sql<number>`(count(*) filter (
-          where is_active and starts_at > ${now}
-        ))::int`.as("scheduled_count"),
-        sql<number>`(count(*) filter (
-          where is_active and starts_at <= ${now} and expires_at < ${now}
-        ))::int`.as("expired_count"),
-        sql<number>`(count(*) filter (
-          where is_active and starts_at <= ${now} and expires_at >= ${now}
-        ))::int`.as("active_count"),
+        countOf("draft").as("inactive_count"),
+        countOf("scheduled").as("scheduled_count"),
+        countOf("expired").as("expired_count"),
+        countOf("active").as("active_count"),
       ])
       .executeTakeFirst(),
     database
@@ -376,7 +457,7 @@ export async function getCouponOverallSummary(
           "total_discount_given",
         ),
       ])
-      .where("coupon_id", "in", scopedCoupons().select("id"))
+      .where("coupon_id", "in", scopedCoupons(database, scope).select("id"))
       .executeTakeFirst(),
   ]);
 

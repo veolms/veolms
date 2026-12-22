@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { CouponListItem } from "@veolms/contracts";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
@@ -7,7 +7,7 @@ import { ToggleLeftIcon as ToggleLeft } from "@phosphor-icons/react/ToggleLeft";
 import { ToggleRightIcon as ToggleRight } from "@phosphor-icons/react/ToggleRight";
 import { Button } from "../components/Button";
 import { PanelRowButton } from "../components/PanelRowButton";
-import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { CouponsTableLoadingRows } from "./CouponsTableLoadingRows";
 import {
   couponCampaignTitle,
@@ -25,14 +25,8 @@ export interface CouponsTableProps {
   isLoading: boolean;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
-  fetchNextPage?: () => void;
-  /**
-   * Whether reaching the end of the list loads the next page by itself.
-   * Off while a search, tab or filter narrows the list: a short list leaves
-   * the end on screen, and each page that added no match loaded another, so
-   * a narrow search downloaded the whole library. "Load more" stays.
-   */
-  autoLoadMore?: boolean;
+  isFetchNextPageError?: boolean;
+  fetchNextPage: () => unknown;
   /** Left out for someone who may read coupons but not change them. */
   /** Presses on a coupon open it with this. */
   onEditCoupon?: (coupon: CouponListItem) => void;
@@ -45,43 +39,16 @@ export function CouponsTable({
   coupons,
   openCouponId = null,
   isLoading,
-  hasNextPage,
-  isFetchingNextPage,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  isFetchNextPageError,
   fetchNextPage,
-  autoLoadMore = true,
   onEditCoupon,
   onToggleStatus,
   onCreateNew,
   setNotice,
 }: CouponsTableProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const observerTarget = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!autoLoadMore || !hasNextPage || isFetchingNextPage || !fetchNextPage) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          fetchNextPage();
-        }
-      },
-      { threshold: 0.1, rootMargin: "100px" },
-    );
-
-    const current = observerTarget.current;
-    if (current) {
-      observer.observe(current);
-    }
-
-    return () => {
-      if (current) {
-        observer.unobserve(current);
-      }
-    };
-  }, [autoLoadMore, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleCopyCode = async (coupon: CouponListItem) => {
     await navigator.clipboard.writeText(coupon.code);
@@ -96,57 +63,22 @@ export function CouponsTable({
 
   if (coupons.length === 0) {
     return (
-      <div className="flex flex-col">
-        <div className="grid place-items-center p-6 sm:p-12 text-center">
-          {isFetchingNextPage ? (
-            <div
-              className="grid min-h-40 place-items-center"
-              role="status"
-              aria-label="Searching coupons"
-            >
-              <LoadingSpinnerIcon size={22} />
-            </div>
-          ) : (
-            <>
-              <span className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
-                <Tag size={22} weight="bold" />
-              </span>
-              <h3 className="mt-2.5 sm:mt-3 text-sm font-semibold">
-                No coupons found
-              </h3>
-              <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
-                {hasNextPage
-                  ? "Nothing matches among the coupons loaded so far. Load more to keep looking."
-                  : "Create a coupon to start offering discounts, or adjust the filters to see more of your library."}
-              </p>
-            </>
-          )}
-          {!hasNextPage && !isFetchingNextPage ? (
-            <div className="mt-3.5 sm:mt-4">
-              {onCreateNew ? (
-                <Button onClick={onCreateNew}>Create coupon</Button>
-              ) : null}
-            </div>
+      <div className="grid place-items-center p-6 sm:p-12 text-center">
+        <span className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
+          <Tag size={22} weight="bold" />
+        </span>
+        <h3 className="mt-2.5 sm:mt-3 text-sm font-semibold">
+          No coupons found
+        </h3>
+        <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
+          Create a coupon to start offering discounts, or adjust the filters to
+          see more of your library.
+        </p>
+        <div className="mt-3.5 sm:mt-4">
+          {onCreateNew ? (
+            <Button onClick={onCreateNew}>Create coupon</Button>
           ) : null}
         </div>
-
-        {/* A button only. With the scroll sentinel attached here it was on
-            screen the moment the list came up empty, so it loaded page after
-            page by itself. */}
-        {hasNextPage ? (
-          <div className="flex flex-col items-center justify-center p-4 sm:p-6 border-t border-(--border)">
-            {!isFetchingNextPage ? (
-              <button
-                type="button"
-                onClick={() => fetchNextPage?.()}
-                className="rounded-xl border border-(--border) bg-(--card-surface) px-4 py-2 text-xs font-medium text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
-                style={{ boxShadow: "var(--card-shadow)" }}
-              >
-                Load more coupons
-              </button>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     );
   }
@@ -262,31 +194,13 @@ export function CouponsTable({
         );
       })}
 
-      {hasNextPage ? (
-        <div
-          ref={observerTarget}
-          className="flex flex-col items-center justify-center p-4 sm:p-6 border-t border-(--border)"
-        >
-          {isFetchingNextPage ? (
-            <div
-              className="flex justify-center py-2"
-              role="status"
-              aria-label="Loading more coupons"
-            >
-              <LoadingSpinnerIcon size={18} />
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => fetchNextPage?.()}
-              className="rounded-xl border border-(--border) bg-(--card-surface) px-4 py-2 text-xs font-medium text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
-              style={{ boxShadow: "var(--card-shadow)" }}
-            >
-              Load more coupons
-            </button>
-          )}
-        </div>
-      ) : null}
+      <InfiniteListEnd
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        isFetchNextPageError={isFetchNextPageError}
+        fetchNextPage={fetchNextPage}
+        label="coupons"
+      />
     </div>
   );
 }

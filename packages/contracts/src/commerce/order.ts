@@ -237,8 +237,34 @@ export const couponListItemSchema = z.strictObject({
 });
 export type CouponListItem = z.infer<typeof couponListItemSchema>;
 
+/**
+ * "draft" is a coupon switched off, whatever its dates; the others are
+ * switched on and before, inside or past their dates.
+ */
+export const couponStatusSchema = z.enum([
+  "active",
+  "scheduled",
+  "expired",
+  "draft",
+]);
+export type CouponStatus = z.infer<typeof couponStatusSchema>;
+
+export const couponSortSchema = z.enum([
+  "newest",
+  "oldest",
+  "discount_high",
+  "expiring_soon",
+]);
+export type CouponSort = z.infer<typeof couponSortSchema>;
+
 export const listCouponsQuerySchema = z.object({
   courseId: z.uuid().optional(),
+  /** Looks in the code and the description. */
+  search: z.string().trim().optional(),
+  status: couponStatusSchema.optional(),
+  discountType: couponDiscountTypeSchema.optional(),
+  /** Newest first when left out. */
+  sortBy: couponSortSchema.optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -259,7 +285,15 @@ export type CouponSummary = z.infer<typeof couponSummarySchema>;
 export const couponListResponseSchema = z.object({
   items: z.array(couponListItemSchema),
   nextCursor: z.string().nullable(),
-  /** Sent with the first page only (no cursor). */
+  /**
+   * How many coupons match the search and filters. Sent with the first page
+   * only (no cursor).
+   */
+  matchingCount: z.number().int().nonnegative().optional(),
+  /**
+   * The whole library, whatever is searched or filtered. Sent with the
+   * first page only (no cursor).
+   */
   summary: couponSummarySchema.optional(),
 });
 export type CouponListResponse = z.infer<typeof couponListResponseSchema>;

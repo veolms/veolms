@@ -136,6 +136,7 @@ export function StudentsPage({
     isError,
     hasNextPage = false,
     isFetchingNextPage,
+    isFetchNextPageError,
     isFetching,
     isPlaceholderData,
     fetchNextPage,
@@ -150,29 +151,9 @@ export function StudentsPage({
 
   const totalCount = data?.pages[0]?.totalCount ?? students.length;
 
-  // Compute aggregate metrics from loaded students
-  const metrics = useMemo(() => {
-    const activeLearnersCount = students.filter(
-      (s) => s.enrolledCoursesCount > 0,
-    ).length;
-    const totalEnrollmentsCount = students.reduce(
-      (acc, s) => acc + s.enrolledCoursesCount,
-      0,
-    );
-    const avgProgress =
-      students.length > 0
-        ? Math.round(
-            students.reduce((acc, s) => acc + s.averageProgressPercent, 0) /
-              students.length,
-          )
-        : 0;
-
-    return {
-      activeLearnersCount,
-      totalEnrollmentsCount,
-      avgProgress,
-    };
-  }, [students]);
+  // Over every student that matches, counted by the server with the first
+  // page: the rows loaded so far would make the numbers grow while scrolling.
+  const totals = data?.pages[0]?.totals;
 
   const resetFilters = () => {
     setSearchQuery("");
@@ -295,7 +276,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.activeLearnersCount.toLocaleString()}
+            {(totals?.activeLearnersCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Enrolled in courses</p>
         </ElevatedCard>
@@ -314,7 +295,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.totalEnrollmentsCount.toLocaleString()}
+            {(totals?.totalEnrollmentsCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Course enrollments</p>
         </ElevatedCard>
@@ -333,7 +314,7 @@ export function StudentsPage({
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.avgProgress}%
+            {totals?.averageProgressPercent ?? 0}%
           </p>
           <p className="mt-1 text-xs text-(--muted)">Overall learning rate</p>
         </ElevatedCard>
@@ -361,7 +342,7 @@ export function StudentsPage({
       <main className="w-full min-w-0" aria-label="Students List">
         {isLoading ? (
           <StudentsTableSkeleton />
-        ) : isError ? (
+        ) : isError && !data ? (
           // Error State
           <ElevatedCard
             as="div"
@@ -397,6 +378,7 @@ export function StudentsPage({
             }
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
             fetchNextPage={fetchNextPage}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}

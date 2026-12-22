@@ -229,6 +229,62 @@ export function decodeStudentListCursor(
 }
 
 /**
+ * The students a search and its filters match, within the caller's own
+ * courses when `creatorId` is set. The list, its count and its totals all
+ * start from this, so they always speak of the same students.
+ */
+function matchingStudents(
+  database: StudentsExecutor,
+  options: StudentCountOptions,
+) {
+  let query = database
+    .selectFrom("users as u")
+    .where("u.is_deleted", "=", false)
+    // Filter to users that are students (either have student role in
+    // user_roles/role_assignments, or have an enrollment). Expressed as a
+    // semi-join against a UNION rather than OR-of-three-EXISTS: the OR form
+    // probes all three subqueries PER CANDIDATE ROW, which dominated the
+    // measured latency of this endpoint at 10k users; the union is computed
+    // once and hash-joined.
+    .where("u.id", "in", isStudentUserIds);
+
+  const creatorId = options.creatorId;
+  if (creatorId) {
+    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
+  }
+
+  if (options.search) {
+    const search = studentSearchCondition(options.search, {
+      includePhone: options.searchPhone === true,
+    });
+    if (search) query = query.where(search);
+  }
+
+  const courseIds = toIdList(options.courseId);
+  if (courseIds.length > 0) {
+    query = query.where((eb) =>
+      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
+    );
+  }
+
+  if (options.status === "active") {
+    query = query.where((eb) =>
+      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
+    );
+  } else if (options.status === "completed") {
+    // Has at least one completed lesson or 100% progress
+    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
+  } else if (options.status === "inactive") {
+    // No active enrollments
+    query = query.where((eb) =>
+      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
+    );
+  }
+
+  return query;
+}
+
+/**
  * Lists student records with cursor-based pagination and search/filters.
  * Fetches limit + 1 rows to allow the service to determine whether a next page exists.
  */
@@ -256,57 +312,15 @@ export async function listStudentsPaginated(
       ${creatorId ? sql`and lp_sort.course_id in ${ownedCourseIds(creatorId)}` : sql``}
   )`;
 
-  let query = database
-    .selectFrom("users as u")
-    .select([
-      "u.id",
-      "u.username",
-      "u.display_name",
-      "u.email",
-      "u.phone_no",
-      "u.avatar_data_url",
-      "u.created_at",
-    ])
-    .where("u.is_deleted", "=", false)
-    // Filter to users that are students (either have student role in
-    // user_roles/role_assignments, or have an enrollment). Expressed as a
-    // semi-join against a UNION rather than OR-of-three-EXISTS: the OR form
-    // probes all three subqueries PER CANDIDATE ROW, which dominated the
-    // measured latency of this endpoint at 10k users; the union is computed
-    // once and hash-joined.
-    .where("u.id", "in", isStudentUserIds);
-
-  if (creatorId) {
-    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
-  }
-
-  if (options.search) {
-    const search = studentSearchCondition(options.search, {
-      includePhone: options.searchPhone === true,
-    });
-    if (search) query = query.where(search);
-  }
-
-  if (options.courseId) {
-    const courseIds = [options.courseId];
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
-    );
-  }
-
-  if (options.status === "active") {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
-    );
-  } else if (options.status === "completed") {
-    // Has at least one completed lesson or 100% progress
-    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
-  } else if (options.status === "inactive") {
-    // No active enrollments
-    query = query.where((eb) =>
-      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
-    );
-  }
+  let query = matchingStudents(database, options).select([
+    "u.id",
+    "u.username",
+    "u.display_name",
+    "u.email",
+    "u.phone_no",
+    "u.avatar_data_url",
+    "u.created_at",
+  ]);
 
   const cursor = decodeStudentListCursor(options.cursor);
   if (cursor?.sortBy === sortBy) {
@@ -373,47 +387,83 @@ export async function countTotalStudents(
   database: StudentsExecutor,
   options: StudentCountOptions,
 ): Promise<number> {
-  let query = database
-    .selectFrom("users as u")
+  const result = await matchingStudents(database, options)
     .select((eb) => eb.fn.count<number>("u.id").as("total"))
-    .where("u.is_deleted", "=", false)
-    // Same student membership semi-join as listStudentsPaginated — this
-    // count runs on EVERY page request alongside the list.
-    .where("u.id", "in", isStudentUserIds);
-
-  const creatorId = options.creatorId;
-  if (creatorId) {
-    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
-  }
-
-  if (options.search) {
-    const search = studentSearchCondition(options.search, {
-      includePhone: options.searchPhone === true,
-    });
-    if (search) query = query.where(search);
-  }
-
-  const courseIds = toIdList(options.courseId);
-  if (courseIds.length > 0) {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
-    );
-  }
-
-  if (options.status === "active") {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
-    );
-  } else if (options.status === "completed") {
-    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
-  } else if (options.status === "inactive") {
-    query = query.where((eb) =>
-      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
-    );
-  }
-
-  const result = await query.executeTakeFirst();
+    .executeTakeFirst();
   return Number(result?.total ?? 0);
+}
+
+/**
+ * The numbers above the list, over every matching student. Each course's
+ * and each student's progress is worked out and rounded as the service does
+ * it for a row (`resolveCourseProgressPercent`), so these are what adding
+ * up all the rows gives. `floor(x + 0.5)` is JavaScript's `Math.round`.
+ */
+export async function getStudentListTotals(
+  database: StudentsExecutor,
+  options: StudentCountOptions,
+) {
+  const creatorId = options.creatorId;
+  const matching = matchingStudents(database, options).select("u.id");
+  const { rows } = await sql<{
+    active_learners: number;
+    enrollments: number;
+    progress_sum: number;
+  }>`
+    with enrolled as materialized (
+      select e.user_id, e.course_id
+      from enrollments as e
+      inner join courses as c on c.id = e.course_id
+      where c.deleted_at is null
+        and e.user_id in (${matching})
+        ${creatorId ? sql`and c.creator_id = ${creatorId}` : sql``}
+    ),
+    lessons as (
+      select cl.course_id, count(*) as published
+      from course_lessons as cl
+      where cl.is_published
+        and cl.deleted_at is null
+        and cl.course_id in (select course_id from enrolled)
+      group by cl.course_id
+    ),
+    progress as (
+      select
+        lp.user_id,
+        lp.course_id,
+        count(*) filter (where lp.progress_percent >= 90) as completed,
+        avg(lp.progress_percent)::float8 as average
+      from learning_progress as lp
+      where lp.user_id in (select user_id from enrolled)
+      group by lp.user_id, lp.course_id
+    ),
+    per_student as (
+      select
+        count(*) as courses,
+        floor(avg(least(100, floor(
+          case
+            when lessons.published > 0
+              then coalesce(progress.completed, 0)::float8
+                / lessons.published * 100
+            else coalesce(progress.average, 0)
+          end + 0.5
+        ))) + 0.5) as progress
+      from enrolled
+      left join lessons using (course_id)
+      left join progress using (user_id, course_id)
+      group by enrolled.user_id
+    )
+    select
+      count(*)::int as active_learners,
+      coalesce(sum(courses), 0)::int as enrollments,
+      coalesce(sum(progress), 0)::int as progress_sum
+    from per_student
+  `.execute(database);
+  const totals = rows[0]!;
+  return {
+    activeLearners: totals.active_learners,
+    enrollments: totals.enrollments,
+    progressSum: totals.progress_sum,
+  };
 }
 
 /** Counts unique student accounts created in a date range. */

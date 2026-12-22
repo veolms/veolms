@@ -34,7 +34,7 @@ const couponRoutes: RoutePlugin = async (app, options) => {
         tags: ["Commerce - Coupons"],
         summary: "List coupons",
         description:
-          "Returns academy coupons with cursor pagination. Pass `courseId` to include only coupons that apply to that course.",
+          "Returns academy coupons with cursor pagination. Search, status, discount type and sort cover every coupon, not only the page. Pass `courseId` to include only coupons that apply to that course.",
         querystring: listCouponsQuerySchema,
         response: {
           200: jsonResponse("List of coupons", couponListResponseSchema),
