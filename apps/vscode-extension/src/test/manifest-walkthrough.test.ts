@@ -101,12 +101,12 @@ describe("the Get started page", () => {
       const plain = walkthroughArt(svg, "veolms");
       assert.doesNotMatch(plain, /#[0-9a-f]{6}|currentColor/i, media.svg);
       assert.match(plain, /M4 5l8 14 8-14/, media.svg);
-      // Still one picture: every <svg> that opens also closes.
-      assert.equal(
-        plain.match(/<svg/g)!.length,
-        plain.match(/<\/svg>/g)!.length,
-        media.svg,
-      );
+      // VS Code styles every svg on the page as the whole picture, so a logo
+      // in an <svg> of its own is blown up and thrown out of its place.
+      for (const art of [ours, plain])
+        for (const tag of [/<svg/g, /<\/svg>/g])
+          assert.equal(art.match(tag)!.length, 1, media.svg);
+      assert.doesNotMatch(plain, /M13\.778/, media.svg);
     }
   });
 });

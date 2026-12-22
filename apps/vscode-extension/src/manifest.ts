@@ -56,11 +56,13 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
 export function walkthroughArt(svg: string, name: string): string {
   if (name === "procodrr") return svg;
   const plain = logoSvg(name)
-    .replace(/^<svg[^>]*>/, "")
+    .replace(/^<svg[^>]*>|<\/svg>$/g, "")
     .replace("currentColor", "var(--vscode-foreground)");
-  // Each logo in a picture is an <svg> of its own with this viewBox.
+  // A logo is a group, never an <svg> of its own: VS Code's page styles every svg as the whole picture.
+  // Its units are ProCodrr's viewBox (156 by 132 from -21.9, 23.2), so the 24px logo is fitted into that box.
   return svg.replace(
-    /viewBox="-21\.9 23\.2 156 132">[\s\S]*?<\/svg>/g,
-    () => `viewBox="0 0 24 24">${plain}`,
+    /(<g class="logo"[^>]*>)[\s\S]*?<\/g>/g,
+    (_, open) =>
+      `${open}<g transform="translate(-9.9 23.2) scale(5.5)">${plain}</g></g>`,
   );
 }
