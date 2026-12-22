@@ -177,16 +177,17 @@ function tagWarmLicenceRequests(
 
 /**
  * `source`'s lesson is being opened: a preload of it that was holding its
- * licence (a hovered lesson) asks for it now. Called by the engine as it
- * starts loading a source, before it looks for a preload or a standby of it.
+ * licence (a hovered lesson) asks for it now, and it is no longer a guess
+ * that a later hover may throw away. Called by the engine as it starts
+ * loading a source, before it looks for a preload or a standby of it.
  */
 export function releaseEarlyShakaLicence(
   source: Pick<VideoSource, "src" | "id">,
 ): void {
   const session = getEarlyShakaPreloadSession();
-  if (!session?.licenceWarm || session.licenceWarm.released) return;
-  if (!earlyShakaPreloadMatches(session, source)) return;
-  session.licenceWarm.release();
+  if (!session || !earlyShakaPreloadMatches(session, source)) return;
+  session.speculative = false;
+  session.licenceWarm?.release();
 }
 
 type SpeculativePreloadListener = (session: EarlyShakaPreloadSession) => void;
