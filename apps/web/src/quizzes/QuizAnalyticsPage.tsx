@@ -34,6 +34,7 @@ import {
   StatCard,
 } from "../components/analytics/StatTiles";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { getApiError } from "../lib/api-error";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { useMyCourses } from "../services/courses";
 import { useStudents } from "../services/students";
@@ -394,8 +395,11 @@ function InstructorOverview({
   ).length;
   const drafts = quizzes.filter((quiz) => quiz.status === "draft").length;
 
+  // A refusal (4xx) is not a failure here: some team members may read the
+  // results of a few courses only.
   const failedResults = [courses, ...allCourseAnalyticsQueries].filter(
-    (query) => query.isError && !query.data,
+    (query) =>
+      query.isError && !query.data && getApiError(query.error).status >= 500,
   );
 
   const totalAssignedAssessmentsAcrossAll = useMemo(() => {
