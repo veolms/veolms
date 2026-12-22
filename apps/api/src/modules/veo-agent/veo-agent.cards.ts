@@ -50,13 +50,13 @@ export interface StoredTicket {
   routing: { name: string; reason: string } | null;
 }
 
-/** What an unanswered question needs to carry on once it is answered. */
 export interface StoredMessage {
   kind: "message";
   to: TaskPerson;
   text: string;
 }
 
+/** What an unanswered question needs to carry on once it is answered. */
 export interface StoredAsk {
   kind: "ask";
   awaiting:

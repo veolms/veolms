@@ -1092,14 +1092,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     );
   }
 
-  function suggestionsFor(isTeam: boolean) {
+  function suggestionsFor(isTeam: boolean, canMessage: boolean) {
     const problem = {
       id: "problem",
       label: "Report a problem",
       text: "I have a problem: ",
     };
     return isTeam
-      ? [{ id: "task", label: "Make a task", text: "Task for me: " }, problem]
+      ? [
+          { id: "task", label: "Make a task", text: "Task for me: " },
+          ...(canMessage
+            ? [{ id: "message", label: "Message a learner", text: "Tell " }]
+            : []),
+          problem,
+        ]
       : [
           problem,
           {
@@ -1122,7 +1128,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       roomId: conversation?.room_id ?? null,
       canMakeTasks,
       ready: available && (await ai.decisionsReady()),
-      suggestions: available ? suggestionsFor(canMakeTasks) : [],
+      suggestions: available
+        ? suggestionsFor(
+            canMakeTasks,
+            canMakeTasks && (await chat.isChatStaff(userId)),
+          )
+        : [],
     };
   }
 
