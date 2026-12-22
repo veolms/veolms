@@ -52,6 +52,7 @@ export async function findMediaAssetSummaryById(
       "duration_seconds",
       "upload_id",
       "upload_part_size",
+      "veo_media_video_id",
     ])
     .where("id", "=", mediaId);
 
@@ -186,6 +187,61 @@ export async function insertMediaAsset(
   },
 ) {
   await database.insertInto("media_assets").values(values).execute();
+}
+
+/** Ties an asset to the Veo Media video its file is uploaded to. */
+export async function setMediaAssetVeoMediaVideo(
+  database: Kysely<Database>,
+  mediaId: string,
+  values: { veoMediaVideoId: string; partSize: number | null },
+) {
+  await database
+    .updateTable("media_assets")
+    .set({
+      veo_media_video_id: values.veoMediaVideoId,
+      upload_part_size: values.partSize,
+      updated_at: new Date(),
+    })
+    .where("id", "=", mediaId)
+    .execute();
+}
+
+/** The asset a Veo Media video holds the file of. */
+export async function findMediaAssetByVeoMediaVideoId(
+  database: Kysely<Database>,
+  veoMediaVideoId: string,
+) {
+  return await database
+    .selectFrom("media_assets")
+    .select(["id", "status", "storage_key", "duration_seconds"])
+    .where("veo_media_video_id", "=", veoMediaVideoId)
+    .executeTakeFirst();
+}
+
+/** Where an asset's Veo Media video plays from, locked until the transaction ends. */
+export async function lockMediaAssetVeoMediaPlayback(
+  database: DatabaseExecutor,
+  mediaId: string,
+) {
+  const row = await database
+    .selectFrom("media_assets")
+    .select("veo_media_playback")
+    .where("id", "=", mediaId)
+    .forUpdate()
+    .executeTakeFirst();
+  return row?.veo_media_playback ?? null;
+}
+
+export async function setMediaAssetVeoMediaPlayback(
+  database: DatabaseExecutor,
+  mediaId: string,
+  playback: Json,
+) {
+  await database
+    .updateTable("media_assets")
+    .set({ veo_media_playback: playback, updated_at: new Date() })
+    .where("id", "=", mediaId)
+    .execute();
 }
 
 /** Records where a video came from (one source per video; a second is ignored). */
@@ -380,6 +436,21 @@ export async function markVideoJobProcessing(
     .execute();
 }
 
+/** Raises an encoding job's percentage; never lowers it or touches a finished job. */
+export async function raiseVideoJobProgress(
+  database: Kysely<Database>,
+  jobId: string,
+  progressPercent: number,
+) {
+  await database
+    .updateTable("video_jobs")
+    .set({ progress_percent: progressPercent, updated_at: new Date() })
+    .where("id", "=", jobId)
+    .where("status", "in", ["queued", "provisioning", "processing", "ready"])
+    .where("progress_percent", "<", progressPercent)
+    .execute();
+}
+
 /** Records a transient capacity warning only while the job is still queued. */
 export async function markVideoJobWaitingForCapacity(
   database: Kysely<Database>,
@@ -522,6 +593,7 @@ export async function findVideoJobProgress(
       "video_jobs.progress_percent as progress_percent",
       "video_jobs.started_at as started_at",
       "video_jobs.error_message as error_message",
+      "media_assets.veo_media_video_id as veo_media_video_id",
     ])
     .where("media_assets.id", "=", videoId);
 
@@ -618,6 +690,8 @@ export async function findPlaybackLessonContext(
       "media_assets.status as media_status",
       "media_assets.storage_key as media_storage_key",
       "media_assets.duration_seconds as duration_seconds",
+      "media_assets.veo_media_video_id as veo_media_video_id",
+      "media_assets.veo_media_playback as veo_media_playback",
     ])
     .where((eb) =>
       isUuid

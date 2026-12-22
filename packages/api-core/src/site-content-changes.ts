@@ -38,6 +38,7 @@ const SITE_ROUTES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /^\/academy\/brand(\/|$)/u, reason: "academy brand" },
   { pattern: /^\/categories(\/|$)/u, reason: "categories" },
   { pattern: /^\/webhooks\/mediaconvert$/u, reason: "video transcode" },
+  { pattern: /^\/webhooks\/veo-media$/u, reason: "video transcode" },
   {
     pattern: /^\/media\/[^/]+\/(upload-complete|transcode\/retry)$/u,
     reason: "video upload",

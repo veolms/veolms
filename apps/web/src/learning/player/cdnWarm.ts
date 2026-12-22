@@ -166,7 +166,8 @@ async function warm(
 ): Promise<void> {
   const token = bootstrap.segmentToken;
   // A public video has no token, and only a token's own files are warmed.
-  if (!enabled() || !token) return;
+  // Veo Media's delivery server (pathToken) has no warm-up endpoint.
+  if (!enabled() || !token || bootstrap.pathToken) return;
   const urls = takeNew(
     await planFiles(bootstrap, token, windowSeconds, laterHeight),
   );

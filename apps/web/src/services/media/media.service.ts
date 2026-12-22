@@ -72,12 +72,13 @@ export const mediaService = {
 
   startMultipartVideoUpload(
     payload: Omit<MultipartUploadStartRequest, "type" | "visibility"> & {
+      type?: MultipartUploadStartRequest["type"];
       visibility?: MultipartUploadStartRequest["visibility"];
     },
   ): Promise<MultipartUploadStartResponse> {
     return api.post<MultipartUploadStartResponse>("/media/multipart/start", {
       ...payload,
-      type: "video",
+      type: payload.type ?? "video",
       visibility: payload.visibility ?? "protected",
     });
   },

@@ -11,6 +11,12 @@ import {
   type MediaRetentionService,
 } from "../../media/index.ts";
 import { mayManageCourse } from "../shared/courses.utils.ts";
+import { config } from "../../../config.ts";
+import {
+  createVeoMediaClient,
+  type VeoMediaClient,
+  VeoMediaError,
+} from "../../../services/veo-media.ts";
 import * as deletionRepo from "./course-deletion.repository.ts";
 
 export const COURSE_DELETION_RETENTION_DAYS = 30;
@@ -63,13 +69,26 @@ export interface CourseDeletionServiceOptions {
   database: Kysely<Database>;
   storage: S3StorageService;
   mediaRetentionService?: MediaRetentionService;
+  /** Where a deleted course's Veo Media videos are deleted; null when not set up. */
+  veoMedia?: VeoMediaClient | null;
 }
 
 export function createCourseDeletionService({
   database,
   storage,
   mediaRetentionService = createMediaRetentionService({ database }),
+  veoMedia = createVeoMediaClient(config),
 }: CourseDeletionServiceOptions) {
+  /** Deletes a Veo Media video; one already gone (404) counts as deleted. */
+  async function deleteVeoMediaVideo(videoId: string) {
+    if (!veoMedia) throw new Error("Veo Media is not set up.");
+    await veoMedia.deleteVideo(videoId).catch((error: unknown) => {
+      if (!(error instanceof VeoMediaError && error.status === 404)) {
+        throw error;
+      }
+    });
+  }
+
   async function scheduleCourseDeletion(
     courseId: string,
     creatorId: string,
@@ -272,7 +291,9 @@ export function createCourseDeletionService({
 
     for (const item of claimedItems) {
       try {
-        if (item.delete_mode === "prefix") {
+        if (item.delete_mode === "veo-media") {
+          await deleteVeoMediaVideo(item.storage_key);
+        } else if (item.delete_mode === "prefix") {
           await storage.deletePrefix(item.storage_key);
         } else {
           await storage.deleteObject(item.storage_key);

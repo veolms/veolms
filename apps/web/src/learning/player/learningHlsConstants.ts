@@ -1,4 +1,5 @@
 import type { VideoNetworkRequest } from "@veolms/video-player";
+import { withPathToken } from "@veolms/video-player/hls-inline-manifest";
 import { isLowMemoryDevice } from "./deviceTier";
 import { installSegmentCache } from "./segmentCache";
 import { cachedStartHeight } from "./segmentCacheStart";
@@ -131,9 +132,12 @@ type LearningHlsRequestOptions = {
   protectedPlayback?: boolean;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  /** The token sits in the URL path (`/t/<token>/`, Veo Media), not a query. */
+  pathToken?: boolean;
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>;
 };
 
@@ -148,6 +152,11 @@ type LearningHlsRequestOptions = {
  * renewal that failed failed the segment with it.
  */
 const TOKEN_RENEW_AHEAD_SECONDS = 120;
+/**
+ * A Veo Media token lives 2 hours and is renewed 10 minutes ahead: its
+ * delivery server has no grace past expiry to lean on.
+ */
+const PATH_TOKEN_RENEW_AHEAD_SECONDS = 600;
 const TOKEN_WAIT_FOR_RENEWAL_SECONDS = 20;
 /**
  * The CDN accepts a token this long past its expiry (its clock skew
@@ -325,6 +334,7 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
   const refreshSegmentToken = options.refreshSegmentToken;
   let currentToken = options.segmentToken;
   let currentTokenExpiresAt = options.segmentTokenExpiresAt;
+  let pathToken = options.pathToken === true;
   let refreshInFlight: Promise<void> | undefined;
   // After a failed renewal: when the next may start, and how long the one
   // after that waits.
@@ -348,6 +358,7 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
         if (!refreshed) return;
         currentToken = refreshed.token;
         currentTokenExpiresAt = refreshed.expiresAt;
+        if (refreshed.pathToken) pathToken = true;
         if (refreshed.expiresAt !== undefined) {
           learnClockFromFreshToken(refreshed.expiresAt);
         }
@@ -436,7 +447,10 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
       refreshSegmentToken &&
       (waitForRenewal ||
         suspectRejection ||
-        secondsLeft <= TOKEN_RENEW_AHEAD_SECONDS)
+        secondsLeft <=
+          (pathToken
+            ? PATH_TOKEN_RENEW_AHEAD_SECONDS
+            : TOKEN_RENEW_AHEAD_SECONDS))
     ) {
       const renewal = renew();
       if (waitForRenewal) {
@@ -471,7 +485,9 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     request.uris = request.uris.map((uri) =>
       IN_MEMORY_URI.test(uri)
         ? uri
-        : appendLearningHlsQueryParameter(uri, queryParam, token),
+        : pathToken
+          ? withPathToken(uri, token)
+          : appendLearningHlsQueryParameter(uri, queryParam, token),
     );
   };
 }
