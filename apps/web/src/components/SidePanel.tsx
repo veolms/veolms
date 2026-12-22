@@ -1,4 +1,8 @@
 import {
+  beneathBackEntry,
+  scheduleActiveLayerRestoration,
+} from "../navigation/useBackDismiss";
+import {
   createContext,
   useCallback,
   useContext,
@@ -68,8 +72,9 @@ interface SidePanelContextValue {
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
-  /** The person chose to stay: a phone sheet already put away comes back. */
-  stay?: () => void;
+  /** Something typed here is not saved: the question comes before the panel
+   * is put away, so staying keeps the typing. */
+  unsavedRef: RefObject<boolean>;
 }
 
 const SidePanelContext = createContext<SidePanelContextValue | null>(null);
@@ -139,8 +144,23 @@ export function SidePanel(props: SidePanelProps) {
     size === "desktop" && props.wideList && !roomForWideList ? "tablet" : size;
   if (variant === "desktop") return <DesktopPanel {...props} />;
   if (!props.itemId) return null;
-  if (variant === "tablet") return <TabletPanel {...props} />;
-  return <PhonePanel {...props} />;
+  // Over the page the panel has a Back entry of its own: the address changes
+  // beneath it.
+  const { onClose, step } = props;
+  const over: SidePanelProps = {
+    ...props,
+    onClose: () => beneathBackEntry(onClose),
+    step: step && {
+      ...step,
+      onPrev: () => beneathBackEntry(step.onPrev),
+      onNext: () => beneathBackEntry(step.onNext),
+    },
+  };
+  return variant === "tablet" ? (
+    <TabletPanel {...over} />
+  ) : (
+    <PhonePanel {...over} />
+  );
 }
 
 /**
@@ -162,6 +182,9 @@ function PanelBody({
   const bodyRef = useRef<HTMLDivElement>(null);
   const { variant, close, step } = value;
   const takesFocus = variant === "desktop";
+
+  // The address changed under the panel: its Back entry goes on top again.
+  useEffect(scheduleActiveLayerRestoration, [itemId]);
 
   useEffect(() => {
     if (!takesFocus) return undefined;
@@ -242,6 +265,7 @@ function DesktopPanel({
   children,
 }: SidePanelProps) {
   const open = Boolean(itemId);
+  const unsavedRef = useRef(false);
   // The gutter reopens the one shown last.
   const lastIdRef = useRef<string | null>(null);
   if (itemId) lastIdRef.current = itemId;
@@ -317,6 +341,7 @@ function DesktopPanel({
                 step,
                 noun,
                 leave: leaveAtOnce,
+                unsavedRef,
               }}
             >
               {children}
@@ -336,11 +361,15 @@ function TabletPanel({
   children,
 }: SidePanelProps) {
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const leave = useLeave(dismissThenRef);
+  const unsavedRef = useRef(false);
+  const leave = useLeave(dismissThenRef, unsavedRef);
   return (
     <SlideOverFrame
       label={`${capitalize(noun)} details`}
-      onClose={onClose}
+      onClose={() => {
+        onClose();
+        return !unsavedRef.current;
+      }}
       className="max-w-[min(560px,calc(100vw-3rem))]"
       // A light dim, no blur: the list stays readable behind the panel.
       backdropClassName="bg-black/35"
@@ -348,7 +377,14 @@ function TabletPanel({
     >
       <PanelBody
         itemId={itemId!}
-        value={{ variant: "tablet", close: onClose, step, noun, leave }}
+        value={{
+          variant: "tablet",
+          close: onClose,
+          step,
+          noun,
+          leave,
+          unsavedRef,
+        }}
       >
         {children}
       </PanelBody>
@@ -364,15 +400,21 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const leave = useLeave(dismissThenRef);
-  const close = useCallback(() => setOpen(false), []);
+  const unsavedRef = useRef(false);
+  const leave = useLeave(dismissThenRef, unsavedRef);
+  const close = useCallback(() => {
+    if (unsavedRef.current) onClose();
+    else setOpen(false);
+  }, [onClose]);
   const swipe = useSidePanelSwipe(step);
 
   return (
     <Drawer
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setOpen(false);
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (nextOpen) return;
+        if (unsavedRef.current) eventDetails.cancel();
+        close();
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) onClose();
@@ -415,7 +457,7 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
                 step,
                 noun,
                 leave,
-                stay: () => setOpen(true),
+                unsavedRef,
               }}
             >
               {children}
@@ -427,13 +469,16 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
   );
 }
 
-function useLeave(ref: RefObject<DrawerDismissThen | null>): DrawerDismissThen {
+function useLeave(
+  ref: RefObject<DrawerDismissThen | null>,
+  unsavedRef: RefObject<boolean>,
+): DrawerDismissThen {
   return useCallback(
     (then) => {
-      if (ref.current) ref.current(then);
+      if (ref.current && !unsavedRef.current) ref.current(then);
       else then();
     },
-    [ref],
+    [ref, unsavedRef],
   );
 }
 
@@ -515,13 +560,18 @@ export function UnsavedPanelGuard({
   unsaved: boolean;
   allows?: () => boolean;
 }) {
-  const { noun, stay } = useSidePanel();
+  const { noun, unsavedRef } = useSidePanel();
+  useEffect(() => {
+    unsavedRef.current = unsaved;
+    return () => {
+      unsavedRef.current = false;
+    };
+  }, [unsaved, unsavedRef]);
   return (
     <LeaveGuard
       id="side-panel-unsaved"
       active={unsaved}
       allows={allows}
-      onStay={stay}
       title="Leave without saving?"
       description={`Your changes to this ${noun} are not saved yet. If you leave, they are lost.`}
     />

@@ -7,6 +7,7 @@ import {
   type BlockerFunction,
   type Location,
 } from "react-router";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 
@@ -115,8 +116,14 @@ export function LeaveGuard({
   }, [key]);
 
   const blocker = useBlocker((move) => {
-    const { nextLocation, historyAction } = move;
+    const { currentLocation, nextLocation, historyAction } = move;
     if (leavingRef.current || !active || allows?.(move)) return false;
+    // A pop-up's own Back entry has this page's address: nothing is left.
+    if (
+      currentLocation.pathname === nextLocation.pathname &&
+      currentLocation.search === nextLocation.search
+    )
+      return false;
     if (historyAction === "POP") {
       const from = indexRef.current;
       const to = historyIndex();
@@ -150,10 +157,13 @@ export function LeaveGuard({
       return;
     }
     const { pathname: to, search, hash, state } = stopped.location;
-    void navigate(
-      { pathname: to, search, hash },
-      { replace: stopped.kind === "replace", state },
-    );
+    // The panel it was typed in can still be open, with its Back entry.
+    beneathBackEntry(() => {
+      void navigate(
+        { pathname: to, search, hash },
+        { replace: stopped.kind === "replace", state },
+      );
+    });
   };
 
   // A Save or Undo that finishes while the dialog is open lets the move go

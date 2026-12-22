@@ -83,7 +83,8 @@ function handleKeyDown(event: KeyboardEvent) {
  */
 export function useModalLayer(
   ref: RefObject<HTMLElement | null>,
-  onClose?: () => void,
+  /** `false`: it stays open (it asks first). */
+  onClose?: () => unknown,
 ) {
   // Read before the pop-up is on the page: a field in it may take the focus
   // as it appears.

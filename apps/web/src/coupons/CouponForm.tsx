@@ -50,8 +50,8 @@ export interface CouponFormProps {
 }
 
 const discountTypeOptions: readonly [string, string][] = [
-  ["percentage", "Percentage Discount"],
-  ["fixed", "Fixed Amount Discount"],
+  ["percentage", "Percentage"],
+  ["fixed", "Fixed amount"],
 ];
 
 function generateRandomCode(): string {
@@ -136,7 +136,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
   const presetCourseId = searchParams.get("courseId");
   const couponQuery = useCouponById(isEditMode ? couponId : null);
   const existingCoupon = couponQuery.data;
-  const { data: myCourses } = useMyCourses();
+  const { data: myCourses, isPending } = useMyCourses();
   const { data: partialAccess } = usePartialAccessOptions();
   // The courses a coupon can be limited to, partial access links among
   // them (each an unlisted course of its own, named with the course it is
@@ -203,7 +203,8 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
     restrictedCourseIds,
     courseRates,
   ]);
-  const [savedValues, setSavedValues] = useState<string | null>(null);
+  // Not filled in yet: undefined. Just filled in, to be read next: null.
+  const [savedValues, setSavedValues] = useState<string | null>();
   const finishedRef = useRef(false);
 
   const handleDiscountTypeChange = (value: string) => {
@@ -500,7 +501,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={savedValues !== null && values !== savedValues}
+        unsaved={savedValues != null && values !== savedValues}
         allows={() => finishedRef.current}
       />
       {header}
@@ -601,10 +602,11 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
               ariaLabel="Expires"
               placeholder="dd/mm/yyyy --:--"
               className="w-full"
+              triggerClassName="text-sm!"
             />
           </div>
 
-          {courses.length > 0 || restrictedCourseIds.length > 0 ? (
+          {isPending || courses.length > 0 || restrictedCourseIds.length > 0 ? (
             <div>
               <FieldLabel htmlFor="coupon-restrict-courses">Courses</FieldLabel>
               <div className={`${fieldClass} flex w-full items-center`}>
@@ -720,6 +722,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                   ariaLabel="Starts"
                   placeholder="dd/mm/yyyy --:--"
                   className="w-full"
+                  triggerClassName="text-sm!"
                 />
               </div>
 

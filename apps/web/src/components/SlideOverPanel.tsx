@@ -69,7 +69,8 @@ export function SlideOverFrame({
   children,
 }: {
   label: string;
-  onClose: () => void;
+  /** `false`: it stays open (it asks first). */
+  onClose: () => unknown;
   /** The panel's width limit and any extra classes. */
   className?: string;
   /** How the page behind is dimmed. */

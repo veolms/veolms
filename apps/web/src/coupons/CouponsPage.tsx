@@ -159,15 +159,6 @@ export function CouponsPage({
                 : "Search and filter the academy's coupons."}
             </p>
           </div>
-          {managesCoupons ? (
-            <Button
-              className="hidden sm:inline-flex"
-              onClick={handleOpenCreate}
-            >
-              <Plus size={16} weight="bold" />
-              New coupon
-            </Button>
-          ) : null}
         </div>
 
         <CouponFiltersBar
