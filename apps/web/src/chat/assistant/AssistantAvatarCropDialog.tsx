@@ -26,16 +26,18 @@ function errorText(error: unknown): string {
 }
 
 /**
- * Circular avatar crop/rotate tool for the chat assistant, matching Chat's
+ * Circular avatar crop/rotate tool for a chat bot, matching Chat's
  * dialog theme so it opens over Contact info or Chat Settings cleanly.
  */
 export function AssistantAvatarCropDialog({
+  name,
   imageUrl,
   fileName,
   saving,
   onClose,
   onConfirm,
 }: {
+  name: string;
   imageUrl: string;
   fileName: string;
   saving: boolean;
@@ -89,14 +91,14 @@ export function AssistantAvatarCropDialog({
 
   return (
     <ChatDialog
-      title="Edit Claude profile photo"
+      title={`Edit ${name} profile photo`}
       onClose={() => {
         if (!busy) onClose();
       }}
     >
       <p className="m-0 mb-3 text-[0.84rem] text-(--muted)">
-        Drag to position, zoom or rotate, then save the circular photo for
-        Claude.
+        Drag to position, zoom or rotate, then save the circular photo for{" "}
+        {name}.
       </p>
       <div className="relative h-64 w-full overflow-hidden rounded-xl bg-black/80">
         <Cropper

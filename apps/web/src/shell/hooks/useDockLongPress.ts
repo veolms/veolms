@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { useHaptics } from "../../native-bridge";
 import { themeRevealOriginFromClick } from "../themeViewTransition";
 import type { ThemeRevealOrigin } from "../themeViewTransition";
 import {
@@ -61,6 +62,8 @@ export function useDockLongPress({
   longPressAudioContextRef,
   activateAppearanceOption,
 }: UseDockLongPressArgs): UseDockLongPressResult {
+  const haptic = useHaptics();
+
   const getLongPressAudioContext = () => {
     if (longPressAudioContextRef.current) {
       return longPressAudioContextRef.current;
@@ -99,11 +102,10 @@ export function useDockLongPress({
   };
 
   const acknowledgeLongPress = () => {
-    try {
-      if (navigator.vibrate?.(18)) return;
-    } catch {
-      // Use the audio acknowledgement when haptics are unavailable or rejected.
-    }
+    // Inside the app the phone's own feedback, never a sound (the person
+    // may have turned it off); in a browser the audio pop when it cannot
+    // vibrate.
+    if (haptic("long-press", 18)) return;
 
     const context = getLongPressAudioContext();
     if (!context) return;

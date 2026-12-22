@@ -34,6 +34,7 @@ import type {
 } from "@veolms/contracts";
 import type { CourseVideo } from "../courseContent";
 import {
+  useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
 } from "../../native-bridge";
@@ -602,6 +603,7 @@ export function LessonVideoPlayer({
   protectedPlayback = false,
 }: LessonVideoPlayerProps) {
   const nativeScreenHandlers = useNativeMediaScreenHandlers();
+  const haptic = useHaptics();
   // Inside the app, the player's volume is the phone's media volume (see
   // useNativeMediaVolume) and the element's volume rests at 1. The saved
   // volume is then neither applied (it would change the phone's volume on
@@ -2328,6 +2330,7 @@ export function LessonVideoPlayer({
       swipeAdjustments={presentation === "full" ? "fullscreen" : "off"}
       {...nativeScreenHandlers}
       systemVolume={nativeVolume}
+      onHaptic={haptic}
       zoomOverflowBoundary={
         presentation === "full" && mobileLandscapeFullscreen
           ? "shell"

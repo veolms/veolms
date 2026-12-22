@@ -27,7 +27,18 @@ import {
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
-import { useAssistantInfo } from "../services/assistant";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useRenameAssistant,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
+import {
+  useRemoveVeoAgentAvatar,
+  useRenameVeoAgent,
+  useUploadVeoAgentAvatar,
+  useVeoAgentInfo,
+} from "../services/veo-agent";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import { AssistantNameEditor } from "./assistant/AssistantNameEditor";
 import {
@@ -151,8 +162,34 @@ export function RoomInfoPanel({
     !isGroup &&
     Boolean(assistant.data?.assistant?.userId) &&
     room.peer?.id === assistant.data?.assistant?.userId;
-  const canEditAssistantAvatar =
-    isAssistant && Boolean(assistant.data?.canEditAvatar);
+  const agent = useVeoAgentInfo(!isGroup);
+  // Your chat with Veo: the only way anyone talks to it.
+  const isAgent = !isGroup && agent.data?.roomId === room.id;
+  const renameAssistant = useRenameAssistant();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
+  const renameAgent = useRenameVeoAgent();
+  const uploadAgentAvatar = useUploadVeoAgentAvatar();
+  const removeAgentAvatar = useRemoveVeoAgentAvatar();
+  // The chat bot here whose name and photo you may change, if any.
+  const editableBot =
+    isAssistant && assistant.data?.canEditAvatar
+      ? {
+          photoLabel: "Change assistant profile photo",
+          nameLabel: "Assistant name",
+          rename: renameAssistant,
+          upload: uploadAssistantAvatar,
+          remove: removeAssistantAvatar,
+        }
+      : isAgent && agent.data?.canEditProfile
+        ? {
+            photoLabel: "Change bot profile photo",
+            nameLabel: "Bot name",
+            rename: renameAgent,
+            upload: uploadAgentAvatar,
+            remove: removeAgentAvatar,
+          }
+        : null;
   const thread = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
   const media = (thread?.messages ?? [])
     .flatMap((m) => m.attachments)
@@ -311,11 +348,14 @@ export function RoomInfoPanel({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : canEditAssistantAvatar ? (
+          ) : editableBot ? (
             <AssistantAvatarMenu
+              name={room.title}
+              upload={editableBot.upload}
+              remove={editableBot.remove}
               hasPhoto={Boolean(room.peer?.avatarUrl)}
               onToast={onToast}
-              triggerAriaLabel="Change assistant profile photo"
+              triggerAriaLabel={editableBot.photoLabel}
               triggerClassName="group/icon relative cursor-pointer rounded-full border-0 bg-transparent p-0"
             >
               {(busy) => (
@@ -343,7 +383,7 @@ export function RoomInfoPanel({
               name={room.title}
               url={roomAvatarUrl(room)}
               group={isGroup}
-              assistant={isAssistant}
+              assistant={isAssistant || isAgent}
               size="xl"
             />
           )}
@@ -411,10 +451,15 @@ export function RoomInfoPanel({
               ) : null}
             </div>
           )}
-          {canEditAssistantAvatar ? (
-            <AssistantNameEditor name={room.title} onToast={onToast} />
+          {editableBot ? (
+            <AssistantNameEditor
+              name={room.title}
+              label={editableBot.nameLabel}
+              rename={editableBot.rename}
+              onToast={onToast}
+            />
           ) : null}
-          {!isGroup && room.peer?.username ? (
+          {!isGroup && !isAgent && room.peer?.username ? (
             <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
               @{room.peer.username}
             </p>
@@ -422,10 +467,12 @@ export function RoomInfoPanel({
           <p className="m-0 mt-1 text-[0.86rem] text-(--muted)">
             {isGroup
               ? `${room.kind === "course" ? "Course group" : "Team group"}${room.memberCount ? ` · ${room.memberCount.toLocaleString()} members` : ""}`
-              : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
-                (isAssistant ? "Assistant" : "Learner")}
+              : isAgent
+                ? "Bot"
+                : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
+                  (isAssistant ? "Assistant" : "Learner")}
           </p>
-          {!isGroup && room.peer?.username
+          {!isGroup && !isAgent && room.peer?.username
             ? (() => {
                 const profilePath = getPublicProfilePath(room.peer.username);
                 if (!profilePath) return null;

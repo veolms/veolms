@@ -56,10 +56,11 @@ function emojiOptions(page: Page) {
   return emojiListbox(page).getByRole("option");
 }
 
+/** A sent message with nothing after `body` but its time ("10:45"). */
 function sentMessage(page: Page, body: string) {
   return page
     .getByRole("log", { name: "Messages" })
-    .getByText(body, { exact: true });
+    .getByText(new RegExp(`^${body}\\s*\\d{1,2}:\\d{2}`, "u"));
 }
 
 async function optionEmoji(option: Locator) {

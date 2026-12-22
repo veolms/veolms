@@ -437,7 +437,7 @@ export interface Database {
   assistant_cards: AssistantCardTable;
   assistant_heartbeats: AssistantHeartbeatTable;
 
-  // The VeoLMS Agent (tasks and tickets in plain words)
+  // The Veo Agent (tasks and tickets in plain words)
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
   veo_agent_audit: VeoAgentAuditTable;

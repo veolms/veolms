@@ -6,9 +6,12 @@ import type {
 } from "@veolms/contracts";
 
 import api from "../../lib/api-client";
+import { botProfileService } from "../chat/bot-profile";
 
-/** The VeoLMS Agent: makes tasks and support tickets from plain messages. */
+/** The Veo Agent: makes tasks and support tickets from plain messages. */
 export const veoAgentService = {
+  ...botProfileService("/veo-agent"),
+
   getInfo: () => api.get<VeoAgentInfoResponse>("/veo-agent"),
 
   openConversation: () =>

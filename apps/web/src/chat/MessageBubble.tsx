@@ -23,6 +23,7 @@ import {
 } from "react";
 
 import { cn } from "../lib/utils";
+import { useHaptics } from "../native-bridge";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ChatAvatar } from "./ChatAvatar";
 import { StatusTicks } from "./ChatTicks";
@@ -81,7 +82,7 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
-  /** In the VeoLMS Agent chat: its cards by the number of their message. */
+  /** In the Veo Agent chat: its cards by the number of their message. */
   agentCards?: ReadonlyMap<number, VeoAgentCardData>;
   /** A card's action failed. */
   onAgentError?: (message: string) => void;
@@ -224,7 +225,7 @@ export const MessageBubble = memo(function MessageBubble({
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
-  // The VeoLMS Agent's card: drawn from the card's own data.
+  // The Veo Agent's card: drawn from the card's own data.
   const agentCard = ctx.agentCards?.get(message.seq) ?? null;
   // A reply in blocks reads like the Claude app: full width, no bubble.
   const asReply = Boolean(card && card.blocks.length > 0);
@@ -265,6 +266,7 @@ export const MessageBubble = memo(function MessageBubble({
     canReply: swipeable,
     canInfo: swipeable && outgoing && message.seq > 0,
   });
+  const haptic = useHaptics();
 
   // Its pictures are drawn inside the reply that made them.
   if (ctx.assistantInlineSeqs?.has(message.seq)) return null;
@@ -386,7 +388,7 @@ export const MessageBubble = memo(function MessageBubble({
       };
       start.timer = setTimeout(() => {
         start.long = true;
-        navigator.vibrate?.(12);
+        haptic("long-press", 12);
       }, 450);
       touch.current = start;
       swipe.begin(t, event.target);
