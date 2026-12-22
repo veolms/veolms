@@ -74,6 +74,7 @@ import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
 } from "./webhooks/mediaconvert-webhook.schema.ts";
+import { saveVeoMediaPoster } from "./veo-media-poster.ts";
 import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
 export interface MediaServiceOptions {
@@ -2263,7 +2264,7 @@ export function createMediaService({
     if (media.type === "video") {
       try {
         thumbnailUrl = getDirectDelivery(
-          `public/thumbnails/${media.id}/original.webp`,
+          `public/thumbnails/${media.id}/1280.webp`,
         ).url;
       } catch {
         // Ignore
@@ -3539,6 +3540,26 @@ export function createMediaService({
           "[veo-media-webhook] Failed to sync lesson chapters",
         );
       }
+    }
+    if (
+      veoMedia &&
+      (body.type === "video.partially_ready" || body.type === "video.ready") &&
+      (result.status === "ready" || result.status === "completed")
+    ) {
+      // Not waited for: Veo Media counts an answer later than 10 s as failed.
+      // On both events, so the second one tries again what the first missed.
+      void saveVeoMediaPoster({
+        veoMedia,
+        storage: services.storage,
+        ffmpegPath: services.config.FFMPEG_PATH,
+        mediaId: media.id,
+        videoId: video.id,
+      }).catch((err: unknown) => {
+        logger?.warn(
+          { err, videoId: media.id },
+          "[veo-media-webhook] Failed to save the video's poster",
+        );
+      });
     }
     return { success: true, status: result.status };
   }
