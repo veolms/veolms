@@ -172,6 +172,29 @@ export async function upsertGrant(
     .executeTakeFirstOrThrow();
 }
 
+/**
+ * Holds the live quiz passes an order gives while its refund waits at the
+ * gateway (`suspended`), or gives held ones back. `courseId` undefined:
+ * every pass of the order. Mirrors access.repository's setOrderGrantsHeld.
+ */
+export async function setOrderQuizGrantsHeld(
+  database: DatabaseExecutor,
+  input: { orderId: string; courseId?: string; held: boolean },
+) {
+  let query = database
+    .updateTable("course_quiz_access_grants")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseId) {
+    query = query.where("course_id", "=", input.courseId);
+  }
+  await query.execute();
+}
+
 export async function revokeGrantsByOrderId(
   database: DatabaseExecutor,
   orderId: string,

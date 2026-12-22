@@ -10,18 +10,38 @@ import "./setup/flow-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { createRefundReconciliationWorker } from "../../src/modules/commerce/fulfillment/refund-reconciliation.worker.ts";
 import { readCourseWatchEvidence } from "../../src/modules/learning-progress/lesson-playback.repository.ts";
+import { fakePaymentGateways } from "./setup/fake-payment-gateway.ts";
 import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
   type FlowApp,
+  type FlowClient,
 } from "./setup/flow-app.ts";
 import {
   createCourse,
   enrollForFree,
   myCourseIds,
 } from "./setup/flow-courses.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+
+const silentLogger = {
+  level: "silent",
+  fatal() {},
+  error() {},
+  warn() {},
+  info() {},
+  debug() {},
+  trace() {},
+  silent() {},
+  child() {
+    return silentLogger;
+  },
+} as unknown as Parameters<
+  typeof createRefundReconciliationWorker
+>[0]["logger"];
 
 const flow: FlowApp = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -160,6 +180,135 @@ await test("time spent practising code does not count as time spent watching", a
     .where("user_id", "=", userId)
     .execute();
   assert.equal(await credited(), 100);
+});
+
+/** A free course with one quiz, sold as a paid quiz pass. */
+async function quizPassCourse() {
+  const course = await createCourse(flow, { pricing: "free", lessons: [{}] });
+  const academy = await flow.database
+    .selectFrom("academy")
+    .select("id")
+    .executeTakeFirstOrThrow();
+  const pricingId = crypto.randomUUID();
+  const quizId = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
+  const assignmentId = crypto.randomUUID();
+  await flow.database
+    .insertInto("course_quiz_pricing")
+    .values({
+      id: pricingId,
+      course_id: course.id,
+      pricing_type: "paid",
+      price: 199,
+      sale_price: null,
+    })
+    .execute();
+  await flow.database
+    .insertInto("quizzes")
+    .values({
+      id: quizId,
+      academy_id: academy.id,
+      creator_id: FLOW_ADMIN.id,
+      title: "Flow quiz",
+      description: null,
+      status: "published",
+      deleted_at: null,
+    })
+    .execute();
+  await flow.database
+    .insertInto("quiz_versions")
+    .values({
+      id: versionId,
+      quiz_id: quizId,
+      version_number: 1,
+      instructions: null,
+      published_at: new Date(),
+    })
+    .execute();
+  await flow.database
+    .insertInto("quiz_assignments")
+    .values({
+      id: assignmentId,
+      quiz_id: quizId,
+      quiz_version_id: versionId,
+      course_id: course.id,
+      lesson_id: course.lessons[0]!.id,
+      required: false,
+      pass_percentage: 50,
+      max_attempts: 3,
+      time_limit_seconds: null,
+      shuffle_questions: false,
+      shuffle_options: false,
+      feedback_mode: "after_submit",
+      available_from: null,
+      available_until: null,
+    })
+    .execute();
+  return { course, pricingId, assignmentId };
+}
+
+/** A learner who bought the pass, and whose refund the gateway is still making. */
+async function refundingPass() {
+  const { course, pricingId, assignmentId } = await quizPassCourse();
+  const { client } = await signedUpLearner(flow, "passrefund");
+  await enrollForFree(client, course);
+  const attempt = () =>
+    client.post(`/v1/quiz-assignments/${assignmentId}/attempts`, {});
+  const started = await client.post<{
+    order: { id: string };
+    gateway: { gatewayOrderId: string };
+  }>("/v1/checkout/orders", {
+    items: [{ itemType: "quiz", quizPricingId: pricingId }],
+  });
+  const { order, gateway } = started.body.data!;
+  const paid = flow.gateway.pay(gateway.gatewayOrderId);
+  await client.post("/v1/payments/verify", {
+    orderId: order.id,
+    gatewayOrderId: gateway.gatewayOrderId,
+    ...paid,
+  });
+  const before = await attempt();
+  assert.ok(before.status < 300, JSON.stringify(before.body));
+
+  flow.gateway.nextRefund("pending");
+  const refunded = await admin.post("/v1/refunds", {
+    orderId: order.id,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+  const [refund] = flow.gateway.refundsOf(paid.gatewayPaymentId);
+  return { attempt, refundId: refund!.gatewayRefundId };
+}
+
+const reconcile = () =>
+  createRefundReconciliationWorker({
+    database: flow.database,
+    paymentGateways: fakePaymentGateways(flow.gateway),
+    logger: silentLogger,
+    staleAfterMinutes: 0,
+  }).reconcileStaleRefunds();
+
+async function assertRefused(attempt: () => ReturnType<FlowClient["post"]>) {
+  const refused = await attempt();
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "QUIZ_ENROLLMENT_REQUIRED");
+}
+
+await test("a quiz pass waits while its refund is pending, and comes back if the refund fails", async () => {
+  const { attempt, refundId } = await refundingPass();
+  await assertRefused(attempt);
+
+  flow.gateway.failRefund(refundId);
+  await reconcile();
+  const again = await attempt();
+  assert.ok(again.status < 300, JSON.stringify(again.body));
+});
+
+await test("a quiz pass is gone once its pending refund settles", async () => {
+  const { attempt, refundId } = await refundingPass();
+  flow.gateway.settleRefund(refundId);
+  await reconcile();
+  await assertRefused(attempt);
 });
 
 await flow.close();

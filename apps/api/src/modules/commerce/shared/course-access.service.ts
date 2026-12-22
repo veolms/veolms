@@ -455,6 +455,25 @@ export function createCourseAccessService({
       courseIds,
       held: true,
     });
+    // The quiz pass: the whole order's, or the one a quiz item bought.
+    if (!item) {
+      await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+        orderId: order.id,
+        held: true,
+      });
+    } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
+      const offering = await quizPricingRepo.findPricingById(
+        database,
+        item.quiz_pricing_id,
+      );
+      if (offering) {
+        await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+          orderId: order.id,
+          courseId: offering.course_id,
+          held: true,
+        });
+      }
+    }
     await syncLinkedCourseAccess(database, [order.user_id]);
   }
 
@@ -481,6 +500,10 @@ export function createCourseAccessService({
     order: OrderRefLike,
   ): Promise<void> {
     await unhold(database, order);
+    await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+      orderId: order.id,
+      held: false,
+    });
     await syncLinkedCourseAccess(database, [order.user_id]);
   }
 
