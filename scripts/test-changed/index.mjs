@@ -7,7 +7,7 @@ import { getChanges, readAtBase } from "./changes.mjs";
 import { baseRoutesOf, buildFlowMap, modulesReached } from "./flow-map.mjs";
 import { buildImportMap, testsFor } from "./import-map.mjs";
 import { formatPlan, formatScreen } from "./output.mjs";
-import { makeRunDir, runSelection } from "./run.mjs";
+import { makeRunDir, runSelection, stopEverything } from "./run.mjs";
 import { groupOf, mergeFailed, selectTests, toRepoPath } from "./select.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -103,13 +103,16 @@ if (flags.plan) {
   console.log(formatScreen(selection, [], runDirShown, changed.length));
   console.log("plan only: nothing was run");
 } else {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.on(signal, stopEverything);
   const results = await runSelection(selection, { repoRoot, runDir });
   const failed = new Set();
   for (const r of results) {
     if (r.ok) continue;
-    const files = r.failures
-      .map((f) => f.test ?? f.file)
-      .filter((f) => f && groupOf(f));
+    // A stopped group did not reach all its tests, so all of them run again.
+    const files = r.stopped
+      ? []
+      : r.failures.map((f) => f.test ?? f.file).filter((f) => f && groupOf(f));
     for (const f of files.length > 0 ? files : r.files) failed.add(f);
   }
   fs.writeFileSync(
