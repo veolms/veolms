@@ -101,7 +101,7 @@ export function CourseCategoriesModal({
               className="text-(--text-secondary) text-[calc(0.82rem*var(--le-scale,1))] font-semibold"
             >
               Add New Category{" "}
-              <span className="text-[#ff5252] ml-0.5">*</span>
+              <span className="text-(--danger) ml-0.5">*</span>
             </label>
             <div className="flex gap-2">
               <input
@@ -148,7 +148,7 @@ export function CourseCategoriesModal({
               </button>
             </div>
             {addCategoryError && (
-              <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-[#ff5252] font-medium">
+              <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-(--danger) font-medium">
                 {addCategoryError}
               </p>
             )}
@@ -183,7 +183,7 @@ export function CourseCategoriesModal({
                   <div className="flex items-center gap-2 min-w-0">
                     <Tag
                       size={15}
-                      className="text-(--accent) shrink-0"
+                      className="text-(--accent-ink,var(--accent)) shrink-0"
                       weight="duotone"
                     />
                     <span className="text-(--text) text-[calc(0.86rem*var(--le-scale,1))] font-medium truncate">

@@ -280,7 +280,7 @@ export function LessonEndScreenOverlay({
           <ListChecks
             weight="bold"
             aria-hidden="true"
-            className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+            className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
           />
           <p className="text-sm font-medium text-white/65 @4xl:text-base">
             {QUIZ_LABEL}
@@ -385,7 +385,7 @@ export function LessonEndScreenOverlay({
             <CheckCircle
               weight="fill"
               aria-hidden="true"
-              className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+              className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
             />
             {/* The last lesson ending used to announce the course as
                 completed even with earlier lessons skipped. */}

@@ -384,7 +384,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
             <button
               type="button"
               onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
@@ -397,7 +397,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
             <Tray
               size={36}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">
@@ -534,7 +534,7 @@ function FilterChip({
       {icon}
       {label}
       {count !== undefined ? (
-        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--muted) tabular-nums">
+        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--text-secondary) tabular-nums">
           {count}
         </span>
       ) : null}
@@ -740,7 +740,7 @@ function AccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

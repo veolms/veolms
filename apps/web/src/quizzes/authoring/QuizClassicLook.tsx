@@ -95,7 +95,8 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
             >
               <label className="block">
                 <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-                  Quiz title <span className="text-(--accent)">*</span>
+                  Quiz title{" "}
+                  <span className="text-(--accent-ink,var(--accent))">*</span>
                 </span>
                 <input
                   value={authoring.quizTitle}
@@ -242,14 +243,14 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                         <span className="flex size-5.5 sm:size-6 shrink-0 items-center justify-center rounded-md text-(--muted) opacity-60">
                           <DotsSixVertical size={16} />
                         </span>
-                        <span className="flex size-5.5 sm:size-6 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-[0.7rem] sm:text-xs font-bold text-(--accent)">
+                        <span className="flex size-5.5 sm:size-6 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-[0.7rem] sm:text-xs font-bold text-(--accent-ink,var(--accent))">
                           {index + 1}
                         </span>
                         <p className="text-xs sm:text-sm font-semibold text-(--text) truncate">
                           {promptSummary || "Untitled question"}
                         </p>
                         {isCurrentlyEditing && (
-                          <span className="rounded-full bg-(--accent)/15 px-2 py-0.5 text-[0.65rem] sm:text-[0.68rem] font-bold text-(--accent) shrink-0">
+                          <span className="rounded-full bg-(--accent)/15 px-2 py-0.5 text-[0.65rem] sm:text-[0.68rem] font-bold text-(--accent-ink,var(--accent)) shrink-0">
                             Editing
                           </span>
                         )}
@@ -259,7 +260,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                         <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))] px-1.5 sm:px-2 py-0.5 text-[0.7rem] font-medium text-(--text-secondary) capitalize">
                           {typeMeta.label}
                         </span>
-                        <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-1.5 sm:px-2 py-0.5 text-[0.7rem] font-semibold text-(--accent)">
+                        <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-1.5 sm:px-2 py-0.5 text-[0.7rem] font-semibold text-(--accent-ink,var(--accent))">
                           {question.points}{" "}
                           {question.points === 1 ? "pt" : "pts"}
                         </span>
@@ -332,7 +333,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                 type="button"
                 onClick={() => authoring.handleAddNewQuestion()}
                 disabled={authoring.create.isPending}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] px-3 py-1.5 text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] hover:border-(--accent) transition-all cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] px-3 py-1.5 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] hover:border-(--accent) transition-all cursor-pointer disabled:opacity-50"
               >
                 <Plus size={13} weight="bold" />
                 <span>Add question</span>
@@ -498,7 +499,10 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
               </div>
             ) : (
               <div className="mb-4 flex items-center gap-2 rounded-lg bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2 text-xs font-medium text-(--text)">
-                <BookOpen size={15} className="text-(--accent) shrink-0" />
+                <BookOpen
+                  size={15}
+                  className="text-(--accent-ink,var(--accent)) shrink-0"
+                />
                 <span>
                   Attached to lesson:{" "}
                   <strong className="font-semibold text-(--text)">
@@ -620,7 +624,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                     <Info
                       size={16}
                       weight="bold"
-                      className="text-(--accent) shrink-0"
+                      className="text-(--accent-ink,var(--accent)) shrink-0"
                     />
                     <span>
                       Standalone pricing for this quiz is configured in the
@@ -640,7 +644,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                         authoring.create.isPending
                       }
                       motion="static"
-                      className="h-9.5 sm:h-10 border border-(--accent)/35 bg-(--accent)/10 px-4 sm:px-5 text-xs sm:text-sm text-(--accent) shadow-none hover:bg-(--accent)/20"
+                      className="h-9.5 sm:h-10 border border-(--accent)/35 bg-(--accent)/10 px-4 sm:px-5 text-xs sm:text-sm text-(--accent-ink,var(--accent)) shadow-none hover:bg-(--accent)/20"
                     >
                       {authoring.create.isPending
                         ? "Saving quiz..."
@@ -790,7 +794,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                           authoring.create.isPending
                         }
                         motion="static"
-                        className="h-9 border border-(--accent)/35 bg-(--accent)/10 px-4 text-xs text-(--accent) shadow-none hover:bg-(--accent)/20"
+                        className="h-9 border border-(--accent)/35 bg-(--accent)/10 px-4 text-xs text-(--accent-ink,var(--accent)) shadow-none hover:bg-(--accent)/20"
                       >
                         {authoring.create.isPending
                           ? "Saving quiz..."

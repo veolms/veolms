@@ -185,7 +185,7 @@ export function WorkshopRecordingField({
       {session.recordingMediaId && !upload.isPending ? (
         <div className={`grid gap-1.5 p-3 ${insetClass}`}>
           {session.recordingReadyAt ? (
-            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-500">
               <CheckCircle size={16} weight="fill" />
               {course
                 ? "Recording is ready in the course"
@@ -199,7 +199,7 @@ export function WorkshopRecordingField({
               href={session.recordingLessonPath}
               target="_blank"
               rel="noreferrer"
-              className="justify-self-start text-xs font-semibold text-(--accent) hover:underline"
+              className="justify-self-start text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Published as a lesson of {course?.title ?? "the course"}. Open it
             </a>

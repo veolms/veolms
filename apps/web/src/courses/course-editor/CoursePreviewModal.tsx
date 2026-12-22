@@ -67,7 +67,7 @@ export function CoursePreviewModal({
               <span>Student Course Overview Preview</span>
             </div>
             {hasUnsavedChanges ? (
-              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,#f59e0b_35%,transparent)] bg-[color-mix(in_srgb,#f59e0b_15%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.7rem*var(--le-scale,1))] font-[650] whitespace-nowrap shrink-0 max-[640px]:text-[calc(0.66rem*var(--le-scale,1))] max-[640px]:px-1.75 max-[640px]:py-0.5">
+              <span className="inline-flex items-center gap-1.25 px-2.25 py-0.75 rounded-full border border-[color-mix(in_srgb,#f59e0b_35%,transparent)] bg-[color-mix(in_srgb,#f59e0b_15%,transparent)] text-(--warning) text-[calc(0.7rem*var(--le-scale,1))] font-[650] whitespace-nowrap shrink-0 max-[640px]:text-[calc(0.66rem*var(--le-scale,1))] max-[640px]:px-1.75 max-[640px]:py-0.5">
                 <Info size={12} weight="bold" />
                 Last saved version
               </span>
@@ -76,7 +76,7 @@ export function CoursePreviewModal({
                 <CheckCircle
                   size={12}
                   weight="fill"
-                  className="text-(--accent)"
+                  className="text-(--accent-ink,var(--accent))"
                 />
                 Previewing saved version
               </span>
@@ -94,10 +94,10 @@ export function CoursePreviewModal({
 
         {/* Informational banner when unsaved changes exist in editor */}
         {hasUnsavedChanges && currentCourseId && (
-          <div className="le-scale-text flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-[#d97706] dark:text-[#fbbf24] text-[calc(0.79rem*var(--le-scale,1))] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
+          <div className="le-scale-text flex items-center gap-2 px-5 py-2 bg-[color-mix(in_srgb,#f59e0b_10%,var(--surface))] border-b border-[color-mix(in_srgb,#f59e0b_22%,transparent)] text-(--warning) text-[calc(0.79rem*var(--le-scale,1))] font-medium shrink-0 max-[640px]:px-3.5 max-[640px]:py-1.75">
             <Info
               size={15}
-              className="shrink-0 text-[#f59e0b]"
+              className="shrink-0 text-(--warning)"
               weight="bold"
             />
             <span className="leading-snug">
@@ -114,7 +114,7 @@ export function CoursePreviewModal({
             <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center text-(--muted) my-auto">
               <BookOpen
                 size={44}
-                className="mb-3.5 opacity-60 text-(--accent)"
+                className="mb-3.5 opacity-60 text-(--accent-ink,var(--accent))"
               />
               <h3 className="text-[calc(1.15rem*var(--le-scale,1))] font-bold text-(--text) mb-1.5">
                 No Saved Course Data
@@ -155,7 +155,7 @@ export function CoursePreviewModal({
             </div>
           ) : isPreviewError ? (
             <div className="le-scale-text flex flex-col items-center justify-center flex-1 min-h-[420px] p-12 text-center text-(--muted) my-auto">
-              <div className="w-10 h-10 rounded-full bg-[rgba(239,68,68,0.12)] text-[#ef4444] flex items-center justify-center mb-3">
+              <div className="w-10 h-10 rounded-full bg-[rgba(239,68,68,0.12)] text-(--danger) flex items-center justify-center mb-3">
                 <X size={20} />
               </div>
               <h3 className="text-[calc(1.05rem*var(--le-scale,1))] font-bold text-(--text) mb-1">

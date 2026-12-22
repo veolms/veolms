@@ -79,7 +79,7 @@ export function MenuAction({
     disabled
       ? "cursor-not-allowed text-(--muted) opacity-60"
       : destructive
-        ? "text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+        ? "text-(--danger) hover:bg-rose-500/10"
         : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
   }`;
 

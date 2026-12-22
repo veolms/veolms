@@ -85,8 +85,8 @@ function StatusPill({
     <span
       className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[12px] font-semibold whitespace-nowrap ${
         card.state === "join_open"
-          ? "bg-emerald-500/15 text-emerald-600"
-          : "bg-(--accent)/12 text-(--accent)"
+          ? "bg-emerald-500/15 text-emerald-500"
+          : "bg-(--accent)/12 text-(--accent-ink,var(--accent))"
       }`}
     >
       {label}

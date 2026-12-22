@@ -961,7 +961,7 @@ export function CodingWorkspace({
           className={`absolute right-3 bottom-14 z-10 inline-flex h-11 items-center gap-1.5 rounded-full bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) shadow-lg ${FOCUS_RING}`}
         >
           {running === "run" ? (
-            <LoadingSpinnerIcon size={16} />
+            <LoadingSpinnerIcon size={16} className="text-current!" />
           ) : (
             <Play size={16} weight="fill" aria-hidden="true" />
           )}

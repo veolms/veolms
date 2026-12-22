@@ -140,7 +140,7 @@ export function WorkshopStatusPanel({
               </li>
             ))}
             {publishCheck && issues.length === 0 ? (
-              <li className="flex items-start gap-2 text-[13px] text-emerald-600">
+              <li className="flex items-start gap-2 text-[13px] text-emerald-500">
                 <CheckCircle
                   size={16}
                   weight="fill"

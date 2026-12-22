@@ -28,7 +28,7 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
           ) : null}
           <div className="min-w-0">
             {authoring.forNote ? null : (
-              <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent)">
+              <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent-ink,var(--accent))">
                 Quiz builder
               </p>
             )}
@@ -143,18 +143,14 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
                 authoring.deleteQuizMutation.isPending ||
                 authoring.deleteAssignmentMutation.isPending
               }
-              className="h-8.5 sm:h-9 px-3 sm:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-red-500/60 bg-red-600/20 text-xs sm:text-sm font-semibold text-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 shadow-[var(--card-compact-shadow)] transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-40"
+              className="h-8.5 sm:h-9 px-3 sm:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-(--danger) bg-red-600/10 text-xs sm:text-sm font-semibold text-(--danger) hover:bg-red-600 hover:text-white hover:border-red-600 shadow-[var(--card-compact-shadow)] transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-40"
               title={
                 authoring.quizId
                   ? "Permanently delete this quiz"
                   : "No quiz loaded to delete"
               }
             >
-              <Trash
-                size={14}
-                weight="bold"
-                className="shrink-0 text-red-400 group-hover:text-white"
-              />
+              <Trash size={14} weight="bold" className="shrink-0" />
               <span>Delete quiz</span>
             </button>
           )}

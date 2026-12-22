@@ -498,10 +498,11 @@ export function CourseCatalogue({
                 <Heart
                   size={16}
                   weight={enrollmentFilter === "wishlist" ? "fill" : "regular"}
+                  // On the selected chip the heart takes the chip's words colour.
                   className={
                     enrollmentFilter === "wishlist"
-                      ? "text-[#d12d52]"
-                      : "text-[#ff6684]"
+                      ? undefined
+                      : "text-[oklch(from_#ff6684_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]"
                   }
                   aria-hidden
                 />

@@ -66,7 +66,7 @@ export function CouponTicketPreview({
       <p className="m-0 text-[2rem] font-extrabold leading-none tracking-tight">
         {discountLabel}
       </p>
-      <p className="m-0 mt-1.5 text-sm text-(--on-accent)/75">
+      <p className="m-0 mt-1.5 text-sm text-(--on-accent)">
         {restrictedCoursesLabel || "on all courses"}
       </p>
       <div className="mt-4 inline-flex rounded-full bg-(--on-accent)/15 px-3.5 py-1 text-[11px] font-semibold text-(--on-accent)">

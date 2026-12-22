@@ -1,4 +1,5 @@
 import type { Notification, NotificationCategory } from "@veolms/contracts";
+import { readableTone } from "../lib/tone";
 import { getCourseThumbnailCdnUrl } from "../courses/courseMedia";
 
 export type NotificationDateGroup = "today" | "week" | "earlier";
@@ -107,35 +108,35 @@ function visualFor(notification: Notification) {
     return {
       iconType: "at" as const,
       iconColor: "rgba(168, 85, 247, 0.16)",
-      iconTextColor: "#c084fc",
+      iconTextColor: readableTone("#c084fc"),
     };
   }
   if (notification.type.startsWith("workshop.")) {
     return {
       iconType: "calendar" as const,
       iconColor: "rgba(244, 63, 94, 0.16)",
-      iconTextColor: "#fb7185",
+      iconTextColor: readableTone("#fb7185"),
     };
   }
   if (notification.type === "certificate.generated") {
     return {
       iconType: "trophy" as const,
       iconColor: "rgba(234, 179, 8, 0.16)",
-      iconTextColor: "#facc15",
+      iconTextColor: readableTone("#facc15"),
     };
   }
   if (notification.category === "transactional") {
     return {
       iconType: "wallet" as const,
       iconColor: "rgba(2, 132, 199, 0.16)",
-      iconTextColor: "#38bdf8",
+      iconTextColor: readableTone("#38bdf8"),
     };
   }
   if (notification.category === "social") {
     return {
       iconType: "chat" as const,
       iconColor: "rgba(34, 197, 94, 0.16)",
-      iconTextColor: "#4ade80",
+      iconTextColor: readableTone("#4ade80"),
     };
   }
   if (notification.category === "learning") {
@@ -144,13 +145,13 @@ function visualFor(notification: Notification) {
         ? ("clipboard" as const)
         : ("graduation" as const),
       iconColor: "rgba(139, 92, 246, 0.16)",
-      iconTextColor: "#a78bfa",
+      iconTextColor: readableTone("#a78bfa"),
     };
   }
   return {
     iconType: "shield" as const,
     iconColor: "rgba(148, 163, 184, 0.16)",
-    iconTextColor: "#94a3b8",
+    iconTextColor: readableTone("#94a3b8"),
   };
 }
 

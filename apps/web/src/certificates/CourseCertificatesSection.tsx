@@ -123,7 +123,7 @@ export function CourseCertificatesSection({
 
       {issuedNote ? (
         <p
-          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-emerald-600"
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-emerald-500"
           role="status"
         >
           {issuedNote}
@@ -154,7 +154,7 @@ export function CourseCertificatesSection({
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Try again
           </button>

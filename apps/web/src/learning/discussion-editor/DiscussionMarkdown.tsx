@@ -70,9 +70,9 @@ interface InlineTimestampRenderOptions {
 }
 
 const INLINE_TIMESTAMP_LINK_CLASS_NAME =
-  "inline cursor-pointer border-0 bg-transparent p-0 font-medium text-blue-400 no-underline transition-colors duration-150 hover:text-blue-300 active:text-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
+  "inline cursor-pointer border-0 bg-transparent p-0 font-medium text-(--accent-ink,var(--accent)) no-underline transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 const INLINE_TIMESTAMP_TEXT_CLASS_NAME =
-  "inline font-medium text-blue-400 no-underline";
+  "inline font-medium text-(--accent-ink,var(--accent)) no-underline";
 
 interface InlineTimestampButtonProps {
   value: string;

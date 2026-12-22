@@ -139,7 +139,7 @@ export function IssueCertificateDialog({
               <button
                 type="button"
                 onClick={() => void candidates.refetch()}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               >
                 Try again
               </button>
@@ -188,7 +188,7 @@ export function IssueCertificateDialog({
                       ) : null}
                     </div>
                     {item.hasCertificate ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[0.74rem] font-semibold text-emerald-600">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[0.74rem] font-semibold text-emerald-500">
                         <CheckCircle
                           size={14}
                           weight="fill"

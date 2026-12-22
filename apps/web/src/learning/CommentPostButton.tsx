@@ -145,7 +145,7 @@ export function CommentPostButton({
     <div
       data-comment-post-button
       data-unavailable={unavailable || undefined}
-      className="flex h-10 shrink-0 items-stretch overflow-hidden rounded-xl bg-(--accent) text-(--on-accent) shadow-[0_8px_22px_color-mix(in_srgb,var(--accent-shadow)_55%,transparent)] data-unavailable:bg-[color-mix(in_srgb,var(--accent)_45%,var(--surface))] data-unavailable:shadow-none sm:h-11"
+      className="flex h-10 shrink-0 items-stretch overflow-hidden rounded-xl bg-(--accent) text-(--on-accent) shadow-[0_8px_22px_color-mix(in_srgb,var(--accent-shadow)_55%,transparent)] data-unavailable:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] data-unavailable:text-(--text) data-unavailable:shadow-none sm:h-11"
     >
       <button
         type="button"
@@ -163,7 +163,7 @@ export function CommentPostButton({
       </button>
       <span
         aria-hidden="true"
-        className="my-2 w-px bg-[color-mix(in_srgb,var(--on-accent)_35%,transparent)]"
+        className="my-2 w-px bg-[color-mix(in_srgb,currentColor_35%,transparent)]"
       />
       <Popover open={menuOpen} onOpenChange={onMenuOpenChange}>
         {/* Open even while the last post is still being sent or the box
@@ -171,7 +171,7 @@ export function CommentPostButton({
         <PopoverTrigger
           aria-label="Post options"
           aria-controls={menuOpen ? menuId : undefined}
-          className="grid w-10 place-items-center transition-colors hover:bg-(--accent-hover) disabled:cursor-not-allowed data-popup-open:bg-(--accent-hover) focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-(--on-accent)"
+          className="grid w-10 place-items-center transition-colors hover:bg-(--accent-hover) disabled:cursor-not-allowed data-popup-open:bg-(--accent-hover) focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-(--on-accent) in-data-unavailable:hover:bg-(--hover) in-data-unavailable:focus-visible:outline-(--accent) in-data-unavailable:data-popup-open:bg-(--hover)"
         >
           <CaretDown
             size={15}
@@ -225,7 +225,7 @@ export function CommentPostButton({
                         size={16}
                         weight="bold"
                         aria-hidden="true"
-                        className="shrink-0 text-(--accent)"
+                        className="shrink-0 text-(--accent-ink,var(--accent))"
                       />
                     ) : null}
                   </button>
