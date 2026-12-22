@@ -16,6 +16,7 @@ import {
 
 export const APP_HOME_PATH = "/";
 export const LOGIN_PATH = "/login";
+export const SETUP_PATH = "/setup";
 export const MFA_CHALLENGE_PATH = "/mfa-setup?mfa=required";
 
 // Temporary product flag: keep lessons accessible while the login flow is disabled.
@@ -24,7 +25,7 @@ export const ALLOW_GUEST_LEARNING = true;
 
 const AUTH_FLOW_PATHS = new Set([
   LOGIN_PATH,
-  "/setup",
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth/callback",
@@ -63,7 +64,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/invite",
   "/logout",
   LOGIN_PATH,
-  "/setup",
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth",
