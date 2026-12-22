@@ -37,6 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
@@ -244,6 +245,8 @@ export const Composer = forwardRef<
   const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
+  // Back closes the emoji panel before it leaves the chat (as the "+" menu).
+  useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);

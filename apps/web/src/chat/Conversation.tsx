@@ -335,6 +335,10 @@ export function Conversation({
     open: selected !== null,
     onDismiss: () => setSelected(null),
   });
+  useBackDismiss({
+    open: dialog?.kind === "react",
+    onDismiss: () => setDialog(null),
+  });
   const [forwarding, setForwarding] = useState<number[] | null>(null);
   const [person, setPerson] = useState<{
     person: CardPerson;
