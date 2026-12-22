@@ -1,5 +1,5 @@
 // Runs the chosen tests with the repo's own commands; logs go to disk.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,20 +29,86 @@ export function makeRunDir(baseDir, now = new Date()) {
   return fs.mkdtempSync(path.join(baseDir, `${stamp}-`));
 }
 
-function runNode(args, { cwd, env, log }) {
+const WINDOWS = process.platform === "win32";
+const SILENT_MS = 15 * 60_000; // far longer than any single test takes, even on a busy machine
+const GRACE_MS = 10_000;
+const STOPPED = "stopped: no output for";
+const running = new Set();
+let stopping = false;
+
+// Stops a command and everything it started. Off Windows it first asks, like Ctrl+C does, so
+// Playwright can close its browsers and servers.
+function stopTree(child) {
+  if (WINDOWS) {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+    return;
+  }
+  const signalAll = (signal) => {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // Already gone.
+    }
+  };
+  signalAll("SIGINT");
+  setTimeout(() => signalAll("SIGKILL"), GRACE_MS).unref();
+}
+
+// For Ctrl+C or a kill of this tool: nothing it started may live on.
+export function stopEverything() {
+  stopping = true;
+  if (running.size === 0) process.exit(130);
+  for (const child of running) stopTree(child);
+  setTimeout(() => process.exit(130), GRACE_MS + 1000);
+}
+
+export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
+  if (stopping) return new Promise(() => {}); // the process is about to exit
   const fd = fs.openSync(log, "a");
+  let timer;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, {
       cwd,
       env,
       stdio: ["ignore", fd, fd],
+      detached: !WINDOWS, // a group of its own, so stopTree reaches its children
     });
-    child.on("error", (err) => {
-      fs.appendFileSync(log, `\n${err.message}\n`);
-      resolve(1);
-    });
-    child.on("close", (code) => resolve(code ?? 1));
-  }).finally(() => fs.closeSync(fd));
+    running.add(child);
+    let size = 0;
+    let lastOutput = Date.now();
+    let stopped = false;
+    timer = setInterval(
+      () => {
+        const now = fs.fstatSync(fd).size;
+        if (now !== size) {
+          size = now;
+          lastOutput = Date.now();
+        } else if (!stopped && Date.now() - lastOutput >= silentMs) {
+          stopped = true;
+          stopTree(child);
+        }
+      },
+      Math.min(silentMs / 5, 30_000),
+    );
+    const done = (code, message) => {
+      running.delete(child);
+      if (message) fs.appendFileSync(log, `\n${message}\n`);
+      if (stopping) {
+        if (running.size === 0) process.exit(130);
+        return;
+      }
+      resolve(code);
+    };
+    child.on("error", (err) => done(1, err.message));
+    child.on("close", (code) =>
+      stopped
+        ? done(1, `${STOPPED} ${Math.round(silentMs / 1000)} seconds`)
+        : done(code ?? 1),
+    );
+  }).finally(() => {
+    clearInterval(timer);
+    fs.closeSync(fd);
+  });
 }
 
 const tail = (log, n) =>
@@ -181,12 +247,17 @@ async function runGroup(
       }));
     }
   }
-  if (code !== 0 && failures.length === 0)
-    failures = [{ name: "command failed", message: tail(log, 8) }];
+  const stopped = code !== 0 && tail(log, 1).startsWith(STOPPED);
+  if (stopped || (code !== 0 && failures.length === 0))
+    failures.unshift({
+      name: stopped ? "hung, not all tests ran" : "command failed",
+      message: tail(log, 8),
+    });
   return {
     group,
     files,
     ok: code === 0,
+    stopped,
     seconds: (Date.now() - started) / 1000,
     failures,
     log: toRepoPath(path.relative(repoRoot, log)),

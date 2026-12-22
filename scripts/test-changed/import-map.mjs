@@ -12,8 +12,13 @@ const SKIP_DIRS = new Set([
   ".turbo",
   "coverage",
 ]);
-// apps/web/src is left out: web files lead to no unit test (AGENTS.md forbids frontend unit tests).
-const DEFAULT_ROOTS = ["apps/api/src", "apps/api/test", "packages"];
+const DEFAULT_ROOTS = [
+  "apps/api/src",
+  "apps/api/test",
+  "apps/vscode-extension/src",
+  "apps/web/src",
+  "packages",
+];
 
 function listSources(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -44,6 +49,8 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     allowImportingTsExtensions: true,
     allowJs: true,
+    jsx: ts.JsxEmit.Preserve,
+    paths: { "@/*": [`${toRepoPath(path.resolve(repoRoot))}/apps/web/src/*`] }, // as in apps/web/tsconfig.json
   };
   const cache = ts.createModuleResolutionCache(repoRoot, (s) => s, options);
   const root = path.resolve(repoRoot);

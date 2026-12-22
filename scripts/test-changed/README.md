@@ -12,7 +12,7 @@ the full run is still the safety net.
 2. **Picks the tests.**
    - A changed test file runs itself.
    - **Unit tests:** a unit test runs when it uses the changed file, directly or through
-     other files.
+     other files. This covers the API, the packages, the web app and the VS Code extension.
    - **API flow tests:** a flow test runs when it calls an address of an API module that
      the change reaches.
      - A change inside a module reaches that module.
@@ -24,6 +24,8 @@ the full run is still the safety net.
    - Tests that failed in the last run always run again.
 3. **Runs them** with the repo's own commands. Unit tests run first, then flows, then
    journeys. Full logs go to `.tmp/test-changed/<time>/logs/`.
+   A group that prints nothing for 15 minutes is stopped and reported as hung; all its
+   tests run again next time. Ctrl+C stops everything the run started.
 4. **Prints a few lines.** There is one PASS or FAIL line per group. Each failure shows
    the file and line, the first lines of the error, and its log.
 

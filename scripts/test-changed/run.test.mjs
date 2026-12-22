@@ -4,7 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { atMostTwo, journeyFailures, makeRunDir, packageRuns } from "./run.mjs";
+import {
+  atMostTwo,
+  journeyFailures,
+  makeRunDir,
+  packageRuns,
+  runNode,
+} from "./run.mjs";
 
 test("journey failures come out of Playwright's JSON report with file, line and clean message", () => {
   const repoRoot = path.resolve("/repo");
@@ -177,4 +183,27 @@ test("two runs started in the same second get their own folders", () => {
     assert.ok(fs.statSync(dir).isDirectory());
     assert.match(path.basename(dir), /^2026-12-21T06-30-00-/);
   }
+});
+
+test("a command that goes silent is stopped, with its children, and its log says so", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "silent-"));
+  const log = path.join(dir, "log.txt");
+  const pidFile = path.join(dir, "pid.txt");
+  const child = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
+  const parent = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}]); setInterval(() => {}, 1000)`;
+  const code = await runNode(["-e", parent], { cwd: dir, log, silentMs: 3000 });
+  assert.notEqual(code, 0);
+  assert.match(fs.readFileSync(log, "utf8"), /stopped: no output for/);
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  assert.throws(() => process.kill(pid, 0), "the child is still running");
+});
+
+test("a command that keeps printing is left alone past the silent limit", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talking-"));
+  const talk = `let n = 0; const t = setInterval(() => { console.log(n); if (++n === 12) clearInterval(t); }, 250)`;
+  const log = path.join(dir, "log.txt");
+  assert.equal(
+    await runNode(["-e", talk], { cwd: dir, log, silentMs: 1500 }),
+    0,
+  );
 });
