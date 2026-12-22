@@ -23,9 +23,8 @@ import {
   withKeepScroll,
 } from "../shell/applicationScroll";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
-import { NewTaskDialog } from "./NewTaskDialog";
 import { TaskCard } from "./TaskCard";
-import { TaskPanel } from "./TaskPanel";
+import { NEW_TASK, TaskPanel } from "./TaskPanel";
 import { tasksPageClasses } from "./taskLayout";
 import { TeamOverview } from "./TeamOverview";
 
@@ -78,7 +77,6 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const [assignee, setAssignee] = useState<string>(ANY);
   const [priority, setPriority] = useState<string>(ANY);
   const [sort, setSort] = useState<TaskFilters["sort"]>("newest");
-  const [creating, setCreating] = useState(false);
   // Filters belong to one view.
   useEffect(() => {
     setChip("open");
@@ -154,7 +152,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           <Button
             motion="static"
             elevation="flat"
-            onClick={() => setCreating(true)}
+            onClick={() => select(NEW_TASK)}
           >
             <Plus size={16} weight="bold" aria-hidden="true" />
             New task
@@ -341,6 +339,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <TaskPanel
         taskId={taskId ?? null}
         onClose={() => select(null)}
+        onCreated={select}
         onReopen={select}
         step={{
           hasPrev: selectedIndex > 0,
@@ -372,16 +371,6 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           },
         }}
       />
-
-      {creating ? (
-        <NewTaskDialog
-          onClose={() => setCreating(false)}
-          onCreated={(createdId) => {
-            setCreating(false);
-            select(createdId);
-          }}
-        />
-      ) : null}
     </main>
   );
 }
