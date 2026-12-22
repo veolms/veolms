@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # VeoLMS installer. Run it from the deploy folder:
 #
-#   ./install.sh                         # asks for your domain
-#   ./install.sh --domain learn.example.com --name "Acme Academy" --yes
+#   ./install.sh                         # picks an address; you finish in the browser
+#   ./install.sh --domain learn.example.com --name "Acme Academy"
 #   ./install.sh --image ghcr.io/veolms/veolms:latest   # use a ready-made image
+#   ./install.sh --accept-terms --admin-name "Ada" --admin-email ada@example.com
 #
 # The one-command install (get.sh) downloads this folder and runs it with
 # --image, so nothing is built on the server.
@@ -18,22 +19,34 @@ ok() { printf '    %s✓%s %s\n' "$green" "$reset" "$1"; }
 warn() { printf '    %s!%s %s\n' "$yellow" "$reset" "$1"; }
 fail() { printf '\n%s✗ %s%s\n' "$red" "$1" "$reset" >&2; [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2; exit 1; }
 
-DOMAIN=""; NAME=""; YES=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""; NO_ADMIN=""; ACCEPT_TERMS=""
+DOMAIN=""; NAME=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""; ACCEPT_TERMS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;
-    --yes|-y) YES=1; shift ;;
+    # Nothing is asked any more, but v0.1.4's get.sh still passes these when it updates.
+    --yes|-y|--no-admin) shift ;;
     --image) IMAGE="$2"; shift 2 ;;
     --admin-name) ADMIN_NAME="$2"; shift 2 ;;
     --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
     --admin-phone) ADMIN_PHONE="$2"; shift 2 ;;
-    --no-admin) NO_ADMIN=1; shift ;;
     --accept-terms) ACCEPT_TERMS=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) fail "Unknown option: $1" "Run ./install.sh --help" ;;
   esac
 done
+
+# "https://Learn.Example.com/x" means learn.example.com.
+if [ -n "$DOMAIN" ]; then
+  DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"; DOMAIN="${DOMAIN,,}"
+  [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] \
+    || fail "That is not a domain: $DOMAIN" "Give only the name, like --domain learn.example.com"
+fi
+if [ -n "$ADMIN_EMAIL" ]; then
+  [ -n "$ACCEPT_TERMS" ] || fail "--admin-email needs --accept-terms." \
+    "Terms: https://veolms.org/terms   Privacy: https://veolms.org/privacy"
+  [ -n "$ADMIN_NAME" ] || fail "--admin-email needs --admin-name."
+fi
 
 printf '%s\n' "${bold}VeoLMS installer${reset}"
 
@@ -60,25 +73,41 @@ free_gb=$(df -Pk . | awk 'NR==2 {print int($4/1048576)}')
 
 # 2. Settings ---------------------------------------------------------------
 step "Settings"
+public_ip() {
+  local url ip
+  for url in https://api.ipify.org https://ifconfig.me/ip; do
+    if command -v curl >/dev/null 2>&1; then ip=$(curl -fsS4 --max-time 5 "$url" 2>/dev/null || true)
+    else ip=$(timeout 8 wget -qO- -T 5 "$url" 2>/dev/null || true); fi
+    [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && { echo "$ip"; return; }
+  done
+  return 0 # none found is not an error: set -e would end the install here
+}
+my_ip=""; generated=""
 if [ -f .env ]; then
   ok "Found .env from an earlier install. Your secrets and data are kept."
+  old_domain=$(grep -E '^VEOLMS_DOMAIN=' .env | tail -1 | cut -d= -f2- | tr -d '"\r' || true)
+  # Changed in the file before it is loaded: Compose puts the shell's variables above .env.
+  if [ -n "$DOMAIN" ] && [ "$DOMAIN" != "$old_domain" ]; then
+    sed -i.bak -e "s|^VEOLMS_DOMAIN=.*|VEOLMS_DOMAIN=$DOMAIN|" \
+      -e "/^PUBLIC_URL=/s|//[^/:\"]*|//$DOMAIN|" .env && rm -f .env.bak
+    ok "Address changed from $old_domain to $DOMAIN. The website is rebuilt for it."
+  fi
   # shellcheck disable=SC1091
   set -a; . ./.env; set +a
   DOMAIN="${DOMAIN:-$VEOLMS_DOMAIN}"
-else
-  if [ -z "$DOMAIN" ]; then
-    public_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS4 --max-time 5 https://ifconfig.me 2>/dev/null || true)
-    if [[ "$public_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      rand_tag=$(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
-      DOMAIN="veo-${rand_tag}-${public_ip//./-}.sslip.io"
-      ok "Generated academy URL: https://$DOMAIN"
-    else
-      DOMAIN="localhost"
-      ok "Using local address: https://localhost"
-    fi
+elif [ -z "$DOMAIN" ]; then
+  my_ip=$(public_ip)
+  if [ -n "$my_ip" ]; then
+    rand_tag=$(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    DOMAIN="veo-${rand_tag}-${my_ip//./-}.sslip.io"
+    generated=1
+    ok "Generated academy URL: https://$DOMAIN"
+  else
+    DOMAIN="localhost"
+    warn "No public IP address found, so the address is https://localhost (this computer only)."
+    warn "For a real address, run this again with: --domain learn.example.com"
   fi
 fi
-DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 [ -n "$DOMAIN" ] || fail "A domain is required."
 NAME="${NAME:-${ACADEMY_NAME:-VeoLMS}}"
 
@@ -86,7 +115,7 @@ if [ "$DOMAIN" != "localhost" ] && command -v getent >/dev/null 2>&1; then
   # "|| true": a domain with no A record yet makes getent fail, and under
   # set -e + pipefail that would end the install here without a word.
   dns_ip=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1 {print $1}' || true)
-  my_ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
+  [ -n "$my_ip" ] || my_ip=$(public_ip)
   if [ -z "$dns_ip" ]; then
     warn "$DOMAIN does not point anywhere yet. Add an A record for it to this server's IP${my_ip:+ ($my_ip)} first."
     warn "Without it the HTTPS certificate cannot be issued. Guide: https://veolms.org/docs/self-host/domain"
@@ -147,6 +176,9 @@ EOF
   chmod 600 .env
   ok "Wrote .env with new secrets (only you can read it)"
   set -a; . ./.env; set +a
+fi
+if [ -n "$ACCEPT_TERMS" ] && ! grep -q '^VEOLMS_TERMS_ACCEPTED=' .env; then
+  printf 'VEOLMS_TERMS_ACCEPTED=%s\n' "$(date -u +%Y-%m-%d)" >> .env
 fi
 # A ready-made image (--image, or VEOLMS_IMAGE in .env) means nothing is built
 # here. It is saved in .env so ./veolms update keeps using it.
@@ -271,8 +303,31 @@ port_suffix=""
 if [ -n "${HTTPS_PORT:-}" ] && [ "$HTTPS_PORT" != "443" ]; then port_suffix=":$HTTPS_PORT"; fi
 site_url="https://$DOMAIN$port_suffix"
 
-printf '\n%s%s  Congratulations! Your VeoLMS academy is ready.%s\n' "$green" "$bold" "$reset"
-printf '  Thank you for choosing VeoLMS. Everything is up and running.\n\n'
-printf '  Open this link in your browser to finish setting up your academy:\n\n'
-printf '    %s%s/setup#key=%s%s\n\n' "$bold" "$site_url" "$setup_token" "$reset"
+# "true" once the owner exists and setup is locked; anything else means not known.
+setup_done=$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/setup/status').then(async r=>console.log((await r.json()).data.setupCompleted))" </dev/null 2>/dev/null || true)
+setup_link() {
+  printf '  Open this link in your browser to finish setting up your academy:\n\n'
+  printf '    %s%s/setup#key=%s%s\n\n' "$bold" "$site_url" "$setup_token" "$reset"
+}
+
+if [ "$setup_done" = "true" ]; then
+  printf '\n%s%s  Your academy is running at %s%s\n\n' "$green" "$bold" "$site_url" "$reset"
+elif [ -n "$ADMIN_EMAIL" ]; then
+  result=$(docker compose --env-file .env exec -T \
+    -e ADMIN_NAME="$ADMIN_NAME" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PHONE="$ADMIN_PHONE" -e ACADEMY_NAME="$NAME" \
+    api node --input-type=module - < create-admin.mjs 2>&1 || true)
+  result=$(printf '%s' "$result" | tail -1)
+  if [ "$result" = "OK" ]; then
+    printf '\n%s%s  Your academy is ready at %s%s\n' "$green" "$bold" "$site_url" "$reset"
+    printf '  Your sign-in code: ./veolms login %s\n\n' "$ADMIN_EMAIL"
+  else
+    warn "Could not create the owner account: ${result:-no answer from the API}"
+    setup_link
+  fi
+else
+  printf '\n%s%s  Congratulations! Your VeoLMS academy is ready.%s\n' "$green" "$bold" "$reset"
+  printf '  Thank you for choosing VeoLMS. Everything is up and running.\n\n'
+  setup_link
+fi
+[ -n "$generated" ] && printf '  Use your own domain any time: ./veolms domain learn.example.com\n'
 printf '  Everyday commands: cd %s && ./veolms help\n\n' "$PWD"
