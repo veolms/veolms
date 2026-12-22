@@ -1273,7 +1273,8 @@ export class PlayerController {
       zoom.gestureActive === current.gestureActive &&
       zoom.feedbackVisible === current.feedbackVisible &&
       zoom.transitioning === current.transitioning &&
-      zoom.snap === current.snap
+      zoom.snap === current.snap &&
+      zoom.fillScale === current.fillScale
     ) {
       return;
     }
