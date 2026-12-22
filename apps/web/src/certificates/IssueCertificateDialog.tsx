@@ -5,7 +5,6 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCertificateCandidates,
   useIssueCertificate,
@@ -42,7 +41,6 @@ export function IssueCertificateDialog({
   const [issuingId, setIssuingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const titleId = useId();
-  useBackDismiss({ open, onDismiss: onClose });
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), 250);
@@ -54,12 +52,7 @@ export function IssueCertificateDialog({
     setQuery("");
     setSearch("");
     setError(null);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, open]);
+  }, [open]);
 
   if (!open) return null;
   const items = candidates.data?.items ?? [];
@@ -69,15 +62,12 @@ export function IssueCertificateDialog({
       tone="editor"
       bottomBelow="480"
       flushBelow="480"
-      onClick={onClose}
+      onClose={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
     >
-      <div
-        className="relative flex max-h-[min(640px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[520px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[min(88dvh,calc(100dvh-var(--app-inset-top)))] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="relative flex max-h-[min(640px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[520px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[min(88dvh,calc(100dvh-var(--app-inset-top)))] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)">
         <div className="flex items-start justify-between gap-3 p-5 pb-3">
           <div className="min-w-0">
             <h3

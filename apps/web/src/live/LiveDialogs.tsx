@@ -32,23 +32,14 @@ export function LiveModal({
   const titleId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
     cardRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-  }, [onClose]);
+  }, []);
   return createPortal(
     <ModalOverlay
       padding="roomy"
       bottomBelow="sm"
       className="z-300 bg-black/55"
-      onClick={onClose}
+      onClose={onClose}
     >
       <div
         ref={cardRef}
@@ -56,8 +47,7 @@ export function LiveModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={(event) => event.stopPropagation()}
-        className={`${elevatedCardClasses} relative w-full p-6 text-(--text) outline-none ${wide ? "max-w-xl" : "max-w-md"}`}
+        className={`${elevatedCardClasses} relative flex max-h-full w-full flex-col p-6 text-(--text) outline-none ${wide ? "max-w-xl" : "max-w-md"}`}
       >
         <button
           type="button"
@@ -67,17 +57,19 @@ export function LiveModal({
         >
           <X size={18} weight="bold" />
         </button>
-        <h2 id={titleId} className="m-0 pr-10 text-lg font-semibold">
+        <h2 id={titleId} className="m-0 shrink-0 pr-10 text-lg font-semibold">
           {title}
         </h2>
-        {description ? (
-          <p className="m-0 mt-1.5 text-sm leading-normal text-(--muted)">
-            {description}
-          </p>
-        ) : null}
-        {children ? <div className="mt-5">{children}</div> : null}
+        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
+          {description ? (
+            <p className="m-0 mt-1.5 text-sm leading-normal text-(--muted)">
+              {description}
+            </p>
+          ) : null}
+          {children ? <div className="mt-5">{children}</div> : null}
+        </div>
         {actions ? (
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+          <div className="mt-6 flex shrink-0 flex-wrap items-center justify-end gap-2.5">
             {actions}
           </div>
         ) : null}

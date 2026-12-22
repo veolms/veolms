@@ -62,31 +62,6 @@ export const OrderRefundModal = memo(function OrderRefundModal({
     [openOrderId],
   );
 
-  // Lock body scroll and listen for ESC key, only while the dialog is open.
-  // This component stays mounted while closed, and locking then left the
-  // Orders page unable to scroll wherever the window is the scroller.
-  useEffect(() => {
-    if (!openOrderId) return;
-
-    // When the refund is started from the details drawer, the drawer already
-    // holds the lock and re-applies it on every render. Writing "hidden" back
-    // from here after the drawer released it made the drawer save "hidden" as
-    // the page's own value, and scrolling stayed locked after both closed.
-    const originalOverflow = document.body.style.overflow;
-    const lockedHere = originalOverflow !== "hidden";
-    if (lockedHere) document.body.style.overflow = "hidden";
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      if (lockedHere) document.body.style.overflow = originalOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose, openOrderId]);
-
   if (!order) return null;
 
   // order.totalAmount is minor units; the input is typed in major units.
@@ -157,15 +132,14 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   const content = (
     <ModalOverlay
       padding="tight"
+      onClose={onClose}
       className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="refund-modal-title"
-      onClick={onClose}
     >
       <div
         className={`${MODAL_FRAME_CLASS} animate-in zoom-in-95 duration-150`}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-3">

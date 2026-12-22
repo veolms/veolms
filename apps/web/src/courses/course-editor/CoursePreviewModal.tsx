@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
@@ -16,6 +16,7 @@ import {
 import type { ApiError } from "../../lib/api-error";
 import type { CourseEditorDataResponse } from "@veolms/contracts";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { useModalLayer } from "../../components/layers/useModalLayer";
 
 export interface CoursePreviewModalProps {
   setIsPreviewModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -40,14 +41,18 @@ export function CoursePreviewModal({
   isPreviewError,
   refetchPreview,
 }: CoursePreviewModalProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  useModalLayer(layerRef, () => setIsPreviewModalOpen(false));
   // prettier-ignore
   return (
     <FullScreenLayer
+      ref={layerRef}
+      tabIndex={-1}
       // A card with space around it; on a phone the card fills the screen
       // and its header and body clear the top and bottom insets themselves;
       // the layer clears the sides.
       insets="none"
-      className="z-1200 bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))] box-border max-[640px]:p-0 max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)"
+      className="z-1200 outline-none bg-black/80 backdrop-blur-xs animate-[deleteModalFadeIn_0.2s_ease-out] p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))] box-border max-[640px]:p-0 max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)"
       onClick={() => setIsPreviewModalOpen(false)}
       role="dialog"
       aria-modal="true"

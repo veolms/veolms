@@ -533,7 +533,10 @@ export function ActiveSessionsSection({
         currentUser &&
         verificationDialogOpen &&
         canVerify && (
-          <SettingsModalOverlay labelledBy="active-sessions-otp-title">
+          <SettingsModalOverlay
+            labelledBy="active-sessions-otp-title"
+            onClose={() => setVerificationDialogOpen(false)}
+          >
             <div className="auth-mfa-setup__modal">
               <ActiveSessionsVerificationDialog
                 email={currentUser.email}

@@ -69,6 +69,7 @@ function BackupCodesModal({ codes, onClose }: BackupCodesModalProps) {
   };
 
   return (
+    // No onClose: the codes are shown once, and a stray press must not lose them.
     <SettingsModalOverlay labelledBy="backup-codes-title">
       <div className="auth-mfa-setup__modal">
         <div className="auth-mfa-setup__modal-header">
@@ -205,7 +206,7 @@ function TotpSetupModal({ onSuccess, onClose }: TotpSetupModalProps) {
   };
 
   return (
-    <SettingsModalOverlay labelledBy="totp-modal-title">
+    <SettingsModalOverlay labelledBy="totp-modal-title" onClose={onClose}>
       <div className="auth-mfa-setup__modal">
         <div className="auth-mfa-setup__modal-header">
           <h3 id="totp-modal-title">

@@ -167,6 +167,7 @@ import {
 import { resolveLearningBackgroundSurface } from "../learning/learningPagePreview";
 import { useCourseOverviewDocumentTitle } from "../routing/useCourseDocumentTitle";
 import { showLoginDialogAhead } from "../store/loginDialogIntent";
+import { isModalOpen } from "../components/layers/useModalLayer";
 
 export const links: Route.LinksFunction = () => [
   { rel: "stylesheet", href: academyShellStylesheet },
@@ -1059,7 +1060,12 @@ export default function AcademyLayout() {
 
   useEffect(() => {
     const navigateByNumber = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isEditingShortcutTarget(event.target))
+      if (
+        event.defaultPrevented ||
+        isEditingShortcutTarget(event.target) ||
+        // With a pop-up open the page behind it takes no keys.
+        isModalOpen()
+      )
         return;
 
       const cycleDirection =

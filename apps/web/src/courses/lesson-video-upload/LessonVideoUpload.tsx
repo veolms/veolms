@@ -208,7 +208,6 @@ export const LessonVideoUpload = forwardRef<
   const kept = useKeptUpload(keeperKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const uploadedThisSessionRef = useRef(false);
   const committedMediaIdRef = useRef<string | null>(null);
@@ -785,9 +784,6 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return undefined;
 
-    previousActiveElementRef.current = document.activeElement as HTMLElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     document.body.classList.add("modal-open");
     document.body.setAttribute("data-modal-open", "true");
 
@@ -797,10 +793,8 @@ export const LessonVideoUpload = forwardRef<
 
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = previousOverflow;
       document.body.classList.remove("modal-open");
       document.body.removeAttribute("data-modal-open");
-      previousActiveElementRef.current?.focus();
     };
   }, [isOpen]);
 
@@ -1795,6 +1789,7 @@ export const LessonVideoUpload = forwardRef<
               aria-busy={isBusy(phase)}
               data-modal-open="true"
               data-lesson-video-modal=""
+              onClose={closeModal}
             >
               <div className={MODAL_FRAME_CLASS}>
                 <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-3">

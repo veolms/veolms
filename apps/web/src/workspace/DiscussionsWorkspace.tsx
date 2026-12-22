@@ -81,7 +81,6 @@ import {
   Drawer,
   DrawerContent,
   DrawerDescription,
-  DrawerOverlay,
   DrawerTitle,
 } from "../components/ui/drawer";
 import {
@@ -2006,11 +2005,6 @@ export function DiscussionsWorkspace({
     element: HTMLElement;
     top: number;
   } | null>(null);
-  const mobileFiltersBodyLockRef = useRef<{
-    position: string;
-    top: string;
-    width: string;
-  } | null>(null);
 
   useEffect(() => {
     setMobileActionTarget(null);
@@ -2490,17 +2484,6 @@ export function DiscussionsWorkspace({
     if (!mobileFiltersScrollPositionRef.current) {
       captureMobileFiltersScrollPosition();
     }
-    const saved = mobileFiltersScrollPositionRef.current;
-    if (saved && !mobileFiltersBodyLockRef.current) {
-      mobileFiltersBodyLockRef.current = {
-        position: document.body.style.position,
-        top: document.body.style.top,
-        width: document.body.style.width,
-      };
-      document.body.style.position = "fixed";
-      document.body.style.top = `-${saved.top}px`;
-      document.body.style.width = "100%";
-    }
     setMobileFiltersOpen(true);
   };
 
@@ -2508,13 +2491,6 @@ export function DiscussionsWorkspace({
     const saved = mobileFiltersScrollPositionRef.current;
     if (!saved) return;
     const restore = () => {
-      const bodyLock = mobileFiltersBodyLockRef.current;
-      if (bodyLock) {
-        document.body.style.position = bodyLock.position;
-        document.body.style.top = bodyLock.top;
-        document.body.style.width = bodyLock.width;
-        mobileFiltersBodyLockRef.current = null;
-      }
       saved.element.scrollTop = saved.top;
       if (saved.element === document.scrollingElement) {
         window.scrollTo({ top: saved.top, left: 0, behavior: "auto" });
@@ -3240,7 +3216,6 @@ export function DiscussionsWorkspace({
           </div>
 
           <Drawer
-            modal={false}
             open={mobileFiltersOpen}
             onOpenChange={handleMobileFiltersOpenChange}
             onOpenChangeComplete={(open) => {
@@ -3248,7 +3223,6 @@ export function DiscussionsWorkspace({
             }}
             showSwipeHandle
           >
-            <DrawerOverlay onClick={closeMobileFilters} />
             <DrawerContent
               id="discussion-filters-sheet"
               finalFocus={false}

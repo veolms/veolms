@@ -19,6 +19,7 @@ import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
 import { UploadTrayDock } from "../lesson-video-upload/UploadTray";
 import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
 import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
 
 function Message({
   children,
@@ -91,13 +92,9 @@ export function LessonEditPage() {
   );
 
   // The page under this one must not scroll with it.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Counted with the pop-ups over it: a lock on the body as well as theirs
+  // on the root broke sticky headers.
+  useLockPageScroll();
 
   const curriculumHref = getCourseEditorPath({
     mode: "edit",
