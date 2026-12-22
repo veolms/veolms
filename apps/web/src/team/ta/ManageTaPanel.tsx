@@ -110,14 +110,16 @@ export function ManageTaPanel({
                 avatarUrl={account.avatarUrl}
               />
             ) : (
-              <span className="size-10 shrink-0 animate-pulse rounded-full bg-(--hover)" />
+              <span
+                className={`size-10 shrink-0 rounded-full bg-(--hover) ${query.isError ? "" : "animate-pulse"}`}
+              />
             )}
             <div className="min-w-0">
               <h2 className="truncate text-xl font-bold text-(--text)">
                 {account?.displayName ?? "TA account"}
               </h2>
               <p className="truncate text-xs text-(--muted)">
-                {account?.email ?? "Loading…"}
+                {account?.email ?? (query.isError ? "Not loaded" : "Loading…")}
               </p>
             </div>
           </div>
