@@ -28,7 +28,7 @@
   );
   --discussion-badge-note-fill: color-mix(in srgb, #eab308 20%, var(--surface));
   --discussion-badge-answered-ink: oklch(
-    from #f59e0b clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+    from #fbbf24 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
   );
   --discussion-badge-answered-fill: color-mix(
     in srgb,
