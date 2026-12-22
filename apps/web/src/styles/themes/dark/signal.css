@@ -1,5 +1,5 @@
 /* signal palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="signal"] {
+:root:where(:not([data-theme="light"]))[data-palette="signal"] {
   --canvas: #190c10;
   --header: #1d0c10;
   --surface: #2d161c;
@@ -30,8 +30,8 @@
   --on-button-primary: #ffffff;
 }
 
-:root:not(
-    [data-theme="light"]
+:root:where(
+    :not([data-theme="light"])
   )[data-high-contrast="true"][data-palette="signal"] {
   --text: #ffffff;
   --text-secondary: #ffe9ed;

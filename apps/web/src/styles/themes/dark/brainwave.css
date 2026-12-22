@@ -1,5 +1,5 @@
 /* brainwave palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="brainwave"] {
+:root:where(:not([data-theme="light"]))[data-palette="brainwave"] {
   --canvas: #202224;
   --header: #242627;
   --surface: #343839;
@@ -31,8 +31,8 @@
   --on-button-primary: #ffffff;
 }
 
-:root:not(
-    [data-theme="light"]
+:root:where(
+    :not([data-theme="light"])
   )[data-high-contrast="true"][data-palette="brainwave"] {
   --text: #ffffff;
   --text-secondary: #f1f5f9;

@@ -1,5 +1,5 @@
 /* barbie palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="barbie"] {
+:root:where(:not([data-theme="light"]))[data-palette="barbie"] {
   --canvas: #1b0915;
   --header: #200a18;
   --surface: #351326;
@@ -30,8 +30,8 @@
   --on-button-primary: #ffffff;
 }
 
-:root:not(
-    [data-theme="light"]
+:root:where(
+    :not([data-theme="light"])
   )[data-high-contrast="true"][data-palette="barbie"] {
   --text: #fff7fc;
   --text-secondary: #ffdae9;

@@ -1,6 +1,6 @@
 /* codex palette - dark mode. */
 /* Additional academy palettes retain the same semantic tokens in both modes. */
-:root:not([data-theme="light"])[data-palette="codex"] {
+:root:where(:not([data-theme="light"]))[data-palette="codex"] {
   --canvas: #0d0d0f;
   --header: #101012;
   --surface: #1b1b1d;
@@ -29,8 +29,8 @@
   --card-surface-hover: #242427;
 }
 
-:root:not(
-    [data-theme="light"]
+:root:where(
+    :not([data-theme="light"])
   )[data-high-contrast="true"][data-palette="codex"] {
   --text: #f4f4f5;
   --text-secondary: #d8d8dc;
