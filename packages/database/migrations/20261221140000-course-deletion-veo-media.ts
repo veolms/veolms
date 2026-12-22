@@ -15,9 +15,16 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
-  await sql`
-    delete from course_deletion_storage_items where delete_mode = 'veo-media'
+  // Those rows hold the only ids of videos still to delete at Veo Media.
+  const pending = await sql<{ n: string }>`
+    select count(*)::text as n from course_deletion_storage_items
+    where delete_mode = 'veo-media'
   `.execute(database);
+  if (Number(pending.rows[0]?.n ?? 0) > 0)
+    throw new Error(
+      "Rolling back is blocked while Veo Media videos are still to be " +
+        "deleted: removing those rows would leave the videos there for good.",
+    );
   await sql`
     alter table course_deletion_storage_items
       drop constraint if exists course_deletion_storage_items_mode_valid,

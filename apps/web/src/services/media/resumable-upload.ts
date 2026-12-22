@@ -613,6 +613,8 @@ export async function uploadMediaFile(
       type: payload.type,
       contentType: payload.contentType,
       visibility: payload.visibility,
+      // The same file sent as another type must not resume this asset.
+      scope: payload.type,
       onProgress,
     });
     return result.mediaAssetId;

@@ -534,7 +534,10 @@ export const chatService = {
       ...size,
     });
     await chatService.putFile(start, file, onProgress);
-    await chatService.completeUpload(start.uploadId);
+    await chatService.completeUpload(
+      start.uploadId,
+      start.multipart?.storageUploadId,
+    );
     return chatService.updateSettings(roomId, {
       iconUploadId: start.uploadId,
     });

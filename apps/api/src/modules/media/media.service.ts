@@ -677,12 +677,8 @@ export function createMediaService({
     size_bytes: number | string;
     veo_media_video_id: string;
   }): Promise<{ status: MediaAssetStatus }> {
-    await requireVeoMedia()
-      .completeUpload(media.veo_media_video_id)
-      .catch((error: unknown) => {
-        throw veoMediaAppError(error);
-      });
-    // The job row is what progress, cancelling and the webhook follow.
+    // The job row is what progress, cancelling and the webhook follow, so
+    // it exists before Veo Media is told: its first event may come at once.
     if (!(await mediaRepo.findVideoJobStateByVideoId(database, media.id))) {
       await mediaRepo.insertVideoJob(database, {
         id: crypto.randomUUID(),
@@ -694,11 +690,22 @@ export function createMediaService({
         status: "processing",
       });
     }
+    await requireVeoMedia()
+      .completeUpload(media.veo_media_video_id)
+      .catch((error: unknown) => {
+        throw veoMediaAppError(error);
+      });
     await mediaRepo.updateMediaAssetUploadSession(database, media.id, {
       uploadId: null,
       partSize: null,
     });
-    await mediaRepo.updateMediaAssetStatus(database, media.id, "uploaded");
+    // An event that came meanwhile may have made it ready or failed already.
+    await mediaRepo.updateMediaAssetStatus(
+      database,
+      media.id,
+      "uploaded",
+      "uploading",
+    );
     return { status: "uploaded" };
   }
 

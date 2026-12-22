@@ -181,6 +181,8 @@ const FRESH_TOKEN_MAX_SECONDS = 86_400;
  * it (and a refusal renews it anyway).
  */
 const FRESH_TOKEN_ASSUMED_SECONDS = 240;
+/** The same for a Veo Media token: past PATH_TOKEN_RENEW_AHEAD_SECONDS. */
+const FRESH_PATH_TOKEN_ASSUMED_SECONDS = 1_800;
 /**
  * This device's clock less the API's, in seconds, learned from the tokens
  * the API hands out. Shared by every player on the page: once learned, the
@@ -194,7 +196,10 @@ function tokenClockSeconds(): number {
 }
 
 /** Learns how far off this device's clock is from a token just made. */
-function learnClockFromFreshToken(expiresAt: number): void {
+function learnClockFromFreshToken(
+  expiresAt: number,
+  assumedSeconds: number,
+): void {
   const deviceSecondsLeft = expiresAt - Date.now() / 1000;
   const secondsLeft = deviceSecondsLeft + deviceClockAheadSeconds;
   if (
@@ -203,7 +208,7 @@ function learnClockFromFreshToken(expiresAt: number): void {
   ) {
     return;
   }
-  deviceClockAheadSeconds = FRESH_TOKEN_ASSUMED_SECONDS - deviceSecondsLeft;
+  deviceClockAheadSeconds = assumedSeconds - deviceSecondsLeft;
   markToken("device-clock-off", {
     aheadSeconds: Math.round(deviceClockAheadSeconds),
   });
@@ -360,7 +365,12 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
         currentTokenExpiresAt = refreshed.expiresAt;
         if (refreshed.pathToken) pathToken = true;
         if (refreshed.expiresAt !== undefined) {
-          learnClockFromFreshToken(refreshed.expiresAt);
+          learnClockFromFreshToken(
+            refreshed.expiresAt,
+            pathToken
+              ? FRESH_PATH_TOKEN_ASSUMED_SECONDS
+              : FRESH_TOKEN_ASSUMED_SECONDS,
+          );
         }
         refreshRetryDelayMs = TOKEN_REFRESH_RETRY_MIN_MS;
         nextRefreshAllowedAt = 0;

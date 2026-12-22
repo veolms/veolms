@@ -44,7 +44,12 @@ async function fakeVeoMedia() {
   const calls: FakeCall[] = [];
   /** The percentage each video's progress answers with. */
   const progress = new Map<string, number>();
-  const state = { failDeletes: 0, created: 0 };
+  const state = {
+    failDeletes: 0,
+    created: 0,
+    /** Runs before upload-complete is answered (an event sent at once). */
+    onComplete: null as ((videoId: string) => Promise<unknown>) | null,
+  };
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -94,6 +99,7 @@ async function fakeVeoMedia() {
       });
     }
     if (method === "POST" && action === "upload-complete") {
+      await state.onComplete?.(id!);
       return send(200, { video: { id, status: "queued" } });
     }
     if (method === "GET" && action === "progress") {
@@ -140,7 +146,9 @@ await test("with Veo Media not set up, a lesson video uploads to storage and pla
     dispatched.push(payload);
   };
   try {
-    const course = await createCourse(plain, { lessons: [{}] });
+    const course = await createCourse(plain, {
+      lessons: [{ video: "none" }],
+    });
     const bytes = Buffer.from("....ftypisom-not-really-a-video");
     const presigned = await plainAdmin.post<{
       uploadUrl: string;
@@ -173,11 +181,23 @@ await test("with Veo Media not set up, a lesson video uploads to storage and pla
       [id],
     );
 
+    // The lesson plays this upload, once our transcoder has made it ready.
+    await plain.database
+      .updateTable("course_lessons")
+      .set({ content_type: "video", content_media_id: id })
+      .where("id", "=", course.lessons[0]!.id)
+      .execute();
+    await plain.database
+      .updateTable("media_assets")
+      .set({ status: "ready" })
+      .where("id", "=", id)
+      .execute();
     const played = await play(plainAdmin, course, 1, "?pathToken=1");
     assert.equal(played.status, 200, JSON.stringify(played.body));
     assert.ok(
       played.body.data!.manifestUrl.startsWith("https://cdn.flow.test/"),
     );
+    assert.ok(played.body.data!.manifestUrl.includes(id), "this upload");
     assert.ok(played.body.data!.segmentToken);
     assert.equal(
       (played.body.data as { pathToken?: boolean }).pathToken,
@@ -373,6 +393,24 @@ await test("staff upload a lesson video: it goes to Veo Media, in parts, and wai
     Array.from({ length: totalParts }, (_, i) => i + 1),
   );
   assert.equal((await jobOf(mediaId)).job, "processing");
+});
+
+await test("an event Veo Media sends before it answers upload-complete is kept", async () => {
+  const course = await createCourse(flow, { lessons: [{ video: "none" }] });
+  const answers: Awaited<ReturnType<typeof deliver>>[] = [];
+  veoMedia.state.onComplete = async (videoId) =>
+    answers.push(await deliver("video.ready", readyVideo(videoId)));
+  try {
+    const { mediaId } = await uploadLessonVideo(course.id);
+    assert.equal(answers.length, 1);
+    assert.equal(answers[0]!.status, 200, JSON.stringify(answers[0]!.body));
+    assert.equal(answers[0]!.body.data?.status, "completed");
+    const after = await jobOf(mediaId);
+    assert.equal(after.job, "completed");
+    assert.equal(after.media, "ready", "not taken back to uploaded");
+  } finally {
+    veoMedia.state.onComplete = null;
+  }
 });
 
 await test("a forged webhook is refused; Veo Media's own ready event makes the lesson play from its delivery server", async () => {

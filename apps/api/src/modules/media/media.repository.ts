@@ -315,12 +315,15 @@ export async function updateMediaAssetStatus(
   database: Kysely<Database>,
   mediaId: string,
   status: MediaAssetStatus,
+  /** Only while the asset is still in this status. */
+  onlyFrom?: MediaAssetStatus,
 ) {
-  await database
+  let query = database
     .updateTable("media_assets")
     .set({ status, updated_at: new Date() })
-    .where("id", "=", mediaId)
-    .execute();
+    .where("id", "=", mediaId);
+  if (onlyFrom) query = query.where("status", "=", onlyFrom);
+  await query.execute();
 }
 
 export async function updateMediaAssetDuration(
