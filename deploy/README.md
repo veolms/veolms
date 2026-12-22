@@ -10,32 +10,39 @@ cd veolms/deploy
 ./install.sh
 ```
 
-The installer checks the server, writes `.env` with fresh secrets, builds and
-starts the containers, and prints a one-time link to create your admin account.
+The installer asks nothing. It checks the server, picks an address (an
+`sslip.io` name from the public IP, else `localhost`), writes `.env` with fresh
+secrets, builds and starts the containers, and prints
+`https://<domain>/setup#key=<setup key>`. Open it to finish in your browser:
+setup key, academy name and owner, storage, done.
+
+To use your own domain, point it at the server and run
+`./veolms domain learn.example.com`. For an unattended install, add
+`--accept-terms --admin-name "Ada" --admin-email ada@example.com`.
 
 ## Files
 
 | File           | What it is                                                                    |
 | -------------- | ----------------------------------------------------------------------------- |
+| `get.sh`       | The one-command install: downloads this folder and runs `install.sh`.         |
 | `install.sh`   | First-time setup. Safe to run again; it keeps `.env` and data.                |
 | `veolms`       | Everyday commands: `status`, `logs`, `backup`, `update`… Run `./veolms help`. |
 | `compose.yaml` | The services: `caddy`, `api`, `postgres`, `migrate`, `web-build`.             |
 | `Dockerfile`   | One image for the API, migrations and the website build.                      |
 | `Caddyfile`    | HTTPS, the website files and `/v1` → API. HTTP/3 is off on purpose.           |
-| `setup/`       | The one-time first-administrator page at `/setup`.                            |
 | `.env`         | Your settings and secrets. Created by `install.sh`, never committed.          |
 
 ## Requirements
 
 - Ubuntu 24.04 (or any Linux with Docker Engine 24+ and Compose v2)
 - 4 GB memory, 2 CPUs, 40 GB disk
-- A domain whose A record points at the server, ports 80 and 443 open
+- Ports 80 and 443 open; for your own domain, an A record pointing at the server
 
 ## Trying it locally
 
 ```bash
 export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
-./install.sh --domain localhost --name "Test Academy" --yes
+./install.sh --domain localhost --name "Test Academy"
 ```
 
 ## Notes for maintainers
