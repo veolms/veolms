@@ -200,7 +200,7 @@ export function StudentDetails({
             <Button onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="flex flex-col gap-6">
             <section aria-label={student.displayName}>
               <div className="flex items-center gap-3.5">
                 <StudentAvatar
