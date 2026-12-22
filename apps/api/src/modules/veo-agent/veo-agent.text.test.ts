@@ -65,7 +65,13 @@ void test("who to send to, and what to say", () => {
   for (const [text, to, body] of cases) {
     assert.deepEqual(messageRequest(text), { to, body }, text);
   }
-  assert.equal(messageRequest("the video will not play"), null);
+  for (const other of [
+    "the video will not play",
+    "send these to support",
+    "let me explain: it is broken",
+  ]) {
+    assert.equal(messageRequest(other), null, other);
+  }
 });
 
 void test("due days: words, weekdays, dates", () => {
