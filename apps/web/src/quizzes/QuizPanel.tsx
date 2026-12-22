@@ -13,6 +13,20 @@ const QuizAuthoringPanel = lazy(() =>
   })),
 );
 
+/**
+ * A menu goes one step back in the history as it closes, to take away its
+ * Back entry. An address changed before that would be stepped back over too.
+ */
+function afterMenuBackEntry(then: () => void) {
+  const finish = () => {
+    window.removeEventListener("popstate", finish);
+    window.clearTimeout(fallbackTimer);
+    window.setTimeout(then, 0);
+  };
+  const fallbackTimer = window.setTimeout(finish, 1000);
+  window.addEventListener("popstate", finish);
+}
+
 /** One quiz, edited in the side panel of the Quizzes page. */
 export function QuizPanel({
   quizId,
@@ -21,7 +35,7 @@ export function QuizPanel({
   quizId: string;
   onSelectQuiz: (quizId: string) => void;
 }) {
-  const { close, variant } = useSidePanel();
+  const { close } = useSidePanel();
   const quiz = useQuiz(quizId);
 
   return (
@@ -49,9 +63,9 @@ export function QuizPanel({
               initialQuizId={quizId}
               onQuizDeleted={close}
               onSelectQuiz={(id) =>
-                variant === "desktop"
-                  ? onSelectQuiz(id)
-                  : beneathBackEntry(() => onSelectQuiz(id))
+                afterMenuBackEntry(() =>
+                  beneathBackEntry(() => onSelectQuiz(id)),
+                )
               }
             />
           </Suspense>

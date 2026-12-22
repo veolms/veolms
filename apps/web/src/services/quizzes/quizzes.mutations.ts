@@ -76,8 +76,7 @@ export function useUpdateQuiz() {
   return useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: UpdateQuizRequest }) =>
       quizzesService.update(id, payload),
-    // Kept from the response:
-    // refetching the same quiz after every autosave only repeated the read.
+    // Refetching the same quiz after every autosave only repeated the read.
     onSuccess: (data) => keepSavedQuiz(qc, data),
   });
 }

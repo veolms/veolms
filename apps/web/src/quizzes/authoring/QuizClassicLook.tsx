@@ -240,12 +240,12 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                   >
                     {/* Collapsed Header: Click to expand / collapse */}
                     <div
-                      className="flex items-center justify-between gap-2.5 px-3 py-2.5 sm:px-4 sm:py-3 cursor-pointer select-none"
+                      className="flex items-center justify-between gap-2.5 px-3 py-2.5 sm:px-4 sm:py-3 sm:@max-md/quiz-panel:flex-wrap cursor-pointer select-none"
                       onClick={() =>
                         authoring.handleToggleExpandQuestion(question)
                       }
                     >
-                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:@max-md/quiz-panel:basis-full">
                         <span className="flex size-5.5 sm:size-6 shrink-0 items-center justify-center rounded-md text-(--muted) opacity-60">
                           <DotsSixVertical size={16} />
                         </span>
