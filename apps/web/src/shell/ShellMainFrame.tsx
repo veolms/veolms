@@ -119,11 +119,8 @@ export function ShellMainFrame({
                 // read to set themselves one fixed step lighter (see
                 // `ElevatedCard`), and is solid, as the note above
                 // requires. By night it is the frame's colour taken part
-                // of the way to the shell's. By day the frame is already
-                // close to white, with no room above it for a lighter
-                // box, so the ground is the frame's colour made a fixed
-                // step darker instead; the plain mix is what a browser
-                // without relative colours falls back to.
+                // of the way to the shell's. By day it is the frame's colour
+                // itself: a darker one read as grey.
                 deepGroundClasses
               : "in-data-[content-layout=framed]:bg-(--main-surface)!",
           renderMain
