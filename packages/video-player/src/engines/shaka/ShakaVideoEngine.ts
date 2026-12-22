@@ -5446,7 +5446,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     generation: number,
   ): Promise<void> {
     const player = this.requirePlayer();
-    if (!configureShakaPlayer(player, source, runtime, { reset: false })) {
+    // As for any preload: buffering and quality stay as they are until the
+    // first frame has played, or the fetched segments are dropped.
+    if (
+      !configureShakaPlayer(player, source, runtime, {
+        reset: false,
+        keepPreloadStreaming: true,
+      })
+    ) {
       throw new VideoEngineError({
         category: "PLAYER",
         code: "INVALID_SHAKA_CONFIGURATION",
@@ -5454,14 +5461,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.installNetworkingFilters(source);
-    // The full buffer from here on (the standby kept only its start).
-    player.configure({
-      streaming: this.streamingKeepingPrefetch(player, source, runtime),
-    });
     this.keepPreferredQuality(player, source);
-    if (shakaStartVideoHeight(source) !== null) {
-      this.applyStreamingAfterFirstFrame(player, source, runtime);
-    }
+    // The full buffer too (the standby kept only its start).
+    this.applyStreamingAfterFirstFrame(player, source, runtime);
 
     // The learner's place moved since the standby was made: go there.
     const startTime = options.startTime ?? source.startTime;

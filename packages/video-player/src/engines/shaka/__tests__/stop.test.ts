@@ -105,7 +105,15 @@ describe("PlayerController.stop with the Shaka engine", () => {
     await sleep(0);
     assert.equal(first.style.visibility, "hidden", "the old picture stayed");
     const started = Date.now();
+    const before = shaka.configs.length;
     await controller.load(lesson(9));
+    // The prepared segments are dropped by a change of buffering or quality
+    // made before the first frame has played.
+    const changesBuffering = () =>
+      shaka.configs.slice(before).some((config) => "streaming" in config);
+    assert.equal(changesBuffering(), false, "configured before playing");
+    second.dispatchEvent(new Event("playing"));
+    assert.equal(changesBuffering(), true, "the full buffer never came");
 
     assert.ok(Date.now() - started < 200, "it waited for the teardown");
     await sleep(350);
