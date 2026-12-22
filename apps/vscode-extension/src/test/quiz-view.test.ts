@@ -104,8 +104,10 @@ describe("quiz view: All lessons while the quiz is opening", () => {
 async function openOne(
   questionType: "single_choice" | "short_answer",
   prompt = "Why?",
+  nextPrompt?: string,
 ) {
   editors = [];
+  const closed = { output: 0 };
   const { createQuizView } = await import("../quiz-view.ts");
   const kept = new Map<string, unknown>();
   const tips = createTips({
@@ -130,7 +132,14 @@ async function openOne(
         id: "t1",
         attemptNumber: 1,
         answers: {},
-        questions: [{ id: "q1", prompt, questionType, options }],
+        questions: [prompt, ...(nextPrompt ? [nextPrompt] : [])].map(
+          (text, i) => ({
+            id: `q${i + 1}`,
+            prompt: text,
+            questionType,
+            options,
+          }),
+        ),
       }),
       put: async () => ({}),
     } as never,
@@ -149,7 +158,7 @@ async function openOne(
     },
     focus: { enter: async () => {} },
     tips,
-    terminal: { dispose: () => {} } as never,
+    terminal: { dispose: () => void closed.output++ } as never,
     storageRoot: "",
     nodeVersion: async () => "",
     showInfo: () => {},
@@ -173,6 +182,7 @@ async function openOne(
     view,
     tips,
     drawn,
+    closed,
     send: (m: QuizStripMessage) => send(m),
     tipOf,
     keysKnown: () => !tips.for({ in: "quiz", choices: true }),
@@ -188,6 +198,25 @@ describe("quiz view: the question's file", () => {
   it("does not for one without: the notes stay as they are", async () => {
     await openOne("single_choice");
     assert.deepEqual(editors, []);
+  });
+});
+
+describe("quiz view: the run output", () => {
+  const CODE = "What prints?\n```js\nconsole.log(1)\n```";
+  const next = async (nextPrompt: string) => {
+    const t = await openOne("single_choice", CODE, nextPrompt);
+    t.closed.output = 0;
+    t.send({ type: "next" });
+    await new Promise((r) => setTimeout(r, 10));
+    return t.closed.output;
+  };
+
+  it("closes when the next question has no file, or it would cover later code", async () => {
+    assert.equal(await next("Why?"), 1);
+  });
+
+  it("stays beside the next question's code", async () => {
+    assert.equal(await next(CODE), 0);
   });
 });
 

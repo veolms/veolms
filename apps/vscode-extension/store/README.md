@@ -7,20 +7,20 @@ Do your ProCodrr labs, quizzes and notes in the editor you already code in. Pres
 ## Your first lab
 
 1. Open ProCodrr from the bar on the left and press **Sign in to ProCodrr**. Use the same account as on [procodrr.com](https://procodrr.com).
-2. Press **Start**. The extension makes a folder for your labs and opens the first one.
+2. Press **Start**. If you have more than one course, open a course and pick a lab. The extension makes a folder for your labs.
 3. Write your code and press **Run & check**, or **Ctrl+Enter** (**Cmd+Enter** on a Mac).
 
 If you do not have [Node.js](https://nodejs.org) yet, **Get started** checks for it and shows you where to get it.
 
 ## What you can do
 
-**Labs.** The task sits under your code. Hints open after a wrong try or two, and the answer opens after a few more. Every try is kept, so you can go back to older code. When you pass, ProCodrr runs your code once more and confirms it.
+**Labs.** The task sits under your code. More hints open as you try, and in many labs the answer opens after a few tries or once you pass. Every try is kept, so you can go back to older code. When you pass, ProCodrr runs your code once more and confirms it.
 
 **Quizzes.** Answer with the mouse or the number keys. If a question has code in it, you can run that code first.
 
 ![A quiz question under the editor](https://raw.githubusercontent.com/veolms/veolms/main/apps/vscode-extension/store/quiz.png)
 
-**Notes.** Read a lesson's notes beside your code, and open any example as a file you can change and run.
+**Notes.** Read a lesson's notes beside your code, and open any example as a file you can change. JavaScript and TypeScript ones run with one press.
 
 **Without the internet.** Download a section's labs and notes, then keep working. Your code and results go up when you are back online.
 
@@ -28,7 +28,7 @@ If you do not have [Node.js](https://nodejs.org) yet, **Get started** checks for
 
 ## What is sent to ProCodrr
 
-- The code in your lab folders, your results and your quiz answers
+- The code in your lab folders, your results, your Node.js version and your quiz answers
 - The time you spend coding in a lab
 - A question for the class, only after you read it and press **Post to the discussion**
 

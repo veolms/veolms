@@ -241,6 +241,16 @@ describe("the panel's height for a quiz", () => {
     assert.deepEqual(resized.slice(3), [shorter, shorter, shorter]);
   });
 
+  it("leaves a height the learner chose on the result page", async () => {
+    const t = await quizPanel();
+    await t.read(200, 300);
+    t.strip.showQuiz(opening, () => {}); // any page that is not a question
+    await t.read(500, 300);
+    t.strip.endQuiz();
+    await settle();
+    assert.deepEqual(resized, [taller, taller]);
+  });
+
   it("leaves a height the learner chose since", async () => {
     const t = await quizPanel();
     await t.read(200, 300);

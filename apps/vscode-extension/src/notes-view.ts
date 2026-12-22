@@ -42,6 +42,10 @@ export function createNotesView(deps: NotesViewDeps) {
       const uri = vscode.Uri.from({
         scheme: NOTES_SCHEME,
         path: `/${args.lessonId}/${out.name}.md`,
+        query: new URLSearchParams({
+          site: args.site,
+          course: args.courseId,
+        }).toString(),
       });
       docs.set(uri.path, out.markdown);
       // A preview that is already open shows the new text.
@@ -58,6 +62,25 @@ export function createNotesView(deps: NotesViewDeps) {
     } catch (error) {
       deps.log(`notes: could not open — ${String(error)}`);
       deps.showError("The notes could not be opened.");
+    }
+  }
+
+  /** A notes tab that VS Code brought back after a restart: its address says which notes to read again. */
+  async function readAgain(uri: vscode.Uri): Promise<string> {
+    const query = new URLSearchParams(uri.query);
+    const site = query.get("site");
+    const courseId = query.get("course");
+    const lessonId = uri.path.split("/")[1];
+    if (!site || !courseId || !lessonId) return "";
+    try {
+      const out = await deps.notes.open({ site, courseId, lessonId });
+      if (!out) return "";
+      if ("message" in out) return out.message;
+      docs.set(uri.path, out.markdown);
+      return out.markdown;
+    } catch (error) {
+      deps.log(`notes: could not read again — ${String(error)}`);
+      return "The notes could not be opened.";
     }
   }
 
@@ -90,7 +113,8 @@ export function createNotesView(deps: NotesViewDeps) {
         changed,
         vscode.workspace.registerTextDocumentContentProvider(NOTES_SCHEME, {
           onDidChange: changed.event,
-          provideTextDocumentContent: (uri) => docs.get(uri.path) ?? "",
+          provideTextDocumentContent: (uri) =>
+            docs.get(uri.path) ?? readAgain(uri),
         }),
       );
     },

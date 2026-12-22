@@ -34,6 +34,10 @@ export function wayOut(error: unknown): string {
   if (status === 0) return "Check your connection, then try again.";
   // The site answered, in a shape made after this version.
   if (status < 300) return "Update the extension, then try again.";
+  if (status === 401) return "Sign in again, then try again.";
+  if (status === 403) return "Your account cannot open this.";
+  if (status === 404) return "It is no longer on the website.";
+  if (status === 429) return "Wait a minute, then try again.";
   return "The website had a problem. Try again in a few minutes.";
 }
 

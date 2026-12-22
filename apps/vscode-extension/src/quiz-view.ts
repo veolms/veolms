@@ -82,6 +82,8 @@ export function createQuizView(deps: QuizViewDeps) {
   /** The question document on screen. */
   let shown: string | undefined;
   let running: AbortController | undefined;
+  /** The output shows a result. */
+  let scored = false;
 
   const setContext = (on: boolean) =>
     vscode.commands.executeCommand("setContext", id("inQuiz"), on);
@@ -108,6 +110,8 @@ export function createQuizView(deps: QuizViewDeps) {
     if (doc.text === undefined) {
       if (doc.path === shown) return;
       shown = doc.path;
+      // With no file in column one, the last question's output would move there and later cover the code.
+      deps.terminal.dispose();
       // The panel says it all: a file with the question again would only take over an open notes page.
       await closeOldTabs();
       // Keys 1 to 4 now go to the panel.
@@ -118,6 +122,9 @@ export function createQuizView(deps: QuizViewDeps) {
     // The same name holds other code in another try or account, and VS Code may still hold the old text.
     changed.fire(uri);
     if (doc.path === shown) return;
+    // The score may be in column one: "Try again" starts without it.
+    if (scored) deps.terminal.dispose();
+    scored = false;
     shown = doc.path;
     // Column one: the run output may have the focus in the column beside.
     await vscode.window.showTextDocument(uri, {
@@ -236,6 +243,7 @@ export function createQuizView(deps: QuizViewDeps) {
     },
     terminal: {
       write: (lines) => {
+        scored = true;
         deps.terminal.show();
         deps.terminal.write(lines);
       },
@@ -282,6 +290,7 @@ export function createQuizView(deps: QuizViewDeps) {
     const assignmentId = found.id;
     docs.clear();
     shown = undefined;
+    deps.terminal.dispose();
     // Another quiz's question must not stay in the editor behind this one's message or result.
     await closeOldTabs();
     const title = lessonTitle ? `${lessonTitle} quiz` : "Quiz";

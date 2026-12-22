@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { editorCoursesSchema } from "@veolms/contracts";
 import { z } from "zod";
 
-import { ApiError, createApi } from "../api.ts";
+import { ApiError, createApi, wayOut } from "../api.ts";
 import { createTokenStore, type SecretStore } from "../tokens.ts";
 
 const A = "https://a.example.com";
@@ -19,6 +19,17 @@ function secrets(): SecretStore {
     delete: async (k) => void data.delete(k),
   };
 }
+
+it("wayOut: trying again is only advised when it can help", () => {
+  const say = (status: number) => wayOut(new ApiError(status, "x"));
+  assert.match(say(0), /connection/);
+  assert.match(say(200), /Update the extension/);
+  assert.match(say(503), /few minutes/);
+  assert.match(say(429), /Wait a minute/);
+  assert.match(say(401), /Sign in again/);
+  assert.equal(say(403), "Your account cannot open this.");
+  assert.equal(say(404), "It is no longer on the website.");
+});
 
 // Like the real API: a success is wrapped in { success, statusCode, data }.
 function json(status: number, body: unknown) {

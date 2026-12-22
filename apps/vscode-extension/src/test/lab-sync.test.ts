@@ -340,6 +340,26 @@ describe("lab sync", () => {
     assert.deepEqual(h.credited, [SITE]);
   });
 
+  it("sendTime: the time goes up even when the code has not changed", async () => {
+    const dir = await labFolder("A");
+    const h = harness();
+    h.seconds = 60;
+    await h.sync.sendTime(dir);
+    assert.equal(h.puts[0]!.body.activeSeconds, 60);
+    assert.deepEqual(h.credited, [SITE]);
+  });
+
+  it("sendTime: a newer online draft is left for the next sync: nothing asked, no file replaced", async () => {
+    for (const mine of ["A", "mine"]) {
+      const dir = await labFolder(mine);
+      const h = harness({ draft: { text: "C", at: LATER } });
+      h.seconds = 60;
+      await h.sync.sendTime(dir);
+      assert.equal(await readFile(join(dir, "index.js"), "utf8"), mine);
+      assert.deepEqual([h.puts, h.questions, h.seconds], [[], [], 60]);
+    }
+  });
+
   it("the state holds the hash of what was sent when the file changes during the PUT", async () => {
     const dir = await labFolder("B");
     const h = harness();

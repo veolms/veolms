@@ -923,17 +923,27 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     reveal: showStrip,
   });
   // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
+  // Kept with the folder: another window must not use it up.
+  const windowState = vscode.workspace.workspaceFolders
+    ? context.workspaceState
+    : context.globalState;
   const quizTerminal = createLazyTerminal(() => {
-    void context.globalState.update(QUIZ_OUTPUT, true);
+    void windowState.update(QUIZ_OUTPUT, true);
     return createCheckTerminal(
       FLAVOUR.displayName,
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      {
+        // Beside an empty column it would leave half the window blank.
+        viewColumn: vscode.window.tabGroups.activeTabGroup.tabs.length
+          ? vscode.ViewColumn.Beside
+          : vscode.ViewColumn.Active,
+        preserveFocus: true,
+      },
       terminalIcon,
     );
   });
   // VS Code closed during a quiz: it brings back the column the output was in, but empty.
-  if (context.globalState.get(QUIZ_OUTPUT)) {
-    void context.globalState.update(QUIZ_OUTPUT, undefined);
+  if (windowState.get(QUIZ_OUTPUT)) {
+    void windowState.update(QUIZ_OUTPUT, undefined);
     void vscode.window.tabGroups.close(
       vscode.window.tabGroups.all.filter((g) => g.tabs.length === 0),
     );
@@ -945,7 +955,13 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     strip,
     focus,
     tips,
-    terminal: quizTerminal,
+    terminal: {
+      ...quizTerminal,
+      dispose: () => {
+        void windowState.update(QUIZ_OUTPUT, undefined);
+        quizTerminal.dispose();
+      },
+    },
     storageRoot,
     nodeVersion: execNode,
     showInfo,
@@ -1179,6 +1195,13 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   );
   // After the commands are registered: a resumed request can run one of them.
   void labs.resume();
+  // This window already had the practice folder open, and another one asked for a lab in it.
+  context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((state) => {
+      // The request can reach this window a moment after the focus does.
+      if (state.focused) setTimeout(() => void labs.resume(), 1000);
+    }),
+  );
 }
 
 /** Set while activated, so deactivate can stop the learner's server. */

@@ -309,7 +309,7 @@ export function createStripView(deps: StripDeps) {
     const m = parseQuizStripMessage(raw, quiz.model);
     if (m?.type === "fit") {
       if (isReading(m.height)) panelHeight = m.height;
-      void growQuizPanel(m.height, m.need);
+      if (quiz.model.kind === "question") void growQuizPanel(m.height, m.need);
     } else if (m) quiz.send(m);
   }
 

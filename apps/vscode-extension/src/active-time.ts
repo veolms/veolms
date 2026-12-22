@@ -17,6 +17,9 @@ export function createActiveTime(now: () => number) {
         gathered.set(folder, (gathered.get(folder) ?? 0) + at - last.at);
       last = { folder, at };
     },
+    /** The folders with at least this many seconds waiting. */
+    waiting: (seconds: number): string[] =>
+      [...gathered].filter(([, ms]) => ms >= seconds * 1000).map(([f]) => f),
     /** Whole seconds since the last take, at most `most`. The rest waits for the next one. */
     take(folder: string, most: number): number {
       const ms = gathered.get(folder) ?? 0;

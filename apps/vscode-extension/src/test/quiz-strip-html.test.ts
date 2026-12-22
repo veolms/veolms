@@ -892,7 +892,7 @@ describe("parseQuizStripMessage", () => {
       assert.equal(parse(raw), null);
   });
 
-  it("fit: takes only sensible heights, and only while a question shows", () => {
+  it("fit: takes only sensible heights, from every page", () => {
     const fit = { type: "fit", height: 180, need: 320 };
     assert.deepEqual(parse(fit), fit);
     for (const bad of [-1, NaN, Infinity, "180", 99999, undefined]) {
@@ -900,7 +900,7 @@ describe("parseQuizStripMessage", () => {
       assert.equal(parse({ ...fit, need: bad }), null);
     }
     const msg: QuizStripModel = { kind: "message", ...frame, text: "Hi" };
-    assert.equal(parse(fit, msg), null);
+    assert.deepEqual(parse(fit, msg), fit);
   });
 });
 

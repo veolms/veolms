@@ -166,6 +166,11 @@ export function createLabs(deps: LabsDeps) {
       `[${new Date().toISOString()}] labs: sync failed — ${(error as Error).message}`,
     );
 
+  const timeTimer = setInterval(() => {
+    for (const folder of active.waiting(60))
+      sync.sendTime(folder).catch(logSyncError);
+  }, 60_000);
+
   // One set-up at a time: two would race for the same free folder.
   let chain: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -900,6 +905,7 @@ export function createLabs(deps: LabsDeps) {
     },
     dispose: () => {
       sync.dispose();
+      clearInterval(timeTimer);
       activeListener.dispose();
       onlineProvider.dispose();
       onlineText.clear();

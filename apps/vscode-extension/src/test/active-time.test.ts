@@ -25,6 +25,17 @@ describe("coding time", () => {
     assert.equal(active.take("a", 900), 0);
   });
 
+  it("waiting: the labs with enough gathered to send", () => {
+    const active = createActiveTime(() => now);
+    at(active, 0);
+    at(active, 59);
+    assert.deepEqual(active.waiting(60), []);
+    at(active, 60);
+    assert.deepEqual(active.waiting(60), ["a"]);
+    active.take("a", 900);
+    assert.deepEqual(active.waiting(60), []);
+  });
+
   it("keeps labs apart, and the time between two labs is nobody's", () => {
     const active = createActiveTime(() => now);
     at(active, 0);

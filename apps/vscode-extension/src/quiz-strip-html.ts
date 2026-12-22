@@ -283,6 +283,9 @@ export function parseQuizStripMessage(
     unknown
   >;
   if (type === "lessons") return { type };
+  // Every page reports its height, so one the learner chose on the result page is kept.
+  if (type === "fit")
+    return isHeight(height) && isHeight(need) ? { type, height, need } : null;
   if (model.kind === "message") {
     if (type === "website" && model.website) return { type };
     if (type === "refresh" && model.refresh) return { type };
@@ -327,8 +330,6 @@ export function parseQuizStripMessage(
       return model.canRun ? { type } : null;
     case "tipClose":
       return model.tip ? { type } : null;
-    case "fit":
-      return isHeight(height) && isHeight(need) ? { type, height, need } : null;
     default:
       return null;
   }

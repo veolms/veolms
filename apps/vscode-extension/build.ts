@@ -32,6 +32,7 @@ const common = {
   target: "node20",
   sourcemap: !production,
   minify: production,
+  metafile: true,
   banner: {
     js: 'const __importMetaUrl=require("url").pathToFileURL(__filename).href;',
   },
@@ -55,7 +56,7 @@ Promise.all([
     define: { "import.meta.url": "__importMetaUrl" },
   }),
 ])
-  .then(() => {
+  .then((builds) => {
     writeFileSync(
       `${out}/package.json`,
       JSON.stringify(makeManifest(readJson("package.json"), flavour), null, 2) +
@@ -71,6 +72,26 @@ Promise.all([
       for (const file of ["README.md", "CHANGELOG.md"])
         cpSync(`store/${file}`, `${out}/${file}`);
       cpSync("../../LICENSE", `${out}/LICENSE`);
+      // The libraries inside the two bundles ask for their licence to go with every copy.
+      const packages = new Set(
+        builds
+          .flatMap((b) => Object.keys(b.metafile.inputs))
+          .flatMap(
+            (path) =>
+              /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(path)?.[0] ?? [],
+          ),
+      );
+      writeFileSync(
+        `${out}/ThirdPartyNotices.txt`,
+        "This extension contains the software below, under these licences.\n" +
+          [...packages]
+            .sort()
+            .map((dir) => {
+              const { name, version } = readJson(`${dir}/package.json`);
+              return `\n==== ${name} ${version} ====\n\n${readFileSync(`${dir}/LICENSE`, "utf8").trim()}\n`;
+            })
+            .join(""),
+      );
     }
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
