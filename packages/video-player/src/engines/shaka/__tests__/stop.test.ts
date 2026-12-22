@@ -2,9 +2,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { startEarlyShakaPreload } from "../shaka-early-preload";
 import { PlayerController } from "../../../react/PlayerController";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
-import { createFakeShaka, FakeMedia, sleep } from "./fakePlayback";
+import {
+  createFakeShaka,
+  FakeMedia,
+  installFakeElementClasses,
+  sleep,
+} from "./fakePlayback";
 
 const lesson = (n: number) => ({
   source: { id: `lesson-${n}`, src: `https://x.test/${n}.mpd` },
@@ -73,6 +79,38 @@ describe("PlayerController.stop with the Shaka engine", () => {
     assert.notEqual(media.src, "", "the element was emptied after the load");
     assert.ok(preloaded.dead, "the preload's player was left running");
     assert.equal(preloaded.media, null, "it took the element from the new one");
+    shaka.timing.destroyMs = 0;
+    await controller.destroy();
+  });
+
+  it("shows a prepared lesson without waiting for the old player to go", async () => {
+    installFakeElementClasses();
+    const shaka = createFakeShaka();
+    const controller = new PlayerController(
+      new ShakaVideoEngine({ runtimeLoader: shaka.runtimeLoader() }),
+    );
+    const first = new FakeMedia();
+    const second = new FakeMedia();
+    await controller.attachMedia(first.asVideo());
+    controller.setStandbyMedia(second.asVideo());
+    await controller.load(lesson(1));
+    await startEarlyShakaPreload(lesson(9).source, {
+      speculative: true,
+      runtimeLoader: shaka.runtimeLoader(),
+    });
+    await sleep(30);
+    shaka.timing.destroyMs = 300;
+
+    void controller.stop();
+    await sleep(0);
+    assert.equal(first.style.visibility, "hidden", "the old picture stayed");
+    const started = Date.now();
+    await controller.load(lesson(9));
+
+    assert.ok(Date.now() - started < 200, "it waited for the teardown");
+    await sleep(350);
+    assert.equal(first.src, "", "the old element was not emptied");
+    assert.equal(first.style.visibility, "");
     shaka.timing.destroyMs = 0;
     await controller.destroy();
   });
