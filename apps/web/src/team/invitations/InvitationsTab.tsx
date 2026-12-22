@@ -20,6 +20,9 @@ import {
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { ThemedSelect } from "../../ThemedSelect";
 import type { ToastMessage } from "../../ToastNotification";
+import { PanelRowButton } from "../../components/PanelRowButton";
+import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
+import { usePanelItem } from "../../components/usePanelItem";
 import { EditRolesPanel, type RolesHolder } from "../members/EditRolesPanel";
 import {
   ListSkeleton,
@@ -30,6 +33,8 @@ import {
   secondaryButtonClassName,
   tableHeaderClassName,
   type RowMenuItem,
+  InTeamPanelSlot,
+  PanelBody,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
 import { InvitationsEmpty } from "./InvitationsEmpty";
@@ -71,6 +76,24 @@ function asRolesHolder(invitation: TeamInvitation): RolesHolder {
   };
 }
 
+function InvitationFacts({ invitation }: { invitation: TeamInvitation }) {
+  const state = invitationState(invitation);
+  return (
+    <dl className="m-0 mb-6 flex flex-col gap-3 text-sm">
+      {[
+        ["Link", `${state.label}. ${state.detail}`],
+        ["Sent", sentLabel(invitation.createdAt)],
+        ["Sent by", invitation.invitedBy?.name ?? "—"],
+      ].map(([label, value]) => (
+        <div key={label} className="flex items-start justify-between gap-4">
+          <dt className="text-(--muted)">{label}</dt>
+          <dd className="m-0 text-right text-(--text)">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function InvitationsTab({
   setNotice,
   onInvite,
@@ -86,7 +109,6 @@ export function InvitationsTab({
   const { can, canGrantRole, canReadRoles } = useTeamAccess();
   const [filter, setFilter] = useState<Filter>("all");
   const [revoking, setRevoking] = useState<TeamInvitation | null>(null);
-  const [editing, setEditing] = useState<TeamInvitation | null>(null);
   const resend = useResendTeamInvitation();
   const revoke = useRevokeTeamInvitation();
   const canInvite = can("team.invite");
@@ -116,6 +138,8 @@ export function InvitationsTab({
     filter === "all"
       ? invitations
       : invitations.filter((invitation) => invitation.status === filter);
+
+  const panel = usePanelItem("invitation", shown, (item) => item.id);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -150,7 +174,7 @@ export function InvitationsTab({
             {
               label: "Change roles",
               icon: PencilSimple,
-              onSelect: () => setEditing(invitation),
+              onSelect: () => panel.open(invitation.id),
             },
           ]
         : []),
@@ -245,7 +269,7 @@ export function InvitationsTab({
               return (
                 <li
                   key={invitation.id}
-                  className={`grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
+                  className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent) shadow-xs">
@@ -253,7 +277,12 @@ export function InvitationsTab({
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-bold text-(--text)">
-                        {invitation.email}
+                        <PanelRowButton
+                          open={panel.item === invitation}
+                          onOpen={() => panel.open(invitation.id)}
+                        >
+                          {invitation.email}
+                        </PanelRowButton>
                       </span>
                       <span className="mt-0.5 block text-xs text-(--muted)">
                         {sentLabel(invitation.createdAt)}
@@ -286,7 +315,7 @@ export function InvitationsTab({
                     </div>
                   </div>
 
-                  <div className="col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
+                  <div className="relative col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
                     <RowMenu
                       label={`Actions for the invitation to ${invitation.email}`}
                       title={invitation.email}
@@ -313,13 +342,39 @@ export function InvitationsTab({
         </div>
       ) : null}
 
-      {editing ? (
-        <EditRolesPanel
-          member={asRolesHolder(editing)}
-          onClose={() => setEditing(null)}
-          setNotice={setNotice}
-        />
-      ) : null}
+      <InTeamPanelSlot>
+        <SidePanel
+          noun="invitation"
+          storageKey="veolms-team-panel-width"
+          wideList
+          {...panel.props}
+        >
+          {panel.item ? (
+            panel.item.status === "pending" &&
+            canInvite &&
+            handles(panel.item) ? (
+              <EditRolesPanel
+                key={panel.item.id}
+                member={asRolesHolder(panel.item)}
+                heading="Invitation"
+                details={<InvitationFacts invitation={panel.item} />}
+                setNotice={setNotice}
+              />
+            ) : (
+              <>
+                <SidePanelHeader title="Invitation" />
+                <PanelBody>
+                  <p className="m-0 mb-6 text-sm font-bold break-words text-(--text)">
+                    {panel.item.email}
+                  </p>
+                  <InvitationFacts invitation={panel.item} />
+                  <RoleChips roles={panel.item.roles} />
+                </PanelBody>
+              </>
+            )
+          ) : null}
+        </SidePanel>
+      </InTeamPanelSlot>
 
       <ConfirmActionModal
         id="team-invitation-revoke"

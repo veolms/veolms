@@ -11,7 +11,6 @@ import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { SignInIcon as SignIn } from "@phosphor-icons/react/SignIn";
 import { TimerIcon as Timer } from "@phosphor-icons/react/Timer";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type {
   TaAccount,
@@ -22,7 +21,7 @@ import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
 import { filterChipClassName } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
-import { SlideOverFrame } from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import { TimeAgo } from "../../components/TimeAgo";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import {
@@ -57,6 +56,7 @@ type Tab = "account" | "activity";
 /**
  * A TA account, as admins look after it: which learner gets its sign-in
  * codes, its roles and badge, suspending or removing it, and what it did.
+ * Drawn in the `SidePanel` of the page it was opened from.
  */
 export function ManageTaPanel({
   userId,
@@ -88,19 +88,17 @@ export function ManageTaPanel({
           roles: account.roles,
           title: account.title,
         }}
-        onClose={() => setEditingRoles(false)}
+        onSaved={() => setEditingRoles(false)}
+        onCancel={() => setEditingRoles(false)}
         setNotice={setNotice}
       />
     );
   }
 
   return (
-    <SlideOverFrame
-      label="TA account"
-      onClose={onClose}
-      className="max-w-[560px]"
-    >
-      <div className={`shrink-0 border-b px-6 pt-6 pb-4 ${line}`}>
+    <>
+      <SidePanelHeader title="TA account" />
+      <div className={`shrink-0 border-b px-5 pt-5 pb-4 ${line}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             {account ? (
@@ -121,14 +119,6 @@ export function ManageTaPanel({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} weight="bold" />
-          </button>
         </div>
         <div role="tablist" aria-label="TA account" className="mt-4 flex gap-2">
           {(
@@ -151,7 +141,7 @@ export function ManageTaPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
         {query.isError ? (
           <p role="alert" className="text-sm text-rose-500">
             {query.error.message || "This TA account could not be loaded."}
@@ -176,7 +166,7 @@ export function ManageTaPanel({
           <ActivityList userId={account.userId} />
         )}
       </div>
-    </SlideOverFrame>
+    </>
   );
 }
 

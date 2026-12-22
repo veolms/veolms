@@ -34,6 +34,7 @@ import {
 } from "./StudentCourseAccessModal";
 import { StudentCourseCard } from "./StudentCourseCard";
 import { StudentDetailsSkeleton } from "./StudentDetailsSkeleton";
+import { SidePanel } from "../components/SidePanel";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { studentsListPath } from "./studentsListPath";
 
@@ -759,16 +760,27 @@ export function StudentDetailsPage({
         </Suspense>
       ) : null}
 
-      {taPanel === "manage" && taAccount ? (
-        <Suspense fallback={null}>
-          <ManageTaPanel
-            userId={taAccount.userId}
-            onClose={() => setTaPanel(null)}
-            setNotice={(notice) =>
-              setNotice?.(typeof notice === "string" ? notice : notice.message)
-            }
-          />
-        </Suspense>
+      {taAccount ? (
+        <SidePanel
+          itemId={taPanel === "manage" ? taAccount.userId : null}
+          noun="account"
+          storageKey="veolms-team-panel-width"
+          onClose={() => setTaPanel(null)}
+          onReopen={() => setTaPanel("manage")}
+          wideList
+        >
+          <Suspense fallback={null}>
+            <ManageTaPanel
+              userId={taAccount.userId}
+              onClose={() => setTaPanel(null)}
+              setNotice={(notice) =>
+                setNotice?.(
+                  typeof notice === "string" ? notice : notice.message,
+                )
+              }
+            />
+          </Suspense>
+        </SidePanel>
       ) : null}
 
       {makingTeamMember && student?.email ? (

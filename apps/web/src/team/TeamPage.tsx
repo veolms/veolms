@@ -16,6 +16,7 @@ import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
 import { InvitePanel } from "./invitations/InvitePanel";
 import { AddMemberPanel } from "./members/AddMemberPanel";
+import { TeamPanelSlotContext } from "./TeamBits";
 import { MembersTab } from "./members/MembersTab";
 import { RoleEditorPanel } from "./roles/RoleEditorPanel";
 import { RolesTab } from "./roles/RolesTab";
@@ -99,6 +100,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
   const { can } = useTeamAccess();
   const [panel, setPanel] = useState<Panel>(null);
   const tabListRef = useRef<HTMLElement>(null);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
 
   const visibleTabs = useMemo(
     () => TEAM_TABS.filter((id) => can(TAB_PERMISSION[id])),
@@ -169,37 +171,40 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
         />
       </header>
 
-      <SwipeableTabPanel
-        tabs={visibleTabs}
-        activeTab={activeTab}
-        onTabChange={navigateTab}
-        tabListRef={tabListRef}
-        id="team-tab-panel"
-        className="settings-tab-content pt-2 pb-10"
-        stateAttribute="data-team-tab"
-        labelledBy={`team-tab-${activeTab}`}
-        nativeOnFinePointer
-        focusable={false}
-      >
-        {(panelTab) =>
-          panelTab !== activeTab ? null : panelTab === "members" ? (
-            <MembersTab
-              setNotice={setNotice}
-              onAddMember={() => setPanel("add-member")}
-            />
-          ) : panelTab === "ta-accounts" ? (
-            <TaAccountsTab setNotice={setNotice} />
-          ) : panelTab === "roles" ? (
-            <RolesTab setNotice={setNotice} />
-          ) : (
-            <InvitationsTab
-              setNotice={setNotice}
-              onInvite={() => setPanel("invite")}
-              onViewMember={() => navigateTab("members")}
-            />
-          )
-        }
-      </SwipeableTabPanel>
+      <TeamPanelSlotContext value={panelSlot}>
+        <SwipeableTabPanel
+          tabs={visibleTabs}
+          activeTab={activeTab}
+          onTabChange={navigateTab}
+          tabListRef={tabListRef}
+          id="team-tab-panel"
+          className="settings-tab-content pt-2 pb-10"
+          stateAttribute="data-team-tab"
+          labelledBy={`team-tab-${activeTab}`}
+          nativeOnFinePointer
+          focusable={false}
+        >
+          {(panelTab) =>
+            panelTab !== activeTab ? null : panelTab === "members" ? (
+              <MembersTab
+                setNotice={setNotice}
+                onAddMember={() => setPanel("add-member")}
+              />
+            ) : panelTab === "ta-accounts" ? (
+              <TaAccountsTab setNotice={setNotice} />
+            ) : panelTab === "roles" ? (
+              <RolesTab setNotice={setNotice} />
+            ) : (
+              <InvitationsTab
+                setNotice={setNotice}
+                onInvite={() => setPanel("invite")}
+                onViewMember={() => navigateTab("members")}
+              />
+            )
+          }
+        </SwipeableTabPanel>
+      </TeamPanelSlotContext>
+      <div ref={setPanelSlot} className="contents" />
 
       {panel === "add-member" ? (
         <AddMemberPanel onClose={() => setPanel(null)} setNotice={setNotice} />

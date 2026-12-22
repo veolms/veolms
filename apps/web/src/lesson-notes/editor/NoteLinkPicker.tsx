@@ -1,20 +1,20 @@
 import { FlaskIcon as Flask } from "@phosphor-icons/react/Flask";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { Dialog } from "@base-ui/react/dialog";
 import type { Editor } from "@tiptap/react";
 import { NOTE_LINK_BLOCK_LIMIT } from "@veolms/contracts";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { NewQuestionForm } from "../../coding-practice/authoring/NewQuestionForm";
 import { CODE_TONES, FIELD } from "../../coding-practice/shared/ui";
 import { Button } from "../../components/Button";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { Notice } from "../../components/lesson-editor/Notice";
 import { PART_ICONS } from "../../components/lesson-editor/partIdentity";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useCapabilities } from "../../services/authorization";
 import { useNoteLinkOptions } from "../../services/lesson-notes";
 import { useCreateQuiz } from "../../services/quizzes";
@@ -232,7 +232,7 @@ function PickerDialog({
     (kind === "quiz" ? can("quiz.create") : builder.canMakeLabs);
   const options = useNoteLinkOptions(courseId, lessonId, true);
   const { refetch } = options;
-  useBackDismiss({ open: true, onDismiss: onClose });
+  const titleId = useId();
 
   // Back from the quiz builder's tab: the new quiz is in the list.
   useEffect(() => {
@@ -391,25 +391,28 @@ function PickerDialog({
     );
   }
 
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+  return createPortal(
+    <ModalOverlay
+      tone="editor"
+      bottomBelow="480"
+      flushBelow="480"
+      onClose={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[1200] bg-black/65 backdrop-blur-xs" />
-        <div className="pointer-events-none fixed inset-0 z-[1200] flex items-center justify-center p-4">
-          <Dialog.Popup className="pointer-events-auto relative flex max-h-[85vh] w-full max-w-[560px] flex-col gap-3 overflow-y-auto rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:p-5">
-            <div className="flex items-start justify-between gap-3">
+      <div className="relative flex max-h-full w-full max-w-[560px] flex-col gap-3 rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] max-[480px]:rounded-b-none max-[480px]:p-5 max-[480px]:pb-[max(1.25rem,var(--app-inset-bottom))]">
+            <div className="flex shrink-0 items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <IconTile
                   colour={kind === "quiz" ? "yellow" : "green"}
                   icon={PART_ICONS[kind === "quiz" ? "quiz" : "practice"]}
                   size="md"
                 />
-                <Dialog.Title className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)">
+                <h2
+                  id={titleId}
+                  className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)"
+                >
                   {replaceAt !== undefined
                     ? kind === "quiz"
                       ? "Change quiz"
@@ -417,15 +420,19 @@ function PickerDialog({
                     : kind === "quiz"
                       ? "Add a quiz"
                       : "Add a lab"}
-                </Dialog.Title>
+                </h2>
               </div>
-              <Dialog.Close
+              <button
+                type="button"
+                onClick={onClose}
                 aria-label="Close"
                 className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-1.5 text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
               >
                 <X size={18} aria-hidden="true" />
-              </Dialog.Close>
+              </button>
             </div>
+        {/* The side room keeps focus rings from being cut off. */}
+        <div className="-mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-1">
             {kind === "quiz" ? (
               <Notice title="This quiz is for practice">
                 Learners can check these answers as often as they like.
@@ -464,10 +471,10 @@ function PickerDialog({
               </>
             ) : null}
             {body}
-          </Dialog.Popup>
         </div>
-      </Dialog.Portal>
-    </Dialog.Root>
+      </div>
+    </ModalOverlay>,
+    document.body,
   );
 }
 

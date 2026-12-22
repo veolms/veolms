@@ -1,7 +1,7 @@
 import { TEAM_TITLE_MAX_LENGTH, type TeamMember } from "@veolms/contracts";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
-import { SlideOverPanel } from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import {
   useSetTeamMemberRoles,
   useSetTeamMemberTitle,
@@ -33,15 +33,25 @@ export type RolesHolder = Pick<
 
 /**
  * Change a member's roles and title, or the roles an invitation will grant.
- * The title is their badge in chat, discussions and profile.
+ * The title is their badge in chat, discussions and profile. Drawn in the
+ * `SidePanel` of the list it was opened from.
  */
 export function EditRolesPanel({
   member,
-  onClose,
+  heading,
+  details,
+  onSaved,
+  onCancel,
   setNotice,
 }: {
   member: RolesHolder;
-  onClose: () => void;
+  /** The panel's title, when it is not about the roles alone. */
+  heading?: string;
+  /** More about the person, above the fields. */
+  details?: ReactNode;
+  onSaved?: () => void;
+  /** Goes back to what the panel showed before; left out, there is no Cancel. */
+  onCancel?: () => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
   const [roleIds, setRoleIds] = useState(member.roles.map((role) => role.id));
@@ -92,7 +102,7 @@ export function EditRolesPanel({
             ? `Title for ${name} saved.`
             : `Roles for ${name} saved.`,
       });
-      onClose();
+      onSaved?.();
     } catch (cause) {
       setError(
         (cause as { message?: string }).message ?? "Something went wrong.",
@@ -101,12 +111,12 @@ export function EditRolesPanel({
   };
 
   return (
-    <SlideOverPanel
-      label={`Roles for ${name}`}
-      title={member.userId ? "Edit roles and title" : "Change roles"}
-      onClose={onClose}
-      closeLabel="Close"
-    >
+    <>
+      <SidePanelHeader
+        title={
+          heading ?? (member.userId ? "Edit roles and title" : "Change roles")
+        }
+      />
       <PanelBody>
         <div className="mb-6 flex items-center gap-3">
           <PersonAvatar
@@ -125,6 +135,7 @@ export function EditRolesPanel({
             </span>
           </span>
         </div>
+        {details}
         {member.userId ? (
           <div className="mb-6">
             <FieldLabel
@@ -170,14 +181,16 @@ export function EditRolesPanel({
         ) : null}
       </PanelBody>
       <PanelFooter>
-        <Button
-          elevation="flat"
-          motion="static"
-          variant="quiet"
-          onClick={onClose}
-        >
-          Cancel
-        </Button>
+        {onCancel ? (
+          <Button
+            elevation="flat"
+            motion="static"
+            variant="quiet"
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+        ) : null}
         <Button
           elevation="flat"
           motion="static"
@@ -198,6 +211,6 @@ export function EditRolesPanel({
                 : "Save roles"}
         </Button>
       </PanelFooter>
-    </SlideOverPanel>
+    </>
   );
 }
