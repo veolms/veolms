@@ -214,20 +214,23 @@ function extractTitle(html: string): string | null {
 function resolveSafeImageUrl(
   rawImage: string | null,
   baseUrl: URL,
+  network: LinkNetwork,
 ): string | null {
   if (!rawImage) return null;
   try {
+    // Each reader's browser loads it: held to the same rules as the page.
     const resolved = new URL(rawImage, baseUrl);
-    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
-      return null;
-    }
-    return resolved.toString();
+    return isAllowedUrl(resolved, network) ? resolved.toString() : null;
   } catch {
     return null;
   }
 }
 
-function parsePreview(html: string, url: URL): LinkPreviewData | null {
+function parsePreview(
+  html: string,
+  url: URL,
+  network: LinkNetwork,
+): LinkPreviewData | null {
   const tags = metaTags(html);
   const title =
     extractMeta(tags, ["og:title", "twitter:title"]) ?? extractTitle(html);
@@ -241,6 +244,7 @@ function parsePreview(html: string, url: URL): LinkPreviewData | null {
   const imageUrl = resolveSafeImageUrl(
     extractMeta(tags, ["og:image", "twitter:image", "twitter:image:src"]),
     url,
+    network,
   );
 
   if (!title && !description && !imageUrl) return null;
@@ -297,7 +301,7 @@ export async function fetchLinkPreview(
         response.destroy();
         return null;
       }
-      return parsePreview(await readLimitedText(response), url);
+      return parsePreview(await readLimitedText(response), url, network);
     }
     return null;
   } catch {
