@@ -145,6 +145,29 @@ export function LeaveGuard({
     if (blocked) leavingRef.current = false;
   }, [blocked]);
 
+  // The router undoes a stopped Back with a step forward, which takes a
+  // moment. The dialog waits for it: its own Back entry, added before that
+  // step, would wipe the page the person may choose to stay on.
+  const [returned, setReturned] = useState(false);
+  useEffect(() => {
+    if (!blocked) return undefined;
+    const show = () => setReturned(true);
+    if (
+      stoppedRef.current?.kind !== "pop" ||
+      historyIndex() === indexRef.current
+    ) {
+      show();
+      return () => setReturned(false);
+    }
+    window.addEventListener("popstate", show);
+    const fallback = window.setTimeout(show, 1000);
+    return () => {
+      window.removeEventListener("popstate", show);
+      window.clearTimeout(fallback);
+      setReturned(false);
+    };
+  }, [blocked]);
+
   /** Makes the stopped move again, as a move the blocker lets through. */
   const leave = () => {
     const stopped = stoppedRef.current;
@@ -169,18 +192,18 @@ export function LeaveGuard({
   // A Save or Undo that finishes while the dialog is open lets the move go
   // on: the dialog closes, its Back entry goes, then the move is made.
   useEffect(() => {
-    if (!blocked || active) return;
+    if (!blocked || !returned || active) return;
     leavingRef.current = true;
     blocker.reset?.();
     afterOverlayEntryGone(leave);
     // `leave` reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocked, blocker, active]);
+  }, [blocked, returned, blocker, active]);
 
   return (
     <ConfirmActionModal
       id={id}
-      isOpen={blocked}
+      isOpen={blocked && returned}
       onClose={() => {
         if (!leavingRef.current) {
           onStay?.();
