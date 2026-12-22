@@ -1,6 +1,12 @@
 /// <reference types="node" />
 /** A stand-in video element and Shaka build for tests of the real engine. */
 
+import { setEarlyShakaPreloadSessionForTests } from "../shaka-early-preload";
+import type {
+  ShakaPlayerLike,
+  ShakaPreloadManagerLike,
+} from "../shaka-internal";
+
 export const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -151,6 +157,25 @@ export function createFakeShaka() {
   return {
     timing,
     log,
+    /** Puts a preload of `source`, ready on its own player, in the slot. */
+    preload(source: { id: string; src: string }) {
+      const player = lenient(new Player());
+      setEarlyShakaPreloadSessionForTests({
+        manifestUrl: source.src,
+        mediaKey: source.id,
+        preloadedFor: source,
+        player: player as unknown as ShakaPlayerLike,
+        preloadPromise: Promise.resolve(
+          lenient({
+            manager: source.src,
+          }) as unknown as ShakaPreloadManagerLike,
+        ),
+        consumed: false,
+        speculative: true,
+        ready: Promise.resolve(),
+      });
+      return player;
+    },
     runtimeLoader:
       (delayMs = 0) =>
       async () => {
