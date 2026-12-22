@@ -10,10 +10,9 @@ AI: Claude, ChatGPT, Gemini, Grok, Codex, Cursor and others.
 downloads the kit to /opt/veolms, then asks:
 
 1. **Automatic** (default, free): runs install.sh, saves its output to
-   install.log, then `helper.sh server extras` asks for email, Google
-   sign-in, storage and payment keys one at a time and tests each. If the
-   install fails, it offers the AI with `server ai --fix` (the AI reads the
-   end of install.log first).
+   install.log and prints the setup link; the creator finishes in the
+   browser at `/setup`. If the install fails, it offers the AI with
+   `server ai --fix` (the AI reads the end of install.log first).
 2. **With AI**: `helper.sh server ai`: asks for the AI key and runs the same
    agent and tools as below, on this server.
 3. **Manual**: prints the steps and stops.
@@ -83,7 +82,7 @@ is installed on the server. Later: `./veolms settings [feature]` and `./veolms a
 | `src/agent/anthropic.ts` / `openai.ts` / `gemini.ts` | One adapter per provider                                                                    |
 | `src/agent/prompt.ts`                                | What the AI is told                                                                         |
 | `src/agent/run.ts`                                   | The loop: ask the model, run tools, ask for approval, repeat                                |
-| `src/cli.ts`                                         | `server ai`, `server extras`, and `server settings` (on the server)                         |
+| `src/cli.ts`                                         | `server ai` and `server settings` (on the server)                                           |
 
 ## Shipping
 

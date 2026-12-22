@@ -29,7 +29,6 @@ import {
 const HELP = `VeoLMS on-server setup helper (started by helper.sh or ./veolms).
 
   server ai [--fix]          AI installs (or repairs) VeoLMS and sets up extras
-  server extras              Asks which extras to set up, without AI
   server settings <feature>  Set up one feature (email, google_sign_in, storage, payments, cloudflare_dns)
 
 Your AI key can come from ANTHROPIC_API_KEY, OPENAI_API_KEY,
@@ -234,7 +233,7 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
     current: () => ssh,
     showSetupLink(link) {
       console.log(
-        `\n${green(bold("  Your academy is online."))} Open this link to create your administrator account (it works once):\n\n    ${bold(cyan(link))}\n`,
+        `\n${green(bold("  Your academy is online."))} Open this link to finish setting it up in your browser:\n\n    ${bold(cyan(link))}\n`,
       );
       return true;
     },
@@ -259,9 +258,6 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
       process.env.VEOLMS_INSTALL_COMMAND || DEFAULT_INSTALL_COMMAND,
   };
 }
-
-// Reached from another feature's menu, not listed on their own.
-const DERIVED: FeatureId[] = ["storage_own", "email_ses", "email_resend"];
 
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
@@ -294,11 +290,6 @@ async function pickExtras(
   return EXTRAS.filter(([number]) => picked.includes(number)).map(
     ([, id]) => id,
   );
-}
-
-// The 1-or-2 choice (VeoLMS Media or your own storage) is asked by promptFeature.
-function pickStorage(): FeatureId[] {
-  return process.stdin.isTTY ? ["storage"] : [];
 }
 
 async function main() {
@@ -477,7 +468,6 @@ async function envValue(shell: Shell, key: string): Promise<string> {
 /**
  * Runs on the server itself, started by the installer or ./veolms:
  *   server ai [--fix]          AI installs (or repairs) VeoLMS and sets up extras
- *   server extras              asks which extras to set up, without AI
  *   server settings <feature>  one feature, without AI
  */
 async function serverMain(args: string[], values: CliValues): Promise<void> {
@@ -509,34 +499,6 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
     });
     console.log(`\n${forPerson(result.output).replace(/^/gm, "  ")}\n`);
     if (result.isError) process.exitCode = 1;
-    return;
-  }
-
-  if (command === "extras") {
-    if (!domainNow) throw new Error("VeoLMS is not installed here yet.");
-    // Only video and file storage is asked right after the install, with
-    // VeoLMS Media as the recommended default. Email, Google and payments
-    // wait for later (./veolms settings).
-    const extras =
-      values.with !== undefined ? await pickExtras(values.with) : pickStorage();
-    for (const id of extras) {
-      const result = await runTool(context, "configure_feature", {
-        feature: id,
-      });
-      console.log(`\n${forPerson(result.output).replace(/^/gm, "  ")}`);
-    }
-    const left = (Object.keys(FEATURES) as FeatureId[]).filter(
-      (id) =>
-        id !== "cloudflare_dns" &&
-        !DERIVED.includes(id) &&
-        !extras.includes(id),
-    );
-    if (left.length)
-      console.log(
-        dim(
-          `\n  Later: cd /opt/veolms && ./veolms settings   (${left.map((id) => FEATURES[id].title).join(", ")})\n`,
-        ),
-      );
     return;
   }
 
@@ -572,7 +534,7 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
     return;
   }
 
-  throw new Error("Use: server ai | server extras | server settings <feature>");
+  throw new Error("Use: server ai | server settings <feature>");
 }
 main().catch((error: Error) => {
   console.error(`\n  ${(error as Error).message}\n`);
