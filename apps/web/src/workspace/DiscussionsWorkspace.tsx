@@ -2322,20 +2322,24 @@ export function DiscussionsWorkspace({
   const courses = new Map(Object.entries(knownCourseOptions));
   // Thumbnails of the courses, for the small picture in the open
   // discussion's panel.
-  const courseThumbnails = new Map<
-    string,
-    { url?: string | null; mediaId?: string | null }
-  >();
-  workspaceData?.pages.forEach((page) => {
-    page.courses.forEach((courseOption) => {
-      if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
-        courseThumbnails.set(courseOption.id, {
-          url: courseOption.thumbnailUrl,
-          mediaId: courseOption.thumbnailMediaId,
-        });
-      }
+  // Memoized: it is a context every row reads.
+  const courseThumbnails = useMemo(() => {
+    const thumbnails = new Map<
+      string,
+      { url?: string | null; mediaId?: string | null }
+    >();
+    workspaceData?.pages.forEach((page) => {
+      page.courses.forEach((courseOption) => {
+        if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
+          thumbnails.set(courseOption.id, {
+            url: courseOption.thumbnailUrl,
+            mediaId: courseOption.thumbnailMediaId,
+          });
+        }
+      });
     });
-  });
+    return thumbnails;
+  }, [workspaceData]);
   workspaceData?.pages.forEach((page) => {
     page.courses.forEach((courseOption) => {
       courses.set(courseOption.id, courseOption.title);
