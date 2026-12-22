@@ -18,7 +18,7 @@ import {
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import {
   deactivateCustomTheme,
-  getThemeChoiceGeneration,
+  claimThemeChoice,
   isThemeChoiceCurrent,
 } from "../../custom-themes/customThemeRuntime";
 import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
@@ -459,9 +459,10 @@ export function useAppearanceControls({
     paletteSelectionPendingRef.current = true;
     // A preview still loading behind this choice must not paint over it later.
     paletteStyleRequestRef.current += 1;
-    // Shared theme-choice identity: a later custom-theme Apply changes it and
-    // invalidates this palette choice. Previews and closing the menu do not.
-    const choiceGeneration = getThemeChoiceGeneration();
+    // Shared theme-choice identity: this choice makes an older Apply still
+    // saving stale, and a later Apply makes this choice stale. Previews and
+    // closing the menu change nothing.
+    const choiceGeneration = claimThemeChoice();
     // Only the newest confirmed choice may clear the pending marker, so
     // closing the menu may revert previews again once it has settled.
     const releaseSelection = () => {

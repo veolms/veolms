@@ -37,10 +37,7 @@ import {
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
-import {
-  activateCustomTheme,
-  invalidateThemeActions,
-} from "./customThemeRuntime";
+import { activateCustomTheme, claimThemeChoice } from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
   useActiveCustomTheme,
@@ -415,7 +412,7 @@ export default function SettingsJsonEditor({
     // settings intent than any palette sync still in flight, and it makes a
     // pending palette transition stale.
     claimSettingsWriteIntent();
-    const applyThemeGeneration = invalidateThemeActions();
+    const applyThemeGeneration = claimThemeChoice();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -639,7 +636,8 @@ export default function SettingsJsonEditor({
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
-  if (settingsQuery.isError) {
+  // A failed background refresh must not take away a file already open.
+  if (settingsQuery.isError && !loadedForAccount) {
     return (
       <ErrorState
         title="Could not load your settings"

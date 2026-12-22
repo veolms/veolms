@@ -9,8 +9,9 @@ export interface CustomThemeApplyOptions {
   animate?: boolean;
   origin?: ThemeRevealOrigin;
   /**
-   * Only apply when no newer theme action has happened since this value was
-   * read. A save response that arrives after a palette choice is discarded.
+   * Only apply when no newer theme choice was made since this value was
+   * claimed. A save response that arrives after a palette choice is discarded;
+   * a preview in between does not count.
    */
   expectedGeneration?: number;
 }
@@ -66,10 +67,6 @@ export function registerCustomThemeActuator(
   };
 }
 
-export function getThemeChoiceGeneration(): number {
-  return themeChoiceGeneration;
-}
-
 export function isThemeChoiceCurrent(generation: number): boolean {
   return generation === themeChoiceGeneration;
 }
@@ -79,13 +76,14 @@ export function isCustomThemeActionCurrent(generation: number): boolean {
 }
 
 /**
- * Claims a new theme action token without painting anything, so pending
- * palette transitions become stale as soon as a custom-theme Apply starts.
+ * Claims a new theme choice without painting anything, so whatever was chosen
+ * before (a palette still loading, a save still running) becomes stale as soon
+ * as the learner chooses again. Returns the token for `isThemeChoiceCurrent`.
  */
-export function invalidateThemeActions(): number {
-  themeChoiceGeneration += 1;
+export function claimThemeChoice(): number {
   themeActionGeneration += 1;
-  return themeActionGeneration;
+  themeChoiceGeneration += 1;
+  return themeChoiceGeneration;
 }
 
 /** Returns false when a newer theme action already superseded this apply. */
@@ -95,22 +93,22 @@ export function activateCustomTheme(
 ): boolean {
   if (
     options.expectedGeneration !== undefined &&
-    options.expectedGeneration !== themeActionGeneration
+    !isThemeChoiceCurrent(options.expectedGeneration)
   ) {
     return false;
   }
   // Applying a theme ends any palette preview that was on screen.
   suspended = false;
-  const generation = invalidateThemeActions();
-  actuator?.activate(snapshot, options, generation);
+  claimThemeChoice();
+  actuator?.activate(snapshot, options, themeActionGeneration);
   return true;
 }
 
 export function deactivateCustomTheme(options?: CustomThemeApplyOptions): void {
   // Leaving the custom theme also ends a preview it was suspended for.
   suspended = false;
-  const generation = invalidateThemeActions();
-  actuator?.deactivate(options, generation);
+  claimThemeChoice();
+  actuator?.deactivate(options, themeActionGeneration);
 }
 
 export function suspendCustomTheme(): void {
