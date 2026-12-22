@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { renderChrome, type ChromeData } from "../panel-chrome.ts";
+import { chromeCss, renderChrome, type ChromeData } from "../panel-chrome.ts";
 
 const parts = (current = 2): ChromeData["parts"] => [
   { kind: "notes", label: "Notes", current: current === 0 },
@@ -108,5 +109,29 @@ describe("the panel's frame", () => {
     assert.ok(!html.includes("<script"));
     assert.ok(!html.includes("<img"));
     assert.ok(html.includes("&lt;script&gt;"));
+  });
+});
+
+describe("the part colours", () => {
+  it("colours quiz yellow and notes orange, in the frame and on the tab tiles", () => {
+    assert.doesNotMatch(chromeCss, /a48ce6/i); // quiz is no longer violet
+    assert.match(chromeCss, /--tile-quiz:#E3B341/);
+    assert.match(chromeCss, /--tile-notes:#E08A3C/);
+    const tile = (name: string) =>
+      readFileSync(
+        new URL(`../../media/tiles/${name}.svg`, import.meta.url),
+        "utf8",
+      );
+    // The frame's quiz icon and the tab's tile are the same shape.
+    const quiz = renderChrome(lab({ header: { kind: "quiz", title: "Q" } }));
+    const shape = /class="tile t-quiz lg"><svg[^>]*><path d="([^"]+)"/.exec(
+      quiz,
+    )![1]!;
+    for (const theme of ["dark", "light"]) {
+      assert.ok(tile(`quiz-${theme}`).includes('fill="#E3B341"'));
+      assert.ok(tile(`quiz-${theme}`).includes(`d="${shape}"`));
+      assert.ok(tile(`notes-${theme}`).includes('fill="#E08A3C"'));
+    }
+    assert.match(shape, /^M176,232/); // the bulb
   });
 });

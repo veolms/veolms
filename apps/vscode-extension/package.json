@@ -18,6 +18,15 @@
     "onStartupFinished"
   ],
   "contributes": {
+    "icons": {
+      "veolms-logo": {
+        "description": "VeoLMS logo",
+        "default": {
+          "fontPath": "media/veolms-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {

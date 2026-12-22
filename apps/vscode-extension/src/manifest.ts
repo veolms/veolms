@@ -9,16 +9,12 @@ const FIXED_SITE_DROPS = ["addSite", "switchSite"];
 
 /** The extension's package.json for one build. */
 export function makeManifest(base: PackageJson, flavour: Flavour): object {
-  // Every ID in the base says "veolms"; the build's prefix replaces it everywhere.
+  // The base says "veolms" in IDs and file names and "VeoLMS" in names; the build's own replace them.
   const contributes = JSON.parse(
-    JSON.stringify(base.contributes).replace(/\bveolms\b/g, flavour.name),
+    JSON.stringify(base.contributes)
+      .replace(/\bveolms\b/g, flavour.name)
+      .replace(/\bVeoLMS\b/g, flavour.displayName),
   );
-  contributes.viewsContainers.activitybar[0].title = flavour.displayName;
-  // One ProCodrr icon: the side bar and the lab and quiz panels show the same mark.
-  const mark = `media/${flavour.activityIcon ?? flavour.name}.svg`;
-  contributes.viewsContainers.activitybar[0].icon = mark;
-  for (const panel of contributes.viewsContainers.panel) panel.icon = mark;
-  for (const c of contributes.commands) c.category = flavour.displayName;
 
   if (flavour.fixedSite) {
     const dropped = FIXED_SITE_DROPS.map((n) => `${flavour.name}.${n}`);

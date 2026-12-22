@@ -169,6 +169,7 @@ export function terminalLinks(
 export function createCheckTerminal(
   name: string,
   location?: vscode.TerminalOptions["location"],
+  iconPath?: vscode.Uri,
 ): CheckTerminal {
   // Loaded here so the pure parts above run under plain node in tests.
   const vs = require("vscode") as typeof vscode;
@@ -178,6 +179,7 @@ export function createCheckTerminal(
   const terminal = vs.window.createTerminal({
     name,
     ...(location ? { location } : {}),
+    ...(iconPath ? { iconPath } : {}),
     pty: {
       onDidWrite: emitter.event,
       open() {},

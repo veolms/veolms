@@ -3,6 +3,5 @@
   "publisher": "procodrr",
   "displayName": "ProCodrr",
   "description": "Open your ProCodrr courses, notes and quizzes inside the editor.",
-  "fixedSite": "https://procodrr.com",
-  "activityIcon": "procodrr-mark"
+  "fixedSite": "https://procodrr.com"
 }

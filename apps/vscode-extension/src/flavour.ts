@@ -9,8 +9,6 @@ export interface Flavour {
   description: string;
   /** The one site this build opens, or null for any site. */
   fixedSite: string | null;
-  /** The activity-bar icon file in media/ (no extension); the flavour name when absent. */
-  activityIcon?: string;
 }
 
 /** The build injects the flavour; tests and plain tsc use the VeoLMS file. */

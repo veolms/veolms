@@ -30,6 +30,7 @@ import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
 import { createOutbox } from "./outbox.ts";
 import { createLabs } from "./labs-commands.ts";
 import { createLive, describeStatus, type LiveStatus } from "./live.ts";
+import { logoFile } from "./logo.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
@@ -194,9 +195,12 @@ export async function activate(
     fixedSite,
   });
 
+  const terminalIcon = vscode.Uri.file(
+    logoFile(context.extensionUri.fsPath, FLAVOUR.name),
+  );
   // Our own terminal, made the first time a lab is checked.
   const terminal = createLazyTerminal(() =>
-    createCheckTerminal(FLAVOUR.displayName),
+    createCheckTerminal(FLAVOUR.displayName, undefined, terminalIcon),
   );
   // The learner's own server, started from the strip's "Send a request" box; it runs in the same terminal.
   const server = (myServer = createMyServer({
@@ -758,10 +762,11 @@ export async function activate(
   });
   // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
   const quizTerminal = createLazyTerminal(() =>
-    createCheckTerminal(FLAVOUR.displayName, {
-      viewColumn: vscode.ViewColumn.Beside,
-      preserveFocus: true,
-    }),
+    createCheckTerminal(
+      FLAVOUR.displayName,
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      terminalIcon,
+    ),
   );
   const quiz = createQuizView({
     api,

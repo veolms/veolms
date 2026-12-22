@@ -135,17 +135,35 @@ describe("display name", () => {
 });
 
 describe("icons", () => {
-  it("shows the ProCodrr mark in the ProCodrr build and keeps the VeoLMS icon", () => {
+  it("shows each build's own logo in the side bar and the panels", () => {
     for (const c of ["activitybar", "panel"] as const) {
-      // The panel has two containers (Lab and Quiz): both wear the mark.
-      for (const container of pro.contributes.viewsContainers[c])
-        assert.equal(container.icon, "media/procodrr-mark.svg");
-      for (const container of veo.contributes.viewsContainers[c])
-        assert.equal(container.icon, "media/veolms.svg");
+      // The panel has two containers (Lab and Quiz): both wear the logo.
+      for (const box of pro.contributes.viewsContainers[c])
+        assert.equal(box.icon, "media/procodrr.svg");
+      for (const box of veo.contributes.viewsContainers[c])
+        assert.equal(box.icon, "media/veolms.svg");
     }
-    const svg = read("../../media/procodrr-mark.svg");
-    assert.ok(svg.includes('viewBox="0 0 24 24"'));
+    const svg = read("../../media/procodrr.svg");
+    assert.ok(svg.includes('viewBox="-21.9 23.2 156 132"'));
     assert.ok(svg.includes("currentColor"));
+  });
+
+  it("names each build's logo as an icon, from a font in the repo", () => {
+    assert.deepEqual(pro.contributes.icons["procodrr-logo"].default, {
+      fontPath: "media/procodrr-icons.woff",
+      fontCharacter: "\\E001",
+    });
+    assert.equal(
+      veo.contributes.icons["veolms-logo"].default.fontPath,
+      "media/veolms-icons.woff",
+    );
+    for (const m of [pro, veo])
+      for (const i of Object.values<any>(m.contributes.icons))
+        assert.ok(
+          existsSync(new URL(`../../${i.default.fontPath}`, import.meta.url)),
+          `${m.name}: ${i.default.fontPath} is missing`,
+        );
+    assert.ok(!JSON.stringify(pro.contributes).includes("VeoLMS"));
   });
 
   it("ships every icon a manifest names", () => {
