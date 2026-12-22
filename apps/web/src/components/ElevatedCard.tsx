@@ -12,6 +12,8 @@ import type { ComponentProps, ElementType } from "react";
  *   than the application frame: its scroller takes `deepGroundClasses` and
  *   is marked `data-deep-ground` (the shell, `CoursesPage`, does both). The
  *   ground's colour is kept in `--card-ground`.
+ *   By day it is the frame's own colour: a darker one read as grey, and the
+ *   shadow is enough to lift the card.
  * - The card's fill, `--elevated-card`: that ground made one fixed step
  *   lighter, so the card is as clearly apart from the ground in every
  *   palette. The palettes space their own surface colours very differently
@@ -47,7 +49,7 @@ import type { ComponentProps, ElementType } from "react";
 export const deepGroundClasses = [
   "in-data-[content-layout=framed]:bg-(--card-ground)!",
   "in-data-[content-layout=framed]:[--card-ground:color-mix(in_srgb,var(--main-surface)_42%,var(--canvas))]",
-  "[:root[data-theme=light]_&]:supports-[color:oklch(from_white_l_c_h)]:in-data-[content-layout=framed]:[--card-ground:oklab(from_var(--main-surface)_calc(l_-_0.018)_a_b)]",
+  "[:root[data-theme=light]_&]:in-data-[content-layout=framed]:[--card-ground:var(--main-surface)]",
   "in-data-[content-layout=framed]:[--elevated-card:color-mix(in_srgb,var(--main-surface)_60%,var(--surface))]",
   "supports-[color:oklch(from_white_l_c_h)]:in-data-[content-layout=framed]:[--elevated-card:oklab(from_var(--card-ground)_calc(l_+_0.042)_a_b)]",
   "[:root[data-theme=light]_&]:supports-[color:oklch(from_white_l_c_h)]:in-data-[content-layout=framed]:[--elevated-card:oklab(from_var(--card-ground)_calc(l_+_0.03)_a_b)]",
