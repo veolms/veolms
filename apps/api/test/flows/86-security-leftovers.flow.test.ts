@@ -10,13 +10,18 @@ import "./setup/flow-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { readCourseWatchEvidence } from "../../src/modules/learning-progress/lesson-playback.repository.ts";
 import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
   type FlowApp,
 } from "./setup/flow-app.ts";
-import { createCourse, myCourseIds } from "./setup/flow-courses.ts";
+import {
+  createCourse,
+  enrollForFree,
+  myCourseIds,
+} from "./setup/flow-courses.ts";
 
 const flow: FlowApp = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -98,6 +103,63 @@ await test("a bundle that costs nothing never grants a course only staff may gra
     items: [await bundle(500)],
   });
   assert.ok(priced.status < 300, JSON.stringify(priced.body));
+});
+
+await test("time spent practising code does not count as time spent watching", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const lessonId = course.lessons[1]!.id;
+  const made = await admin.post<{ id: string }>(
+    `/v1/courses/${course.id}/coding-exercises`,
+    { lessonId, title: "Practice", kind: "function" },
+  );
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const path = `/v1/coding-exercises/${made.body.data!.id}`;
+  const written = await admin.patch<{ editable: { suiteHash: string } }>(path, {
+    statement: "Write `one()`.",
+    starterFiles: [{ path: "index.js", content: "" }],
+    solutionFiles: [{ path: "index.js", content: "const one = () => 1;" }],
+  });
+  assert.equal(written.status, 200, JSON.stringify(written.body));
+  const published = await admin.post(`${path}/publish`, {
+    suiteHash: written.body.data!.editable.suiteHash,
+    solutionPassed: true,
+    starterFailed: true,
+  });
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+
+  const { client, userId } = await signedUpLearner(flow, "practiser");
+  await enrollForFree(client, course);
+  const listed = await client.get<{ items: { assignmentId: string }[] }>(
+    `/v1/courses/${course.id}/lessons/${lessonId}/practice`,
+  );
+  const assignment = `/v1/coding-assignments/${listed.body.data!.items[0]!.assignmentId}`;
+  const opened = await client.get<{ exercise: { versionId: string } }>(
+    assignment,
+  );
+  const saved = await client.put(`${assignment}/draft`, {
+    versionId: opened.body.data!.exercise.versionId,
+    files: [{ path: "index.js", content: "// thinking" }],
+    activeSeconds: 30,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const credited = async () =>
+    (await readCourseWatchEvidence(flow.database, userId, course.id))
+      .creditedSeconds;
+  const ledger = await flow.database
+    .selectFrom("learning_daily_course_activity")
+    .select("seconds")
+    .where("user_id", "=", userId)
+    .executeTakeFirstOrThrow();
+  assert.ok(Number(ledger.seconds) > 0, "the practice was credited");
+  assert.equal(await credited(), 0);
+
+  // Watching on top of it still counts, in full.
+  await flow.database
+    .updateTable("learning_daily_course_activity")
+    .set({ seconds: Number(ledger.seconds) + 100 })
+    .where("user_id", "=", userId)
+    .execute();
+  assert.equal(await credited(), 100);
 });
 
 await flow.close();
