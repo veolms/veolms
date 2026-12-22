@@ -186,6 +186,46 @@ export function StudentDetails({
       </Suspense>
     );
 
+  if (taPanel === "make" && student)
+    return (
+      <Suspense fallback={null}>
+        <MakeTaPanel
+          learner={{
+            userId: student.id,
+            name: student.displayName,
+            username: student.username,
+            email: student.email ?? null,
+            avatarUrl: student.avatarUrl ?? null,
+          }}
+          onBack={() => setTaPanel(null)}
+          setNotice={(notice) =>
+            setNotice?.(typeof notice === "string" ? notice : notice.message)
+          }
+        />
+      </Suspense>
+    );
+
+  if (makingTeamMember && student?.email)
+    return (
+      <Suspense fallback={null}>
+        <AddMemberPanel
+          initialUser={{
+            userId: student.id,
+            name: student.displayName,
+            username: student.username,
+            email: student.email,
+            avatarUrl: student.avatarUrl ?? null,
+            isMember: false,
+            roles: [],
+          }}
+          onBack={() => setMakingTeamMember(false)}
+          setNotice={(notice) =>
+            setNotice?.(typeof notice === "string" ? notice : notice.message)
+          }
+        />
+      </Suspense>
+    );
+
   return (
     <>
       <SidePanelHeader title="Student" />
@@ -549,48 +589,6 @@ export function StudentDetails({
                   `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
                 );
               }}
-            />
-          </Suspense>
-        ) : null}
-
-        {taPanel === "make" && student ? (
-          <Suspense fallback={null}>
-            <MakeTaPanel
-              learner={{
-                userId: student.id,
-                name: student.displayName,
-                username: student.username,
-                email: student.email ?? null,
-                avatarUrl: student.avatarUrl ?? null,
-              }}
-              onClose={() => setTaPanel(null)}
-              setNotice={(notice) =>
-                setNotice?.(
-                  typeof notice === "string" ? notice : notice.message,
-                )
-              }
-            />
-          </Suspense>
-        ) : null}
-
-        {makingTeamMember && student?.email ? (
-          <Suspense fallback={null}>
-            <AddMemberPanel
-              initialUser={{
-                userId: student.id,
-                name: student.displayName,
-                username: student.username,
-                email: student.email,
-                avatarUrl: student.avatarUrl ?? null,
-                isMember: false,
-                roles: [],
-              }}
-              onClose={() => setMakingTeamMember(false)}
-              setNotice={(notice) =>
-                setNotice?.(
-                  typeof notice === "string" ? notice : notice.message,
-                )
-              }
             />
           </Suspense>
         ) : null}

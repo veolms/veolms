@@ -39,6 +39,8 @@ import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { useTeamAccess } from "../useTeamAccess";
 import { useTaAccounts } from "../../services/ta-accounts";
 import { ManageTaPanel } from "../ta/ManageTaPanel";
+import { useNewItem } from "../useNewItem";
+import { AddMemberPanel } from "./AddMemberPanel";
 import { EditRolesPanel } from "./EditRolesPanel";
 
 type Pending = { kind: "remove" | "cancel"; member: TeamMember } | null;
@@ -217,6 +219,7 @@ export function MembersTab({
   );
 
   const panel = usePanelItem("person", shown, personId);
+  const adding = useNewItem("person", canAssign, panel);
 
   const report = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -527,9 +530,11 @@ export function MembersTab({
           noun="person"
           storageKey="veolms-team-panel-width"
           wideList
-          {...panel.props}
+          {...adding.props}
         >
-          {panel.item ? (
+          {adding.isNew ? (
+            <AddMemberPanel setNotice={setNotice} />
+          ) : panel.item ? (
             panel.item.userId && taUserIds.has(panel.item.userId) ? (
               <ManageTaPanel
                 key={panel.item.userId}

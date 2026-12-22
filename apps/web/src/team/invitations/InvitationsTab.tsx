@@ -19,6 +19,8 @@ import type { ToastMessage } from "../../ToastNotification";
 import { PanelRowButton } from "../../components/PanelRowButton";
 import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { usePanelItem } from "../../components/usePanelItem";
+import { useNewItem } from "../useNewItem";
+import { InvitePanel } from "./InvitePanel";
 import { EditRolesPanel, type RolesHolder } from "../members/EditRolesPanel";
 import {
   ListSkeleton,
@@ -135,6 +137,7 @@ export function InvitationsTab({
       : invitations.filter((invitation) => invitation.status === filter);
 
   const panel = usePanelItem("invitation", shown, (item) => item.id);
+  const inviting = useNewItem("invitation", canInvite, panel);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -344,9 +347,11 @@ export function InvitationsTab({
           noun="invitation"
           storageKey="veolms-team-panel-width"
           wideList
-          {...panel.props}
+          {...inviting.props}
         >
-          {panel.item ? (
+          {inviting.isNew ? (
+            <InvitePanel />
+          ) : panel.item ? (
             panel.item.status === "pending" &&
             canInvite &&
             handles(panel.item) ? (

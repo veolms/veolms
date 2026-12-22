@@ -1,9 +1,9 @@
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { TA_DISPLAY_NAME_MAX_LENGTH, type TaAccount } from "@veolms/contracts";
 import { useId, useState } from "react";
 import { Button } from "../../components/Button";
-import { SlideOverFrame } from "../../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
+import { useSavedPanel } from "../../components/useSavedPanel";
 import {
   useCreateTaAccount,
   useTaAccountOfLearner,
@@ -32,19 +32,22 @@ const line = "border-(--border)";
  * Make a learner a TA (from their student page): a second account with its
  * own staff email and the TA role. Its sign-in codes go to this learner's
  * chats, never to that email. More roles may be given now or later.
+ * Drawn in the student's `SidePanel`, in place of their details.
  */
 export function MakeTaPanel({
   learner,
-  onClose,
+  onBack,
   onCreated,
   setNotice,
 }: {
   learner: TaLearner;
-  onClose: () => void;
+  /** Goes back to the student. */
+  onBack: () => void;
   onCreated?: (account: TaAccount) => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
   const ids = useId();
+  const panel = useSavedPanel(onBack);
   const ofMain = useTaAccountOfLearner(learner.userId);
   const create = useCreateTaAccount();
   const [email, setEmail] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function MakeTaPanel({
         message: `${account.email} is a TA account now. Its sign-in codes go to ${learner.name}'s chats.`,
       });
       onCreated?.(account);
-      onClose();
+      panel.done();
     } catch (cause) {
       setError(
         (cause as { message?: string }).message ?? "Something went wrong.",
@@ -89,27 +92,22 @@ export function MakeTaPanel({
   };
 
   return (
-    <SlideOverFrame label="Make TA" onClose={onClose} className="max-w-[560px]">
-      <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold text-(--text)">Make TA</h2>
-            <p className="mt-1 text-xs text-(--muted)">
-              A separate staff sign-in that answers learners in Discussions.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} weight="bold" />
-          </button>
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          (email !== null &&
+            trimmedEmail !== (ofMain.data?.suggestedEmail ?? "")) ||
+          displayName !== learner.name ||
+          extraRoleIds.length > 0
+        }
+        allows={panel.allows}
+        description="The TA account is not made yet. If you leave, what you filled in is lost."
+      />
+      <SidePanelHeader title="Make TA" />
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+        <p className="m-0 mb-5 text-xs text-(--muted)">
+          A separate staff sign-in that answers learners in Discussions.
+        </p>
         <p className="mb-2 text-sm font-semibold text-(--text)">Learner</p>
         <div
           className={`flex items-center gap-3 rounded-xl border bg-(--card-surface) p-3.5 ${line}`}
@@ -224,12 +222,12 @@ export function MakeTaPanel({
       </div>
 
       <div
-        className={`flex shrink-0 items-center justify-end gap-2 border-t px-6 py-4 ${line}`}
+        className={`flex shrink-0 items-center justify-end gap-2 border-t p-4 ${line}`}
       >
         <button
           type="button"
           className={secondaryButtonClassName}
-          onClick={onClose}
+          onClick={panel.cancel}
         >
           Cancel
         </button>
@@ -242,6 +240,6 @@ export function MakeTaPanel({
           {create.isPending ? "Creating…" : "Make TA"}
         </Button>
       </div>
-    </SlideOverFrame>
+    </>
   );
 }
