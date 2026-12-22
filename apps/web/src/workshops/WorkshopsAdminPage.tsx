@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import type {
   WorkshopAdminListItem,
   WorkshopAdminTab,
@@ -19,7 +19,7 @@ import type { NavigateTo } from "../routing/navigation";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
-import { MeetingDialog } from "./MeetingDialog";
+import { MeetingPanel } from "./MeetingPanel";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import { WorkshopsAdminTabs } from "./WorkshopsAdminTabs";
 import {
@@ -32,6 +32,9 @@ import {
   type LiveKind,
 } from "./LivePageParts";
 import { surfaceClass } from "./workshopHelpers";
+
+/** Tells an open meeting's panel from a workshop's. */
+const MEETING_PREFIX = "meeting:";
 
 /** One workshop, open in the panel beside the list. */
 export function workshopEditPath(workshopId: string): string {
@@ -73,20 +76,21 @@ export function WorkshopsAdminPage({
   const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
   const [search, setSearch] = useState("");
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
-  // null: closed; "new": a new meeting; otherwise the meeting shown.
-  const [meeting, setMeeting] = useState<string | null>(null);
-
   // Opening adds a step for Back; moving on and closing replace it.
   const navigate = useNavigate();
-  const showWorkshop = (id: string | null) =>
-    void navigate(
-      id === null
-        ? "/workshops"
-        : id === "create"
-          ? "/workshops/new"
-          : workshopEditPath(id),
-      { replace: openWorkshop !== null, state: withKeepScroll(null) },
-    );
+  const [searchParams] = useSearchParams();
+  // "new" for a new one; a workshop has an address of its own.
+  const meeting = openWorkshop ? null : searchParams.get("meeting");
+  const show = (path: string) =>
+    void navigate(path, {
+      replace: Boolean(openWorkshop ?? meeting),
+      state: withKeepScroll(null),
+    });
+  const close = () => show("/workshops");
+  const showWorkshop = (id: string) =>
+    show(id === "create" ? "/workshops/new" : workshopEditPath(id));
+  const showMeeting = (id: string) =>
+    show(`/workshops?meeting=${encodeURIComponent(id)}`);
   // A new workshop is made by its first save, while it is typed: from then
   // on it has an address of its own, but its form is still the same one.
   const [madeHere, setMadeHere] = useState<{ id: string | null; n: number }>({
@@ -96,19 +100,21 @@ export function WorkshopsAdminPage({
   if (openWorkshop === "create" && madeHere.id !== null)
     setMadeHere({ id: null, n: madeHere.n + 1 });
   const newFormId = `new-${madeHere.n}`;
-  const panelId =
+  const workshopPanelId =
     openWorkshop === "create" || (openWorkshop && openWorkshop === madeHere.id)
       ? newFormId
       : openWorkshop;
 
+  const openNewMeeting = () => {
+    setKind("meetings");
+    showMeeting("new");
+  };
   const openCreate = () => {
     setKind("workshops");
     showWorkshop("create");
   };
-  const openItem = (workshop: WorkshopAdminListItem) =>
-    workshop.kind === "meeting"
-      ? setMeeting(workshop.id)
-      : showWorkshop(workshop.id);
+  const openItem = (item: WorkshopAdminListItem) =>
+    item.kind === "meeting" ? showMeeting(item.id) : showWorkshop(item.id);
 
   if (!isAuthReady) {
     return (
@@ -125,12 +131,15 @@ export function WorkshopsAdminPage({
     return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
   }
 
-  const workshops = kind === "workshops" && list.data ? list.data.items : [];
-  const openIndex = workshops.findIndex(({ id }) => id === openWorkshop);
+  const items = list.data?.items ?? [];
+  const openIndex = items.findIndex(
+    ({ id }) => id === (openWorkshop ?? meeting),
+  );
   const stepTo = (index: number) => {
-    const workshop = workshops[index];
-    if (workshop) showWorkshop(workshop.id);
+    const item = items[index];
+    if (item) openItem(item);
   };
+  const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
   return (
     <main className={LIVE_PAGE_CLASS} aria-labelledby="workshops-page-title">
@@ -146,7 +155,7 @@ export function WorkshopsAdminPage({
             <>
               <Button
                 variant={kind === "meetings" ? "primary" : "quiet"}
-                onClick={() => setMeeting("new")}
+                onClick={openNewMeeting}
               >
                 <VideoCamera size={16} weight="bold" />
                 New meeting
@@ -224,38 +233,46 @@ export function WorkshopsAdminPage({
           </div>
         ) : (
           <WorkshopsAdminList
-            items={list.data?.items ?? []}
+            items={items}
             tab={tab}
             isLoading={list.isLoading}
             canManage={canManage}
-            openId={openWorkshop}
+            openId={openWorkshop ?? meeting}
             onOpen={openItem}
             onCreate={canManage ? openCreate : undefined}
-            onNewMeeting={canManage ? () => setMeeting("new") : undefined}
+            onNewMeeting={canManage ? openNewMeeting : undefined}
           />
         )}
       </section>
 
       <SidePanel
-        itemId={panelId}
-        noun="workshop"
+        itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
+        noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
-        onClose={() => showWorkshop(null)}
+        onClose={close}
         onReopen={(id) =>
-          showWorkshop(id === newFormId ? (madeHere.id ?? "create") : id)
+          id.startsWith(MEETING_PREFIX)
+            ? showMeeting(id.slice(MEETING_PREFIX.length))
+            : showWorkshop(id === newFormId ? (madeHere.id ?? "create") : id)
         }
         step={
-          openWorkshop === "create"
+          openWorkshop === "create" || meeting === "new"
             ? undefined
             : {
                 hasPrev: openIndex > 0,
-                hasNext: openIndex >= 0 && openIndex < workshops.length - 1,
+                hasNext: openIndex >= 0 && openIndex < items.length - 1,
                 onPrev: () => stepTo(openIndex - 1),
                 onNext: () => stepTo(openIndex + 1),
               }
         }
       >
-        {openWorkshop ? (
+        {showsMeeting ? (
+          <MeetingPanel
+            key={meeting}
+            meetingId={meeting}
+            onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
+          />
+        ) : openWorkshop ? (
           <Suspense
             fallback={
               <>
@@ -268,7 +285,7 @@ export function WorkshopsAdminPage({
             }
           >
             <WorkshopForm
-              key={panelId}
+              key={workshopPanelId}
               workshopId={openWorkshop}
               onCreated={(id) => {
                 setMadeHere((current) => ({ ...current, id }));
@@ -276,18 +293,12 @@ export function WorkshopsAdminPage({
                 setWorkshopTab("drafts");
                 beneathBackEntry(() => showWorkshop(id));
               }}
-              onDone={() => beneathBackEntry(() => showWorkshop(null))}
+              onDone={() => beneathBackEntry(close)}
               setNotice={setNotice}
             />
           </Suspense>
         ) : null}
       </SidePanel>
-
-      <MeetingDialog
-        open={meeting !== null}
-        meetingId={meeting === "new" ? null : meeting}
-        onClose={() => setMeeting(null)}
-      />
     </main>
   );
 }
