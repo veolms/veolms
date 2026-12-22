@@ -32,27 +32,76 @@ export function makeRunDir(baseDir, now = new Date()) {
 const WINDOWS = process.platform === "win32";
 const SILENT_MS = 15 * 60_000; // far longer than any single test takes, even on a busy machine
 const GRACE_MS = 45_000; // Playwright must close its web servers itself; a stuck worker delays that
+const LEFTOVER_MS = 5000;
 const running = new Set();
 let stopping = false;
 
+const families = new Map(); // a command being stopped -> every process it had started by then
+
 // Stops a command and everything it started. Off Windows it first asks, like Ctrl+C does, so
-// Playwright can close its browsers and servers.
+// Playwright can close its browsers and servers. Windows has no such way to ask.
 function stopTree(child) {
   if (WINDOWS) {
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
     return;
   }
-  signalGroup(child, "SIGINT");
-  setTimeout(() => signalGroup(child, "SIGKILL"), GRACE_MS).unref();
+  if (families.has(child)) return;
+  families.set(child, descendants(child.pid));
+  signal(-child.pid, "SIGINT");
+  setTimeout(() => signal(-child.pid, "SIGKILL"), GRACE_MS).unref();
 }
 
-function signalGroup(child, signal) {
-  if (WINDOWS) return;
+function signal(pid, name) {
   try {
-    process.kill(-child.pid, signal);
+    process.kill(pid, name);
   } catch {
     // Already gone.
   }
+}
+
+const processes = () =>
+  (spawnSync("ps", ["-eo", "pid=,ppid=,stat=,lstart="]).stdout ?? "")
+    .toString()
+    .split("\n")
+    .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/))
+    .filter((m) => m && !m[3].startsWith("Z"))
+    .map(([, pid, ppid, , started]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      started,
+    }));
+
+function descendants(pid) {
+  const all = processes();
+  const found = [];
+  const queue = [pid];
+  while (queue.length > 0) {
+    const parent = queue.shift();
+    for (const p of all.filter((other) => other.ppid === parent)) {
+      found.push(p);
+      queue.push(p.pid);
+    }
+  }
+  return found;
+}
+
+// After the command itself ended: what it left behind, also in a process group of its own, is
+// asked, then forced. The start time tells a leftover from a new process with the same number.
+async function clearFamily(child) {
+  const family = families.get(child) ?? [];
+  families.delete(child);
+  const left = () => {
+    const now = processes();
+    return family.filter((p) =>
+      now.some((q) => q.pid === p.pid && q.started === p.started),
+    );
+  };
+  for (const p of left()) signal(p.pid, "SIGINT");
+  const end = Date.now() + LEFTOVER_MS;
+  while (left().length > 0 && Date.now() < end)
+    await new Promise((r) => setTimeout(r, 200));
+  for (const p of left()) signal(p.pid, "SIGKILL");
+  signal(-child.pid, "SIGKILL"); // anything its group started while it was stopping
 }
 
 // For Ctrl+C or a kill of this tool: nothing it started may live on.
@@ -60,7 +109,7 @@ export function stopEverything() {
   stopping = true;
   if (running.size === 0) process.exit(130);
   for (const child of running) stopTree(child);
-  setTimeout(() => process.exit(130), GRACE_MS + 1000);
+  setTimeout(() => process.exit(130), GRACE_MS + 2 * LEFTOVER_MS);
 }
 
 export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
@@ -88,9 +137,9 @@ export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
         stopTree(child);
       }
     }, tick);
-    const done = (code, message) => {
+    const done = async (code, message) => {
+      if (families.has(child)) await clearFamily(child);
       running.delete(child);
-      if (stopped || stopping) signalGroup(child, "SIGKILL"); // whatever ignored the first ask
       if (message) fs.appendFileSync(log, `\n${message}\n`);
       if (stopping) {
         if (running.size === 0) process.exit(130);
@@ -124,13 +173,21 @@ const tail = (log, n) =>
         .join("\n")
     : "";
 
-const readJsonLines = (file) =>
+// A forced stop can cut a results file off in the middle, so what cannot be read counts as absent.
+const parse = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+export const readJson = (file) =>
+  fs.existsSync(file) ? parse(fs.readFileSync(file, "utf8")) : null;
+
+export const readJsonLines = (file) =>
   fs.existsSync(file)
-    ? fs
-        .readFileSync(file, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
+    ? fs.readFileSync(file, "utf8").split("\n").map(parse).filter(Boolean)
     : [];
 
 export function journeyFailures(report, repoRoot) {
@@ -216,11 +273,7 @@ async function runGroup(
         log,
       },
     ));
-    if (fs.existsSync(json))
-      failures = journeyFailures(
-        JSON.parse(fs.readFileSync(json, "utf8")),
-        repoRoot,
-      );
+    failures = journeyFailures(readJson(json) ?? {}, repoRoot);
   } else {
     const g = { extra: [], ...config };
     const cwd = path.join(repoRoot, g.dir);
