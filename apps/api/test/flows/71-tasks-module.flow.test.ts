@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
+import type {
+  TaskDetailResponse,
+  TaskListResponse,
+  TaskStatsResponse,
+} from "@veolms/contracts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 
 import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
@@ -607,6 +611,70 @@ await test("the daily reminder tells each assignee their open tasks, once a day"
   assert.equal(evePayload.deepLink, "/tasks");
 
   assert.equal(await reminders.run(flow.database, at), 0, "once a day");
+});
+
+await test("Manual review is open, never stuck, and only Done tells the giver", async () => {
+  const title = "Test me by hand";
+  const made = await makeTask(ann.client, {
+    title,
+    assigneeId: bob.userId,
+    dueOn: "2020-01-01",
+  });
+  const move = async (status: string) =>
+    ok<TaskDetailResponse>(
+      await bob.client.patch(`/v1/tasks/${made.task.id}`, { status }),
+    );
+  const listed = async (query: string) =>
+    ok<TaskListResponse>(await bob.client.get(`/v1/tasks?${query}`)).items.some(
+      (task) => task.id === made.task.id,
+    );
+  const stats = async () =>
+    ok<TaskStatsResponse>(await bob.client.get("/v1/tasks/stats"));
+  const bobRow = async () =>
+    ok<TaskStatsResponse>(
+      await admin.get("/v1/tasks/stats?scope=team"),
+    ).people!.find((row) => row.person.id === bob.userId)!;
+
+  await move("doing");
+  const before = await stats();
+  const rowBefore = await bobRow();
+  const review = await move("review");
+  assert.equal(review.task.status, "review");
+  const after = await stats();
+  assert.equal(after.review, before.review + 1);
+  assert.equal(after.doing, before.doing - 1);
+  assert.equal(after.done, before.done);
+  assert.equal(after.overdue, before.overdue, "still overdue");
+  const rowAfter = await bobRow();
+  assert.equal(rowAfter.review, rowBefore.review + 1);
+  assert.equal(rowAfter.overdue, rowBefore.overdue);
+
+  // Sat there for long: only Doing gets stuck.
+  await flow.database
+    .updateTable("tasks")
+    .set({ status_changed_at: new Date("2020-01-01T00:00:00Z") })
+    .where("id", "=", made.task.id)
+    .execute();
+  assert.equal(await listed("status=open"), true);
+  assert.equal(await listed("status=review"), true);
+  assert.equal(await listed("overdue=1"), true);
+  assert.equal(await listed("stuck=1"), false);
+  assert.equal((await stats()).stuck, after.stuck);
+  assert.equal(
+    ok<TaskDetailResponse>(await bob.client.get(`/v1/tasks/${made.task.id}`))
+      .task.stuck,
+    false,
+  );
+  assert.ok(review.events.some((event) => event.to === "Manual review"));
+  assert.equal((await notes("task.done", ann.userId, title)).length, 0);
+
+  assert.equal((await move("doing")).task.status, "doing");
+  await move("review");
+  assert.equal((await notes("task.done", ann.userId, title)).length, 0);
+  const done = await move("done");
+  assert.equal(done.task.status, "done");
+  assert.equal((await notes("task.done", ann.userId, title)).length, 1);
+  assert.equal(await listed("status=open"), false);
 });
 
 await flow.close();

@@ -253,4 +253,20 @@ await test("deleting a task takes its chip off the message", async () => {
   assert.equal((await ann.client.get(`/v1/tasks/${made.task.id}`)).status, 404);
 });
 
+await test("a task in Manual review shows on its chip and still counts as open", async () => {
+  const said = await say("Test the signup form");
+  const before = await openCount();
+  const made = ok<TaskDetailResponse>(
+    await ann.client.post("/v1/tasks/from-message", {
+      roomId: room,
+      seq: said.seq,
+      assigneeId: bob.userId,
+    }),
+    201,
+  );
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "review" }));
+  assert.equal((await chipOf(said.seq))?.status, "review");
+  assert.equal(await openCount(), before + 1);
+});
+
 await flow.close();
