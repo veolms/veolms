@@ -60,7 +60,8 @@ anything else.
   that is older than 15 minutes, so a ticket can't be pushed at an academy that
   never asked.
 - Tickets are single use and bound to the academy's domain.
-- The academy locks setup the moment the owner exists, so a second ticket does nothing.
+- A second ticket can't make a second account (`ADMIN_EXISTS`). Setup started on the
+  setup page stays open after the owner exists, until storage is done or skipped.
 
 ## Not covered here
 
