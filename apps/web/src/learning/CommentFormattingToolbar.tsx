@@ -243,7 +243,7 @@ export function CommentFormattingToolbar({
           title={toolsOpen ? "Hide formatting" : "Show formatting"}
           aria-expanded={toolsOpen}
           onClick={() => setToolsOpen((open) => !open)}
-          className="ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+          className="relative tap-area ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
         >
           <CaretRight
             size={15}

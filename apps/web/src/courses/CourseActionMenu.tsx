@@ -418,7 +418,7 @@ export function CourseActionMenu({
         <button
           type="button"
           ref={menuButtonRef}
-          className={`group/action relative isolate flex ${triggerClassName} items-center justify-center overflow-visible rounded-full text-(--text-secondary) focus-visible:outline-none!`}
+          className={`group/action relative tap-area isolate flex ${triggerClassName} items-center justify-center overflow-visible rounded-full text-(--text-secondary) focus-visible:outline-none!`}
           aria-label={ariaLabel}
           aria-haspopup="menu"
           aria-expanded={open}
