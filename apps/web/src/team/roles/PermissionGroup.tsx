@@ -91,7 +91,7 @@ export function PermissionGroup({
       {open ? (
         <ul
           id={panelId}
-          className="m-0 grid list-none gap-x-6 gap-y-1 border-t border-(--border) px-4 py-3 sm:grid-cols-2"
+          className="m-0 grid list-none gap-x-6 gap-y-1 border-t border-(--border) px-4 py-3 @md:grid-cols-2"
         >
           {entries.map((entry) => {
             const checked = selected.has(entry.key);

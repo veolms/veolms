@@ -252,6 +252,7 @@ export function WorkshopsAdminPage({
         itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
         noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
+        wideList
         onClose={close}
         onReopen={(id) =>
           id.startsWith(MEETING_PREFIX)

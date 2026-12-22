@@ -387,11 +387,11 @@ export function RoleEditorPanel({
 
       {/* Footer */}
       <div
-        className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
+        className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t p-4 ${line}`}
       >
         {readOnly ? (
-          <span className="flex items-center gap-1.5 text-xs text-(--muted)">
-            <LockSimple size={13} />
+          <span className="flex basis-full items-center gap-1.5 text-xs text-(--muted)">
+            <LockSimple size={13} className="shrink-0" />
             {existing?.name.toLowerCase() === "admin"
               ? "Admin always holds every permission"
               : existing?.isSystem
@@ -417,7 +417,7 @@ export function RoleEditorPanel({
             of {TOTAL} permissions
           </span>
         )}
-        <div className="flex shrink-0 gap-2">
+        <div className="ml-auto flex shrink-0 gap-2">
           {readOnly ? (
             <>
               <Button
