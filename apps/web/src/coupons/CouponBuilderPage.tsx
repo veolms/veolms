@@ -11,6 +11,7 @@ import { DiceFiveIcon as DiceFive } from "@phosphor-icons/react/DiceFive";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Button } from "../components/Button";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ThemedSelect } from "../ThemedSelect";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
@@ -72,7 +73,7 @@ function isSafeReturnPath(path: string | null): path is string {
 }
 
 function RequiredMark() {
-  return <span className="text-(--accent)"> *</span>;
+  return <span className="text-(--accent-ink,var(--accent))"> *</span>;
 }
 
 function FieldLabel({
@@ -96,37 +97,6 @@ function FieldLabel({
 }
 
 const fieldClass = `${inputClass} h-11 rounded-xl`;
-
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
-        checked
-          ? "bg-(--accent)"
-          : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-          checked ? "translate-x-5" : "translate-x-0"
-        }`}
-      />
-    </button>
-  );
-}
 
 export function CouponBuilderPage({
   couponId,
@@ -633,7 +603,7 @@ export function CouponBuilderPage({
 
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <Switch
+              <ToggleSwitch
                 checked={hasUsageLimit}
                 onChange={setHasUsageLimit}
                 label="Set usage limit"
@@ -704,7 +674,7 @@ export function CouponBuilderPage({
                     return (
                       <span
                         key={courseId}
-                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--accent)/40 bg-(--accent)/12 py-1 pl-3 pr-1.5 text-xs font-semibold text-(--accent)"
+                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--accent)/40 bg-(--accent)/12 py-1 pl-3 pr-1.5 text-xs font-semibold text-(--accent-ink,var(--accent))"
                       >
                         <span className="truncate">{label}</span>
                         <button

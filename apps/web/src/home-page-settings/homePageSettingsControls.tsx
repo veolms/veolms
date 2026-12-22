@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
 import { elevatedCardClasses } from "../components/ElevatedCard";
+import { ToggleSwitch as Switch } from "../components/ToggleSwitch";
+
+export { Switch };
 // The same surface and field treatment the other admin pages (coupons,
 // orders) use, so this page reads as part of the same workspace.
 export const surfaceClass = `${elevatedCardClasses} text-(--text)`;
@@ -10,40 +13,6 @@ export const fieldClass =
 
 export const insetRowClass =
   "rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_55%,var(--surface))]";
-
-export function Switch({
-  checked,
-  onChange,
-  label,
-  className = "",
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-  /** Added to the switch (a larger touch area, say). */
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${
-        checked
-          ? "bg-(--accent)"
-          : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"
-      } ${className}`}
-    >
-      <span
-        className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-          checked ? "translate-x-5" : "translate-x-0"
-        }`}
-      />
-    </button>
-  );
-}
 
 /**
  * One block of the home page: what it is, whether it is shown (when it can
@@ -133,7 +102,9 @@ export function TextField({
       <div className="mb-1.5 flex items-baseline justify-between gap-3">
         <label htmlFor={id} className="text-[13px] font-medium text-(--text)">
           {label}
-          {required ? <span className="text-(--accent)"> *</span> : null}
+          {required ? (
+            <span className="text-(--accent-ink,var(--accent))"> *</span>
+          ) : null}
         </label>
         <span className="text-xs text-(--muted) tabular-nums">
           {value.length}/{maxLength}

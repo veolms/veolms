@@ -13,6 +13,7 @@ import {
 } from "@veolms/contracts";
 import { useId, useMemo, useState, type ReactNode } from "react";
 
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import { Button } from "../components/Button";
 import { SlideOverFrame } from "../components/SlideOverPanel";
 import { useExtendCourseAccess } from "../services/access";
@@ -161,7 +162,7 @@ export function ExtendValidityPanel({
       >
         <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
           <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent)">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <CalendarPlus size={20} weight="duotone" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
@@ -195,7 +196,7 @@ export function ExtendValidityPanel({
               <ValidityCard
                 label="Started"
                 icon={<CalendarBlank size={15} aria-hidden="true" />}
-                tone="text-(--accent)"
+                tone="text-(--accent-ink,var(--accent))"
                 value={formatAccessDate(start)}
                 note="Enrolled on"
               />
@@ -238,7 +239,7 @@ export function ExtendValidityPanel({
                 size={22}
                 weight="bold"
                 aria-hidden="true"
-                className="mt-0.5 shrink-0 text-(--accent)"
+                className="mt-0.5 shrink-0 text-(--accent-ink,var(--accent))"
               />
               <div className="min-w-0">
                 <p className="m-0 text-sm font-semibold text-(--text)">
@@ -273,7 +274,7 @@ export function ExtendValidityPanel({
                           setUnit(pick.unit);
                           setError(null);
                         }}
-                        className="h-9 rounded-lg bg-(--surface-strong) px-3.5 text-[0.82rem] font-semibold text-(--text-secondary) ring-1 ring-(--border) transition-colors ring-inset hover:text-(--text) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--accent) aria-pressed:ring-(--accent)/60"
+                        className="h-9 rounded-lg bg-(--surface-strong) px-3.5 text-[0.82rem] font-semibold text-(--text-secondary) ring-1 ring-(--border) transition-colors ring-inset hover:text-(--text) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--accent-ink,var(--accent)) aria-pressed:ring-(--accent)/60"
                       >
                         {pick.label}
                       </button>
@@ -324,7 +325,7 @@ export function ExtendValidityPanel({
                 aria-live="polite"
                 className="rounded-2xl border border-(--accent)/40 bg-(--accent)/8 p-4"
               >
-                <p className="m-0 text-xs font-semibold text-(--accent)">
+                <p className="m-0 text-xs font-semibold text-(--accent-ink,var(--accent))">
                   New expiry
                 </p>
                 {newEnd ? (
@@ -339,7 +340,7 @@ export function ExtendValidityPanel({
                             size={15}
                             weight="bold"
                             aria-label="becomes"
-                            className="text-(--accent)"
+                            className="text-(--accent-ink,var(--accent))"
                           />
                         </>
                       ) : null}
@@ -378,19 +379,12 @@ export function ExtendValidityPanel({
                   : "Sends the new expiry date to the student"}
               </span>
             </label>
-            <button
+            <ToggleSwitch
               id={notifyId}
-              type="button"
-              role="switch"
-              aria-checked={notify}
-              onClick={() => setNotify((value) => !value)}
-              className="relative h-6 w-11 shrink-0 rounded-full bg-(--surface-strong) ring-1 ring-(--border) transition-colors ring-inset aria-checked:bg-(--accent) aria-checked:ring-(--accent)"
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${notify ? "translate-x-5" : ""}`}
-              />
-            </button>
+              label="Notify student by email"
+              checked={notify}
+              onChange={setNotify}
+            />
           </div>
 
           {error ? (
@@ -409,7 +403,7 @@ export function ExtendValidityPanel({
               setLifetime((value) => !value);
               setError(null);
             }}
-            className="text-sm font-semibold text-(--accent) hover:underline"
+            className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             {lifetime ? "Set an end date instead" : "Set no expiry instead"}
           </button>

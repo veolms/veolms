@@ -233,7 +233,7 @@ function ContextMenuSwitchItem({
 
 /** See `DropdownMenuSwitchItem` in dropdown-menu.tsx. */
 const switchClasses =
-  "ml-auto flex h-5 w-8.5 shrink-0 items-center rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] p-0.5 transition-colors duration-150 [[data-checked]>&]:bg-(--accent)";
+  "ml-auto flex h-5 w-8.5 shrink-0 items-center rounded-full bg-(--switch-off-track) p-0.5 transition-colors duration-150 [[data-checked]>&]:bg-(--accent)";
 const switchKnobClasses =
   "block size-4 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.28)] transition-transform duration-150 [[data-checked]_&]:translate-x-3.5 [[data-checked]_&]:bg-(--on-accent,#fff) motion-reduce:transition-none";
 

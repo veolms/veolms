@@ -176,10 +176,10 @@ export function MultiSelectFilter({
               onClick={() =>
                 setDraft({ ...draft, mode: excluding ? "include" : "exclude" })
               }
-              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${excluding ? "bg-(--accent)" : "bg-[color-mix(in_srgb,var(--text)_22%,transparent)]"}`}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${excluding ? "bg-(--accent)" : "bg-(--switch-off-track)"}`}
             >
               <span
-                className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform ${excluding ? "translate-x-4" : ""}`}
+                className={`absolute top-0.5 left-0.5 size-4 rounded-full shadow transition-transform ${excluding ? "translate-x-4 bg-(--on-accent)" : "bg-white"}`}
               />
             </button>
           </span>
@@ -261,7 +261,7 @@ export function MultiSelectFilter({
                       <button
                         type="button"
                         onClick={() => setGroup(group, !allOn)}
-                        className="rounded px-1 text-xs font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
+                        className="rounded px-1 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
                       >
                         {allOn ? "Clear" : "Select all"}
                       </button>
@@ -306,7 +306,7 @@ export function MultiSelectFilter({
         <button
           type="button"
           onClick={() => setDraft(defaultValue)}
-          className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Reset
         </button>
