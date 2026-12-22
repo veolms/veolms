@@ -1448,23 +1448,16 @@ export function Conversation({
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="z-250 bg-black/40"
-          onClick={() => setDialog(null)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setDialog(null);
-          }}
+          className="bg-black/40"
+          onClose={() => setDialog(null)}
         >
-          <div onClick={(event) => event.stopPropagation()}>
-            <EmojiPanel
-              className="w-[min(22rem,90vw)]"
-              onPick={(emoji) => {
-                onAction(`react:${emoji}`, dialog.message);
-                setDialog(null);
-              }}
-            />
-          </div>
+          <EmojiPanel
+            className="w-[min(22rem,90vw)]"
+            onPick={(emoji) => {
+              onAction(`react:${emoji}`, dialog.message);
+              setDialog(null);
+            }}
+          />
         </ModalOverlay>
       ) : null}
       {forwarding ? (

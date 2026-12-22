@@ -20,7 +20,21 @@ export const CHAT_SHORTCUTS: Array<{ keys: string[]; label: string }> = [
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const mac = useShortcutPlatform() === "mac";
   return (
-    <ChatDialog title="Keyboard shortcuts" onClose={onClose}>
+    <ChatDialog
+      title="Keyboard shortcuts"
+      onClose={onClose}
+      footer={
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-5 font-semibold text-(--accent-ink)"
+          >
+            Close
+          </button>
+        </div>
+      }
+    >
       <ul className="m-0 grid list-none gap-2 p-0">
         {CHAT_SHORTCUTS.map((shortcut) => (
           <li
@@ -47,15 +61,6 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ul>
-      <div className="mt-5 flex justify-end">
-        <button
-          type="button"
-          onClick={onClose}
-          className="h-10 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-5 font-semibold text-(--accent-ink)"
-        >
-          Close
-        </button>
-      </div>
     </ChatDialog>
   );
 }

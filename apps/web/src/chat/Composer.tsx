@@ -234,6 +234,7 @@ export const Composer = forwardRef<
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiPanelRef = useRef<HTMLDivElement>(null);
   const [emojiQuery, setEmojiQuery] = useState<EmojiTrigger | null>(null);
   const emojiSpanRef = useRef<EmojiTrigger | null>(null);
   const emojiRequestRef = useRef(0);
@@ -508,6 +509,34 @@ export const Composer = forwardRef<
       live = false;
     };
   }, [emojiQuery, emojiOpen, mentionQuery]);
+
+  // The emoji panel closes like a menu: Escape, wherever the focus is, and
+  // a press outside it.
+  useEffect(() => {
+    if (!emojiOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setEmojiOpen(false);
+      textareaRef.current?.focus();
+    };
+    const onPress = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        !emojiPanelRef.current?.contains(target) &&
+        !target.closest("[data-emoji-toggle]")
+      )
+        setEmojiOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPress, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPress, true);
+    };
+  }, [emojiOpen]);
 
   const lastEditedRef = useRef<ChatMessage | null>(null);
   useEffect(() => {
@@ -1058,6 +1087,7 @@ export const Composer = forwardRef<
 
       {emojiOpen ? (
         <EmojiPanel
+          ref={emojiPanelRef}
           // WhatsApp: the panel spans the chat above the message box.
           className="absolute inset-x-2 bottom-full z-40 mb-2"
           onPick={(emoji) => {
@@ -1083,6 +1113,7 @@ export const Composer = forwardRef<
       className={cn(iconButton, emojiOpen && "text-(--accent-ink)")}
       aria-label="Emoji"
       aria-expanded={emojiOpen}
+      data-emoji-toggle
       onClick={() => {
         clearEmojiQuery();
         setEmojiOpen((open) => !open);
@@ -1507,10 +1538,7 @@ export const Composer = forwardRef<
           )}
         >
           <div
-            className={cn(
-              "flex items-end gap-1",
-              isLongText ? "order-2" : "",
-            )}
+            className={cn("flex items-end gap-1", isLongText ? "order-2" : "")}
           >
             {onSendFirst ? null : (
               <DropdownMenu
@@ -1518,10 +1546,7 @@ export const Composer = forwardRef<
                   if (open) void preloadMediaScreen().catch(() => {});
                 }}
               >
-                <DropdownMenuTrigger
-                  className={iconButton}
-                  aria-label="Attach"
-                >
+                <DropdownMenuTrigger className={iconButton} aria-label="Attach">
                   <Plus size={24} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -1537,12 +1562,7 @@ export const Composer = forwardRef<
                         "bg-[#007bfc]",
                         mediaInputRef,
                       ],
-                      [
-                        "Document",
-                        FileText,
-                        "bg-[#7f66ff]",
-                        documentInputRef,
-                      ],
+                      ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
                       ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
                       ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
                     ] as const
@@ -1570,7 +1590,9 @@ export const Composer = forwardRef<
             {emojiButton}
           </div>
           {messageBox}
-          <div className={cn("flex items-end", isLongText && "order-3 ml-auto")}>
+          <div
+            className={cn("flex items-end", isLongText && "order-3 ml-auto")}
+          >
             {canSend ||
             editing ||
             slowLeft > 0 ||
