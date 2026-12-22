@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { useNavigate } from "react-router";
 import type {
   WorkshopAdminListItem,
   WorkshopAdminTab,
@@ -8,11 +9,14 @@ import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamer
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { SidePanel, SidePanelHeader } from "../components/SidePanel";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useWorkshopsAdminList } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
+import { withKeepScroll } from "../shell/applicationScroll";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
 import { MeetingDialog } from "./MeetingDialog";
@@ -29,20 +33,27 @@ import {
 } from "./LivePageParts";
 import { surfaceClass } from "./workshopHelpers";
 
-export const WORKSHOPS_ADMIN_PATH = "/workshops";
-
-/** The editor of one workshop. */
+/** One workshop, open in the panel beside the list. */
 export function workshopEditPath(workshopId: string): string {
   return `/workshops/${workshopId}/edit`;
 }
 
+// The form brings the text editor; learners share this page's code.
+const WorkshopForm = lazy(() =>
+  import("./WorkshopForm").then((module) => ({ default: module.WorkshopForm })),
+);
+
 export interface WorkshopsAdminPageProps {
+  /** The workshop open in the panel, "create" for a new one. */
+  openWorkshop?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
 export function WorkshopsAdminPage({
+  openWorkshop = null,
   onNavigatePage,
+  setNotice,
 }: WorkshopsAdminPageProps) {
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((state) => state.user);
@@ -54,7 +65,9 @@ export function WorkshopsAdminPage({
   );
   const canManage = Boolean(user && can("workshop.manage"));
 
-  const [kind, setKind] = useState<LiveKind>("meetings");
+  const [kind, setKind] = useState<LiveKind>(
+    openWorkshop ? "workshops" : "meetings",
+  );
   const [workshopTab, setWorkshopTab] =
     useState<Exclude<WorkshopAdminTab, "meetings">>("upcoming");
   const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
@@ -63,11 +76,39 @@ export function WorkshopsAdminPage({
   // null: closed; "new": a new meeting; otherwise the meeting shown.
   const [meeting, setMeeting] = useState<string | null>(null);
 
-  const openCreate = () => onNavigatePage?.("/workshops/new");
-  const openWorkshop = (workshop: WorkshopAdminListItem) =>
+  // Opening adds a step for Back; moving on and closing replace it.
+  const navigate = useNavigate();
+  const showWorkshop = (id: string | null) =>
+    void navigate(
+      id === null
+        ? "/workshops"
+        : id === "create"
+          ? "/workshops/new"
+          : workshopEditPath(id),
+      { replace: openWorkshop !== null, state: withKeepScroll(null) },
+    );
+  // A new workshop is made by its first save, while it is typed: from then
+  // on it has an address of its own, but its form is still the same one.
+  const [madeHere, setMadeHere] = useState<{ id: string | null; n: number }>({
+    id: null,
+    n: 0,
+  });
+  if (openWorkshop === "create" && madeHere.id !== null)
+    setMadeHere({ id: null, n: madeHere.n + 1 });
+  const newFormId = `new-${madeHere.n}`;
+  const panelId =
+    openWorkshop === "create" || (openWorkshop && openWorkshop === madeHere.id)
+      ? newFormId
+      : openWorkshop;
+
+  const openCreate = () => {
+    setKind("workshops");
+    showWorkshop("create");
+  };
+  const openItem = (workshop: WorkshopAdminListItem) =>
     workshop.kind === "meeting"
       ? setMeeting(workshop.id)
-      : onNavigatePage?.(workshopEditPath(workshop.id));
+      : showWorkshop(workshop.id);
 
   if (!isAuthReady) {
     return (
@@ -80,9 +121,16 @@ export function WorkshopsAdminPage({
     );
   }
 
-  if (!canRead) {
+  if (!canRead || (openWorkshop === "create" && !canManage)) {
     return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
   }
+
+  const workshops = kind === "workshops" && list.data ? list.data.items : [];
+  const openIndex = workshops.findIndex(({ id }) => id === openWorkshop);
+  const stepTo = (index: number) => {
+    const workshop = workshops[index];
+    if (workshop) showWorkshop(workshop.id);
+  };
 
   return (
     <main className={LIVE_PAGE_CLASS} aria-labelledby="workshops-page-title">
@@ -180,12 +228,60 @@ export function WorkshopsAdminPage({
             tab={tab}
             isLoading={list.isLoading}
             canManage={canManage}
-            onOpen={openWorkshop}
+            openId={openWorkshop}
+            onOpen={openItem}
             onCreate={canManage ? openCreate : undefined}
             onNewMeeting={canManage ? () => setMeeting("new") : undefined}
           />
         )}
       </section>
+
+      <SidePanel
+        itemId={panelId}
+        noun="workshop"
+        storageKey="veolms-live-panel-width"
+        onClose={() => showWorkshop(null)}
+        onReopen={(id) =>
+          showWorkshop(id === newFormId ? (madeHere.id ?? "create") : id)
+        }
+        step={
+          openWorkshop === "create"
+            ? undefined
+            : {
+                hasPrev: openIndex > 0,
+                hasNext: openIndex >= 0 && openIndex < workshops.length - 1,
+                onPrev: () => stepTo(openIndex - 1),
+                onNext: () => stepTo(openIndex + 1),
+              }
+        }
+      >
+        {openWorkshop ? (
+          <Suspense
+            fallback={
+              <>
+                <SidePanelHeader />
+                <CenteredLoadingSpinner
+                  label="Loading workshop"
+                  className="py-24"
+                />
+              </>
+            }
+          >
+            <WorkshopForm
+              key={panelId}
+              workshopId={openWorkshop}
+              onCreated={(id) => {
+                setMadeHere((current) => ({ ...current, id }));
+                // It is a draft until it is published: show it in the list.
+                setWorkshopTab("drafts");
+                beneathBackEntry(() => showWorkshop(id));
+              }}
+              onDone={() => beneathBackEntry(() => showWorkshop(null))}
+              setNotice={setNotice}
+            />
+          </Suspense>
+        ) : null}
+      </SidePanel>
 
       <MeetingDialog
         open={meeting !== null}

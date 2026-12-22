@@ -186,7 +186,7 @@ export function WorkshopSessionsField({
         return (
           <div
             key={session.key}
-            className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,transparent)] p-3.5 sm:p-4"
+            className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,transparent)] p-3.5 @md:p-4"
           >
             {sessions.length > 1 ? (
               <div className="flex items-center justify-between gap-3">
@@ -209,7 +209,7 @@ export function WorkshopSessionsField({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {session.state ? (
-                    <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) sm:inline-flex">
+                    <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) @md:inline-flex">
                       {sessionStateLabel(session.state)}
                     </span>
                   ) : null}
@@ -230,7 +230,7 @@ export function WorkshopSessionsField({
               </div>
             ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <div className="grid gap-3 @md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <SmallLabel>Starts</SmallLabel>
                 <ThemedDateTimePicker
@@ -282,7 +282,7 @@ export function WorkshopSessionsField({
                   {session.delivery === "external" ? " · Outside link" : ""}
                 </span>
               </summary>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid gap-3 @sm:grid-cols-2">
                 <div className="min-w-0">
                   <SmallLabel>Time zone</SmallLabel>
                   <div className={`${fieldClass} flex w-full items-center`}>

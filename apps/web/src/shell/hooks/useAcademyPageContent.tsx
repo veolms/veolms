@@ -68,7 +68,6 @@ import {
   PlatformPage,
   TeamPage,
   InvitePage,
-  WorkshopBuilderPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
   WorkshopDetailPage,
@@ -672,15 +671,6 @@ export function useAcademyPageContent({
           </Suspense>
         );
       }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <WorkshopBuilderPage
-            workshopId={workshopId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
     }
     if (surfacePage === "workshop-detail") {
       return (
@@ -693,10 +683,20 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "workshops-browse" || isSectionPage("Live")) {
+    if (
+      surfacePage === "workshops-browse" ||
+      // One workshop, or a new one: the same page with its panel open.
+      surfacePage === "workshop-builder" ||
+      isSectionPage("Live")
+    ) {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <WorkshopsHome
+            openWorkshop={
+              surfacePage === "workshop-builder"
+                ? (workshopId ?? "create")
+                : null
+            }
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />
