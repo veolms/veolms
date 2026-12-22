@@ -1626,7 +1626,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       },
       {
         priority: draft.ticketKind === "problem" ? draft.priority : null,
-        route: { actorId: VEO_AGENT_USER_ID },
       },
     );
     let routing: StoredTicket["routing"] = null;
