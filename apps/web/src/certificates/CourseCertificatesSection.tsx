@@ -12,8 +12,9 @@ import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { SidePanel } from "../components/SidePanel";
-import { usePanelItem } from "../components/usePanelItem";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { useBesidePanel } from "../courses/course-edit/besidePanel";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCourseCertificates,
   useRestoreCertificate,
@@ -30,9 +31,6 @@ import {
 
 const iconButtonClass =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50 max-sm:size-11";
-
-/** The panel holds one thing: issuing a new one. */
-const NEW_ONLY = ["new"];
 
 /**
  * The course editor's list of the certificates issued for the course,
@@ -55,8 +53,15 @@ export function CourseCertificatesSection({
   const restore = useRestoreCertificate();
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
-  const issue = usePanelItem("certificate", NEW_ONLY, (id) => id);
-  useBesidePanel(issue.item !== undefined);
+  const [issuing, setIssuing] = useState(false);
+  const panelVariant = useSidePanelVariant();
+  useBesidePanel(issuing);
+  // The editor allows no address for the panel, so Back closes it as it does
+  // a pop-up. Narrower, the panel sees to that itself.
+  useBackDismiss({
+    open: issuing && panelVariant === "desktop",
+    onDismiss: () => setIssuing(false),
+  });
   const [frame, setFrame] = useState<Element | null>(null);
   const findFrame = useCallback(
     (section: HTMLElement | null) =>
@@ -127,7 +132,7 @@ export function CourseCertificatesSection({
             className="h-10 shrink-0 rounded-lg px-3.5 text-sm whitespace-nowrap max-sm:h-11"
             onClick={() => {
               setIssuedNote(null);
-              issue.open("new");
+              setIssuing(true);
             }}
           >
             <Plus size={15} weight="bold" aria-hidden="true" />
@@ -307,8 +312,9 @@ export function CourseCertificatesSection({
       {frame
         ? createPortal(
             <SidePanel
-              {...issue.props}
-              step={undefined}
+              itemId={issuing ? "new" : null}
+              onClose={() => setIssuing(false)}
+              onReopen={() => setIssuing(true)}
               noun="certificate"
               storageKey="veolms-certificate-panel-width"
             >
