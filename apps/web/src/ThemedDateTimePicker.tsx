@@ -18,6 +18,7 @@ import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 // The field tokens the trigger draws with (also read by the range picker).
 import "./components/lesson-editor/field-tokens.css";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 export interface ThemedDateTimePickerProps {
   id?: string;
@@ -306,6 +307,7 @@ export function ThemedDateTimePicker({
       ) {
         return;
       }
+      dropClickOnListRow(event);
       closePicker();
     };
     const reposition = () => {
