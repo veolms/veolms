@@ -52,4 +52,28 @@ describe("PlayerController.stop with the Shaka engine", () => {
     shaka.timing.destroyMs = 0;
     await controller.destroy();
   });
+
+  it("a lesson left while its preload is taking over stays left", async () => {
+    const shaka = createFakeShaka();
+    const controller = new PlayerController(
+      new ShakaVideoEngine({ runtimeLoader: shaka.runtimeLoader() }),
+    );
+    const media = new FakeMedia();
+    await controller.attachMedia(media.asVideo());
+    const preloaded = shaka.preload(lesson(9).source);
+    shaka.timing.destroyMs = 60;
+
+    void controller.load(lesson(9)).catch(() => undefined);
+    await sleep(20);
+    void controller.stop();
+    const load = controller.load(lesson(10));
+
+    assert.equal(await outcome(load), "loaded");
+    await sleep(100);
+    assert.notEqual(media.src, "", "the element was emptied after the load");
+    assert.ok(preloaded.dead, "the preload's player was left running");
+    assert.equal(preloaded.media, null, "it took the element from the new one");
+    shaka.timing.destroyMs = 0;
+    await controller.destroy();
+  });
 });

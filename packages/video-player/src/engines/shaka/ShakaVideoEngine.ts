@@ -1076,6 +1076,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #standbyMedia: HTMLMediaElement | null = null;
   /** Settles once the player last playing in the standby element is gone. */
   #standbyReleased: Promise<void> = Promise.resolve();
+  /** A replaced player still letting go of the element on screen. */
+  #teardown: Promise<void> = Promise.resolve();
   /** Streaming failures retried in a row (see `retryFailedStreaming`). */
   #streamingRetries = 0;
   /** The generation of the load most recently started (see `load`). */
@@ -3150,7 +3152,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
       const speculativeSession = clean
         ? null
-        : await this.adoptSpeculativePreloadSession(source, media);
+        : await this.adoptSpeculativePreloadSession(source, media, generation);
       if (!this.isCurrentOperation(generation)) {
         if (speculativeSession) {
           await discardEarlyShakaPreloadManager(speculativeSession);
@@ -3337,6 +3339,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const next = new runtime.Player();
     this.#player = next;
     this.bindShakaEvents(next);
+    // A load may be destroying this player already: a second destroy returns
+    // before the first has let go of the element.
+    await this.#teardown;
     await previous.destroy().catch(() => undefined);
     if (media.currentSrc || media.hasAttribute("src")) {
       media.removeAttribute("src");
@@ -5468,6 +5473,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private async adoptSpeculativePreloadSession(
     source: VideoSource,
     media: HTMLMediaElement,
+    generation: number,
   ): Promise<EarlyShakaPreloadSession | null> {
     if (this.#adoptedPreloadSession && !this.#adoptedPreloadSession.consumed) {
       return null;
@@ -5502,7 +5508,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.clearNetworkingFilters();
     if (previous) {
       this.unbindShakaEvents(previous);
-      await previous.destroy().catch(() => undefined);
+      this.#teardown = previous.destroy().catch(() => undefined);
+      await this.#teardown;
+    }
+    // A stop meanwhile put a new player on the element: it is that one's now.
+    if (!this.isCurrentOperation(generation) && this.#player !== previous) {
+      await discardEarlyShakaPreloadManager(session);
+      await preloadedPlayer.destroy().catch(() => undefined);
+      return null;
     }
     this.#player = preloadedPlayer;
     if (session.networkingFilters) {
