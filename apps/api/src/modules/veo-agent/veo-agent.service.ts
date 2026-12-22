@@ -865,6 +865,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (ask.awaiting !== "recipient_name" && ask.awaiting !== "message_text") {
       return false;
     }
+    // A new order, not the answer. Words to send may start with "tell us",
+    // so there it takes a name or an @username to count.
+    const order = messageRequest(body);
+    if (
+      order &&
+      (ask.awaiting === "recipient_name" || /^[@\p{Lu}]/u.test(order.to))
+    ) {
+      return false;
+    }
     const turn = await turnOf(userId, message, body);
     if (!turn.canMessage) return false;
     await change(open.id, { state: "cancelled", question: null });
