@@ -23,6 +23,7 @@ import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 import type { StreakThresholdPolicy } from "../../platform/index.ts";
 import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import { buildCheckInput } from "../check/check-input.ts";
@@ -220,7 +221,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
     const isManager =
       isAdmin(actor) ||
-      course.creator_id === actor.id ||
+      actsAsCourseCreator(course, actor) ||
       (await mayManageCourse(
         database,
         course,
@@ -317,7 +318,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
     const isManager =
       isAdmin(actor) ||
-      course.creator_id === actor.id ||
+      actsAsCourseCreator(course, actor) ||
       (await mayManageCourse(
         database,
         course,
