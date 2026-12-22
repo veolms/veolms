@@ -131,14 +131,14 @@ export function attemptItem(
 }
 
 /** VS Code's own icon shapes: the panels load no font. `label` is what the icon says, where it says something. */
-const icon = (d: string, tone = "", label?: string) =>
+export const icon = (d: string, tone = "", label?: string) =>
   `<svg class="ci${tone && ` ${tone}`}" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}><path d="${d}"/></svg>`;
 // The codicons play, pass-filled, error, circle-large, lightbulb, lock, comment-discussion, eye, chevron-right, close and warning.
-const PLAY =
+export const PLAY =
   "M13.23 6.67Q13.71 6.99 13.89 7.49Q14.08 8 13.89 8.51Q13.71 9.01 13.23 9.33L5.23 13.81Q4.75 14.08 4.21 13.97Q3.68 13.87 3.33 13.47Q2.99 13.07 2.99 12.48V3.52Q2.99 2.93 3.33 2.53Q3.68 2.13 4.21 2.03Q4.75 1.92 5.23 2.19ZM4 12.48Q4 12.8 4.24 12.93Q4.48 13.07 4.75 12.96L12.75 8.43Q13.01 8.27 13.01 8Q13.01 7.73 12.75 7.57L4.75 3.04Q4.48 2.93 4.24 3.07Q4 3.2 4 3.52Z";
-const PASSED =
+export const PASSED =
   "M1.01 8Q1.01 6.08 1.95 4.48Q2.88 2.88 4.48 1.95Q6.08 1.01 8 1.01Q9.92 1.01 11.52 1.95Q13.12 2.88 14.05 4.48Q14.99 6.08 14.99 8Q14.99 9.92 14.05 11.52Q13.12 13.12 11.52 14.05Q9.92 14.99 8 14.99Q6.08 14.99 4.48 14.05Q2.88 13.12 1.95 11.52Q1.01 9.92 1.01 8ZM7.36 10.35 11.36 6.35Q11.52 6.19 11.52 6Q11.52 5.81 11.36 5.65Q11.2 5.49 10.99 5.49Q10.77 5.49 10.67 5.65L6.99 9.28L5.33 7.63Q5.23 7.52 5.01 7.52Q4.8 7.52 4.64 7.65Q4.48 7.79 4.48 8Q4.48 8.21 4.64 8.37L6.67 10.35Q6.77 10.51 6.99 10.51Q7.2 10.51 7.36 10.35Z";
-const FAILED =
+export const FAILED =
   "M1.01 8Q1.01 6.08 1.95 4.48Q2.88 2.88 4.48 1.95Q6.08 1.01 8 1.01Q9.92 1.01 11.52 1.95Q13.12 2.88 14.05 4.48Q14.99 6.08 14.99 8Q14.99 9.92 14.05 11.52Q13.12 13.12 11.52 14.05Q9.92 14.99 8 14.99Q6.08 14.99 4.48 14.05Q2.88 13.12 1.95 11.52Q1.01 9.92 1.01 8ZM2.03 8Q2.03 9.65 2.83 11.01Q3.63 12.37 4.99 13.17Q6.35 13.97 8 13.97Q9.65 13.97 11.01 13.17Q12.37 12.37 13.2 11.01Q14.03 9.65 14.03 8Q14.03 6.35 13.2 4.99Q12.37 3.63 11.01 2.8Q9.65 1.97 8 1.97Q6.35 1.97 4.99 2.8Q3.63 3.63 2.83 4.99Q2.03 6.35 2.03 8ZM10.88 10.13Q10.99 10.29 10.99 10.51Q10.99 10.72 10.85 10.85Q10.72 10.99 10.51 10.99Q10.29 10.99 10.13 10.83L8 8.69L5.87 10.83Q5.71 10.99 5.49 10.99Q5.28 10.99 5.15 10.85Q5.01 10.72 5.01 10.51Q5.01 10.29 5.12 10.13L7.31 8L5.12 5.87Q5.01 5.71 5.01 5.49Q5.01 5.28 5.15 5.15Q5.28 5.01 5.49 5.01Q5.71 5.01 5.87 5.17L8 7.31L10.13 5.17Q10.29 5.01 10.51 5.01Q10.72 5.01 10.85 5.15Q10.99 5.28 10.99 5.49Q10.99 5.71 10.83 5.87H10.88L8.69 8Z";
 const RING =
   "M11.52 14.03Q10.77 14.51 9.87 14.75Q8.96 14.99 8 14.99Q7.04 14.99 6.13 14.75Q5.23 14.51 4.45 14.05Q3.68 13.6 3.04 12.96Q2.4 12.32 1.95 11.55Q1.49 10.77 1.25 9.87Q1.01 8.96 1.01 8Q1.01 7.04 1.25 6.13Q1.49 5.23 1.95 4.45Q2.4 3.68 3.04 3.04Q3.68 2.4 4.45 1.95Q5.23 1.49 6.13 1.25Q7.04 1.01 8 1.01Q8.96 1.01 9.87 1.25Q10.77 1.49 11.55 1.95Q12.32 2.4 12.96 3.04Q13.6 3.68 14.05 4.45Q14.51 5.23 14.75 6.13Q14.99 7.04 14.99 8Q14.99 8.96 14.75 9.87Q14.51 10.77 14.05 11.55Q13.6 12.32 12.96 12.96Q12.32 13.6 11.52 14.03ZM6.4 2.24Q5.65 2.45 4.99 2.83Q4.32 3.2 3.76 3.76Q3.2 4.32 2.83 4.96Q2.45 5.65 2.24 6.4Q2.03 7.15 2.03 8Q2.03 8.85 2.24 9.6Q2.45 10.35 2.83 11.01Q3.2 11.68 3.76 12.24Q4.32 12.8 4.99 13.17Q5.65 13.55 6.43 13.76Q7.2 13.97 8.03 14Q8.85 14.03 9.6 13.81Q10.35 13.6 11.04 13.17Q11.68 12.8 12.24 12.24Q12.8 11.68 13.17 11.01Q13.55 10.35 13.76 9.6Q14.03 8.8 14.03 8Q14.03 7.2 13.76 6.4Q13.55 5.65 13.17 4.96Q12.8 4.32 12.21 3.79Q11.68 3.2 11.04 2.83Q10.35 2.45 9.6 2.24Q8.8 2.03 8 2.03Q7.2 2.03 6.4 2.24Z";
@@ -209,13 +209,15 @@ body{margin:0;padding:0}
 .nat .req{border-top:1px solid var(--vscode-panel-border);padding-top:8px}
 .nat .req summary{cursor:pointer;font-size:11px;font-weight:600}
 .nat .req .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.nat .req select{height:26px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;font:inherit}
+.nat select{justify-self:start;max-width:100%;height:26px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;font:inherit}
 .nat .req input,.nat .req textarea{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-widget-border));border-radius:4px;padding:3px 8px;font:12px var(--vscode-editor-font-family)}
 .nat .req input{flex:1;min-width:80px;height:26px}
 .nat .req textarea{width:100%;height:56px;margin-top:8px;resize:vertical}
 .nat .reply{margin:8px 0 0;padding:6px 8px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--vscode-editor-font-family);background:var(--vscode-editor-background);border:1px solid var(--vscode-widget-border,var(--vscode-contrastBorder,transparent));border-radius:4px}
 /* quiz */
-.nat .ask{font-weight:600}
+.nat .ask{font-weight:600;white-space:pre-wrap}
+.nat code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
+.nat .post.answer{max-width:560px;height:90px}
 .nat .opts{display:grid;gap:4px;max-width:560px}
 .nat .opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;border-radius:4px;border:1px solid var(--vscode-input-border,var(--vscode-widget-border));background:none;text-align:start;cursor:pointer}
 .nat .opt:hover{background:var(--vscode-list-hoverBackground)}
@@ -226,18 +228,21 @@ body{margin:0;padding:0}
 @media(max-width:560px){.nat .cols{grid-template-columns:minmax(0,1fr)}.nat .side{border:0;padding:0}}
 `;
 
-const SCRIPT = `const vs=acquireVsCodeApi();
-document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
-const q=i=>document.getElementById(i);
-// The page's own memory across a redraw: where the caret was, which button had the keyboard, whether the post box was already opened.
-const set=o=>vs.setState(Object.assign({},vs.getState(),o));
-// Ctrl+Enter from anywhere else in the page runs the check and leaves the keyboard here; the boxes below stop it before it gets this far.
-document.addEventListener("keydown",e=>{if(e.key!=="Enter"||!(e.ctrlKey||e.metaKey))return;const r=q("run");if(!r||r.disabled)return;e.preventDefault();e.stopPropagation();vs.postMessage({type:"run"})});
+/** Page script for a button that had the keyboard to keep it over a redraw; needs `vs`, and gives `set`. */
+export const KEEP_FOCUS = `const set=o=>vs.setState(Object.assign({},vs.getState(),o));
 // A redraw is a new page: the button that had the keyboard gets it back. Left (for the editor, say), it is forgotten.
 document.addEventListener("focusin",e=>{const b=e.target.closest("button[data-type]");set({b:b?{t:b.dataset.type,n:b.dataset.n}:null})});
 document.addEventListener("focusout",()=>set({b:null}));
 const on=(vs.getState()||{}).b;
-if(on){const b=[...document.querySelectorAll("button[data-type]")].find(x=>x.dataset.type===on.t&&x.dataset.n===on.n);if(b&&!b.disabled)b.focus();else set({b:null})}
+if(on){const b=[...document.querySelectorAll("button[data-type]")].find(x=>x.dataset.type===on.t&&x.dataset.n===on.n);if(b&&!b.disabled)b.focus();else set({b:null})}`;
+
+const SCRIPT = `const vs=acquireVsCodeApi();
+document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
+const q=i=>document.getElementById(i);
+// Ctrl+Enter from anywhere else in the page runs the check and leaves the keyboard here; the boxes below stop it before it gets this far.
+document.addEventListener("keydown",e=>{if(e.key!=="Enter"||!(e.ctrlKey||e.metaKey))return;const r=q("run");if(!r||r.disabled)return;e.preventDefault();e.stopPropagation();vs.postMessage({type:"run"})});
+// The page's own memory across a redraw: where the caret was, which button had the keyboard, whether the post box was already opened.
+${KEEP_FOCUS}
 const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
 const draft=()=>vs.postMessage({type:"draft",input:input(),open:q("req").open});
 const send=()=>{if(!q("send").disabled)vs.postMessage({type:"send",input:input()})};
@@ -304,14 +309,19 @@ ${shown ? `<pre class="reply" id="reply">${esc(shown)}</pre>` : ""}
 }
 
 /** A line of a list; a button when pressing it does something (`press` holds its attributes). */
-function row(mark: string, words: string, press?: string, tail = ""): string {
+export function row(
+  mark: string,
+  words: string,
+  press?: string,
+  tail = "",
+): string {
   const inner = `${mark}<span class="grow">${words}</span>${tail}`;
   return press
     ? `<li><button class="row" ${press}>${inner}</button></li>`
     : `<li class="row">${inner}</li>`;
 }
 
-const list = (rows: string[]) =>
+export const list = (rows: string[]) =>
   rows.length ? `<ul class="rows">${rows.join("")}</ul>` : "";
 
 function checkLine(r: CheckRow, i: number, entry?: string): string {
@@ -434,8 +444,21 @@ function passedLine(s: Finished, name: string): string {
   return by ? `${said} ${by}.` : said;
 }
 
-const button = (press: string, words: string, second = true) =>
+export const button = (press: string, words: string, second = true) =>
   `<button class="btn${second ? " second" : ""}" ${press}>${words}</button>`;
+
+/** The panel's first line: the logo, what this is, and the place in it. */
+export const whoLine = (logo: string, title: string, place?: string) =>
+  `<div class="who"><span class="logo">${logo}</span><h1>${esc(title)}</h1>${place ? `<span>${esc(place)}</span>` : ""}</div>`;
+
+export const tipBox = (tip?: { text: string }) =>
+  tip
+    ? `<div class="tip">${icon(BULB)}<span class="grow">${esc(tip.text)}</span><button data-type="tipClose" aria-label="Close this tip">${icon(CLOSE, "quiet")}</button></div>`
+    : "";
+
+/** A quiet line, with the warning sign unless it is only news; `role` is for screen readers. */
+export const note = (words: string, warn = true, role?: string) =>
+  `<p class="note">${warn ? icon(WARN) : ""}<span${role ? ` role="${role}"` : ""}>${esc(words)}</span></p>`;
 
 function labBody(model: StripModel): string {
   const name = model.displayName ?? "ProCodrr";
@@ -490,8 +513,6 @@ function labBody(model: StripModel): string {
       `<button class="link" data-type="output">See the output</button>`,
     );
 
-  const note = (words: string, warn = true) =>
-    `<p class="note">${warn ? icon(WARN) : ""}<span>${esc(words)}</span></p>`;
   let rows: CheckRow[] = [];
   // Names only: not run yet, or running now.
   let pending: string[] = [];
@@ -553,12 +574,9 @@ function labBody(model: StripModel): string {
     ),
     ...pending.map((n) => row(icon(RING, "quiet", "Not run yet"), esc(n))),
   ];
-  const tip = model.tip
-    ? `<div class="tip">${icon(BULB)}<span class="grow">${esc(model.tip.text)}</span><button data-type="tipClose" aria-label="Close this tip">${icon(CLOSE, "quiet")}</button></div>`
-    : "";
   const side = helpSide(model);
-  return `<div class="who"><span class="logo">${model.logo}</span><h1>${esc(model.title)}</h1>${model.position ? `<span>${esc(model.position)}</span>` : ""}</div>
-${tip}
+  return `${whoLine(model.logo, model.title, model.position)}
+${tipBox(model.tip)}
 <div class="cols${side ? "" : " one"}">
 <div class="col">
 ${task}

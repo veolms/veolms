@@ -120,6 +120,9 @@ const historyEntry = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** What every page of the panel is drawn with. */
+const look = { title: "Quiz", mac: false, logo: "<svg></svg>" };
+
 type Reply = unknown | (() => unknown | Promise<unknown>);
 
 function setup(routes: Record<string, Reply> = {}) {
@@ -181,9 +184,12 @@ function setup(routes: Record<string, Reply> = {}) {
     terminal: { write: (lines) => void written.push(lines) },
     runCode: async (code, file) => void ran.push({ code, file }),
     openWebsite: (url) => void opened.push(url),
+    mac: false,
+    logo: "<svg></svg>",
   });
-  const open = () =>
+  const open = (title?: string) =>
     controller.open({
+      ...(title ? { title } : {}),
       site: SITE,
       courseId: COURSE,
       lessonId: LESSON,
@@ -218,6 +224,29 @@ const SUBMIT = `POST /quiz-attempts/${ATTEMPT}/submit`;
 const RESULT = `GET /quiz-attempts/${ATTEMPT}/result`;
 
 describe("quiz controller: opening", () => {
+  it("titles each page with the quiz's own title, before it is read with the lesson's", async () => {
+    const t = setup({
+      [`GET /courses/${COURSE}/quiz-assignments`]: [
+        assignment({ quizTitle: "Arrays quiz" }),
+      ],
+    });
+    await t.open("Lesson 3 quiz");
+    assert.equal(t.last().title, "Arrays quiz");
+    assert.equal(t.last().mac, false);
+    assert.equal(t.last().logo, "<svg></svg>");
+    const early = setup({
+      [`GET /courses/${COURSE}/quiz-assignments`]: () => {
+        throw new ApiError(0, "offline");
+      },
+    });
+    await early.open("Lesson 3 quiz");
+    assert.equal(early.last().title, "Lesson 3 quiz");
+    const bare = setup();
+    bare.state.account = undefined;
+    await bare.open();
+    assert.equal(bare.last().title, "Quiz");
+  });
+
   it("says whether a question was reached", async () => {
     assert.equal(await setup().open(), true);
     const past = setup({
@@ -261,6 +290,7 @@ describe("quiz controller: opening", () => {
     assert.equal(t.count(START), 0);
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "You have already taken this quiz. Your best score is 67%. Your last try passed.",
       retry: true,
     });
@@ -291,6 +321,7 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "You have used all your attempts for this quiz. Your best score is 20%. Your last try did not pass.",
     });
     await t.controller.handle({ type: "retry" });
@@ -398,6 +429,7 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "You have used all your attempts for this quiz.",
     });
   });
@@ -411,6 +443,7 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "This quiz is not open right now.",
     });
   });
@@ -424,6 +457,7 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "Quizzes need the internet. Your saved answers are kept on ProCodrr.",
     });
   });
@@ -437,6 +471,7 @@ describe("quiz controller: opening", () => {
     await t.open();
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "This quiz is timed. Open it on the website.",
       website: true,
     });
@@ -879,6 +914,7 @@ describe("quiz controller: submitting", () => {
     await t.controller.handle({ type: "submit" });
     assert.deepEqual(t.last(), {
       kind: "message",
+      ...look,
       text: "Your written answers are being checked. Look again in a minute.",
       refresh: true,
     });

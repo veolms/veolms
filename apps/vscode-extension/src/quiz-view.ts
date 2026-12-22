@@ -4,6 +4,8 @@ import type { Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import type { LastOpened } from "./last-opened.ts";
+import { logoSvg } from "./logo.ts";
+import { addNext, labAfterQuiz } from "./next-item.ts";
 import { lessonPagePath } from "./panel.ts";
 import { createQuizController } from "./quiz-client.ts";
 import { questionDoc, type QuestionCode } from "./quiz-model.ts";
@@ -13,7 +15,12 @@ import {
   type QuizStripMessage,
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
-import { lockMessage, type OpenArgs, type TreeModel } from "./tree-model.ts";
+import {
+  lockMessage,
+  type LabArgs,
+  type OpenArgs,
+  type TreeModel,
+} from "./tree-model.ts";
 
 /** Serves a question's code (or its prompt) as a read-only document. */
 export const QUIZ_SCHEME = `${FLAVOUR.name}-quiz`;
@@ -53,8 +60,20 @@ export function createQuizView(deps: QuizViewDeps) {
   const docs = new Map<string, string>(); // document path -> text
   const changed = new vscode.EventEmitter<vscode.Uri>();
   let active:
-    | { site: string; account: string | undefined; assignmentId: string }
+    | {
+        site: string;
+        account: string | undefined;
+        courseId: string;
+        lessonId: string;
+        assignmentId: string;
+      }
     | undefined;
+  /** What the result's "Next" opens. */
+  let nextArgs: LabArgs | undefined;
+  const look = {
+    mac: process.platform === "darwin",
+    logo: logoSvg(FLAVOUR.name),
+  };
   /** What the strip shows now; keys 1 to 4 are checked against it. */
   let last: QuizStripModel | undefined;
   /** The question document on screen. */
@@ -127,15 +146,52 @@ export function createQuizView(deps: QuizViewDeps) {
     }
   }
 
+  async function allLessons(): Promise<void> {
+    await vscode.commands.executeCommand(id("leaveFocus"));
+    await vscode.commands.executeCommand(id("showView"));
+  }
+
+  /** A press in the panel: leaving and moving on are the view's own, the rest is the quiz's. */
+  function send(m: QuizStripMessage): void {
+    if (m.type === "lessons") void allLessons();
+    else if (m.type === "nextLab")
+      void vscode.commands.executeCommand(id("openLab"), nextArgs);
+    else if (m.type !== "tipClose") void controller.handle(m);
+  }
+
+  /** The result is on screen at once; "Next" joins it when the outline is read. */
+  function offerNext(result: QuizStripModel): void {
+    const quiz = active;
+    if (result.kind !== "result" || !quiz) return;
+    void addNext(
+      () => active === quiz && last === result,
+      () => deps.model.outline(quiz.site, quiz.courseId),
+      (outline) => {
+        const next = labAfterQuiz(outline, quiz.lessonId);
+        if (!next) return;
+        nextArgs = {
+          site: quiz.site,
+          courseId: quiz.courseId,
+          lessonId: next.lessonId,
+          assignmentId: next.assignmentId,
+        };
+        last = { ...result, next: { title: next.title } };
+        deps.strip.showQuiz(last, send);
+      },
+    );
+  }
+
   const controller = createQuizController({
     api: deps.api,
     who: deps.who,
+    ...look,
     render: (model) => {
       last = model;
       const shown = showQuestion(model).catch((error) =>
         deps.log(`quiz: could not show the question — ${String(error)}`),
       );
-      deps.strip.showQuiz(model, (m) => void controller.handle(m), shown);
+      deps.strip.showQuiz(model, send, shown);
+      offerNext(model);
     },
     terminal: {
       write: (lines) => {
@@ -187,14 +243,17 @@ export function createQuizView(deps: QuizViewDeps) {
     shown = undefined;
     // Another quiz's question must not stay in the editor behind this one's message or result.
     await closeOldTabs();
-    active = {
+    const title = lessonTitle ? `${lessonTitle} quiz` : "Quiz";
+    const quiz = (active = {
       site: args.site,
       account: await deps.who(args.site),
+      courseId: args.courseId,
+      lessonId: args.lessonId,
       assignmentId,
-    };
+    });
     // The strip is not on screen yet: it opens with this line, not with a lab's.
-    last = { kind: "message", text: "Opening the quiz…" };
-    deps.strip.showQuiz(last, () => {});
+    last = { kind: "message", text: "Opening the quiz…", title, ...look };
+    deps.strip.showQuiz(last, send);
     await setContext(true);
     try {
       await deps.focus.enter({ folder: "", files: [] });
@@ -203,6 +262,8 @@ export function createQuizView(deps: QuizViewDeps) {
       end();
       return deps.showError("The quiz could not be opened.");
     }
+    // "All lessons" on the opening page: nothing more to open.
+    if (active !== quiz) return;
     try {
       // Its own panel tab: shown even when focus mode was already on with another tab up.
       await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
@@ -217,6 +278,7 @@ export function createQuizView(deps: QuizViewDeps) {
       courseId: args.courseId,
       lessonId: args.lessonId,
       assignmentId,
+      title,
       ...(pageUrl ? { pageUrl } : {}),
     });
     if (reached && lessonTitle && active?.account)

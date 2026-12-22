@@ -1,5 +1,5 @@
 /** Room the quiz strip needs to show a question and its four choices without scrolling (px). */
-export const QUIZ_STRIP_MIN_HEIGHT = 260;
+export const QUIZ_STRIP_MIN_HEIGHT = 270;
 
 /** What "View: Increase Current View Size" adds per press in VS Code (px). */
 const STEP = 60;

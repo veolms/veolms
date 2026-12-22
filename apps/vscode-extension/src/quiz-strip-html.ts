@@ -1,38 +1,66 @@
 import { escapeHtml as esc } from "./panel-chrome.ts";
 import { splitPrompt, unanswered, type QuizSession } from "./quiz-model.ts";
-import { CSS } from "./strip-html.ts";
+import {
+  button,
+  CSS,
+  FAILED,
+  icon,
+  KEEP_FOCUS,
+  list,
+  note,
+  PASSED,
+  PLAY,
+  row,
+  tipBox,
+  whoLine,
+} from "./strip-html.ts";
 import type { QuizResult } from "@veolms/contracts";
 
 type History = { attemptId: string; label: string }[];
 
-export type QuizStripModel =
-  | {
-      kind: "question";
-      session: QuizSession;
-      saving: boolean;
-      /** The pick on this question is saved (set by the controller; cleared by the next change). */
-      saved?: boolean;
-      canRun: boolean;
-      /** The learner pressed Submit with gaps: ask once more. */
-      confirming: boolean;
-      history: History;
-      /** The last save or submit did not go through; the pick is kept. */
-      notice?: string;
-    }
-  | {
-      kind: "result";
-      result: QuizResult;
-      history: History;
-      canRetry: boolean;
-    }
-  | {
-      kind: "message";
-      text: string;
-      website?: boolean;
-      refresh?: boolean;
-      /** A quiz already taken, with attempts left: Try again starts the next one. */
-      retry?: boolean;
-    };
+/** What every page of the panel is drawn with. */
+type Frame = {
+  title: string;
+  /** Says Cmd instead of Ctrl. */
+  mac: boolean;
+  /** The logo, inline (see logoSvg). */
+  logo: string;
+};
+
+export type QuizStripModel = Frame &
+  (
+    | {
+        kind: "question";
+        session: QuizSession;
+        saving: boolean;
+        /** The pick on this question is saved (set by the controller; cleared by the next change). */
+        saved?: boolean;
+        canRun: boolean;
+        /** The learner pressed Submit with gaps: ask once more. */
+        confirming: boolean;
+        history: History;
+        /** The last save or submit did not go through; the pick is kept. */
+        notice?: string;
+        /** At most one tip, above the question. */
+        tip?: { id: string; text: string };
+      }
+    | {
+        kind: "result";
+        result: QuizResult;
+        history: History;
+        canRetry: boolean;
+        /** The next lab to do, once the outline is read. */
+        next?: { title: string };
+      }
+    | {
+        kind: "message";
+        text: string;
+        website?: boolean;
+        refresh?: boolean;
+        /** A quiz already taken, with attempts left: Try again starts the next one. */
+        retry?: boolean;
+      }
+  );
 
 /** `n` is the number on the button and the key (1 to 4), not a list position. */
 export type QuizStripMessage =
@@ -40,61 +68,45 @@ export type QuizStripMessage =
   | { type: "text"; value: string }
   | {
       type:
-        "next" | "back" | "submit" | "run" | "retry" | "website" | "refresh";
+        | "next"
+        | "back"
+        | "submit"
+        | "run"
+        | "retry"
+        | "website"
+        | "refresh"
+        | "lessons"
+        | "nextLab"
+        | "tipClose";
     }
   | { type: "view"; attemptId: string }
   /** The page's height in px, so the panel can be grown to fit a question. */
   | { type: "fit"; height: number };
 
-// The quiz page's own look, until it moves to the shared one.
-const QUIZ_CSS = `
-body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-height:100vh;box-sizing:border-box;color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family)}
-.kind{color:var(--vscode-descriptionForeground);font-size:12px}
-.task{color:var(--vscode-descriptionForeground);margin:-6px 0 0;font-size:13px;white-space:pre-line}
-.big{height:44px;width:100%;border:1px solid var(--vscode-button-border,var(--vscode-contrastBorder,transparent));border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
-.big:hover:not(:disabled){background:var(--vscode-button-hoverBackground)}
-.big:disabled{opacity:.7;cursor:default}
-.ghost{height:30px;width:100%;padding:0 10px;border:1px solid var(--vscode-button-secondaryBackground);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:4px;font:inherit;cursor:pointer}
-.score{display:flex;align-items:baseline;gap:8px}
-.score b{font-size:22px;font-weight:600}
-.score span{color:var(--vscode-descriptionForeground)}
-.bar{display:flex;gap:3px;margin-top:-6px}
-.seg{flex:1;height:5px;border-radius:2px;background:var(--vscode-editorWidget-border)}
-.seg.ok{background:var(--vscode-testing-iconPassed)}
-.seg.x{background:var(--vscode-testing-iconFailed)}
-.sent{display:flex;align-items:center;gap:8px;color:var(--vscode-descriptionForeground);font-size:12.5px}
-select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
-:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
-.prompt{white-space:pre-wrap;margin:0;font-size:17px;font-weight:600}
-.prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
-.qgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:12px 28px;align-items:start}
-.qleft,.qright{display:flex;flex-direction:column;gap:12px;min-width:0}
-.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border:0;margin:0;padding:0}
-.opt{overflow-wrap:anywhere;min-height:44px;width:100%;box-sizing:border-box;border:1px solid var(--vscode-button-secondaryBackground);border-radius:4px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);font:inherit;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 10px;cursor:pointer}
-.opt:hover{background:var(--vscode-button-secondaryHoverBackground)}
-.opt[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-focusBorder)}
-.ghost kbd,.opt kbd{font:12px var(--vscode-font-family);border:1px solid currentColor;border-radius:3px;padding:0 6px;opacity:.85}
-textarea{width:100%;box-sizing:border-box;min-height:90px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);border-radius:4px;padding:6px;font:inherit}
-label{color:var(--vscode-descriptionForeground);font-size:12px}
-.nav{display:flex;gap:8px}
-.nav .ghost,.nav .big{flex:1}
-.nav .sent{flex:none;align-self:center;margin-right:auto}
-.ghost{display:flex;justify-content:center;align-items:center;gap:10px}
-@media (max-width:560px){.qgrid,.opts{grid-template-columns:minmax(0,1fr)}}
-`;
-
 // A written answer goes out when the box loses focus, and only when it changed. Pressing a button also takes the focus,
 // and the page redraws when the answer arrives, which would eat the press: so a press holds the answer back and sends it
 // when the button is let go (wherever that is) or clicked, just before the button's own message. A key press ends a press
 // whose release never reached the page.
+// The arrow keys only move between the radio options: every pick is saved, so moving must not pick.
 const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
+${KEEP_FOCUS}
 if(typeof window!=="undefined")vs.postMessage({type:"fit",height:window.innerHeight});
 const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
 document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;flush();const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="history"&&t.value)vs.postMessage({type:"view",attemptId:t.value});if(t.id==="answer"&&!pressing)flush()});
-document.addEventListener("keydown",e=>{pressing=false;if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();if(/^(TEXTAREA|INPUT)$/.test(e.target.tagName))return;vs.postMessage({type:"run"});return}if(e.ctrlKey||e.metaKey||e.altKey||!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+document.addEventListener("keydown",e=>{pressing=false;if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();if(/^(TEXTAREA|INPUT)$/.test(e.target.tagName))return;vs.postMessage({type:"run"});return}if(e.ctrlKey||e.metaKey||e.altKey)return;if(/^Arrow/.test(e.key)){const b=e.target.closest("[role=radio]");if(!b)return;e.preventDefault();const all=[...document.querySelectorAll("[role=radio]")];all[(all.indexOf(b)+(/Down|Right/.test(e.key)?1:all.length-1))%all.length].focus();return}if(!/^[1-4]$/.test(e.key))return;const a=document.activeElement;if(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))return;vs.postMessage({type:"pick",n:Number(e.key)})});`;
+
+// VS Code's radio marks, and its checkbox: the codicons circle-outline, circle-filled, chrome-maximize and check.
+const OFF =
+  "M12 8Q12 9.07 11.47 10Q10.93 10.93 10 11.47Q9.07 12 8 12Q6.93 12 6 11.47Q5.07 10.93 4.53 10Q4 9.07 4 8Q4 6.93 4.53 6Q5.07 5.07 6 4.53Q6.93 4 8 4Q9.07 4 10 4.53Q10.93 5.07 11.47 6Q12 6.93 12 8ZM8 10.61Q9.07 10.61 9.84 9.84Q10.61 9.07 10.61 8Q10.61 6.93 9.84 6.16Q9.07 5.39 8 5.39Q6.93 5.39 6.16 6.16Q5.39 6.93 5.39 8Q5.39 9.07 6.16 9.84Q6.93 10.61 8 10.61Z";
+const ON =
+  "M10.03 4.53Q10.45 4.8 10.83 5.17Q11.2 5.55 11.47 5.97Q11.73 6.4 11.87 6.93Q12 7.47 12 8Q12 8.53 11.87 9.07Q11.73 9.6 11.47 10.03Q11.2 10.45 10.83 10.83Q10.45 11.2 10.03 11.47Q9.6 11.73 9.07 11.87Q8.53 12 8 12Q7.47 12 6.93 11.87Q6.4 11.73 5.97 11.47Q5.55 11.2 5.17 10.83Q4.8 10.45 4.53 10.03Q4.27 9.6 4.13 9.07Q4 8.53 4 8Q4 7.47 4.13 6.93Q4.27 6.4 4.53 5.97Q4.8 5.55 5.17 5.17Q5.55 4.8 5.97 4.53Q6.4 4.27 6.93 4.13Q7.47 4 8 4Q8.53 4 9.07 4.13Q9.6 4.27 10.03 4.53Z";
+const BOX =
+  "M11.52 1.97Q12.53 2.03 13.25 2.75Q13.97 3.47 13.97 4.48L14.03 11.52Q14.03 12.53 13.28 13.28Q12.53 14.03 11.52 13.97H4.48Q3.47 13.97 2.75 13.25Q2.03 12.53 2.03 11.52V4.48Q2.03 3.47 2.75 2.75Q3.47 2.03 4.48 2.03ZM2.99 11.52Q2.99 12.11 3.44 12.56Q3.89 13.01 4.48 13.01H11.52Q12.11 13.01 12.56 12.56Q13.01 12.11 13.01 11.52V4.48Q13.01 3.89 12.56 3.44Q12.11 2.99 11.52 2.99H4.48Q3.89 2.99 3.44 3.44Q2.99 3.89 2.99 4.48Z";
+const CHECKED =
+  "M11.52 1.97Q12.53 2.03 13.25 2.75Q13.97 3.47 13.97 4.48L14.03 11.52Q14.03 12.53 13.28 13.28Q12.53 14.03 11.52 13.97H4.48Q3.47 13.97 2.75 13.25Q2.03 12.53 2.03 11.52V4.48Q2.03 3.47 2.75 2.75Q3.47 2.03 4.48 2.03ZM2.99 11.52Q2.99 12.11 3.44 12.56Q3.89 13.01 4.48 13.01H11.52Q12.11 13.01 12.56 12.56Q13.01 12.11 13.01 11.52V4.48Q13.01 3.89 12.56 3.44Q12.11 2.99 11.52 2.99H4.48Q3.89 2.99 3.44 3.44Q2.99 3.89 2.99 4.48ZM11.81 5.5 6.72 10.3Q6.63 10.4 6.49 10.4Q6.37 10.4 6.27 10.3L4.19 8.22Q4.09 8.13 4.09 8Q4.09 7.87 4.19 7.79Q4.29 7.71 4.4 7.71Q4.51 7.71 4.61 7.78L6.49 9.7L11.39 5.09Q11.49 4.99 11.62 4.99Q11.74 4.99 11.82 5.09Q11.91 5.19 11.91 5.31Q11.91 5.44 11.81 5.5Z";
 
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 
@@ -111,70 +123,123 @@ const historySelect = (history: History) =>
         .join("")}</select>`
     : "";
 
+const ALL_LESSONS = button('data-type="lessons"', "All lessons");
+
 function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
   const { session } = m;
   const q = session.questions[session.index]!;
   const last = session.index === session.questions.length - 1;
   const answer = session.answers[q.id];
   const gaps = unanswered(session);
+  const written = q.questionType === "short_answer";
+  const many = q.questionType === "multiple_choice";
 
-  const pickWord =
-    q.questionType === "multiple_choice" ? "Pick all that apply" : "Pick one";
-  const hint =
-    q.questionType === "short_answer"
-      ? ""
-      : `<p class="task">${pickWord}. Keys 1 to ${q.options.length} also pick.</p>`;
+  const hint = written
+    ? ""
+    : `<p class="dim">${many ? "Pick all that apply" : "Pick one"}. Keys 1 to ${Math.min(q.options.length, 4)} also pick.</p>`;
+  const input = written
+    ? `<label class="dim" for="answer">Your answer</label>
+<textarea class="post answer" id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
+    : `<div class="opts" role="${many ? "group" : "radiogroup"}" aria-label="Answers">${q.options
+        .map((o, i) => {
+          const on = answer?.selectedOptionIds.includes(o.id) ?? false;
+          const mark = many ? (on ? CHECKED : BOX) : on ? ON : OFF;
+          return `<button class="opt" role="${many ? "checkbox" : "radio"}" aria-checked="${on}" data-type="pick" data-n="${i + 1}">${icon(mark, on ? "" : "quiet")}<span class="grow">${esc(o.text)}</span><span class="key">${i + 1}</span></button>`;
+        })
+        .join("")}</div>`;
+
+  const left = !last
+    ? ""
+    : m.confirming
+      ? note(`Submit with ${gaps} not answered?`)
+      : gaps
+        ? `<p class="dim">${plural(gaps)} not answered</p>`
+        : "";
   const answered = !!(
     answer?.selectedOptionIds.length || answer?.textResponse?.trim()
   );
-  const saved =
-    m.saved && answered && !m.saving && !m.notice
-      ? '<span class="sent" role="status">Saved</span>'
+  const status = m.saving
+    ? "Saving…"
+    : m.saved && answered && !m.notice
+      ? "Saved"
       : "";
+  const key = m.mac ? "Cmd" : "Ctrl";
+  const actions = [
+    session.index > 0 ? button('data-type="back"', "Back") : "",
+    last
+      ? button(
+          'data-type="submit"',
+          m.confirming ? "Submit anyway" : "Submit quiz",
+          false,
+        )
+      : button('data-type="next"', "Next", false),
+    m.canRun
+      ? button(
+          'data-type="run"',
+          `${icon(PLAY)}Run this code <kbd>${key}+Enter</kbd>`,
+        )
+      : "",
+    ALL_LESSONS,
+    status ? `<span class="dim" role="status">${status}</span>` : "",
+  ];
 
-  const input =
-    q.questionType === "short_answer"
-      ? `<label for="answer">Your answer</label>
-<textarea id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
-      : `<fieldset class="opts" aria-label="${pickWord}">${q.options
-          .map(
-            (o, i) =>
-              `<button class="opt" data-type="pick" data-n="${i + 1}" aria-pressed="${answer?.selectedOptionIds.includes(o.id) ?? false}"><kbd>${i + 1}</kbd><span>${esc(o.text)}</span></button>`,
-          )
-          .join("")}</fieldset>`;
-
-  const submit = !last
-    ? ""
-    : m.confirming
-      ? `<div class="sent wait">Submit with ${gaps} not answered?</div>
-<button class="big" data-type="submit">Submit anyway</button>`
-      : `${gaps ? `<div class="sent wait">${plural(gaps)} not answered</div>` : ""}
-<button class="big" data-type="submit">Submit quiz</button>`;
-
-  return `<div class="qgrid"><div class="qleft"><div class="kind">Quiz · Question ${session.index + 1} of ${session.questions.length}</div>
-<p class="prompt">${promptHtml(splitPrompt(q.prompt).text)}</p>
+  return `${whoLine(m.logo, m.title, `Question ${session.index + 1} of ${session.questions.length}`)}
+${tipBox(m.tip)}
+<div class="cols one"><div class="col">
+<p class="ask">${promptHtml(splitPrompt(q.prompt).text)}</p>
 ${hint}
-${m.canRun ? '<button class="ghost" data-type="run">▶ Run this code <kbd>Ctrl Enter</kbd></button>' : ""}</div>
-<div class="qright">
 ${input}
-${m.saving ? '<div class="sent" role="status">Saving…</div>' : ""}
-${m.notice ? `<div class="sent wait" role="alert">${esc(m.notice)}</div>` : ""}
-<div class="nav">${session.index > 0 ? '<button class="ghost" data-type="back">Back</button>' : ""}${saved}${last ? "" : '<button class="big" data-type="next">Next</button>'}</div>
-${submit}
-${historySelect(m.history)}</div></div>`;
+${left}
+<div class="btns">${actions.join("")}</div>
+${m.notice ? note(m.notice, true, "alert") : ""}
+${historySelect(m.history)}
+</div></div>`;
 }
 
 function resultBody(m: Extract<QuizStripModel, { kind: "result" }>) {
   const r = m.result;
-  const segs = (r.answers ?? [])
-    .map((a) => `<i class="seg ${a.isCorrect ? "ok" : "x"}"></i>`)
-    .join("");
-  return `<div class="kind">Attempt ${r.attemptNumber}</div>
-<div class="score"><b>${r.score} of ${r.maxScore}</b><span>${Math.round(r.percentage)}%</span></div>
-${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ""}
-<div class="sent ${r.passed ? "good" : "wait"}">${r.passed ? "Passed" : "Not passed yet"}</div>
-${m.canRetry ? '<button class="big" data-type="retry">Try again</button>' : ""}
-${historySelect(m.history)}`;
+  const answers = r.answers ?? [];
+  // Right answers are counted, never `score`: those are points.
+  const got = answers.length
+    ? `${answers.filter((a) => a.isCorrect).length} of ${answers.length} right`
+    : `${r.score} of ${r.maxScore} points`;
+  const rows = answers.map((a, i) =>
+    row(
+      a.isCorrect ? icon(PASSED, "pass") : icon(FAILED, "fail"),
+      `${promptHtml(splitPrompt(a.prompt).text || `Question ${i + 1}`)}<small class="plain">${a.isCorrect ? "Right" : "Not right yet"}</small>`,
+    ),
+  );
+  const actions = [
+    m.next
+      ? button('data-type="nextLab"', `Next: ${esc(m.next.title)}`, false)
+      : "",
+    m.canRetry ? button('data-type="retry"', "Try again") : "",
+    ALL_LESSONS,
+  ];
+  return `${whoLine(m.logo, m.title, `Attempt ${r.attemptNumber}`)}
+<div class="cols${rows.length ? "" : " one"}"><div class="col">
+<p role="status"><b>${r.passed ? "Passed" : "Not passed yet"}, ${got}.</b></p>
+<div class="btns">${actions.join("")}</div>
+${historySelect(m.history)}
+</div>
+${rows.length ? `<div class="col side"><h2>Your answers</h2>${list(rows)}</div>` : ""}
+</div>`;
+}
+
+function messageBody(m: Extract<QuizStripModel, { kind: "message" }>) {
+  const actions = [
+    m.website
+      ? button('data-type="website"', "Open on the website", false)
+      : "",
+    m.refresh ? button('data-type="refresh"', "Look again", false) : "",
+    m.retry ? button('data-type="retry"', "Try again", false) : "",
+    ALL_LESSONS,
+  ];
+  return `${whoLine(m.logo, m.title)}
+<div class="cols one"><div class="col">
+<p class="dim" role="status">${esc(m.text)}</p>
+<div class="btns">${actions.join("")}</div>
+</div></div>`;
 }
 
 export function quizStripHtml(
@@ -187,17 +252,16 @@ export function quizStripHtml(
       ? questionBody(model)
       : model.kind === "result"
         ? resultBody(model)
-        : `<div class="task" role="status">${esc(model.text)}</div>
-${model.website ? '<button class="big" data-type="website">Open on the website</button>' : ""}
-${model.refresh ? '<button class="big" data-type="refresh">Look again</button>' : ""}
-${model.retry ? '<button class="big" data-type="retry">Try again</button>' : ""}`;
+        : messageBody(model);
   const policy = `default-src 'none'; img-src ${cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
-<style nonce="${nonce}">${CSS}${QUIZ_CSS}</style></head>
+<style nonce="${nonce}">${CSS}</style></head>
 <body>
+<div class="nat">
 ${body}
+</div>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body></html>`;
 }
@@ -209,6 +273,7 @@ export function parseQuizStripMessage(
 ): QuizStripMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { type, n, value, attemptId, height } = raw as Record<string, unknown>;
+  if (type === "lessons") return { type };
   if (model.kind === "message") {
     if (type === "website" && model.website) return { type };
     if (type === "refresh" && model.refresh) return { type };
@@ -221,8 +286,11 @@ export function parseQuizStripMessage(
       history.some((h) => h.attemptId === attemptId)
       ? { type, attemptId }
       : null;
-  if (model.kind === "result")
-    return type === "retry" && model.canRetry ? { type } : null;
+  if (model.kind === "result") {
+    if (type === "retry" && model.canRetry) return { type };
+    if (type === "nextLab" && model.next) return { type };
+    return null;
+  }
 
   const { session } = model;
   const q = session.questions[session.index];
@@ -248,6 +316,8 @@ export function parseQuizStripMessage(
       return last ? { type } : null;
     case "run":
       return model.canRun ? { type } : null;
+    case "tipClose":
+      return model.tip ? { type } : null;
     case "fit":
       return typeof height === "number" && height >= 0 && height <= 10000
         ? { type, height }

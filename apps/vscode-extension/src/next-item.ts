@@ -45,6 +45,34 @@ export function nextLab(
   );
 }
 
+/** After a quiz: an undone lab of its own lesson, else the next one in the course. */
+export function labAfterQuiz(
+  outline: EditorOutline,
+  lessonId: string,
+): ReturnType<typeof nextLab> {
+  const own = [...labLocations(outline).values()].find(
+    (l) => l.lesson.id === lessonId && !l.lab.done,
+  );
+  return own
+    ? { lessonId, assignmentId: own.assignmentId, title: own.lab.title }
+    : nextLab(outline, { lessonId });
+}
+
+/** Reads the outline for a result already on screen; `show` only if it still is. */
+export async function addNext<T>(
+  isStill: () => boolean,
+  outline: () => Promise<T>,
+  show: (outline: T) => void,
+): Promise<void> {
+  let read: T;
+  try {
+    read = await outline();
+  } catch {
+    return; // no next step without the outline
+  }
+  if (isStill()) show(read);
+}
+
 /** Every local check passed and the server has not said otherwise. */
 export function isWin(state: RunState): boolean {
   if (state.phase !== "finished") return false;

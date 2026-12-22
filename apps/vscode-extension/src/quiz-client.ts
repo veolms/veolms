@@ -34,6 +34,10 @@ export interface QuizDeps {
   /** Runs the code under this file name, `Question 1.js` (the glue picks the folder). */
   runCode(code: QuestionCode, file: string): Promise<void>;
   openWebsite(url: string): void;
+  /** Says Cmd instead of Ctrl. */
+  mac: boolean;
+  /** The logo, inline (see logoSvg). */
+  logo: string;
 }
 
 export interface QuizOpenArgs {
@@ -43,12 +47,21 @@ export interface QuizOpenArgs {
   assignmentId: string;
   /** Where "Open on the website" goes; the site itself when not given. */
   pageUrl?: string;
+  /** The panel's title until the quiz's own is read. */
+  title?: string;
 }
 
 const NOT_SAVED = "Not saved yet. Check your internet.";
 const OFFLINE =
   "Quizzes need the internet. Your saved answers are kept on ProCodrr.";
-type Message = Extract<QuizStripModel, { kind: "message" }>;
+/** A message before it gets the panel's title line. */
+type Message = {
+  kind: "message";
+  text: string;
+  website?: boolean;
+  refresh?: boolean;
+  retry?: boolean;
+};
 const message = (
   text: string,
   more: { website?: true; retry?: true } = {},
@@ -81,6 +94,7 @@ type State = {
   args: QuizOpenArgs;
   account: string;
   maxAttempts: number;
+  title: string;
   /** The highest attempt number the learner has used. */
   used: number;
   /** The attempt in progress, until it is submitted. */
@@ -115,10 +129,17 @@ export function createQuizController(deps: QuizDeps) {
   const fresh = async (st: State) =>
     s === st && (await deps.who(st.args.site)) === st.account;
 
+  const frame = (title: string) => ({
+    title,
+    mac: deps.mac,
+    logo: deps.logo,
+  });
+
   const modelOf = (st: State): QuizStripModel => {
-    if (st.screen === "message") return st.text!;
+    if (st.screen === "message") return { ...frame(st.title), ...st.text! };
     if (st.screen === "result")
       return {
+        ...frame(st.title),
         kind: "result",
         result: st.result!,
         history: st.history,
@@ -129,6 +150,7 @@ export function createQuizController(deps: QuizDeps) {
       session.questions[session.index]?.prompt ?? "",
     ).code;
     return {
+      ...frame(st.title),
       kind: "question",
       session,
       saving: st.saving > 0,
@@ -343,6 +365,7 @@ export function createQuizController(deps: QuizDeps) {
     const st: State = {
       args,
       account: "",
+      title: args.title ?? "Quiz",
       maxAttempts: 1,
       used: 0,
       history: [],
@@ -357,7 +380,10 @@ export function createQuizController(deps: QuizDeps) {
     const account = await deps.who(args.site);
     if (s !== st) return false;
     if (!account) {
-      deps.render(message("Sign in to see this quiz."));
+      deps.render({
+        ...frame(st.title),
+        ...message("Sign in to see this quiz."),
+      });
       return false;
     }
     st.account = account;
@@ -372,6 +398,7 @@ export function createQuizController(deps: QuizDeps) {
       if (!a) {
         st.text = message("This quiz is not open right now.");
       } else {
+        st.title = a.quizTitle;
         st.maxAttempts = a.maxAttempts;
         const now = Date.now();
         const outside =

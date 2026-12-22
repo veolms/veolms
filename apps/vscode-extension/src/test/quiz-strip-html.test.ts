@@ -38,11 +38,13 @@ const session = (
   ...over,
 });
 type QuestionModel = Extract<QuizStripModel, { kind: "question" }>;
+const frame = { title: "Arrays quiz", mac: false, logo: "" };
 const asked = (
   s: QuizSession,
   over: Partial<QuestionModel> = {},
 ): QuestionModel => ({
   kind: "question",
+  ...frame,
   session: s,
   saving: false,
   canRun: false,
@@ -77,7 +79,7 @@ describe("quizStripHtml: question", () => {
     assert.ok(!page.includes("<b>bold"));
   });
 
-  it("marks the picked option as pressed", () => {
+  it("marks the picked option as checked", () => {
     const q = question(1);
     const page = html(
       asked(
@@ -86,9 +88,74 @@ describe("quizStripHtml: question", () => {
         }),
       ),
     );
-    assert.equal(count(page, 'aria-pressed="true"'), 1);
-    assert.equal(count(page, 'aria-pressed="false"'), 3);
-    assert.match(page, /data-n="2"[^>]*aria-pressed="true"/);
+    assert.equal(count(page, 'aria-checked="true"'), 1);
+    assert.equal(count(page, 'aria-checked="false"'), 3);
+    assert.match(
+      page,
+      /role="radio" aria-checked="true" data-type="pick" data-n="2"/,
+    );
+  });
+
+  it("names the quiz and the place in it", () => {
+    const page = html(asked(session([1, 2, 3, 4].map((n) => question(n)))));
+    assert.match(page, /<h1>Arrays quiz<\/h1><span>Question 1 of 4<\/span>/);
+    assert.match(
+      html(asked(session([question(1)]), { title: "<i>x" })),
+      /<h1>&lt;i&gt;x/,
+    );
+  });
+
+  it("one answer is a radio group, many are checkboxes; each shows its number", () => {
+    const one = html(asked(session([question(1)])));
+    assert.match(one, /class="opts" role="radiogroup" aria-label="Answers"/);
+    assert.equal(count(one, 'role="radio"'), 4);
+    assert.equal(count(one, 'role="checkbox"'), 0);
+    assert.match(
+      one,
+      /<span class="grow">opt3<\/span><span class="key">3<\/span>/,
+    );
+    const many = html(asked(session([question(1, "multiple_choice")])));
+    assert.match(many, /class="opts" role="group" aria-label="Answers"/);
+    assert.equal(count(many, 'role="checkbox"'), 4);
+    assert.equal(count(many, 'role="radio"'), 0);
+    assert.ok(many.includes("Pick all that apply. Keys 1 to 4 also pick."));
+  });
+
+  it("five choices show five numbers, and only keys 1 to 4 are offered", () => {
+    const q = question(1);
+    q.options.push({ id: uid(15), text: "opt5" });
+    const page = html(asked(session([q])));
+    assert.ok(page.includes('<span class="key">5</span>'));
+    assert.ok(page.includes("Keys 1 to 4 also pick."));
+  });
+
+  it("every screen offers All lessons", () => {
+    const short = question(1, "short_answer");
+    short.options = [];
+    for (const page of [
+      html(asked(session([question(1)]))),
+      html(asked(session([short]))),
+      html({
+        kind: "result",
+        ...frame,
+        result: result(),
+        history: [],
+        canRetry: false,
+      }),
+      html({ kind: "message", ...frame, text: "Hi" }),
+      html({ kind: "message", ...frame, text: "Timed.", website: true }),
+    ])
+      assert.equal(count(page, 'data-type="lessons"'), 1);
+  });
+
+  it("shows the tip it is given, with a close button", () => {
+    const s = session([question(1)]);
+    assert.ok(!html(asked(s)).includes('data-type="tipClose"'));
+    const page = html(
+      asked(s, { tip: { id: "keys", text: "Keys <1> to 4." } }),
+    );
+    assert.match(page, /class="tip"[\s\S]*Keys &lt;1&gt; to 4\./);
+    assert.match(page, /data-type="tipClose" aria-label="Close this tip"/);
   });
 
   it("shows prompt text without the code block, and only code spans get a tag", () => {
@@ -203,6 +270,7 @@ describe("quizStripHtml: result and message", () => {
   it("shows the score, the pass line, and Try again only when allowed", () => {
     const m: QuizStripModel = {
       kind: "result",
+      ...frame,
       result: result(),
       history: [],
       canRetry: true,
@@ -218,20 +286,114 @@ describe("quizStripHtml: result and message", () => {
   });
 
   it("a message shows its text escaped, and the buttons it asks for", () => {
-    const plain = html({ kind: "message", text: "Not <open>" });
+    const plain = html({ kind: "message", ...frame, text: "Not <open>" });
     assert.ok(plain.includes("Not &lt;open&gt;"));
-    assert.ok(!plain.includes("<button"));
-    const web = html({ kind: "message", text: "Timed.", website: true });
+    assert.equal(count(plain, "<button"), 1); // All lessons only
+    const message = { kind: "message" as const, ...frame, text: "Timed." };
+    const web = html({ ...message, website: true });
+    assert.match(web, /data-type="lessons"/);
     assert.ok(web.includes("Open on the website"));
     assert.ok(web.includes('data-type="website"'));
-    const again = html({ kind: "message", text: "Wait.", refresh: true });
+    const again = html({ ...message, refresh: true });
     assert.ok(again.includes("Look again"));
     assert.ok(again.includes('data-type="refresh"'));
-    const retry = html({ kind: "message", text: "Taken.", retry: true });
+    const retry = html({ ...message, retry: true });
     assert.ok(retry.includes("Try again"));
     assert.ok(retry.includes('data-type="retry"'));
   });
 });
+
+describe("quizStripHtml: the result in words", () => {
+  const answer = (
+    n: number,
+    isCorrect: boolean,
+    prompt = `Question ${n}?`,
+  ) => ({
+    questionId: uid(n),
+    prompt,
+    selectedOptionTexts: ["a"],
+    correctOptionTexts: ["a"],
+    isCorrect,
+    pointsAwarded: isCorrect ? 1 : 0,
+    explanation: null,
+    pickedOptionFeedback: [],
+    importance: 1 as const,
+  });
+  const answers = [
+    answer(1, true),
+    answer(2, true, "Use `x` <b>\n```js\nlog(1)\n```"),
+    answer(3, true),
+    answer(4, false),
+  ];
+  const model = (
+    over: Partial<QuizResult> = {},
+    next?: { title: string },
+  ): QuizStripModel => ({
+    kind: "result",
+    ...frame,
+    result: result({ score: 7, maxScore: 10, passed: true, ...over }),
+    history: [],
+    canRetry: true,
+    ...(next ? { next } : {}),
+  });
+
+  it("counts right answers, never points", () => {
+    const r = html(model({ answers }, { title: "Double <a> number" }));
+    assert.match(r, /Passed, 3 of 4 right\./);
+    assert.doesNotMatch(r, /7 of 10/);
+    const failed = html(
+      model({
+        answers: answers.map((a, i) => ({ ...a, isCorrect: i === 0 })),
+        passed: false,
+      }),
+    );
+    assert.match(failed, /Not passed yet, 1 of 4 right\./);
+    assert.match(r, /<h1>Arrays quiz<\/h1><span>Attempt 1<\/span>/);
+  });
+
+  it("names each question with Right or Not right yet, escaped and without its code", () => {
+    const r = html(model({ answers }));
+    assert.match(r, /<h2>Your answers<\/h2>/);
+    assert.equal((r.match(/Not right yet/g) ?? []).length, 1); // one word per question, not only colour
+    assert.equal((r.match(/>Right</g) ?? []).length, 3);
+    assert.ok(r.includes("Use <code>x</code> &lt;b&gt;"));
+    assert.ok(!r.includes("log(1)"));
+  });
+
+  it("without answers only the points are said", () => {
+    const passed = html(model());
+    assert.match(passed, /Passed, 7 of 10 points\./);
+    assert.doesNotMatch(passed, /right|Your answers/);
+    assert.match(
+      html(model({ passed: false })),
+      /Not passed yet, 7 of 10 points\./,
+    );
+  });
+
+  it("offers the next lab only when there is one, then Try again and All lessons", () => {
+    const next = html(model({ answers }, { title: "Double <a> number" }));
+    assert.match(next, /data-type="nextLab">Next: Double &lt;a&gt; number</);
+    assert.ok(
+      next.indexOf('data-type="nextLab"') < next.indexOf('data-type="retry"'),
+    );
+    assert.ok(
+      next.indexOf('data-type="retry"') < next.indexOf('data-type="lessons"'),
+    );
+    const noNext = html(model({ answers }));
+    assert.match(noNext, /data-type="lessons"/);
+    assert.doesNotMatch(noNext, /data-type="nextLab"/);
+  });
+});
+
+/** VS Code's page API, keeping the state a redraw reads back. */
+const api = (posted: unknown[]) => {
+  let kept: unknown;
+  return {
+    postMessage: (m: unknown) => posted.push(m),
+    getState: () => kept,
+    setState: (s: unknown) => (kept = s),
+  };
+};
 
 describe("page script", () => {
   const run = (activeTag: string | undefined, key: string, extra = {}) => {
@@ -241,7 +403,7 @@ describe("page script", () => {
       html(asked(session([question(1)]))),
     )![1]!;
     runInNewContext(script, {
-      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      acquireVsCodeApi: () => api(posted),
       document: {
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
@@ -267,7 +429,7 @@ describe("page script", () => {
       html(asked(session([question(1)]))),
     )![1]!;
     runInNewContext(script, {
-      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      acquireVsCodeApi: () => api(posted),
       document: {
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
@@ -323,7 +485,7 @@ describe("page script", () => {
     )![1]!;
     const box = { id: "answer", value: "my idea", defaultValue: shown };
     runInNewContext(script, {
-      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      acquireVsCodeApi: () => api(posted),
       document: {
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
@@ -428,6 +590,118 @@ describe("page script", () => {
   });
 });
 
+/** Runs the script of `model`'s page against fake buttons; `state` is what VS Code kept from the page before. */
+function redrawn(model: QuizStripModel, state: Record<string, unknown> = {}) {
+  const posted: unknown[] = [];
+  let kept = state;
+  const out = html(model);
+  const buttons = [
+    ...out.matchAll(
+      /<button[^>]*?data-type="(\w+)"(?: data-n="(\d+)")?[^>]*>/g,
+    ),
+  ].map(([tag, type, n]) => {
+    const b = {
+      dataset: { type, ...(n !== undefined && { n }) },
+      disabled: false,
+      radio: tag.includes('role="radio"'),
+      focused: 0,
+      focus: () => void b.focused++,
+      closest: (sel: string): unknown =>
+        sel === "[role=radio]" && !b.radio ? null : b,
+    };
+    return b;
+  });
+  const listeners: Record<string, ((e: unknown) => void)[]> = {};
+  const fire = (name: string, e: unknown) =>
+    listeners[name]?.forEach((l) => l(e));
+  runInNewContext(/<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(out)![1]!, {
+    acquireVsCodeApi: () => ({
+      postMessage: (m: unknown) => posted.push(m),
+      getState: () => kept,
+      setState: (s: Record<string, unknown>) => (kept = s),
+    }),
+    document: {
+      addEventListener: (name: string, fn: (e: unknown) => void) => {
+        (listeners[name] ??= []).push(fn);
+      },
+      querySelectorAll: (sel: string) =>
+        sel === "[role=radio]" ? buttons.filter((b) => b.radio) : buttons,
+      getElementById: () => null,
+      activeElement: null,
+    },
+  });
+  const button = (type: string, n?: string) =>
+    buttons.find((b) => b.dataset.type === type && b.dataset.n === n)!;
+  return {
+    button,
+    buttons,
+    fire,
+    state: () => kept,
+    posted: () => JSON.parse(JSON.stringify(posted)) as unknown[],
+  };
+}
+
+describe("page script: arrow keys on the radio options", () => {
+  const arrow = (key: string, from: string, extra = {}) => {
+    const p = redrawn(asked(session([question(1), question(2)])));
+    let stopped = 0;
+    p.fire("keydown", {
+      key,
+      target: p.button("pick", from),
+      preventDefault: () => stopped++,
+      ...extra,
+    });
+    return {
+      focused: p.buttons.filter((b) => b.focused).map((b) => b.dataset.n),
+      posted: p.posted(),
+      stopped,
+    };
+  };
+
+  it("move the keyboard and pick nothing, going round at the ends", () => {
+    assert.deepEqual(arrow("ArrowDown", "1"), {
+      focused: ["2"],
+      posted: [],
+      stopped: 1,
+    });
+    assert.deepEqual(arrow("ArrowRight", "4").focused, ["1"]);
+    assert.deepEqual(arrow("ArrowUp", "1").focused, ["4"]);
+    assert.deepEqual(arrow("ArrowLeft", "3").focused, ["2"]);
+  });
+
+  it("are left alone with a modifier, and away from the radios", () => {
+    assert.equal(arrow("ArrowDown", "1", { altKey: true }).stopped, 0);
+    const p = redrawn(asked(session([question(1), question(2)])));
+    let stopped = 0;
+    p.fire("keydown", {
+      key: "ArrowDown",
+      target: p.button("next"),
+      preventDefault: () => stopped++,
+    });
+    assert.equal(stopped, 0);
+  });
+});
+
+describe("page script: the button keeps the keyboard over a redraw", () => {
+  const two = asked(session([question(1), question(2)]));
+
+  it("the focused option gets it back, told apart by its number", () => {
+    const first = redrawn(two);
+    first.fire("focusin", { target: first.button("pick", "3") });
+    const again = redrawn(two, first.state());
+    assert.equal(again.button("pick", "3").focused, 1);
+    assert.equal(again.button("pick", "2").focused, 0);
+  });
+
+  it("leaving it forgets it: a redraw while the learner types in the editor takes nothing", () => {
+    const first = redrawn(two);
+    first.fire("focusin", { target: first.button("next") });
+    first.fire("focusout", {});
+    const again = redrawn(two, first.state());
+    assert.ok(again.buttons.every((b) => b.focused === 0));
+  });
+});
+
 describe("parseQuizStripMessage", () => {
   const four = asked(session([question(1), question(2)]));
   const parse = (raw: unknown, m: QuizStripModel = four) =>
@@ -474,6 +748,7 @@ describe("parseQuizStripMessage", () => {
   it("result and message pages accept only their own messages", () => {
     const r: QuizStripModel = {
       kind: "result",
+      ...frame,
       result: result(),
       history: [{ attemptId: uid(5), label: "A" }],
       canRetry: false,
@@ -491,7 +766,7 @@ describe("parseQuizStripMessage", () => {
     });
     assert.equal(parse({ type: "view", attemptId: uid(6) }, r), null);
     assert.equal(parse({ type: "pick", n: 1 }, r), null);
-    const msg: QuizStripModel = { kind: "message", text: "x" };
+    const msg: QuizStripModel = { kind: "message", ...frame, text: "x" };
     assert.equal(parse({ type: "website" }, msg), null);
     assert.equal(parse({ type: "refresh" }, msg), null);
     assert.deepEqual(parse({ type: "website" }, { ...msg, website: true }), {
@@ -506,6 +781,33 @@ describe("parseQuizStripMessage", () => {
     });
   });
 
+  it("All lessons from any screen; the next lab and the tip's close only when drawn", () => {
+    const withoutNext: QuizStripModel = {
+      kind: "result",
+      ...frame,
+      result: result(),
+      history: [],
+      canRetry: false,
+    };
+    const message: QuizStripModel = { kind: "message", ...frame, text: "x" };
+    for (const m of [four, withoutNext, message])
+      assert.deepEqual(parse({ type: "lessons" }, m), { type: "lessons" });
+    assert.equal(parse({ type: "nextLab" }, withoutNext), null);
+    assert.equal(parse({ type: "nextLab" }, four), null);
+    assert.deepEqual(
+      parse({ type: "nextLab" }, { ...withoutNext, next: { title: "L" } }),
+      { type: "nextLab" },
+    );
+    assert.equal(parse({ type: "tipClose" }, four), null);
+    assert.deepEqual(
+      parse(
+        { type: "tipClose" },
+        { ...four, tip: { id: "keys", text: "Tip" } },
+      ),
+      { type: "tipClose" },
+    );
+  });
+
   it("refuses anything that is not one of ours", () => {
     for (const raw of [null, undefined, "pick", 3, {}, { type: "nope" }])
       assert.equal(parse(raw), null);
@@ -518,7 +820,7 @@ describe("parseQuizStripMessage", () => {
     });
     for (const height of [-1, NaN, Infinity, "180", 99999, undefined])
       assert.equal(parse({ type: "fit", height }), null);
-    const msg: QuizStripModel = { kind: "message", text: "Hi" };
+    const msg: QuizStripModel = { kind: "message", ...frame, text: "Hi" };
     assert.equal(parse({ type: "fit", height: 180 }, msg), null);
   });
 });
@@ -526,32 +828,23 @@ describe("parseQuizStripMessage", () => {
 describe("quiz strip layout", () => {
   const q = asked(session([question(1), question(2)]), { canRun: true });
 
-  it("Run this code shows Ctrl Enter", () => {
+  it("Run this code shows the run key, Cmd on a Mac", () => {
     assert.match(
       html(q),
-      /<button class="ghost" data-type="run">▶ Run this code <kbd>Ctrl Enter<\/kbd><\/button>/,
+      /data-type="run"><svg[^>]*>.*?<\/svg>Run this code <kbd>Ctrl\+Enter<\/kbd><\/button>/,
     );
+    assert.match(html({ ...q, mac: true }), /<kbd>Cmd\+Enter<\/kbd>/);
   });
 
-  it("the question and Run sit left, the choices and Next sit right", () => {
+  it("the choices are one column under the question, then Next and Run", () => {
     const h = html(q);
-    const left = h.indexOf('class="qleft"');
-    const right = h.indexOf('class="qright"');
-    assert.ok(left > 0 && right > left);
-    assert.ok(h.indexOf('data-type="run"') > left);
-    assert.ok(h.indexOf('data-type="run"') < right);
-    assert.ok(h.indexOf('class="opts"') > right);
-    assert.ok(h.indexOf('data-type="next"') > h.indexOf('class="opts"'));
-  });
-
-  it("four choices sit two by two, and stack in a narrow panel", () => {
-    const h = html(q);
-    assert.match(
-      h,
-      /\.opts\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
-    );
-    assert.match(h, /\.opt\{[^}]*overflow-wrap:anywhere/);
-    assert.match(h, /@media \(max-width:\d+px\)\{[^}]*\.qgrid/);
+    const at = (s: string) => h.indexOf(s);
+    assert.ok(at('class="ask"') > 0);
+    assert.ok(at('class="opts"') > at('class="ask"'));
+    assert.ok(at('data-type="next"') > at('class="opts"'));
+    assert.ok(at('data-type="run"') > at('data-type="next"'));
+    assert.match(h, /\.opts\{[^}]*max-width:560px/);
+    assert.match(h, /\.opt\{[^}]*min-height:28px/);
   });
 
   it("the page tells the extension how tall it is", () => {
@@ -560,7 +853,7 @@ describe("quiz strip layout", () => {
       html(q),
     )![1]!;
     runInNewContext(script, {
-      acquireVsCodeApi: () => ({ postMessage: (m: unknown) => posted.push(m) }),
+      acquireVsCodeApi: () => api(posted),
       window: { innerHeight: 187 },
       document: { addEventListener: () => {} },
     });
@@ -600,7 +893,7 @@ describe("quiz strip picture words", () => {
     );
 
   it("kind line, and the keys line only where keys pick", () => {
-    assert.ok(html(one).includes("Quiz · Question 1 of 1"));
+    assert.ok(html(one).includes("Question 1 of 1"));
     assert.ok(html(one).includes("Pick one. Keys 1 to 4 also pick."));
     const written = asked(session([question(1, "short_answer")]));
     assert.ok(!html(written).includes("Keys 1 to"));

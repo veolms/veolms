@@ -4,7 +4,14 @@ import { describe, it } from "node:test";
 import { editorOutlineSchema, type EditorOutline } from "@veolms/contracts";
 
 import { id } from "../flavour.ts";
-import { isWin, nextAtClick, nextLab, winModel } from "../next-item.ts";
+import {
+  addNext,
+  isWin,
+  labAfterQuiz,
+  nextAtClick,
+  nextLab,
+  winModel,
+} from "../next-item.ts";
 import type { RunState } from "../run-check.ts";
 
 const uuid = () => crypto.randomUUID();
@@ -282,5 +289,84 @@ describe("nextAtClick", () => {
     };
     assert.equal(await nextAtClick(deps, at), false);
     assert.equal(opened, 0);
+  });
+});
+
+describe("labAfterQuiz", () => {
+  it("takes the first undone lab of the quiz's own lesson, then the next one after it", () => {
+    const done = lab("Done", true);
+    const first = lab("First");
+    const own = lesson("1", [done, first, lab("Second")]);
+    const later = lesson("2", [lab("Later")]);
+    const o = outlineOf(lesson("0", [lab("Earlier")]), own, later);
+    assert.deepEqual(labAfterQuiz(o, own.id), {
+      lessonId: own.id,
+      assignmentId: first.assignmentId,
+      title: "First",
+    });
+    const noneLeft = lesson("1", [lab("Done", true)]);
+    const o2 = outlineOf(lesson("0", [lab("Earlier")]), noneLeft, later);
+    assert.equal(labAfterQuiz(o2, noneLeft.id)?.title, "Later");
+  });
+  it("never offers a lab of a locked lesson, and nothing when all are done", () => {
+    const locked = lesson("1", [lab("Hidden")], true);
+    assert.equal(labAfterQuiz(outlineOf(locked), locked.id), undefined);
+    const all = lesson("1", [lab("Done", true)]);
+    assert.equal(labAfterQuiz(outlineOf(all), all.id), undefined);
+  });
+});
+
+describe("addNext", () => {
+  /** A result on screen, and an outline that answers when `answer` is called. */
+  const waiting = () => {
+    const session = {};
+    const result = {};
+    const on = { active: session as object | undefined, last: result };
+    const shown: string[] = [];
+    let answer!: (outline: string) => void;
+    let fail!: (error: Error) => void;
+    const done = addNext(
+      () => on.active === session && on.last === result,
+      () =>
+        new Promise<string>((ok, no) => {
+          answer = ok;
+          fail = no;
+        }),
+      (outline) => shown.push(outline),
+    );
+    return {
+      on,
+      shown,
+      done,
+      answer: () => answer("o"),
+      fail: () => fail(new Error("offline")),
+    };
+  };
+
+  it("shows the next step on the result still on screen", async () => {
+    const w = waiting();
+    w.answer();
+    await w.done;
+    assert.deepEqual(w.shown, ["o"]);
+  });
+  it("shows nothing when the quiz ended meanwhile", async () => {
+    const w = waiting();
+    w.on.active = undefined;
+    w.answer();
+    await w.done;
+    assert.deepEqual(w.shown, []);
+  });
+  it("shows nothing when Try again was pressed meanwhile", async () => {
+    const w = waiting();
+    w.on.last = {};
+    w.answer();
+    await w.done;
+    assert.deepEqual(w.shown, []);
+  });
+  it("a failed outline means no next step, and no error", async () => {
+    const w = waiting();
+    w.fail();
+    await w.done;
+    assert.deepEqual(w.shown, []);
   });
 });
