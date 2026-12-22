@@ -24,6 +24,7 @@ export const ALLOW_GUEST_LEARNING = true;
 
 const AUTH_FLOW_PATHS = new Set([
   LOGIN_PATH,
+  "/setup",
   "/register",
   "/mfa-setup",
   "/auth/callback",
@@ -62,6 +63,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/invite",
   "/logout",
   LOGIN_PATH,
+  "/setup",
   "/register",
   "/mfa-setup",
   "/auth",

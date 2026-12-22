@@ -32,6 +32,9 @@ import type {
   PublicProfileResponse,
   RegisterRequest,
   SessionResponse,
+  SetupStatusResponse,
+  SetupStorageRequest,
+  SetupStorageResponse,
   SignInFailureReportRequest,
   UserAvatarListResponse,
   TotpEnableRequest,
@@ -483,5 +486,38 @@ export const authService = {
 
   logout: (): Promise<AuthMessageResponse> => {
     return api.post<AuthMessageResponse>("/auth/logout");
+  },
+
+  getSetupStatus: (): Promise<SetupStatusResponse> => {
+    return api.get<SetupStatusResponse>("/auth/setup/status");
+  },
+
+  verifySetupToken: (token: string): Promise<AuthMessageResponse> => {
+    return api.post<AuthMessageResponse>("/auth/verify-token", { token });
+  },
+
+  startGoogleSetup: (token: string): Promise<{ url: string }> => {
+    return api.post<{ url: string }>("/auth/setup/google/start", { token });
+  },
+
+  registerCreator: (payload: {
+    name: string;
+    email: string;
+  }): Promise<LoginResponse> => {
+    return api.post<LoginResponse>("/auth/creator/register", payload);
+  },
+
+  configureAcademy: (payload: { name: string }): Promise<{ name: string }> => {
+    return api.post<{ name: string }>("/auth/academy", payload);
+  },
+
+  configureSetupStorage: (
+    payload: SetupStorageRequest,
+  ): Promise<SetupStorageResponse> => {
+    return api.post<SetupStorageResponse>("/auth/setup/storage", payload);
+  },
+
+  finalizeSetup: (): Promise<AuthMessageResponse> => {
+    return api.post<AuthMessageResponse>("/auth/setup/finish");
   },
 };
