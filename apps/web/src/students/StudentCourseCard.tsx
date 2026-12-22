@@ -75,13 +75,9 @@ function ValidityLabel({ expiresAt }: { expiresAt: string | null }) {
 /** One detail: label over value on a phone, "Label value" with a dot between on wider screens. */
 function MetaItem({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 sm:flex sm:gap-1 sm:not-first:before:mr-2 sm:not-first:before:content-['•']">
-      <dt className="text-[11px] opacity-75 sm:text-xs sm:opacity-100">
-        {label}
-      </dt>
-      <dd className="m-0 font-medium text-(--text-secondary) sm:font-normal sm:text-inherit">
-        {children}
-      </dd>
+    <div className="min-w-0 ">
+      <dt className="text-[11px] opacity-75 ">{label}</dt>
+      <dd className="m-0 font-medium text-(--text-secondary) ">{children}</dd>
     </div>
   );
 }
@@ -116,12 +112,12 @@ export function StudentCourseCard({
   return (
     <ElevatedCard
       as="article"
-      className="group p-4 sm:p-5 transition-all duration-200 "
+      className="group p-4 transition-all duration-200 "
     >
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4">
         {/* Left: Thumbnail + Title + Meta */}
         {/* Phone: thumbnail beside the title, details underneath at full width. */}
-        <div className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-start gap-x-3.5 gap-y-3 md:gap-x-4 md:gap-y-2.5">
+        <div className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-start gap-x-3.5 gap-y-3 ">
           {course.courseThumbnailUrl ? (
             <img
               src={course.courseThumbnailUrl}
@@ -130,10 +126,10 @@ export function StudentCourseCard({
               height={64}
               loading="lazy"
               decoding="async"
-              className="h-14 w-20 shrink-0 rounded-xl object-cover border border-(--border) shadow-xs md:row-span-2 md:h-16 md:w-24"
+              className="h-14 w-20 shrink-0 rounded-xl object-cover border border-(--border) shadow-xs "
             />
           ) : (
-            <div className="flex h-14 w-20 shrink-0 items-center md:row-span-2 md:h-16 md:w-24 justify-center rounded-xl font-bold text-xs text-(--accent) bg-(--accent)/10 border border-(--border) shadow-xs">
+            <div className="flex h-14 w-20 shrink-0 items-center justify-center rounded-xl font-bold text-xs text-(--accent) bg-(--accent)/10 border border-(--border) shadow-xs">
               <BookOpen size={24} weight="duotone" />
             </div>
           )}
@@ -167,7 +163,7 @@ export function StudentCourseCard({
           </div>
 
           {/* Two small columns on a phone; one line with dots from sm up. */}
-          <dl className="col-span-2 m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs text-(--muted) sm:flex sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1 md:col-span-1 md:col-start-2">
+          <dl className="col-span-2 m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs text-(--muted) ">
             <MetaItem label="Enrolled on">
               {new Date(course.enrolledAt).toLocaleDateString(undefined, {
                 month: "short",
@@ -199,8 +195,8 @@ export function StudentCourseCard({
         </div>
 
         {/* Right: Progress Meter & Actions Menu */}
-        <div className="flex items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-(--border)/60">
-          <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+        <div className="flex items-center gap-2 shrink-0 pt-2 border-t border-(--border)/60">
+          <div className="min-w-0 flex-1 ">
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="text-[11px] text-(--muted)">
                 {course.completedLessonsCount} of {course.totalLessonsCount}{" "}

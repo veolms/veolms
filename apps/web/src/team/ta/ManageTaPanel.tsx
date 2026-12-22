@@ -45,6 +45,7 @@ import {
   StatusChip,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
+import { askFirst } from "../../shell/askFirst";
 
 // The theme border is see-through on panels; this faint line shows in both themes.
 const line = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
@@ -408,14 +409,24 @@ function AccountTab({
             <button
               type="button"
               disabled={update.isPending}
-              onClick={() =>
-                void run(
-                  { status: suspended ? "active" : "suspended" },
-                  suspended
-                    ? "The TA can sign in again."
-                    : "Suspended. The TA was signed out and can't sign in.",
-                )
-              }
+              onClick={() => {
+                if (suspended)
+                  void run({ status: "active" }, "The TA can sign in again.");
+                else
+                  askFirst(
+                    {
+                      title: `Suspend ${account.displayName}?`,
+                      description:
+                        "They are signed out now and can't sign in until you press Resume.",
+                      confirmLabel: "Suspend",
+                    },
+                    () =>
+                      void run(
+                        { status: "suspended" },
+                        "Suspended. The TA was signed out and can't sign in.",
+                      ),
+                  );
+              }}
               className={secondaryButtonClassName}
             >
               {suspended ? (

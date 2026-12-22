@@ -18,6 +18,7 @@ import {
   PersonAvatar,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
+import { askFirst } from "../../shell/askFirst";
 
 /** Whose roles change: a member, or an invitation not yet taken up. */
 export type RolesHolder = Pick<
@@ -201,7 +202,19 @@ export function EditRolesPanel({
             blocked ||
             (member.userId ? !rolesChanged && !titleChanged : false)
           }
-          onClick={() => void save()}
+          onClick={() => {
+            if (removes)
+              askFirst(
+                {
+                  title: `Remove ${name} from the team?`,
+                  description:
+                    "They lose every team role now. You can add them again later.",
+                  confirmLabel: "Remove",
+                },
+                () => void save(),
+              );
+            else void save();
+          }}
         >
           {pending
             ? "Saving…"

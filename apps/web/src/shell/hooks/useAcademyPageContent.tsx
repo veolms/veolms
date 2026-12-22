@@ -63,7 +63,6 @@ import {
   QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
-  StudentDetailsPage,
   ProgressPage,
   PublicProfilePageRoute,
   PlatformPage,
@@ -810,27 +809,26 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "student-details") {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="student-details" />}>
-          <StudentDetailsPage
-            username={surfaceUsername}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "students" || isSectionPage("Students")) {
+    if (
+      surfacePage === "students" ||
+      // One student: the same page with its panel open.
+      surfacePage === "student-details" ||
+      isSectionPage("Students")
+    ) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
-          <StudentsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <StudentsPage
+            openUsername={
+              surfacePage === "student-details"
+                ? (surfaceUsername ?? null)
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }

@@ -1,6 +1,6 @@
 /**
  * The Students page keeps its search in the address (`?q=`): opening a
- * student and coming back with "Back to Students" shows the same search and
+ * student beside the list and closing them shows the same search and
  * results, and so does a reload.
  */
 import { expect, test } from "./support/test";
@@ -23,9 +23,9 @@ test("the students search survives opening a student, Back and a reload", async 
 
   await row.click();
   await expect(page).toHaveURL(
-    new RegExp(`/students/${learner.username}$`, "u"),
+    new RegExp(`/students/${learner.username}\\?q=${learner.username}$`, "u"),
   );
-  await page.getByRole("button", { name: "Back to Students" }).click();
+  await page.getByRole("button", { name: /^Close/ }).click();
 
   await expect(page).toHaveURL(
     new RegExp(`/students\\?q=${learner.username}$`, "u"),

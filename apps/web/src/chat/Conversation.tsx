@@ -113,6 +113,8 @@ import {
   takePendingPrivateReply,
 } from "./privateReply";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
@@ -1083,15 +1085,14 @@ export function Conversation({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-red-500"
-                  onClick={() =>
-                    block.mutate(
-                      {
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      },
-                      { onError: fail },
-                    )
-                  }
+                  onClick={() => {
+                    const userId = room.peer!.id;
+                    const set = (blocked: boolean) =>
+                      block.mutate({ userId, blocked }, { onError: fail });
+                    if (room.me.cannotPostReason === "blocked") set(false);
+                    else
+                      askFirst(blockQuestion(room.peer!.name), () => set(true));
+                  }}
                 >
                   <Prohibit size={18} aria-hidden="true" />{" "}
                   {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
@@ -1105,7 +1106,12 @@ export function Conversation({
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
-                    leave.mutate(room.id, { onSuccess: onBack, onError: fail })
+                    askFirst(leaveGroupQuestion(room.title), () =>
+                      leave.mutate(room.id, {
+                        onSuccess: onBack,
+                        onError: fail,
+                      }),
+                    )
                   }
                 >
                   <SignOut size={18} aria-hidden="true" /> Exit group

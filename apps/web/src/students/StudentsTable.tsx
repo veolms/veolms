@@ -37,6 +37,9 @@ const joinedDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 export interface StudentsTableProps {
   students: readonly StudentListItem[];
+  /** The one open in the side panel. */
+  openUsername?: string | null;
+  onOpenStudent: (username: string) => void;
   totalCount?: number;
   isLoading: boolean;
   isTransitioning?: boolean;
@@ -189,6 +192,8 @@ interface StudentVirtualRowProps {
   measureElement: (element: Element | null) => void;
   transform: string;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  /** Open in the side panel. */
+  open: boolean;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -200,6 +205,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   measureElement,
   transform,
   onCopyEmail,
+  open,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -219,6 +225,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
     <div
       ref={measureElement}
       data-index={dataIndex}
+      data-open={open ? "" : undefined}
       role="row"
       tabIndex={0}
       aria-label={`View profile of ${student.displayName}`}
@@ -427,6 +434,7 @@ interface VirtualizedStudentSurfaceProps {
   scrollMargin: number;
   feedRef: RefObject<HTMLDivElement | null>;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  openUsername: string | null;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -444,6 +452,7 @@ function VirtualizedStudentSurface({
   scrollMargin,
   feedRef,
   onCopyEmail,
+  openUsername,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -490,6 +499,7 @@ function VirtualizedStudentSurface({
             measureElement={virtualizer.measureElement}
             transform={`translateY(${virtualItem.start - scrollMargin}px)`}
             onCopyEmail={onCopyEmail}
+            open={student.username === openUsername}
             onNavigateStudent={onNavigateStudent}
             onMessageStudent={onMessageStudent}
             messagingStudentId={messagingStudentId}
@@ -560,6 +570,8 @@ function ScrollportVirtualizedStudentList(props: VirtualizedStudentListProps) {
 
 export function StudentsTable({
   students,
+  openUsername = null,
+  onOpenStudent,
   totalCount,
   isLoading,
   isTransitioning = false,
@@ -586,13 +598,6 @@ export function StudentsTable({
     [setNotice],
   );
 
-  const handleNavigateStudent = useCallback(
-    (username: string) => {
-      onNavigatePage?.(`/students/${encodeURIComponent(username)}`);
-    },
-    [onNavigatePage],
-  );
-
   const handleMessageStudent = useCallback(
     (studentId: string, event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
@@ -610,7 +615,8 @@ export function StudentsTable({
     isFetchingNextPage,
     fetchNextPage,
     onCopyEmail: handleCopyEmail,
-    onNavigateStudent: handleNavigateStudent,
+    onNavigateStudent: onOpenStudent,
+    openUsername,
     onMessageStudent: handleMessageStudent,
     messagingStudentId: directChat.pendingKey,
   };

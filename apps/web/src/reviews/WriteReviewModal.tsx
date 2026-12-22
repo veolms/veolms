@@ -3,6 +3,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { askFirst } from "../shell/askFirst";
 
 export interface WriteReviewModalProps {
   courseTitle: string;
@@ -56,12 +57,26 @@ export function WriteReviewModal({
     });
   };
 
+  // Asked only when there is something written to lose.
+  const close = () => {
+    if (!title.trim() && !content.trim()) onClose();
+    else
+      askFirst(
+        {
+          title: "Leave without posting?",
+          description: "What you wrote is lost.",
+          confirmLabel: "Leave",
+        },
+        onClose,
+      );
+  };
+
   const currentDisplayRating = hoverRating ?? rating;
 
   return (
     <ModalOverlay
       tone="page"
-      onClose={onClose}
+      onClose={close}
       role="dialog"
       aria-modal="true"
       aria-labelledby="write-review-title"
@@ -83,7 +98,7 @@ export function WriteReviewModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="Close dialog"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
           >
@@ -205,7 +220,7 @@ export function WriteReviewModal({
           <div className="mt-2 flex shrink-0 items-center justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-xl border border-(--border) px-4 py-2 text-xs md:text-sm font-medium text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
             >
               Cancel
