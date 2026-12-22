@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_DEFAULT_TIME_ZONE,
@@ -387,6 +394,10 @@ export function WorkshopForm({
   );
   // A new workshop is created by its first save; later saves update it.
   const createdIdRef = useRef<string | null>(null);
+  const createdFromRef = useRef<{
+    draft: FormState;
+    created: WorkshopAdmin;
+  } | null>(null);
   const formRef = useRef(initialForm);
   // Nothing is left to save: the workshop was just made, or deleted.
   const finishedRef = useRef(false);
@@ -435,21 +446,8 @@ export function WorkshopForm({
       }
       const created = await createMutation.mutateAsync(payload);
       createdIdRef.current = created.id;
+      createdFromRef.current = { draft, created };
       removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
-      // What was typed while it was being made goes on under its own name.
-      const typed = formRef.current;
-      if (typed !== draft) {
-        saveAutosyncDraft<FormState>(
-          { entity: "workshop", entityId: created.id, scope: "editor" },
-          {
-            ...typed,
-            sessions:
-              typed.sessions === draft.sessions
-                ? formFromWorkshop(created).sessions
-                : typed.sessions,
-          },
-        );
-      }
       if (openRef.current) {
         finishedRef.current = true;
         onCreated(created.id);
@@ -471,14 +469,38 @@ export function WorkshopForm({
   useEffect(() => {
     finishedRef.current = false;
   }, [workshopId]);
+  // A workshop just made gets its own address, and with it its own draft.
+  // What was typed since its first save goes on there: put aside before
+  // useAutosync, whose effects run after this one, looks for it.
+  useLayoutEffect(() => {
+    const made = createdFromRef.current;
+    if (!made || made.created.id !== workshopId) return;
+    createdFromRef.current = null;
+    removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
+    const typed = formRef.current;
+    if (typed === made.draft) return;
+    saveAutosyncDraft<FormState>(
+      { entity: "workshop", entityId: workshopId, scope: "editor" },
+      {
+        ...typed,
+        sessions:
+          typed.sessions === made.draft.sessions
+            ? formFromWorkshop(made.created).sessions
+            : typed.sessions,
+      },
+    );
+  }, [workshopId]);
+
+  const payload = buildPayload(form);
+  /** What is missing before it can be saved. */
+  const problem = typeof payload === "string" ? payload : null;
 
   // Asked as the panel is about to close or step on. What can be saved is
   // sent at once and needs no question; the rest does.
   const mayLeave = () => {
     if (finishedRef.current) return true;
     if (uploads.size > 0) return false;
-    if (typeof buildPayload(form) === "string" || !navigator.onLine)
-      return false;
+    if (problem || !navigator.onLine) return false;
     void autosync.flush().catch(() => {
       setNotice?.(
         "The last change to the workshop was not saved. Open it again to try once more.",
@@ -596,7 +618,7 @@ export function WorkshopForm({
         description={
           uploads.size > 0
             ? "The recording is still uploading. If you leave, it stops and you have to start again."
-            : `${autosync.error || "This workshop can't be saved right now."} If you leave, what you typed is kept on this device only, until you open it again.`
+            : `${problem ?? "This workshop can't be saved right now."} If you leave, what you typed is kept on this device only, until you open it again.`
         }
       />
       {header}

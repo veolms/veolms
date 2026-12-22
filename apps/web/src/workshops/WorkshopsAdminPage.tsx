@@ -97,8 +97,11 @@ export function WorkshopsAdminPage({
     id: null,
     n: 0,
   });
-  if (openWorkshop === "create" && madeHere.id !== null)
-    setMadeHere({ id: null, n: madeHere.n + 1 });
+  const [lastOpen, setLastOpen] = useState(openWorkshop);
+  if (openWorkshop !== lastOpen) {
+    setLastOpen(openWorkshop);
+    if (openWorkshop === "create") setMadeHere({ id: null, n: madeHere.n + 1 });
+  }
   const newFormId = `new-${madeHere.n}`;
   const workshopPanelId =
     openWorkshop === "create" || (openWorkshop && openWorkshop === madeHere.id)
