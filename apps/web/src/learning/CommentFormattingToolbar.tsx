@@ -91,7 +91,7 @@ export function CommentFormattingToolbar({
   };
 
   /** Shows the link box over the toolbar, and keeps it there on a scroll. */
-  const placeLinkBox = useCallback((box: HTMLFormElement | null) => {
+  const placeLinkBox = useCallback((box: HTMLDivElement | null) => {
     const toolbar = box?.parentElement;
     if (!box || !toolbar) return;
     box.showPopover();
@@ -202,20 +202,16 @@ export function CommentFormattingToolbar({
       onPointerCancel={cancelToolsSwipe}
     >
       {linkOpen && (
-        <form
+        // Not a form: Help and feedback is one already, and a form inside a
+        // form reloads the page, which loses the message.
+        <div
           ref={placeLinkBox}
+          role="group"
           // In the browser's top layer: the toolbar and the box it is in
           // both cut off what reaches past them.
           popover="manual"
           aria-label="Edit link"
           className="fixed inset-auto m-0 flex w-[min(22rem,calc(100vw-1rem))] border-0 items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            // Inside a form of its own (Help and feedback), the submit
-            // would otherwise send that form too.
-            event.stopPropagation();
-            applyLink();
-          }}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -227,6 +223,12 @@ export function CommentFormattingToolbar({
           <input
             type="text"
             inputMode="url"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              event.preventDefault();
+              applyLink();
+            }}
             aria-label="Link URL"
             value={linkUrl}
             placeholder="https://example.com"
@@ -243,12 +245,13 @@ export function CommentFormattingToolbar({
             </button>
           )}
           <button
-            type="submit"
+            type="button"
+            onClick={applyLink}
             className="h-9 rounded-lg bg-(--accent) px-3 text-xs font-semibold text-(--on-accent) transition-colors hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
           >
             Apply
           </button>
-        </form>
+        </div>
       )}
 
       {leadingDivider ? (
