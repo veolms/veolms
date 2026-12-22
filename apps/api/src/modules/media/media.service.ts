@@ -1186,21 +1186,17 @@ export function createMediaService({
     }
 
     if (media.status === "uploading") {
-      await mediaRepo.deleteMediaAssets(database, [mediaId]);
-      // After the row goes, so a failed delete here never leaves a row
-      // without its video. shortcut: not retried; an upload never completed
-      // holds no encoded video, so little is left at Veo Media.
+      // Before the row goes: the row holds the only id to delete it by, so
+      // a failed delete keeps it and the abort can be retried.
       if (media.veo_media_video_id) {
-        await veoMedia
-          ?.deleteVideo(media.veo_media_video_id)
+        await requireVeoMedia()
+          .deleteVideo(media.veo_media_video_id)
           .catch((error: unknown) => {
             if (error instanceof VeoMediaError && error.status === 404) return;
-            logger?.warn(
-              { err: error, mediaId },
-              "Failed to delete the abandoned upload's Veo Media video",
-            );
+            throw veoMediaAppError(error);
           });
       }
+      await mediaRepo.deleteMediaAssets(database, [mediaId]);
     } else {
       await mediaRepo.updateMediaAssetUploadSession(database, mediaId, {
         uploadId: null,
@@ -2608,7 +2604,8 @@ export function createMediaService({
       veo_media_video_id: string;
       veo_media_playback?: unknown;
     },
-    user: PlaybackUser | undefined,
+    /** From forensicViewer: only set when the course is watermarked. */
+    viewer: string | undefined,
     logger?: FastifyBaseLogger,
   ): Promise<{ manifestUrl: string; token: VideoPlaybackToken | null }> {
     let known = playableVeoMediaPlayback(context.veo_media_playback);
@@ -2638,7 +2635,7 @@ export function createMediaService({
         veoMediaSigner.secret,
         known.folder,
         expiresAt,
-        user?.id,
+        viewer,
       );
       return {
         manifestUrl: `${veoMediaSigner.delivery}/t/${token}/r${known.revision}/${known.hls}`,
@@ -2648,7 +2645,7 @@ export function createMediaService({
     const answer = await requireVeoMedia()
       .playback(context.veo_media_video_id, {
         ttl_seconds: VEO_MEDIA_PLAYBACK_TTL_SECONDS,
-        ...(user ? { viewer_id: user.id } : {}),
+        ...(viewer ? { viewer_id: viewer } : {}),
       })
       .catch((error: unknown) => {
         throw veoMediaAppError(error);
@@ -2719,7 +2716,7 @@ export function createMediaService({
     const veoMediaPlayback = veoMediaVideoId
       ? await getVeoMediaPlayback(
           { ...context, veo_media_video_id: veoMediaVideoId },
-          user,
+          forensicViewer(context, user),
           options.logger,
         )
       : null;
@@ -2867,7 +2864,7 @@ export function createMediaService({
     const playbackToken = veoMediaVideoId
       ? await getVeoMediaPlayback(
           { ...context, veo_media_video_id: veoMediaVideoId },
-          user,
+          forensicViewer(context, user),
           logger,
         ).then(({ token }) => token && { ...token, pathToken: true as const })
       : createPlaybackSegmentToken(manifestKey, forensicViewer(context, user));
