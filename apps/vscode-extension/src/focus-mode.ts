@@ -42,6 +42,26 @@ export function normPath(p: string, platform = process.platform): string {
   return platform === "win32" || platform === "darwin" ? n.toLowerCase() : n;
 }
 
+/** The editor group that has this file in a tab, in front or behind: shown there, it is not opened twice. */
+export function columnOf<Column>(
+  file: string,
+  groups: readonly {
+    viewColumn: Column;
+    tabs: readonly { input: unknown }[];
+  }[],
+): Column | undefined {
+  const wanted = normPath(file);
+  return groups.find((g) =>
+    g.tabs.some((t) => {
+      // A compare has no single `uri`, and a git: copy has the file's path.
+      const uri = (
+        t.input as { uri?: { scheme: string; fsPath: string } } | undefined
+      )?.uri;
+      return uri?.scheme === "file" && normPath(uri.fsPath) === wanted;
+    }),
+  )?.viewColumn;
+}
+
 export function createFocusMode(deps: FocusDeps) {
   /** The files the last entered item showed; only these are closed on a switch. */
   let shownFiles: string[] = [];

@@ -14,7 +14,7 @@ import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal, type TerminalLab } from "./check-terminal.ts";
-import { createFocusMode, normPath } from "./focus-mode.ts";
+import { columnOf, createFocusMode, normPath } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createMyServer, type MyServer } from "./my-server.ts";
 import { freePort } from "./run-check.ts";
@@ -398,7 +398,9 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         : undefined;
     if (!on || on.folder !== (await labs.labForFile(entryFile))?.folder) {
       await vscode.window.showTextDocument(vscode.Uri.file(entryFile), {
-        viewColumn: vscode.ViewColumn.One,
+        viewColumn:
+          columnOf(entryFile, vscode.window.tabGroups.all) ??
+          vscode.ViewColumn.One,
       });
       // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
       await vscode.commands.executeCommand("setContext", id("inLab"), true);

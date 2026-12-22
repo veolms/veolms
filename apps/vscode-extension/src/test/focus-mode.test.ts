@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createFocusMode, type TabsPort } from "../focus-mode.ts";
+import { columnOf, createFocusMode, type TabsPort } from "../focus-mode.ts";
 import { id } from "../flavour.ts";
 
 type Tab = { path: string; dirty: boolean; active: boolean };
@@ -315,5 +315,34 @@ describe("focus mode", () => {
       t.calls.filter((c) => c.startsWith("close:")),
       ["close:C:\\w\\x.md"],
     );
+  });
+});
+
+describe("columnOf", () => {
+  const tab = (fsPath: string, scheme = "file") => ({
+    input: { uri: { scheme, fsPath } },
+  });
+
+  it("finds the group holding the file, behind another tab too", () => {
+    const groups = [
+      { viewColumn: 1, tabs: [tab("/w/notes.md")] },
+      { viewColumn: 2, tabs: [tab("/w/other.js"), tab("/w/lab/a.js")] },
+    ];
+    assert.equal(columnOf("/w/lab/a.js", groups), 2);
+  });
+
+  it("takes only the file itself: not a compare, a webview or a git copy", () => {
+    const groups = [
+      {
+        viewColumn: 2,
+        tabs: [
+          { input: undefined },
+          { input: { viewType: "page" } },
+          { input: { modified: { scheme: "file", fsPath: "/w/lab/a.js" } } },
+          tab("/w/lab/a.js", "git"),
+        ],
+      },
+    ];
+    assert.equal(columnOf("/w/lab/a.js", groups), undefined);
   });
 });
