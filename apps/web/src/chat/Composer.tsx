@@ -1480,7 +1480,10 @@ export const Composer = forwardRef<
             <Trash size={22} />
           </button>
           <span
-            className="size-2.5 animate-pulse rounded-full bg-red-500"
+            className={cn(
+              "size-2.5 rounded-full bg-red-500",
+              !recorder.stopped && "animate-pulse",
+            )}
             aria-hidden="true"
           />
           <span
