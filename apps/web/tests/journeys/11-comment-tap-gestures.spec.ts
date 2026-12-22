@@ -1,6 +1,6 @@
 /**
  * Quick taps on a comment under a lesson: a double click likes it (and a
- * second one takes the like back), and a triple click opens its thread.
+ * second one leaves the like), and a triple click opens its thread.
  * Clicks on the comment's buttons keep their own meaning.
  */
 import type { Page } from "@playwright/test";
@@ -33,20 +33,31 @@ test("double click likes a comment, triple click opens its thread", async ({
   const like = comment.locator("[data-comment-like]").first();
   await expect(like).toHaveAttribute("aria-pressed", "false");
 
+  // A gesture acts a moment after its last tap, so "nothing more happened" can
+  // only be checked after that moment.
+  const gestureOver = () => page.waitForTimeout(700);
+
+  // Double clicking the like button itself is the button's: a like and its
+  // undo, and the comment adds none of its own.
+  await like.dblclick();
+  await gestureOver();
+  await expect(like).toHaveAttribute("aria-pressed", "false");
+
   await text.dblclick();
   await expect(like).toHaveAttribute("aria-pressed", "true");
   await snap(page, "gesture-liked");
 
+  // A double click only adds a like: once more, and the like stays.
   await text.dblclick();
-  await expect(like).toHaveAttribute("aria-pressed", "false");
-
-  // Double clicking the like button itself is the button's: one like.
-  await like.dblclick();
+  await gestureOver();
   await expect(like).toHaveAttribute("aria-pressed", "true");
 
   // A triple click opens the thread, and does not like on the way.
+  await like.click();
+  await expect(like).toHaveAttribute("aria-pressed", "false");
   await text.click({ clickCount: 3 });
   await expect(page.getByRole("textbox", { name: /Reply to/u })).toBeVisible();
-  await expect(like).toHaveAttribute("aria-pressed", "true");
+  await gestureOver();
+  await expect(like).toHaveAttribute("aria-pressed", "false");
   await snap(page, "gesture-thread");
 });
