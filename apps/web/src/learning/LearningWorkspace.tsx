@@ -900,7 +900,10 @@ export function LearningWorkspace({
             scrolls: the video, title, description and comments go up
             together. (The window does not move, which the minimize and
             expand motions rely on.) Its content is never squeezed to fit. */}
-        <section className="learning-workspace__lesson-column max-[640px]:overflow-x-hidden max-[640px]:overflow-y-auto max-[640px]:[&>.learning-workspace\_\_lesson-content-clip]:flex-[1_0_auto]!">
+        {/* A <main>, not a section: on a phone this column is what scrolls,
+            and the Android app lets a pull refresh the page only through a
+            scroller that is a <main> at its top. Keep the tag. */}
+        <main className="learning-workspace__lesson-column max-[640px]:overflow-x-hidden max-[640px]:overflow-y-auto max-[640px]:[&>.learning-workspace\_\_lesson-content-clip]:flex-[1_0_auto]!">
           <LessonPlayerSlot
             playerWrapRef={playerWrapRef}
             stickyPlayer={stickyPlayer}
@@ -973,7 +976,7 @@ export function LearningWorkspace({
               refetchCourseOverview={refetchCourseOverview}
             />
           )}
-        </section>
+        </main>
 
         {/* On desktop this is the second card of the page. Theater mode hides
             the course content, so the lesson card takes the full width. */}
