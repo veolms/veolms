@@ -349,6 +349,15 @@ export const setupTokenRequestSchema = z.object({
   token: z.string().meta({ example: "veo_setup_token_123" }),
 });
 
+/**
+ * The installer's link sends the setup key; the setup page sends the academy
+ * name, authorised by its setup session.
+ */
+export const setupGoogleStartRequestSchema = z.object({
+  token: z.string().optional(),
+  academyName: z.string().trim().min(1).max(255).optional(),
+});
+
 /** The page the browser goes to, to sign in with Google through VeoLMS. */
 export const setupGoogleStartResponseSchema = z.object({
   url: z.string(),
@@ -365,18 +374,28 @@ export const setupStorageProviderSchema = z.enum([
   "s3",
   "gcs",
   "spaces",
+  // Any other S3-compatible service: Cloudflare R2, Backblaze B2, MinIO.
+  "other",
 ]);
 
 export const setupStatusResponseSchema = z.object({
   setupCompleted: z.boolean(),
+  /** This browser holds a valid setup session. */
+  unlocked: z.boolean(),
+  adminCreated: z.boolean(),
   academyName: z.string().max(255),
   idServiceAvailable: z.boolean(),
   storageConfigured: z.boolean(),
 });
 
-export const setupStorageRequestSchema = z.object({
+const setupStorageFields = z.object({
   provider: setupStorageProviderSchema,
-  endpoint: z.string().trim().url().optional(),
+  endpoint: z
+    .string()
+    .trim()
+    .url()
+    .regex(/^https?:\/\//i, "The endpoint must start with http:// or https://.")
+    .optional(),
   region: z.string().trim().min(1).max(64),
   bucket: z
     .string()
@@ -391,8 +410,12 @@ export const setupStorageRequestSchema = z.object({
     .trim()
     .min(1, "Secret Access Key is required")
     .max(512),
-  mediaconvertEndpoint: z.string().trim().url().optional(),
 });
+
+export const setupStorageRequestSchema = setupStorageFields.refine(
+  (data) => data.provider !== "other" || data.endpoint,
+  { message: "Enter the storage endpoint address.", path: ["endpoint"] },
+);
 
 export const setupStorageResponseSchema = z.object({
   message: z.string(),
@@ -441,6 +464,9 @@ export type CreatorRegisterRequest = z.input<
 export type AcademyRequest = z.input<typeof academyRequestSchema>;
 export type AcademyResponse = z.output<typeof academyResponseSchema>;
 export type SetupTokenRequest = z.input<typeof setupTokenRequestSchema>;
+export type SetupGoogleStartRequest = z.input<
+  typeof setupGoogleStartRequestSchema
+>;
 export type SetupGoogleCallbackQuery = z.input<
   typeof setupGoogleCallbackQuerySchema
 >;

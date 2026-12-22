@@ -9,7 +9,7 @@ import type { ApiPlugin } from "@veolms/api-core";
 
 import { config } from "./config.ts";
 import { registerAppHooks } from "./app-hooks.ts";
-import { loadSavedSetupStorage } from "./modules/auth/setup/setup-storage.ts";
+import { loadSavedStorage } from "./modules/auth/setup/setup-storage.ts";
 import { registerBackgroundJobs } from "./background-jobs.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
 import { createServices, type AppServices } from "./services/index.ts";
@@ -54,16 +54,18 @@ export async function createApp({
   if (config.NODE_ENV === "production" && clock !== systemClock) {
     throw new Error("A non-system clock may only be used in tests.");
   }
-  let resolvedServices: AppServices | undefined = services;
+  // Before anything is built from the storage settings. There is no logger
+  // yet, so a failure is kept for the app's.
+  const storageErrors: [object, string][] = [];
+  await loadSavedStorage(database, {
+    error: (details, message) => storageErrors.push([details, message]),
+  });
   const app = await createVeoLMSApi({
     database,
     logger,
     registerHooks: registerAppHooks,
-    services: (fastifyApp) => {
-      resolvedServices =
-        services ?? createServices({ config, logger: fastifyApp.log });
-      return resolvedServices;
-    },
+    services: (fastifyApp) =>
+      services ?? createServices({ config, logger: fastifyApp.log }),
     config,
     modulesDir: fileURLToPath(new URL("./modules", import.meta.url)),
     registerJobs: (fastifyApp, opts) =>
@@ -82,10 +84,8 @@ export async function createApp({
       }) satisfies RoutePluginOptions,
     plugins,
   });
-  if (resolvedServices) {
-    await loadSavedSetupStorage(database, resolvedServices.storage).catch(
-      () => {},
-    );
+  for (const [details, message] of storageErrors) {
+    app.log.error(details, message);
   }
   return app;
 }

@@ -1,3 +1,6 @@
+| `86-setup-page.flow.test.ts` | The setup page: status, storage connect and its refusals, saved storage reloaded, Google back to /setup |
+| `87-setup-storage-on-server.flow.test.ts` | Storage keys in the server's settings cannot be replaced from the setup page |
+
 # Flow tests
 
 End-to-end checks of what learners do, through the real API: sign in, join or
