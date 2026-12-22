@@ -50,12 +50,3 @@ export function filterLinks(
   };
   return matches.sort(order[sort]);
 }
-
-export function hasActiveLinkFilters(filters: LinkFilters): boolean {
-  return (
-    filters.search !== "" ||
-    filters.type !== "all" ||
-    filters.status !== "all" ||
-    filters.sort !== "newest"
-  );
-}

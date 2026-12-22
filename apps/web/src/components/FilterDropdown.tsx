@@ -5,7 +5,7 @@ import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { useSidePanelVariant } from "./useSidePanelVariant";
 
 export const filterTriggerClasses =
-  "inline-flex h-11 min-w-0 items-center gap-2 rounded-xl border border-(--border) bg-(--card-surface) px-3.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:border-(--accent) data-[open]:bg-[color-mix(in_srgb,var(--accent)_10%,var(--card-surface))]";
+  "inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 text-sm font-medium text-(--text-secondary) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:text-(--text) data-[open]:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)]";
 
 export interface FilterDropdownProps {
   open: boolean;

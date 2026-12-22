@@ -141,8 +141,7 @@ export function OrderHistoryPage({
         onStatusFilterChange={setStatusFilter}
         paymentMethodFilter={paymentMethodFilter}
         onPaymentMethodFilterChange={setPaymentMethodFilter}
-        isFiltered={hasFilters}
-        onResetFilters={resetFilters}
+        totalCount={isLoading || hasNextPage ? undefined : totalFilteredCount}
       />
 
       {/* Purchase History Content Section */}

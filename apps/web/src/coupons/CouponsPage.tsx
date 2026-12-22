@@ -141,11 +141,7 @@ export function CouponsPage({
         ) : null}
       </header>
 
-      <CouponSummaryCards
-        metrics={summaryMetrics}
-        activeTab={activeTab}
-        onFilterTab={setActiveTab}
-      />
+      <CouponSummaryCards metrics={summaryMetrics} />
 
       <section className={surfaceClass} aria-label="Coupon library">
         <div className="flex items-start justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2.5 sm:p-7">
@@ -162,8 +158,8 @@ export function CouponsPage({
         </div>
 
         <CouponFiltersBar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
+          status={activeTab}
+          onStatusChange={setActiveTab}
           counts={counts}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -171,6 +167,7 @@ export function CouponsPage({
           onSortChange={setSortBy}
           discountTypeFilter={discountTypeFilter}
           onDiscountTypeFilterChange={setDiscountTypeFilter}
+          shownCount={isLoading || hasNextPage ? undefined : coupons.length}
         />
 
         {isError ? (

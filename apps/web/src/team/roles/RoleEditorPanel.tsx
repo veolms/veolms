@@ -27,7 +27,8 @@ import {
   OFFERED_PERMISSION_COUNT,
   roleLabel,
 } from "../teamFormat";
-import { chipClassName, inputClassName, SearchField } from "../TeamBits";
+import { SearchField } from "../../components/SearchField";
+import { chipClassName, inputClassName } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
 import { PermissionGroup } from "./PermissionGroup";
 import { isRequiredByOther, tick, untick } from "./permissionSelection";

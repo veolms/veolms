@@ -61,6 +61,8 @@ export interface ThemedSelectProps<Value extends string = string> {
   options: readonly ThemedSelectOption<Value>[];
   disabled?: boolean;
   ariaLabel?: string;
+  /** What the button says instead of the chosen option ("Status: Paid"). */
+  triggerText?: string;
   className?: string;
   triggerClassName?: string;
   contentClassName?: string;
@@ -124,6 +126,7 @@ export function ThemedSelect<Value extends string>({
   options,
   disabled = false,
   ariaLabel,
+  triggerText,
   className = "",
   triggerClassName = "",
   contentClassName = "",
@@ -593,13 +596,13 @@ export function ThemedSelect<Value extends string>({
             compactOnMobile && "max-sm:justify-center",
           )}
         >
-          {selectedFlag && (
+          {selectedFlag && !triggerText && (
             <span className="themed-select__trigger-flag" aria-hidden="true">
               {selectedFlag}
             </span>
           )}
           <span className={compactOnMobile ? "max-sm:sr-only" : undefined}>
-            {selectedLabel}
+            {triggerText ?? selectedLabel}
           </span>
         </span>
         <span

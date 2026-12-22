@@ -7,11 +7,7 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamInvitation } from "@veolms/contracts";
 import { useMemo, useState } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import {
-  FilterBar,
-  filterControlClasses,
-  filterSelectTriggerClasses,
-} from "../../components/FilterBar";
+import { ListFilters } from "../../components/ListFilters";
 import {
   useResendTeamInvitation,
   useRevokeTeamInvitation,
@@ -19,7 +15,6 @@ import {
   useTeamRoles,
 } from "../../services/team";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
-import { ThemedSelect } from "../../ThemedSelect";
 import type { ToastMessage } from "../../ToastNotification";
 import { PanelRowButton } from "../../components/PanelRowButton";
 import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
@@ -225,26 +220,27 @@ export function InvitationsTab({
 
   return (
     <div>
-      <FilterBar className="mb-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          <div className={`${filterControlClasses} min-w-48`}>
-            <ThemedSelect
-              id="team-invitation-filter"
-              value={filter}
-              onValueChange={(value) => setFilter(value as Filter)}
-              options={FILTERS.map(({ id, label }): [Filter, string] => [
-                id,
-                `${label} (${counts[id]})`,
-              ])}
-              ariaLabel="Filter by status"
-              triggerClassName={`${filterSelectTriggerClasses} w-full`}
-            />
-          </div>
-          <p className="text-xs text-(--muted)">
-            Links last 7 days. Resending issues a fresh link.
-          </p>
-        </div>
-      </FilterBar>
+      <div className="mb-6 flex flex-col gap-3">
+        <ListFilters
+          filters={[
+            {
+              id: "team-invitation-filter",
+              name: "Status",
+              value: filter,
+              initial: "all",
+              options: FILTERS.map(
+                ({ id, label }) =>
+                  [id, label, { label: `${label} (${counts[id]})` }] as const,
+              ),
+              onChange: (value) => setFilter(value as Filter),
+            },
+          ]}
+          count={`${shown.length} ${shown.length === 1 ? "invitation" : "invitations"}`}
+        />
+        <p className="m-0 text-xs text-(--muted)">
+          Links last 7 days. Resending issues a fresh link.
+        </p>
+      </div>
 
       <ElevatedCard as="div" className="overflow-hidden">
         <div
