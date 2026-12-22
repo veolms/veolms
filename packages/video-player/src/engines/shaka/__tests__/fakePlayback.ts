@@ -100,6 +100,7 @@ export function installFakeElementClasses(): void {
 export function createFakeShaka() {
   const timing = { attachMs: 5, destroyMs: 0 };
   const log: string[] = [];
+  const configs: Record<string, unknown>[] = [];
   let count = 0;
 
   class Player {
@@ -138,7 +139,8 @@ export function createFakeShaka() {
     async preload(src: string): Promise<unknown> {
       return { src, destroy: async () => {} };
     }
-    configure(): boolean {
+    configure(config: Record<string, unknown>): boolean {
+      configs.push(config);
       return true;
     }
     getVariantTracks(): never[] {
@@ -170,6 +172,8 @@ export function createFakeShaka() {
   return {
     timing,
     log,
+    /** Every configuration given to any player, in order. */
+    configs,
     /** Puts a preload of `source`, ready on its own player, in the slot. */
     preload(source: { id: string; src: string }) {
       const player = lenient(new Player());
