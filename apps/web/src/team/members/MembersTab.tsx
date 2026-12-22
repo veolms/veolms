@@ -431,7 +431,8 @@ export function MembersTab({
                 return (
                   <li
                     key={personId(member)}
-                    className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:gap-4 ${columns} ${rowDividerClassName}`}
+                    data-open={panel.item === member ? "" : undefined}
+                    className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 md:gap-4 ${columns} ${rowDividerClassName}`}
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <PersonAvatar

@@ -224,7 +224,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
       aria-label={`View profile of ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
-      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors hover:bg-(--hover) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
+      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 item-look focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
       style={{ transform }}
     >
       <div

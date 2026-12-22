@@ -218,13 +218,9 @@ export function DiscussionWorkspaceRow({
       // As the comments under a lesson video: the row's background runs
       // out through the tab panel's side padding to the frame's edges while its
       // content stays in line with the search bar, no corners, no dividers
-      // (the gap between rows separates them). The open row is marked like
-      // a linked comment there: an accent tint and a straight accent bar.
-      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 transition-colors max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2 ${
-        selected
-          ? "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]"
-          : "hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
-      }`}
+      // (the gap between rows separates them). Marked as every
+      // list item is (`item-look`).
+      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}

@@ -13,6 +13,7 @@ import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
+import { LeaveGuard } from "../editing/LeaveGuard";
 import { SlideOverFrame } from "./SlideOverPanel";
 import {
   SplitFrameGutter,
@@ -67,6 +68,8 @@ interface SidePanelContextValue {
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
+  /** The person chose to stay: a phone sheet already put away comes back. */
+  stay?: () => void;
 }
 
 const SidePanelContext = createContext<SidePanelContextValue | null>(null);
@@ -406,7 +409,14 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
           >
             <PanelBody
               itemId={itemId!}
-              value={{ variant: "phone", close, step, noun, leave }}
+              value={{
+                variant: "phone",
+                close,
+                step,
+                noun,
+                leave,
+                stay: () => setOpen(true),
+              }}
             >
               {children}
             </PanelBody>
@@ -493,5 +503,27 @@ export function SidePanelHeader({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** In a panel's form: asks before unsaved typing is lost, however the person
+ * moves on (closing, the arrows, another row, Back). */
+export function UnsavedPanelGuard({
+  unsaved,
+  allows,
+}: {
+  unsaved: boolean;
+  allows?: () => boolean;
+}) {
+  const { noun, stay } = useSidePanel();
+  return (
+    <LeaveGuard
+      id="side-panel-unsaved"
+      active={unsaved}
+      allows={allows}
+      onStay={stay}
+      title="Leave without saving?"
+      description={`Your changes to this ${noun} are not saved yet. If you leave, they are lost.`}
+    />
   );
 }

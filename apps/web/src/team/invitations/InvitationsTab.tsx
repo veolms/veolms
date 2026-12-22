@@ -269,7 +269,8 @@ export function InvitationsTab({
               return (
                 <li
                   key={invitation.id}
-                  className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
+                  data-open={panel.item === invitation ? "" : undefined}
+                  className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-3.5 md:items-center md:gap-4 ${columns} ${rowDividerClassName}`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-(--border) bg-(--accent)/10 text-(--accent) shadow-xs">

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { CouponListItem } from "@veolms/contracts";
-import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { ToggleLeftIcon as ToggleLeft } from "@phosphor-icons/react/ToggleLeft";
 import { ToggleRightIcon as ToggleRight } from "@phosphor-icons/react/ToggleRight";
 import { Button } from "../components/Button";
+import { PanelRowButton } from "../components/PanelRowButton";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { CouponsTableLoadingRows } from "./CouponsTableLoadingRows";
 import {
@@ -20,6 +20,8 @@ import {
 
 export interface CouponsTableProps {
   coupons: CouponListItem[];
+  /** The one open in the side panel. */
+  openCouponId?: string | null;
   isLoading: boolean;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
@@ -32,6 +34,7 @@ export interface CouponsTableProps {
    */
   autoLoadMore?: boolean;
   /** Left out for someone who may read coupons but not change them. */
+  /** Presses on a coupon open it with this. */
   onEditCoupon?: (coupon: CouponListItem) => void;
   onToggleStatus?: (coupon: CouponListItem) => void;
   onCreateNew?: () => void;
@@ -40,6 +43,7 @@ export interface CouponsTableProps {
 
 export function CouponsTable({
   coupons,
+  openCouponId = null,
   isLoading,
   hasNextPage,
   isFetchingNextPage,
@@ -161,7 +165,8 @@ export function CouponsTable({
         return (
           <div
             key={coupon.id}
-            className="flex flex-col gap-3 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4 hover:bg-(--hover) transition-colors"
+            data-open={coupon.id === openCouponId ? "" : undefined}
+            className="item-look relative flex flex-col gap-3 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4"
           >
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
@@ -169,7 +174,16 @@ export function CouponsTable({
               </div>
               <div className="min-w-0">
                 <p className="truncate font-semibold text-sm sm:text-base">
-                  {coupon.code}
+                  {onEditCoupon ? (
+                    <PanelRowButton
+                      open={coupon.id === openCouponId}
+                      onOpen={() => onEditCoupon(coupon)}
+                    >
+                      {coupon.code}
+                    </PanelRowButton>
+                  ) : (
+                    coupon.code
+                  )}
                 </p>
                 <p className="mt-0.5 sm:mt-1 truncate text-[0.72rem] sm:text-xs text-(--muted)">
                   {couponCampaignTitle(coupon)} · {formatCouponDiscount(coupon)}{" "}
@@ -203,7 +217,7 @@ export function CouponsTable({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 sm:shrink-0">
+            <div className="relative flex items-center justify-between gap-2 sm:justify-end sm:gap-3 sm:shrink-0">
               <span
                 className={`rounded-full px-2.5 py-0.5 sm:py-1 text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.08em] ${couponStatusClass(status)}`}
               >
@@ -241,16 +255,6 @@ export function CouponsTable({
                       className="text-(--muted)"
                     />
                   )}
-                </button>
-              ) : null}
-              {onEditCoupon ? (
-                <button
-                  type="button"
-                  onClick={() => onEditCoupon(coupon)}
-                  className="inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] px-2.5 sm:px-3.5 text-xs font-semibold text-(--text) shadow-[var(--card-compact-shadow)] hover:border-[color-mix(in_srgb,var(--text)_25%,transparent)] hover:bg-(--hover) transition-all cursor-pointer"
-                >
-                  <span>Open</span>
-                  <ArrowRight size={14} weight="bold" />
                 </button>
               ) : null}
             </div>

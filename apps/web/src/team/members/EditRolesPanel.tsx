@@ -1,7 +1,7 @@
 import { TEAM_TITLE_MAX_LENGTH, type TeamMember } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
-import { SidePanelHeader } from "../../components/SidePanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
 import {
   useSetTeamMemberRoles,
   useSetTeamMemberTitle,
@@ -112,6 +112,7 @@ export function EditRolesPanel({
 
   return (
     <>
+      <UnsavedPanelGuard unsaved={rolesChanged || titleChanged} />
       <SidePanelHeader
         title={
           heading ?? (member.userId ? "Edit roles and title" : "Change roles")

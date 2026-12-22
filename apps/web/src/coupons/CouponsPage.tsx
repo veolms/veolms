@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -14,15 +15,25 @@ import { CouponSummaryCards } from "./CouponSummaryCards";
 import { CouponFiltersBar } from "./CouponFiltersBar";
 import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
+import { SidePanel } from "../components/SidePanel";
+import { withKeepScroll } from "../shell/applicationScroll";
+import { CouponForm } from "./CouponForm";
 import { useCouponsFilter } from "./useCouponsFilter";
 import { surfaceClass } from "./couponHelpers";
 
 export interface CouponsPageProps {
+  /** The coupon open in the panel, "create" for a new one; none when closed. */
+  openCoupon?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
-export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
+export function CouponsPage({
+  openCoupon = null,
+  onNavigatePage,
+  setNotice,
+}: CouponsPageProps) {
+  const navigate = useNavigate();
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((s) => s.user);
   const isAuthReady = Boolean(storeUser) || authUserFetched;
@@ -57,12 +68,17 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
 
   usePageSearchShortcut("coupons-search-input");
 
-  const handleOpenCreate = () => {
-    onNavigatePage?.("/coupons/create");
-  };
-
-  const handleOpenEdit = (coupon: CouponListItem) => {
-    onNavigatePage?.(`/coupons/${coupon.id}`);
+  // Opening adds a step for Back; moving on and closing replace it.
+  const showCoupon = (id: string | null) =>
+    void navigate(id ? `/coupons/${id}` : "/coupons", {
+      replace: openCoupon !== null,
+      state: withKeepScroll(null),
+    });
+  const handleOpenCreate = () => showCoupon("create");
+  const openIndex = coupons.findIndex((coupon) => coupon.id === openCoupon);
+  const stepTo = (index: number) => {
+    const coupon = coupons[index];
+    if (coupon) showCoupon(coupon.id);
   };
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
@@ -193,13 +209,46 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
               discountTypeFilter === "all" &&
               !searchQuery.trim()
             }
-            onEditCoupon={managesCoupons ? handleOpenEdit : undefined}
+            openCouponId={openCoupon}
+            onEditCoupon={
+              managesCoupons ? (coupon) => showCoupon(coupon.id) : undefined
+            }
             onToggleStatus={managesCoupons ? handleToggleStatus : undefined}
             onCreateNew={managesCoupons ? handleOpenCreate : undefined}
             setNotice={setNotice}
           />
         )}
       </section>
+
+      {managesCoupons ? (
+        <SidePanel
+          itemId={openCoupon}
+          noun="coupon"
+          storageKey="veolms-coupon-panel-width"
+          onClose={() => showCoupon(null)}
+          onReopen={showCoupon}
+          wideList
+          step={
+            openCoupon === "create"
+              ? undefined
+              : {
+                  hasPrev: openIndex > 0,
+                  hasNext: openIndex >= 0 && openIndex < coupons.length - 1,
+                  onPrev: () => stepTo(openIndex - 1),
+                  onNext: () => stepTo(openIndex + 1),
+                }
+          }
+        >
+          {openCoupon ? (
+            <CouponForm
+              key={openCoupon}
+              couponId={openCoupon}
+              onDone={() => showCoupon(null)}
+              setNotice={setNotice}
+            />
+          ) : null}
+        </SidePanel>
+      ) : null}
     </main>
   );
 }
