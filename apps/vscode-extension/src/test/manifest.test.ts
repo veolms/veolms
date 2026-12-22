@@ -181,3 +181,32 @@ describe("icons", () => {
     }
   });
 });
+
+describe("the side panel before the courses", () => {
+  it("greets a signed-out learner and says why an untrusted folder is paused", () => {
+    assert.equal(pro.capabilities.untrustedWorkspaces.supported, "limited");
+    assert.equal(
+      pro.capabilities.untrustedWorkspaces.description,
+      "ProCodrr starts when you trust the folder.",
+    );
+    const [out, paused] = pro.contributes.viewsWelcome;
+    assert.equal(out.view, "procodrr.courses");
+    assert.equal(out.when, "procodrr.signedOut");
+    assert.equal(
+      out.contents,
+      "Open your ProCodrr labs, notes and quizzes here. Your code is checked right in VS Code.\n[Sign in to ProCodrr](command:procodrr.signIn)\nNew here? [Get started](command:procodrr.getStarted)",
+    );
+    assert.equal(paused.view, "procodrr.courses");
+    assert.equal(paused.when, "procodrr.paused");
+    assert.equal(
+      paused.contents,
+      "ProCodrr is paused because this folder is not trusted yet.\n[Trust this folder](command:workbench.trust.manage)\nTrust it if you made it, or know who did.",
+    );
+  });
+
+  it("takes the title buttons away while paused", () => {
+    for (const m of [pro, veo])
+      for (const entry of m.contributes.menus["view/title"])
+        assert.ok(entry.when.endsWith(`&& !${m.name}.paused`), entry.command);
+  });
+});

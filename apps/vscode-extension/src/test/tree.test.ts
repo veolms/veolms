@@ -28,6 +28,7 @@ function setup(
     courses?: unknown;
     lessons?: ReturnType<typeof lesson>[];
     signedIn?: boolean;
+    fixedSite?: boolean;
     outlineError?: ApiError;
     continueRow?: () => Promise<{ title: string } | undefined>;
     sectionNote?: (site: string, sectionId: string) => string | undefined;
@@ -62,6 +63,7 @@ function setup(
     continueRow: opts.continueRow,
     sectionNote: opts.sectionNote,
     sectionFailed: opts.sectionFailed,
+    fixedSite: opts.fixedSite ?? false,
   } as never);
   return { model, calls };
 }
@@ -245,6 +247,12 @@ describe("tree model", () => {
     const [add] = await none.children(undefined);
     assert.equal(none.describe(add!).label, "Add a site");
     assert.equal(none.describe(add!).command?.command, "veolms.addSite");
+  });
+
+  it("with a fixed site, a signed-out view stays empty for the welcome", async () => {
+    const { model, calls } = setup({ signedIn: false, fixedSite: true });
+    assert.deepEqual(await model.children(undefined), []);
+    assert.equal(calls.length, 0);
   });
 
   it("keeps the failure messages at the root", async () => {

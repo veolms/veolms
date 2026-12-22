@@ -10,11 +10,13 @@ const FIXED_SITE_DROPS = ["addSite", "switchSite"];
 /** The extension's package.json for one build. */
 export function makeManifest(base: PackageJson, flavour: Flavour): object {
   // The base says "veolms" in IDs and file names and "VeoLMS" in names; the build's own replace them.
-  const contributes = JSON.parse(
-    JSON.stringify(base.contributes)
-      .replace(/\bveolms\b/g, flavour.name)
-      .replace(/\bVeoLMS\b/g, flavour.displayName),
-  );
+  const named = (part: unknown) =>
+    JSON.parse(
+      JSON.stringify(part)
+        .replace(/\bveolms\b/g, flavour.name)
+        .replace(/\bVeoLMS\b/g, flavour.displayName),
+    );
+  const contributes = named(base.contributes);
 
   if (flavour.fixedSite) {
     const dropped = FIXED_SITE_DROPS.map((n) => `${flavour.name}.${n}`);
@@ -38,6 +40,7 @@ export function makeManifest(base: PackageJson, flavour: Flavour): object {
     }),
     main: "./extension.js",
     activationEvents: base.activationEvents,
+    capabilities: named(base.capabilities),
     contributes,
   };
 }

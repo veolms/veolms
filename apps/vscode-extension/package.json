@@ -17,6 +17,12 @@
     "onUri",
     "onStartupFinished"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "VeoLMS starts when you trust the folder."
+    }
+  },
   "contributes": {
     "icons": {
       "veolms-logo": {
@@ -72,6 +78,18 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "veolms.courses",
+        "when": "veolms.signedOut",
+        "contents": "Open your VeoLMS labs, notes and quizzes here. Your code is checked right in VS Code.\n[Sign in to VeoLMS](command:veolms.signIn)\nNew here? [Get started](command:veolms.getStarted)"
+      },
+      {
+        "view": "veolms.courses",
+        "when": "veolms.paused",
+        "contents": "VeoLMS is paused because this folder is not trusted yet.\n[Trust this folder](command:workbench.trust.manage)\nTrust it if you made it, or know who did."
+      }
+    ],
     "commands": [
       {
         "command": "veolms.addSite",
@@ -82,6 +100,11 @@
       {
         "command": "veolms.signIn",
         "title": "Sign in",
+        "category": "VeoLMS"
+      },
+      {
+        "command": "veolms.getStarted",
+        "title": "Get started",
         "category": "VeoLMS"
       },
       {
@@ -293,17 +316,17 @@
       "view/title": [
         {
           "command": "veolms.switchSite",
-          "when": "view == veolms.courses",
+          "when": "view == veolms.courses && !veolms.paused",
           "group": "navigation@1"
         },
         {
           "command": "veolms.addSite",
-          "when": "view == veolms.courses",
+          "when": "view == veolms.courses && !veolms.paused",
           "group": "navigation@2"
         },
         {
           "command": "veolms.refresh",
-          "when": "view == veolms.courses",
+          "when": "view == veolms.courses && !veolms.paused",
           "group": "navigation@3"
         }
       ],

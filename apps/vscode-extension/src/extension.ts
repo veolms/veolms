@@ -52,6 +52,7 @@ import {
 import { createSavedOutlines } from "./saved-outline.ts";
 import { createTreeModel, type OpenArgs } from "./tree-model.ts";
 import { CoursesTreeProvider } from "./tree.ts";
+import { whenTrusted } from "./trust.ts";
 
 /** Runs a command and gives back what it printed. */
 const execNode = (command: string, args: string[]) =>
@@ -61,9 +62,51 @@ const execNode = (command: string, args: string[]) =>
     ),
   );
 
-export async function activate(
+export function activate(
   context: vscode.ExtensionContext,
-): Promise<void> {
+): Promise<void> | undefined {
+  let started: Promise<void> | undefined;
+  context.subscriptions.push(
+    whenTrusted(vscode.workspace, paused, () => {
+      // VS Code 1.93 lets go of a disposed tree a tick late, and would take the new one of the same id with it.
+      started = new Promise((done) => setImmediate(done)).then(() =>
+        start(context),
+      );
+    }),
+  );
+  return started;
+}
+
+/** All that runs in a folder not trusted yet: the welcome, and an answer for each way in. */
+function paused(): vscode.Disposable {
+  void vscode.commands.executeCommand("setContext", id("paused"), true);
+  const say = async () => {
+    const trust = "Trust this folder";
+    const picked = await vscode.window.showInformationMessage(
+      `${FLAVOUR.displayName} is paused in this folder. Trust the folder, then open the lesson again.`,
+      trust,
+    );
+    if (picked === trust)
+      await vscode.commands.executeCommand("workbench.trust.manage");
+  };
+  return vscode.Disposable.from(
+    vscode.window.registerTreeDataProvider<vscode.TreeItem>(id("courses"), {
+      getChildren: () => [],
+      getTreeItem: (item) => item,
+    }),
+    vscode.window.registerUriHandler({ handleUri: say }),
+    ...["signIn", "continue", "getStarted"].map((name) =>
+      vscode.commands.registerCommand(id(name), say),
+    ),
+    {
+      dispose: () =>
+        void vscode.commands.executeCommand("setContext", id("paused"), false),
+    },
+  );
+}
+
+/** Everything the extension does, once the folder is trusted. */
+async function start(context: vscode.ExtensionContext): Promise<void> {
   const fixedSite = siteFor(FLAVOUR, {
     development: context.extensionMode === vscode.ExtensionMode.Development,
     devSite: process.env.VEOLMS_DEV_SITE,
@@ -139,6 +182,7 @@ export async function activate(
     api,
     saved: createSavedOutlines(storageRoot),
     who: (site) => tokens.account(site),
+    fixedSite: fixedSite !== null,
     // A saved attempt survives a window reload; a result from this session counts too.
     started: async (site, assignmentId) =>
       labResults.get(assignmentId) !== undefined ||
@@ -168,6 +212,18 @@ export async function activate(
   const syncDescription = () =>
     void model.viewDescription().then((text) => {
       treeView.description = text;
+      // There is a description only when signed in. Neither key is set before the first token read.
+      const signedIn = text !== undefined;
+      void vscode.commands.executeCommand(
+        "setContext",
+        id("signedIn"),
+        signedIn,
+      );
+      void vscode.commands.executeCommand(
+        "setContext",
+        id("signedOut"),
+        !signedIn,
+      );
     });
   // Every refresh (start, sign in or out, site switch) can change who is shown.
   const stopDescription = model.onDidChange(syncDescription);
@@ -912,6 +968,12 @@ export async function activate(
           vscode.commands.registerCommand(id("switchSite"), switchSite),
         ]),
     vscode.commands.registerCommand(id("signIn"), signIn),
+    vscode.commands.registerCommand(id("getStarted"), () =>
+      vscode.commands.executeCommand(
+        "workbench.action.openWalkthrough",
+        `${context.extension.id}#${id("start")}`,
+      ),
+    ),
     vscode.commands.registerCommand(id("signOut"), signOut),
 
     vscode.commands.registerCommand(id("refresh"), () => {

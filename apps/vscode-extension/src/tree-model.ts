@@ -123,6 +123,8 @@ export function lockMessage(reason: string | null): string {
 
 export interface TreeDeps {
   sites: { active(): string | undefined };
+  /** True for a build that opens one site: the view's welcome asks for the sign-in, not a row. */
+  fixedSite: boolean;
   /** True when the learner has run checks on this lab (so it is started, not just unopened). */
   started?: (site: string, assignmentId: string) => boolean | Promise<boolean>;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
@@ -177,6 +179,7 @@ export function createTreeModel({
   continueRow,
   sectionNote,
   sectionFailed,
+  fixedSite,
 }: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
@@ -248,7 +251,9 @@ export function createTreeModel({
       const site = sites.active();
       if (!site) return [message("add-site", "Add a site", id("addSite"))];
       if (!(await tokens.get(site))?.userName)
-        return [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
+        return fixedSite
+          ? []
+          : [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
       const rootId = `site:${site}`;
       try {
         let list = courses.get(site);
