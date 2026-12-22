@@ -90,7 +90,8 @@ export type QuizStripMessage =
 // The arrow keys only move between the radio options: every pick is saved, so moving must not pick.
 const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
 ${KEEP_FOCUS}
-if(typeof window!=="undefined")vs.postMessage({type:"fit",height:window.innerHeight,need:document.querySelector(".nat").scrollHeight});
+// Again on a resize: a panel that is only just opening measures as nothing.
+if(typeof window!=="undefined")(window.onresize=()=>vs.postMessage({type:"fit",height:window.innerHeight,need:document.querySelector(".nat").scrollHeight}))();
 const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});

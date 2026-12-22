@@ -115,6 +115,7 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
         (listeners[name] ??= []).push(fn);
       },
       getElementById: (id: string) => els.get(id) ?? null,
+      querySelector: () => null,
       querySelectorAll: () => buttons,
     },
   });

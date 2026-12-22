@@ -435,6 +435,7 @@ describe("page script", () => {
     runInNewContext(script, {
       acquireVsCodeApi: () => api(posted),
       document: {
+        querySelector: () => null,
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
         },
@@ -461,6 +462,7 @@ describe("page script", () => {
     runInNewContext(script, {
       acquireVsCodeApi: () => api(posted),
       document: {
+        querySelector: () => null,
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
         },
@@ -517,6 +519,7 @@ describe("page script", () => {
     runInNewContext(script, {
       acquireVsCodeApi: () => api(posted),
       document: {
+        querySelector: () => null,
         addEventListener: (name: string, fn: (e: unknown) => void) => {
           handlers[name] = fn;
         },
@@ -530,6 +533,29 @@ describe("page script", () => {
     const sent = () => JSON.parse(JSON.stringify(posted)) as unknown[];
     return { handlers, button, box, sent };
   };
+
+  it("another question starts at the top; a redraw of the same one stays where it was", () => {
+    const vs = api([]);
+    let moved = 0;
+    const draw = (index: number) => {
+      const out = html(
+        asked({ ...session([question(1), question(2)]), index }),
+      );
+      const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(out)![1]!;
+      runInNewContext(script, {
+        acquireVsCodeApi: () => vs,
+        scrollTo: () => moved++,
+        document: {
+          addEventListener: () => {},
+          querySelector: () => ({
+            textContent: /<div class="who">.*?<\/div>/.exec(out)![0],
+          }),
+        },
+      });
+      return moved;
+    };
+    assert.deepEqual([draw(0), draw(0), draw(1), draw(1)], [1, 1, 2, 2]);
+  });
 
   it("a written answer is sent when the box loses focus", () => {
     const p = written();
@@ -654,6 +680,7 @@ function redrawn(model: QuizStripModel, state: Record<string, unknown> = {}) {
       addEventListener: (name: string, fn: (e: unknown) => void) => {
         (listeners[name] ??= []).push(fn);
       },
+      querySelector: () => null,
       querySelectorAll: (sel: string) =>
         sel === "[role=radio]" ? buttons.filter((b) => b.radio) : buttons,
       getElementById: () => null,
@@ -914,9 +941,12 @@ describe("quiz strip layout", () => {
     const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
       html(q),
     )![1]!;
+    const window: { innerHeight: number; onresize?: () => void } = {
+      innerHeight: 0,
+    };
     runInNewContext(script, {
       acquireVsCodeApi: () => api(posted),
-      window: { innerHeight: 187 },
+      window,
       // The content's own box: the page's would report the panel's height when the content is shorter.
       document: {
         addEventListener: () => {},
@@ -924,7 +954,11 @@ describe("quiz strip layout", () => {
           s === ".nat" ? { scrollHeight: 342 } : null,
       },
     });
+    // Measured before the panel was laid out, then again when it was.
+    window.innerHeight = 187;
+    window.onresize?.();
     assert.deepEqual(JSON.parse(JSON.stringify(posted)), [
+      { type: "fit", height: 0, need: 342 },
       { type: "fit", height: 187, need: 342 },
     ]);
   });

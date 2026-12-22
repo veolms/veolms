@@ -235,7 +235,10 @@ export const KEEP_FOCUS = `const set=o=>vs.setState(Object.assign({},vs.getState
 document.addEventListener("focusin",e=>{const b=e.target.closest("button[data-type]");set({b:b?{t:b.dataset.type,n:b.dataset.n}:null})});
 document.addEventListener("focusout",()=>set({b:null}));
 const on=(vs.getState()||{}).b;
-if(on){const b=[...document.querySelectorAll("button[data-type]")].find(x=>x.dataset.type===on.t&&x.dataset.n===on.n);if(b&&!b.disabled)b.focus();else set({b:null})}`;
+if(on){const b=[...document.querySelectorAll("button[data-type]")].find(x=>x.dataset.type===on.t&&x.dataset.n===on.n);if(b&&!b.disabled)b.focus({preventScroll:true});else set({b:null})}
+// VS Code puts the old scroll position back after a redraw, but only on a page that is still at 0: another question, result or lab starts at the top.
+const who=document.querySelector(".who")?.textContent;
+if(who!==(vs.getState()||{}).who){set({who});scrollTo(0,1)}`;
 
 const SCRIPT = `const vs=acquireVsCodeApi();
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
@@ -471,7 +474,8 @@ export const note = (words: string, warn = true, role?: string) =>
 function labBody(model: StripModel): string {
   const name = model.displayName ?? "ProCodrr";
   const { state, viewing } = model;
-  const newest = model.attempts[0];
+  // A restored ("local") attempt is a copy, never a run: it has no result to show.
+  const newest = model.attempts.find((a) => a.status !== "local");
   const old = model.attempts.find((a) => a.n === viewing);
   const looking = viewing !== undefined;
 

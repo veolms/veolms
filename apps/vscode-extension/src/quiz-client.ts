@@ -135,6 +135,10 @@ export function createQuizController(deps: QuizDeps) {
     logo: deps.logo,
   });
 
+  /** The other attempts: the one on screen is not a past one to go to. */
+  const others = (st: State, onScreen: string) =>
+    st.history.filter((h) => h.attemptId !== onScreen);
+
   const modelOf = (st: State): QuizStripModel => {
     if (st.screen === "message") return { ...frame(st.title), ...st.text! };
     if (st.screen === "result")
@@ -142,7 +146,7 @@ export function createQuizController(deps: QuizDeps) {
         ...frame(st.title),
         kind: "result",
         result: st.result!,
-        history: st.history,
+        history: others(st, st.result!.attemptId),
         canRetry: st.used < st.maxAttempts,
       };
     const session = st.session!;
@@ -157,7 +161,7 @@ export function createQuizController(deps: QuizDeps) {
       saved: st.saved,
       canRun: code?.runnable ?? false,
       confirming: st.confirming,
-      history: st.history,
+      history: others(st, session.attemptId),
       ...(st.notice ? { notice: st.notice } : {}),
     };
   };

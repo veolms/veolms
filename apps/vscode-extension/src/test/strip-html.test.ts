@@ -442,6 +442,15 @@ describe("strip html", () => {
       reloaded("not-checked", { signedOut: true }),
       /Sign in to ProCodrr to have this checked there\./,
     );
+    // Restoring old code adds a copy on top: the last real run still speaks.
+    assert.ok(
+      reloaded("different", {
+        attempts: [
+          { ...row(4, "local"), passed: 2, total: 2 },
+          { ...row(3, "different"), passed: 2, total: 2 },
+        ],
+      }).includes("ProCodrr got a different result"),
+    );
     const confirmed = reloaded("confirmed");
     assert.match(confirmed, /2 of 2 checks passed/);
     assert.doesNotMatch(confirmed, /class="note"/);

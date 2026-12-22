@@ -366,7 +366,6 @@ describe("quiz controller: opening", () => {
     const shown = m as Extract<QuizStripModel, { kind: "result" }>;
     assert.equal(shown.result.attemptId, uid(42), "the newest try");
     assert.deepEqual(shown.history, [
-      { attemptId: uid(42), label: "Attempt 2: 20%, not passed" },
       { attemptId: uid(41), label: "Attempt 1: 67%, passed" },
     ]);
     assert.equal(shown.canRetry, false, "both attempts are used");
@@ -954,8 +953,15 @@ describe("quiz controller: submitting", () => {
       }),
     });
     await t.open();
+    // The attempt on screen is never in the list of the others.
+    const offered = () => {
+      const m = t.last();
+      return "history" in m ? m.history.map((h) => h.attemptId) : [];
+    };
+    assert.deepEqual(offered(), [uid(41)]);
     await t.controller.handle({ type: "view", attemptId: uid(41) });
     assert.equal(t.last().kind, "result");
+    assert.deepEqual(offered(), [ATTEMPT]);
     await t.controller.handle({ type: "view", attemptId: ATTEMPT });
     assert.equal(t.last().kind, "question");
   });

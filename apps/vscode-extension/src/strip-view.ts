@@ -308,7 +308,7 @@ export function createStripView(deps: StripDeps) {
     else if (m) quiz.send(m);
   }
 
-  /** VS Code has no way to set the panel's height; the one thing it allows is "Increase Current View Size" on the focused part. Once per quiz, only when a question is too tight. */
+  /** VS Code has no way to set the panel's height. A shorter editor makes a taller panel, and unlike "Increase Current View Size" that does not depend on where the keyboard is. Once per quiz, only when a question is too tight. */
   async function growQuizPanel(height: number, need: number): Promise<void> {
     // A hidden or half-laid-out panel reads tiny: wait for a real reading.
     if (quizFitted || !isReading(height) || !quizView?.visible) return;
@@ -317,17 +317,12 @@ export function createStripView(deps: StripDeps) {
     if (!steps) return;
     try {
       await questionShown;
-      await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
       for (let i = 0; i < steps; i++)
         await vscode.commands.executeCommand(
-          "workbench.action.increaseViewSize",
+          "workbench.action.decreaseViewHeight",
         );
     } catch {
       // A panel that stays short is not worth an error: the question still scrolls.
-    } finally {
-      await vscode.commands
-        .executeCommand("workbench.action.focusActiveEditorGroup")
-        .then(undefined, () => {});
     }
   }
 

@@ -1,8 +1,8 @@
-/** What "View: Increase Current View Size" adds per press in VS Code (px). */
+/** What "View: Decrease Editor Height" gives the panel per press in VS Code (px). */
 const STEP = 60;
 const MOST_STEPS = 5;
 
-/** How many times to press "Increase Current View Size" so a panel `height` px tall holds a page that needs `need` px. */
+/** How many times to press "Decrease Editor Height" so a panel `height` px tall holds a page that needs `need` px. */
 export const growSteps = (height: number, need: number): number =>
   Math.min(MOST_STEPS, Math.max(0, Math.ceil((need - height) / STEP)));
 
