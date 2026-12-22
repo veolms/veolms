@@ -4,7 +4,10 @@ import { describe, it } from "node:test";
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { Attempt } from "../attempts.ts";
+import { logoSvg } from "../logo.ts";
 import {
+  attemptItem,
+  CSS,
   parseStripMessage,
   plainTask,
   stripHtml,
@@ -27,6 +30,7 @@ const row = (n: number, status: Attempt["status"]) => ({
   passed: 5,
   total: 8,
   status,
+  results: report(5, 8).results,
 });
 const finished = (
   status: Attempt["status"] = "confirmed",
@@ -43,34 +47,151 @@ const finished = (
   showHiddenInputs: false,
 });
 const model = (over: Partial<StripModel> = {}): StripModel => ({
-  kind: "Node.js",
   title: "Answer /health with JSON",
   task: "Reply to GET /health.",
   state: finished(),
   attempts: [row(7, "confirmed"), row(6, "waiting")],
-  now: Date.parse("2026-12-17T10:00:30.000Z"),
+  mac: false,
+  logo: logoSvg("procodrr"),
+  checks: [],
   ...over,
 });
 const html = (m: StripModel) => stripHtml(m, "N0NCE", "vscode-resource:");
 
+const server = (passed: number, total: number, rerun?: boolean) => ({
+  passed,
+  total,
+  nodeVersion: null,
+  results: report(passed, total).results,
+  ...(rerun !== undefined && { rerun }),
+});
+/** How many rows carry each hidden word. */
+const marks = (out: string) =>
+  ["Passed", "Failed", "Not run yet"].map(
+    (w) => out.split(`aria-label="${w}"`).length - 1,
+  );
+/** Two checks of a function lab, both failed at the entry function. */
+const twoChecks = (
+  over: Partial<CheckReport["results"][number]> = {},
+): CheckReport => ({
+  durationMs: 1,
+  results: ["Adds 2 and 3", "Adds 10 and 5"].map((name, i) => ({
+    id: `t${i}`,
+    name,
+    hidden: false,
+    passed: false,
+    ms: 1,
+    expected: i ? "15" : "5",
+    actual: "0",
+    ...over,
+  })),
+});
+const failedRun = (
+  r: CheckReport = twoChecks(),
+  over: Record<string, unknown> = {},
+) =>
+  ({
+    ...finished("waiting", { report: r }),
+    entry: "index.js",
+    files: ["index.js", "helper.js"],
+    entryLine: 2,
+    ...over,
+  }) as StripModel["state"];
+
 describe("strip html", () => {
-  it('the strip shows "Run & check", "6 of 8 checks passed" and one bar segment per check', () => {
-    const out = html(model());
-    assert.match(out, /Run &amp; check/);
-    assert.match(out, /Ctrl Enter/);
-    assert.match(out, /<b>6 of 8<\/b><span>checks passed<\/span>/);
-    assert.equal(out.match(/<i class="seg /g)?.length, 8);
-    assert.equal(out.match(/class="seg x"/g)?.length, 2);
+  it("draws the title line, the task, the two buttons and one row per check", () => {
+    const out = html(model({ position: "Lab 1 of 3", state: failedRun() }));
+    assert.match(
+      out,
+      /<h1>Answer \/health with JSON<\/h1><span>Lab 1 of 3<\/span>/,
+    );
+    assert.match(out, /Reply to GET \/health\./);
+    assert.match(out, /data-type="task">Read the whole task</);
+    assert.match(
+      out,
+      /data-type="run">[^]*Run &amp; check <kbd>Ctrl\+Enter<\/kbd>/,
+    );
+    assert.match(out, /data-type="lessons">All lessons</);
+    assert.match(out, /Adds 2 and 3/);
+    assert.match(out, /Expected 5, got 0\. Line 2/);
+    assert.match(out, /Expected 15, got 0\. Line 2/);
+    assert.deepEqual(marks(out), [0, 2, 0]);
+    // The rows say it: no score, no bar.
+    assert.doesNotMatch(out, /checks passed|class="seg/);
+    const order = ["<h1>", "Reply to GET", 'id="run"', "Adds 2 and 3"].map(
+      (x) => out.indexOf(x),
+    );
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b),
+    );
   });
 
-  it('while running the button reads "Checking… 3 of 8" and is disabled', () => {
-    const out = html(model({ state: { phase: "running", done: 3, total: 8 } }));
+  it("a failed row with a place is a button that jumps to it; another file is named", () => {
+    const out = html(model({ state: failedRun() }));
+    assert.match(out, /<button class="row" data-type="jump" data-n="0">/);
+    assert.match(out, /<button class="row" data-type="jump" data-n="1">/);
+    const other = html(
+      model({
+        state: failedRun(twoChecks({ file: "helper.js", line: 7 })),
+      }),
+    );
+    assert.match(other, /Expected 5, got 0\. helper\.js, line 7/);
+    const nowhere = html(
+      model({ state: failedRun(twoChecks(), { entryLine: undefined }) }),
+    );
+    assert.doesNotMatch(nowhere, /data-type="jump"|Line \d/);
+  });
+
+  it("a long or odd check message stays text and short", () => {
+    const out = html(
+      model({
+        state: failedRun(
+          twoChecks({
+            expected: undefined,
+            message: `<script>alert(1)</script>\n${"y".repeat(4000)}`,
+          }),
+        ),
+      }),
+    );
+    assert.doesNotMatch(out, /<script>alert/);
+    assert.match(out, /&lt;script&gt;alert\(1\)/);
+    assert.ok(!out.includes("y".repeat(300)));
+    assert.match(out, /overflow-wrap:anywhere/);
+  });
+
+  it("says Cmd on a Mac", () => {
+    assert.match(html(model({ mac: true })), /<kbd>Cmd\+Enter<\/kbd>/);
+    assert.doesNotMatch(html(model({ mac: true })), /<kbd>Ctrl\+Enter/);
+    assert.match(html(model()), /<kbd>Ctrl\+Enter<\/kbd>/);
+  });
+
+  it('while running the button reads "Checking… 3 of 8", is disabled, and the checks wait', () => {
+    const out = html(
+      model({
+        state: { phase: "running", done: 3, total: 8 },
+        checks: ["One", "Two"],
+      }),
+    );
     assert.match(out, /<button[^>]*id="run"[^>]*disabled/);
     assert.match(out, /Checking… 3 of 8/);
-    assert.equal(out.match(/<i class="seg /g)?.length, 8);
+    assert.deepEqual(marks(out), [0, 0, 2]);
   });
 
-  it("a stopped run says why, with the link as text, and offers Run & check", () => {
+  it("a lab not run yet lists its checks as not run", () => {
+    const out = html(
+      model({
+        state: { phase: "idle" },
+        attempts: [],
+        checks: ["Adds 2 and 3", "<b>Adds 10</b>"],
+      }),
+    );
+    assert.equal((out.match(/Not run yet/g) ?? []).length, 2);
+    assert.match(out, /Adds 2 and 3/);
+    assert.match(out, /&lt;b&gt;Adds 10&lt;\/b&gt;/);
+  });
+
+  it("a stopped run says why, offers the download and Run & check", () => {
     const out = html(
       model({
         state: {
@@ -81,39 +202,52 @@ describe("strip html", () => {
       }),
     );
     assert.match(out, /Node\.js is &lt;missing&gt;\./);
-    assert.match(out, /Download Node\.js: https:\/\/nodejs\.org/);
+    assert.match(out, /data-type="link">Download Node\.js</);
+    // The address stays with the extension: the page only asks for it to be opened.
+    assert.doesNotMatch(out, /nodejs\.org/);
     assert.match(out, /Run &amp; check/);
     assert.doesNotMatch(out, /checks passed/);
   });
 
-  it('viewing an attempt shows "Restore attempt 5" and "Back to my code"', () => {
-    const out = html(model({ viewing: 5 }));
-    assert.match(out, /Restore attempt 5/);
-    assert.match(out, /Back to my code/);
-    assert.match(out, /Looking at attempt 5/);
-    assert.doesNotMatch(out, /Run &amp; check/);
+  it("a Node lab links to the output after a run, stopped or not", () => {
+    const request = {
+      running: false,
+      method: "GET",
+      path: "/",
+      body: "",
+    } as const;
+    const stopped = { phase: "stopped", message: "x" } as const;
+    for (const state of [stopped, finished()])
+      assert.match(
+        html(model({ request, state })),
+        /data-type="output">See the output</,
+      );
+    assert.doesNotMatch(
+      html(model({ request, state: { phase: "idle" } })),
+      /data-type="output"/,
+    );
+    assert.doesNotMatch(html(model({ state: stopped })), /data-type="output"/);
+  });
+
+  it("an old attempt shows its own rows, Restore this code and Back to your code", () => {
+    const attempts = [
+      { ...row(5, "waiting"), results: twoChecks({ hidden: true }).results },
+    ];
+    const out = html(model({ viewing: 5, attempts }));
+    assert.match(out, /You are looking at attempt 5\./);
+    assert.match(out, /data-type="restore" data-n="5">Restore this code</);
+    assert.match(out, /data-type="back">Back to your code</);
+    assert.match(out, /data-type="lessons"/);
+    assert.match(out, /Adds 2 and 3/);
+    assert.match(out, /This check is hidden, so its details are not shown\./);
+    assert.doesNotMatch(out, /Expected|Run &amp; check|data-type="jump"/);
+    assert.match(
+      html(model({ viewing: 5, attempts, showHiddenInputs: true })),
+      /Expected 5, got 0/,
+    );
   });
 
   it("says plainly how far ProCodrr's check got", () => {
-    const server = {
-      passed: 8,
-      total: 8,
-      nodeVersion: null,
-      rerun: true,
-      results: report(8, 8).results,
-    };
-    assert.match(
-      html(model({ state: finished("confirmed", { server }) })),
-      /Confirmed by ProCodrr/,
-    );
-    // A pass the server only took on trust is saved, not confirmed.
-    const saved = html(
-      model({
-        state: finished("confirmed", { server: { ...server, rerun: false } }),
-      }),
-    );
-    assert.match(saved, /Saved on ProCodrr/);
-    assert.doesNotMatch(saved, /Confirmed by/);
     const off = html(model({ state: finished("waiting") }));
     assert.match(
       off,
@@ -124,168 +258,168 @@ describe("strip html", () => {
       /ProCodrr could not check this attempt\. Run &amp; check again\./,
     );
     assert.match(
-      html(model({ state: finished("different") })),
-      /ProCodrr got a different result/,
-    );
-  });
-
-  it("a local pass shows passed on your computer and checking, not a green mark", () => {
-    const pass = finished("checking", { report: report(8, 8) });
-    const out = html(model({ state: pass }));
-    assert.match(out, /Passed on your computer\. ProCodrr is checking…/);
-    assert.doesNotMatch(out, /sent good/);
-    assert.match(
       html(model({ state: finished("checking") })),
       /ProCodrr is checking…/,
     );
+    assert.match(
+      html(model({ state: finished("different") })),
+      /ProCodrr got a different result/,
+    );
+    assert.match(off, /role="status"/);
   });
 
-  it("only a confirmed pass gets the green line", () => {
-    const pass = {
-      passed: 8,
-      total: 8,
-      nodeVersion: null,
-      results: report(8, 8).results,
-    };
-    const green = html(
+  it("signed out, it says to sign in instead of could not check", () => {
+    const out = html(
       model({
-        state: finished("confirmed", { report: report(8, 8), server: pass }),
+        state: finished("not-checked"),
+        signedOut: true,
+        displayName: "VeoLMS",
       }),
     );
-    assert.match(green, /sent good/);
-    // The tick follows the server's verdict, not the learner's own run.
+    assert.match(out, /Sign in to VeoLMS to have this checked there\./);
+    assert.doesNotMatch(out, /could not check this attempt/);
+  });
+
+  it("a different result names the two Node.js versions", () => {
+    const state = {
+      ...finished("different", {
+        server: { ...server(1, 2), nodeVersion: "22.1.0" },
+      }),
+      localNode: "v24.0.0",
+    } as StripModel["state"];
+    const out = html(model({ state }));
+    assert.match(
+      out,
+      /Your Node version \(v24\.0\.0\) gave a different result from ProCodrr&#39;s \(v22\.1\.0\)\./,
+    );
+    // The rows carry the server's checks: no terminal checklist in the panel.
+    assert.doesNotMatch(out, /\u001b|Attempt 7 ·/);
+  });
+
+  it("a local pass says passed on your computer and nothing about confirmed or saved", () => {
+    const out = html(
+      model({ state: finished("waiting", { report: report(2, 2) }) }),
+    );
+    assert.match(out, /Both checks passed\./);
+    assert.match(out, /Passed on your computer\./);
+    assert.doesNotMatch(out, /Confirmed|Saved/);
+  });
+
+  it("only a confirmed pass is called confirmed, and only a re-run one", () => {
+    const won = (n: number, rerun: boolean) =>
+      html(
+        model({
+          state: finished("confirmed", {
+            report: report(n, n),
+            server: server(n, n, rerun),
+          }),
+        }),
+      );
+    assert.match(won(2, true), /Both checks passed\. Confirmed by ProCodrr\./);
+    assert.match(won(1, true), /The check passed\. Confirmed by ProCodrr\./);
+    assert.match(won(3, true), /All 3 checks passed\. Confirmed by ProCodrr\./);
+    assert.match(won(2, false), /Both checks passed\. Saved on ProCodrr\./);
+    assert.doesNotMatch(won(2, false), /Confirmed by/);
+    // The words follow the server's verdict, not the learner's own run.
     const noServer = html(
       model({ state: finished("confirmed", { report: report(8, 8) }) }),
     );
-    assert.doesNotMatch(noServer, /sent good/);
-    // An agreed fail is a fail: no confirmed line at all.
-    const fail = {
-      passed: 6,
-      total: 8,
-      nodeVersion: null,
-      results: report(6, 8).results,
-    };
+    assert.doesNotMatch(noServer, /Confirmed by|checks passed/);
+    // An agreed fail is a fail: nothing about confirmed.
     const failed = html(
-      model({ state: finished("confirmed", { server: fail }) }),
+      model({
+        state: finished("confirmed", { server: server(6, 8, true) }),
+      }),
     );
-    assert.doesNotMatch(failed, /Confirmed by/);
-    assert.doesNotMatch(failed, /sent good/);
+    assert.doesNotMatch(failed, /Confirmed by|checks passed/);
   });
 
-  it("after a disagreement the bar shows the server's checks", () => {
-    const server = {
-      passed: 3,
-      total: 4,
-      nodeVersion: null,
-      results: report(3, 4).results,
-    };
+  it("after a disagreement the rows are the server's checks", () => {
     const out = html(
       model({
-        state: finished("different", { report: report(4, 4), server }),
+        state: finished("different", {
+          report: report(4, 4),
+          server: server(3, 4),
+        }),
       }),
     );
-    assert.match(out, /<b>3 of 4<\/b>/);
-    assert.equal(out.match(/class="seg x"/g)?.length, 1);
-  });
-
-  it("whenever the server has a result, the bar, the score and the attempt's line use its counts", () => {
-    // Both failed, so the server "agreed", yet it counted differently from the laptop.
-    const server = {
-      passed: 4,
-      total: 5,
-      nodeVersion: null,
-      results: report(4, 5).results,
-      rerun: true,
-    };
-    const out = html(
-      model({
-        state: finished("confirmed", { report: report(6, 8), server }),
-        attempts: [{ ...row(7, "confirmed"), server }],
-      }),
-    );
-    assert.match(out, /<b>4 of 5<\/b>/);
-    assert.equal(out.match(/class="seg ok"/g)?.length, 4);
-    assert.match(out, /Attempt 7 · 4\/5 · just now · confirmed</);
-    // No server result yet: the local count stays.
-    const local = html(
-      model({
-        state: finished("checking", { report: report(6, 8) }),
-        attempts: [row(7, "checking")],
-      }),
-    );
-    assert.match(local, /<b>6 of 8<\/b>/);
-    assert.match(local, /Attempt 7 · 5\/8 /);
+    assert.deepEqual(marks(out), [3, 1, 0]);
   });
 
   it("a server result with its check details pruned still shows its score, not 0 of 0", () => {
-    const server = { passed: 3, total: 5, nodeVersion: null, results: [] };
-    const out = html(
-      model({ state: finished("different", { report: report(6, 8), server }) }),
-    );
-    assert.match(out, /<b>3 of 5<\/b>/);
-    assert.match(out, /aria-label="3 of 5 checks passed"/);
-    assert.equal(out.match(/<i class="seg /g)?.length ?? 0, 0);
-  });
-
-  it("the attempts list shows waiting, checking, confirmed, different, not checked", () => {
+    const pruned = { passed: 3, total: 5, nodeVersion: null, results: [] };
     const out = html(
       model({
-        attempts: [
-          row(5, "waiting"),
-          row(4, "checking"),
-          {
-            ...row(3, "confirmed"),
-            server: {
-              passed: 5,
-              total: 8,
-              nodeVersion: null,
-              results: report(5, 8).results,
-              rerun: true,
-            },
-          },
-          row(2, "different"),
-          row(1, "not-checked"),
-        ],
+        state: finished("different", { report: report(6, 8), server: pruned }),
       }),
     );
-    for (const [n, suffix] of [
-      [5, "waiting"],
-      [4, "checking"],
-      [3, "confirmed"],
-      [2, "different"],
-      [1, "not checked"],
+    assert.match(out, /3 of 5 checks passed/);
+    assert.deepEqual(marks(out), [0, 0, 0]);
+  });
+
+  it("an attempt in the list says how far its check got", () => {
+    const now = Date.parse("2026-12-17T10:04:00.000Z");
+    const word = (a: Parameters<typeof attemptItem>[0]) =>
+      attemptItem(a, now).description;
+    for (const [status, said] of [
+      ["waiting", "4 min ago, waiting"],
+      ["checking", "4 min ago, checking"],
+      ["different", "4 min ago, different"],
+      ["not-checked", "4 min ago, not checked"],
+      // A result the server took on trust without running it is "saved", not "confirmed".
+      ["confirmed", "4 min ago, saved"],
+      // A restored copy says nothing about a check.
+      ["local", "4 min ago"],
     ] as const)
-      assert.match(
-        out,
-        new RegExp(`Attempt ${n} · 5/8 · just now · ${suffix}<`),
-      );
-    assert.ok(out.indexOf("Attempt 5 ·") < out.indexOf("Attempt 1 ·"));
-    // A result the server took on trust without running it is "saved", not "confirmed".
-    const trusted = html(model({ attempts: [row(3, "confirmed")] }));
-    assert.match(trusted, /Attempt 3 · 5\/8 · just now · saved</);
+      assert.equal(word(row(3, status)), said);
+    assert.equal(
+      word({ ...row(3, "confirmed"), server: server(2, 2, true) }),
+      "4 min ago, confirmed",
+    );
+    assert.equal(
+      attemptItem(row(3, "waiting"), now).label,
+      "Attempt 3: 5 of 8 passed",
+    );
+    // The server's count once it has answered.
+    assert.equal(
+      attemptItem({ ...row(2, "confirmed"), server: server(2, 2) }, now).label,
+      "Attempt 2: 2 of 2 passed",
+    );
   });
 
   it("after a window reload the score is the server's when it has answered, else the local one", () => {
-    const server = { passed: 2, total: 8, results: [], nodeVersion: null };
+    const answered = { passed: 1, total: 2, results: [], nodeVersion: null };
     const idle = { phase: "idle" } as const;
     const out = html(
       model({
         state: idle,
-        attempts: [{ ...row(3, "different"), server }, row(2, "confirmed")],
+        attempts: [
+          { ...row(3, "different"), server: answered },
+          row(2, "confirmed"),
+        ],
+        checks: ["a", "b"],
       }),
     );
-    assert.match(out, /<b>2 of 8<\/b>/);
+    assert.match(out, /1 of 2 checks passed/);
+    // Not "Not run yet": it has been run.
+    assert.deepEqual(marks(out), [0, 0, 0]);
     assert.match(
       html(model({ state: idle, attempts: [row(3, "waiting")] })),
-      /<b>5 of 8<\/b>/,
+      /5 of 8 checks passed/,
     );
   });
 
-  it("a restored copy has no status suffix", () => {
-    assert.match(
-      html(model({ attempts: [row(2, "local")] })),
-      /Attempt 2 · 5\/8 · just now<\/option>/,
-    );
+  it("draws a tip with its close button only when there is one", () => {
+    assert.doesNotMatch(html(model()), /data-type="tipClose"/);
+    const out = html(model({ tip: { id: "run", text: "Press <Run>." } }));
+    assert.match(out, /Press &lt;Run&gt;\./);
+    assert.match(out, /data-type="tipClose" aria-label="Close this tip"/);
+    assert.ok(out.indexOf("tipClose") < out.indexOf("Reply to GET"));
+  });
+
+  it("the stylesheet uses the theme's colours and sentence case", () => {
+    assert.doesNotMatch(CSS, /uppercase|#[0-9a-f]{3,6}\b/i);
+    assert.doesNotMatch(html(model({ title: "<img src=x>" })), /<img src=x>/);
   });
 
   it("the HTML has no remote URLs and a nonce on its only script", () => {
@@ -305,28 +439,41 @@ describe("strip html", () => {
     );
   });
 
-  it("an unknown or malformed attempt number from the strip is ignored", () => {
+  it("an unknown or malformed number from the strip is ignored", () => {
     const known = [1, 2];
-    assert.deepEqual(parseStripMessage({ type: "view", n: 2 }, known), {
-      type: "view",
+    assert.deepEqual(parseStripMessage({ type: "restore", n: 2 }, known, 0), {
+      type: "restore",
       n: 2,
     });
-    assert.deepEqual(parseStripMessage({ type: "run" }, known), {
-      type: "run",
+    assert.deepEqual(parseStripMessage({ type: "jump", n: 0 }, known, 2), {
+      type: "jump",
+      n: 0,
     });
+    assert.deepEqual(parseStripMessage({ type: "jump", n: 1 }, known, 2), {
+      type: "jump",
+      n: 1,
+    });
+    for (const type of ["run", "lessons", "output", "link", "tipClose"])
+      assert.deepEqual(parseStripMessage({ type }, known, 0), { type });
     for (const bad of [
       null,
       "x",
       5,
       {},
       { type: "boom" },
-      { type: "view" },
-      { type: "view", n: 9 },
+      { type: "view", n: 2 },
+      { type: "restore" },
+      { type: "restore", n: 9 },
       { type: "restore", n: 1.5 },
       { type: "restore", n: "1" },
-      { type: "view", n: NaN },
+      { type: "restore", n: NaN },
+      { type: "jump" },
+      { type: "jump", n: -1 },
+      { type: "jump", n: 2 },
+      { type: "jump", n: 0.5 },
+      { type: "jump", n: "0" },
     ])
-      assert.equal(parseStripMessage(bad, known), undefined);
+      assert.equal(parseStripMessage(bad, known, 2), undefined);
   });
 
   describe("help: hints and the answer", () => {
@@ -340,12 +487,19 @@ describe("strip html", () => {
           { n: 3, left: 3 },
         ],
       });
-      assert.doesNotMatch(out, /<details/);
-      assert.match(out, /<small>Hint 1 of 3<\/small>/);
+      assert.match(out, /<h2>Help<\/h2>/);
       assert.match(out, /Use &lt;b&gt;\+&lt;\/b&gt; not -/);
       assert.doesNotMatch(out, /<b>\+<\/b>/);
-      assert.match(out, /Hint 2 opens after 1 more try\./);
-      assert.match(out, /Hint 3 opens after 3 more tries\./);
+      assert.match(out, /Hint 2 opens after 1 more try</);
+      assert.match(out, /Hint 3 opens after 3 more tries</);
+      assert.match(
+        helped({ hints: [{ n: 1, left: 1 }] }),
+        /A hint opens after 1 wrong try</,
+      );
+      assert.match(
+        helped({ hints: [{ n: 1, left: 2 }] }),
+        /A hint opens after 2 wrong tries</,
+      );
     });
 
     it("escapes a note and an answer reason", () => {
@@ -363,24 +517,27 @@ describe("strip html", () => {
       const ready = helped({ hints: [], answer: { state: "ready" } });
       assert.match(
         ready,
-        /data-type="answer"[^>]*>See the answer beside your code<span class="arrow">›<\/span>/,
+        /data-type="answer">[^]*See the answer beside your code/,
       );
       const off = helped({ hints: [], answer: { state: "offline" } });
-      assert.match(off, /disabled[^>]*>See the answer \(needs the internet\)</);
+      assert.match(
+        off,
+        /<button class="row" disabled>[^]*See the answer \(needs the internet\)/,
+      );
       assert.doesNotMatch(off, /data-type="answer"/);
       const locked = helped({
         hints: [],
         answer: { state: "locked", reason: "The answer opens when you pass." },
       });
       assert.doesNotMatch(locked, /See the answer/);
-      assert.match(locked, /The answer opens when you pass\./);
+      assert.match(locked, /The answer opens when you pass</);
     });
 
     it("draws no help column without help", () => {
-      assert.doesNotMatch(html(model()), /HELP|class="side"/);
+      assert.doesNotMatch(html(model()), />Help<|class="col side"/);
       assert.doesNotMatch(
         helped({ hints: [], answer: { state: "none" } }),
-        /class="side"/,
+        /class="col side"/,
       );
     });
 
@@ -391,7 +548,7 @@ describe("strip html", () => {
     });
 
     it("an answer message is accepted with no extra fields", () => {
-      assert.deepEqual(parseStripMessage({ type: "answer" }, []), {
+      assert.deepEqual(parseStripMessage({ type: "answer" }, [], 0), {
         type: "answer",
       });
     });
@@ -408,71 +565,42 @@ describe("the win moment", () => {
       }),
     );
 
-  it("turns the bar green and makes the big button the next lab", () => {
-    const out = win({ next: { title: "Sum an array" } });
-    assert.match(
-      out,
-      /<button class="big green" data-type="next">[^]*Next lab: Sum an array/,
-    );
-    assert.match(out, /class="bar win"/);
-    // As the approved picture: no Run & check button in the win state.
-    assert.doesNotMatch(out, /data-type="run"|id="run"/);
-    assert.match(
-      out,
-      /Nice work\. Run &amp; check again any time with Ctrl Enter\./,
-    );
-    assert.match(out, /class="strip two"/);
+  it("says so instead of the task, and offers the next lab, Run again and All lessons", () => {
+    const out = win({
+      task: "Add two numbers.",
+      next: { title: "Sum an array" },
+    });
+    assert.match(out, /<p role="status">Both checks passed\.<\/p>/);
+    assert.doesNotMatch(out, /Add two numbers|data-type="task"/);
+    assert.match(out, /data-type="next">Next lab: Sum an array</);
+    assert.match(out, /id="run" data-type="run">Run again</);
+    assert.match(out, /data-type="lessons"/);
+    assert.doesNotMatch(out, /Run &amp; check <kbd>/);
+    assert.match(out, /Passed on your computer\. ProCodrr is checking…/);
   });
 
-  it("says it is confirming while the server checks, then shows the task again", () => {
-    const out = win({ task: "Add two numbers." });
-    assert.match(
-      out,
-      /<div class="task">Passed on your computer\. ProCodrr is confirming…<\/div>/,
-    );
-    assert.doesNotMatch(out, /Add two numbers/);
-    assert.doesNotMatch(out, /is checking…/);
-    const done = html(
-      model({
-        task: "Add two numbers.",
-        win: true,
-        displayName: "VeoLMS",
-        state: finished("confirmed", {
-          report: report(2, 2),
-          server: {
-            passed: 2,
-            total: 2,
-            nodeVersion: null,
-            rerun: true,
-            results: report(2, 2).results,
-          } as never,
-        }),
-      }),
-    );
-    assert.match(done, /Add two numbers/);
-    assert.doesNotMatch(done, /confirming/);
-    assert.match(
-      html(
-        model({
-          win: true,
-          displayName: "VeoLMS",
-          state: finished("checking", { report: report(2, 2) }),
-        }),
-      ),
-      /VeoLMS is confirming…/,
-    );
-  });
-
-  it("keeps Run & check as the big button when there is no next lab", () => {
+  it("keeps Run & check when there is no next lab", () => {
     const out = win();
-    assert.match(out, /<button class="big" id="run" data-type="run">/);
-    assert.doesNotMatch(out, /data-type="next"/);
-    assert.match(out, /class="bar win"/);
+    assert.match(out, /id="run" data-type="run">[^]*Run &amp; check <kbd>/);
+    assert.doesNotMatch(out, /data-type="next"|Run again/);
   });
 
-  it("shows no Next and no green bar when it is not a win", () => {
-    const out = html(model({ win: false }));
-    assert.doesNotMatch(out, /data-type="next"|bar win|Nice work/);
+  it('heads the column "Want more?" with the answer to compare, and no hints', () => {
+    const out = win({
+      help: {
+        hints: [{ n: 1, body: "Use +" }],
+        answer: { state: "ready" },
+      },
+    });
+    assert.match(out, /<h2>Want more\?<\/h2>/);
+    assert.match(out, /data-type="answer">[^]*Compare with the answer/);
+    assert.doesNotMatch(out, /Use \+/);
+    assert.doesNotMatch(win(), /class="col side"/);
+  });
+
+  it("shows no Next when it is not a win", () => {
+    const out = html(model({ win: false, next: { title: "x" } }));
+    assert.doesNotMatch(out, /data-type="next"|Want more|Run again/);
   });
 
   it("escapes the next lab's title", () => {
@@ -486,7 +614,7 @@ describe("the win moment", () => {
   });
 
   it("accepts a next message", () => {
-    assert.deepEqual(parseStripMessage({ type: "next" }, []), {
+    assert.deepEqual(parseStripMessage({ type: "next" }, [], 0), {
       type: "next",
     });
   });
@@ -570,7 +698,8 @@ describe("the Send a request box", () => {
 
   it("cuts a very long reply and says so", () => {
     const out = req({ reply: ["x".repeat(100_000)] });
-    assert.ok(out.length < 20_000);
+    assert.ok(!out.includes("x".repeat(2001)));
+    assert.ok(out.includes("x".repeat(2000)));
     assert.match(out, /Showing the first 2000 characters/);
   });
 
@@ -599,10 +728,10 @@ describe("the Send a request box", () => {
 
   it("an unsendable request becomes a refused message, not nothing", () => {
     assert.deepEqual(
-      parseStripMessage({ type: "send", input: { method: "PUT" } }, []),
+      parseStripMessage({ type: "send", input: { method: "PUT" } }, [], 0),
       { type: "refused" },
     );
-    assert.deepEqual(parseStripMessage({ type: "send" }, []), {
+    assert.deepEqual(parseStripMessage({ type: "send" }, [], 0), {
       type: "refused",
     });
     assert.deepEqual(
@@ -613,6 +742,7 @@ describe("the Send a request box", () => {
           open: true,
         },
         [],
+        0,
       ),
       {
         type: "draft",
@@ -627,13 +757,14 @@ describe("the Send a request box", () => {
       parseStripMessage(
         { type: "send", input: { method: "POST", path: "/a", body: "b" } },
         [],
+        0,
       ),
       { type: "send", input: { method: "POST", path: "/a", body: "b" } },
     );
-    assert.deepEqual(parseStripMessage({ type: "serverStart" }, []), {
+    assert.deepEqual(parseStripMessage({ type: "serverStart" }, [], 0), {
       type: "serverStart",
     });
-    assert.deepEqual(parseStripMessage({ type: "serverStop" }, []), {
+    assert.deepEqual(parseStripMessage({ type: "serverStop" }, [], 0), {
       type: "serverStop",
     });
     for (const input of [
@@ -643,13 +774,16 @@ describe("the Send a request box", () => {
       null,
       "x",
     ])
-      assert.deepEqual(parseStripMessage({ type: "send", input }, []), {
+      assert.deepEqual(parseStripMessage({ type: "send", input }, [], 0), {
         type: "refused",
       });
-    assert.deepEqual(parseStripMessage({ type: "send" }, []), {
+    assert.deepEqual(parseStripMessage({ type: "send" }, [], 0), {
       type: "refused",
     });
-    assert.equal(parseStripMessage({ type: "draft", input: 1 }, []), undefined);
+    assert.equal(
+      parseStripMessage({ type: "draft", input: 1 }, [], 0),
+      undefined,
+    );
   });
 });
 
@@ -657,17 +791,17 @@ describe("Ask about this check", () => {
   const withAsk = (ask: StripModel["ask"], over: Partial<StripModel> = {}) =>
     html(model({ ask, ...over }));
   const folded = { canAsk: true, open: false, text: "" };
-  it("is a folded row under Help only when the model can ask", () => {
+  it("is a row under Help only when the model can ask", () => {
     const out = withAsk(folded);
     assert.match(
       out,
-      /<button class="ghost" data-type="ask">Ask about this check<span class="arrow">›<\/span><\/button>/,
+      /<button class="row" data-type="ask">[^]*Ask the class about this/,
     );
     assert.doesNotMatch(out, /<textarea[^>]*id="askText"/);
-    assert.doesNotMatch(html(model()), /Ask about this check/);
+    assert.doesNotMatch(html(model()), /Ask the class about this/);
     assert.doesNotMatch(
       withAsk({ ...folded, canAsk: false }),
-      /Ask about this check/,
+      /Ask the class about this/,
     );
   });
   it("open shows the post to edit, Post, Cancel and who sees it", () => {
@@ -677,7 +811,7 @@ describe("Ask about this check", () => {
     assert.match(out, /<textarea[^>]*id="askText"[^>]*>[^<]*# T/);
     assert.match(out, /data-type="askSend"[^>]*>Post to the discussion/);
     assert.match(out, /data-type="askDiscard"[^>]*>Cancel/);
-    assert.match(out, /WHO SEES IT/);
+    assert.match(out, />Who sees it</);
     assert.match(
       out,
       /Everyone in this course who opens the lesson's discussion\./,
@@ -746,17 +880,20 @@ describe("Ask about this check", () => {
   });
   it("the five messages parse; a hostile one does not", () => {
     for (const type of ["ask", "askSend", "askDiscard", "askOpen"])
-      assert.deepEqual(parseStripMessage({ type }, []), { type });
-    assert.deepEqual(parseStripMessage({ type: "askText", text: "hi" }, []), {
-      type: "askText",
-      text: "hi",
-    });
+      assert.deepEqual(parseStripMessage({ type }, [], 0), { type });
+    assert.deepEqual(
+      parseStripMessage({ type: "askText", text: "hi" }, [], 0),
+      {
+        type: "askText",
+        text: "hi",
+      },
+    );
     assert.equal(
-      parseStripMessage({ type: "askText", text: 5 }, []),
+      parseStripMessage({ type: "askText", text: 5 }, [], 0),
       undefined,
     );
     assert.equal(
-      parseStripMessage({ type: "askText", text: "x".repeat(30_001) }, []),
+      parseStripMessage({ type: "askText", text: "x".repeat(30_001) }, [], 0),
       undefined,
     );
   });

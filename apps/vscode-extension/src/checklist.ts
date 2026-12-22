@@ -58,6 +58,16 @@ export function formatChecklist(input: {
 const major = (v: string) => /^v?(\d+)/.exec(v.trim())?.[1];
 const vOf = (v: string) => `v${v.trim().replace(/^v/, "")}`;
 
+/** A different Node.js major version can explain a different result. */
+export function versionLine(
+  name: string,
+  mine?: string,
+  theirs?: string | null,
+): string | undefined {
+  if (!mine || !theirs || major(mine) === major(theirs)) return undefined;
+  return `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(theirs)}).`;
+}
+
 /** What the server's answer means for the learner, as terminal lines (the Copy table's texts). */
 export function verdictLines(input: {
   status: AttemptStatus;
@@ -106,15 +116,8 @@ export function verdictLines(input: {
             showHiddenInputs: input.showHiddenInputs,
           }),
         );
-      const mine = input.localNode;
-      if (
-        mine &&
-        server?.nodeVersion &&
-        major(mine) !== major(server.nodeVersion)
-      )
-        lines.push(
-          `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(server.nodeVersion)}).`,
-        );
+      const version = versionLine(name, input.localNode, server?.nodeVersion);
+      if (version) lines.push(version);
       return lines;
     }
     case "not-checked":

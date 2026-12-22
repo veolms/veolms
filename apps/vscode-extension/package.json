@@ -179,6 +179,12 @@
         "category": "VeoLMS"
       },
       {
+        "command": "veolms.attempts",
+        "title": "Your attempts",
+        "category": "VeoLMS",
+        "icon": "$(history)"
+      },
+      {
         "command": "veolms.openQuiz",
         "title": "Take lesson quiz",
         "category": "VeoLMS"
@@ -310,6 +316,10 @@
           "when": "veolms.inLab"
         },
         {
+          "command": "veolms.attempts",
+          "when": "veolms.inLab"
+        },
+        {
           "command": "veolms.runFile",
           "when": "veolms.runnable"
         },
@@ -337,6 +347,11 @@
           "command": "veolms.refresh",
           "when": "view == veolms.courses && !veolms.paused",
           "group": "navigation@3"
+        },
+        {
+          "command": "veolms.attempts",
+          "when": "view == veolms.strip && !veolms.paused",
+          "group": "navigation"
         }
       ],
       "editor/title": [

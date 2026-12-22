@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { CheckResult } from "@veolms/code-checker";
+
+import type { Attempt, AttemptStatus } from "../attempts.ts";
+import { checkRows } from "../check-rows.ts";
+import type { RunState } from "../run-check.ts";
+
+type Finished = Extract<RunState, { phase: "finished" }>;
+
+const check = (over: Partial<CheckResult> = {}): CheckResult => ({
+  id: "t1",
+  name: "Adds 2 and 3",
+  hidden: false,
+  passed: false,
+  ms: 1,
+  message: "Expected 5, got 0.",
+  expected: "5",
+  actual: "0",
+  ...over,
+});
+const serverSaid = (results: CheckResult[]): Attempt["server"] => ({
+  passed: results.filter((r) => r.passed).length,
+  total: results.length,
+  nodeVersion: null,
+  results,
+});
+const finished = (
+  results: CheckResult[],
+  over: {
+    status?: AttemptStatus;
+    server?: Attempt["server"];
+    showHiddenInputs?: boolean;
+    entryLine?: number;
+  } = {},
+): Finished => ({
+  phase: "finished",
+  attempt: {} as Attempt,
+  report: { durationMs: 1, results },
+  status: over.status ?? "waiting",
+  server: over.server,
+  folder: "/lab",
+  entry: "index.js",
+  files: ["index.js", "helper.js"],
+  entryLine: "entryLine" in over ? over.entryLine : 2,
+  showHiddenInputs: over.showHiddenInputs ?? false,
+});
+const HIDDEN = "This check is hidden, so its details are not shown.";
+
+describe("check rows", () => {
+  it("a failed check says what was expected and where", () => {
+    assert.deepEqual(checkRows(finished([check()])), [
+      {
+        name: "Adds 2 and 3",
+        passed: false,
+        reason: "Expected 5, got 0",
+        at: { file: "index.js", line: 2 },
+      },
+    ]);
+  });
+
+  it("a passed check is its name alone", () => {
+    assert.deepEqual(checkRows(finished([check({ passed: true })])), [
+      { name: "Adds 2 and 3", passed: true },
+    ]);
+  });
+
+  it("points at the check's own file and line, else nowhere for a node lab", () => {
+    const [other] = checkRows(
+      finished([check({ file: "helper.js", line: 7 })]),
+    );
+    assert.deepEqual(other!.at, { file: "helper.js", line: 7 });
+    const [none] = checkRows(finished([check()], { entryLine: undefined }));
+    assert.ok(!("at" in none!));
+  });
+
+  it("a hidden check shows no expected value unless the lab allows it", () => {
+    const hidden = check({ hidden: true });
+    const [off] = checkRows(finished([hidden]));
+    assert.equal(off!.reason, HIDDEN);
+    assert.doesNotMatch(JSON.stringify(off), /5|Expected/);
+    const [on] = checkRows(finished([hidden], { showHiddenInputs: true }));
+    assert.equal(on!.reason, "Expected 5, got 0");
+  });
+
+  it('an expected value with nothing given back reads "got nothing"', () => {
+    const [row] = checkRows(finished([check({ actual: undefined })]));
+    assert.equal(row!.reason, "Expected 5, got nothing");
+  });
+
+  it("a very long message is one short line", () => {
+    const message = `line one\nline two\r\n${"x".repeat(4000)}`;
+    const [row] = checkRows(
+      finished([check({ message, expected: undefined })]),
+    );
+    assert.ok(row!.reason!.length <= 200);
+    assert.ok(row!.reason!.endsWith("…"));
+    assert.doesNotMatch(row!.reason!, /[\r\n]/);
+    assert.match(row!.reason!, /^line one line two x/);
+  });
+
+  it("a confirmed run keeps the learner's own details and line", () => {
+    const server = serverSaid([
+      check({ expected: undefined, message: "Server words." }),
+    ]);
+    const [row] = checkRows(
+      finished([check()], { status: "confirmed", server }),
+    );
+    assert.equal(row!.reason, "Expected 5, got 0");
+    assert.equal(row!.at!.line, 2);
+  });
+
+  it("a different result shows the server's rows, in its words", () => {
+    const server = serverSaid([
+      check({
+        name: "Adds 10 and 5",
+        expected: undefined,
+        actual: undefined,
+        message: "Expected 15, got 5.",
+      }),
+    ]);
+    const rows = checkRows(
+      finished([check({ passed: true })], { status: "different", server }),
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.name, "Adds 10 and 5");
+    assert.equal(rows[0]!.passed, false);
+    assert.equal(rows[0]!.reason, "Expected 15, got 5");
+  });
+
+  it("a different result with pruned details has no rows", () => {
+    const server = { passed: 1, total: 2, nodeVersion: null, results: [] };
+    assert.deepEqual(
+      checkRows(finished([check()], { status: "different", server })),
+      [],
+    );
+  });
+});

@@ -59,6 +59,23 @@ describe("lab commands in the manifest", () => {
     assert.equal(entry.group, "navigation");
   });
 
+  it("puts the history button on the Lab panel, for past attempts", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      const name = `${prefix}.attempts`;
+      const [entry] = inMenu(m, "view/title", name);
+      assert.equal(entry.when, `view == ${prefix}.strip && !${prefix}.paused`);
+      assert.equal(entry.group, "navigation");
+      const cmd = m.contributes.commands.find((c: any) => c.command === name);
+      assert.equal(cmd.title, "Your attempts");
+      assert.equal(cmd.icon, "$(history)");
+      const [palette] = inMenu(m, "commandPalette", name);
+      assert.equal(palette.when, `${prefix}.inLab`);
+    }
+  });
+
   it("Ctrl+Enter runs the check only inside a lab", () => {
     const keys = pro.contributes.keybindings.filter(
       (k: any) => k.command === "procodrr.runCheck",

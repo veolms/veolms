@@ -7,11 +7,13 @@ import { stripHtml, type StripModel } from "../strip-html.ts";
 
 const idle: StripModel["state"] = { phase: "idle" };
 const base = (over: Partial<StripModel> = {}): StripModel => ({
-  kind: "Node.js",
   title: "T",
   task: "Do it.",
   state: idle,
   attempts: [] as Attempt[],
+  mac: false,
+  logo: "",
+  checks: [],
   ...over,
 });
 const request: StripModel["request"] = {
@@ -39,7 +41,9 @@ interface FakeEl {
   readOnly: boolean;
   listeners: Record<string, Handler>;
   focused: number;
+  dataset: { type?: string; n?: string };
   addEventListener(name: string, fn: Handler): void;
+  closest(): FakeEl | null;
   focus(): void;
   setSelectionRange(): void;
 }
@@ -52,8 +56,12 @@ const el = (id: string, over: Partial<FakeEl> = {}): FakeEl => ({
   readOnly: false,
   listeners: {},
   focused: 0,
+  dataset: {},
   addEventListener(name, fn) {
     this.listeners[name] = fn;
+  },
+  closest() {
+    return this.dataset.type ? this : null;
   },
   focus() {
     this.focused++;
@@ -77,6 +85,22 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
           readOnly: id === "askText" && !!model.ask?.busy,
         }),
       );
+  // The page's buttons, as far as the script looks at them.
+  const buttons = [
+    ...html.matchAll(
+      /<button[^>]*?data-type="(\w+)"(?: data-n="(\d+)")?[^>]*>/g,
+    ),
+  ].map(([tag, type, n]) =>
+    el("", {
+      dataset: { type, ...(n !== undefined && { n }) },
+      disabled: / disabled/.test(tag),
+    }),
+  );
+  const run = /<button[^>]*id="run"[^>]*>/.exec(html)?.[0];
+  if (run) els.set("run", el("run", { disabled: / disabled/.test(run) }));
+  const listeners: Record<string, Handler[]> = {};
+  const fire = (name: string, e: Record<string, unknown>) =>
+    listeners[name]?.forEach((l) => l(e));
   const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(html)![1]!;
   runInNewContext(script, {
     clearTimeout,
@@ -87,8 +111,11 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
       setState: (s: Record<string, unknown>) => (kept = s),
     }),
     document: {
-      addEventListener() {},
+      addEventListener(name: string, fn: Handler) {
+        (listeners[name] ??= []).push(fn);
+      },
       getElementById: (id: string) => els.get(id) ?? null,
+      querySelectorAll: () => buttons,
     },
   });
   const press = (id: string, init: Record<string, unknown>) => {
@@ -104,9 +131,25 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
     });
     return stopped;
   };
+  /** A key with the keyboard somewhere in the page, outside the boxes. */
+  const key = (init: Record<string, unknown>) => {
+    const stopped: string[] = [];
+    fire("keydown", {
+      preventDefault: () => stopped.push("preventDefault"),
+      stopPropagation: () => stopped.push("stopPropagation"),
+      ...init,
+    });
+    return stopped;
+  };
+  const button = (type: string, n?: string) =>
+    buttons.find((b) => b.dataset.type === type && b.dataset.n === n)!;
   return {
     els,
     press,
+    key,
+    fire,
+    button,
+    buttons,
     posted: () => JSON.parse(JSON.stringify(posted)) as { type: string }[],
     state: () => kept,
   };
@@ -234,17 +277,18 @@ describe("lab strip help column", () => {
     note: "A note.",
   };
 
-  it("on a win shows only the Nice work line", () => {
+  it("on a win offers the answer to compare, and still says why a click did nothing", () => {
     const out = stripHtml(
       base({ help, win: true }),
       "N0NCE",
       "vscode-resource:",
     );
-    assert.match(out, /Nice work\./);
-    assert.doesNotMatch(out, /Hint \d|See the answer|A note\./);
+    assert.match(out, /Compare with the answer/);
+    assert.match(out, /A note\./);
+    assert.doesNotMatch(out, /Use \+|Hint \d|See the answer/);
   });
 
-  it("on a Node lab the request box sits above Ask about this check", () => {
+  it("on a Node lab the request box sits above Ask the class about this", () => {
     const out = stripHtml(
       base({
         help,
@@ -256,7 +300,85 @@ describe("lab strip help column", () => {
     );
     assert.ok(out.indexOf("Send a request") > 0);
     assert.ok(
-      out.indexOf("Send a request") < out.indexOf("Ask about this check"),
+      out.indexOf("Send a request") < out.indexOf("Ask the class about this"),
     );
+  });
+});
+
+const failed: StripModel["state"] = {
+  phase: "stopped",
+  message: "No.",
+  link: { label: "Download Node.js", url: "https://nodejs.org" },
+};
+
+describe("lab strip page script: Ctrl+Enter in the panel", () => {
+  for (const [name, init] of [
+    ["Ctrl+Enter", { ctrlKey: true }],
+    ["Cmd+Enter", { metaKey: true }],
+  ] as const)
+    it(`${name} runs the check from the page, and does not reach VS Code`, () => {
+      const p = page(base());
+      const stopped = p.key({ key: "Enter", ...init });
+      assert.deepEqual(p.posted(), [{ type: "run" }]);
+      assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+    });
+
+  it("plain Enter presses the button under the keyboard, as usual", () => {
+    const p = page(base());
+    assert.deepEqual(p.key({ key: "Enter" }), []);
+    assert.deepEqual(p.posted(), []);
+  });
+
+  it("while a check runs, or with no Run button, the key is left alone", () => {
+    for (const model of [
+      base({ state: { phase: "running", done: 0, total: 1 } }),
+      base({ ask: ask() }),
+    ]) {
+      const p = page(model);
+      assert.deepEqual(p.key({ key: "Enter", ctrlKey: true }), []);
+      assert.deepEqual(p.posted(), []);
+    }
+  });
+});
+
+describe("lab strip page script: the button keeps the keyboard over a redraw", () => {
+  it("the focused button gets it back", () => {
+    const first = page(base({ state: failed }));
+    first.fire("focusin", { target: first.button("link") });
+    const redraw = page(base({ state: failed }), first.state()!);
+    assert.equal(redraw.button("link").focused, 1);
+    assert.equal(redraw.button("lessons").focused, 0);
+  });
+
+  it("rows are told apart by their number", () => {
+    const attempts = [
+      { n: 1, passed: 0, total: 1, status: "waiting" as const, results: [] },
+      { n: 2, passed: 0, total: 1, status: "waiting" as const, results: [] },
+    ];
+    const first = page(base({ viewing: 2, attempts }));
+    first.fire("focusin", { target: first.button("restore", "2") });
+    const same = page(base({ viewing: 2, attempts }), first.state()!);
+    assert.equal(same.button("restore", "2").focused, 1);
+    const other = page(base({ viewing: 1, attempts }), first.state()!);
+    assert.equal(other.button("restore", "1").focused, 0);
+  });
+
+  it("leaving it forgets it: a redraw while the learner types in the editor takes nothing", () => {
+    const first = page(base());
+    first.fire("focusin", { target: first.button("lessons") });
+    first.fire("focusout", {});
+    const redraw = page(base(), first.state()!);
+    assert.ok(redraw.buttons.every((b) => b.focused === 0));
+  });
+
+  it("a page that cannot focus it forgets it at once", () => {
+    const first = page(base());
+    first.fire("focusin", { target: first.button("run") });
+    const running = page(
+      base({ state: { phase: "running", done: 0, total: 1 } }),
+      first.state()!,
+    );
+    const done = page(base(), running.state()!);
+    assert.ok(done.buttons.every((b) => b.focused === 0));
   });
 });

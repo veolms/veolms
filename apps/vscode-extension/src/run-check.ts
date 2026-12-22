@@ -55,6 +55,8 @@ export type RunState =
       /** 1-based line of the entry function (function labs). */
       entryLine?: number;
       showHiddenInputs: boolean;
+      /** The learner's `node -v`, when known. */
+      localNode?: string;
     };
 
 /** The shape of vscode.Event, without importing vscode. */
@@ -657,6 +659,7 @@ export function createRunCheck(deps: RunCheckDeps) {
             files: listed,
             entryLine,
             showHiddenInputs: suite.settings.showHiddenInputs,
+            localNode,
           },
         });
         present(labKey, true);

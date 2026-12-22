@@ -11,7 +11,9 @@ import type { Api } from "./api.ts";
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
+import { checkRows } from "./check-rows.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { META_DIR } from "./lab-layout.ts";
@@ -20,6 +22,7 @@ import { folderOf } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
+import { logoSvg } from "./logo.ts";
 import {
   parseQuizStripMessage,
   quizStripHtml,
@@ -31,7 +34,12 @@ import { isWin, nextAtClick, winModel, type At } from "./next-item.ts";
 import { replyLines, sendRequest } from "./request-box.ts";
 import { createRequestSession } from "./request-session.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
-import { parseStripMessage, plainTask, stripHtml } from "./strip-html.ts";
+import {
+  attemptItem,
+  parseStripMessage,
+  plainTask,
+  stripHtml,
+} from "./strip-html.ts";
 
 export interface StripDeps {
   nonce(): string;
@@ -63,7 +71,6 @@ export interface StripDeps {
   server: MyServer;
 }
 
-const KINDS = { node: "Node.js", function: "JavaScript function" } as const;
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
 
 /** The small view in the panel area: task, Run & check, score, attempts. */
@@ -242,7 +249,6 @@ export function createStripView(deps: StripDeps) {
           cur.state.kind === "node"
             ? requests.view(cur.labKey, true)
             : undefined,
-        kind: KINDS[cur.state.kind],
         position: suite?.position
           ? `Lab ${suite.position.index} of ${suite.position.count}`
           : undefined,
@@ -251,9 +257,19 @@ export function createStripView(deps: StripDeps) {
         win,
         next: next && { title: next.title },
         state: runState,
+        checks: !suite
+          ? []
+          : (suite.tests.format === "cases"
+              ? suite.tests.cases
+              : suite.tests.tests
+            ).map((t) => t.name),
         attempts,
         viewing: viewing?.n,
+        showHiddenInputs: suite?.settings.showHiddenInputs,
         displayName: FLAVOUR.displayName,
+        logo: logoSvg(FLAVOUR.name),
+        mac: process.platform === "darwin",
+        signedOut: !me,
       },
       deps.nonce(),
       webview.cspSource,
@@ -290,12 +306,25 @@ export function createStripView(deps: StripDeps) {
     }
   }
 
+  /** Shows an attempt's rows, and its code beside the code now. */
+  async function lookAt(lab: DocsLab, n: number): Promise<void> {
+    const who = await deps.attempts.who(lab.labKey);
+    const attemptId =
+      (await deps.attempts.list(lab.labKey, who)).find((a) => a.n === n)
+        ?.attemptId ?? null;
+    viewing = { n, who, attemptId };
+    await render();
+    await deps.docs.compare(lab, n, who);
+  }
+
   async function handle(raw: unknown): Promise<void> {
     if (!current) return;
-    const m = parseStripMessage(
-      raw,
-      (await deps.attempts.list(current.labKey)).map((a) => a.n),
-    );
+    const known = (await deps.attempts.list(current.labKey)).map((a) => a.n);
+    const run = runStates.get(current.labKey);
+    // The rows a press can name: those of the run on screen (an old attempt's rows are not pressed).
+    const rows =
+      run?.phase === "finished" && !viewing ? checkRows(run) : undefined;
+    const m = parseStripMessage(raw, known, rows?.length ?? 0);
     if (!m) return;
     const lab = await labFor();
     if (!lab) return;
@@ -303,7 +332,6 @@ export function createStripView(deps: StripDeps) {
       requests.draft(current.labKey, m.input, m.open);
     } else if (m.type === "ask") {
       const cur = current;
-      const run = runStates.get(cur.labKey);
       const result =
         run?.phase === "finished"
           ? run.report.results.find((r) => !r.passed)
@@ -433,14 +461,24 @@ export function createStripView(deps: StripDeps) {
         "markdown.showPreview",
         vscode.Uri.from({ scheme: TASK_SCHEME, path: `/${hash}/Task.md` }),
       );
-    } else if (m.type === "view") {
-      const who = await deps.attempts.who(current.labKey);
-      const attemptId =
-        (await deps.attempts.list(current.labKey, who)).find((a) => a.n === m.n)
-          ?.attemptId ?? null;
-      viewing = { n: m.n, who, attemptId };
-      await render();
-      await deps.docs.compare(lab, m.n, who);
+    } else if (m.type === "jump") {
+      const at = rows?.[m.n]?.at;
+      if (run?.phase !== "finished" || !at) return;
+      const file = join(run.folder, at.file);
+      // The file's name comes from the server: it must lie inside the lab folder.
+      if (!folderOf(file, [run.folder])) return;
+      await vscode.window.showTextDocument(vscode.Uri.file(file), {
+        viewColumn: columnOf(file, vscode.window.tabGroups.all),
+        selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
+      });
+    } else if (m.type === "lessons") {
+      await vscode.commands.executeCommand(id("leaveFocus"));
+      await vscode.commands.executeCommand(id("showView"));
+    } else if (m.type === "output") {
+      await vscode.commands.executeCommand(id("showOutput"));
+    } else if (m.type === "link") {
+      // The address is the run's own, never one from the page.
+      if (run?.phase === "stopped" && run.link) deps.openExternal(run.link.url);
     } else if (m.type === "restore") {
       // Only what was chosen, for the account it was chosen under; a stale click writes nothing.
       const chosen = viewing?.n === m.n ? viewing : undefined;
@@ -493,8 +531,28 @@ export function createStripView(deps: StripDeps) {
     renderQuiz();
   }
 
+  /** The history button: a past attempt, picked from a list, newest first. */
+  async function pickAttempt(): Promise<void> {
+    const cur = current;
+    if (!cur) return;
+    const who = await deps.attempts.who(cur.labKey);
+    const picked = await vscode.window.showQuickPick(
+      (await deps.attempts.list(cur.labKey, who)).map((a) => ({
+        ...attemptItem(a),
+        n: a.n,
+      })),
+      { title: "Your attempts" },
+    );
+    const lab = await labFor(cur);
+    if (!picked || !lab) return;
+    // The list was for the lab and the account on screen then.
+    if ((await deps.attempts.who(cur.labKey)) !== who) return;
+    if (current?.labKey === cur.labKey) await lookAt(lab, picked.n);
+  }
+
   return {
     retarget,
+    pickAttempt,
     /** Whether the run starting now was pressed in the panel, so the keyboard is there. Asked once per run. */
     pressedRun(): boolean {
       const here = pressed && !!view?.visible;

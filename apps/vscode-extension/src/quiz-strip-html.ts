@@ -46,7 +46,25 @@ export type QuizStripMessage =
   /** The page's height in px, so the panel can be grown to fit a question. */
   | { type: "fit"; height: number };
 
+// The quiz page's own look, until it moves to the shared one.
 const QUIZ_CSS = `
+body{margin:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;min-height:100vh;box-sizing:border-box;color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family)}
+.kind{color:var(--vscode-descriptionForeground);font-size:12px}
+.task{color:var(--vscode-descriptionForeground);margin:-6px 0 0;font-size:13px;white-space:pre-line}
+.big{height:44px;width:100%;border:1px solid var(--vscode-button-border,var(--vscode-contrastBorder,transparent));border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:600 15px var(--vscode-font-family);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}
+.big:hover:not(:disabled){background:var(--vscode-button-hoverBackground)}
+.big:disabled{opacity:.7;cursor:default}
+.ghost{height:30px;width:100%;padding:0 10px;border:1px solid var(--vscode-button-secondaryBackground);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:4px;font:inherit;cursor:pointer}
+.score{display:flex;align-items:baseline;gap:8px}
+.score b{font-size:22px;font-weight:600}
+.score span{color:var(--vscode-descriptionForeground)}
+.bar{display:flex;gap:3px;margin-top:-6px}
+.seg{flex:1;height:5px;border-radius:2px;background:var(--vscode-editorWidget-border)}
+.seg.ok{background:var(--vscode-testing-iconPassed)}
+.seg.x{background:var(--vscode-testing-iconFailed)}
+.sent{display:flex;align-items:center;gap:8px;color:var(--vscode-descriptionForeground);font-size:12.5px}
+select{margin-top:auto;height:30px;width:100%;box-sizing:border-box;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border);border-radius:4px;padding:0 8px;font:inherit}
+:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
 .prompt{white-space:pre-wrap;margin:0;font-size:17px;font-weight:600}
 .prompt code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:0 4px;border-radius:3px}
 .qgrid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:12px 28px;align-items:start}

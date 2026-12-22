@@ -1,0 +1,53 @@
+import type { CheckResult } from "@veolms/code-checker";
+
+import type { Attempt } from "./attempts.ts";
+import { jumpTarget } from "./jump-target.ts";
+import type { RunState } from "./run-check.ts";
+
+/** One check as the Lab panel lists it. */
+export interface CheckRow {
+  name: string;
+  passed: boolean;
+  reason?: string;
+  at?: { file: string; line: number };
+}
+
+const HIDDEN = "This check is hidden, so its details are not shown.";
+const REASON_MAX = 200;
+
+/** Why it failed, as one short line. */
+function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
+  if (r.hidden && !showHiddenInputs) return HIDDEN;
+  const said =
+    r.expected !== undefined
+      ? `Expected ${r.expected}, got ${r.actual ?? "nothing"}`
+      : (r.message ?? "");
+  const line = said.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  if (!line) return undefined;
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1)}…` : line;
+}
+
+/** The row of one result, without a place to jump to. */
+export function checkRow(r: CheckResult, showHiddenInputs: boolean): CheckRow {
+  const why = r.passed ? undefined : reason(r, showHiddenInputs);
+  return { name: r.name, passed: r.passed, ...(why && { reason: why }) };
+}
+
+/** The results a run or an attempt shows: the learner's own, except where the server disagreed. */
+export function resultsShown(
+  status: Attempt["status"],
+  own: CheckResult[],
+  server: Attempt["server"],
+): CheckResult[] {
+  // Only the learner's own carry expected, actual and line.
+  return status === "different" ? (server?.results ?? []) : own;
+}
+
+export function checkRows(
+  s: Extract<RunState, { phase: "finished" }>,
+): CheckRow[] {
+  return resultsShown(s.status, s.report.results, s.server).map((r) => {
+    const at = r.passed ? undefined : jumpTarget(r, s);
+    return { ...checkRow(r, s.showHiddenInputs), ...(at && { at }) };
+  });
+}

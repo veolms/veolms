@@ -397,11 +397,17 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         ? await labs.labForFile(active.fsPath)
         : undefined;
     if (!on || on.folder !== (await labs.labForFile(entryFile))?.folder) {
-      await vscode.window.showTextDocument(vscode.Uri.file(entryFile), {
-        viewColumn:
-          columnOf(entryFile, vscode.window.tabGroups.all) ??
-          vscode.ViewColumn.One,
-      });
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.file(entryFile), {
+          viewColumn:
+            columnOf(entryFile, vscode.window.tabGroups.all) ??
+            vscode.ViewColumn.One,
+        });
+      } catch (error) {
+        output.appendLine(`Could not open ${entryFile}: ${String(error)}`);
+        // No editor changed, so the panel is told which lab it is for: it says why a run stopped.
+        await strip.retarget(entryFile);
+      }
       // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
       await vscode.commands.executeCommand("setContext", id("inLab"), true);
     }
@@ -1051,6 +1057,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     ),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
     vscode.commands.registerCommand(id("showOutput"), () => terminal.show()),
+    vscode.commands.registerCommand(id("attempts"), () => strip.pickAttempt()),
     vscode.commands.registerCommand(id("enterFocus"), async () => {
       const file = vscode.window.activeTextEditor?.document.uri;
       const found =
