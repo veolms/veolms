@@ -52,7 +52,7 @@ export function InfiniteListEnd({
     >
       {isFetchNextPageError && !isFetchingNextPage ? (
         <p role="alert" className="text-xs text-(--muted)">
-          Could not load more {label}.
+          We couldn&rsquo;t load more {label}.
         </p>
       ) : null}
       {isFetchingNextPage ? (
