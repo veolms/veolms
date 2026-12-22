@@ -150,7 +150,7 @@ export function RowMenu({
       <PopoverTrigger
         aria-label={label}
         title="Actions"
-        className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) data-popup-open:border-(--border) data-popup-open:bg-(--hover) data-popup-open:text-(--text)"
+        className="relative tap-area flex size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) data-popup-open:border-(--border) data-popup-open:bg-(--hover) data-popup-open:text-(--text)"
       >
         <DotsThreeVertical size={18} weight="bold" />
       </PopoverTrigger>

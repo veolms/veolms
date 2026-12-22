@@ -117,7 +117,7 @@ export function CourseCouponControl({
         <button
           type="button"
           onClick={onRemove}
-          className="mx-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--muted) transition-colors hover:bg-rose-500/12 hover:text-rose-500 focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="mx-1 relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--muted) transition-colors hover:bg-rose-500/12 hover:text-rose-500 focus-visible:outline-2 focus-visible:outline-(--accent)"
           aria-label="Remove coupon"
           title="Remove coupon"
         >
@@ -233,7 +233,7 @@ export function CourseCouponControl({
             onClick={onClose}
             aria-label="Cancel"
             title="Cancel"
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+            className="relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
           >
             <X size={15} weight="bold" />
           </button>

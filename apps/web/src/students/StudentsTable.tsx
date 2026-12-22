@@ -372,7 +372,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           disabled={isMessaging}
           aria-label={`Message ${student.displayName}`}
           title="Direct message"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isMessaging ? (
             <CircleNotch size={15} className="animate-spin" />
@@ -388,7 +388,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           }}
           aria-label={`View profile of ${student.displayName}`}
           title="View student profile"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95"
+          className="relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95"
         >
           <ArrowSquareOut size={16} weight="bold" />
         </button>

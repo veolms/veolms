@@ -42,7 +42,7 @@ const DATE_GROUPS: readonly [NotificationDateGroup, string][] = [
 ];
 
 const iconButton =
-  "flex size-9 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)";
+  "relative tap-area flex size-9 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)";
 
 /**
  * The bell's drawer: one list of notifications, newest first, grouped by

@@ -42,7 +42,7 @@ export function PageBackButton({
       ? "size-10 border-0 bg-black/40 text-white shadow-[0_4px_16px_rgb(0_0_0/0.25)] backdrop-blur-md hover:bg-black/60 focus-visible:outline-white"
       : // Most palettes do not name a card surface of their own; without
         // the fallback the button had no background on them.
-        "size-9 self-center border border-(--border) bg-(--card-surface,var(--surface)) text-(--muted) shadow-sm hover:bg-(--hover) hover:text-(--text) focus-visible:outline-(--accent)"
+        "relative tap-area size-9 self-center border border-(--border) bg-(--card-surface,var(--surface)) text-(--muted) shadow-sm hover:bg-(--hover) hover:text-(--text) focus-visible:outline-(--accent)"
   } ${className}`;
 
   if (href) {

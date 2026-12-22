@@ -71,7 +71,7 @@ import { LiveInitials, VoiceBars } from "./LiveTile";
 const focusRing =
   "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 
-const iconButton = `inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) ${focusRing}`;
+const iconButton = `relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) ${focusRing}`;
 
 /** The host's view of the room (counts, seats, stream), shared by panels. */
 export function useLiveStatus(

@@ -259,7 +259,7 @@ export function StudentDetails({
                     type="button"
                     onClick={() => setEditingContact(true)}
                     aria-haspopup="dialog"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
+                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                   >
                     <PencilSimple size={14} className="shrink-0" />
                     <span>Edit contact</span>
@@ -271,7 +271,7 @@ export function StudentDetails({
                     type="button"
                     onClick={() => setMakingTeamMember(true)}
                     aria-haspopup="dialog"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
+                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                   >
                     <UserPlus size={14} className="shrink-0" />
                     <span>Make team member</span>
@@ -283,7 +283,7 @@ export function StudentDetails({
                     type="button"
                     onClick={() => setTaPanel("manage")}
                     aria-haspopup="dialog"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:border-(--accent)"
+                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:border-(--accent)"
                   >
                     <ChalkboardTeacher size={14} className="shrink-0" />
                     <span>
@@ -297,7 +297,7 @@ export function StudentDetails({
                     type="button"
                     onClick={() => setTaPanel("make")}
                     aria-haspopup="dialog"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
+                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
                   >
                     <ChalkboardTeacher size={14} className="shrink-0" />
                     <span>Make TA</span>

@@ -137,6 +137,22 @@
   }
 }
 
+/*
+ * A small button on a touch screen: takes a thumb's 44px (40px sideways, as
+ * its neighbours are close) without looking any bigger. The button must be
+ * positioned and leave its ::before free.
+ */
+@utility tap-area {
+  @media (pointer: coarse) {
+    &::before {
+      position: absolute;
+      inset: min(0px, calc((100% - 2.75rem) / 2))
+        min(0px, calc((100% - 2.5rem) / 2));
+      content: "";
+    }
+  }
+}
+
 /* Lora italic, for a line set as a quote (the home hero's supporting text).
    Fetched only by a page that sets text in it. Until it has arrived the
    text is drawn in Georgia italic, scaled and spaced to Lora's measure (by

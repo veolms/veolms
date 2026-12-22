@@ -263,7 +263,7 @@ export function StudentStoragePanel({
               onClick={() => setDialog("block")}
             >
               <Prohibit size={15} weight="bold" aria-hidden />
-              Block uploads
+              Block
             </Button>
           )}
           <Button

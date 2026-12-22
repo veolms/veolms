@@ -33,7 +33,7 @@ export function DiscussionRowAction({
         if (event.detail > 1) return;
         onClick();
       }}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
+      className={`relative tap-area inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
         plain
           ? pressed
             ? "text-(--accent-ink,var(--accent))"

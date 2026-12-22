@@ -20,7 +20,7 @@ export function OrderHistoryDetails({
   const money = (amount: number) =>
     formatMoney(amount, { currency: order.currency, unit: "major" });
   const facts: [string, string][] = [
-    ["Bought on", `${order.date}, ${order.time}`],
+    ["Date", `${order.date}, ${order.time}`],
     ["Paid with", formatOrderHistoryPayment(order.payment)],
     ["Order", order.orderNumber],
     ...(order.invoiceNumber

@@ -90,7 +90,7 @@ export function CertificateNameDialog({
             onClick={onCancel}
             disabled={pending}
             aria-label="Close"
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) disabled:opacity-50"
+            className="relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) disabled:opacity-50"
           >
             <X size={18} />
           </button>
