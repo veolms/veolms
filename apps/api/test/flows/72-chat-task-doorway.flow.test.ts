@@ -274,12 +274,14 @@ await test("who forwards a task to an admin can add a line before the admin answ
   ok(await write(bob.client, direct, "It is the one for Friday"), 201);
 });
 
-await test("a forward answers a chat request the receiver had sent", async () => {
+await test("a forward opens a chat that was still a request, whoever had asked", async () => {
   const course = await createCourse(flow, {
     title: "Doorway course",
     pricing: "free",
   });
-  for (const person of [ann, cy]) await enrollForFree(person.client, course);
+  for (const person of [ann, bob, cy]) {
+    await enrollForFree(person.client, course);
+  }
   const group = ok<{ room: { id: string } }>(
     await admin.post(`/v1/chat/courses/${course.id}/room`),
   );
@@ -299,6 +301,24 @@ await test("a forward answers a chat request the receiver had sent", async () =>
 
   await forwardOwn(ann, cy.userId);
   ok(await write(cy.client, asked.room.id, "Which captions?"), 201);
+
+  // Ann asked Bob, then forwards him a task: she need not wait for his answer.
+  const asking = ok<{ room: { id: string; directStatus: string } }>(
+    await ann.client.post("/v1/chat/direct", {
+      userId: bob.userId,
+      message: { clientId: crypto.randomUUID(), body: "Hi Bob" },
+    }),
+    201,
+  );
+  assert.equal(asking.room.directStatus, "requested");
+  await forwardOwn(ann, bob.userId);
+  ok(await write(ann.client, asking.room.id, "It is for Friday"), 201);
+
+  ok(
+    await admin.patch(`/v1/chat/rooms/${group.room.id}/settings`, {
+      directMessagesAllowed: false,
+    }),
+  );
 });
 
 await test("deleting a task takes its chip off the message", async () => {
@@ -322,6 +342,14 @@ await test("deleting a task takes its chip off the message", async () => {
   );
   assert.equal(await chipOf(said.seq), null);
   assert.equal((await ann.client.get(`/v1/tasks/${made.task.id}`)).status, 404);
+});
+
+await test("who leaves the team can no longer write in those chats, at once", async () => {
+  const direct = await directRoom(bob.userId, cy.userId);
+  ok(await write(cy.client, direct, "Still on the team"), 201);
+  ok(await admin.put(`/v1/team/members/${cy.userId}/roles`, { roleIds: [] }));
+  const refused = await write(cy.client, direct, "No longer on the team");
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
 });
 
 await flow.close();

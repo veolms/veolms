@@ -1,4 +1,4 @@
-import { createCache } from "@veolms/api-core";
+import { cacheTags, createCache } from "@veolms/api-core";
 import type { ChatSenderRole } from "@veolms/contracts";
 import {
   CLAUDE_ASSISTANT_USER_ID,
@@ -96,6 +96,7 @@ export function createChatAccess(repository: ChatRepository) {
       async () =>
         (await isPlatformModerator(db, userId)) ||
         (await repository.createsAnyCourse(db, userId)),
+      { tags: [cacheTags.user(userId)] },
     );
   }
 
@@ -333,6 +334,7 @@ export function createChatAccess(repository: ChatRepository) {
         (await listPlatformRoleNames(db, userId)).some(
           (role) => role !== "student",
         ),
+      { tags: [cacheTags.user(userId)] },
     );
   }
 
