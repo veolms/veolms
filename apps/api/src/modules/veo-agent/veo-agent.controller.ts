@@ -1,19 +1,45 @@
 import type {
+  AssistantProfileRequest,
+  AvatarUploadCompleteRequest,
+  AvatarUploadPresignRequest,
   VeoAgentAnswerRequest,
   VeoAgentEditRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import type { VeoAgentProfileService } from "./veo-agent.profile.ts";
 import type { VeoAgentService } from "./veo-agent.service.ts";
 
 type CardParams = { Params: { cardId: string } };
 
 export function createVeoAgentController({
   service,
+  profile,
 }: {
   service: VeoAgentService;
+  profile: VeoAgentProfileService;
 }) {
   return {
+    async rename(request: FastifyRequest<{ Body: AssistantProfileRequest }>) {
+      request.log.info(
+        { userId: request.user!.id, name: request.body.name },
+        "veo-agent renamed",
+      );
+      return profile.rename(request.body);
+    },
+    async presignAvatarUpload(
+      request: FastifyRequest<{ Body: AvatarUploadPresignRequest }>,
+    ) {
+      return profile.presignAvatarUpload(request.body);
+    },
+    async completeAvatarUpload(
+      request: FastifyRequest<{ Body: AvatarUploadCompleteRequest }>,
+    ) {
+      return profile.completeAvatarUpload(request.body);
+    },
+    async removeAvatar() {
+      return profile.removeAvatar();
+    },
     async info(request: FastifyRequest, reply: FastifyReply) {
       await reply.send(await service.info(request.user!.id));
     },

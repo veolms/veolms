@@ -1,5 +1,11 @@
 import { normalizeIP } from "@fastify/rate-limit";
 import {
+  assistantAvatarResponseSchema,
+  assistantProfileRequestSchema,
+  assistantProfileResponseSchema,
+  avatarUploadCompleteRequestSchema,
+  avatarUploadPresignRequestSchema,
+  avatarUploadPresignResponseSchema,
   veoAgentAnswerRequestSchema,
   veoAgentCardListResponseSchema,
   veoAgentCardParamsSchema,
@@ -11,7 +17,8 @@ import {
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
-import { errorResponse } from "../../lib/errors.ts";
+import { config } from "../../config.ts";
+import { errorResponse, httpError } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createAiService } from "../ai/index.ts";
@@ -23,6 +30,7 @@ import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
+import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
 
 const perUser = (max: number, timeWindow: string) =>
@@ -34,25 +42,35 @@ const perUser = (max: number, timeWindow: string) =>
       request.user?.id ?? normalizeIP(request.ip),
   }) as const;
 
+/** VEO_AGENT_ENABLED off: there is no agent to change. */
+async function requireVeoAgentEnabled(): Promise<void> {
+  if (!config.VEO_AGENT_ENABLED) {
+    throw httpError(
+      404,
+      "VEO_AGENT_UNAVAILABLE",
+      "The agent is not available.",
+    );
+  }
+}
+
 /**
  * The Veo Agent: a chat member for everyone. Its chat messages go through
  * normal chat; these routes only serve its cards (confirm, edit, answer,
  * cancel, undo, retry) and open the person's chat with it.
  */
 const veoAgentRoutes: RoutePlugin = async (app, options) => {
-  const { signedIn } = createPermissionPreHandlers(options.database);
+  const { signedIn, requires } = createPermissionPreHandlers(options.database);
   const chatRuntime = getChatRuntime(app, options.database);
-  const ai = createAiService({
-    database: options.database,
-    authService: createAuthContext(options).authService,
-  });
+  const { authService } = createAuthContext(options);
+  const ai = createAiService({ database: options.database, authService });
+  const chat = createChatAssistantBridge(
+    app,
+    options.database,
+    options.services.storage,
+  );
   const service = createVeoAgentService({
     database: options.database,
-    chat: createChatAssistantBridge(
-      app,
-      options.database,
-      options.services.storage,
-    ),
+    chat,
     ai,
     tasks: createTasksService({
       database: options.database,
@@ -71,7 +89,14 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     void service.onMessage(event);
   });
 
-  const controller = createVeoAgentController({ service });
+  const controller = createVeoAgentController({
+    service,
+    profile: createVeoAgentProfileService({
+      database: options.database,
+      chat,
+      auth: authService,
+    }),
+  });
   const tags = ["Veo Agent"];
   const preHandler = [...signedIn];
   const common = {
@@ -249,6 +274,101 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.answer,
+  );
+
+  // Its name and photo: the same people who may change the assistant's.
+  const adminPreHandler = [
+    ...requires(["chat.manage", "platform.branding.update"], "academy"),
+    requireVeoAgentEnabled,
+  ];
+  const adminErrors = { 403: errorResponse("Not allowed"), ...common };
+
+  app.patch(
+    "/veo-agent/profile",
+    {
+      config: { rateLimit: perUser(10, "1 minute") },
+      preHandler: adminPreHandler,
+      schema: {
+        operationId: "renameVeoAgent",
+        tags,
+        summary: "Rename the agent",
+        body: assistantProfileRequestSchema,
+        response: {
+          200: jsonResponse("Its new name", assistantProfileResponseSchema),
+          ...adminErrors,
+        },
+      },
+    },
+    controller.rename,
+  );
+
+  app.post(
+    "/veo-agent/avatar/presign",
+    {
+      config: { rateLimit: perUser(20, "1 minute") },
+      preHandler: adminPreHandler,
+      schema: {
+        operationId: "presignVeoAgentAvatarUpload",
+        tags,
+        summary: "Obtain a pre-signed upload URL for the agent's photo",
+        body: avatarUploadPresignRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Pre-signed avatar upload response.",
+            avatarUploadPresignResponseSchema,
+          ),
+          400: errorResponse("A supported image file is required."),
+          413: errorResponse("The file is too large."),
+          ...adminErrors,
+        },
+      },
+    },
+    controller.presignAvatarUpload,
+  );
+
+  app.post(
+    "/veo-agent/avatar/complete",
+    {
+      config: { rateLimit: perUser(20, "1 minute") },
+      preHandler: adminPreHandler,
+      schema: {
+        operationId: "completeVeoAgentAvatarUpload",
+        tags,
+        summary: "Save the agent's uploaded profile photo",
+        body: avatarUploadCompleteRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Profile photo updated.",
+            assistantAvatarResponseSchema,
+          ),
+          400: errorResponse("File not found, mismatched, or invalid."),
+          413: errorResponse("The file is too large."),
+          ...adminErrors,
+        },
+      },
+    },
+    controller.completeAvatarUpload,
+  );
+
+  app.delete(
+    "/veo-agent/avatar",
+    {
+      config: { rateLimit: perUser(20, "1 minute") },
+      preHandler: adminPreHandler,
+      schema: {
+        operationId: "removeVeoAgentAvatar",
+        tags,
+        summary: "Remove the agent's custom profile photo",
+        response: {
+          200: jsonResponse(
+            "Profile photo removed.",
+            assistantAvatarResponseSchema,
+          ),
+          ...adminErrors,
+        },
+      },
+    },
+    controller.removeAvatar,
   );
 };
 
