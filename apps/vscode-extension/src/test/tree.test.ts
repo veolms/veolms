@@ -277,7 +277,10 @@ describe("tree model", () => {
     for (const [status, text] of [
       [401, /Signed out\. Press Sign in\./],
       [403, /do not have access/],
-      [500, /Could not load/],
+      [0, /Could not load\. Check your connection/],
+      [500, /Could not load\. The website had a problem/],
+      // An answer made for a newer extension.
+      [200, /Could not load\. Update the extension/],
     ] as const) {
       const model = createTreeModel({
         sites: { active: () => SITE },

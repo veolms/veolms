@@ -203,7 +203,7 @@ body{margin:0;padding:0}
 .nat .tip{display:flex;gap:8px;align-items:flex-start;padding:5px 8px;border-radius:4px;background:var(--vscode-textBlockQuote-background);border:1px solid var(--vscode-widget-border,var(--vscode-contrastBorder,transparent))}
 .nat .tip .grow{flex:1}
 .nat .tip>.ci{color:var(--vscode-textLink-foreground)}
-.nat .tip button{border:0;background:none;padding:0;cursor:pointer}
+.nat .tip button{border:0;background:none;padding:4px;margin:-4px;cursor:pointer}
 .nat .err{color:var(--vscode-errorForeground)}
 .nat .post{width:100%;height:150px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-widget-border));border-radius:4px;padding:6px 8px;font:12px/1.5 var(--vscode-editor-font-family);resize:vertical}
 .nat .req{border-top:1px solid var(--vscode-panel-border);padding-top:8px}

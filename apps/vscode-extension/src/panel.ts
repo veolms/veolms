@@ -7,7 +7,7 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError } from "./api.ts";
+import { ApiError, wayOut } from "./api.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
 import { LabFilesError } from "./lab-read.ts";
@@ -479,7 +479,7 @@ export function createPanel(deps: PanelDeps) {
       showMessage(
         error instanceof ApiError && error.status === 401
           ? `Signed out of ${request.site}. Sign in again from the ${FLAVOUR.displayName} view.`
-          : "Could not open this page. Check your connection, then press Reload.",
+          : `Could not open this page. ${wayOut(error)}`,
       );
     }
   }

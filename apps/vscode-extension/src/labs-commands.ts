@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
 
-import { ApiError, type Api } from "./api.ts";
+import { ApiError, wayOut, type Api } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { LastOpened } from "./last-opened.ts";
@@ -12,6 +12,7 @@ import { reason, type createLabSetup } from "./lab-setup.ts";
 import { readLabState } from "./lab-state.ts";
 import { createLabReader, LabFilesError } from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
+import { createActiveTime } from "./active-time.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
 import {
   checkNode,
@@ -70,6 +71,8 @@ export interface LabsDeps {
   suiteReady?(labKey: string): void;
   /** A lab was opened: remembered so Continue can offer it. */
   opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
+  /** The site added time spent coding to the learner's day. */
+  timeCounted?(): void;
   /** The account signed in to the site now. */
   who?(site: string): Promise<string | undefined>;
   /** Keeps a lesson's notes as a saved copy, for offline. */
@@ -113,8 +116,16 @@ export function createLabs(deps: LabsDeps) {
     { provideTextDocumentContent: (uri) => onlineText.get(uri.toString()) },
   );
 
+  const active = createActiveTime(Date.now);
+  // Typing moves the cursor too. A window behind others moves nothing of the learner's.
+  const activeListener = vscode.window.onDidChangeTextEditorSelection((e) => {
+    if (!vscode.window.state.focused) return;
+    const folder = folderOf(e.textEditor.document.uri.fsPath, known.list());
+    if (folder) active.mark(folder);
+  });
   const sync = createLabSync({
     api: deps.api,
+    active: { ...active, credited: () => deps.timeCounted?.() },
     now: Date.now,
     timers: {
       setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -162,7 +173,7 @@ export function createLabs(deps: LabsDeps) {
     showError(
       error instanceof OpenFileError
         ? error.message
-        : "The lab could not be set up. Check your connection, then try again.",
+        : `The lab could not be set up. ${wayOut(error)}`,
     );
 
   /** Opening a folder reloads the window: the request is saved first. */
@@ -759,7 +770,10 @@ export function createLabs(deps: LabsDeps) {
     pendingAttempts: runCheckNow.pending,
     showStatusFor: runCheckNow.showStatusFor,
     /** Another account (or nobody) is signed in to the site: the old results leave the screen. */
-    accountChanged: runCheckNow.accountChanged,
+    accountChanged: (site: string) => {
+      active.clear();
+      return runCheckNow.accountChanged(site);
+    },
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
     async reaskChecking(): Promise<void> {
       try {
@@ -869,6 +883,7 @@ export function createLabs(deps: LabsDeps) {
     },
     dispose: () => {
       sync.dispose();
+      activeListener.dispose();
       onlineProvider.dispose();
       onlineText.clear();
       closeListener.dispose();

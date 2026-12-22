@@ -226,6 +226,9 @@ describe("lab sync", () => {
         | ((message: string, choices: string[]) => Promise<string | undefined>)
         | undefined,
       savedAt: "2026-12-16T10:09:00.000Z",
+      /** Coding time waiting to go up, and the sites that counted some. */
+      seconds: 0,
+      credited: [] as string[],
     };
     const api = {
       get: async () => {
@@ -268,6 +271,15 @@ describe("lab sync", () => {
       },
       compare: async (_folder, pairs) => void compares.push(pairs),
       showError: (m) => void errors.push(m),
+      active: {
+        take: () => {
+          const taken = h.seconds;
+          h.seconds = 0;
+          return taken;
+        },
+        giveBack: (_folder, seconds) => void (h.seconds += seconds),
+        credited: (site) => void h.credited.push(site),
+      },
     });
     return Object.assign(h, { sync });
   }
@@ -311,6 +323,21 @@ describe("lab sync", () => {
     const state = await stateOf(dir);
     assert.equal(state.syncedAt, h.savedAt);
     assert.equal(state.files["index.js"], sha256("B"));
+  });
+
+  it("coding time goes up with the code, and comes back when the upload fails", async () => {
+    const dir = await labFolder("B");
+    const h = harness();
+    h.seconds = 40;
+    h.putError = new ApiError(0, "offline");
+    assert.equal(await h.sync.check(dir, { wait: true }), "offline");
+    assert.equal(h.seconds, 40);
+    assert.deepEqual(h.credited, []);
+    h.putError = undefined;
+    assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+    assert.equal(h.puts[1]!.body.activeSeconds, 40);
+    assert.equal(h.seconds, 0);
+    assert.deepEqual(h.credited, [SITE]);
   });
 
   it("the state holds the hash of what was sent when the file changes during the PUT", async () => {

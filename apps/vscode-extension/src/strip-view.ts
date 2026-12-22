@@ -14,7 +14,7 @@ import type { Account, Attempts } from "./attempts.ts";
 import { checkRows } from "./check-rows.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
-import { growSteps, isReading } from "./quiz-fit.ts";
+import { growSteps, isReading, STEP } from "./quiz-fit.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { labPassed } from "./lab-help.ts";
 import { META_DIR } from "./lab-layout.ts";
@@ -86,6 +86,9 @@ export function createStripView(deps: StripDeps) {
   let pressed = false;
   /** The panel was already measured for this quiz. */
   let quizFitted = false;
+  /** The panel's height as last read, and what the quiz made of it: given back when the quiz ends. */
+  let panelHeight = 0;
+  let grown: { steps: number; height: number } | undefined;
   /** The quiz question is on screen in its editor; growing the panel waits for it, so the two never fight over focus. */
   let questionShown: Promise<unknown> = Promise.resolve();
   let current: { state: LabState; folder: string; labKey: string } | undefined;
@@ -304,8 +307,10 @@ export function createStripView(deps: StripDeps) {
   function handleQuiz(raw: unknown): void {
     if (!quiz) return;
     const m = parseQuizStripMessage(raw, quiz.model);
-    if (m?.type === "fit") void growQuizPanel(m.height, m.need);
-    else if (m) quiz.send(m);
+    if (m?.type === "fit") {
+      if (isReading(m.height)) panelHeight = m.height;
+      void growQuizPanel(m.height, m.need);
+    } else if (m) quiz.send(m);
   }
 
   /** VS Code has no way to set the panel's height. A shorter editor makes a taller panel, and unlike "Increase Current View Size" that does not depend on where the keyboard is. Once per quiz, only when a question is too tight. */
@@ -317,13 +322,27 @@ export function createStripView(deps: StripDeps) {
     if (!steps) return;
     try {
       await questionShown;
-      for (let i = 0; i < steps; i++)
-        await vscode.commands.executeCommand(
-          "workbench.action.decreaseViewHeight",
-        );
+      await press("workbench.action.decreaseViewHeight", steps);
+      grown = {
+        steps: (grown?.steps ?? 0) + steps,
+        height: height + steps * STEP,
+      };
     } catch {
       // A panel that stays short is not worth an error: the question still scrolls.
     }
+  }
+
+  async function press(command: string, times: number): Promise<void> {
+    for (let i = 0; i < times; i++)
+      await vscode.commands.executeCommand(command);
+  }
+
+  /** The quiz is over: the code gets its room back, unless the learner has moved the edge since. */
+  function shrinkQuizPanel(): void {
+    const was = grown;
+    grown = undefined;
+    if (was && Math.abs(panelHeight - was.height) < STEP / 2)
+      press("workbench.action.increaseViewHeight", was.steps).catch(() => {});
   }
 
   /** Shows an attempt's rows, and its code beside the code now. */
@@ -618,6 +637,8 @@ export function createStripView(deps: StripDeps) {
       /** Settles once the question is open in its editor. */
       shown: Promise<unknown> = Promise.resolve(),
     ): void {
+      // Another quiz opens with its opening line: its questions are measured anew.
+      if (model.kind === "message") quizFitted = false;
       quiz = { model, send };
       questionShown = shown;
       renderQuiz();
@@ -627,6 +648,7 @@ export function createStripView(deps: StripDeps) {
       if (!quiz) return;
       quiz = undefined;
       quizFitted = false;
+      shrinkQuizPanel();
       void render();
     },
     /** Run & check starts the lab's program: the learner's own server must be down. */

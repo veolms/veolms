@@ -1,5 +1,5 @@
 /** What "View: Decrease Editor Height" gives the panel per press in VS Code (px). */
-const STEP = 60;
+export const STEP = 60;
 const MOST_STEPS = 5;
 
 /** How many times to press "Decrease Editor Height" so a panel `height` px tall holds a page that needs `need` px. */

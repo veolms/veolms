@@ -460,6 +460,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   };
   const labs = createLabs({
     api,
+    timeCounted: refreshToday,
     signedInSite: async () => {
       const site = sites.active();
       return site && (await tokens.get(site)) ? site : undefined;

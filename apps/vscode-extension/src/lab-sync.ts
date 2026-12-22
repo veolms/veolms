@@ -89,6 +89,12 @@ export interface LabSyncDeps {
     pairs: { path: string; online: string }[],
   ): Promise<void>;
   showError(message: string): void;
+  /** Time spent coding: goes up with the code, and `credited` says the site has counted some. */
+  active?: {
+    take(folder: string, most: number): number;
+    giveBack(folder: string, seconds: number): void;
+    credited(site: string): void;
+  };
 }
 
 type Outcome = "none" | "pulled" | "pushed" | "recorded" | "resolved";
@@ -284,13 +290,25 @@ export function createLabSync(deps: LabSyncDeps) {
     } else if (!note) reported.delete(folder);
     if (files.length === 0) return "none";
     lastUpload = deps.now();
+    const activeSeconds =
+      deps.active?.take(folder, CODING_LIMITS.maxActiveSecondsPerSave) ?? 0;
     try {
-      const saved = await api.put(
-        state.site,
-        `/coding-assignments/${enc(state.assignmentId)}/draft`,
-        { versionId: state.versionId, files },
-        saveCodingDraftResponseSchema,
-      );
+      const saved = await api
+        .put(
+          state.site,
+          `/coding-assignments/${enc(state.assignmentId)}/draft`,
+          {
+            versionId: state.versionId,
+            files,
+            ...(activeSeconds > 0 && { activeSeconds }),
+          },
+          saveCodingDraftResponseSchema,
+        )
+        .catch((error: unknown) => {
+          deps.active?.giveBack(folder, activeSeconds);
+          throw error;
+        });
+      if (activeSeconds > 0) deps.active?.credited(state.site);
       // What was sent, not what the file says now: a change made during the upload is still to go.
       const hashes: Record<string, string> = {};
       for (const path of Object.keys(texts)) {

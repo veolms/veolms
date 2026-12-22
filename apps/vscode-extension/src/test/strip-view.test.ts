@@ -10,7 +10,10 @@ let provider: { resolveWebviewView(v: unknown): unknown };
 let picking: { placeHolder?: string } | undefined;
 const file = resolve("lab", "index.js");
 let gone = true;
+let quizProvider: typeof provider;
+let resized: string[] = [];
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
+  commands: { executeCommand: async (c: string) => void resized.push(c) },
   Disposable: { from: () => ({ dispose() {} }) },
   Range: class {},
   Uri: { file: (fsPath: string) => ({ scheme: "file", fsPath }) },
@@ -20,7 +23,8 @@ let gone = true;
     tabGroups: { all: [] },
     onDidChangeActiveTextEditor: () => ({}),
     registerWebviewViewProvider: (name: string, p: typeof provider) => {
-      if (!name.endsWith("quizStrip")) provider = p;
+      if (name.endsWith("quizStrip")) quizProvider = p;
+      else provider = p;
       return {};
     },
     showQuickPick: async (_items: unknown, options: typeof picking) =>
@@ -175,5 +179,74 @@ describe("a jump to a line in a file that is gone", () => {
     t.press({ type: "jump", n: 0 });
     await settle();
     assert.doesNotMatch(t.webview.html, /That file is not there any more\./);
+  });
+});
+
+describe("the panel's height for a quiz", () => {
+  const taller = "workbench.action.decreaseViewHeight";
+  const shorter = "workbench.action.increaseViewHeight";
+  const opening = { kind: "message", text: "Opening…", title: "Quiz" } as never;
+  const question = {
+    kind: "question",
+    title: "Quiz",
+    history: [],
+    session: {
+      index: 0,
+      answers: {},
+      questions: [
+        { id: "q", questionType: "single_choice", prompt: "Q", options: [] },
+      ],
+    },
+  } as never;
+  /** What the page posts once it is laid out. */
+  async function quizPanel() {
+    const t = await panel();
+    let fit: (m: unknown) => void = () => {};
+    await quizProvider.resolveWebviewView({
+      visible: true,
+      webview: {
+        html: "",
+        cspSource: "x:",
+        onDidReceiveMessage: (f: typeof fit) => (fit = f),
+      },
+      onDidDispose() {},
+    });
+    resized = [];
+    const open = () => {
+      t.strip.showQuiz(opening, () => {});
+      t.strip.showQuiz(question, () => {});
+    };
+    open();
+    return {
+      open,
+      strip: t.strip,
+      read: async (height: number, need: number) => {
+        fit({ type: "fit", height, need });
+        await settle();
+      },
+    };
+  }
+
+  it("grows once for a quiz, again for the next one, and gives it all back at the end", async () => {
+    const t = await quizPanel();
+    await t.read(200, 300);
+    await t.read(320, 400);
+    assert.deepEqual(resized, [taller, taller]);
+    t.open();
+    await t.read(320, 370);
+    await t.read(380, 370);
+    assert.equal(resized.length, 3);
+    t.strip.endQuiz();
+    await settle();
+    assert.deepEqual(resized.slice(3), [shorter, shorter, shorter]);
+  });
+
+  it("leaves a height the learner chose since", async () => {
+    const t = await quizPanel();
+    await t.read(200, 300);
+    await t.read(500, 300);
+    t.strip.endQuiz();
+    await settle();
+    assert.deepEqual(resized, [taller, taller]);
   });
 });

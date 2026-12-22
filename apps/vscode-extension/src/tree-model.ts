@@ -7,7 +7,7 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError, WrongAccountError } from "./api.ts";
+import { ApiError, wayOut, WrongAccountError } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import type { SavedOutlines } from "./saved-outline.ts";
 import type { StoredToken } from "./tokens.ts";
@@ -190,10 +190,7 @@ function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
   if (status === 401)
     return message(nodeId, "Signed out. Press Sign in.", id("signIn"));
   if (status === 403) return message(nodeId, forbidden);
-  return message(
-    nodeId,
-    "Could not load. Check your connection, then refresh.",
-  );
+  return message(nodeId, `Could not load. ${wayOut(error)}`);
 }
 
 /** The tree's data and shape, free of the editor so it can be tested. */

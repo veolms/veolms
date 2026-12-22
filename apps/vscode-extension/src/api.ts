@@ -28,6 +28,15 @@ export class ApiError extends Error {
   }
 }
 
+/** What the learner can do about a call that failed, as a sentence. */
+export function wayOut(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : 0;
+  if (status === 0) return "Check your connection, then try again.";
+  // The site answered, in a shape made after this version.
+  if (status < 300) return "Update the extension, then try again.";
+  return "The website had a problem. Try again in a few minutes.";
+}
+
 /** The site is signed in as someone else than the call was made for: nothing was sent. */
 export class WrongAccountError extends ApiError {
   constructor(site: string) {
