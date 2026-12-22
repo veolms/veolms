@@ -11,7 +11,11 @@ import { firstMessage, SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { runAgent } from "./agent/run.ts";
 import {
   checkValue,
+  ConnectError,
+  connectFinish,
+  connectStart,
   FEATURES,
+  type ConnectLink,
   type Feature,
   type FeatureId,
   type MenuOption,
@@ -23,6 +27,7 @@ import {
   DEPLOY_TOOLS,
   runTool,
   toolJsonSchema,
+  type CollectedSettings,
   type DeployContext,
 } from "./tools.ts";
 
@@ -156,11 +161,92 @@ async function pickAi(values: { provider?: string; model?: string }) {
   return { provider: provider!, apiKey, model: values.model };
 }
 
-/** Asks the creator for one feature's keys, with the steps to get them. */
-async function promptFeature(
-  feature: Feature,
+const isSkip = (answer: string) =>
+  ["skip", "s", "n", "no"].includes(answer.toLowerCase());
+
+/** Connects VeoLMS Media: a link to approve in the browser, then a 6-digit code. */
+async function connectVeoMedia(
+  shell: Shell,
   domain: string,
 ): Promise<Record<string, string> | null> {
+  const publicUrl = await envValue(shell, "PUBLIC_URL");
+  const origin = URL.canParse(publicUrl)
+    ? new URL(publicUrl).origin
+    : `https://${domain}`;
+  try {
+    for (;;) {
+      const link = await connectStart(origin);
+      console.log(
+        `\n  ${bold("Connect VeoLMS Media")}\n\n  1. Open this link in your browser:\n\n     ${bold(cyan(link.url))}\n\n  2. Sign in and approve the connection for ${origin}\n  3. Copy the 6-digit code it shows and paste it here\n`,
+      );
+      const values = await askConnectCode(shell, link);
+      if (values !== "expired") return values;
+      console.log("  This link has expired or was already used.");
+      if (!(await confirm("Make a new link?", false))) return null;
+    }
+  } catch (error) {
+    if (!(error instanceof ConnectError)) throw error;
+    console.log(
+      `\n  ${error.message}\n  Nothing was changed. You can connect it later with: cd /opt/veolms && ./veolms settings storage`,
+    );
+    return null;
+  }
+}
+
+async function askConnectCode(
+  shell: Shell,
+  link: ConnectLink,
+): Promise<Record<string, string> | "expired" | null> {
+  for (;;) {
+    const answer = await ask("Paste the 6-digit code (or type skip)", "");
+    if (isSkip(answer)) return null;
+    const code = answer.replace(/[\s-]/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      console.log("  The code is 6 digits, like 123 456.");
+      continue;
+    }
+    let connected: Awaited<ReturnType<typeof connectFinish>>;
+    try {
+      connected = await connectFinish(link, code);
+    } catch (error) {
+      if (!(error instanceof ConnectError) || error.code === "bad_answer")
+        throw error;
+      if (error.code === "expired" || error.code === "not_found")
+        return "expired";
+      console.log(
+        error.code === "wrong_code"
+          ? "  That code is not right. Check it in your browser and paste it again."
+          : error.code === "not_approved"
+            ? "  Not approved yet. Open the link above, approve it, then paste the code."
+            : `  ${error.message} Wait a moment and paste the code again.`,
+      );
+      continue;
+    }
+    console.log(
+      `  ${green("✓")} Connected to VeoLMS Media${connected.project ? ` (${connected.project})` : ""}.`,
+    );
+    const current = await envValue(shell, "STORAGE_BUCKET");
+    if (current && current !== connected.values.STORAGE_BUCKET) {
+      console.log(
+        `\n  ${bold("Your academy already uses another storage")} (${current}).\n  Files already uploaded stay there: they are not moved, and may stop showing in the academy.`,
+      );
+      const go = await ask("Switch to VeoLMS Media anyway? [y/N]", "n");
+      if (!["y", "yes"].includes(go.toLowerCase())) {
+        console.log("  Nothing was changed.");
+        return null;
+      }
+    }
+    console.log(dim("  Saving, restarting and testing (about a minute) ..."));
+    return connected.values;
+  }
+}
+
+/** Asks the creator for one feature's keys, with the steps to get them. */
+async function promptFeature(
+  shell: Shell,
+  feature: Feature,
+  domain: string,
+): Promise<CollectedSettings | null> {
   if (!process.stdin.isTTY) return null;
   const menu = feature.menu;
   if (menu) {
@@ -174,13 +260,11 @@ async function promptFeature(
     console.log("");
     let chosen: MenuOption | undefined;
     while (!chosen) {
-      const pick = (
-        await ask(
-          `Choose 1-${menu.options.length} (or type skip)`,
-          String(menu.default),
-        )
-      ).toLowerCase();
-      if (["skip", "s", "n", "no"].includes(pick)) return null;
+      const pick = await ask(
+        `Choose 1-${menu.options.length} (or type skip)`,
+        String(menu.default),
+      );
+      if (isSkip(pick)) return null;
       const option = menu.options[Number(pick) - 1];
       if (!option) console.log(dim("  Type a number from the list."));
       else if (option.soon)
@@ -188,7 +272,24 @@ async function promptFeature(
       else chosen = option;
     }
     if (chosen.id !== feature.id)
-      return promptFeature(FEATURES[chosen.id], domain);
+      return promptFeature(shell, FEATURES[chosen.id], domain);
+  }
+  if (feature.id === "storage") {
+    const values = await connectVeoMedia(shell, domain);
+    return values && { feature: feature.id, values };
+  }
+  const disconnectVeoMedia =
+    feature.id === "storage_own" &&
+    Boolean(await envValue(shell, "VEO_MEDIA_API_URL"));
+  if (disconnectVeoMedia) {
+    console.log(
+      `\n  ${bold("This disconnects VeoLMS Media from your academy.")}\n  • New videos stop going to VeoLMS Media.\n  • Videos and files already there stop showing in the academy until you connect it again. Nothing is deleted there.\n  • Protected course video streaming from your own bucket is not in the self-hosted package yet.\n`,
+    );
+    const go = await ask("Disconnect it and use your own bucket? [y/N]", "n");
+    if (!["y", "yes"].includes(go.toLowerCase())) {
+      console.log("  Nothing was changed.");
+      return null;
+    }
   }
   if (feature.brief) {
     if (!menu) console.log(`\n  ${bold(feature.title)}`);
@@ -201,10 +302,8 @@ async function promptFeature(
       );
     console.log(dim(`  Guide: ${feature.guide}`));
     if (!menu) {
-      const go = (
-        await ask("Press Enter when you have them, or type skip", "")
-      ).toLowerCase();
-      if (["skip", "s", "n", "no"].includes(go)) return null;
+      if (isSkip(await ask("Press Enter when you have them, or type skip", "")))
+        return null;
     }
   }
   const values: Record<string, string> = {};
@@ -223,7 +322,7 @@ async function promptFeature(
       if (tries >= 3) return null;
     }
   }
-  return values;
+  return { feature: feature.id, values, disconnectVeoMedia };
 }
 
 function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
@@ -244,7 +343,8 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
       console.log("");
       return true;
     },
-    collectSettings: promptFeature,
+    collectSettings: (feature, domain) => promptFeature(ssh, feature, domain),
+    progress: (text) => console.log(`\n  ${text}\n`),
     settingsCommand: (feature) =>
       `cd /opt/veolms && ./veolms settings ${feature}`,
     approveCommand: values.trust
@@ -455,6 +555,9 @@ function forPerson(output: string): string {
   if (skipped)
     return `Skipped ${skipped[1]}. To set it up later: ${skipped[2]}`;
   return output
+    .replace("TEST_OK ", "passed, ")
+    .replace("TEST_FAILED ", "FAILED, ")
+    .replace("VeoLMS Media was disconnected, as the creator confirmed.\n", "")
     .replace(
       "ask the creator to check it arrived, also in spam",
       "check that it arrived, also in spam",

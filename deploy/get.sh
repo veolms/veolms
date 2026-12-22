@@ -218,7 +218,8 @@ run_tty() {
 
 # The setup helper (AI and settings questions); see helper.sh.
 run_helper() {
-  run_tty "$SUDO env VEOLMS_INSTALL_COMMAND=$(quote "${VEOLMS_INSTALL_COMMAND:-$install_cmd}") sh ./helper.sh $*"
+  connect_url="${VEO_MEDIA_CONNECT_URL:-}"
+  run_tty "$SUDO env ${connect_url:+VEO_MEDIA_CONNECT_URL=$(quote "$connect_url") }VEOLMS_INSTALL_COMMAND=$(quote "${VEOLMS_INSTALL_COMMAND:-$install_cmd}") sh ./helper.sh $*"
 }
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }

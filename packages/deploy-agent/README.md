@@ -15,4 +15,5 @@ pnpm --filter veolms-deploy start -- --help
 ```
 
 For a test server, `VEOLMS_INSTALL_COMMAND` replaces
-`curl -fsSL https://veolms.org/install | sh -s --`.
+`curl -fsSL https://veolms.org/install | sh -s --`, and `VEO_MEDIA_CONNECT_URL`
+replaces `https://media.veolms.org` when connecting VeoLMS Media.

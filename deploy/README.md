@@ -45,7 +45,12 @@ export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
 - Until email is set, `EMAIL_TRANSPORT=console` writes emails (with sign-in
   codes) to the API log; `./veolms codes` reads them.
 - The website is prerendered against the running API, so `web-build` waits
-  for the API to be healthy. It rebuilds only when the release or domain
-  changes; `./veolms rebuild-web` forces a build after courses are published.
+  for the API to be healthy. It rebuilds only when the release, domain or
+  media address (`CDN_URL`) changes, and keeps the old website if a build fails; `./veolms rebuild-web` forces a build after courses are published.
 - Protected video delivery (`/cdn`) is not part of this stack yet. Course
   video needs VeoLMS Media until a self-hosted delivery service is added.
+- `./veolms settings storage` connects VeoLMS Media: it prints a link, the
+  owner approves it in the browser and pastes a 6-digit code. It then saves
+  every setting, restarts the API, tests storage and rebuilds the website.
+  Choosing your own bucket there disconnects VeoLMS Media, after asking.
+  Set `VEO_MEDIA_CONNECT_URL` to try it against another Veo Media.

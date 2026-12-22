@@ -277,46 +277,39 @@ export const FEATURES: Record<FeatureId, Feature> = {
         },
       ],
     },
-    brief:
-      "Copy these from your VeoLMS Media dashboard (veolms.org/docs/media).",
     steps: () => [
-      "Sign in to VeoLMS Media (veolms.org/docs/media) and open Connect an academy. It shows the values below.",
-      "  VeoLMS Media is in early access: copy the exact values from your dashboard.",
+      "Open the link you are shown and approve the connection in your browser.",
+      "Paste the 6-digit code from that page. Every setting is filled in for you.",
     ],
+    // Filled in by Veo Media (connectFinish), never typed by the creator.
     fields: [
+      { key: "VEO_MEDIA_API_URL", label: "Veo Media address" },
+      { key: "VEO_MEDIA_API_KEY", label: "API key", secret: true },
       {
-        key: "STORAGE_ENDPOINT",
-        label: "Storage endpoint",
-        defaultValue: () => "https://storage.media.veolms.org",
-        pattern: /^https?:\/\/[^\s'"]+$/,
-        patternHelp: "a URL starting with https://",
+        key: "VEO_MEDIA_WEBHOOK_SECRET",
+        label: "Webhook secret",
+        secret: true,
       },
+      { key: "VEO_MEDIA_DELIVERY_URL", label: "Video delivery address" },
       {
-        key: "STORAGE_BUCKET",
-        label: "Library ID",
-        hint: "shown as the bucket in your VeoLMS Media dashboard",
-        pattern: /^[a-z0-9][a-z0-9.-]{1,62}$/,
-        patternHelp: "lowercase letters, numbers, dots and dashes",
-      },
-      { key: "STORAGE_ACCESS_KEY_ID", label: "Access key" },
-      {
-        key: "STORAGE_SECRET_ACCESS_KEY",
-        label: "Secret key",
+        key: "VEO_MEDIA_PLAYBACK_KEY_ID",
+        label: "Playback key ID",
         secret: true,
       },
       {
-        key: "STORAGE_REGION",
-        label: "Region",
-        defaultValue: () => "auto",
+        key: "VEO_MEDIA_PLAYBACK_KEY_SECRET",
+        label: "Playback key secret",
+        secret: true,
       },
-      {
-        key: "MEDIACONVERT_ENDPOINT",
-        label: "Encoding endpoint",
-        hint: "turns uploaded lessons into streaming video",
-        defaultValue: () => "https://api.media.veolms.org/2017-08-29",
-        pattern: /^https?:\/\/[^\s'"]+$/,
-        patternHelp: "a URL starting with https://",
-      },
+      { key: "STORAGE_ENDPOINT", label: "Storage endpoint" },
+      { key: "STORAGE_REGION", label: "Region" },
+      { key: "STORAGE_FORCE_PATH_STYLE", label: "Path-style addresses" },
+      { key: "STORAGE_BUCKET", label: "Bucket" },
+      { key: "STORAGE_ACCESS_KEY_ID", label: "Access key", secret: true },
+      { key: "STORAGE_SECRET_ACCESS_KEY", label: "Secret key", secret: true },
+      { key: "CDN_URL", label: "File delivery address" },
+      { key: "CDN_SIGNING_SECRET", label: "Signing secret", secret: true },
+      { key: "CDN_PUBLIC_FOLDERS", label: "Public folders" },
     ],
   },
   storage_own: {
@@ -416,6 +409,93 @@ export function checkValue(field: SettingField, value: string): string | null {
   return null;
 }
 
+/** A refusal from Veo Media, or no usable answer (code "unreachable"). */
+export class ConnectError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function connectCall(
+  step: "start" | "finish",
+  body: Record<string, string>,
+): Promise<any> {
+  const base = (
+    process.env.VEO_MEDIA_CONNECT_URL || "https://media.veolms.org"
+  ).replace(/\/+$/, "");
+  let response: Response;
+  let answer: any;
+  try {
+    response = await fetch(`${base}/connect/v1/${step}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    answer = await response.json();
+  } catch {
+    throw new ConnectError(
+      "unreachable",
+      `VeoLMS Media (${base}) did not give a proper answer.`,
+    );
+  }
+  if (!response.ok)
+    throw new ConnectError(
+      String(answer?.error?.code ?? "refused"),
+      `VeoLMS Media refused the request (${response.status}).`,
+    );
+  return answer;
+}
+
+export interface ConnectLink {
+  id: string;
+  secret: string;
+  url: string;
+}
+
+/** Asks Veo Media for a link the creator approves in the browser. */
+export async function connectStart(origin: string): Promise<ConnectLink> {
+  const { id, secret, url } = (await connectCall("start", { origin })) ?? {};
+  if (
+    typeof id !== "string" ||
+    typeof secret !== "string" ||
+    !/^https?:\/\//.test(url) ||
+    !URL.canParse(url)
+  )
+    throw new ConnectError(
+      "bad_answer",
+      "VeoLMS Media did not send a usable link.",
+    );
+  return { id, secret, url: new URL(url).href };
+}
+
+/** Swaps the approved link and its code for the academy's settings. */
+export async function connectFinish(
+  link: ConnectLink,
+  code: string,
+): Promise<{ values: Record<string, string>; project: string }> {
+  const answer = await connectCall("finish", {
+    id: link.id,
+    secret: link.secret,
+    code,
+  });
+  const values: Record<string, string> = {};
+  for (const field of FEATURES.storage.fields) {
+    const value: unknown = answer?.values?.[field.key];
+    // Names the setting only: its value may be a secret.
+    if (typeof value !== "string" || checkValue(field, value))
+      throw new ConnectError(
+        "bad_answer",
+        `VeoLMS Media sent a missing or unusable ${field.key}.`,
+      );
+    values[field.key] = value;
+  }
+  const project = String(answer.project?.name ?? "").replace(/\p{Cc}/gu, "");
+  return { values, project };
+}
+
 /** Non-secret values, for the AI's summary. */
 export function publicSummary(
   feature: Feature,
@@ -430,7 +510,19 @@ export function publicSummary(
     .join(", ");
 }
 
-/** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
+/** Lines only a connected Veo Media uses; the API refuses them empty, so they are deleted. */
+export const VEO_MEDIA_ONLY_KEYS = [
+  "VEO_MEDIA_API_URL",
+  "VEO_MEDIA_API_KEY",
+  "VEO_MEDIA_WEBHOOK_SECRET",
+  "VEO_MEDIA_DELIVERY_URL",
+  "VEO_MEDIA_PLAYBACK_KEY_ID",
+  "VEO_MEDIA_PLAYBACK_KEY_SECRET",
+  "CDN_URL",
+  "CDN_PUBLIC_FOLDERS",
+  "STORAGE_FORCE_PATH_STYLE",
+];
+
 const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
 
 /** Email that does not log in would stop sign-in codes arriving, so it is not kept. */
@@ -460,16 +552,18 @@ export async function restoreSettings(ssh: Shell): Promise<string> {
     : "Could not confirm the academy came back: check ./veolms status.";
 }
 
+/** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
 export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
+  remove: string[] = [],
 ): Promise<{ ok: boolean; detail: string }> {
   const lines = Object.entries(values)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
   const awk = [
     `NR==FNR { i=index($0,"="); if (i>0) { k=substr($0,1,i-1); v[k]=substr($0,i+1); o[++n]=k }; next }`,
-    `{ k=$0; sub(/=.*/,"",k); if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
+    `{ k=$0; sub(/=.*/,"",k); if ($0 ~ /^[A-Z0-9_]+=/ && index(r, " " k " ")) next; if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
     `END { for (j=1;j<=n;j++) if (!(o[j] in d)) print o[j] "=" q v[o[j]] q }`,
   ].join("\n");
   const ready = API_READY_CHECK;
@@ -479,12 +573,14 @@ export async function saveSettings(
     "[ -f .env ] || { echo NOT_INSTALLED; exit 0; }",
     "umask 077",
     "cp -p .env .env.before-settings",
-    `awk -v q="'" ${shellQuote(awk)} - .env > .env.new`,
+    `awk -v q="'" -v r=" ${remove.join(" ")} " ${shellQuote(awk)} - .env > .env.new`,
     "chmod 600 .env.new && mv .env.new .env",
-    "docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1",
+    // "up" itself fails when migrate refuses the settings: that must restore too.
     "set +e",
+    "if docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1; then",
     `for i in $(seq 1 40); do if ${ready}; then echo READY; exit 0; fi; sleep 3; done`,
-    "echo NOT_READY; docker compose --env-file .env logs --no-color --tail=40 api",
+    "fi",
+    "echo NOT_READY; docker compose --env-file .env logs --no-color --tail=40 migrate api",
     "cp -p .env.before-settings .env && docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1 && echo RESTORED",
   ].join("\n");
   const result = await ssh.execRoot(script, {
@@ -502,6 +598,16 @@ export async function saveSettings(
     ok: false,
     detail: `Saved, but the academy did not come back up, so the earlier settings were put back${result.output.includes("RESTORED") ? "" : " (check this: the restore may not have finished)"}. Log:\n${redact(result.output).slice(-4000)}`,
   };
+}
+
+/** Builds the website again: the media address (CDN_URL) is part of its files. */
+export async function rebuildWebsite(ssh: Shell): Promise<string> {
+  const result = await ssh.execRoot(
+    `cd ${VEOLMS_DIR} && bash ./veolms rebuild-web`,
+    { timeoutMs: 1_800_000 },
+  );
+  if (result.code === 0) return "Website rebuilt.";
+  return `The website rebuild FAILED. Your settings are saved and the current website stays online, but it still uses the old media address, so pictures and videos may not show. Try again with: cd ${VEOLMS_DIR} && ./veolms rebuild-web\nEnd of its log:\n${redact(result.output).trim().slice(-1500)}`;
 }
 
 /** Runs a check inside the API container (it has the libraries and the settings). */
@@ -574,8 +680,8 @@ fetch("https://api.razorpay.com/v1/payments?count=1", { headers: { authorization
   }
 }
 
-/** A random secret for the Razorpay webhook. */
-export function newWebhookSecret(): string {
+/** A random secret: the Razorpay webhook, or signing links to files. */
+export function newSecret(): string {
   return randomBytes(24).toString("base64url");
 }
 

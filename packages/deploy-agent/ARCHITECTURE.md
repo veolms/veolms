@@ -10,8 +10,8 @@ AI: Claude, ChatGPT, Gemini, Grok, Codex, Cursor and others.
 downloads the kit to /opt/veolms, then asks:
 
 1. **Automatic** (default, free): runs install.sh, saves its output to
-   install.log, then `helper.sh server extras` asks for email, Google
-   sign-in, storage and payment keys one at a time and tests each. If the
+   install.log, then `helper.sh server extras` connects VeoLMS Media
+   (below), and later asks for Google sign-in and email keys, testing each. If the
    install fails, it offers the AI with `server ai --fix` (the AI reads the
    end of install.log first).
 2. **With AI**: `helper.sh server ai`: asks for the AI key and runs the same
@@ -44,6 +44,21 @@ is installed on the server. Later: `./veolms settings [feature]` and `./veolms a
 - **Any AI.** Our agent speaks to Claude (Anthropic SDK), OpenAI and Grok
   (OpenAI SDK, Responses API) and Gemini (Google GenAI SDK) through one small
   interface (`src/agent/model.ts`).
+
+## Connecting VeoLMS Media
+
+`configure_feature storage` asks for no keys. `src/settings.ts` calls Veo
+Media's `POST /connect/v1/start` with the academy's address and prints the link
+it returns; the creator approves it in the browser and pastes a 6-digit code;
+`POST /connect/v1/finish` returns the 15 settings. Only those 15 names are
+accepted, all are required, and none may hold a line break or a quote. They are
+saved with the usual restart, rollback and storage test, then the website is
+rebuilt, because `CDN_URL` is part of its files. The AI never sees the code, the
+connection secret or the secret settings.
+
+Choosing an own bucket (`storage_own`) while Veo Media is connected first asks
+the creator to confirm (default no). The same save then deletes the Veo Media
+lines from .env, makes a new `CDN_SIGNING_SECRET`, and the website is rebuilt.
 
 ## Safety
 

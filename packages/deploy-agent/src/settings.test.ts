@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkValue, FEATURES } from "./settings.ts";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  checkValue,
+  connectFinish,
+  connectStart,
+  FEATURES,
+  publicSummary,
+  saveSettings,
+  VEO_MEDIA_ONLY_KEYS,
+} from "./settings.ts";
 import type { Shell } from "./shell.ts";
 import { runTool, type DeployContext } from "./tools.ts";
 
@@ -62,11 +82,14 @@ test("feature keys go to the server, never into the AI's result", async () => {
   const result = await runTool(
     context(ssh, {
       collectSettings: async () => ({
-        SMTP_HOST: "smtp-relay.brevo.com",
-        SMTP_PORT: "587",
-        SMTP_USER: "me@example.com",
-        SMTP_PASS: secret,
-        EMAIL_FROM: "hello@example.com",
+        feature: "email",
+        values: {
+          SMTP_HOST: "smtp-relay.brevo.com",
+          SMTP_PORT: "587",
+          SMTP_USER: "me@example.com",
+          SMTP_PASS: secret,
+          EMAIL_FROM: "hello@example.com",
+        },
       }),
     }),
     "configure_feature",
@@ -106,8 +129,11 @@ test("a setting that stops the academy is put back", async () => {
   const result = await runTool(
     context(ssh, {
       collectSettings: async () => ({
-        GOOGLE_CLIENT_ID: "1-a.apps.googleusercontent.com",
-        GOOGLE_CLIENT_SECRET: "x",
+        feature: "google_sign_in",
+        values: {
+          GOOGLE_CLIENT_ID: "1-a.apps.googleusercontent.com",
+          GOOGLE_CLIENT_SECRET: "x",
+        },
       }),
     }),
     "configure_feature",
@@ -131,8 +157,11 @@ test("payments show the Razorpay webhook to the creator only", async () => {
     context(ssh, {
       showPrivately: (_title, lines) => (shown.push(lines), true),
       collectSettings: async () => ({
-        RAZORPAY_KEY_ID: "rzp_test_abc",
-        RAZORPAY_KEY_SECRET: "s",
+        feature: "payments",
+        values: {
+          RAZORPAY_KEY_ID: "rzp_test_abc",
+          RAZORPAY_KEY_SECRET: "s",
+        },
       }),
     }),
     "configure_feature",
@@ -158,7 +187,7 @@ test("not installed yet: nothing is asked", async () => {
   let asked = false;
   const ssh = fakeSsh([[DOMAIN_LOOKUP, ""]], []);
   const result = await runTool(
-    context(ssh, { collectSettings: async () => ((asked = true), {}) }),
+    context(ssh, { collectSettings: async () => ((asked = true), null) }),
     "configure_feature",
     { feature: "storage" },
   );
@@ -177,7 +206,7 @@ test("values are checked before they are saved", () => {
   assert.match(checkValue(pass, "") ?? "", /needed/);
 });
 
-test("storage recommends VeoLMS Media first and offers an own bucket instead", () => {
+test("storage recommends VeoLMS Media first, filled in by connecting, and offers an own bucket instead", () => {
   const media = FEATURES.storage;
   assert.match(media.title, /VeoLMS Media/);
   assert.match(media.title, /recommended/);
@@ -185,14 +214,13 @@ test("storage recommends VeoLMS Media first and offers an own bucket instead", (
   assert.equal(media.menu?.default, 1);
   const keys = (id: "storage" | "storage_own") =>
     FEATURES[id].fields.map((field) => field.key);
-  // VeoLMS Media also needs its encoding endpoint; an own bucket has none.
-  assert.ok(keys("storage").includes("MEDIACONVERT_ENDPOINT"));
-  assert.ok(!keys("storage_own").includes("MEDIACONVERT_ENDPOINT"));
-  const endpoint = media.fields.find((f) => f.key === "STORAGE_ENDPOINT")!;
-  assert.equal(
-    endpoint.defaultValue?.("x.test"),
-    "https://storage.media.veolms.org",
-  );
+  // VeoLMS Media fills in 15 settings; an own bucket has no Veo Media ones.
+  assert.equal(keys("storage").length, 15);
+  assert.ok(keys("storage").includes("VEO_MEDIA_API_KEY"));
+  assert.ok(!keys("storage_own").some((key) => key.startsWith("VEO_MEDIA_")));
+  for (const field of media.fields)
+    if (/SECRET|API_KEY/.test(field.key))
+      assert.ok(field.secret, `${field.key} is hidden from the AI`);
   // Both ways save into the same settings, so one test proves either.
   for (const key of keys("storage_own"))
     assert.ok(keys("storage").includes(key));
@@ -222,4 +250,223 @@ test("Amazon SES and Resend are two ways to fill in the same email settings", ()
   assert.ok(ses.fields.some((f) => f.key === "SMTP_HOST"));
   assert.match(checkValue(resend.fields[0]!, "sk_nope") ?? "", /re_/);
   assert.equal(checkValue(resend.fields[0]!, "re_abc123"), null);
+});
+
+/** What Veo Media sends: every secret one contains "PRIVATE". */
+const CONNECTED: Record<string, string> = Object.fromEntries(
+  FEATURES.storage.fields.map((field) => [
+    field.key,
+    field.secret ? `PRIVATE-${field.key}` : `value-${field.key}`,
+  ]),
+);
+
+/** Runs `check` against a pretend Veo Media that gives one answer. */
+async function withVeoMedia(
+  status: number,
+  answer: unknown,
+  check: (requests: Array<{ path?: string; body: unknown }>) => Promise<void>,
+) {
+  const requests: Array<{ path?: string; body: unknown }> = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    requests.push({ path: request.url, body: JSON.parse(body) });
+    response.writeHead(status).end(JSON.stringify(answer));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const before = process.env.VEO_MEDIA_CONNECT_URL;
+  process.env.VEO_MEDIA_CONNECT_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  try {
+    await check(requests);
+  } finally {
+    if (before === undefined) delete process.env.VEO_MEDIA_CONNECT_URL;
+    else process.env.VEO_MEDIA_CONNECT_URL = before;
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+const LINK = { id: "c1", secret: "terminal", url: "https://media.test/c1" };
+
+test("connecting asks for a link, then swaps the code for the 15 settings", async () => {
+  await withVeoMedia(201, { ...LINK, expires_at: "x" }, async (requests) => {
+    assert.deepEqual(await connectStart("https://learn.example.com"), LINK);
+    assert.deepEqual(requests, [
+      {
+        path: "/connect/v1/start",
+        body: { origin: "https://learn.example.com" },
+      },
+    ]);
+  });
+  await withVeoMedia(201, { ...LINK, url: "javascript:alert(1)" }, async () => {
+    await assert.rejects(connectStart("https://x.test"), {
+      code: "bad_answer",
+    });
+  });
+  const answer = {
+    values: { ...CONNECTED, UNKNOWN: "dropped" },
+    project: { id: "p", name: "Acme\u001b" },
+  };
+  await withVeoMedia(200, answer, async (requests) => {
+    assert.deepEqual(await connectFinish(LINK, "123456"), {
+      values: CONNECTED,
+      project: "Acme",
+    });
+    assert.deepEqual(requests, [
+      {
+        path: "/connect/v1/finish",
+        body: { id: "c1", secret: "terminal", code: "123456" },
+      },
+    ]);
+  });
+});
+
+test("a refusal, an unusable setting or no answer never gives settings", async () => {
+  for (const [status, code] of [
+    [404, "not_found"],
+    [409, "not_approved"],
+    [400, "wrong_code"],
+    [410, "expired"],
+  ] as const)
+    await withVeoMedia(status, { error: { code, message: "x" } }, () =>
+      assert.rejects(connectFinish(LINK, "123456"), { code }),
+    );
+  for (const bad of [undefined, "", "a\nEVIL=1", "PRIVATE'x"])
+    await withVeoMedia(
+      200,
+      { values: { ...CONNECTED, VEO_MEDIA_API_KEY: bad } },
+      () =>
+        assert.rejects(connectFinish(LINK, "123456"), {
+          code: "bad_answer",
+          message: "VeoLMS Media sent a missing or unusable VEO_MEDIA_API_KEY.",
+        }),
+    );
+  await withVeoMedia(200, {}, async () => {
+    process.env.VEO_MEDIA_CONNECT_URL = "http://127.0.0.1:1";
+    await assert.rejects(connectStart("https://x.test"), {
+      code: "unreachable",
+    });
+  });
+});
+
+test("connected storage is reported in short lines, with no secret and no settings", async () => {
+  const inputs: string[] = [];
+  const ran: string[] = [];
+  const ssh = fakeSsh(
+    [
+      [DOMAIN_LOOKUP, "learn.example.com\n"],
+      [SAVE, "READY\n"],
+      [/PutObject/, "TEST_OK wrote and deleted a test file in the bucket"],
+    ],
+    ran,
+    inputs,
+  );
+  const result = await runTool(
+    context(ssh, {
+      collectSettings: async () => ({ feature: "storage", values: CONNECTED }),
+    }),
+    "configure_feature",
+    { feature: "storage" },
+  );
+  assert.deepEqual(result.output.split("\n"), [
+    "Connected to VeoLMS Media.",
+    "The academy restarted and is answering.",
+    "Test: TEST_OK wrote and deleted a test file in the bucket",
+    "Website rebuilt.",
+  ]);
+  for (const key of Object.keys(CONNECTED))
+    assert.ok(inputs[0]!.includes(`${key}=${CONNECTED[key]}\n`), key);
+  assert.ok(!ran.join().includes("PRIVATE"), "no secret on a command line");
+  assert.ok(!publicSummary(FEATURES.storage, CONNECTED).includes("PRIVATE"));
+});
+
+test("an own bucket picked from the storage menu removes Veo Media only when agreed", async () => {
+  for (const disconnectVeoMedia of [false, true]) {
+    const inputs: string[] = [];
+    const ran: string[] = [];
+    const ssh = fakeSsh(
+      [
+        [DOMAIN_LOOKUP, "learn.example.com\n"],
+        [SAVE, "READY\n"],
+        [/PutObject/, "TEST_FAILED the bucket refused a test file"],
+      ],
+      ran,
+      inputs,
+    );
+    const { output } = await runTool(
+      context(ssh, {
+        collectSettings: async () => ({
+          feature: "storage_own",
+          values: { STORAGE_BUCKET: "mine" },
+          disconnectVeoMedia,
+        }),
+      }),
+      "configure_feature",
+      { feature: "storage" },
+    );
+    assert.match(output, /your own bucket saved \(STORAGE_BUCKET=mine\)/);
+    assert.match(output, /Set it up again with: .* settings storage_own/);
+    const save = ran.find((command) => SAVE.test(command))!;
+    for (const key of VEO_MEDIA_ONLY_KEYS)
+      assert.equal(save.includes(` ${key} `), disconnectVeoMedia, key);
+    assert.equal(
+      /^CDN_SIGNING_SECRET=\S{32,}$/m.test(inputs[0]!),
+      disconnectVeoMedia,
+    );
+    assert.equal(
+      ran.some((command) => command.includes("rebuild-web")),
+      disconnectVeoMedia,
+    );
+  }
+});
+
+test("saving adds, replaces and removes lines in .env, and restores all of them on failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "veolms-settings-"));
+  try {
+    // Pretends to be Docker: the API does not start with a BROKEN setting.
+    writeFileSync(
+      join(dir, "docker"),
+      '#!/bin/sh\ncase "$*" in *" up "*) ! grep -q BROKEN .env ;; esac\n',
+    );
+    chmodSync(join(dir, "docker"), 0o755);
+    const env = join(dir, ".env");
+    const old =
+      "# CDN_URL=comment\nVEOLMS_DOMAIN=x.test\nCDN_URL='https://cdn.test'\nCDN_URL_OTHER=stays\nSTORAGE_BUCKET=old\nVEO_MEDIA_API_URL='https://a.test'\n";
+    writeFileSync(env, old);
+    const run = async (command: string, options: { stdin?: string } = {}) => {
+      const done = spawnSync(
+        "sh",
+        ["-c", command.replaceAll("/opt/veolms", dir)],
+        {
+          input: options.stdin,
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        },
+      );
+      return { code: done.status, output: done.stdout, timedOut: false };
+    };
+    const ssh = { ...fakeSsh([], []), exec: run, execRoot: run };
+
+    const failed = await saveSettings(
+      ssh,
+      { STORAGE_BUCKET: "BROKEN" },
+      VEO_MEDIA_ONLY_KEYS,
+    );
+    assert.equal(failed.ok, false);
+    assert.match(failed.detail, /earlier settings were put back\. Log/);
+    assert.equal(readFileSync(env, "utf8"), old);
+
+    const saved = await saveSettings(
+      ssh,
+      { STORAGE_BUCKET: "new", ADDED: "a=$1&\\b" },
+      VEO_MEDIA_ONLY_KEYS,
+    );
+    assert.equal(saved.ok, true);
+    assert.equal(
+      readFileSync(env, "utf8"),
+      "# CDN_URL=comment\nVEOLMS_DOMAIN=x.test\nCDN_URL_OTHER=stays\nSTORAGE_BUCKET='new'\nADDED='a=$1&\\b'\n",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

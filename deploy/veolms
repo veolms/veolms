@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "No .env here. Run ./install.sh first." >&2; exit 1; }
 dc() { docker compose --env-file .env "$@"; }
-env_value() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+env_value() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed "s/^[\"']//; s/[\"']\$//"; }
 
 backup() {
   mkdir -p backups
@@ -89,7 +89,7 @@ case "${1:-help}" in
     mark() { if [ -n "$2" ]; then printf '    %s✓%s %s\n' "$green" "$reset" "$1"; else printf '    %s·%s %s  %s%s%s\n' "$dim" "$reset" "$1" "$dim" "$3" "$reset"; fi; }
     printf '\n  %s%sThank you for choosing VeoLMS!%s\n\n' "$green" "$bold" "$reset"
     printf '  Your academy is live:  %s%s%s\n\n' "$bold" "$site" "$reset"
-    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage"
+    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage (connects VeoLMS Media with a link and a code)"
     mark "Email for sign-in codes" "$([ "$(env_value EMAIL_TRANSPORT)" = smtp ] && echo 1)" "not set up: ./veolms settings email"
     mark "Sign in with Google for learners" "$(env_value GOOGLE_CLIENT_ID)" "not set up: ./veolms settings google_sign_in"
     mark "Razorpay payments" "$(env_value RAZORPAY_KEY_ID)" "not set up: ./veolms settings payments"
@@ -97,7 +97,8 @@ case "${1:-help}" in
     ;;
   settings)
     # Email, Google sign-in, storage, payments, Cloudflare DNS: asks for the
-    # keys (hidden), saves them, restarts and tests. No AI involved.
+    # keys (hidden), or for VeoLMS Media a link to approve and a code; saves
+    # them, restarts and tests. No AI involved.
     shift; sh ./helper.sh server settings "$@" ;;
   ai)
     # Your AI (Claude, ChatGPT, Gemini or Grok key) checks and repairs this
