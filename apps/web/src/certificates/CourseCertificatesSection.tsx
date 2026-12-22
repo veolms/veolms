@@ -4,18 +4,22 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import type { StaffCertificate } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { SidePanel } from "../components/SidePanel";
+import { usePanelItem } from "../components/usePanelItem";
+import { useBesidePanel } from "../courses/course-edit/besidePanel";
 import {
   useCourseCertificates,
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
-import { IssueCertificateDialog } from "./IssueCertificateDialog";
+import { IssueCertificateForm } from "./IssueCertificateForm";
 import { RevokeCertificateDialog } from "./RevokeCertificateDialog";
 import {
   certificateInputClass,
@@ -26,6 +30,9 @@ import {
 
 const iconButtonClass =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50 max-sm:size-11";
+
+/** The panel holds one thing: issuing a new one. */
+const NEW_ONLY = ["new"];
 
 /**
  * The course editor's list of the certificates issued for the course,
@@ -48,7 +55,14 @@ export function CourseCertificatesSection({
   const restore = useRestoreCertificate();
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
-  const [issuing, setIssuing] = useState(false);
+  const issue = usePanelItem("certificate", NEW_ONLY, (id) => id);
+  useBesidePanel(issue.item !== undefined);
+  const [frame, setFrame] = useState<Element | null>(null);
+  const findFrame = useCallback(
+    (section: HTMLElement | null) =>
+      setFrame(section?.closest(".courses-main-frame") ?? null),
+    [],
+  );
   /** Certificates whose PDF is being drawn for download. */
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -67,6 +81,7 @@ export function CourseCertificatesSection({
 
   return (
     <section
+      ref={findFrame}
       className={
         bare
           ? "flex flex-col pt-1 pb-3"
@@ -112,7 +127,7 @@ export function CourseCertificatesSection({
             className="h-10 shrink-0 rounded-lg px-3.5 text-sm whitespace-nowrap max-sm:h-11"
             onClick={() => {
               setIssuedNote(null);
-              setIssuing(true);
+              issue.open("new");
             }}
           >
             <Plus size={15} weight="bold" aria-hidden="true" />
@@ -288,16 +303,27 @@ export function CourseCertificatesSection({
         label="certificates"
       />
 
-      <IssueCertificateDialog
-        courseId={courseId}
-        open={issuing}
-        onClose={() => setIssuing(false)}
-        onIssued={(name) =>
-          setIssuedNote(
-            `Issued ${name}'s certificate. They are emailed the PDF.`,
+      {/* Drawn beside the editor's page, not inside the closed row. */}
+      {frame
+        ? createPortal(
+            <SidePanel
+              {...issue.props}
+              step={undefined}
+              noun="certificate"
+              storageKey="veolms-certificate-panel-width"
+            >
+              <IssueCertificateForm
+                courseId={courseId}
+                onIssued={(name) =>
+                  setIssuedNote(
+                    `Issued ${name}'s certificate. They are emailed the PDF.`,
+                  )
+                }
+              />
+            </SidePanel>,
+            frame,
           )
-        }
-      />
+        : null}
 
       <RevokeCertificateDialog
         certificate={revoking}
