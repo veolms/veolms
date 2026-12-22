@@ -196,8 +196,7 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
           sortBy={sortBy}
           onSortByChange={setSortBy}
           verifiedOnly={verifiedOnly}
-          onVerifiedOnlyChange={setVerifiedOnly}
-          totalCount={totalFilteredCount}
+          onToggleVerified={() => setVerifiedOnly((prev) => !prev)}
         />
       </section>
 

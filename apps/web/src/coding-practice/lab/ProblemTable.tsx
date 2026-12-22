@@ -2,19 +2,22 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleDashedIcon as CircleDashed } from "@phosphor-icons/react/CircleDashed";
+import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { TimerIcon as Timer } from "@phosphor-icons/react/Timer";
 import type {
   CodingDifficulty,
   LecturePracticeResponse,
 } from "@veolms/contracts";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { ListFilters } from "../../components/ListFilters";
+import { ThemedSelect } from "../../ThemedSelect";
 import {
   CODE_TONES,
   DifficultyLabel,
   DraftLabel,
+  FIELD,
   FOCUS_RING,
   KIND_SHORT,
+  SELECT_TRIGGER,
 } from "../shared/ui";
 import { practicePath } from "./practicePaths";
 
@@ -90,59 +93,67 @@ export function ProblemTable({
 
   return (
     <section className={`grid gap-3 ${CODE_TONES}`} aria-label="Questions">
-      <ListFilters
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: "Search questions or topics",
-          label: "Search questions",
-        }}
-        filters={[
-          {
-            id: "questions-status-filter",
-            name: "Status",
-            value: status,
-            initial: "all",
-            options: [
+      {/* Phones: search on its own row, the two short filters side by
+          side, sections under them; wider screens: one row. */}
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <label className="relative col-span-2 sm:min-w-52 sm:flex-1">
+          <span className="sr-only">Search questions</span>
+          <MagnifyingGlass
+            size={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(--muted)"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search questions or topics"
+            className={`${FIELD} h-10 pl-9`}
+          />
+        </label>
+        <div className="min-w-0 sm:w-36">
+          <ThemedSelect<StatusFilter>
+            triggerClassName={SELECT_TRIGGER}
+            value={status}
+            onValueChange={setStatus}
+            ariaLabel="Status"
+            options={[
               ["all", "All statuses"],
               ["todo", "To do"],
               ["started", "Attempted"],
               ["done", "Solved"],
-            ],
-            onChange: (value) => setStatus(value as StatusFilter),
-          },
-          {
-            id: "questions-difficulty-filter",
-            name: "Difficulty",
-            value: difficulty,
-            initial: "all",
-            options: [
+            ]}
+          />
+        </div>
+        <div className="min-w-0 sm:w-36">
+          <ThemedSelect<CodingDifficulty | "all">
+            triggerClassName={SELECT_TRIGGER}
+            value={difficulty}
+            onValueChange={setDifficulty}
+            ariaLabel="Difficulty"
+            options={[
               ["all", "All levels"],
               ["easy", "Easy"],
               ["medium", "Medium"],
               ["hard", "Hard"],
-            ],
-            onChange: (value) =>
-              setDifficulty(value as CodingDifficulty | "all"),
-          },
-          ...(sections.length > 1
-            ? [
-                {
-                  id: "questions-section-filter",
-                  name: "Section",
-                  value: section,
-                  initial: "all",
-                  options: [
-                    ["all", "All sections"] as const,
-                    ...sections.map((title) => [title, title] as const),
-                  ],
-                  onChange: setSection,
-                },
-              ]
-            : []),
-        ]}
-        count={`${shown.length} ${shown.length === 1 ? "question" : "questions"}`}
-      />
+            ]}
+          />
+        </div>
+        {sections.length > 1 ? (
+          <div className="col-span-2 sm:w-52">
+            <ThemedSelect<string>
+              triggerClassName={SELECT_TRIGGER}
+              value={section}
+              onValueChange={setSection}
+              ariaLabel="Section"
+              options={[
+                ["all", "All sections"],
+                ...sections.map((title) => [title, title] as [string, string]),
+              ]}
+            />
+          </div>
+        ) : null}
+      </div>
       <ElevatedCard as="ul" className="m-0 list-none overflow-hidden p-0">
         {shown.length === 0 ? (
           <li className="px-5 py-10 text-center text-sm text-(--muted)">

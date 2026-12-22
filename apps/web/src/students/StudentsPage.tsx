@@ -353,7 +353,7 @@ export function StudentsPage({
           availableCourses={availableCourses}
           onCourseFilterOpen={() => setIsCourseFilterOpen(true)}
           onCourseFilterClose={() => setIsCourseFilterOpen(false)}
-          totalCount={data ? totalCount : undefined}
+          onResetFilters={resetFilters}
         />
       </div>
 

@@ -158,8 +158,8 @@ export function CouponsPage({
         </div>
 
         <CouponFiltersBar
-          status={activeTab}
-          onStatusChange={setActiveTab}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
           counts={counts}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -167,7 +167,6 @@ export function CouponsPage({
           onSortChange={setSortBy}
           discountTypeFilter={discountTypeFilter}
           onDiscountTypeFilterChange={setDiscountTypeFilter}
-          shownCount={isLoading || hasNextPage ? undefined : coupons.length}
         />
 
         {isError ? (

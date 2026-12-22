@@ -5,7 +5,7 @@ import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import type { TaAccount } from "@veolms/contracts";
 import { useDeferredValue, useState } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { ListFilters } from "../../components/ListFilters";
+import { FilterBar } from "../../components/FilterBar";
 import { useTaAccounts } from "../../services/ta-accounts";
 import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive } from "../teamFormat";
@@ -15,6 +15,7 @@ import {
   LoadError,
   PersonAvatar,
   RowMenu,
+  SearchField,
   StatusChip,
   rowDividerClassName,
   tableHeaderClassName,
@@ -73,16 +74,18 @@ export function TaAccountsTab({
 
   return (
     <div>
-      <ListFilters
-        className="mb-6"
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: "Search by TA or learner...",
-          label: "Search TA accounts",
-        }}
-        filters={[]}
-      />
+      <FilterBar className="mb-6">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <SearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="Search by TA or learner..."
+            label="Search TA accounts"
+            shortcut
+            className="min-w-56"
+          />
+        </div>
+      </FilterBar>
 
       {query.isPending ? (
         <ListSkeleton />

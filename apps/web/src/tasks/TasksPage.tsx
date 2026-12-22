@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
-import { ListFilters } from "../components/ListFilters";
+import { FilterChips } from "../components/FilterChips";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
 import { useCapabilities } from "../services/authorization";
@@ -23,6 +23,8 @@ import {
   withKeepScroll,
 } from "../shell/applicationScroll";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
+import { SupportSelect } from "../support/SupportSelect";
+import { SearchField } from "../team/TeamBits";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { TaskCard } from "./TaskCard";
 import { TaskPanel } from "./TaskPanel";
@@ -151,6 +153,14 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           description="What is given to you, what you gave, and how it is going."
         />
         <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-col-reverse max-sm:items-stretch">
+          <SearchField
+            value={searchInput}
+            onChange={setSearchInput}
+            label="Search tasks"
+            placeholder="Search by title, text or #number"
+            shortcut
+            className="max-w-sm max-sm:max-w-none"
+          />
           <Button
             motion="static"
             elevation="flat"
@@ -201,83 +211,69 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         ) : null}
       </nav>
 
+      <FilterChips
+        ariaLabel="Filter by status"
+        items={chips}
+        value={chip}
+        onChange={setChip}
+      />
+
       {view === "team" && stats.data?.people ? (
-        <TeamOverview people={stats.data.people} />
+        <TeamOverview
+          people={stats.data.people}
+          selectedId={assignee !== ANY && assignee !== "none" ? assignee : null}
+          onSelect={(personId) => setAssignee(personId ?? ANY)}
+        />
       ) : null}
 
-      <ListFilters
-        search={{
-          value: searchInput,
-          onChange: setSearchInput,
-          placeholder: "Search by title, text or #number",
-          label: "Search tasks",
-        }}
-        filters={[
-          {
-            id: "tasks-status-filter",
-            name: "Status",
-            value: chip,
-            initial: "open",
-            showInitial: true,
-            options: chips.map(
-              ({ id, label, count }) =>
-                [
-                  id,
-                  label,
-                  count === undefined ? {} : { label: `${label} (${count})` },
-                ] as const,
-            ),
-            onChange: (value) => setChip(value as StatusChip),
-          },
-          ...(view === "team"
-            ? [
-                {
-                  id: "tasks-assignee-filter",
-                  name: "Assignee",
-                  value: assignee,
-                  initial: ANY,
-                  options: [
-                    [ANY, "Anyone"] as const,
-                    ["none", "Nobody has it"] as const,
-                    ...(team.data?.people ?? []).map(
-                      (person) => [person.id, person.name] as const,
-                    ),
-                  ],
-                  onChange: setAssignee,
-                },
-              ]
-            : []),
-          {
-            id: "tasks-priority-filter",
-            name: "Priority",
-            value: priority,
-            initial: ANY,
-            options: [
+      <div className="flex flex-wrap items-center gap-2.5">
+        <p className="m-0 mr-auto text-sm text-(--muted)">
+          {list.data
+            ? `${tasks.length}${list.hasNextPage ? "+" : ""} ${tasks.length === 1 ? "task" : "tasks"}`
+            : ""}
+        </p>
+        <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+          {view === "team" ? (
+            <SupportSelect
+              value={assignee}
+              onValueChange={setAssignee}
+              ariaLabel="Assignee"
+              className="w-48 max-sm:col-span-2 max-sm:w-full"
+              options={[
+                [ANY, "Assignee: Anyone"],
+                ["none", "Nobody has it"],
+                ...(team.data?.people ?? []).map(
+                  (person) => [person.id, person.name] as const,
+                ),
+              ]}
+            />
+          ) : null}
+          <SupportSelect
+            value={priority}
+            onValueChange={setPriority}
+            ariaLabel="Priority"
+            className="w-44 max-sm:w-full"
+            options={[
               [ANY, "All priorities"],
               ...PRIORITY_ORDER.map(
                 (value) => [value, QUEUE_PRIORITIES[value].label] as const,
               ),
-            ],
-            onChange: setPriority,
-          },
-        ]}
-        sort={{
-          id: "tasks-sort",
-          value: sort,
-          options: [
-            ["newest", "Latest activity"],
-            ["oldest", "Oldest activity"],
-            ["due", "Due soonest"],
-            ["priority", "Highest priority"],
-          ],
-          onChange: (value) => setSort(value as TaskFilters["sort"]),
-        }}
-        count={
-          list.data
-            ? `${tasks.length}${list.hasNextPage ? "+" : ""} ${tasks.length === 1 ? "task" : "tasks"}`
-            : undefined
-        }
-      />
+            ]}
+          />
+          <SupportSelect
+            value={sort}
+            onValueChange={setSort}
+            ariaLabel="Sort"
+            className="w-44 max-sm:w-full"
+            options={[
+              ["newest", "Latest activity"],
+              ["oldest", "Oldest activity"],
+              ["due", "Due soonest"],
+              ["priority", "Highest priority"],
+            ]}
+          />
+        </div>
+      </div>
 
       <div>
         {list.isPending ? (

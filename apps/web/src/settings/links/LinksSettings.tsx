@@ -140,11 +140,7 @@ export function LinksSettings({
       ) : (
         <>
           <Summary links={links.data.links} />
-          <LinkFiltersBar
-            filters={filters}
-            onChange={setFilters}
-            shownCount={shown.length}
-          />
+          <LinkFiltersBar filters={filters} onChange={setFilters} />
           {shown.length === 0 ? (
             <ElevatedCard
               as="p"

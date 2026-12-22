@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useForwardTask, useTaskTeam } from "../services/tasks";
 import { AssigneeAvatar } from "../support/inbox/supportQueueCatalog";
-import { SearchField } from "../components/SearchField";
+import { SearchField } from "../team/TeamBits";
 import { TaskDialog } from "./TaskDialog";
 import {
   taskFieldClasses,

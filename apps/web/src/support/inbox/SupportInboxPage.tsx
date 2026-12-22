@@ -7,11 +7,11 @@ import type {
   SupportTicketKind,
   SupportTicketStatus,
 } from "@veolms/contracts/support";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { ListFilters } from "../../components/ListFilters";
+import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { PageHeading } from "../../components/PageHeading";
 import { TimeAgo } from "../../components/TimeAgo";
 import { DiscussionAvatar } from "../../learning/DiscussionAvatar";
@@ -28,7 +28,7 @@ import {
   type SupportAdminFilters,
 } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
-import type { ThemedSelectOption } from "../../ThemedSelect";
+import { SearchField } from "../../team/TeamBits";
 import {
   CategoryBadge,
   FEEDBACK_CATEGORY_ORDER,
@@ -42,6 +42,7 @@ import {
   SUPPORT_STATUSES,
 } from "../supportCatalog";
 import { supportInboxPageClasses } from "../supportLayout";
+import { SupportSelect } from "../SupportSelect";
 import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
 import { StaffTicketPanel } from "./StaffTicketPanel";
@@ -51,9 +52,6 @@ import {
   QUEUE_PRIORITIES,
   StatusIcon,
 } from "./supportQueueCatalog";
-
-const menuButtonClasses =
-  "inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 text-sm font-semibold text-(--text) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-[open]:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)]";
 
 const ALL = "all";
 /** Reports not resolved yet. */
@@ -166,12 +164,20 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
           description="Problems reported by learners, and their feedback on ProCodrr."
         />
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <SearchField
+            value={searchInput}
+            onChange={setSearchInput}
+            label={kind === "problem" ? "Search reports" : "Search feedback"}
+            placeholder="Search by name, email, text or #number"
+            shortcut
+            className="max-w-sm min-w-60 max-sm:flex-1"
+          />
           {canManage ? (
             <button
               type="button"
               aria-haspopup="dialog"
               onClick={() => setAutoAssignOpen(true)}
-              className={menuButtonClasses}
+              className={filterTriggerClasses}
             >
               <UsersThree size={16} weight="duotone" aria-hidden="true" />
               Auto-assign
@@ -207,134 +213,167 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
 
       {kind === "feedback" ? <FeedbackSummary stats={feedback} /> : null}
 
-      <ListFilters
-        search={{
-          value: searchInput,
-          onChange: setSearchInput,
-          placeholder: "Search by name, email, text or #number",
-          label: kind === "problem" ? "Search reports" : "Search feedback",
-        }}
-        filters={[
-          {
-            id: "support-status-filter",
-            name: "Status",
-            value: status,
-            initial: defaultStatus,
-            showInitial: kind === "problem",
-            options:
-              kind === "problem"
-                ? [
-                    counted(
-                      ACTIVE,
-                      "All active",
-                      problems &&
-                        problems.open + problems.in_progress + problems.waiting,
-                    ),
-                    ...PROBLEM_STATUS_ORDER.map((value) =>
-                      counted(
-                        value,
-                        SUPPORT_STATUSES[value].staffLabel,
-                        problems?.[value],
-                        <StatusIcon status={value} size={14} />,
-                      ),
-                    ),
-                  ]
-                : [
-                    counted(ALL, "Any status", feedback?.total),
-                    ...FEEDBACK_STATUS_ORDER.map((value) =>
-                      counted(
-                        value,
-                        SUPPORT_STATUSES[value].staffLabel,
-                        feedback?.[value],
-                        <StatusIcon status={value} size={14} />,
-                      ),
-                    ),
-                  ],
-            onChange: (value) => setStatus(value as StatusFilter),
-          },
-          {
-            id: "support-assignee-filter",
-            name: "Assignee",
-            value: assignee,
-            initial: ANYONE,
-            options: [
-              [ANYONE, "Anyone"],
-              counted(
-                "me",
-                "Assigned to me",
-                kind === "problem"
-                  ? problems?.assignedToMe
-                  : feedback?.assignedToMe,
-              ),
+      {/* Status chips with their counts, and the viewer's own work. */}
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="toolbar"
+        aria-label="Filter by status"
+      >
+        {kind === "problem" ? (
+          <>
+            <FilterChip
+              selected={status === ACTIVE}
+              onClick={() => setStatus(ACTIVE)}
+              label="All active"
+              count={
+                problems
+                  ? problems.open + problems.in_progress + problems.waiting
+                  : undefined
+              }
+            />
+            {PROBLEM_STATUS_ORDER.map((value) => (
+              <FilterChip
+                key={value}
+                selected={status === value}
+                onClick={() => setStatus(status === value ? ACTIVE : value)}
+                icon={<StatusIcon status={value} size={14} />}
+                label={SUPPORT_STATUSES[value].staffLabel}
+                count={problems?.[value]}
+              />
+            ))}
+          </>
+        ) : (
+          <>
+            <FilterChip
+              selected={status === ALL}
+              onClick={() => setStatus(ALL)}
+              label="Any triage"
+              count={feedback?.total}
+            />
+            {FEEDBACK_STATUS_ORDER.map((value) => (
+              <FilterChip
+                key={value}
+                selected={status === value}
+                onClick={() => setStatus(status === value ? ALL : value)}
+                icon={<StatusIcon status={value} size={14} />}
+                label={SUPPORT_STATUSES[value].staffLabel}
+                count={feedback?.[value]}
+              />
+            ))}
+          </>
+        )}
+        <span
+          className="mx-1 h-5 w-px bg-[color-mix(in_srgb,var(--text)_12%,transparent)]"
+          aria-hidden="true"
+        />
+        <FilterChip
+          selected={assignee === "me"}
+          onClick={() => setAssignee(assignee === "me" ? ANYONE : "me")}
+          icon={
+            <AssigneeAvatar
+              person={
+                team.data?.members.find((member) => member.id === viewerId) ??
+                null
+              }
+              size={16}
+            />
+          }
+          label="Assigned to me"
+          count={
+            kind === "problem" ? problems?.assignedToMe : feedback?.assignedToMe
+          }
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        {kind === "feedback" ? (
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="radiogroup"
+            aria-label="Type"
+          >
+            {([ALL, ...FEEDBACK_CATEGORY_ORDER] as const).map((value) => {
+              const selected = category === value;
+              const count =
+                value === ALL ? feedback?.total : feedback?.[value as "idea"];
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setCategory(value)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-(--surface-strong) px-3.5 text-[0.8rem] font-semibold text-(--text-secondary) ring-1 ring-transparent ring-inset hover:text-(--text) aria-checked:bg-(--accent)/12 aria-checked:text-(--text) aria-checked:ring-(--accent)"
+                >
+                  {value === ALL ? "All" : SUPPORT_CATEGORIES[value].short}
+                  {count !== undefined ? (
+                    <span className="text-(--muted)">{count}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="m-0 mr-auto text-sm text-(--muted)">
+            {total} {total === 1 ? "report" : "reports"}
+          </p>
+        )}
+        <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+          <SupportSelect
+            value={assignee}
+            onValueChange={setAssignee}
+            ariaLabel="Assignee"
+            className="w-48 max-sm:col-span-2 max-sm:w-full"
+            options={[
+              [ANYONE, "Assignee: Anyone"],
               ["none", "Unassigned"],
+              ["me", "Assigned to me"],
               ...(team.data?.members ?? [])
                 .filter((member) => member.id !== viewerId)
                 .map((member) => [member.id, member.name] as const),
-            ],
-            onChange: setAssignee,
-          },
-          {
-            id: "support-category-filter",
-            name: kind === "problem" ? "Category" : "Type",
-            value: category,
-            initial: ALL,
-            options:
-              kind === "problem"
-                ? [
-                    [ALL, "All categories"],
-                    ...PROBLEM_CATEGORY_ORDER.map(
-                      (value) =>
-                        [value, SUPPORT_CATEGORIES[value].label] as const,
-                    ),
-                  ]
-                : [
-                    counted(ALL, "All types", feedback?.total),
-                    ...FEEDBACK_CATEGORY_ORDER.map((value) =>
-                      counted(
-                        value,
-                        SUPPORT_CATEGORIES[value].short,
-                        feedback?.[value as "idea"],
-                      ),
-                    ),
-                  ],
-            onChange: (value) =>
-              setCategory(value as SupportTicketCategory | typeof ALL),
-          },
-          ...(kind === "feedback"
-            ? [
-                {
-                  id: "support-rating-filter",
-                  name: "Rating",
-                  value: rating,
-                  initial: ALL,
-                  options: [
-                    [ALL, "All ratings"] as const,
-                    ...[...SUPPORT_RATINGS]
-                      .reverse()
-                      .map((item) => [String(item.value), item.label] as const),
-                  ],
-                  onChange: setRating,
-                },
-              ]
-            : []),
-        ]}
-        sort={{
-          id: "support-sort",
-          value: sort,
-          options: [
-            ["newest", "Newest first"],
-            ["oldest", "Oldest first"],
-          ],
-          onChange: (value) => setSort(value as "newest" | "oldest"),
-        }}
-        count={
-          list.data
-            ? kind === "problem"
-              ? `${total} ${total === 1 ? "report" : "reports"}`
-              : `${total} feedback`
-            : undefined
-        }
-      />
+            ]}
+          />
+          {kind === "problem" ? (
+            <SupportSelect
+              value={category}
+              onValueChange={setCategory}
+              ariaLabel="Category"
+              className="w-52 max-sm:w-full"
+              options={[
+                [ALL, "All categories"],
+                ...PROBLEM_CATEGORY_ORDER.map(
+                  (value) => [value, SUPPORT_CATEGORIES[value].label] as const,
+                ),
+              ]}
+            />
+          ) : (
+            <>
+              <SupportSelect
+                value={rating}
+                onValueChange={setRating}
+                ariaLabel="Rating"
+                className="w-40 max-sm:w-full"
+                options={[
+                  [ALL, "All ratings"],
+                  ...[...SUPPORT_RATINGS]
+                    .reverse()
+                    .map((item) => [String(item.value), item.label] as const),
+                ]}
+              />
+            </>
+          )}
+          <SupportSelect
+            value={sort}
+            onValueChange={setSort}
+            ariaLabel="Sort"
+            className="w-40 max-sm:w-full"
+            options={[
+              ["newest", "Newest first"],
+              ["oldest", "Oldest first"],
+            ]}
+          />
+        </div>
+      </div>
 
       <div>
         {list.isPending ? (
@@ -472,18 +511,37 @@ function InboxTab({
   );
 }
 
-/** A choice of a filter, with how many it would show. */
-const counted = (
-  value: string,
-  label: string,
-  count: number | undefined,
-  flag?: ReactNode,
-): ThemedSelectOption =>
-  [
-    value,
-    label,
-    { flag, ...(count === undefined ? {} : { label: `${label} (${count})` }) },
-  ] as const;
+/** A filter that is on or off, with how many it would show. */
+function FilterChip({
+  selected,
+  onClick,
+  icon,
+  label,
+  count,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  icon?: React.ReactNode;
+  label: string;
+  count: number | undefined;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-(--surface-strong) px-2.5 text-[0.8rem] font-semibold text-(--text-secondary) ring-1 ring-transparent transition-colors ring-inset hover:text-(--text) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--text) aria-pressed:ring-(--accent)/60"
+    >
+      {icon}
+      {label}
+      {count !== undefined ? (
+        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--text-secondary) tabular-nums">
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
 
 function TicketCard({
   ticket,
