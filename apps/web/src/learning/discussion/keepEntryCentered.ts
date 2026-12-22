@@ -1,6 +1,19 @@
 import { getApplicationScrollElement } from "../../shell/applicationScroll";
 
 /**
+ * Set on the video's anchor on a phone once a linked comment is shown: the
+ * video then stays at the top (see `LessonPlayerSlot`), as a shortened one
+ * does, instead of scrolling away with the page.
+ */
+const PLAYER_HELD_ATTRIBUTE = "data-learning-player-held";
+
+export function releaseHeldPlayer(): void {
+  document
+    .querySelector(`[${PLAYER_HELD_ATTRIBUTE}]`)
+    ?.removeAttribute(PLAYER_HELD_ATTRIBUTE);
+}
+
+/**
  * Brings a discussion entry into view at once (the middle of the screen, or
  * just under the video where that stays at the top) and keeps it
  * there while the page settles. The list is virtualized and the lesson above
@@ -25,6 +38,50 @@ export function keepEntryCentered(
   let timer: number | undefined;
   let remaining = checks;
   let running = true;
+  let lastAim = Number.NEGATIVE_INFINITY;
+  let lastTop = Number.NaN;
+  // On a phone the lesson column is what scrolls, under the video. One smooth
+  // scroll, aimed again only as the page grows or if it stops short: jumping
+  // at every look blinked, and `scrollIntoView` took the video off screen.
+  const placeOnPhone = (column: HTMLElement, target: HTMLElement) => {
+    const slot = column.querySelector<HTMLElement>(
+      ".learning-workspace__player-wrap",
+    );
+    const anchor = slot?.querySelector("[data-learning-player-anchor]");
+    // Not a video so tall that nothing is left to read under it.
+    if (anchor && slot!.offsetHeight < column.clientHeight / 2) {
+      anchor.setAttribute(PLAYER_HELD_ATTRIBUTE, "");
+    }
+    const videoHeight =
+      slot && getComputedStyle(slot).position === "sticky"
+        ? slot.offsetHeight
+        : 0;
+    const top = column.scrollTop;
+    const aim = Math.max(
+      0,
+      Math.min(
+        column.scrollHeight - column.clientHeight,
+        top +
+          target.getBoundingClientRect().top -
+          column.getBoundingClientRect().top -
+          videoHeight -
+          16,
+      ),
+    );
+    if (
+      Math.abs(aim - top) > 12 &&
+      (Math.abs(aim - lastAim) > 12 || top === lastTop)
+    ) {
+      column.scrollTo({
+        top: aim,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
+    }
+    lastAim = aim;
+    lastTop = top;
+  };
   const stop = () => {
     running = false;
     window.clearTimeout(timer);
@@ -36,7 +93,14 @@ export function keepEntryCentered(
     const target =
       (preferredId ? document.getElementById(preferredId) : null) ??
       document.getElementById(elementId);
-    if (target) {
+    const phoneColumn = window.matchMedia("(max-width: 640px)").matches
+      ? document.querySelector<HTMLElement>(
+          ".learning-workspace__lesson-column",
+        )
+      : null;
+    if (target && phoneColumn) {
+      placeOnPhone(phoneColumn, target);
+    } else if (target) {
       const rect = target.getBoundingClientRect();
       // Where the video stays at the top of the page, the middle of the
       // screen is partly behind it: the entry goes just below the video.

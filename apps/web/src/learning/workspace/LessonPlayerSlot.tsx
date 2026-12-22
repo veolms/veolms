@@ -150,7 +150,7 @@ export function LessonPlayerSlot({
       // slot: a black band of that height (a border, as the slot's own
       // background is kept transparent) puts the video and its controls
       // below it, and the band stays above the video when it sticks.
-      className={`learning-workspace__player-wrap shrink-0 max-[640px]:border-t-(length:--app-inset-top) max-[640px]:border-t-black ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0" : ""}`}
+      className={`learning-workspace__player-wrap shrink-0 max-[640px]:border-t-(length:--app-inset-top) max-[640px]:border-t-black ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0 has-[[data-learning-player-held]]:sticky! has-[[data-learning-player-held]]:top-0" : ""}`}
       data-learning-player-motion-target=""
     >
       {showingQuiz ? (
