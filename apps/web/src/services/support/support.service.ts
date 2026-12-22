@@ -5,6 +5,8 @@ import type {
   SupportAdminListResponse,
   SupportAdminStatsResponse,
   SupportAttachment,
+  SupportRoutesResponse,
+  SupportTicketCategory,
   SupportTicketDetail,
   SupportTeamResponse,
   SupportTicketListResponse,
@@ -85,6 +87,17 @@ export const supportService = {
     api.delete<SupportTicketDetail>(
       `/support/tickets/${ticketId}/messages/${messageId}`,
     ),
+
+  routes: (): Promise<SupportRoutesResponse> =>
+    api.get<SupportRoutesResponse>("/support/admin/routes"),
+
+  setRoute: (
+    category: SupportTicketCategory,
+    userIds: string[],
+  ): Promise<SupportRoutesResponse> =>
+    api.put<SupportRoutesResponse>(`/support/admin/routes/${category}`, {
+      userIds,
+    }),
 
   team: (): Promise<SupportTeamResponse> =>
     api.get<SupportTeamResponse>("/support/admin/team"),
