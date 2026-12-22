@@ -710,7 +710,11 @@ export function createMediaService({
       database,
       media.id,
     );
-    return { status: current?.status ?? "uploaded" };
+    // Aborted meanwhile: the row is gone.
+    if (!current) {
+      throw new AppError(404, "MEDIA_NOT_FOUND", "Media asset not found.");
+    }
+    return { status: current.status };
   }
 
   /**
