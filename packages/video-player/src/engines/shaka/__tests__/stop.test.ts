@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { startEarlyShakaPreload } from "../shaka-early-preload";
+import {
+  abandonEarlyShakaPreloadSession,
+  startEarlyShakaPreload,
+} from "../shaka-early-preload";
 import { PlayerController } from "../../../react/PlayerController";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
 import {
@@ -81,6 +84,34 @@ describe("PlayerController.stop with the Shaka engine", () => {
     assert.equal(preloaded.media, null, "it took the element from the new one");
     shaka.timing.destroyMs = 0;
     await controller.destroy();
+  });
+
+  it("lets a lesson be prepared again once its player is closed", async () => {
+    installFakeElementClasses();
+    const shaka = createFakeShaka();
+    const prepare = () =>
+      startEarlyShakaPreload(lesson(2).source, {
+        speculative: true,
+        runtimeLoader: shaka.runtimeLoader(),
+      });
+    const open = async () => {
+      const controller = new PlayerController(
+        new ShakaVideoEngine({ runtimeLoader: shaka.runtimeLoader() }),
+      );
+      await controller.attachMedia(new FakeMedia().asVideo());
+      await controller.load(lesson(2));
+      return controller;
+    };
+
+    const first = await open();
+    assert.equal(await prepare(), null, "prepared while it was playing");
+    // The page swaps its player: the old one must not clear the new one's.
+    const second = await open();
+    await first.destroy();
+    assert.equal(await prepare(), null, "the old player cleared it");
+    await second.destroy();
+    assert.notEqual(await prepare(), null, "still refused after closing");
+    await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
   });
 
   it("shows a prepared lesson without waiting for the old player to go", async () => {
