@@ -44,6 +44,12 @@ let actuator: CustomThemeActuator | null = null;
  */
 let themeActionGeneration = 0;
 /**
+ * Counts only lasting theme choices (apply, clear, account restore), never
+ * previews: a palette the learner clicked must still commit when they preview
+ * another one while its stylesheet loads.
+ */
+let themeChoiceGeneration = 0;
+/**
  * A palette preview takes the custom theme off the screen while keeping it
  * selected. Suspended means selected but not painted, so a device light/dark
  * change must not paint it over the preview, and the preview follows the
@@ -60,8 +66,12 @@ export function registerCustomThemeActuator(
   };
 }
 
-export function getThemeActionGeneration(): number {
-  return themeActionGeneration;
+export function getThemeChoiceGeneration(): number {
+  return themeChoiceGeneration;
+}
+
+export function isThemeChoiceCurrent(generation: number): boolean {
+  return generation === themeChoiceGeneration;
 }
 
 export function isCustomThemeActionCurrent(generation: number): boolean {
@@ -73,6 +83,7 @@ export function isCustomThemeActionCurrent(generation: number): boolean {
  * palette transitions become stale as soon as a custom-theme Apply starts.
  */
 export function invalidateThemeActions(): number {
+  themeChoiceGeneration += 1;
   themeActionGeneration += 1;
   return themeActionGeneration;
 }
@@ -90,7 +101,7 @@ export function activateCustomTheme(
   }
   // Applying a theme ends any palette preview that was on screen.
   suspended = false;
-  const generation = (themeActionGeneration += 1);
+  const generation = invalidateThemeActions();
   actuator?.activate(snapshot, options, generation);
   return true;
 }
@@ -98,7 +109,7 @@ export function activateCustomTheme(
 export function deactivateCustomTheme(options?: CustomThemeApplyOptions): void {
   // Leaving the custom theme also ends a preview it was suspended for.
   suspended = false;
-  const generation = (themeActionGeneration += 1);
+  const generation = invalidateThemeActions();
   actuator?.deactivate(options, generation);
 }
 
@@ -116,6 +127,7 @@ export function resumeCustomTheme(
   // Closing an untouched palette menu calls this without a preview to undo.
   // That is not a theme action, so it must not invalidate a pending save.
   if (!wasSuspended && !options.invalidate) return;
+  if (options.invalidate) themeChoiceGeneration += 1;
   themeActionGeneration += 1;
   actuator?.resume();
 }

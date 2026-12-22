@@ -59,6 +59,7 @@ import {
 } from "./SettingsJsonEditorSkeleton";
 import { snapshotFromRecord } from "./settingsJsonRouting";
 import { createThemeFromPalette, type ThemeMode } from "./themeKit";
+import { UnsavedSettingsGuard } from "./UnsavedSettingsGuard";
 
 const SettingsJsonMonacoEditor = lazy(
   () => import("./monaco/SettingsJsonMonacoEditor"),
@@ -480,25 +481,25 @@ export default function SettingsJsonEditor({
       setActionError(error.message);
     };
 
+    // Awaited, not passed to `mutate`: its callbacks are dropped once the
+    // editor unmounts, and a theme saved while leaving must still be applied.
     if (record) {
-      updateSettings.mutate(
-        {
+      void updateSettings
+        .mutateAsync({
           accountId: initiatingAccount,
           // The revision the loaded draft was based on, not whatever a
           // background read has since brought in: a newer server revision
           // must answer 409 instead of being overwritten.
           revision: baseRevision ?? record.revision,
           settings: document,
-        },
-        { onSuccess, onError },
-      );
+        })
+        .then(onSuccess, onError);
       return;
     }
 
-    createSettings.mutate(
-      { accountId: initiatingAccount, settings: document },
-      { onSuccess, onError },
-    );
+    void createSettings
+      .mutateAsync({ accountId: initiatingAccount, settings: document })
+      .then(onSuccess, onError);
   };
 
   // The file stays plain JSON, so a learner can keep it in a repository or
@@ -670,6 +671,7 @@ export default function SettingsJsonEditor({
 
   return (
     <div className="settings-content flex min-h-0 flex-1 flex-col">
+      <UnsavedSettingsGuard dirty={dirty} />
       <section
         aria-label="settings.json editor"
         className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"

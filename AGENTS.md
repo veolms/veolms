@@ -63,10 +63,12 @@ is available.
 - Check the selected diff for secrets or credentials before sending it to
   CodeRabbit. Never include secret contents in review scope or transcripts.
 - **Before committing:** review staged and unstaged tracked changes with
-  `review --agent --uncommitted`. Add `--include-untracked` only after checking
+  `coderabbit review --agent --uncommitted`. Add `--include-untracked` only after checking
   that untracked files contain no secrets.
 - **Before pushing:** review committed branch changes with
-  `review --agent --committed --base dev`. Any uncommitted changes must already
+  `coderabbit review --agent --committed --base <target>`, where `<target>` is
+  the branch the PR goes into (`dev`, or `main` for a release). Any uncommitted
+  changes must already
   have been reviewed with `--uncommitted`. Do not use `--use-credits` without
   explicit approval.
 - Read `--agent` output as NDJSON, line by line. Ignore `heartbeat` events except

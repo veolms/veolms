@@ -8,18 +8,6 @@ import * as repository from "./workshops.repository.ts";
 /** How many workshops the home's strip shows at most. */
 const HOME_LIMIT = 8;
 
-function rankCard(card: WorkshopHomeCard) {
-  return card.state === "live" ? 0 : 1;
-}
-
-function compareCards(a: WorkshopHomeCard, b: WorkshopHomeCard) {
-  return (
-    rankCard(a) - rankCard(b) ||
-    a.startsAt.localeCompare(b.startsAt) ||
-    Number(b.registered) - Number(a.registered)
-  );
-}
-
 function toCard(
   row: repository.HomeSessionRow,
   registered: boolean,
@@ -93,18 +81,15 @@ export async function learnerHomeWorkshops(
       .filter((row) => !seen.has(row.workshop_id))
       .map((row) => toCard(row, false, now)),
   ];
-  return cards.sort(compareCards).slice(0, HOME_LIMIT);
-}
-
-function firstCard(
-  rows: repository.HomeSessionRow[],
-  registered: boolean,
-  now: Date,
-): WorkshopHomeCard | null {
-  return (
-    rows.map((row) => toCard(row, registered, now)).sort(compareCards)[0] ??
-    null
-  );
+  const rank = (card: WorkshopHomeCard) => (card.state === "live" ? 0 : 1);
+  return cards
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        a.startsAt.localeCompare(b.startsAt) ||
+        Number(b.registered) - Number(a.registered),
+    )
+    .slice(0, HOME_LIMIT);
 }
 
 /**
@@ -116,24 +101,6 @@ export async function learnerHomeWorkshop(
   userId: string,
   now: Date,
 ): Promise<WorkshopHomeCard | null> {
-  const courseIds = [
-    ...(await createAccessService().listAccessScopes(database, userId)).keys(),
-  ];
-  const mine = await repository.listHomeSessions(database, {
-    userId,
-    now,
-    courseIds,
-    mine: true,
-    limit: HOME_LIMIT,
-  });
-  const registered = firstCard(mine, true, now);
-  if (registered) return registered;
-  const open = await repository.listHomeSessions(database, {
-    userId,
-    now,
-    courseIds,
-    mine: false,
-    limit: HOME_LIMIT,
-  });
-  return firstCard(open, false, now);
+  const cards = await learnerHomeWorkshops(database, userId, now);
+  return cards.find((card) => card.registered) ?? cards[0] ?? null;
 }

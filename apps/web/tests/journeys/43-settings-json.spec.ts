@@ -296,3 +296,59 @@ test("a learner drags a settings file onto the editor and it loads", async ({
     page.getByText("Drop settings.json here", { exact: true }),
   ).toHaveCount(0);
 });
+
+test("leaving settings.json with unsaved changes asks first, and a save still running is applied", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("early_leaver");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+
+  // "Stay" keeps the page and the text that was typed.
+  const back = page.getByRole("button", { name: "Appearance", exact: true });
+  const question = page.getByRole("alertdialog", {
+    name: "Leave without saving?",
+  });
+  await back.click();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(question).toHaveCount(0);
+  await expectSettingsJsonEditor(page);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  // Leaving while the save is still running: the theme is applied when the
+  // answer arrives, although the editor is gone.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => /\/settings$/u.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.fallback();
+    },
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await back.click();
+  await question.getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/u);
+  release();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--accent")
+          .trim(),
+      ),
+    )
+    .toBe(ACCENT);
+});
