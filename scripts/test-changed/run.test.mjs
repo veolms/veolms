@@ -191,8 +191,10 @@ test("a command that goes silent is stopped, with its children, and its log says
   const pidFile = path.join(dir, "pid.txt");
   const child = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
   const parent = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}]); setInterval(() => {}, 1000)`;
-  const code = await runNode(["-e", parent], { cwd: dir, log, silentMs: 3000 });
-  assert.notEqual(code, 0);
+  assert.deepEqual(
+    await runNode(["-e", parent], { cwd: dir, log, silentMs: 3000 }),
+    { code: 1, stopped: true },
+  );
   assert.match(fs.readFileSync(log, "utf8"), /stopped: no output for/);
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
   const alive = () => {
@@ -211,8 +213,8 @@ test("a command that keeps printing is left alone past the silent limit", async 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talking-"));
   const talk = `let n = 0; const t = setInterval(() => { console.log(n); if (++n === 12) clearInterval(t); }, 250)`;
   const log = path.join(dir, "log.txt");
-  assert.equal(
+  assert.deepEqual(
     await runNode(["-e", talk], { cwd: dir, log, silentMs: 1500 }),
-    0,
+    { code: 0, stopped: false },
   );
 });

@@ -5,6 +5,9 @@ import ts from "typescript";
 import { toRepoPath } from "./select.mjs";
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+// Relative, "@/" (the web app's short path) and our own packages. Looking up outside libraries
+// takes most of the time and never leads to a test.
+const OURS = /^(\.|@\/|@veolms\/)/;
 const SKIP_DIRS = new Set([
   "node_modules",
   "dist",
@@ -69,6 +72,7 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
       true,
     );
     for (const { fileName } of importedFiles) {
+      if (!OURS.test(fileName)) continue;
       const resolved = ts.resolveModuleName(
         fileName,
         file,
@@ -77,8 +81,11 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
         cache,
       ).resolvedModule;
       if (!resolved) {
-        if (fileName.startsWith("."))
-          for (const gone of gonePaths(file, fileName))
+        const wanted = fileName.startsWith("@/")
+          ? path.join(root, "apps/web/src", fileName.slice(2))
+          : fileName;
+        if (wanted !== fileName || fileName.startsWith("."))
+          for (const gone of gonePaths(file, wanted))
             link(path.relative(root, gone));
         continue;
       }

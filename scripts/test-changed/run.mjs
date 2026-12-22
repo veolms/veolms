@@ -31,8 +31,7 @@ export function makeRunDir(baseDir, now = new Date()) {
 
 const WINDOWS = process.platform === "win32";
 const SILENT_MS = 15 * 60_000; // far longer than any single test takes, even on a busy machine
-const GRACE_MS = 10_000;
-const STOPPED = "stopped: no output for";
+const GRACE_MS = 45_000; // Playwright must close its web servers itself; a stuck worker delays that
 const running = new Set();
 let stopping = false;
 
@@ -77,21 +76,18 @@ export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
     });
     running.add(child);
     let size = 0;
-    let lastOutput = Date.now();
+    let quietMs = 0; // counted in ticks: a laptop that slept must not look like a hung test
     let stopped = false;
-    timer = setInterval(
-      () => {
-        const now = fs.fstatSync(fd).size;
-        if (now !== size) {
-          size = now;
-          lastOutput = Date.now();
-        } else if (!stopped && Date.now() - lastOutput >= silentMs) {
-          stopped = true;
-          stopTree(child);
-        }
-      },
-      Math.min(silentMs / 5, 30_000),
-    );
+    const tick = Math.min(silentMs / 5, 30_000);
+    timer = setInterval(() => {
+      const now = fs.fstatSync(fd).size;
+      quietMs = now === size ? quietMs + tick : 0;
+      size = now;
+      if (!stopped && quietMs >= silentMs) {
+        stopped = true;
+        stopTree(child);
+      }
+    }, tick);
     const done = (code, message) => {
       running.delete(child);
       if (stopped || stopping) signalGroup(child, "SIGKILL"); // whatever ignored the first ask
@@ -100,12 +96,15 @@ export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
         if (running.size === 0) process.exit(130);
         return;
       }
-      resolve(code);
+      resolve({ code, stopped });
     };
     child.on("error", (err) => done(1, err.message));
     child.on("close", (code) =>
       stopped
-        ? done(1, `${STOPPED} ${Math.round(silentMs / 1000)} seconds`)
+        ? done(
+            1,
+            `stopped: no output for ${Math.round(silentMs / 1000)} seconds`,
+          )
         : done(code ?? 1),
     );
   }).finally(() => {
@@ -197,6 +196,7 @@ async function runGroup(
   const log = path.join(logsDir, `${group}.log`);
   const started = Date.now();
   let code;
+  let stopped = false;
   let failures = [];
 
   if (group === "journeys") {
@@ -208,11 +208,14 @@ async function runGroup(
     const rel = files.map((f) =>
       toRepoPath(path.relative(cwd, path.join(repoRoot, f))),
     );
-    code = await runNode([cli, "test", ...rel, "--reporter=line,json"], {
-      cwd,
-      env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: json },
-      log,
-    });
+    ({ code, stopped } = await runNode(
+      [cli, "test", ...rel, "--reporter=line,json"],
+      {
+        cwd,
+        env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: json },
+        log,
+      },
+    ));
     if (fs.existsSync(json))
       failures = journeyFailures(
         JSON.parse(fs.readFileSync(json, "utf8")),
@@ -222,7 +225,9 @@ async function runGroup(
     const g = { extra: [], ...config };
     const cwd = path.join(repoRoot, g.dir);
     const failuresFile = path.join(logsDir, `${group}.failures.jsonl`);
-    code = g.setup ? await runNode(g.setup, { cwd, env, log }) : 0;
+    ({ code, stopped } = g.setup
+      ? await runNode(g.setup, { cwd, env, log })
+      : { code: 0, stopped });
     if (code !== 0) {
       failures = [
         { name: `setup failed: ${g.setup.join(" ")}`, message: tail(log, 8) },
@@ -231,7 +236,7 @@ async function runGroup(
       const rel = files.map((f) =>
         toRepoPath(path.relative(cwd, path.join(repoRoot, f))),
       );
-      code = await runNode(
+      ({ code, stopped } = await runNode(
         [
           ...g.pre,
           "--test",
@@ -243,14 +248,13 @@ async function runGroup(
           ...rel,
         ],
         { cwd, env, log },
-      );
+      ));
       failures = readJsonLines(failuresFile).map((f) => ({
         ...f,
         file: f.file ? toRepoPath(path.relative(repoRoot, f.file)) : undefined,
       }));
     }
   }
-  const stopped = code !== 0 && tail(log, 1).startsWith(STOPPED);
   if (stopped || (code !== 0 && failures.length === 0))
     failures.unshift({
       name: stopped ? "hung, not all tests ran" : "command failed",

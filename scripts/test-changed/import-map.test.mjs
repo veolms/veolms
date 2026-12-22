@@ -47,6 +47,23 @@ test("a web file leads to its unit test, also through the @/ short path", () => 
   );
 });
 
+test("a web file that is gone still leads to its test through the @/ short path", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "import-map-web-"));
+  fs.mkdirSync(path.join(root, "apps/web/src"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "apps/web/src/a.test.ts"),
+    'import { a } from "@/lib/gone";\n',
+  );
+  const hits = testsFor(
+    buildImportMap(root),
+    isTest,
+  )("apps/web/src/lib/gone.ts");
+  assert.deepEqual(
+    hits.map((h) => h.test),
+    ["apps/web/src/a.test.ts"],
+  );
+});
+
 test("an extension file leads to its unit test", () => {
   const hits = testsFor(importers, isTest)("apps/vscode-extension/src/auth.ts");
   assert.ok(
