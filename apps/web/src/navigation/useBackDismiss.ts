@@ -3,13 +3,15 @@ import { useCallback, useId, useLayoutEffect, useRef } from "react";
 const OVERLAY_HISTORY_STATE_KEY = "__veolmsOverlayHistoryEntry";
 
 interface BackDismissLayer {
-  dismiss: () => void;
+  /** `false`: it stays open (it asks first), and keeps its Back entry. */
+  dismiss: () => unknown;
 }
 
 interface UseBackDismissOptions {
   enabled?: boolean;
   open: boolean;
-  onDismiss: () => void;
+  /** `false`: it stays open (it asks first), and keeps its Back entry. */
+  onDismiss: () => unknown;
 }
 
 const activeLayers = new Map<string, BackDismissLayer>();
@@ -99,8 +101,13 @@ const handlePopState = (event: PopStateEvent) => {
         leavingEntryId,
         leavingLayer,
       ];
+      if (topmostLayer.dismiss() === false) {
+        // Back may have landed on a lower layer's entry, or on a closed
+        // one's: the layer that stays takes its own again either way.
+        scheduleActiveLayerRestoration();
+        return;
+      }
       activeLayers.delete(topmostEntryId);
-      topmostLayer.dismiss();
     }
   }
 

@@ -466,6 +466,17 @@ export const Composer = forwardRef<
   const cancelSpeechRef = useRef(speech.cancel);
   cancelSpeechRef.current = speech.cancel;
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
+  // A recording lives only here: leaving the chat would lose it, so Back
+  // keeps the person in it until it is sent or deleted.
+  useBackDismiss({
+    open:
+      room.me.canPost &&
+      (recorder.state === "recording" || speech.phase !== "idle"),
+    onDismiss: () => {
+      onError("Send or delete the recording first");
+      return false;
+    },
+  });
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
