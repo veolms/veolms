@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEventHandler, PointerEventHandler } from "react";
+import { useHaptics } from "../native-bridge";
 
 const DEFAULT_SECOND_PRESS_WINDOW = 1200;
 const DEFAULT_HOLD_DURATION = 480;
@@ -51,6 +52,7 @@ export function useSecondPressHold<T extends HTMLElement>({
   const secondClickPendingRef = useRef(false);
   const suppressNextClickRef = useRef(false);
   const [isSecondPressHolding, setIsSecondPressHolding] = useState(false);
+  const haptic = useHaptics();
 
   const clearDeferredPress = () => {
     if (deferredPressTimerRef.current === null) return;
@@ -85,46 +87,49 @@ export function useSecondPressHold<T extends HTMLElement>({
     [],
   );
 
-  const onPointerDown: PointerEventHandler<T> = useCallback((event) => {
-    if (
-      !event.isPrimary ||
-      event.button !== 0 ||
-      armedUntilRef.current === 0 ||
-      performance.now() > armedUntilRef.current
-    ) {
-      return;
-    }
+  const onPointerDown: PointerEventHandler<T> = useCallback(
+    (event) => {
+      if (
+        !event.isPrimary ||
+        event.button !== 0 ||
+        armedUntilRef.current === 0 ||
+        performance.now() > armedUntilRef.current
+      ) {
+        return;
+      }
 
-    clearDeferredPress();
-    clearHoldTimer();
-    secondClickPendingRef.current = true;
-    secondPointerRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      cancelled: false,
-      completed: false,
-    };
-    setIsSecondPressHolding(true);
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      secondPointerRef.current = null;
-      setIsSecondPressHolding(false);
-      return;
-    }
+      clearDeferredPress();
+      clearHoldTimer();
+      secondClickPendingRef.current = true;
+      secondPointerRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        cancelled: false,
+        completed: false,
+      };
+      setIsSecondPressHolding(true);
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        secondPointerRef.current = null;
+        setIsSecondPressHolding(false);
+        return;
+      }
 
-    holdTimerRef.current = window.setTimeout(() => {
-      holdTimerRef.current = null;
-      const pointer = secondPointerRef.current;
-      if (!pointer || pointer.cancelled) return;
-      pointer.completed = true;
-      armedUntilRef.current = 0;
-      setIsSecondPressHolding(false);
-      callbacksRef.current.onSecondPressHold();
-      if (event.pointerType === "touch") navigator.vibrate?.(10);
-    }, optionsRef.current.holdDuration);
-  }, []);
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        const pointer = secondPointerRef.current;
+        if (!pointer || pointer.cancelled) return;
+        pointer.completed = true;
+        armedUntilRef.current = 0;
+        setIsSecondPressHolding(false);
+        callbacksRef.current.onSecondPressHold();
+        if (event.pointerType === "touch") haptic("long-press", 10);
+      }, optionsRef.current.holdDuration);
+    },
+    [haptic],
+  );
 
   const onPointerMove: PointerEventHandler<T> = useCallback((event) => {
     const pointer = secondPointerRef.current;

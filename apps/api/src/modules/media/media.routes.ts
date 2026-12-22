@@ -192,6 +192,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
             "Pre-signed upload response",
             presignMediaResponseSchema,
           ),
+          400: errorResponse("Invalid upload request, or USE_MULTIPART_UPLOAD"),
         },
       },
       preHandler: requireMediaAuthor,
@@ -205,7 +206,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "startMultipartMediaUpload",
         tags: ["Media"],
-        summary: "Start a resumable video upload",
+        summary: "Start a resumable upload in parts",
         body: multipartUploadStartRequestSchema,
         response: {
           200: jsonResponse(

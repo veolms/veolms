@@ -19,7 +19,7 @@ export const TAP_GESTURE_ATTRIBUTE = "data-tap-gesture";
 /**
  * Quick taps on a comment or reply, with a finger or a mouse:
  *
- * - a double tap likes it (or takes the like back), as its like button
+ * - a double tap likes it, and never takes a like back, as its like button
  *   would: the button is pressed, so a signed-out reader gets the login
  *   window and the count changes at once; a thumbs-up pops at the tap;
  * - a triple tap opens its discussion thread.

@@ -50,10 +50,25 @@ export interface StoredTicket {
   routing: { name: string; reason: string } | null;
 }
 
+export interface StoredMessage {
+  kind: "message";
+  to: TaskPerson;
+  text: string;
+}
+
 /** What an unanswered question needs to carry on once it is answered. */
 export interface StoredAsk {
   kind: "ask";
-  awaiting: "intent" | "assignee" | "assignee_name" | "details";
+  awaiting:
+    | "intent"
+    | "assignee"
+    | "assignee_name"
+    | "details"
+    | "recipient"
+    | "recipient_name"
+    | "message_text";
+  /** A message still being put together. */
+  message?: { to: TaskPerson | null; text: string };
   /** The item's words (the message, or this bullet of it). */
   itemText: string;
   preamble: string;
@@ -64,7 +79,7 @@ export interface StoredAsk {
   people: TaskPerson[];
 }
 
-export type StoredDraft = StoredTask | StoredTicket | StoredAsk;
+export type StoredDraft = StoredTask | StoredTicket | StoredMessage | StoredAsk;
 
 export type ProposalRow = Selectable<VeoAgentProposalTable>;
 
@@ -77,6 +92,22 @@ const asRecord = (value: unknown) => value as Record<string, unknown> | null;
 
 export const storedDraftOf = (row: ProposalRow): StoredDraft | null =>
   (row.draft as StoredDraft | null) ?? null;
+
+/**
+ * A card about something only the team may do. Someone who is not (or no
+ * longer) on the team never sees or acts on it.
+ */
+export function isTeamOnly(row: ProposalRow): boolean {
+  const draft = storedDraftOf(row);
+  if (!draft) return false;
+  if (draft.kind !== "ask") return draft.kind !== "ticket";
+  const question = row.question as VeoAgentQuestion | null;
+  return (
+    draft.understanding?.intent === "task" ||
+    draft.understanding?.intent === "message" ||
+    Boolean(question?.options.some((option) => option.id === "task"))
+  );
+}
 
 /**
  * The card as its owner sees it. A learner's ticket shows no priority and
@@ -101,6 +132,8 @@ export function presentCard(
       unsure: draft.unsure,
       duplicate: draft.duplicate,
     };
+  } else if (draft?.kind === "message") {
+    shown = { kind: "message", to: draft.to, text: draft.text };
   } else if (draft?.kind === "ticket") {
     shown = {
       kind: "ticket",
@@ -136,9 +169,12 @@ export function presentCard(
           path: result.path,
         }
       : null,
-    failure: row.state === "failed" ? failureText(row.failure_code) : null,
+    failure:
+      row.state === "failed"
+        ? failureText(row.failure_code, viewer.isTeam)
+        : null,
     undoUntil:
-      row.state === "confirmed" && confirmedAt
+      row.state === "confirmed" && confirmedAt && result
         ? new Date(
             confirmedAt.getTime() + VEO_AGENT_LIMITS.undoMinutes * 60_000,
           ).toISOString()
@@ -149,10 +185,10 @@ export function presentCard(
 }
 
 /** What a person is told when the AI could not be used. */
-export function failureText(code: string | null): string {
+export function failureText(code: string | null, isTeam = false): string {
   switch (code) {
     case "AI_DISABLED":
-      return "The AI that reads your messages is switched off. Nothing was created. An admin can turn it on in Platform → AI.";
+      return `The AI that reads your messages is switched off. Nothing was created.${isTeam ? " An admin can turn it on in Platform → AI." : ""}`;
     case "AI_NOT_CONFIGURED":
       return "The AI that reads your messages has no key set up yet. Nothing was created.";
     case "AI_RATE_LIMITED":
@@ -180,7 +216,18 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
  */
 export function renderBody(row: ProposalRow): string {
   const draft = storedDraftOf(row);
-  const title = draft && draft.kind !== "ask" ? draft.title : "";
+  if (draft?.kind === "message") {
+    switch (row.state) {
+      case "confirmed":
+        return `Sent to ${draft.to.name}.`;
+      case "cancelled":
+        return `Cancelled: nothing was sent to ${draft.to.name}.`;
+      default:
+        return `Message ready to send to ${draft.to.name}: ${draft.text}`;
+    }
+  }
+  const title =
+    draft?.kind === "task" || draft?.kind === "ticket" ? draft.title : "";
   const what =
     draft?.kind === "ticket"
       ? draft.ticketKind === "feedback"
@@ -198,7 +245,13 @@ export function renderBody(row: ProposalRow): string {
         : `Ready to send to support: ${title} (${draft?.kind === "ticket" ? draft.category : "other"}).`;
     case "confirmed": {
       const result = row.result as StoredResult | null;
-      return `Done: ${what} ${result?.number ? `#${result.number} ` : ""}"${result?.title ?? title}" was created.`;
+      const number = result?.number ? `#${result.number} ` : "";
+      const done = `${number}"${result?.title ?? title}"`;
+      if (draft?.kind !== "ticket") return `Done: ${what} ${done} was created.`;
+      if (draft.ticketKind === "problem") {
+        return `Done: ${what} ${done} was created. We'll message you here when it's resolved.`;
+      }
+      return `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review. (${done})`;
     }
     case "cancelled":
       if (draft?.kind === "ask") return "OK, I dropped that.";

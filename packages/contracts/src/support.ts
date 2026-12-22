@@ -422,3 +422,29 @@ export const supportUnreadResponseSchema = z.strictObject({
   unread: z.number().int().nonnegative(),
 });
 export type SupportUnreadResponse = z.infer<typeof supportUnreadResponseSchema>;
+
+/**
+ * Auto-assign: who new tickets of each category go to. A category with
+ * nobody goes to anyone on the support team who is free.
+ */
+export const supportRoutesResponseSchema = z.strictObject({
+  routes: z.array(
+    z.strictObject({
+      category: supportTicketCategorySchema,
+      userIds: z.array(z.uuid()),
+    }),
+  ),
+});
+export type SupportRoutesResponse = z.infer<typeof supportRoutesResponseSchema>;
+
+export const supportRouteParamsSchema = z.object({
+  category: supportTicketCategorySchema,
+});
+
+/** An empty list clears the category. */
+export const updateSupportRouteRequestSchema = z.strictObject({
+  userIds: z.array(z.uuid()).max(20),
+});
+export type UpdateSupportRouteRequest = z.infer<
+  typeof updateSupportRouteRequestSchema
+>;

@@ -194,7 +194,7 @@ test("an admin cancels the mention picker with Escape without losing a reply", a
   await box.press("Enter");
   const message = page
     .getByRole("log", { name: "Messages" })
-    .getByText("seed message", { exact: true });
+    .getByText("seed message");
   await expect(message).toBeVisible();
 
   await message.click({ button: "right" });

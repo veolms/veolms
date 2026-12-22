@@ -11,7 +11,7 @@ import {
 } from "./tasks.ts";
 
 /**
- * The VeoLMS Agent: a chat member anyone talks to in plain words (a photo,
+ * The Veo Agent: a chat member anyone talks to in plain words (a photo,
  * voice note, video or file comes with a caption) to make tasks and support
  * tickets. It decides with Jev (closed questions about the words, no
  * generated text), shows what it understood as a card,
@@ -25,9 +25,16 @@ export const VEO_AGENT_LIMITS = {
   itemsPerMessage: 5,
   titleMax: 200,
   textMax: 10_000,
+  /** A message to a learner. */
+  messageMax: 2_000,
 } as const;
 
-export const veoAgentCardKindSchema = z.enum(["task", "ticket", "ask"]);
+export const veoAgentCardKindSchema = z.enum([
+  "task",
+  "ticket",
+  "ask",
+  "message",
+]);
 export type VeoAgentCardKind = z.infer<typeof veoAgentCardKindSchema>;
 
 export const veoAgentCardStateSchema = z.enum([
@@ -83,9 +90,18 @@ export const veoAgentTicketDraftSchema = z.object({
 });
 export type VeoAgentTicketDraft = z.infer<typeof veoAgentTicketDraftSchema>;
 
+/** A message a team member sends a learner through the agent. */
+export const veoAgentMessageDraftSchema = z.object({
+  kind: z.literal("message"),
+  to: taskPersonSchema,
+  text: z.string(),
+});
+export type VeoAgentMessageDraft = z.infer<typeof veoAgentMessageDraftSchema>;
+
 export const veoAgentDraftSchema = z.discriminatedUnion("kind", [
   veoAgentTaskDraftSchema,
   veoAgentTicketDraftSchema,
+  veoAgentMessageDraftSchema,
 ]);
 export type VeoAgentDraft = z.infer<typeof veoAgentDraftSchema>;
 
@@ -151,6 +167,17 @@ export const veoAgentInfoResponseSchema = z.object({
   /** The agent's AI (Decisions) is switched on and has its key. */
   ready: z.boolean(),
   suggestions: z.array(veoAgentSuggestionSchema),
+  /** Its name and photo; null when not available. */
+  agent: z
+    .object({
+      userId: z.uuid(),
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /** Whether the signed-in person may change its name and photo. */
+  canEditProfile: z.boolean().optional(),
 });
 export type VeoAgentInfoResponse = z.infer<typeof veoAgentInfoResponseSchema>;
 

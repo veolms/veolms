@@ -57,7 +57,12 @@ export function parseSegmentAddress(url: string): SegmentAddress | null {
   try {
     const parsed = new URL(url);
     const parts = parsed.pathname.split("/");
-    const marker = parts.indexOf("transcoded");
+    // A Veo Media key (segmentCache.ts) is `/t/<folder>[.<viewer>]/r<n>/…`.
+    const marker = parts.includes("transcoded")
+      ? parts.indexOf("transcoded")
+      : parts[1] === "t"
+        ? 1
+        : -1;
     if (marker < 0 || parts.length < marker + 4) return null;
     const id = parts[marker + 1];
     const rendition = parts.slice(marker + 2, -1).join("/");

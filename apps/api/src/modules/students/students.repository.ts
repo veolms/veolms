@@ -43,6 +43,7 @@ type UserExpressionBuilder = ExpressionBuilder<
  * "@" is dropped). With `includePhone` a search made only of phone
  * characters also matches the phone number by its digits, so "+91 98765
  * 43210" and "9876543210" both find "+919876543210".
+ * A full UUID matches only the user with that id.
  */
 function studentSearchCondition(
   search: string,
@@ -50,6 +51,10 @@ function studentSearchCondition(
 ) {
   const cleanSearch = search.replace(/^@+/, "").trim();
   if (!cleanSearch) return null;
+  // Cast: the type guard would otherwise narrow the text search below to never.
+  if (isCursorUuid(cleanSearch as unknown)) {
+    return (eb: UserExpressionBuilder) => eb("u.id", "=", cleanSearch);
+  }
   // "%", "_" and "\\" in the search are matched as typed.
   const term = `%${escapeLikePattern(cleanSearch)}%`;
   const phoneDigits = /^[+\d\s().-]+$/.test(cleanSearch)

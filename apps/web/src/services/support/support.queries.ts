@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type {
   SupportAdminListResponse,
   SupportAdminStatsResponse,
+  SupportRoutesResponse,
   SupportTeamResponse,
   SupportTicketDetail,
   SupportTicketListResponse,
@@ -98,6 +99,16 @@ export function useSupportTeam(enabled = true) {
     queryFn: supportService.team,
     enabled,
     staleTime: 60_000,
+  });
+}
+
+/** Who new tickets of each category go to. */
+export function useSupportRoutes() {
+  const account = useAccountKey();
+  return useQuery<SupportRoutesResponse, ApiError>({
+    queryKey: [...supportKeys.routes(), account],
+    queryFn: supportService.routes,
+    ...freshOnEveryVisit,
   });
 }
 

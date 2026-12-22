@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SINGLE_PUT_MAX_BYTES } from "./media.ts";
 
 /**
  * Chat: course groups, team groups and private chats, with WhatsApp's
@@ -106,9 +107,10 @@ export const CHAT_UPLOAD_LEARNER_MAX_BYTES = 200 * 1024 * 1024;
 export const CHAT_UPLOAD_STAFF_MAX_BYTES = 5 * 1024 ** 4;
 /**
  * Files larger than this go up in parts (S3 multipart): one request may
- * carry at most 5 GB, and a large file then survives a dropped part.
+ * carry at most 100 MB behind Cloudflare, and a large file then survives a
+ * dropped part.
  */
-export const CHAT_UPLOAD_MULTIPART_FROM_BYTES = 256 * 1024 * 1024;
+export const CHAT_UPLOAD_MULTIPART_FROM_BYTES = SINGLE_PUT_MAX_BYTES;
 /** The largest file this person may send in this chat. */
 export function chatUploadMaxBytes(isStaff: boolean): number {
   return isStaff ? CHAT_UPLOAD_STAFF_MAX_BYTES : CHAT_UPLOAD_LEARNER_MAX_BYTES;

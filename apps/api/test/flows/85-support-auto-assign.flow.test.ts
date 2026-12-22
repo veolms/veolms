@@ -1,0 +1,244 @@
+/**
+ * Support auto-assign and the Veo Agent's "your ticket is done" message,
+ * through the real API: every new ticket goes to the person set for its
+ * category, and finishing someone's ticket writes to them once in their
+ * chat with the agent.
+ */
+// First: the environment, before the API's config is read below.
+import "./setup/veo-agent-env.ts";
+import "./setup/flow-env.ts";
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { VEO_AGENT_USER_ID } from "@veolms/database";
+
+import { createSupportService } from "../../src/modules/support/support.service.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+  type FlowClient,
+} from "./setup/flow-app.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+const learner = await signedUpLearner(flow, "saauto");
+await flow.database
+  .updateTable("users")
+  .set({ display_name: "Lena Learner" })
+  .where("id", "=", learner.userId)
+  .execute();
+
+// A team member who can answer reports but is not an admin.
+const helper = await signedUpLearner(flow, "saautohelper");
+const roleId = crypto.randomUUID();
+await flow.database
+  .insertInto("roles")
+  .values({ id: roleId, name: `support_${Date.now()}` })
+  .execute();
+for (const key of ["support.read", "support.manage"]) {
+  const permission = await flow.database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "=", key)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("role_permissions")
+    .values({ role_id: roleId, permission_id: permission.id, effect: "allow" })
+    .execute();
+}
+await flow.database
+  .insertInto("user_roles")
+  .values({ user_id: helper.userId, role_id: roleId })
+  .execute();
+await flow.database.deleteFrom("support_routes").execute();
+
+async function report(client: FlowClient, body: object = {}) {
+  const response = await client.post<{ id: string; number: number }>(
+    "/v1/support/tickets",
+    {
+      kind: "problem",
+      category: "video",
+      content: "The lesson video stops",
+      ...body,
+    },
+  );
+  assert.equal(response.status, 201, JSON.stringify(response.body.error));
+  return response.body.data!;
+}
+
+async function assigneeOf(ticketId: string) {
+  const row = await flow.database
+    .selectFrom("support_tickets")
+    .select("assignee_id")
+    .where("id", "=", ticketId)
+    .executeTakeFirstOrThrow();
+  return row.assignee_id;
+}
+
+async function setStatus(ticketId: string, status: string) {
+  const response = await admin.patch(`/v1/support/tickets/${ticketId}`, {
+    status,
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body.error));
+}
+
+/** What the agent wrote to this person about finished tickets. */
+async function agentNews(client: FlowClient) {
+  const opened = await client.post<{ roomId: string }>(
+    "/v1/veo-agent/conversation",
+    {},
+  );
+  assert.equal(opened.status, 200, JSON.stringify(opened.body.error));
+  const response = await client.get<{
+    messages: Array<{ body: string; sender: { id: string } }>;
+  }>(`/v1/chat/rooms/${opened.body.data!.roomId}/messages`);
+  return response.body
+    .data!.messages.filter(
+      (message) =>
+        message.sender.id === VEO_AGENT_USER_ID &&
+        /resolved|planned/u.test(message.body),
+    )
+    .map((message) => message.body);
+}
+
+await test("only support staff see or set the routes, and only staff can be routed to", async () => {
+  assert.equal(
+    (await learner.client.get("/v1/support/admin/routes")).status,
+    403,
+  );
+  const denied = await learner.client.put("/v1/support/admin/routes/video", {
+    userIds: [helper.userId],
+  });
+  assert.equal(denied.status, 403);
+  const outsider = await admin.put("/v1/support/admin/routes/video", {
+    userIds: [learner.userId],
+  });
+  assert.equal(outsider.status, 400);
+  assert.equal(
+    (await admin.put("/v1/support/admin/routes/nothing", { userIds: [] }))
+      .status,
+    400,
+  );
+});
+
+await test("a ticket from the Support page goes to the person set for its category", async () => {
+  const saved = await admin.put("/v1/support/admin/routes/video", {
+    userIds: [helper.userId, helper.userId],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body.error));
+  const listed = await admin.get("/v1/support/admin/routes");
+  assert.deepEqual(listed.body.data, {
+    routes: [{ category: "video", userIds: [helper.userId] }],
+  });
+
+  const ticket = await report(learner.client);
+  assert.equal(await assigneeOf(ticket.id), helper.userId);
+  // They hear of it once: as its assignee, not also as part of the team.
+  const events = await flow.database
+    .selectFrom("outbox_events")
+    .select(["event_type", "payload"])
+    .where("event_type", "in", ["support.assigned", "support.ticket_created"])
+    .execute();
+  const about = events.filter(
+    (event) => (event.payload as { ticketId: string }).ticketId === ticket.id,
+  );
+  const payload = (type: string) =>
+    about.find((event) => event.event_type === type)!.payload as {
+      recipientUserId?: string;
+      recipientUserIds?: string[];
+    };
+  assert.equal(payload("support.assigned").recipientUserId, helper.userId);
+  assert.ok(
+    !payload("support.ticket_created").recipientUserIds!.includes(
+      helper.userId,
+    ),
+  );
+
+  // A team member reporting a problem of their own is fine.
+  const own = await report(helper.client);
+  assert.equal(await assigneeOf(own.id), helper.userId);
+});
+
+await test("with no route it goes to someone on the support team", async () => {
+  const cleared = await admin.put("/v1/support/admin/routes/video", {
+    userIds: [],
+  });
+  assert.deepEqual(cleared.body.data, { routes: [] });
+  const ticket = await report(learner.client);
+  const assignee = await assigneeOf(ticket.id);
+  const team = await admin.get<{ members: Array<{ id: string }> }>(
+    "/v1/support/admin/team",
+  );
+  assert.ok(team.body.data!.members.some((member) => member.id === assignee));
+});
+
+await test("resolving writes to the sender once each time, and their reply reopens", async () => {
+  const ticket = await report(learner.client);
+  await setStatus(ticket.id, "resolved");
+  await setStatus(ticket.id, "resolved");
+  const first = await agentNews(learner.client);
+  assert.equal(first.length, 1);
+  assert.match(
+    first[0]!,
+    new RegExp(
+      `^Hi Lena, your support ticket #${ticket.number} "The lesson video stops" is resolved\\..*/support/${ticket.id}$`,
+      "u",
+    ),
+  );
+
+  const reply = await learner.client.post<{ status: string }>(
+    `/v1/support/tickets/${ticket.id}/messages`,
+    { content: "It still stops" },
+  );
+  assert.equal(reply.body.data!.status, "open");
+
+  // Resolved again, this time with a staff reply.
+  const answered = await admin.post(
+    `/v1/support/tickets/${ticket.id}/messages?as=staff`,
+    { content: "Fixed now", status: "resolved" },
+  );
+  assert.equal(answered.status, 201, JSON.stringify(answered.body.error));
+  assert.equal((await agentNews(learner.client)).length, 2);
+});
+
+await test("planned feedback is told, unless they asked not to be contacted", async () => {
+  const before = (await agentNews(learner.client)).length;
+  const quiet = await report(learner.client, {
+    kind: "feedback",
+    category: "idea",
+    content: "Quiet idea",
+    contactAllowed: false,
+  });
+  await setStatus(quiet.id, "planned");
+  const idea = await report(learner.client, {
+    kind: "feedback",
+    category: "idea",
+    content: "Dark certificates",
+  });
+  await setStatus(idea.id, "planned");
+  const news = await agentNews(learner.client);
+  assert.equal(news.length, before + 1);
+  assert.match(news.at(-1)!, /your idea "Dark certificates" is now planned/u);
+});
+
+await test("finishing your own ticket, or taking it back, writes nothing", async () => {
+  const own = await report(admin, { content: "My own problem" });
+  await setStatus(own.id, "resolved");
+  assert.equal((await agentNews(admin)).length, 0);
+
+  const told: string[] = [];
+  const service = createSupportService({
+    database: flow.database,
+    services: flow.services,
+    onTicketFinished: async (ticket) => void told.push(ticket.id),
+  });
+  const before = (await agentNews(learner.client)).length;
+  const ticket = await report(learner.client);
+  await service.withdrawTicket(learner.userId, ticket.id);
+  assert.deepEqual(told, []);
+  assert.equal((await agentNews(learner.client)).length, before);
+});
+
+await flow.close();

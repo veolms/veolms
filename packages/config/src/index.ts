@@ -940,9 +940,9 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
 
-  // The VeoLMS Agent (tasks and support tickets in plain words, in chat)
+  // The Veo Agent (tasks and support tickets in plain words, in chat)
   /**
-   * Turns the VeoLMS Agent on. Off, its routes answer 404, nobody sees it
+   * Turns the Veo Agent on. Off, its routes answer 404, nobody sees it
    * in Chats, and no message is read. It decides with Jev (the TypeSafe
    * key and on/off in Platform → AI).
    */
@@ -1121,6 +1121,24 @@ const serverConfigSchema = z.object({
   MEDIACONVERT_SECRET_ACCESS_KEY: z.string().optional(),
   MEDIACONVERT_WEBHOOK_URL: z.string().url().optional(),
   MEDIACONVERT_WEBHOOK_SECRET: z.string().optional(),
+
+  /**
+   * Veo Media's API (https://media.example.com, without /v1). With the key
+   * set too, lesson videos upload straight to Veo Media, are encoded there
+   * and play from its delivery server; nothing goes through MEDIACONVERT_*.
+   */
+  VEO_MEDIA_API_URL: z.url().optional(),
+  VEO_MEDIA_API_KEY: z.string().min(1).optional(),
+  /** The Veo Media project's webhook secret; required with the two above. */
+  VEO_MEDIA_WEBHOOK_SECRET: z.string().min(1).optional(),
+  /**
+   * The Veo Media project's playback key id and secret, and its delivery
+   * server (https://delivery.example.com). With all three set, playback
+   * links are signed here, with no call to Veo Media on each play.
+   */
+  VEO_MEDIA_PLAYBACK_KEY_ID: z.string().min(1).optional(),
+  VEO_MEDIA_PLAYBACK_KEY_SECRET: z.string().min(1).optional(),
+  VEO_MEDIA_DELIVERY_URL: z.url().optional(),
 
   /**
    * AWS MediaConvert job template name.
@@ -1595,6 +1613,15 @@ export function loadServerConfig(
     parsed.CODE_CHECK_RUNNER ?? (deployed ? "trust" : "in-process");
   if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
     throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
+  }
+  if (
+    parsed.VEO_MEDIA_API_URL &&
+    parsed.VEO_MEDIA_API_KEY &&
+    !parsed.VEO_MEDIA_WEBHOOK_SECRET
+  ) {
+    throw new Error(
+      "VEO_MEDIA_API_URL and VEO_MEDIA_API_KEY need VEO_MEDIA_WEBHOOK_SECRET (the Veo Media project's webhook secret): without it no video would ever become ready.",
+    );
   }
   if (deployed && codeCheckRunner === "trust" && !trustWarned) {
     trustWarned = true;

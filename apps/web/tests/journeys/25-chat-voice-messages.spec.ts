@@ -97,15 +97,15 @@ test("a double tap on the microphone records one voice message that plays, and l
 
 /**
  * A voice message whose file no browser can open, sent as the app sends
- * any file: like those forwarded on 2 Dec 2026, two recordings shuffled
- * together (here: a WebM header and nothing a decoder can use).
+ * any file: a WebM start, which is all the server checks, and nothing after
+ * it that a decoder can use.
  */
 async function sendBrokenVoiceMessage(page: Page, roomId: string) {
   await page.evaluate(
     async ({ api, roomId }) => {
       const bytes = new Uint8Array(4_000);
-      bytes.set([0x1a, 0x1a, 0x45, 0xdf, 0xa3]);
-      for (let i = 5; i < bytes.length; i += 1) bytes[i] = (i * 37) % 251;
+      bytes.set([0x1a, 0x45, 0xdf, 0xa3]);
+      for (let i = 4; i < bytes.length; i += 1) bytes[i] = (i * 37) % 251;
       const call = async (path: string, body: unknown) => {
         const answer = await fetch(`${api}${path}`, {
           method: "POST",

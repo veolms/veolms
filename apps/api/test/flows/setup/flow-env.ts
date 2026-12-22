@@ -77,3 +77,7 @@ delete process.env.LOCAL_FIXED_OTP;
 delete process.env.TEST_LOGIN_ACCOUNTS;
 delete process.env.PAYMENT_GATEWAY_BY_COUNTRY;
 delete process.env.PAYMENT_TEST_COUNTRY;
+// Veo Media is set up by the tests that use it, with a fake of their own.
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith("VEO_MEDIA_")) delete process.env[name];
+}

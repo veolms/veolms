@@ -3,8 +3,10 @@ import type {
   CreateSupportTicketRequest,
   PinSupportNoteRequest,
   SupportAdminListQuery,
+  SupportTicketCategory,
   SupportTicketViewQuery,
   UpdateSupportMessageRequest,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -115,6 +117,22 @@ export function createSupportController({
     return await service.listTeam(request.user!.id);
   }
 
+  async function listRoutes() {
+    return await service.listRoutes();
+  }
+
+  async function setRoute(
+    request: FastifyRequest<{
+      Params: { category: SupportTicketCategory };
+      Body: UpdateSupportRouteRequest;
+    }>,
+  ) {
+    return await service.setRoute(
+      request.params.category,
+      request.body.userIds,
+    );
+  }
+
   async function listForStaff(
     request: FastifyRequest<{ Querystring: SupportAdminListQuery }>,
   ) {
@@ -188,6 +206,8 @@ export function createSupportController({
     pinNote,
     deleteMessage,
     listTeam,
+    listRoutes,
+    setRoute,
     listForStaff,
     statsForStaff,
     uploadAttachment,

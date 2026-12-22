@@ -58,6 +58,10 @@ export type {
   VideoEngineFactory,
   VideoPlayerHandle,
 } from "./react/PlayerRoot";
+export type {
+  PlayerHapticEffect,
+  PlayerHapticHandler,
+} from "./react/playerHaptics";
 export { PlayerChromePreview } from "./react/PlayerChromePreview";
 export type { PlayerChromePreviewProps } from "./react/PlayerChromePreview";
 export { PlayerMedia } from "./react/PlayerMedia";

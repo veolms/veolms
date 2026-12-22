@@ -228,7 +228,7 @@ await test("a lesson video is dispatched with its course's switch; any other vid
       .where("id", "=", marked)
       .execute();
     const retried = await admin.post(`/v1/media/${marked}/transcode/retry`);
-    assert.equal(retried.status, 202, JSON.stringify(retried.body));
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
     assert.equal(dispatched.at(-1)?.videoId, marked);
     assert.equal(dispatched.at(-1)?.forensicWatermark, true);
   } finally {

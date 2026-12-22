@@ -11,7 +11,7 @@ import type {
 } from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { IconTile } from "../../components/lesson-editor/IconTile";
-import { mediaService } from "../../services/media";
+import { uploadMediaFile } from "../../services/media";
 import {
   LessonResourceIcon,
   lessonResourceGlyph,
@@ -84,33 +84,20 @@ export function LessonResourceManager({
     setUploadProgress(0);
 
     try {
-      const contentType = file.type || "application/octet-stream";
-      const presigned = await mediaService.presignMediaUpload({
-        filename: file.name,
-        contentType,
-        fileSize: file.size,
-        type: "document",
-        visibility: "protected",
-      });
-
-      await mediaService.uploadFileToPresignedUrl(
-        presigned.uploadUrl,
+      const mediaAssetId = await uploadMediaFile(
+        {
+          filename: file.name,
+          contentType: file.type || "application/octet-stream",
+          fileSize: file.size,
+          type: "document",
+          visibility: "protected",
+        },
         file,
         ({ percent }) => setUploadProgress(percent),
       );
 
-      const confirmation = await mediaService.confirmUpload(
-        presigned.mediaAssetId,
-      );
-      if (
-        confirmation.status !== "uploaded" &&
-        confirmation.status !== "ready"
-      ) {
-        throw new Error("The uploaded resource could not be verified.");
-      }
-
       const created = await onCreateResource({
-        mediaAssetId: presigned.mediaAssetId,
+        mediaAssetId,
         title: truncateResourceTitle(file.name),
       });
       onResourceAdded(toLessonResourceItem(created, file));

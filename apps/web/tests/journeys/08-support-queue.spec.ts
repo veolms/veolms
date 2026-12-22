@@ -39,6 +39,12 @@ test("staff assign a report, change its status and work its notes", async ({
 
   await context.clearCookies();
   await academy.signInAsAdmin();
+  // A new report is assigned by itself; the picker is tried from nobody.
+  const unassigned = await context.request.patch(
+    `${API_URL}/support/tickets/${ticket.id}`,
+    { data: { assigneeId: null } },
+  );
+  expect(unassigned.status()).toBe(200);
   await page.goto(`/support-inbox?ticket=${ticket.id}`);
 
   const panel = page.locator('[aria-label="Report details"]');

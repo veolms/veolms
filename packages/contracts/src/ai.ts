@@ -314,7 +314,7 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
  */
 export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
 /**
- * The model behind the VeoLMS Agent's decisions (category, priority, who):
+ * The model behind the Veo Agent's decisions (category, priority, who):
  * Jev, which answers closed questions about a text and writes none. Uses
  * the same TypeSafe key as Written answers.
  */

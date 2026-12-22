@@ -30,6 +30,7 @@ import {
 } from "./loadRequestEquality";
 import { PlayerController } from "./PlayerController";
 import type { VideoPlayerEventListener } from "./playerEvents";
+import type { PlayerHapticHandler } from "./playerHaptics";
 import type { PlayerSnapshot } from "./playerState";
 import { usePlayerZoomGestures } from "../hooks/usePlayerZoomGestures";
 import {
@@ -134,6 +135,12 @@ export interface PlayerRootProps extends Omit<
    * between renders.
    */
   systemVolume?: PlayerSystemVolume;
+  /**
+   * Plays the player's haptic feedback (subtitles picked up, zoom passing
+   * or snapping to fill), for a page that has its own (a native app's).
+   * Left out, the player uses the browser's vibration.
+   */
+  onHaptic?: PlayerHapticHandler;
 }
 
 function assignRef<Value>(
@@ -201,6 +208,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       onWakeLockChange,
       onBrightnessChange,
       systemVolume,
+      onHaptic,
       className,
       style,
       ...containerProps
@@ -262,6 +270,10 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       if (!zoomEnabled) controller.resetZoom();
     }, [controller, zoomEnabled]);
     usePlayerSystemBrightness(controller, systemBrightness);
+    useEffect(() => {
+      controller.setHapticHandler(onHaptic ?? null);
+      return () => controller.setHapticHandler(null);
+    }, [controller, onHaptic]);
     const controlsHiddenAtPointerDownRef = useRef(false);
     const lifecycleVersionRef = useRef(0);
     const autoPlayRef = useRef(autoPlay);

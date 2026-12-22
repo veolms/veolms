@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ChatMessage, TaskDetailResponse } from "@veolms/contracts";
+import type {
+  ChatMessage,
+  TaskDetailResponse,
+  TaskListResponse,
+} from "@veolms/contracts";
 import { grantPlatformRole } from "@veolms/database";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
@@ -16,6 +20,7 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -172,9 +177,26 @@ await test("a forward re-assigns the one task and leaves a card in the new perso
   }
   assert.ok(bobCyRoomId, "Cy has the card");
 
+  // Two instructors may write to each other in private only when they share a
+  // course whose group allows it.
+  const shared = await createCourse(flow, {
+    title: "Doorway course",
+    pricing: "free",
+  });
+  for (const person of [bob, cy]) await enrollForFree(person.client, shared);
+  const group = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${shared.id}/room`),
+  );
+  ok(
+    await admin.patch(`/v1/chat/rooms/${group.room.id}/settings`, {
+      directMessagesAllowed: true,
+    }),
+  );
+
   // Also add an open task created directly in Bob-Cy's chat: total should be 2.
   const directMsg = ok<{ message: ChatMessage }>(
     await bob.client.post(`/v1/chat/rooms/${bobCyRoomId}/messages`, {
+      clientId: crypto.randomUUID(),
       body: "Fix the thumbnail",
     }),
     201,
@@ -197,11 +219,11 @@ await test("a forward re-assigns the one task and leaves a card in the new perso
   };
   assert.equal(await countInBobCy(), 2, "1 existing + 1 forwarded = 2");
 
-  const roomTasks = ok<{ tasks: Array<{ id: string }> }>(
-    await ann.client.get(`/v1/tasks?scope=team&roomId=${bobCyRoomId}`),
+  const roomTasks = ok<TaskListResponse>(
+    await admin.get(`/v1/tasks?scope=team&roomId=${bobCyRoomId}`),
   );
-  assert.ok(roomTasks.tasks.some((t) => t.id === made.task.id));
-  assert.ok(roomTasks.tasks.some((t) => t.id === second.task.id));
+  assert.ok(roomTasks.items.some((t) => t.id === made.task.id));
+  assert.ok(roomTasks.items.some((t) => t.id === second.task.id));
 
   // Finishing the forwarded task brings Bob-Cy's count back to 1.
   ok(await cy.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));

@@ -4,8 +4,10 @@ import test from "node:test";
 import {
   findDueDate,
   makeTitle,
+  messageRequest,
   splitItems,
   withoutCommand,
+  withoutIntro,
   withoutSpan,
 } from "./veo-agent.text.ts";
 
@@ -38,6 +40,41 @@ void test("the command words and the name come off the title", () => {
   assert.ok(long.length <= 91 && long.endsWith("…"));
 });
 
+void test("only the command and a name leaves no title", () => {
+  for (const text of [
+    "create this task for bhupesh",
+    "please add this as a task for bhupesh",
+  ]) {
+    assert.equal(makeTitle(withoutSpan(withoutCommand(text), "bhupesh")), "");
+  }
+});
+
+void test("who to send to, and what to say", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "Tell Rahul Sharma that his video is fixed",
+      "Rahul Sharma",
+      "Your video is fixed",
+    ],
+    ["message @rahul: your refund is done", "@rahul", "Your refund is done"],
+    ["Please let Ann know that class is at 5", "Ann", "Class is at 5"],
+    ["send a message to a.b@x.com saying hi", "a.b@x.com", "Hi"],
+    ["send Rahul a message: hello", "Rahul", "Hello"],
+    ["tell rahul his video is fixed", "rahul", "Your video is fixed"],
+    ["message Rahul Sharma", "Rahul Sharma", ""],
+  ];
+  for (const [text, to, body] of cases) {
+    assert.deepEqual(messageRequest(text), { to, body }, text);
+  }
+  for (const other of [
+    "the video will not play",
+    "send these to support",
+    "let me explain: it is broken",
+  ]) {
+    assert.equal(messageRequest(other), null, other);
+  }
+});
+
 void test("due days: words, weekdays, dates", () => {
   assert.equal(findDueDate("do it tomorrow", TODAY), "2026-12-20");
   assert.equal(findDueDate("by Monday please", TODAY), "2026-12-21");
@@ -49,4 +86,16 @@ void test("due days: words, weekdays, dates", () => {
   assert.equal(findDueDate("2026-12-31", TODAY), "2026-12-31");
   assert.equal(findDueDate("30 feb", TODAY), null);
   assert.equal(findDueDate("no day here", TODAY), null);
+});
+
+void test("a report loses the quick button's opening, never all its words", () => {
+  assert.equal(
+    withoutIntro("I have a feature idea: add dark mode"),
+    "Add dark mode",
+  );
+  assert.equal(withoutIntro("I have a problem:"), "I have a problem:");
+  assert.equal(
+    withoutIntro("I have a problem with sound"),
+    "I have a problem with sound",
+  );
 });
