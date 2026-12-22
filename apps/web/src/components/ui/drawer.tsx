@@ -436,10 +436,13 @@ function DrawerContent({
           {showSwipeHandle && (
             <DrawerSwipeHandle className={swipeHandleClassName} />
           )}
+          {/* No `group-data-swiping` class here: such a rule restyles the whole
+              sheet at every touch and release. Touch never selects the sheet's
+              text (bar what is typed), mouse does. */}
           <DrawerPrimitive.Content
             data-slot="drawer-content"
             className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-120 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none",
+              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-120 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 pointer-coarse:select-none pointer-coarse:[&_:is(input,textarea,[contenteditable])]:select-text",
             )}
           >
             {children}
