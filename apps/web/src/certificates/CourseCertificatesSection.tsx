@@ -11,8 +11,7 @@ import { Link } from "react-router";
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { SidePanel } from "../components/SidePanel";
-import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { SidePanel, useSidePanel } from "../components/SidePanel";
 import { useBesidePanel } from "../courses/course-edit/besidePanel";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
@@ -54,14 +53,7 @@ export function CourseCertificatesSection({
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
-  const panelVariant = useSidePanelVariant();
   useBesidePanel(issuing);
-  // The editor allows no address for the panel, so Back closes it as it does
-  // a pop-up. Narrower, the panel sees to that itself.
-  useBackDismiss({
-    open: issuing && panelVariant === "desktop",
-    onDismiss: () => setIssuing(false),
-  });
   const [frame, setFrame] = useState<Element | null>(null);
   const findFrame = useCallback(
     (section: HTMLElement | null) =>
@@ -317,7 +309,9 @@ export function CourseCertificatesSection({
               onReopen={() => setIssuing(true)}
               noun="certificate"
               storageKey="veolms-certificate-panel-width"
+              wideList
             >
+              <CloseOnBack open={issuing} onDismiss={() => setIssuing(false)} />
               <IssueCertificateForm
                 courseId={courseId}
                 onIssued={(name) =>
@@ -350,4 +344,20 @@ export function CourseCertificatesSection({
       />
     </section>
   );
+}
+
+/**
+ * The editor allows no address for the panel, so Back closes it as it does a
+ * pop-up. Where the panel lies over the page, it sees to that itself.
+ */
+function CloseOnBack({
+  open,
+  onDismiss,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+}) {
+  const { variant } = useSidePanel();
+  useBackDismiss({ open: open && variant === "desktop", onDismiss });
+  return null;
 }
