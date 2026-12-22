@@ -287,7 +287,7 @@ export function createSupportService({
               ticketNumber: Number(ticket.number),
               ticketKind: kind,
               ticketTitle: title.slice(0, 200),
-              assignedByName: "Veo Agent",
+              assignedByName: "Veo",
             },
           });
         }

@@ -827,7 +827,7 @@ let lenaRoom = "";
 await test("a learner is greeted by name, helped with a how-to and told their tickets", async () => {
   lenaRoom = await openChat(lena.client);
   const [welcome] = await agentSaid(lena.client, lenaRoom);
-  assert.match(welcome!, /^Hi Lena, I'm Veo Agent, your support bot\./);
+  assert.match(welcome!, /^Hi Lena, I'm Veo, your support bot\./);
   await hears(lena.client, lenaRoom, "hello", /Hi Lena, how may I help you/);
   await hears(
     lena.client,
