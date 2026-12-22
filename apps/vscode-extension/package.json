@@ -108,6 +108,11 @@
         "category": "VeoLMS"
       },
       {
+        "command": "veolms.makeFolder",
+        "title": "Make your practice folder",
+        "category": "VeoLMS"
+      },
+      {
         "command": "veolms.showTips",
         "title": "Show tips again",
         "category": "VeoLMS"

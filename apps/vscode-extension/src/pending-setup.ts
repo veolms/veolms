@@ -13,7 +13,8 @@ export type PendingSetup =
       /** The account that asked: another one signed in later does not inherit it. */
       account: string;
     }
-  | { kind: "examples"; site: string; courseId: string; lessonId: string }
+  /** The practice folder was made from Get started: that page comes back. */
+  | { kind: "start" }
   | {
       kind: "lab";
       site: string;

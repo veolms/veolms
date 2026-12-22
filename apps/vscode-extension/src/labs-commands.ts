@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
@@ -32,6 +33,7 @@ import {
 } from "./offline-pack.ts";
 import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
+import { makePracticeFolder } from "./practice-folder.ts";
 import { refreshServerHistory } from "./server-history.ts";
 import {
   hasLabs,
@@ -161,20 +163,46 @@ export function createLabs(deps: LabsDeps) {
         : "The lab could not be set up. Check your connection, then try again.",
     );
 
-  /** The folder labs go in; with none open, offers Open Folder… and carries on after the reload. */
+  /** Opening a folder reloads the window: the request is saved first. */
+  async function openFolderFor(action: PendingSetup, folder: vscode.Uri) {
+    await pending.set(action, folder.fsPath);
+    await vscode.commands.executeCommand("vscode.openFolder", folder);
+  }
+
+  const openPracticeFolder = async (action: PendingSetup) =>
+    openFolderFor(
+      action,
+      vscode.Uri.file(await makePracticeFolder(homedir(), FLAVOUR.displayName)),
+    );
+
+  /** Get started's "Make it for me". */
+  async function makeFolder(): Promise<void> {
+    if (folderPaths().length > 0)
+      return showInfo("You already have a folder open. Your labs go there.");
+    try {
+      await openPracticeFolder({ kind: "start" });
+    } catch (error) {
+      showError(reason(error));
+    }
+  }
+
+  /** The folder labs go in; with none open, offers to make or choose one and carries on after the reload. */
   async function pickRoot(
     site: string,
     courseId: string,
     action: PendingSetup,
-    message = `Open a folder for your ${FLAVOUR.displayName} practice`,
   ): Promise<string | undefined> {
     const paths = folderPaths();
     if (paths.length === 0) {
+      const make = "Make it for me";
+      const choose = "Choose a folder";
       const choice = await vscode.window.showInformationMessage(
-        message,
-        "Open Folder…",
+        "Your labs need a folder on this computer. VS Code will ask if you trust it. It is your own folder, so choose Yes.",
+        make,
+        choose,
       );
-      if (!choice) return undefined;
+      if (choice === make) await openPracticeFolder(action);
+      if (choice !== choose) return undefined;
       const [picked] =
         (await vscode.window.showOpenDialog({
           canSelectFolders: true,
@@ -183,9 +211,7 @@ export function createLabs(deps: LabsDeps) {
           openLabel: "Open Folder",
         })) ?? [];
       // Cancel saves nothing: another window must not pick the request up.
-      if (!picked) return undefined;
-      await pending.set(action, picked.fsPath);
-      await vscode.commands.executeCommand("vscode.openFolder", picked);
+      if (picked) await openFolderFor(action, picked);
       return undefined;
     }
     if (paths.length === 1) return paths[0];
@@ -591,7 +617,6 @@ export function createLabs(deps: LabsDeps) {
       else fail(error);
     }
   }
-  let askedForFolder = false;
 
   /** The folder this course was set up in on this computer, while that folder is still open. */
   function setupRoot(site: string, courseId: string): string | undefined {
@@ -611,7 +636,7 @@ export function createLabs(deps: LabsDeps) {
 
   /**
    * A quiz was opened: put the code examples of its notes in a folder. With no
-   * folder open, asks once per window to open one; never a prompt otherwise.
+   * folder open, nothing happens: no question during a quiz.
    */
   async function makeExamples(args: {
     site: string;
@@ -619,6 +644,7 @@ export function createLabs(deps: LabsDeps) {
     lessonId: string;
   }): Promise<void> {
     try {
+      if (folderPaths().length === 0) return;
       const { site, courseId, lessonId } = args;
       const outline = await model.outline(site, courseId);
       if (!hasLabs(outline)) return;
@@ -628,17 +654,6 @@ export function createLabs(deps: LabsDeps) {
       const lesson = section?.lessons.find((l) => l.id === lessonId);
       if (!section || !lesson || lesson.locked || !lesson.quizAssignmentId)
         return;
-      if (folderPaths().length === 0) {
-        if (askedForFolder) return;
-        askedForFolder = true;
-        await pickRoot(
-          site,
-          courseId,
-          { kind: "examples", site, courseId, lessonId },
-          "Open a folder to get this quiz's code examples as files.",
-        );
-        return;
-      }
       const made = await serial(() =>
         setup.ensureExamples(
           site,
@@ -713,6 +728,7 @@ export function createLabs(deps: LabsDeps) {
         ? downloadSectionOf(node.site, node.courseId, node.section.id)
         : Promise.resolve(),
     openLab,
+    makeFolder,
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
@@ -834,8 +850,10 @@ export function createLabs(deps: LabsDeps) {
             action.courseId,
             action.sectionId,
           );
-      } else if (action.kind === "examples") await makeExamples(action);
-      else {
+      } else if (action.kind === "start")
+        await vscode.commands.executeCommand(id("getStarted"));
+      // Anything else is from an older version: taken above, and dropped.
+      else if (action.kind === "lab") {
         const { site, courseId, lessonId, assignmentId } = action;
         await openLab({ site, courseId, lessonId, assignmentId });
       }

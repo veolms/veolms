@@ -103,7 +103,7 @@ function paused(): vscode.Disposable {
       getTreeItem: (item) => item,
     }),
     vscode.window.registerUriHandler({ handleUri: say }),
-    ...["signIn", "continue", "getStarted"].map((name) =>
+    ...["signIn", "continue", "getStarted", "makeFolder"].map((name) =>
       vscode.commands.registerCommand(id(name), say),
     ),
     {
@@ -923,7 +923,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   }
   syncLive();
   labs.updateRunnable();
-  void labs.resume();
   void labs.syncAll();
   void labs.flushAttempts();
   void labs.reaskChecking();
@@ -1026,6 +1025,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         `${context.extension.id}#${id("start")}`,
       ),
     ),
+    vscode.commands.registerCommand(id("makeFolder"), labs.makeFolder),
     vscode.commands.registerCommand(id("signOut"), signOut),
 
     vscode.commands.registerCommand(id("refresh"), () => {
@@ -1112,6 +1112,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       ),
     ),
   );
+  // After the commands are registered: a resumed request can run one of them.
+  void labs.resume();
 }
 
 /** Set while activated, so deactivate can stop the learner's server. */

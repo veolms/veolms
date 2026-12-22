@@ -33,6 +33,14 @@ describe("pending setup", () => {
     assert.equal(t.pending.take([PICKED]), undefined);
   });
 
+  it("a start request is taken once by the window that opens the folder", async () => {
+    const t = setup();
+    await t.pending.set({ kind: "start" }, PICKED);
+    assert.equal(t.pending.take(["/other"]), undefined);
+    assert.deepEqual(t.pending.take([PICKED]), { kind: "start" });
+    assert.equal(t.pending.take([PICKED]), undefined);
+  });
+
   it("is taken by a window whose workspace holds the picked folder", async () => {
     const t = setup();
     await t.pending.set(action, "/work/practice/labs");
