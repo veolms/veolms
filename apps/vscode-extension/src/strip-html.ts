@@ -384,6 +384,10 @@ export function stripHtml(
       score = `<div class="score"><b>${passed} of ${total}</b><span>checks passed</span></div>
 <div class="bar${model.win ? " win" : ""}" aria-label="${passed} of ${total} checks passed">${segs}</div>
 ${line}`;
+    } else if (state.phase === "stopped") {
+      score = `<div class="sent wait">${WARN}${esc(state.message)}</div>`;
+      if (state.link)
+        score += `\n<div class="dim">${esc(`${state.link.label}: ${state.link.url}`)}</div>`;
     } else if (newest) {
       // The server's count once it has answered: after a reload it still says what ProCodrr found.
       const { passed, total } = newest.server ?? newest;

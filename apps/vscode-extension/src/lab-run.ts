@@ -50,6 +50,15 @@ export function folderOf(
   return best;
 }
 
+/** Why a run cannot go on, with the way out when there is one. */
+export class RunStopped extends Error {
+  readonly link?: { label: string; url: string };
+  constructor(message: string, link?: { label: string; url: string }) {
+    super(message);
+    this.link = link;
+  }
+}
+
 export type NodeCheck =
   { ok: true } | { ok: false; message: string; link?: string };
 
@@ -65,7 +74,7 @@ export async function checkNode(
     return {
       ok: false,
       message:
-        "Node.js was not found. Install it from nodejs.org, then press Run again.",
+        "Node.js is not on this computer yet. Install it, then close and reopen VS Code.",
       link: "https://nodejs.org",
     };
   }

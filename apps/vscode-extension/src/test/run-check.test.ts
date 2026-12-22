@@ -12,7 +12,7 @@ import { ApiError, WrongAccountError } from "../api.ts";
 import { mayMove, type Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
-import { showLab } from "../lab-run.ts";
+import { checkNode, RunStopped, showLab } from "../lab-run.ts";
 import { createOutbox } from "../outbox.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
@@ -113,6 +113,7 @@ function setup(
   const reports: Array<[number, number]> = [];
   let cleared = 0;
   const refreshed: string[] = [];
+  const revealed: string[] = [];
   const stateWrites: unknown[][] = [];
   const bar = {
     text: "",
@@ -221,6 +222,10 @@ function setup(
       },
     } as never,
     harness: "/h/check-harness.js",
+    reveal: async (file: string) => {
+      calls.push("reveal");
+      revealed.push(file);
+    },
     nodePath: opts.nodePath ?? (async () => "node"),
     saveFiles: async () => void calls.push("save"),
     readFiles: async () => [{ path: "main.js", content: "x" }],
@@ -270,6 +275,7 @@ function setup(
     timers,
     timerMs,
     refreshed,
+    revealed,
     stateWrites,
     reports,
     cleared: () => cleared,
@@ -515,7 +521,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, []);
+    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
     assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
@@ -528,7 +534,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, []);
+    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
     assert.ok(t.written.includes("Node.js is missing."));
     assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
@@ -556,7 +562,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     await rc.run(lab("function"), "/f");
     assert.equal(t.bar.text, "$(error) Could not run the checks");
     assert.ok(!t.calls.includes("hide"));
-    assert.equal(seen.at(-1)![1], "idle");
+    assert.equal(seen.at(-1)![1], "stopped");
   });
 
   it("the status bar shows only the lab whose result it holds", async () => {
@@ -567,6 +573,132 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     rc.showStatusFor(keyOf(OTHER));
     rc.showStatusFor(keyOf(ID));
     assert.deepEqual(t.calls, ["hide", "show"]);
+  });
+});
+
+const NO_NODE =
+  "Node.js is not on this computer yet. Install it, then close and reopen VS Code.";
+/** What labs-commands.ts throws when `node --version` fails. */
+const noNode = async (): Promise<string> => {
+  const check = await checkNode(
+    { exec: () => Promise.reject(new Error("ENOENT")) },
+    "main.js",
+  );
+  assert.ok(!check.ok);
+  throw new RunStopped(check.message, {
+    label: "Download Node.js",
+    url: check.link!,
+  });
+};
+const BROKEN = async () => ({ results: [], durationMs: 1, error: "boom" });
+
+describe("a run stays in the Lab tab", () => {
+  it("a run never shows the terminal by itself", async () => {
+    for (const kind of ["function", "node"] as const) {
+      const t = setup({ kind });
+      await createRunCheck(t.deps).run(lab(kind), "/f");
+      assert.equal(t.attemptsAdded.length, 1);
+      assert.ok(!t.calls.includes("terminal.show"), kind);
+    }
+  });
+
+  it("no Node.js: the lab is stopped with the way to get it", async () => {
+    const t = setup({ nodePath: noNode });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen.at(-1), {
+      phase: "stopped",
+      message: NO_NODE,
+      link: { label: "Download Node.js", url: "https://nodejs.org" },
+    });
+    assert.ok(t.written.includes(NO_NODE));
+  });
+
+  it("the checks cannot be read: stopped with the reason", async () => {
+    const t = setup({ suite: false });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen, [{ phase: "stopped", message: NOT_DOWNLOADED }]);
+  });
+
+  it("the program does not start: stopped with the checker's error", async () => {
+    const t = setup({ kind: "node" });
+    (t.deps as any).runChecks = BROKEN;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("node"), "/f");
+    assert.deepEqual(seen.at(-1), { phase: "stopped", message: "boom" });
+    assert.ok(t.written.includes("boom"));
+  });
+
+  it("another account signed in meanwhile: no stopped state reaches it", async () => {
+    for (const [why, opts, extra] of [
+      ["checks", { suite: false }, {}],
+      ["node", { nodePath: noNode }, {}],
+      ["checker", {}, { runChecks: BROKEN }],
+    ] as const) {
+      const t = setup(opts);
+      let who = "acct-A";
+      Object.assign(t.deps as object, extra, {
+        saveFiles: async () => void (who = "acct-B"),
+      });
+      (t.deps as any).api.account = async () => who;
+      const rc = createRunCheck(t.deps);
+      const seen = states(rc);
+      await rc.run(lab("function"), "/f");
+      assert.ok(!seen.some((s) => s.phase === "stopped"), why);
+    }
+  });
+
+  it("why a run stopped leaves the screen when another account signs in", async () => {
+    const t = setup({ suite: false });
+    let who = "acct-A";
+    (t.deps as any).api.account = async () => who;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    who = "acct-B";
+    await rc.accountChanged(SITE);
+    assert.deepEqual(seen.at(-1), { phase: "idle" });
+  });
+
+  it("a stop hides the last lab's result from the status bar", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    (t.deps as any).nodePath = noNode;
+    const seen = phases(rc);
+    await rc.run(lab("function", OTHER), "/g");
+    assert.equal(seen.at(-1)![1], "stopped");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
+    t.calls.length = 0;
+    rc.showStatusFor(keyOf(ID));
+    assert.deepEqual(t.calls, ["hide"]);
+  });
+
+  it("a run brings its lab into view when it starts", async () => {
+    for (const [opts, first] of [
+      [{}, "running"],
+      [{ nodePath: noNode }, "stopped"],
+    ] as const) {
+      const t = setup(opts);
+      const rc = createRunCheck(t.deps);
+      rc.onState((e) => t.calls.push(e.state.phase));
+      await rc.run(lab("function"), "/f");
+      assert.deepEqual(t.revealed, [join("/f", "main.js")]);
+      assert.ok(t.calls.indexOf("reveal") < t.calls.indexOf(first), first);
+    }
+  });
+
+  it("a lab that cannot be brought into view is still checked", async () => {
+    const t = setup();
+    (t.deps as any).reveal = async () => {
+      throw new Error("no editor");
+    };
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.equal(t.attemptsAdded.length, 1);
   });
 });
 

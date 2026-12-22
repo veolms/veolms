@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { join } from "node:path";
 
 import {
   runChecks as realRunChecks,
@@ -26,6 +27,7 @@ import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
 import type { LabState } from "./lab-state.ts";
+import type { RunStopped } from "./lab-run.ts";
 import { loadSuite, pickKnown, type SuiteStore } from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
 import { functionLine } from "./jump-target.ts";
@@ -33,6 +35,11 @@ import { functionLine } from "./jump-target.ts";
 export type RunState =
   | { phase: "idle" }
   | { phase: "running"; done: number; total: number }
+  | {
+      phase: "stopped";
+      message: string;
+      link?: { label: string; url: string };
+    }
   | {
       phase: "finished";
       attempt: Attempt;
@@ -79,6 +86,8 @@ export interface RunCheckDeps {
   showing?(lab: TerminalLab): void;
   harness: string;
   nodePath(): Promise<string>;
+  /** The lab a run is for comes into view. */
+  reveal(entryFile: string): Promise<void>;
   saveFiles(folder: string): Promise<void>;
   readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
   statusBar: {
@@ -135,6 +144,12 @@ export function createRunCheck(deps: RunCheckDeps) {
   const listeners = new Set<Parameters<StateEvent>[0]>();
   const emit = (labKey: string, state: RunState) =>
     listeners.forEach((l) => l({ labKey, state }));
+  // Labs showing why their run stopped: that too leaves with the account.
+  const stops = new Set<string>();
+  const stop = (labKey: string, message: string, link?: RunStopped["link"]) => {
+    stops.add(labKey);
+    emit(labKey, { phase: "stopped", message, ...(link && { link }) });
+  };
   const check = deps.runChecks ?? realRunChecks;
   let current: AbortController | undefined;
   // The newest run of each lab, so an older run never ends a newer run's state.
@@ -451,7 +466,8 @@ export function createRunCheck(deps: RunCheckDeps) {
         update();
         return true;
       };
-      deps.terminal.show();
+      // A lab that cannot be brought into view is still checked.
+      await deps.reveal(join(folder, lab.entry)).catch(() => {});
       await deps.saveFiles(folder);
       if (signal.aborted) return;
       let suite;
@@ -463,9 +479,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         );
       } catch (error) {
         if (signal.aborted) return;
+        const { message } = error as Error;
         await display(() => {
           deps.terminal.clear();
-          say((error as Error).message);
+          say(message);
+          stop(labKey, message);
         });
         return;
       }
@@ -476,9 +494,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         node = await deps.nodePath();
       } catch (error) {
         if (signal.aborted) return;
+        const { message, link } = error as RunStopped;
         await display(() => {
           deps.terminal.clear();
-          say((error as Error).message);
+          say(message);
+          stop(labKey, message, link);
         });
         return;
       }
@@ -537,6 +557,8 @@ export function createRunCheck(deps: RunCheckDeps) {
           deps.statusBar.text = "$(error) Could not run the checks";
           keepBar = true;
           say(report.error!);
+          stop(labKey, report.error!);
+          finished = true; // the reason stays: it is not replaced by "idle"
         });
         return;
       }
@@ -673,6 +695,11 @@ export function createRunCheck(deps: RunCheckDeps) {
     for (const labKey of [...owners.keys()])
       if (mine(labKey) && labKey !== keep) {
         owners.delete(labKey);
+        emit(labKey, { phase: "idle" });
+      }
+    for (const labKey of [...stops])
+      if (mine(labKey)) {
+        stops.delete(labKey);
         emit(labKey, { phase: "idle" });
       }
     for (const [labKey, entry] of [...shown])

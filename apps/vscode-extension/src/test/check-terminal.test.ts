@@ -18,6 +18,7 @@ describe("check terminal", () => {
       const core = createPtyCore();
       let out = "";
       core.onData((s) => (out += s));
+      core.opened();
       const t0 = Date.now();
       const p = core.runProgram({
         node: process.execPath,
@@ -74,6 +75,7 @@ describe("check terminal", () => {
       const core = createPtyCore();
       let out = "";
       core.onData((s) => (out += s));
+      core.opened();
       core.handleInput("zz\x7f\x03");
       assert.equal(out, "", "nothing echoed with no program");
       const p = core.runProgram({
@@ -102,6 +104,7 @@ describe("check terminal", () => {
       let out = "";
       let interrupted = 0;
       core.onData((s) => (out += s));
+      core.opened();
       core.onInterrupt(() => interrupted++);
       const t0 = Date.now();
       const p = core.runProgram({
@@ -122,6 +125,18 @@ describe("check terminal", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+  it("lines written before the terminal opens come out in order when it opens", () => {
+    const core = createPtyCore();
+    let out = "";
+    core.onData((s) => (out += s));
+    core.write(["a"]);
+    core.write(["b"]);
+    assert.equal(out, "");
+    core.opened();
+    assert.equal(out, "a\r\nb\r\n");
+    core.write(["c"]);
+    assert.equal(out, "a\r\nb\r\nc\r\n");
   });
   it("findLinks matches only listed files", () => {
     const links = findLinks("x server.js:10 and other.js:3", ["server.js"]);

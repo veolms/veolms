@@ -21,7 +21,7 @@ export interface FocusDeps {
   /** The workspace folders of this window. */
   folders(): string[];
   status: { show(): void; hide(): void };
-  /** Shows our terminal and the strip without taking focus from the editor. */
+  /** Shows the strip without taking focus from the editor. */
   reveal(): Promise<void>;
 }
 

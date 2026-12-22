@@ -84,7 +84,7 @@ describe("checkNode", () => {
       {
         ok: false,
         message:
-          "Node.js was not found. Install it from nodejs.org, then press Run again.",
+          "Node.js is not on this computer yet. Install it, then close and reopen VS Code.",
         link: "https://nodejs.org",
       },
     ));

@@ -84,7 +84,7 @@ describe("running a question's code", () => {
     const t = await setup({ node: () => Promise.reject(new Error("no")) });
     await runQuizCode(t.deps, QUIZ, code, "Question 1.js", t.signal);
     assert.equal(t.problems.length, 1);
-    assert.match(t.problems[0]!, /Node\.js was not found/);
+    assert.match(t.problems[0]!, /Node\.js is not on this computer yet/);
     assert.ok(!t.calls.includes("run"));
   });
 

@@ -17,6 +17,7 @@ import {
   folderOf,
   isRunnable,
   runCommand,
+  RunStopped,
   showLab,
   UNSAFE_NAME,
 } from "./lab-run.ts";
@@ -537,7 +538,11 @@ export function createLabs(deps: LabsDeps) {
 
   const nodeAt = async (file: string) => {
     const check = await checkNode({ exec: nodeVersion }, file);
-    if (!check.ok) throw new Error(check.message);
+    if (!check.ok)
+      throw new RunStopped(
+        check.message,
+        check.link ? { label: "Download Node.js", url: check.link } : undefined,
+      );
     return "node";
   };
   const runCheckNow = createRunCheck({

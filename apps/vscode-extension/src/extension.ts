@@ -379,6 +379,32 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     onRefused: async (labKey, attemptId, author) =>
       (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
   });
+  /** The Lab panel comes up, and the keyboard goes back to the code. */
+  const showStrip = async () => {
+    await vscode.commands.executeCommand(`${id("strip")}.focus`);
+    await vscode.commands.executeCommand(
+      "workbench.action.focusActiveEditorGroup",
+    );
+  };
+  /** A run is quiet, so its lab comes into view: the Lab panel follows the active file. */
+  const revealLab = async (entryFile: string) => {
+    // Pressed in the panel itself: it is on screen, and the keyboard stays there.
+    if (strip.pressedRun()) return;
+    quiz.end(); // as for any lab coming on screen
+    const active = vscode.window.activeTextEditor?.document.uri;
+    const on =
+      active?.scheme === "file"
+        ? await labs.labForFile(active.fsPath)
+        : undefined;
+    if (!on || on.folder !== (await labs.labForFile(entryFile))?.folder) {
+      await vscode.window.showTextDocument(vscode.Uri.file(entryFile), {
+        viewColumn: vscode.ViewColumn.One,
+      });
+      // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
+      await vscode.commands.executeCommand("setContext", id("inLab"), true);
+    }
+    await showStrip();
+  };
   const labs = createLabs({
     api,
     signedInSite: async () => {
@@ -418,6 +444,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       showing,
       harness: context.asAbsolutePath("check-harness.js"),
       nodePath: async () => "node",
+      reveal: revealLab,
       beforeProgram: () => strip.beforeProgram(),
       streamLive: (site) => streamState === "live" && streamSite === site,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
@@ -827,13 +854,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         strip.leaveFocus();
       },
     },
-    reveal: async () => {
-      terminal.show();
-      await vscode.commands.executeCommand(`${id("strip")}.focus`);
-      await vscode.commands.executeCommand(
-        "workbench.action.focusActiveEditorGroup",
-      );
-    },
+    reveal: showStrip,
   });
   // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
   const quizTerminal = createLazyTerminal(() =>
@@ -1027,6 +1048,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       notesView.openNotes(args),
     ),
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
+    vscode.commands.registerCommand(id("showOutput"), () => terminal.show()),
     vscode.commands.registerCommand(id("enterFocus"), async () => {
       const file = vscode.window.activeTextEditor?.document.uri;
       const found =

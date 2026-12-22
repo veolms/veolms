@@ -174,6 +174,11 @@
         "icon": "$(play)"
       },
       {
+        "command": "veolms.showOutput",
+        "title": "See the output",
+        "category": "VeoLMS"
+      },
+      {
         "command": "veolms.openQuiz",
         "title": "Take lesson quiz",
         "category": "VeoLMS"
@@ -298,6 +303,10 @@
         },
         {
           "command": "veolms.runCheck",
+          "when": "veolms.inLab"
+        },
+        {
+          "command": "veolms.showOutput",
           "when": "veolms.inLab"
         },
         {

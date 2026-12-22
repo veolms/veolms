@@ -70,6 +70,22 @@ describe("strip html", () => {
     assert.equal(out.match(/<i class="seg /g)?.length, 8);
   });
 
+  it("a stopped run says why, with the link as text, and offers Run & check", () => {
+    const out = html(
+      model({
+        state: {
+          phase: "stopped",
+          message: "Node.js is <missing>.",
+          link: { label: "Download Node.js", url: "https://nodejs.org" },
+        },
+      }),
+    );
+    assert.match(out, /Node\.js is &lt;missing&gt;\./);
+    assert.match(out, /Download Node\.js: https:\/\/nodejs\.org/);
+    assert.match(out, /Run &amp; check/);
+    assert.doesNotMatch(out, /checks passed/);
+  });
+
   it('viewing an attempt shows "Restore attempt 5" and "Back to my code"', () => {
     const out = html(model({ viewing: 5 }));
     assert.match(out, /Restore attempt 5/);

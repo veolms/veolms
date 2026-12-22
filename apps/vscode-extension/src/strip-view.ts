@@ -71,6 +71,8 @@ export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
   // A quiz has a panel tab of its own: VS Code titles a tab by its container, so the Lab tab cannot say Quiz.
   let quizView: vscode.WebviewView | undefined;
+  // Set by a press on the panel's own Run button, until the run it began has asked.
+  let pressed = false;
   /** The panel was already measured for this quiz. */
   let quizFitted = false;
   /** The quiz question is on screen in its editor; growing the panel waits for it, so the two never fight over focus. */
@@ -414,10 +416,15 @@ export function createStripView(deps: StripDeps) {
     } else if (m.type === "run") {
       viewing = undefined;
       note.clear();
-      await vscode.commands.executeCommand(
-        id("runCheck"),
-        vscode.Uri.file(join(current.folder, current.state.entry)),
-      );
+      pressed = true;
+      try {
+        await vscode.commands.executeCommand(
+          id("runCheck"),
+          vscode.Uri.file(join(current.folder, current.state.entry)),
+        );
+      } finally {
+        pressed = false;
+      }
     } else if (m.type === "task") {
       const suite = await deps.suites.read(current.labKey);
       const hash = sha256(current.labKey);
@@ -488,6 +495,12 @@ export function createStripView(deps: StripDeps) {
 
   return {
     retarget,
+    /** Whether the run starting now was pressed in the panel, so the keyboard is there. Asked once per run. */
+    pressedRun(): boolean {
+      const here = pressed && !!view?.visible;
+      pressed = false;
+      return here;
+    },
     /** The account changed: a refusal shown for the old one must not come back. */
     accountChanged: () => {
       requests.accountChanged();
@@ -527,7 +540,8 @@ export function createStripView(deps: StripDeps) {
     register(): vscode.Disposable {
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
-        if (state.phase === "running") viewing = undefined;
+        if (state.phase === "running" || state.phase === "stopped")
+          viewing = undefined;
         if (current?.labKey === labKey) void render();
         // Only the run start says whose run it is: a late event after a sign-in switch must not stamp the new account.
         if (state.phase === "running")

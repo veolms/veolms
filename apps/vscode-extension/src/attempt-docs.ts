@@ -85,7 +85,6 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
           `${basename(file)} (attempt ${n} ↔ now)`,
         );
       await diff(lab.entry);
-      deps.terminal.show();
       deps.terminal.clear();
       deps.showing?.({ folder: lab.folder, files: paths });
       deps.terminal.write([

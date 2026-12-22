@@ -60,10 +60,18 @@ export function createPtyCore() {
   const interrupts: Array<() => void> = [];
   let child: ChildProcess | undefined;
   let line = ""; // typed since the last Enter, sent to the program on Enter
-  const emit = (s: string) => listeners.forEach((l) => l(s));
+  // VS Code drops what a pty says before it is opened, and a run no longer shows the terminal.
+  let held: string[] | undefined = [];
+  const emit = (s: string) =>
+    held ? void held.push(s) : listeners.forEach((l) => l(s));
   const killProgram = () => child && killTree(child);
   return {
     onData: (l: (s: string) => void) => void listeners.push(l),
+    opened() {
+      const early = held ?? [];
+      held = undefined;
+      early.forEach(emit);
+    },
     onInterrupt: (l: () => void) => void interrupts.push(l),
     write: (lines: string[]) => emit(lines.map((l) => `${l}\r\n`).join("")),
     clear: () => emit("\u001b[2J\u001b[3J\u001b[H"),
@@ -182,7 +190,7 @@ export function createCheckTerminal(
     ...(iconPath ? { iconPath } : {}),
     pty: {
       onDidWrite: emitter.event,
-      open() {},
+      open: () => core.opened(),
       close: () => core.killProgram(),
       handleInput: core.handleInput,
     },

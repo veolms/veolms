@@ -255,6 +255,19 @@ describe("attempt docs", () => {
     assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
   });
 
+  it("looking at an old attempt does not show the terminal", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "1" }],
+      report(5, 8),
+      "v1",
+    );
+    await s.docs.compare(lab, 1);
+    assert.ok(!s.log.includes("show"));
+    assert.ok(s.lines.length > 0); // still written, for "See the output"
+  });
+
   it("compare says confirmed for a confirmed pass", async () => {
     const s = setup([]);
     await s.attempts.add(
