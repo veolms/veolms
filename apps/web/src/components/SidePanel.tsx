@@ -556,9 +556,14 @@ export function SidePanelHeader({
 export function UnsavedPanelGuard({
   unsaved,
   allows,
+  title = "Leave without saving?",
+  description,
 }: {
   unsaved: boolean;
   allows?: () => boolean;
+  /** Other words, for something else that leaving stops: an upload. */
+  title?: string;
+  description?: string;
 }) {
   const { noun, unsavedRef } = useSidePanel();
   useEffect(() => {
@@ -572,8 +577,11 @@ export function UnsavedPanelGuard({
       id="side-panel-unsaved"
       active={unsaved}
       allows={allows}
-      title="Leave without saving?"
-      description={`Your changes to this ${noun} are not saved yet. If you leave, they are lost.`}
+      title={title}
+      description={
+        description ??
+        `Your changes to this ${noun} are not saved yet. If you leave, they are lost.`
+      }
     />
   );
 }
