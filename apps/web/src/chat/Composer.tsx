@@ -37,6 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
@@ -244,6 +245,8 @@ export const Composer = forwardRef<
   const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
+  // Back closes the emoji panel before it leaves the chat (as the "+" menu).
+  useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
@@ -1509,10 +1512,7 @@ export const Composer = forwardRef<
           )}
         >
           <div
-            className={cn(
-              "flex items-end gap-1",
-              isLongText ? "order-2" : "",
-            )}
+            className={cn("flex items-end gap-1", isLongText ? "order-2" : "")}
           >
             {onSendFirst ? null : (
               <DropdownMenu
@@ -1520,10 +1520,7 @@ export const Composer = forwardRef<
                   if (open) void preloadMediaScreen().catch(() => {});
                 }}
               >
-                <DropdownMenuTrigger
-                  className={iconButton}
-                  aria-label="Attach"
-                >
+                <DropdownMenuTrigger className={iconButton} aria-label="Attach">
                   <Plus size={24} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -1539,12 +1536,7 @@ export const Composer = forwardRef<
                         "bg-[#007bfc]",
                         mediaInputRef,
                       ],
-                      [
-                        "Document",
-                        FileText,
-                        "bg-[#7f66ff]",
-                        documentInputRef,
-                      ],
+                      ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
                       ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
                       ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
                     ] as const
@@ -1572,7 +1564,9 @@ export const Composer = forwardRef<
             {emojiButton}
           </div>
           {messageBox}
-          <div className={cn("flex items-end", isLongText && "order-3 ml-auto")}>
+          <div
+            className={cn("flex items-end", isLongText && "order-3 ml-auto")}
+          >
             {canSend ||
             editing ||
             slowLeft > 0 ||
