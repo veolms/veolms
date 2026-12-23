@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
+import type { NodeCheck } from "../lab-run.ts";
 import type { QuestionCode } from "../quiz-model.ts";
 import { runQuizCode } from "../quiz-run.ts";
 import { PROGRAM_MS } from "../run-check.ts";
@@ -21,7 +22,7 @@ after(async () => {
   for (const d of made) await rm(d, { recursive: true, force: true });
 });
 
-async function setup(opts: { node?: () => Promise<string> } = {}) {
+async function setup(opts: { node?: NodeCheck } = {}) {
   const storageRoot = await realpath(
     await mkdtemp(join(tmpdir(), "veolms-quizrun-")),
   );
@@ -40,9 +41,9 @@ async function setup(opts: { node?: () => Promise<string> } = {}) {
         ran.push(a);
       },
     },
-    nodeVersion: async () => {
+    nodeFor: async (): Promise<NodeCheck> => {
       calls.push("node?");
-      return opts.node ? opts.node() : "v22.18.0";
+      return opts.node ?? { ok: true, node: "node", version: "v22.18.0" };
     },
     nodeProblem: async (c: { message: string }) => {
       problems.push(c.message);
@@ -80,11 +81,18 @@ describe("running a question's code", () => {
     ]);
   });
 
-  it("tells the learner and runs nothing when Node is missing", async () => {
-    const t = await setup({ node: () => Promise.reject(new Error("no")) });
+  it("runs with the Node.js it is given, such as VS Code's own copy", async () => {
+    const t = await setup({
+      node: { ok: true, node: "/vs/code", version: "v22.18.0", none: true },
+    });
     await runQuizCode(t.deps, QUIZ, code, "Question 1.js", t.signal);
-    assert.equal(t.problems.length, 1);
-    assert.match(t.problems[0]!, /Node\.js is not on this computer yet/);
+    assert.equal((t.ran[0] as { node: string }).node, "/vs/code");
+  });
+
+  it("tells the learner and runs nothing when no Node.js can run it", async () => {
+    const t = await setup({ node: { ok: false, message: "too old" } });
+    await runQuizCode(t.deps, QUIZ, code, "Question 1.js", t.signal);
+    assert.deepEqual(t.problems, ["too old"]);
     assert.ok(!t.calls.includes("run"));
   });
 

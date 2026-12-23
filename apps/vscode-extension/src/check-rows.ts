@@ -15,9 +15,21 @@ export interface CheckRow {
 const HIDDEN = "This check is hidden, so its details are not shown.";
 const REASON_MAX = 200;
 
-/** "Expected 5, got 0." says it all: the error's own name in front only scares a beginner. */
-export const plainWords = (message: string): string =>
-  message.replace(/^AssertionError: (?=Expected\b)/, "");
+/**
+ * "Expected 5, got 0." says it all: the error's own name in front only scares a beginner.
+ * A file or package the check cannot see says why: Run may have worked with it a moment ago.
+ */
+export function plainWords(message: string): string {
+  const missing = /Cannot find (?:module|package) '([^']+)'/.exec(message)?.[1];
+  if (missing) {
+    // Imported files are named by their full path in the checker's own folder.
+    const name = /^(?:[a-z]:)?[\\/]/i.test(missing)
+      ? missing.split(/[\\/]/).at(-1)
+      : missing;
+    return `Cannot find '${name}'. Checks see only this lab's own files, not files you add or npm packages.`;
+  }
+  return message.replace(/^AssertionError: (?=Expected\b)/, "");
+}
 
 /** Why it failed, as one short line. */
 function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {

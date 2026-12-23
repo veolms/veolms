@@ -412,6 +412,22 @@ describe("run & check", () => {
     );
   });
 
+  it("each Node.js used is asked for its own version", async () => {
+    const t = setup({ results: [[result("a", true)], [result("a", true)]] });
+    let node = "node";
+    (t.deps as any).nodePath = async () => node;
+    (t.deps as any).nodeVersion = async (n: string) =>
+      n === "node" ? "v20.0.0" : "v24.0.0";
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    node = "/vs/code";
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(
+      t.queued.map((q) => open(q.envelope).nodeVersion),
+      ["v20.0.0", "v24.0.0"],
+    );
+  });
+
   it("uuidv7 makes a version 7 uuid that the contract accepts and that sorts by time", () => {
     const a = uuidv7(1_700_000_000_000);
     const b = uuidv7(1_700_000_001_000);
@@ -577,12 +593,15 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
 });
 
 const NO_NODE =
-  "Node.js is not on this computer yet. Install it, then close and reopen VS Code.";
-/** What labs-commands.ts throws when `node --version` fails. */
+  "This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). Install it, then close and reopen VS Code.";
+/** What labs-commands.ts throws when neither the learner's Node.js nor VS Code's can run the file. */
 const noNode = async (): Promise<string> => {
   const check = await checkNode(
-    { exec: () => Promise.reject(new Error("ENOENT")) },
-    "main.js",
+    {
+      exec: () => Promise.reject(new Error("ENOENT")),
+      inside: { node: "/vs/code", version: "v20.16.0" },
+    },
+    "main.ts",
   );
   assert.ok(!check.ok);
   throw nodeStopped(check);

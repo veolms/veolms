@@ -10,7 +10,7 @@ Do your ProCodrr labs, quizzes and notes in the editor you already code in. Pres
 2. Press **Start**. If you have more than one course, open a course and pick a lab. The extension makes a folder for your labs.
 3. Write your code and press **Run & check**, or **Ctrl+Enter** (**Cmd+Enter** on a Mac).
 
-If you do not have [Node.js](https://nodejs.org) yet, **Get started** checks for it and shows you where to get it.
+You can start without [Node.js](https://nodejs.org): your code then runs with the copy inside VS Code. Install it when you want to use the `node` and `npm` commands yourself. **Get started** shows you where to get it.
 
 ## What you can do
 
@@ -38,7 +38,7 @@ Your code runs on your own computer. The extension does not read or send your ot
 
 - A ProCodrr account with a course that has labs, quizzes or notes
 - VS Code 1.93 or newer
-- Node.js, to run your code
+- Node.js is good to have, but labs, quizzes and notes work without it
 
 VS Code counts as one of the devices you can be signed in on. If something does not work, write to us from [Support](https://procodrr.com/support).
 

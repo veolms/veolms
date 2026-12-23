@@ -13,7 +13,8 @@ export type MyServerState = {
 type Deps = {
   terminal: Pick<CheckTerminal, "show" | "runProgram" | "begin">;
   freePort(): Promise<number>;
-  nodePath(): Promise<string>;
+  /** What starts `entry`. */
+  nodePath(entry: string): Promise<string>;
   probe?(port: number): Promise<boolean>;
 };
 
@@ -64,7 +65,7 @@ export function createMyServer(deps: Deps) {
       ac = mine;
       const [port, node] = await Promise.all([
         deps.freePort(),
-        deps.nodePath(),
+        deps.nodePath(lab.entry),
       ]);
       if (ac !== mine) return; // stopped or restarted while we waited
       set({ running: true, labKey: lab.labKey, port });

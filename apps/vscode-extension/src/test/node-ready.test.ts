@@ -16,11 +16,11 @@ describe("what Get started says about Node.js", () => {
     );
   });
 
-  it("says how to get it when there is none", () => {
+  it("says code still runs, and how to get it, when there is none", () => {
     for (const r of [{}, { version: "" }])
       assert.deepEqual(nodeWords(r), {
         ready: false,
-        text: "Node.js is not on this computer yet. Install it, then close and reopen VS Code.",
+        text: "Node.js is not on this computer yet. Your code still runs, with the copy inside VS Code. To use the node and npm commands yourself, install Node.js, then close and reopen VS Code.",
       });
   });
 });

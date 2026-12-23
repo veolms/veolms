@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 
@@ -15,10 +14,10 @@ import { createLabSync } from "./lab-sync.ts";
 import { createActiveTime } from "./active-time.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
 import {
-  checkNode,
   folderOf,
   isRunnable,
   nodeStopped,
+  type NodeCheck,
   runCommand,
   showLab,
   UNSAFE_NAME,
@@ -32,7 +31,7 @@ import {
   sectionItems,
   type PackResult,
 } from "./offline-pack.ts";
-import { createRunCheck, type RunCheckDeps } from "./run-check.ts";
+import { createRunCheck, freePort, type RunCheckDeps } from "./run-check.ts";
 import type { PendingSetup } from "./pending-setup.ts";
 import { isFolder, makePracticeFolder } from "./practice-folder.ts";
 import { refreshServerHistory } from "./server-history.ts";
@@ -64,6 +63,8 @@ export interface LabsDeps {
   terminalIcon: vscode.Uri;
   /** Opens the lab's page beside its files. */
   openRunTests(args: OpenArgs): Promise<void>;
+  /** The Node.js that starts a file. */
+  nodeFor(file: string): Promise<NodeCheck>;
   /** What Run & check needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
   /** Focus mode: hide the clutter once the lab's file is open. */
@@ -508,17 +509,32 @@ export function createLabs(deps: LabsDeps) {
     for (const [folder, terminal] of terminals)
       if (terminal === closed) terminals.delete(folder);
   });
-  const nodeVersion = (command: string, args: string[]) =>
-    new Promise<string>((resolve, reject) =>
-      execFile(command, args, { timeout: 5000 }, (error, stdout) =>
-        error ? reject(error) : resolve(stdout),
-      ),
-    );
+  // A file run with VS Code's own Node.js: it has no `node` command to type, so our terminal starts it.
+  let ownRun: AbortController | undefined;
 
   async function runIn(folder: string, file: string): Promise<void> {
     const command = runCommand(relative(folder, file));
     if (!command) return showError(UNSAFE_NAME);
-    const check = await checkNode({ exec: nodeVersion }, file);
+    const check = await deps.nodeFor(file);
+    if (check.ok && check.node !== "node") {
+      const { terminal, beforeProgram } = deps.check;
+      ownRun?.abort();
+      const { signal } = (ownRun = new AbortController());
+      beforeProgram?.();
+      terminal.show();
+      terminal.begin?.(folder);
+      terminal.clear();
+      const port = await freePort();
+      if (signal.aborted) return;
+      return terminal.runProgram({
+        node: check.node,
+        folder,
+        entry: relative(folder, file),
+        port,
+        waitMs: 86_400_000,
+        signal,
+      });
+    }
     if (!check.ok) {
       // The extension host's PATH can differ from the terminal's, so offer to run anyway.
       const choice = await vscode.window.showErrorMessage(
@@ -609,9 +625,9 @@ export function createLabs(deps: LabsDeps) {
   }
 
   const nodeAt = async (file: string) => {
-    const check = await checkNode({ exec: nodeVersion }, file);
+    const check = await deps.nodeFor(file);
     if (!check.ok) throw nodeStopped(check);
-    return "node";
+    return check.node;
   };
   const runCheckNow = createRunCheck({
     ...deps.check,
@@ -653,6 +669,7 @@ export function createLabs(deps: LabsDeps) {
       currentEntry = join(lab.folder, state.entry);
       if (!folderOf(currentEntry, [lab.folder]))
         return showError("This lab's entry file is outside its folder.");
+      ownRun?.abort(); // its output would run through the check's
       await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);

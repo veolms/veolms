@@ -1,6 +1,6 @@
 import { extname, isAbsolute, relative, sep } from "node:path";
 
-import { NO_NODE } from "./node-ready.ts";
+import { NODE_LINK } from "./node-ready.ts";
 
 const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 const TYPESCRIPT = new Set([".ts", ".mts", ".cts"]);
@@ -61,34 +61,45 @@ export class RunStopped extends Error {
   }
 }
 
+/** `node`: what to start. `none`: the learner has no Node.js of their own. */
 export type NodeCheck =
-  { ok: true } | { ok: false; message: string; link?: string };
+  | { ok: true; node: string; version: string; none?: true }
+  | { ok: false; message: string; link?: string };
 
-/** `exec` is `execFile` of `node --version` run by the caller. */
+/** The Node.js this extension itself runs on: the copy inside VS Code. */
+const INSIDE = { node: process.execPath, version: process.version };
+
+/**
+ * The learner's own Node.js when it can run `file`, else VS Code's copy.
+ * `exec` is `execFile` of `node --version` run by the caller.
+ */
 export async function checkNode(
-  deps: { exec(command: string, args: string[]): Promise<string> },
+  deps: {
+    exec(command: string, args: string[]): Promise<string>;
+    inside?: { node: string; version: string };
+  },
   file: string,
 ): Promise<NodeCheck> {
-  let version: string;
-  try {
-    version = (await deps.exec("node", ["--version"])).trim();
-  } catch {
-    return { ok: false, message: NO_NODE, link: "https://nodejs.org" };
-  }
-  if (TYPESCRIPT.has(extname(file).toLowerCase()) && !nodeSupportsTs(version))
-    return {
-      ok: false,
-      message: `This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). You have ${version}.`,
-    };
-  return { ok: true };
+  const inside = deps.inside ?? INSIDE;
+  const runs = (version: string) =>
+    !TYPESCRIPT.has(extname(file).toLowerCase()) || nodeSupportsTs(version);
+  const own = await deps
+    .exec("node", ["--version"])
+    .then((v) => v.trim())
+    .catch(() => "");
+  if (own && runs(own)) return { ok: true, node: "node", version: own };
+  if (runs(inside.version))
+    return { ok: true, ...inside, ...(!own && { none: true as const }) };
+  return {
+    ok: false,
+    message: `This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). ${own ? `You have ${own}.` : "Install it, then close and reopen VS Code."}`,
+    link: NODE_LINK.url,
+  };
 }
 
 /** A failed Node check as the reason a run stops. */
 export const nodeStopped = (check: Extract<NodeCheck, { ok: false }>) =>
-  new RunStopped(
-    check.message,
-    check.link ? { label: "Download Node.js", url: check.link } : undefined,
-  );
+  new RunStopped(check.message, check.link ? NODE_LINK : undefined);
 
 /**
  * Opening a lab shows its entry file. Only a lab that is not node or function

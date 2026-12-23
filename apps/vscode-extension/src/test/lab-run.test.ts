@@ -74,29 +74,61 @@ describe("folderOf", () => {
 });
 
 describe("checkNode", () => {
-  const ok = (v: string) => ({ exec: async () => v });
-  it("not installed", async () =>
-    assert.deepEqual(
-      await checkNode(
-        { exec: () => Promise.reject({ code: "ENOENT" }) },
-        "a.js",
-      ),
-      {
-        ok: false,
-        message:
-          "Node.js is not on this computer yet. Install it, then close and reopen VS Code.",
-        link: "https://nodejs.org",
-      },
-    ));
+  const NEW = { node: "/vs/code", version: "v24.0.0" };
+  const OLD = { node: "/vs/code", version: "v20.16.0" };
+  const ok = (v: string, inside = OLD) => ({ exec: async () => v, inside });
+  const missing = (inside: typeof OLD) => ({
+    exec: () => Promise.reject({ code: "ENOENT" }),
+    inside,
+  });
+  it("not installed: VS Code's own copy runs it, and the learner can be told", async () => {
+    assert.deepEqual(await checkNode(missing(OLD), "a.js"), {
+      ok: true,
+      ...OLD,
+      none: true,
+    });
+    assert.deepEqual(await checkNode(missing(NEW), "a.ts"), {
+      ok: true,
+      ...NEW,
+      none: true,
+    });
+  });
+  it("their own is too old for TypeScript: VS Code's newer copy runs it", async () =>
+    assert.deepEqual(await checkNode(ok("v20.0.0", NEW), "a.ts"), {
+      ok: true,
+      ...NEW,
+    }));
+  it("their own is used whenever it can run the file", async () =>
+    assert.deepEqual(await checkNode(ok("v22.18.0\n", NEW), "a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v22.18.0",
+    }));
+  it("neither can run TypeScript and none is installed: says to install it", async () =>
+    assert.deepEqual(await checkNode(missing(OLD), "a.ts"), {
+      ok: false,
+      message:
+        "This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). Install it, then close and reopen VS Code.",
+      link: "https://nodejs.org",
+    }));
   for (const ext of ["ts", "mts", "cts"])
     it(`old Node cannot run .${ext}`, async () =>
       assert.deepEqual(await checkNode(ok("v20.0.0"), `a.${ext}`), {
         ok: false,
         message:
           "This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). You have v20.0.0.",
+        link: "https://nodejs.org",
       }));
   it("old Node runs .js", async () =>
-    assert.deepEqual(await checkNode(ok("v18.0.0"), "a.js"), { ok: true }));
+    assert.deepEqual(await checkNode(ok("v18.0.0"), "a.js"), {
+      ok: true,
+      node: "node",
+      version: "v18.0.0",
+    }));
   it("new Node runs .ts", async () =>
-    assert.deepEqual(await checkNode(ok("v24.1.0\n"), "a.ts"), { ok: true }));
+    assert.deepEqual(await checkNode(ok("v24.1.0\n"), "a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v24.1.0",
+    }));
 });

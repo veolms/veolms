@@ -1,6 +1,7 @@
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { AttemptStatus, ServerResult } from "./attempts.ts";
+import { plainWords } from "./check-rows.ts";
 import { jumpTarget } from "./jump-target.ts";
 
 const WIDTH = 60;
@@ -43,7 +44,7 @@ export function formatChecklist(input: {
       show && r.expected !== undefined
         ? `expected  ${r.expected}   got  ${r.actual ?? ""}`
         : show
-          ? (r.message ?? "")
+          ? plainWords(r.message ?? "")
           : "";
     const row = [detail, loc].filter(Boolean).join("   ");
     if (row) lines.push(`    ${row}`);

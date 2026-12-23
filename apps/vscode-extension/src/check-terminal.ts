@@ -3,6 +3,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 import type * as vscode from "vscode";
 
+import { runAsNode } from "@veolms/code-checker";
+
 export interface CheckTerminal {
   show(): void;
   runProgram(args: RunArgs): Promise<void>;
@@ -109,7 +111,12 @@ export function createPtyCore() {
       return new Promise((resolve) => {
         const c = spawn(a.node, [a.entry], {
           cwd: a.folder,
-          env: { ...process.env, PORT: String(a.port), HOST: "127.0.0.1" },
+          env: {
+            ...process.env,
+            ...runAsNode(a.node),
+            PORT: String(a.port),
+            HOST: "127.0.0.1",
+          },
           stdio: "pipe",
           detached: process.platform !== "win32",
         });

@@ -186,15 +186,17 @@ export function createRunCheck(deps: RunCheckDeps) {
   >();
   // Who was signed in to a site when its results were last made, so another account never sees them.
   const viewers = new Map<string, string | undefined>();
-  let nodeVersion: string | undefined;
-  /** Asked once per session; a failed `node -v` is not kept, so the next run asks again. */
+  const nodeVersions = new Map<string, string>();
+  /** Asked once per session for each Node.js used; a failed `node -v` is not kept, so the next run asks again. */
   const learnersNode = async (node: string) => {
-    if (nodeVersion !== undefined) return nodeVersion;
+    const known = nodeVersions.get(node);
+    if (known !== undefined) return known;
     try {
       const v = (
         await (deps.nodeVersion?.(node) ?? Promise.resolve(process.version))
       ).trim();
-      return (nodeVersion = v);
+      nodeVersions.set(node, v);
+      return v;
     } catch {
       return "";
     }

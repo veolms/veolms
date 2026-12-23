@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import type { CheckResult } from "@veolms/code-checker";
 
 import type { Attempt, AttemptStatus } from "../attempts.ts";
-import { checkRows } from "../check-rows.ts";
+import { checkRows, plainWords } from "../check-rows.ts";
 import type { RunState } from "../run-check.ts";
 
 type Finished = Extract<RunState, { phase: "finished" }>;
@@ -150,5 +150,33 @@ describe("check rows", () => {
       checkRows(finished([check()], { status: "different", server })),
       [],
     );
+  });
+});
+
+describe("a file or package the check cannot see", () => {
+  const why =
+    "Checks see only this lab's own files, not files you add or npm packages.";
+  it("is named, with why it works in Run and not here", () => {
+    for (const [message, name] of [
+      [
+        "Cannot find module './helper'\nRequire stack:\n- /tmp/x/index.js",
+        "./helper",
+      ],
+      [
+        "Cannot find package 'express' imported from /tmp/x/index.mjs",
+        "express",
+      ],
+      // A server that stopped: the error sits in its last output.
+      ["Your server stopped. Error: Cannot find module 'express'", "express"],
+      [
+        "Cannot find module '/tmp/veo-check-1/helper.js' imported from /tmp",
+        "helper.js",
+      ],
+      [
+        "Cannot find module 'C:\\Temp\\veo-check-1\\helper.js' imported from C:\\",
+        "helper.js",
+      ],
+    ] as const)
+      assert.equal(plainWords(message), `Cannot find '${name}'. ${why}`);
   });
 });

@@ -10,7 +10,7 @@ import { lessonPagePath } from "./panel.ts";
 import { createQuizController } from "./quiz-client.ts";
 import { quizLookup } from "./quiz-lookup.ts";
 import { questionDoc, type QuestionCode } from "./quiz-model.ts";
-import { runQuizCode } from "./quiz-run.ts";
+import { runQuizCode, type QuizRunDeps } from "./quiz-run.ts";
 import {
   parseQuizStripMessage,
   type QuizStripMessage,
@@ -50,7 +50,7 @@ export interface QuizViewDeps {
   >;
   /** The extension's global storage: "Run this code" files go under it. */
   storageRoot: string;
-  nodeVersion(command: string, args: string[]): Promise<string>;
+  nodeFor: QuizRunDeps["nodeFor"];
   showInfo(message: string): void;
   showError(message: string): void;
   log(line: string): void;
@@ -144,7 +144,7 @@ export function createQuizView(deps: QuizViewDeps) {
         {
           terminal: deps.terminal,
           storageRoot: deps.storageRoot,
-          nodeVersion: deps.nodeVersion,
+          nodeFor: deps.nodeFor,
           nodeProblem: async (node) => {
             const choice = await vscode.window.showErrorMessage(
               node.message,

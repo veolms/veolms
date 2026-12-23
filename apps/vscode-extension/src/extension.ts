@@ -44,7 +44,9 @@ import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
-import { nodeWords } from "./node-ready.ts";
+import { runAsNode } from "@veolms/code-checker";
+import { checkNode, type NodeCheck } from "./lab-run.ts";
+import { HEADS_UP, NODE_LINK, nodeWords } from "./node-ready.ts";
 import { createDownloadNotes, downloadLine } from "./offline-pack.ts";
 import { createToday } from "./practice-today.ts";
 import { createNotesView } from "./notes-view.ts";
@@ -67,8 +69,11 @@ import { pausedWords, whenTrusted } from "./trust.ts";
 /** Runs a command and gives back what it printed. */
 const execNode = (command: string, args: string[]) =>
   new Promise<string>((resolve, reject) =>
-    execFile(command, args, { timeout: 5000 }, (error, stdout) =>
-      error ? reject(error) : resolve(stdout),
+    execFile(
+      command,
+      args,
+      { timeout: 5000, env: { ...process.env, ...runAsNode(command) } },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
     ),
   );
 
@@ -183,6 +188,19 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     return node;
   };
   void readNode(); // not awaited: starting never waits for it
+  const offerNode = async (text: string) => {
+    if (await vscode.window.showInformationMessage(text, NODE_LINK.label))
+      await vscode.env.openExternal(vscode.Uri.parse(NODE_LINK.url));
+  };
+  const nodeFor = async (file: string): Promise<NodeCheck> => {
+    const node = await checkNode({ exec: execNode }, file);
+    // Said once on this computer; Get started keeps saying it.
+    if (node.ok && node.none && !context.globalState.get(id("nodeHeadsUp"))) {
+      void context.globalState.update(id("nodeHeadsUp"), true);
+      void offerNode(HEADS_UP);
+    }
+    return node;
+  };
   const passedLab = createPassedLab(
     context.globalState,
     () =>
@@ -353,7 +371,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const server = (myServer = createMyServer({
     terminal,
     freePort,
-    nodePath: async () => "node",
+    nodePath: async (entry) => {
+      const node = await nodeFor(entry);
+      return node.ok ? node.node : "node";
+    },
   }));
   context.subscriptions.push(
     // Registered before the terminal exists, so this runs before the lazy terminal forgets itself and owns() still says yes.
@@ -477,6 +498,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     showError,
     log: (line) => output.appendLine(line),
     terminalIcon,
+    nodeFor,
     openRunTests: (args) => panel.open(args),
     // A lab on screen ends a quiz: the strip is the lab's again.
     enterFocus: (lab) => {
@@ -963,7 +985,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       },
     },
     storageRoot,
-    nodeVersion: execNode,
+    nodeFor,
     showInfo,
     showError,
     opened: (site, account, item) => void remember(site, account, item),
@@ -1104,9 +1126,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       ),
     ),
     vscode.commands.registerCommand(id("makeFolder"), labs.makeFolder),
-    vscode.commands.registerCommand(id("checkNode"), async () =>
-      showInfo((await readNode()).text),
-    ),
+    vscode.commands.registerCommand(id("checkNode"), async () => {
+      const node = await readNode();
+      if (node.ready) showInfo(node.text);
+      else await offerNode(node.text);
+    }),
     vscode.commands.registerCommand(id("signOut"), signOut),
 
     vscode.commands.registerCommand(id("refresh"), () => {
