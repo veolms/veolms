@@ -26,6 +26,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -37,6 +38,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
@@ -244,6 +246,8 @@ export const Composer = forwardRef<
   const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
+  // Back closes the emoji panel before it leaves the chat (as the "+" menu).
+  useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
@@ -445,6 +449,15 @@ export const Composer = forwardRef<
   const cancelSpeechRef = useRef(speech.cancel);
   cancelSpeechRef.current = speech.cancel;
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
+  // A recording lives only here: leaving the chat would lose it, so Back
+  // keeps the person in it until it is sent or deleted.
+  useBackDismiss({
+    open:
+      room.me.canPost &&
+      (recorder.state === "recording" || speech.phase !== "idle"),
+    keepOnBack: true,
+    onDismiss: () => onError("Send or delete the recording first"),
+  });
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
@@ -539,15 +552,30 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  const isLongText = text.includes("\n") || text.length > 60;
+  // Text that no longer fits on one line beside the buttons gets the full
+  // width. It keeps it until cut back to less than where it wrapped, so the
+  // box never flips to and fro. Not the send screen's caption.
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  const isLongText =
+    !staged &&
+    (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
   // Grow with the text, up to about eight lines.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
+    if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+    else if (
+      wrapAt === null &&
+      !isLongText &&
+      text &&
+      area.scrollHeight > area.clientHeight + 4
+    ) {
+      setWrapAt(text.length);
+    }
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText]);
+  }, [text, staged, isLongText, wrapAt]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -845,7 +873,9 @@ export const Composer = forwardRef<
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
           waveform: recording.waveform,
-          previewUrl: null,
+          // Plays from this device’s copy while it is on its way: with no
+          // address it read “Can’t be played” until it was sent (3 Dec 2026).
+          previewUrl: URL.createObjectURL(recording.blob),
           progress: 0,
           attachment: null,
         },
@@ -1466,7 +1496,10 @@ export const Composer = forwardRef<
             <Trash size={22} />
           </button>
           <span
-            className="size-2.5 animate-pulse rounded-full bg-red-500"
+            className={cn(
+              "size-2.5 rounded-full bg-red-500",
+              !recorder.stopped && "animate-pulse",
+            )}
             aria-hidden="true"
           />
           <span
@@ -1507,10 +1540,7 @@ export const Composer = forwardRef<
           )}
         >
           <div
-            className={cn(
-              "flex items-end gap-1",
-              isLongText ? "order-2" : "",
-            )}
+            className={cn("flex items-end gap-1", isLongText ? "order-2" : "")}
           >
             {onSendFirst ? null : (
               <DropdownMenu
@@ -1518,10 +1548,7 @@ export const Composer = forwardRef<
                   if (open) void preloadMediaScreen().catch(() => {});
                 }}
               >
-                <DropdownMenuTrigger
-                  className={iconButton}
-                  aria-label="Attach"
-                >
+                <DropdownMenuTrigger className={iconButton} aria-label="Attach">
                   <Plus size={24} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -1537,12 +1564,7 @@ export const Composer = forwardRef<
                         "bg-[#007bfc]",
                         mediaInputRef,
                       ],
-                      [
-                        "Document",
-                        FileText,
-                        "bg-[#7f66ff]",
-                        documentInputRef,
-                      ],
+                      ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
                       ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
                       ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
                     ] as const
@@ -1570,7 +1592,9 @@ export const Composer = forwardRef<
             {emojiButton}
           </div>
           {messageBox}
-          <div className={cn("flex items-end", isLongText && "order-3 ml-auto")}>
+          <div
+            className={cn("flex items-end", isLongText && "order-3 ml-auto")}
+          >
             {canSend ||
             editing ||
             slowLeft > 0 ||

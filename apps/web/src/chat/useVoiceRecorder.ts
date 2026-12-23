@@ -6,7 +6,8 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit.
+ * length limit, or when the microphone is taken (a call): what was recorded
+ * is then held (`stopped`) until stop() takes it or cancel() drops it.
  *
  * One recording at a time. A second tap on the microphone while the first
  * was still asking for it used to start a second recorder: both wrote into
@@ -107,6 +108,9 @@ export function useVoiceRecorder({
   const onLimitRef = useRef(onLimit);
   onLimitRef.current = onLimit;
   const [state, setState] = useState<"idle" | "recording" | "error">("idle");
+  const [stopped, setStopped] = useState(false);
+  /** A recording that stopped by itself, waiting to be sent or deleted. */
+  const heldRef = useRef<VoiceRecording | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +137,17 @@ export function useVoiceRecorder({
     void contextRef.current?.close().catch(() => {});
     contextRef.current = null;
     recorderRef.current = null;
+  }, []);
+
+  /** Back to the microphone button, ready for the next recording. */
+  const reset = useCallback(() => {
+    heldRef.current = null;
+    busyRef.current = false;
+    if (unmountedRef.current) return;
+    setStopped(false);
+    setState("idle");
+    setElapsedMs(0);
+    setLevels([]);
   }, []);
 
   useEffect(() => {
@@ -212,12 +227,14 @@ export function useVoiceRecorder({
         if (recorderRef.current === recorder || recorderRef.current === null) {
           cleanup();
         }
-        busyRef.current = false;
-        if (!unmountedRef.current) {
-          setState("idle");
-          setElapsedMs(0);
-          setLevels([]);
+        // Nobody asked for it to stop: kept, never silently thrown away.
+        if (result && !resolveRef.current && !unmountedRef.current) {
+          heldRef.current = result;
+          setElapsedMs(result.durationMs);
+          setStopped(true);
+          return;
         }
+        reset();
         resolveRef.current?.(result);
         resolveRef.current = null;
       };
@@ -273,12 +290,18 @@ export function useVoiceRecorder({
       setState("error");
       return message;
     }
-  }, [cleanup, maxSeconds]);
+  }, [cleanup, maxSeconds, reset]);
 
   /** Stops and returns the recording (null if cancelled or too short). */
   const stop = useCallback(
     () =>
       new Promise<VoiceRecording | null>((resolve) => {
+        const held = heldRef.current;
+        if (held) {
+          reset();
+          resolve(held);
+          return;
+        }
         const recorder = recorderRef.current;
         if (!recorder || recorder.state === "inactive") {
           resolve(null);
@@ -287,7 +310,7 @@ export function useVoiceRecorder({
         resolveRef.current = resolve;
         recorder.stop();
       }),
-    [],
+    [reset],
   );
 
   const cancel = useCallback(() => {
@@ -296,9 +319,9 @@ export function useVoiceRecorder({
     if (recorder && recorder.state !== "inactive") recorder.stop();
     else {
       cleanup();
-      busyRef.current = false;
+      reset();
     }
-  }, [cleanup]);
+  }, [cleanup, reset]);
 
-  return { state, elapsedMs, levels, error, start, stop, cancel };
+  return { state, stopped, elapsedMs, levels, error, start, stop, cancel };
 }
