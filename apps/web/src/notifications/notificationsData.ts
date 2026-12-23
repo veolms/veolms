@@ -127,6 +127,14 @@ function visualFor(type: string): Pick<NotificationItem, "iconType" | "tone"> {
   return { iconType: "shield", tone: "quiet" };
 }
 
+/** "Anurag replied to your comment" already names Anurag, not "Anurag: ..." too. */
+function withoutRepeatedName(title: string, body: string): string {
+  const name = /^(.+?) (replied|commented)/u.exec(title)?.[1];
+  return name && body.startsWith(`${name}: `)
+    ? body.slice(name.length + 2)
+    : body;
+}
+
 export function toNotificationItem(
   notification: Notification,
   now = new Date(),
@@ -138,7 +146,7 @@ export function toNotificationItem(
     category: notification.category,
     dateGroup: dateGroup(createdAt, now),
     title: notification.title,
-    body: notification.body,
+    body: withoutRepeatedName(notification.title, notification.body),
     timestamp: timestamp(createdAt, now),
     fullTimestamp: fullTimestampFormat.format(createdAt),
     isRead: notification.readAt !== null,

@@ -161,7 +161,7 @@ export function NotificationsPanel({
       />
 
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-4 sm:px-2"
         onKeyDown={handleKeys}
       >
         <ChatNotificationsCard show={unreadCount > 0} onNotice={setNotice} />
@@ -202,19 +202,21 @@ export function NotificationsPanel({
             {DATE_GROUPS.map(([group, label]) =>
               groupedNotifications[group].length > 0 ? (
                 <section key={group} aria-label={label}>
-                  <h3 className="m-0 px-4 pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-(--muted) sm:px-5">
+                  <h3 className="m-0 px-4 pt-4 pb-1 text-[0.82rem] font-semibold text-(--muted)">
                     {label}
                   </h3>
-                  {groupedNotifications[group].map((item) => (
-                    <NotificationCard
-                      key={item.id}
-                      notification={item}
-                      onMarkRead={markAsRead}
-                      onMarkUnread={markAsUnread}
-                      onDelete={deleteNotification}
-                      onOpen={open}
-                    />
-                  ))}
+                  <div className="flex flex-col gap-0.5">
+                    {groupedNotifications[group].map((item) => (
+                      <NotificationCard
+                        key={item.id}
+                        notification={item}
+                        onMarkRead={markAsRead}
+                        onMarkUnread={markAsUnread}
+                        onDelete={deleteNotification}
+                        onOpen={open}
+                      />
+                    ))}
+                  </div>
                 </section>
               ) : null,
             )}
