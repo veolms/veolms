@@ -183,6 +183,15 @@ export function createRunCheck(deps: RunCheckDeps) {
       try {
         const key = await deps.sealingKey(u.site);
         if (!key) continue;
+        // Another window may have sent it meanwhile: the history says so once the answer is recorded.
+        // A history that cannot be read is no reason to hold it back: it is sent as made.
+        const stored = (
+          await deps.attempts.list(u.labKey, u.author).catch(() => [])
+        ).find((a) => a.attemptId === id);
+        if (stored && stored.status !== "waiting") {
+          unsealed.delete(id);
+          continue;
+        }
         await deps.outbox.add(
           u.labKey,
           u.site,
@@ -648,24 +657,43 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /**
-   * The labs where the account signed in to their site has a waiting attempt, from the store's
-   * index: found without the lab folder being open, and never another account's.
+   * The labs where the account signed in to their site has an attempt still waiting or
+   * checking, from the store's index: found without the lab folder being open, and never
+   * another account's.
    */
   async function ownWaitingLabs() {
-    const own: Array<{ labKey: string; author: string }> = [];
+    const own = new Map<string, string>();
     for (const { labKey, account } of await deps.attempts.waiting())
       if (
         (await deps.api.account(labKey.slice(0, labKey.indexOf("|")))) ===
         account
       )
-        own.push({ labKey, author: account });
-    return own;
+        own.set(labKey, account);
+    return [...own].map(([labKey, author]) => ({ labKey, author }));
+  }
+
+  /**
+   * `work` for every lab the index names. One lab that fails (an unreadable log) never
+   * stops the labs after it; the first failure is thrown once all were tried, for the caller to log.
+   */
+  async function forEachOwnLab(
+    work: (labKey: string, author: string) => Promise<void>,
+  ): Promise<void> {
+    let failed: unknown;
+    for (const { labKey, author } of await ownWaitingLabs())
+      try {
+        await work(labKey, author);
+      } catch (error) {
+        failed ??= error;
+      }
+    if (failed) throw failed;
   }
 
   /** `rebuild` for every lab the index names, so nothing waits for its folder to be opened. */
-  async function rebuildAll(): Promise<void> {
-    for (const { labKey } of await ownWaitingLabs()) await rebuild(labKey);
-  }
+  const rebuildAll = () => forEachOwnLab((labKey) => rebuild(labKey));
+
+  /** `reask` for every lab the index names: an accepted attempt whose verdict was missed is found without its folder. */
+  const reaskAll = () => forEachOwnLab((labKey) => reask(labKey));
 
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no
@@ -736,12 +764,14 @@ export function createRunCheck(deps: RunCheckDeps) {
     rebuild,
     rebuildAll,
     reask,
+    reaskAll,
     accountChanged,
     /** Attempts still to be sent: sealed and queued, or waiting for a key (also ones a reload lost the unsealed copy of). */
     async pending() {
       let lost = 0;
+      // A lab whose log cannot be read adds nothing here, and must not stop the timed retry of the rest.
       for (const { labKey, author } of await ownWaitingLabs())
-        for (const a of await waitingLost(labKey, author))
+        for (const a of await waitingLost(labKey, author).catch(() => []))
           if (!(await deps.outbox.has(a.attemptId!))) lost++;
       return unsealed.size + (await deps.outbox.pending()) + lost;
     },

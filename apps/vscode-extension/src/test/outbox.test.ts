@@ -501,4 +501,28 @@ describe("outbox", () => {
     await t.outbox.flush();
     assert.deepEqual(await readdir(join(t.root, "outbox")), ["bad.broken"]);
   });
+
+  it("adding an attempt that is already queued keeps the first envelope and its retry state", async () => {
+    const t = setup(async () => {
+      throw new ApiError(0, "offline");
+    });
+    await t.add("a1");
+    await t.outbox.flush(); // offline: tries and nextAt are kept in the file
+    const before = await readFile(t.file("a1"), "utf8");
+    assert.equal(JSON.parse(before).tries, 1);
+    // A recovered copy (another window, a rebuild) arrives with a different envelope.
+    await t.outbox.add(
+      `${SITE}|${ASSIGNMENT}`,
+      SITE,
+      ASSIGNMENT,
+      "a1",
+      { ...ENVELOPE, ct: "second" },
+      "u1",
+    );
+    assert.equal(await readFile(t.file("a1"), "utf8"), before);
+    assert.deepEqual(
+      (await readdir(join(t.root, "outbox"))).filter((f) => f !== ".lock"),
+      ["a1.json"], // and no temp file is left behind
+    );
+  });
 });

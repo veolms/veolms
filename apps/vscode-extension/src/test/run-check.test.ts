@@ -187,12 +187,17 @@ function setup(
         return { ...a };
       },
       list: async () => [...attemptsAdded].reverse(),
-      // Like the store's index: a lab with a waiting attempt, for the account that made it.
+      // Like the store's index: one entry per unanswered attempt, for the account that made it.
       waiting: async () =>
-        opts.author !== null &&
-        attemptsAdded.some((a) => a.status === "waiting")
-          ? [{ labKey: keyOf(ID), account: opts.author ?? "acct-A" }]
-          : [],
+        opts.author === null
+          ? []
+          : attemptsAdded
+              .filter((a) => a.status === "waiting" || a.status === "checking")
+              .map((a) => ({
+                labKey: keyOf(ID),
+                account: opts.author ?? "acct-A",
+                attemptId: a.attemptId!,
+              })),
       files: async () => [{ path: "main.js", content: "x" }],
     } as never,
     outbox: {
@@ -1454,6 +1459,55 @@ describe("one account at a time", () => {
     await rc.rebuildAll();
     await rc.flush();
     assert.deepEqual(t.queued, []);
+  });
+
+  it("one lab whose log cannot be read stops neither the count nor the other labs", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // waiting, in lab ID
+    const d = t.deps as any;
+    const good = d.attempts.list;
+    const index = d.attempts.waiting;
+    d.attempts.waiting = async () => [
+      { labKey: keyOf(OTHER), account: "acct-A", attemptId: "broken-lab" },
+      ...(await index()),
+    ];
+    d.attempts.list = async (labKey: string) => {
+      if (labKey === keyOf(OTHER)) throw new Error("EIO: log unreadable");
+      return good(labKey);
+    };
+    const rc = createRunCheck(t.deps); // a reloaded window
+    assert.equal(await rc.pending(), 1); // the readable lab is still counted
+    await assert.rejects(rc.rebuildAll(), /EIO/); // reported, after every lab was tried
+    assert.equal(await rc.pending(), 1); // lab ID was rebuilt all the same
+    d.sealingKey = async () => KEY;
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+  });
+
+  it("a recovered copy is not queued when the history already says the attempt moved on", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(t.deps);
+    await rc.rebuildAll(); // recovered into this window
+    // Meanwhile another window sent it and the answer was recorded.
+    t.attemptsAdded[0]!.status = "checking";
+    (t.deps as any).sealingKey = async () => KEY;
+    await rc.flush();
+    assert.deepEqual(t.queued, []);
+    assert.equal(await rc.pending(), 0);
+  });
+
+  it("a verdict is asked for again from the index, without any lab folder", async () => {
+    let answer: unknown = answerOf("x", { status: "checking" });
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.timers.splice(0); // the poll gave up, or the window was reloaded
+    answer = answerOf(id, { agreed: true, results: [result("a", true)] });
+    const reloaded = createRunCheck(t.deps);
+    await reloaded.reaskAll();
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
   });
 
   it("two recoveries at once queue a waiting attempt once", async () => {

@@ -605,6 +605,18 @@ export function createLabs(deps: LabsDeps) {
       } catch (error) {
         deps.log(`labs: could not look for unsent attempts — ${reason(error)}`);
       }
+      // Attempts made before the index existed are found by their lab folder.
+      try {
+        await scanned;
+        const site = await deps.signedInSite();
+        for (const folder of known.list()) {
+          const state = await readLabState(folder);
+          if (state && state.site === site)
+            await runCheckNow.rebuild(`${state.site}|${state.assignmentId}`);
+        }
+      } catch (error) {
+        deps.log(`labs: could not look for unsent attempts — ${reason(error)}`);
+      }
       await runCheckNow.flush().catch(() => {});
     },
     pendingAttempts: runCheckNow.pending,
@@ -613,6 +625,11 @@ export function createLabs(deps: LabsDeps) {
     accountChanged: runCheckNow.accountChanged,
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
     async reaskChecking(): Promise<void> {
+      try {
+        await runCheckNow.reaskAll();
+      } catch (error) {
+        deps.log(`labs: could not re-ask the checks — ${reason(error)}`);
+      }
       try {
         await scanned;
         const site = await deps.signedInSite();

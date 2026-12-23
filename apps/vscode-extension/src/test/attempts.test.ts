@@ -5,11 +5,13 @@ import {
   readFile,
   readdir,
   rm,
+  appendFile,
   utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { after, before, describe, it } from "node:test";
 
 import type { CheckReport } from "@veolms/code-checker";
@@ -18,6 +20,7 @@ import {
   MAX_ATTEMPTS,
   answerToStatus,
   createAttempts,
+  mayMove,
   serverResults,
 } from "../attempts.ts";
 import { sha256 } from "../local-fs.ts";
@@ -469,8 +472,8 @@ describe("attempts", () => {
 
   it("a damaged log.json starts a new log and keeps the old file as log.broken.json", async () => {
     const { at, key } = fresh();
-    await at.add(key, file("a"), report(false), "v1");
     const folder = join(dir, "attempts", sha256(key));
+    await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "log.json"), "{not json", "utf8");
     const next = await at.add(key, file("b"), report(false), "v1");
     assert.equal(next.n, 1);
@@ -480,120 +483,296 @@ describe("attempts", () => {
     );
   });
 
-  it("two windows writing one lab's log at once drop none of each other's attempts", async () => {
-    const key = `s|${crypto.randomUUID()}`;
-    const windows = [createAttempts(dir), createAttempts(dir)]; // two windows, one disk
-    await Promise.all(
-      Array.from({ length: 24 }, (_, i) =>
-        windows[i % 2]!.add(key, file(`t${i}`), report(false), "v1", {
-          attemptId: `a${i}`,
-          suiteHash: "h",
-          status: "waiting",
-        }),
-      ),
+  const meta = (
+    attemptId: string,
+    status: "waiting" | "checking" = "waiting",
+  ) => ({
+    attemptId,
+    suiteHash: "h",
+    status,
+  });
+  const folderOf = (key: string) => join(dir, "attempts", sha256(key));
+  const eventsOf = (key: string, who?: string) =>
+    join(
+      join(dir, "attempts", sha256(who ? `${who}\n${key}` : key)),
+      "log.jsonl",
     );
-    const list = await windows[0]!.list(key);
-    assert.equal(list.length, 24);
-    assert.deepEqual(
-      list.map((a) => a.n).sort((a, b) => a - b),
-      Array.from({ length: 24 }, (_, i) => i + 1),
-    );
-  });
 
-  it("a status change in one window is not undone by an add in another", async () => {
-    const key = `s|${crypto.randomUUID()}`;
-    const [one, two] = [createAttempts(dir), createAttempts(dir)];
-    const meta = (attemptId: string) => ({
-      attemptId,
-      suiteHash: "h",
-      status: "waiting" as const,
-    });
-    await one.add(key, file("0"), report(true), "v1", meta("first"));
-    await Promise.all([
-      ...Array.from({ length: 10 }, (_, i) =>
-        two.add(key, file(`x${i}`), report(false), "v1", meta(`more${i}`)),
-      ),
-      one.setStatus(key, "first", "checking"),
-    ]);
-    const list = await one.list(key);
-    assert.equal(list.length, 11);
-    assert.equal(list.find((a) => a.attemptId === "first")!.status, "checking");
-  });
-
-  it("a lock left by a window that crashed does not block the log for ever", async () => {
-    const { at, key } = fresh();
-    await at.add(key, file("a"), report(false), "v1");
-    const lock = join(dir, "attempts", sha256(key), "log.lock");
-    await mkdir(lock);
-    const old = new Date(Date.now() - 10 * 60_000);
-    await utimes(lock, old, old);
-    const next = await at.add(key, file("b"), report(false), "v1");
-    assert.equal(next.n, 2);
-  });
-
-  describe("the index of waiting attempts", () => {
-    const meta = (attemptId: string, status: "waiting" | "checking") => ({
-      attemptId,
-      suiteHash: "h",
-      status,
-    });
-
-    it("lists a waiting attempt without being told which lab, in a window that never saw it made", async () => {
+  it("two windows adding and changing status at the same time lose nothing, round after round", async () => {
+    for (let round = 0; round < 6; round++) {
       const key = `s|${crypto.randomUUID()}`;
-      await createAttempts(dir, async () => "acct-A").add(
+      const windows = [createAttempts(dir), createAttempts(dir)]; // two windows, one disk
+      await windows[0]!.add(
         key,
-        file("a"),
+        file("first"),
         report(true),
         "v1",
-        meta("w-one", "waiting"),
+        meta("first"),
       );
-      await createAttempts(dir, async () => "acct-A").add(
+      await Promise.all([
+        ...Array.from({ length: 20 }, (_, i) =>
+          windows[i % 2]!.add(
+            key,
+            file(`t${i}`),
+            report(false),
+            "v1",
+            meta(`a${i}`),
+          ),
+        ),
+        windows[1]!.setStatus(key, "first", "checking"),
+      ]);
+      const list = await windows[0]!.list(key);
+      assert.equal(list.length, 21);
+      assert.deepEqual(
+        list.map((a) => a.n).sort((a, b) => a - b),
+        Array.from({ length: 21 }, (_, i) => i + 1),
+      );
+      assert.equal(
+        list.find((a) => a.attemptId === "first")!.status,
+        "checking",
+      );
+      // Both windows read the same history, in the same order, with the same numbers.
+      assert.deepEqual(await windows[1]!.list(key), list);
+    }
+  });
+
+  it("two real processes writing one lab's log at once lose nothing", async () => {
+    const key = `s|${crypto.randomUUID()}`;
+    const writer = join(import.meta.dirname, "attempts-writer.mts");
+    const run = (tag: string) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ["--import", "tsx", writer, dir, key, tag, "25"],
+          { stdio: "inherit" },
+        );
+        child.on("exit", (code) =>
+          code === 0 ? resolve() : reject(new Error(`writer ${tag}: ${code}`)),
+        );
+      });
+    await Promise.all([run("p"), run("q")]);
+    const list = await createAttempts(dir).list(key);
+    assert.equal(list.length, 50);
+    assert.deepEqual(
+      list.map((a) => a.n).sort((a, b) => a - b),
+      Array.from({ length: 50 }, (_, i) => i + 1),
+    );
+    assert.ok(list.every((a) => a.status === "checking")); // each writer moved its own on
+  });
+
+  it("a line torn by a crash loses only itself", async () => {
+    const { at, key } = fresh();
+    await at.add(key, file("a"), report(true), "v1", meta("one"));
+    await appendFile(
+      eventsOf(key),
+      '{"k":"add","id":"x","attempt":{"status":"wai',
+    ); // no newline: a crash mid-write
+    await at.add(key, file("b"), report(true), "v1", meta("two"));
+    await appendFile(eventsOf(key), "\n\nnot json at all\n");
+    const list = await at.list(key);
+    assert.deepEqual(
+      list.map((a) => [a.n, a.attemptId]),
+      [
+        [2, "two"],
+        [1, "one"],
+      ],
+    );
+  });
+
+  it("status lines that arrive in the wrong order never take a verdict back", async () => {
+    const { at, key } = fresh();
+    const made = await at.add(key, file("a"), report(true), "v1", meta("one"));
+    assert.equal(made.status, "waiting");
+    const line = (status: string) =>
+      "\n" + JSON.stringify({ k: "status", attemptId: "one", status }) + "\n";
+    // Another window's `confirmed` was written first, then this one's late `checking`.
+    await appendFile(
+      eventsOf(key),
+      line("confirmed") + line("checking") + line("waiting"),
+    );
+    assert.equal((await at.list(key))[0]!.status, "confirmed");
+  });
+
+  it("not-checked is below a verdict, but still reachable from waiting and checking", () => {
+    assert.equal(mayMove("confirmed", "not-checked"), false);
+    assert.equal(mayMove("different", "not-checked"), false);
+    assert.equal(mayMove("waiting", "not-checked"), true);
+    assert.equal(mayMove("checking", "not-checked"), true);
+    assert.equal(mayMove("not-checked", "confirmed"), true); // a later fetch can still find the verdict
+    assert.equal(mayMove("confirmed", "different"), true);
+  });
+
+  it("a refusal that arrives after the verdict does not replace it", async () => {
+    const { at, key } = fresh();
+    await at.add(key, file("a"), report(true), "v1", meta("one"));
+    await at.setStatus(key, "one", "confirmed");
+    const kept = await at.setStatus(key, "one", "not-checked");
+    assert.equal(kept!.status, "confirmed");
+    assert.equal((await at.list(key))[0]!.status, "confirmed");
+  });
+
+  it("the same attempt added twice (two windows recovering it) is one attempt", async () => {
+    const { at, key } = fresh();
+    const a = await at.add(key, file("a"), report(true), "v1", meta("one"));
+    const b = await createAttempts(dir).add(
+      key,
+      file("a"),
+      report(true),
+      "v1",
+      meta("one"),
+    );
+    assert.equal((await at.list(key)).length, 1);
+    assert.equal(b.n, a.n);
+  });
+
+  it("add and setStatus return the attempt as the history now has it", async () => {
+    const { at, key } = fresh();
+    await at.add(key, file("a"), report(true), "v1", meta("one"));
+    const other = createAttempts(dir);
+    await other.setStatus(key, "one", "confirmed"); // another window's verdict
+    const again = await at.add(key, file("b"), report(true), "v1", meta("two"));
+    assert.equal(again.n, 2);
+    const kept = await at.setStatus(key, "one", "checking"); // late: refused, shown as stored
+    assert.equal(kept!.status, "confirmed");
+  });
+
+  describe("the index of unanswered attempts", () => {
+    const markerOf = (id: string) => join(dir, "waiting", `${id}.json`);
+    const exists = (f: string) =>
+      readFile(f).then(
+        () => true,
+        () => false,
+      );
+
+    it("has one marker per attempt, found by a window that never saw it made", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      const a = createAttempts(dir, async () => "acct-A");
+      await a.add(key, file("a"), report(true), "v1", meta("w-one"));
+      await a.add(
         key,
         file("b"),
         report(true),
         "v1",
         meta("c-one", "checking"),
       );
-      const reloaded = createAttempts(dir, async () => "acct-A");
-      const mine = (await reloaded.waiting()).filter((w) => w.labKey === key);
-      assert.deepEqual(mine, [{ labKey: key, account: "acct-A" }]);
+      await a.add(key, file("c"), report(true), "v1", meta("w-two"));
+      const mine = (await createAttempts(dir).waiting()).filter(
+        (w) => w.labKey === key,
+      );
+      assert.deepEqual(mine.map((w) => [w.attemptId, w.account]).sort(), [
+        ["c-one", "acct-A"],
+        ["w-one", "acct-A"],
+        ["w-two", "acct-A"],
+      ]);
     });
 
-    it("is left when the attempt is sent, answered or refused", async () => {
+    it("goes when the attempt reaches a verdict, not before", async () => {
       const key = `s|${crypto.randomUUID()}`;
       const at = createAttempts(dir, async () => "acct-A");
-      for (const id of ["a", "b", "c"])
-        await at.add(key, file(id), report(true), "v1", meta(id, "waiting"));
-      const count = async () =>
-        (await at.waiting()).filter((w) => w.labKey === key).length;
-      assert.equal(await count(), 1); // one entry per lab and account
-      await at.setStatus(key, "a", "checking");
-      await at.setStatus(key, "b", "not-checked");
-      assert.equal(await count(), 1);
-      await at.setStatus(key, "c", "confirmed");
-      assert.equal(await count(), 0);
+      for (const id of ["a1", "a2", "a3"])
+        await at.add(key, file(id), report(true), "v1", meta(id));
+      await at.setStatus(key, "a1", "checking");
+      assert.ok(await exists(markerOf("a1"))); // still unanswered
+      await at.setStatus(key, "a1", "confirmed");
+      await at.setStatus(key, "a2", "not-checked");
+      await at.setStatus(key, "a3", "different");
+      for (const id of ["a1", "a2", "a3"])
+        assert.equal(await exists(markerOf(id)), false);
+      assert.deepEqual(
+        (await at.waiting()).filter((w) => w.labKey === key),
+        [],
+      );
     });
 
-    it("keeps each account's waiting attempts apart", async () => {
+    it("is written before the attempt's line, so a crash cannot leave an unindexed attempt", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      const at = createAttempts(dir, async () => "acct-A");
+      await mkdir(eventsOf(key, "acct-A"), { recursive: true }); // the line cannot be appended
+      await assert.rejects(
+        at.add(key, file("a"), report(true), "v1", meta("crash-1")),
+      );
+      assert.ok(await exists(markerOf("crash-1")));
+    });
+
+    it("a marker whose attempt is not in the log is ignored, and removed only when old", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      const at = createAttempts(dir, async () => "acct-A");
+      await at.add(key, file("a"), report(true), "v1", meta("real"));
+      await mkdir(join(dir, "waiting"), { recursive: true });
+      const stray = (id: string) =>
+        writeFile(
+          markerOf(id),
+          JSON.stringify({ labKey: key, account: "acct-A" }),
+        );
+      await stray("young");
+      await stray("old");
+      const longAgo = new Date(Date.now() - 2 * 3_600_000);
+      await utimes(markerOf("old"), longAgo, longAgo);
+      const found = (await at.waiting()).filter((w) => w.labKey === key);
+      assert.deepEqual(
+        found.map((w) => w.attemptId),
+        ["real"],
+      );
+      assert.ok(await exists(markerOf("young"))); // an add may be in progress
+      assert.equal(await exists(markerOf("old")), false);
+    });
+
+    it("a leftover marker of an answered attempt is ignored and cleaned", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      const at = createAttempts(dir, async () => "acct-A");
+      await at.add(key, file("a"), report(true), "v1", meta("done"));
+      await at.setStatus(key, "done", "confirmed");
+      await writeFile(
+        markerOf("done"),
+        JSON.stringify({ labKey: key, account: "acct-A" }),
+      );
+      assert.deepEqual(
+        (await at.waiting()).filter((w) => w.labKey === key),
+        [],
+      );
+      assert.equal(await exists(markerOf("done")), false);
+    });
+
+    it("keeps each account's attempts apart, and nobody-signed-in has none", async () => {
       const key = `s|${crypto.randomUUID()}`;
       await createAttempts(dir, async () => "acct-A").add(
         key,
         file("a"),
         report(true),
         "v1",
-        meta("only-a", "waiting"),
+        meta("only-a"),
       );
       await createAttempts(dir, async () => "acct-B").add(
         key,
         file("b"),
         report(true),
         "v1",
-        meta("only-b", "waiting"),
+        meta("only-b"),
+      );
+      await createAttempts(dir).add(
+        key,
+        file("c"),
+        report(true),
+        "v1",
+        meta("nobody"),
       );
       const all = (await createAttempts(dir).waiting()).filter(
         (w) => w.labKey === key,
       );
       assert.deepEqual(all.map((w) => w.account).sort(), ["acct-A", "acct-B"]);
+    });
+
+    it("one lab whose log cannot be read does not hide the others", async () => {
+      const bad = `s|${crypto.randomUUID()}`;
+      const good = `s|${crypto.randomUUID()}`;
+      const at = createAttempts(dir, async () => "acct-A");
+      await at.add(bad, file("a"), report(true), "v1", meta("bad-1"));
+      await at.add(good, file("b"), report(true), "v1", meta("good-1"));
+      await rm(eventsOf(bad, "acct-A")); // unreadable: a folder where the file should be
+      await mkdir(eventsOf(bad, "acct-A"));
+      const found = (await at.waiting()).map((w) => w.attemptId);
+      assert.ok(found.includes("good-1"));
+      assert.ok(found.includes("bad-1")); // not provably answered, so still named
     });
   });
 });
