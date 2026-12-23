@@ -28,6 +28,7 @@ import type { AuthorizationService } from "../authorization/authorization.servic
 import type { WorkshopsService } from "../workshops/workshops.service.ts";
 import {
   liveIdentity,
+  liveUserId,
   liveRoomName,
   pickLiveNode,
   type LiveNode,
@@ -68,6 +69,11 @@ function isLiveSeat(participant: ParticipantInfo): boolean {
   if (participant.permission?.hidden) return false;
   if (participant.permission?.recorder) return false;
   return participant.permission?.canPublish === true;
+}
+
+/** Whose each participant is, one entry per device. */
+function peopleOf(participants: readonly { identity: string }[]): string[] {
+  return participants.map((participant) => liveUserId(participant.identity));
 }
 
 /** Nothing locked: learners on the call may use mic, camera and chat. */
@@ -259,6 +265,18 @@ export function createLiveService(dependencies: {
     }
   }
 
+  /** Every device this person has in the room (their plain id if none). */
+  async function identitiesOf(
+    node: LiveNode,
+    room: string,
+    userId: string,
+  ): Promise<string[]> {
+    const found = (await listParticipants(node, room))
+      .map((participant) => participant.identity)
+      .filter((identity) => liveUserId(identity) === userId);
+    return found.length > 0 ? found : [liveIdentity(userId)];
+  }
+
   /**
    * Live seats handed out in the last few seconds to people who haven't
    * reached the room yet. Without them, a hundred people pressing Join at
@@ -355,10 +373,10 @@ export function createLiveService(dependencies: {
       roomRules(node, room),
       listParticipants(node, room),
     ]);
-    const person = people.find(
-      (participant) => participant.identity === liveIdentity(userId),
+    const devices = people.filter(
+      (participant) => liveUserId(participant.identity) === userId,
     );
-    if (person && roleIn(person) !== "participant") {
+    if (devices.some((device) => roleIn(device) !== "participant")) {
       throw new AppError(
         400,
         "LIVE_BLOCK_HOST",
@@ -379,7 +397,7 @@ export function createLiveService(dependencies: {
       return { micBlocked: [...list] };
     });
     let affected = 0;
-    if (person && isLiveSeat(person)) {
+    for (const person of devices.filter(isLiveSeat)) {
       await node.rooms
         .updateParticipant(room, person.identity, {
           permission: {
@@ -454,32 +472,38 @@ export function createLiveService(dependencies: {
     const hostUserId = by;
     const node = nodeOf(session);
     const onCall = seat === "live";
-    const [{ locks, micBlocked }, profile] = await Promise.all([
-      roomRules(node, session.live_room),
+    const room = session.live_room;
+    const [{ locks, micBlocked }, profile, identities] = await Promise.all([
+      roomRules(node, room),
       profileOf(targetUserId),
+      identitiesOf(node, room, targetUserId),
     ]);
     try {
-      await node.rooms.updateParticipant(
-        session.live_room,
-        liveIdentity(targetUserId),
-        JSON.stringify({
-          role: "participant",
-          seat,
-          userId: targetUserId,
-          ...(profile.avatar ? { avatar: profile.avatar } : {}),
-        }),
-        {
-          canPublish: onCall,
-          canSubscribe: onCall,
-          canPublishData: true,
-          hidden: !onCall,
-          canPublishSources: sourcesFor(
-            "participant",
-            onCall,
-            locks,
-            micBlocked.has(targetUserId),
+      await Promise.all(
+        identities.map((identity) =>
+          node.rooms.updateParticipant(
+            room,
+            identity,
+            JSON.stringify({
+              role: "participant",
+              seat,
+              userId: targetUserId,
+              ...(profile.avatar ? { avatar: profile.avatar } : {}),
+            }),
+            {
+              canPublish: onCall,
+              canSubscribe: onCall,
+              canPublishData: true,
+              hidden: !onCall,
+              canPublishSources: sourcesFor(
+                "participant",
+                onCall,
+                locks,
+                micBlocked.has(targetUserId),
+              ),
+            },
           ),
-        },
+        ),
       );
       log.info(
         { sessionId, by: hostUserId, userId: targetUserId, seat },
@@ -522,7 +546,16 @@ export function createLiveService(dependencies: {
     const onCall = (await listParticipants(node, session.live_room)).filter(
       isLiveSeat,
     );
-    const over = onCall.length - seatCapOf(session);
+    // One entry per person, with all their devices.
+    const devicesByUser = new Map<string, ParticipantInfo[]>();
+    for (const participant of onCall) {
+      const userId = liveUserId(participant.identity);
+      devicesByUser.set(userId, [
+        ...(devicesByUser.get(userId) ?? []),
+        participant,
+      ]);
+    }
+    const over = devicesByUser.size - seatCapOf(session);
     if (over <= 0) return 0;
     const live = (participant: ParticipantInfo, source: TrackSource) =>
       participant.tracks.some(
@@ -532,19 +565,24 @@ export function createLiveService(dependencies: {
       (live(participant, TrackSource.SCREEN_SHARE) ? 4 : 0) +
       (live(participant, TrackSource.CAMERA) ? 2 : 0) +
       (live(participant, TrackSource.MICROPHONE) ? 1 : 0);
-    const learners = onCall
-      .filter((participant) => roleIn(participant) === "participant")
+    const learners = [...devicesByUser]
+      .filter(([, devices]) =>
+        devices.every((device) => roleIn(device) === "participant"),
+      )
+      .map(([userId, devices]) => ({
+        userId,
+        busy: Math.max(...devices.map(busy)),
+        joinedAt: Math.min(...devices.map((device) => Number(device.joinedAt))),
+      }))
       .sort(
         (a, b) =>
-          busy(a) - busy(b) ||
-          Number(b.joinedAt) - Number(a.joinedAt) ||
-          a.identity.localeCompare(b.identity),
+          a.busy - b.busy ||
+          b.joinedAt - a.joinedAt ||
+          a.userId.localeCompare(b.userId),
       )
       .slice(0, over);
     const results = await Promise.allSettled(
-      learners.map((participant) =>
-        moveSeat(session, participant.identity, "viewer", by),
-      ),
+      learners.map(({ userId }) => moveSeat(session, userId, "viewer", by)),
     );
     const moved = results.filter(
       (result) => result.status === "fulfilled",
@@ -650,6 +688,7 @@ export function createLiveService(dependencies: {
     node: LiveNode,
     room: string,
     userId: string,
+    identity: string,
     role: LiveRole,
     seat: LiveSeat,
     locks: LiveLocks,
@@ -657,7 +696,7 @@ export function createLiveService(dependencies: {
   ): Promise<string> {
     const profile = await profileOf(userId);
     const token = new AccessToken(node.apiKey, node.apiSecret, {
-      identity: liveIdentity(userId),
+      identity,
       name: profile.name,
       ttl: config.tokenTtlSeconds,
       metadata: JSON.stringify({
@@ -682,19 +721,28 @@ export function createLiveService(dependencies: {
     return await token.toJwt();
   }
 
-  async function openAttendance(
+  async function closeAttendance(
     sessionId: string,
-    userId: string,
-    seat: LiveSeat,
-    role: LiveRole,
+    identity: string,
   ): Promise<void> {
+    // This device's earlier stay is over; the person's other devices stay.
     await database
       .updateTable("live_attendance")
       .set({ left_at: new Date() })
       .where("session_id", "=", sessionId)
-      .where("user_id", "=", userId)
+      .where("identity", "=", identity)
       .where("left_at", "is", null)
       .execute();
+  }
+
+  async function openAttendance(
+    sessionId: string,
+    userId: string,
+    identity: string,
+    seat: LiveSeat,
+    role: LiveRole,
+  ): Promise<void> {
+    await closeAttendance(sessionId, identity);
     await database
       .insertInto("live_attendance")
       .values({
@@ -702,7 +750,7 @@ export function createLiveService(dependencies: {
         user_id: userId,
         seat,
         role,
-        identity: liveIdentity(userId),
+        identity,
       })
       .execute();
   }
@@ -878,11 +926,15 @@ export function createLiveService(dependencies: {
         roomLocks(node, session.live_room),
       ]);
       locks = roomLocksNow;
-      for (const participant of participants) {
-        if (participant.permission?.recorder) continue;
-        if (isLiveSeat(participant)) liveSeatsUsed += 1;
-        else viewers += 1;
-      }
+      const onCall = new Set(peopleOf(participants.filter(isLiveSeat)));
+      liveSeatsUsed = onCall.size;
+      viewers = new Set(
+        peopleOf(
+          participants.filter(
+            (participant) => !participant.permission?.recorder,
+          ),
+        ).filter((userId) => !onCall.has(userId)),
+      ).size;
     }
     return {
       sessionId: session.id,
@@ -1032,7 +1084,7 @@ export function createLiveService(dependencies: {
       workshopId: string,
       sessionId: string,
       userId: string,
-      options: { peek?: boolean } = {},
+      options: { peek?: boolean; deviceId?: string } = {},
     ): Promise<LiveJoinResponse> {
       const startedAt = Date.now();
       const granted = await access(workshopId, sessionId, userId);
@@ -1105,22 +1157,21 @@ export function createLiveService(dependencies: {
           ? { locks: OPEN_LOCKS, micBlocked: new Set<string>() }
           : roomRules(node, session.live_room),
       ]);
-      const identity = liveIdentity(userId);
+      const identity = liveIdentity(userId, options.deviceId);
       // From here to holding the seat there is no await: joins arriving
       // together are counted one after another, each seeing the last.
+      // Seats are counted by person: a second device takes no extra one.
       const inRoom = new Set(
-        participants
-          .filter((participant) => isLiveSeat(participant))
-          .map((participant) => participant.identity),
+        peopleOf(participants.filter((participant) => isLiveSeat(participant))),
       );
-      inRoom.delete(identity);
-      const used = inRoom.size + heldBy(session.live_room, inRoom, identity);
+      inRoom.delete(userId);
+      const used = inRoom.size + heldBy(session.live_room, inRoom, userId);
       const seat: LiveSeat =
         role !== "participant" || hadSeat || used < seatCapOf(session)
           ? "live"
           : "viewer";
       if (!options.peek && seat === "live") {
-        holdSeat(session.live_room, identity);
+        holdSeat(session.live_room, userId);
       }
       // No replay kept: the first viewer starts the stream.
       if (!options.peek && seat === "viewer" && !session.live_record) {
@@ -1142,11 +1193,12 @@ export function createLiveService(dependencies: {
         };
       }
       const [, token] = await Promise.all([
-        openAttendance(sessionId, userId, seat, role),
+        openAttendance(sessionId, userId, identity, seat, role),
         tokenFor(
           node,
           session.live_room,
           userId,
+          identity,
           role,
           seat,
           rules.locks,
@@ -1334,9 +1386,13 @@ export function createLiveService(dependencies: {
         throw new AppError(409, "LIVE_NOT_RUNNING", "The class is not live.");
       }
       const node = nodeOf(session);
-      await node.rooms
-        .removeParticipant(session.live_room, liveIdentity(targetUserId))
-        .catch(() => undefined);
+      const room = session.live_room;
+      const identities = await identitiesOf(node, room, targetUserId);
+      await Promise.all(
+        identities.map((identity) =>
+          node.rooms.removeParticipant(room, identity).catch(() => undefined),
+        ),
+      );
       log.info(
         { sessionId, by: hostUserId, userId: targetUserId },
         "live: removed from the class",
@@ -1373,14 +1429,15 @@ export function createLiveService(dependencies: {
       }
       const source =
         request.action === "mute" ? TrackSource.MICROPHONE : TrackSource.CAMERA;
-      const self = liveIdentity(hostUserId);
-      const target = request.userId ? liveIdentity(request.userId) : null;
+      const target = request.userId ?? null;
       const people = (await listParticipants(node, room)).filter(
-        (participant) =>
-          participant.identity !== self &&
-          (target
-            ? participant.identity === target
-            : roleIn(participant) === "participant"),
+        (participant) => {
+          const userId = liveUserId(participant.identity);
+          return (
+            userId !== hostUserId &&
+            (target ? userId === target : roleIn(participant) === "participant")
+          );
+        },
       );
       if (target && people.length === 0) {
         throw new AppError(
@@ -1400,18 +1457,24 @@ export function createLiveService(dependencies: {
         ),
       );
       const failed = results.filter((result) => result.status === "rejected");
+      // How many people, not devices: the host is told "Muted 3 people".
+      const affected = new Set(
+        peopleOf(
+          tracks.filter((_, index) => results[index]?.status === "fulfilled"),
+        ),
+      ).size;
       log.info(
         {
           sessionId,
           by: hostUserId,
           action: request.action,
           userId: request.userId ?? "everyone",
-          affected: tracks.length - failed.length,
+          affected,
           failed: failed.length,
         },
         "live: host turned off devices",
       );
-      return { affected: tracks.length - failed.length };
+      return { affected };
     },
 
     /**
@@ -1455,7 +1518,7 @@ export function createLiveService(dependencies: {
                   "participant",
                   true,
                   locks,
-                  micBlocked.has(participant.identity),
+                  micBlocked.has(liveUserId(participant.identity)),
                 ),
               },
             }),
