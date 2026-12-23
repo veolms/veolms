@@ -105,6 +105,22 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "marketing-leads",
       caseSensitive: true,
     }),
+    route("marketing/new", marker, {
+      id: "marketing-new",
+      caseSensitive: true,
+    }),
+    route("marketing/analytics", marker, {
+      id: "marketing-analytics",
+      caseSensitive: true,
+    }),
+    route("marketing/templates", marker, {
+      id: "marketing-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/templates/:templateId", marker, {
+      id: "marketing-template",
+      caseSensitive: true,
+    }),
     route("marketing/automations", marker, {
       id: "marketing-automations",
       caseSensitive: true,

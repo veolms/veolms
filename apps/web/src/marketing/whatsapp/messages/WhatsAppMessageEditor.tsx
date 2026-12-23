@@ -1,44 +1,47 @@
 import {
   whatsAppVariables,
+  type MarketingAudience,
   type WhatsAppAudience,
   type WhatsAppCampaign,
   type WhatsAppTemplateDetail,
 } from "@veolms/contracts";
-import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
-import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
+import { PaperPlaneTiltIcon as PaperPlane } from "@phosphor-icons/react/PaperPlaneTilt";
 import { useState } from "react";
 
 import { Button } from "../../../components/Button";
-import { PageHeading } from "../../../components/PageHeading";
-import { useDebounce } from "../../../hooks/useDebounce";
 import { getApiError } from "../../../lib/api-error";
 import { useAutosync } from "../../../lib/autosync";
-import { cn } from "../../../lib/utils";
 import { useAcademyBrand } from "../../../services/academy";
 import {
   useScheduleWhatsAppCampaign,
   useTestWhatsAppCampaign,
   useUpdateWhatsAppCampaign,
-  useWhatsAppAudienceCount,
   useWhatsAppCampaignAction,
   useWhatsAppStatus,
   useWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
-import { fieldClass } from "../../../workshops/workshopHelpers";
 import { WorkshopSaveStatus } from "../../../workshops/WorkshopSaveStatus";
+import {
+  CampaignFrame,
+  useCampaignStep,
+  type CampaignStep,
+} from "../../campaign/CampaignFrame";
+import { DetailsStep, type CampaignDetails } from "../../campaign/DetailsStep";
+import { SendButton } from "../../campaign/SendButton";
+import { SendDialog } from "../../campaign/SendDialog";
+import { SendStep } from "../../campaign/SendStep";
+import { TemplateStep } from "../../campaign/TemplateStep";
+import { useSendTime } from "../../campaign/useSendTime";
+import { audienceIsComplete, audienceSummary } from "../../marketingHelpers";
+import { EditorCard, NoticeBanner } from "../../marketingUi";
+import { AudienceStep } from "../../people/AudienceStep";
+import { peopleCount } from "../../people/peopleWords";
+import { useAudienceTotal } from "../../people/useAudienceTotal";
 import { previewDraftOf } from "../editor/templateDraft";
 import { PreviewSheet } from "../preview/PreviewSheet";
 import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import { WHATSAPP_PATH, formatWhen, languageName } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
-import {
-  EditorCard,
-  ErrorBanner,
-  FieldLabel,
-  NoticeBanner,
-  dividerClass,
-} from "../../marketingUi";
 import {
   campaignVariablesOf,
   messageProblems,
@@ -48,15 +51,11 @@ import {
   withOfferCode,
   type MessageValues,
 } from "./messageFields";
-import { RecipientCount } from "./RecipientCount";
-import { SendDialog } from "./SendDialog";
-import { MarketingAudiencePicker } from "../../MarketingAudiencePicker";
-import { audienceIsComplete } from "../../marketingHelpers";
-import { TemplatePickerDialog } from "./TemplatePickerDialog";
+import { whatsAppSendNote } from "./sendNote";
+import { TemplateChoices } from "./TemplateChoices";
 import { VariableRows } from "./VariableRows";
 
-interface FormState {
-  name: string;
+interface FormState extends CampaignDetails {
   templateId: string;
   typed: MessageValues;
   audience: WhatsAppAudience;
@@ -64,6 +63,7 @@ interface FormState {
 
 const formFrom = (message: WhatsAppCampaign): FormState => ({
   name: message.name,
+  description: message.description,
   templateId: message.templateId,
   typed: messageValuesFrom(message.variables),
   audience: message.audience,
@@ -71,9 +71,10 @@ const formFrom = (message: WhatsAppCampaign): FormState => ({
 
 const bodyOf = (form: FormState) => ({
   name: form.name,
+  description: form.description,
   templateId: form.templateId,
   variables: campaignVariablesOf(form.typed),
-  // A course or workshop still to be picked is not saved.
+  // A course or person still to be picked is not saved.
   ...(audienceIsComplete(form.audience) ? { audience: form.audience } : {}),
 });
 
@@ -91,7 +92,7 @@ function withSuggestions(
   return { ...typed, values };
 }
 
-/** A draft; nothing else can be changed. */
+/** A WhatsApp campaign that is still a draft, a step at a time. */
 export function WhatsAppMessageEditor({
   message,
   onNavigatePage,
@@ -103,14 +104,14 @@ export function WhatsAppMessageEditor({
   const test = useTestWhatsAppCampaign();
   const status = useWhatsAppStatus().data;
   const academy = useAcademyBrand().data;
-  /** Asked with the count as it was, so saving can't change the question. */
-  const [confirm, setConfirm] = useState<{
-    later: boolean;
-    count: number;
-  } | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [sendError, setSendError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
   const [testMessage, setTestMessage] = useState("");
+  const time = useSendTime();
+  // Someone who left before filling it in goes on there.
+  const [step, goTo] = useCampaignStep(() =>
+    Object.keys(message.variables.values).length ? "send" : "message",
+  );
 
   // What the server had on opening: its copies drop unfinished rows.
   const [initial] = useState(() => formFrom(message));
@@ -118,7 +119,7 @@ export function WhatsAppMessageEditor({
     key: {
       entity: "whatsapp-message",
       entityId: message.id,
-      scope: "editor",
+      scope: "campaign",
     },
     initialValue: initial,
     debounceMs: 1_200,
@@ -142,31 +143,31 @@ export function WhatsAppMessageEditor({
   const shownValues = shownDraft
     ? previewValues(shownDraft, typed, academy?.name ?? "")
     : {};
-  const audience = useDebounce(form.audience, 400);
   const audienceComplete = audienceIsComplete(form.audience);
-  const counting = useWhatsAppAudienceCount(
-    audienceIsComplete(audience) ? audience : null,
-  );
-  // Only the count of the audience on screen, never the one before it.
-  const count =
-    audienceComplete &&
-    audience === form.audience &&
-    !counting.isPlaceholderData
-      ? counting.data
-      : undefined;
+  const { count } = useAudienceTotal("whatsapp", form.audience);
 
   const templateActive = template.data?.status === "approved";
+  const inTemplate =
+    template.data && !templateActive
+      ? ["This template is not active. Choose another one."]
+      : [];
+  const inMessage = draft ? messageProblems(draft, typed) : [];
   const problems = [
     ...(form.name.trim() ? [] : ["Name the campaign."]),
-    ...(template.data && !templateActive
-      ? ["This template is not active. Choose another one."]
-      : []),
-    ...(draft ? messageProblems(draft, typed) : []),
+    ...inTemplate,
+    ...inMessage,
     ...(audienceComplete ? [] : ["Choose who gets it."]),
-    ...(count?.canGetIt === 0 ? ["Nobody can get it yet."] : []),
+    ...(count === 0 ? ["Nobody can get it yet."] : []),
   ];
+  const unfinished = new Set<CampaignStep>([
+    ...(form.name.trim() ? [] : ["details" as const]),
+    ...(inTemplate.length ? ["template" as const] : []),
+    ...(inMessage.length ? ["message" as const] : []),
+    ...(!audienceComplete || count === 0 ? ["people" as const] : []),
+  ]);
   const sendingOff = status ? !status.sendingEnabled : false;
-  const ready = Boolean(templateActive && count) && !problems.length;
+  const canTest =
+    templateActive && !inMessage.length && Boolean(form.name.trim());
 
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
@@ -177,23 +178,26 @@ export function WhatsAppMessageEditor({
     });
   }
 
-  async function send(sendAt: string | null) {
-    setSendError("");
+  async function send() {
+    setError("");
     try {
       await save();
-      if (sendAt) {
-        await schedule.mutateAsync({ id: message.id, scheduledAt: sendAt });
+      if (time.sendAt) {
+        await schedule.mutateAsync({
+          id: message.id,
+          scheduledAt: time.sendAt,
+        });
       } else {
         await action.mutateAsync({ id: message.id, action: "send" });
       }
-      setConfirm(null);
       setNotice?.(
-        sendAt
-          ? `Scheduled for ${formatWhen(sendAt)}.`
+        time.sendAt
+          ? `Scheduled for ${formatWhen(time.sendAt)}.`
           : "Sending now. You can follow it here.",
       );
-    } catch (error) {
-      setSendError(getApiError(error).message);
+    } catch (failure) {
+      setConfirming(false);
+      setError(getApiError(failure).message);
     }
   }
 
@@ -203,224 +207,182 @@ export function WhatsAppMessageEditor({
       await save();
       await test.mutateAsync(message.id);
       setTestMessage("Test sent to your WhatsApp number.");
-    } catch (error) {
-      setTestMessage(getApiError(error).message);
+    } catch (failure) {
+      setTestMessage(getApiError(failure).message);
     }
   }
 
+  function changeAudience({ segment, ...rest }: MarketingAudience) {
+    // "Didn't open an email" is only ever set by an email's Resend.
+    if (segment.type !== "not_opened") {
+      patch({ audience: { ...rest, segment } });
+    }
+  }
+
+  const sending = update.isPending || schedule.isPending || action.isPending;
+  const preview = shownDraft ? (
+    <WhatsAppPreview
+      draft={shownDraft}
+      values={shownValues}
+      headerUrl={template.data?.headerMediaUrl}
+      className="mx-auto"
+    />
+  ) : null;
+  const note = whatsAppSendNote(count, status);
+
   return (
-    <main
-      className="mx-auto grid w-full max-w-[1800px] gap-5"
-      aria-labelledby="whatsapp-message-title"
-    >
-      <header className={cn("grid gap-4 border-b pb-4", dividerClass)}>
-        <PageHeading
-          id="whatsapp-message-title"
-          title={form.name || "Untitled campaign"}
-          onNavigateBack={() => onNavigatePage?.(WHATSAPP_PATH)}
-          copyClassName="min-w-0 break-words"
-        />
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto">
-            <WorkshopSaveStatus
-              status={autosync.status}
-              error={autosync.error}
-            />
-          </span>
-          {shownDraft ? (
-            <PreviewSheet
-              draft={shownDraft}
-              values={shownValues}
-              headerUrl={template.data?.headerMediaUrl}
-            />
-          ) : null}
-          <Button
-            variant="quiet"
-            disabled={!ready || sendingOff || test.isPending}
-            onClick={() => void sendTest()}
-          >
-            {test.isPending ? "Sending test…" : "Send me a test"}
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={!ready || sendingOff}
-            onClick={() =>
-              count && setConfirm({ later: true, count: count.canGetIt })
-            }
-          >
-            <CalendarBlank size={16} />
-            Schedule
-          </Button>
-          <Button
-            disabled={!ready || sendingOff}
-            onClick={() =>
-              count && setConfirm({ later: false, count: count.canGetIt })
-            }
-          >
-            <Send size={16} weight="bold" />
-            Send now
-          </Button>
-        </div>
-        {testMessage ? (
-          <p
-            role="status"
-            className="m-0 text-right text-[13px] text-(--muted)"
-          >
-            {testMessage}
-          </p>
-        ) : null}
-      </header>
-
-      {sendingOff ? (
-        <NoticeBanner>
-          Sending is switched off. You can still write this draft.
-        </NoticeBanner>
-      ) : null}
-      {sendError && !confirm ? <ErrorBanner>{sendError}</ErrorBanner> : null}
-
-      <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.6fr)]">
-        <div className="grid min-w-0 gap-5">
-          <EditorCard title="Campaign">
-            <div className="min-w-0">
-              <FieldLabel
-                htmlFor="whatsapp-message-name"
-                hint="Only your team sees this"
-              >
-                Name
-              </FieldLabel>
-              <input
-                id="whatsapp-message-name"
-                value={form.name}
-                maxLength={120}
-                onChange={(event) => patch({ name: event.target.value })}
-                className={`${fieldClass} w-full`}
+    <CampaignFrame
+      title={form.name || "Untitled campaign"}
+      step={step}
+      unfinished={unfinished}
+      onStep={goTo}
+      onLeave={() => onNavigatePage?.(WHATSAPP_PATH)}
+      status={
+        <WorkshopSaveStatus status={autosync.status} error={autosync.error} />
+      }
+      tools={
+        step === "message" || step === "send" ? (
+          <>
+            {step === "message" && shownDraft ? (
+              <PreviewSheet
+                draft={shownDraft}
+                values={shownValues}
+                headerUrl={template.data?.headerMediaUrl}
               />
-            </div>
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="m-0 text-[12px] text-(--muted)">Template</p>
-                <p className="m-0 text-sm font-semibold break-all text-(--text)">
-                  {template.data?.name ?? message.templateName}
-                  <span className="font-normal text-(--muted)">
-                    {" "}
-                    ·{" "}
-                    {languageName(
-                      template.data?.language ?? message.templateLanguage,
-                    )}
-                  </span>
-                </p>
-              </div>
-              <Button variant="helper" onClick={() => setPicking(true)}>
-                Change template
-              </Button>
-            </div>
-          </EditorCard>
-
-          <EditorCard title="Fill in the details">
-            {draft ? (
-              <VariableRows
-                draft={draft}
-                typed={typed}
-                onChange={(changes) =>
-                  patch({ typed: { ...typed, ...changes } })
-                }
-              />
-            ) : (
-              <p role="status" className="m-0 text-[13px] text-(--muted)">
-                {template.isError
-                  ? "The template couldn’t load."
-                  : "Loading the template…"}
-              </p>
-            )}
-          </EditorCard>
-
-          <EditorCard title="Who gets it">
-            <MarketingAudiencePicker
-              audience={form.audience}
-              onChange={(next) => {
-                // "Didn't open an email" is only ever set by an email's Resend.
-                const { segment } = next;
-                if (segment.type === "not_opened") return;
-                patch({ audience: { ...next, segment } });
-              }}
-              showCount={false}
-            />
-            {audienceComplete ? (
-              <RecipientCount count={count} failed={counting.isError} />
-            ) : (
+            ) : null}
+            <Button
+              variant="quiet"
+              disabled={!canTest || sendingOff || test.isPending}
+              onClick={() => void sendTest()}
+            >
+              <PaperPlane size={15} />
+              {test.isPending ? "Sending…" : "Send me a test"}
+            </Button>
+            {testMessage ? (
               <p
                 role="status"
-                className="m-0 min-h-6 text-[13px] text-(--muted)"
+                className="m-0 basis-full text-[13px] text-(--muted)"
               >
-                Pick the course or workshop to see how many can get it.
+                {testMessage}
               </p>
-            )}
-          </EditorCard>
-
-          {problems.length ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[13px] text-(--text)">
-              <WarningCircle
-                size={18}
-                weight="fill"
-                className="mt-0.5 shrink-0 text-amber-500"
-              />
-              <div>
-                <p className="m-0 font-semibold">Before you send:</p>
-                <ul className="m-0 mt-1 list-disc pl-4">
-                  {problems.map((problem) => (
-                    <li key={problem}>{problem}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          ) : null}
-        </div>
-        <aside
-          aria-label="Preview"
-          className="hidden min-w-0 justify-items-center xl:sticky xl:top-4 xl:grid"
-        >
-          {shownDraft ? (
-            <WhatsAppPreview
-              draft={shownDraft}
-              values={shownValues}
-              headerUrl={template.data?.headerMediaUrl}
-            />
-          ) : null}
-        </aside>
-      </div>
-
-      {confirm ? (
-        <SendDialog
-          later={confirm.later}
-          count={confirm.count}
-          status={status}
-          isPending={update.isPending || schedule.isPending || action.isPending}
-          error={sendError}
-          onClose={() => {
-            setConfirm(null);
-            setSendError("");
-          }}
-          onConfirm={(sendAt) => void send(sendAt)}
-        />
-      ) : null}
-      {picking ? (
-        <TemplatePickerDialog
-          confirmLabel="Use template"
-          initialId={form.templateId}
-          isPending={false}
-          onNavigatePage={onNavigatePage}
-          onClose={() => setPicking(false)}
-          onPick={(picked) => {
-            if (picked.id !== form.templateId) {
-              patch({
-                templateId: picked.id,
-                typed: messageValuesFrom({ values: {} }),
-              });
+            ) : null}
+          </>
+        ) : null
+      }
+      error={error}
+      action={
+        step === "send" ? (
+          <SendButton
+            count={count}
+            later={time.later}
+            disabled={
+              problems.length > 0 ||
+              !templateActive ||
+              sendingOff ||
+              time.isPast
             }
-            setPicking(false);
-          }}
+            isPending={sending && !confirming && time.later}
+            onSend={() => (time.later ? void send() : setConfirming(true))}
+          />
+        ) : undefined
+      }
+    >
+      <div className="grid min-w-0 gap-5">
+        {sendingOff ? (
+          <NoticeBanner>
+            Sending is switched off. You can still write this draft.
+          </NoticeBanner>
+        ) : null}
+        {step === "details" ? (
+          <DetailsStep value={form} onChange={patch} channel="whatsapp" />
+        ) : step === "template" ? (
+          <TemplateStep
+            choices={
+              <TemplateChoices
+                value={form.templateId}
+                onChange={(templateId) => {
+                  if (templateId !== form.templateId) {
+                    patch({
+                      templateId,
+                      typed: messageValuesFrom({ values: {} }),
+                    });
+                  }
+                }}
+                onNavigatePage={onNavigatePage}
+              />
+            }
+            preview={preview}
+          />
+        ) : step === "message" ? (
+          <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.6fr)]">
+            <EditorCard title="Fill in the details">
+              {draft ? (
+                <VariableRows
+                  draft={draft}
+                  typed={typed}
+                  onChange={(changes) =>
+                    patch({ typed: { ...typed, ...changes } })
+                  }
+                />
+              ) : (
+                <p role="status" className="m-0 text-[13px] text-(--muted)">
+                  {template.isError
+                    ? "The template couldn’t load."
+                    : "Loading the template…"}
+                </p>
+              )}
+            </EditorCard>
+            <aside
+              aria-label="Preview"
+              className="hidden min-w-0 xl:sticky xl:top-4 xl:block"
+            >
+              {preview}
+            </aside>
+          </div>
+        ) : step === "people" ? (
+          <AudienceStep
+            channel="whatsapp"
+            audience={form.audience}
+            onChange={changeAudience}
+          />
+        ) : (
+          <SendStep
+            onStep={goTo}
+            time={time}
+            problems={problems}
+            note={note}
+            rows={[
+              { label: "Name", value: form.name || "–", step: "details" },
+              {
+                label: "Template",
+                value: `${template.data?.name ?? message.templateName} · ${languageName(
+                  template.data?.language ?? message.templateLanguage,
+                )}`,
+                step: "template",
+              },
+              {
+                label: "People",
+                value: audienceComplete
+                  ? `${count === undefined ? "–" : peopleCount(count)} · ${audienceSummary(form.audience)}`
+                  : "–",
+                step: "people",
+              },
+            ]}
+            preview={preview}
+          />
+        )}
+      </div>
+      {confirming && count !== undefined ? (
+        <SendDialog
+          later={false}
+          count={count}
+          note={note}
+          isPending={sending}
+          error=""
+          onClose={() => setConfirming(false)}
+          onConfirm={() => void send()}
         />
       ) : null}
-    </main>
+    </CampaignFrame>
   );
 }

@@ -621,6 +621,34 @@ export const routeDescriptors = {
     title: "Email leads",
     description: "People who clicked and haven't bought since.",
   },
+  "marketing-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create campaign",
+    description: "Write to your students by email or WhatsApp.",
+  },
+  "marketing-analytics": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing analytics",
+    description: "How your email and WhatsApp campaigns are doing.",
+  },
+  "marketing-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email templates",
+    description: "Emails kept to use again.",
+  },
+  "marketing-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email template",
+    description: "One email template: its words and look.",
+  },
   "marketing-automations": {
     kind: "shell",
     page: "marketing",
@@ -726,6 +754,10 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
   marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
   "marketing-automations": "/marketing/automations",
   "marketing-leads": "/marketing/leads",
   "marketing-email": "/marketing/emails/:emailId",
@@ -809,6 +841,10 @@ const canonicalPathsByRouteId = {
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
   marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
   "marketing-automations": "/marketing/automations",
   "marketing-leads": "/marketing/leads",
   "marketing-email": "/marketing/emails/:emailId",
@@ -1014,6 +1050,12 @@ export const getEffectiveRouteId = (
 
   if (routeId === "marketing-email") {
     return /^\/marketing\/emails\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-template") {
+    return /^\/marketing\/templates\/[0-9a-f-]{36}$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

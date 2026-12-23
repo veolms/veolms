@@ -1,37 +1,45 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Fragment } from "react";
 
-import { cn } from "../../../lib/utils";
+import { cn } from "../lib/utils";
 
-export type EditorStep = 1 | 2 | 3;
-
-const STEPS = [
-  "Set up template",
-  "Edit template",
-  "Submit for Review",
-] as const;
+export interface Step<Id extends string | number> {
+  id: Id;
+  label: string;
+  /** "problem": passed, with something still missing. */
+  state: "done" | "problem" | "todo";
+  /** Whether a press goes there. */
+  open: boolean;
+}
 
 /** Meta's step line. On a phone only the current step shows its name. */
-export function StepLine({
-  step,
+export function StepLine<Id extends string | number>({
+  steps,
+  current,
   onStep,
 }: {
-  step: EditorStep;
-  /** Goes back to an earlier step; none can be reached after submitting. */
-  onStep?: (step: EditorStep) => void;
+  steps: readonly Step<Id>[];
+  current: Id;
+  onStep: (step: Id) => void;
 }) {
   return (
-    <nav aria-label="Steps">
+    <nav aria-label="Steps" className="min-w-0">
       <ol className="m-0 flex list-none items-center gap-1 p-0">
-        {STEPS.map((label, index) => {
-          const number = (index + 1) as EditorStep;
-          const done = number < step || step === 3;
-          const current = number === step;
-          const Icon = done ? CheckCircle : current ? CircleHalf : Circle;
+        {steps.map(({ id, label, state, open }, index) => {
+          const isCurrent = id === current;
+          const Icon =
+            state === "done"
+              ? CheckCircle
+              : state === "problem"
+                ? WarningCircle
+                : isCurrent
+                  ? CircleHalf
+                  : Circle;
           return (
-            <Fragment key={label}>
+            <Fragment key={id}>
               {index ? (
                 <li aria-hidden="true" className="flex shrink-0 gap-1">
                   <span className="size-1 rounded-full bg-[color-mix(in_srgb,var(--text)_16%,transparent)]" />
@@ -41,31 +49,35 @@ export function StepLine({
               <li className="min-w-0">
                 <button
                   type="button"
-                  onClick={() => onStep?.(number)}
-                  disabled={!onStep || number >= step}
-                  aria-label={label}
-                  aria-current={current ? "step" : undefined}
+                  onClick={() => onStep(id)}
+                  disabled={!open || isCurrent}
+                  aria-label={
+                    state === "problem" ? `${label}, not finished` : label
+                  }
+                  aria-current={isCurrent ? "step" : undefined}
                   className={cn(
                     "inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border-none px-2 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-(--accent) enabled:cursor-pointer enabled:hover:bg-(--hover) sm:min-h-9",
-                    current
+                    isCurrent
                       ? "bg-(--accent)/12 text-(--accent)"
                       : "bg-transparent",
-                    !current && (done ? "text-(--text)" : "text-(--muted)"),
+                    !isCurrent &&
+                      (state === "todo" ? "text-(--muted)" : "text-(--text)"),
                   )}
                 >
                   <Icon
                     size={20}
-                    weight={done || current ? "fill" : "regular"}
+                    weight={state !== "todo" || isCurrent ? "fill" : "regular"}
                     aria-hidden="true"
                     className={cn(
                       "shrink-0",
-                      done && !current && "text-emerald-600",
+                      !isCurrent && state === "done" && "text-emerald-600",
+                      !isCurrent && state === "problem" && "text-amber-500",
                     )}
                   />
                   <span
                     className={cn(
                       "text-[15px] font-bold",
-                      !current && "hidden sm:inline",
+                      !isCurrent && "hidden md:inline",
                     )}
                   >
                     {label}

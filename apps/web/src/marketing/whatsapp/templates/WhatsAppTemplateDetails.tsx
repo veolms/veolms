@@ -31,9 +31,9 @@ import {
   StatusChip,
   dividerClass,
 } from "../../marketingUi";
+import { newCampaignPath } from "../../marketingHelpers";
 import { templatesListPath } from "./listAddress";
 import { TemplateDialogs, type TemplateDialog } from "./TemplateDialogs";
-import { useUseInMessage } from "./useUseInMessage";
 
 /** One template: how it looks, what Meta says about it, and what to do. */
 export function WhatsAppTemplateDetails({
@@ -42,7 +42,6 @@ export function WhatsAppTemplateDetails({
   setNotice,
 }: WhatsAppScreenProps & { template: WhatsAppTemplateDetail }) {
   const [dialog, setDialog] = useState<TemplateDialog | null>(null);
-  const inMessage = useUseInMessage({ onNavigatePage, setNotice });
   const deleted = template.deletedAt !== null;
   const active = template.status === "approved" && !deleted;
   const changeable = template.editable && !template.locked;
@@ -119,8 +118,14 @@ export function WhatsAppTemplateDetails({
           <div className="flex flex-wrap gap-2">
             {active && !template.locked ? (
               <Button
-                disabled={inMessage.isPending}
-                onClick={() => inMessage.start(template)}
+                onClick={() =>
+                  onNavigatePage?.(
+                    newCampaignPath({
+                      channel: "whatsapp",
+                      templateId: template.id,
+                    }),
+                  )
+                }
               >
                 <Send size={16} weight="bold" />
                 New campaign

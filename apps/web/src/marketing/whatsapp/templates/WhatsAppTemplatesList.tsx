@@ -20,7 +20,7 @@ import {
   useWhatsAppTemplates,
 } from "../../../services/whatsapp-marketing";
 import { surfaceClass } from "../../../workshops/workshopHelpers";
-import { useAddressFilters } from "../useAddressFilters";
+import { useAddressFilters } from "../../useAddressFilters";
 import {
   WHATSAPP_NEW_TEMPLATE_PATH,
   formatCount,
@@ -35,13 +35,13 @@ import {
   divideClass,
   dividerClass,
 } from "../../marketingUi";
+import { newCampaignPath } from "../../marketingHelpers";
 import { MarketingToolbar } from "../../MarketingToolbar";
 import { AccountLine } from "./AccountLine";
 import { rememberTemplateFilters } from "./listAddress";
 import { TemplateDialogs, type TemplateDialog } from "./TemplateDialogs";
 import { TemplateFilters } from "./TemplateFilters";
 import { TemplateRow, templateColumnsClass } from "./TemplateRow";
-import { useUseInMessage } from "./useUseInMessage";
 
 const FILTER_KEYS = ["q", "category", "language", "status"] as const;
 const NOT_CONNECTED =
@@ -64,7 +64,6 @@ export function WhatsAppTemplatesList({
       WhatsAppTemplateStatus | "deleted" | undefined,
   });
   const sync = useSyncWhatsAppTemplates();
-  const inMessage = useUseInMessage({ onNavigatePage, setNotice });
   const [dialog, setDialog] = useState<TemplateDialog | null>(null);
 
   useEffect(() => rememberTemplateFilters(search), [search]);
@@ -210,7 +209,14 @@ export function WhatsAppTemplatesList({
                   onEdit={() =>
                     onNavigatePage?.(whatsAppTemplateEditPath(template.id))
                   }
-                  onUse={() => inMessage.start(template)}
+                  onUse={() =>
+                    onNavigatePage?.(
+                      newCampaignPath({
+                        channel: "whatsapp",
+                        templateId: template.id,
+                      }),
+                    )
+                  }
                   onDialog={setDialog}
                 />
               ))}

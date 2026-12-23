@@ -20,19 +20,20 @@ import { WorkshopSaveStatus } from "../../../workshops/WorkshopSaveStatus";
 import { PreviewCard } from "../preview/PreviewCard";
 import { PreviewSheet } from "../preview/PreviewSheet";
 import { templatesListPath } from "../templates/listAddress";
-import { useUseInMessage } from "../templates/useUseInMessage";
 import {
   WHATSAPP_NEW_TEMPLATE_PATH,
   rejectionText,
   whatsAppTemplateEditPath,
 } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
+import { newCampaignPath } from "../../marketingHelpers";
 import {
   EditorCard,
   ErrorBanner,
   NoticeBanner,
   dividerClass,
 } from "../../marketingUi";
+import { StepLine } from "../../StepLine";
 import { AuthenticationCard } from "./AuthenticationCard";
 import { ButtonList } from "./ButtonList";
 import { CarouselCard } from "./CarouselCard";
@@ -42,7 +43,6 @@ import { NameLanguageCard } from "./NameLanguageCard";
 import { OfferCard } from "./OfferCard";
 import { ProblemsContext, focusField } from "./problems";
 import { SetUpStep } from "./SetUpStep";
-import { StepLine, type EditorStep } from "./StepLine";
 import { SubmitStep } from "./SubmitStep";
 import { fromExample } from "./templateDraft";
 import {
@@ -53,6 +53,14 @@ import {
 } from "./templateTypes";
 import { useTemplateForm } from "./useTemplateForm";
 import { ValidityCard } from "./ValidityCard";
+
+type EditorStep = 1 | 2 | 3;
+
+const STEPS = [
+  { id: 1, label: "Set up template" },
+  { id: 2, label: "Edit template" },
+  { id: 3, label: "Submit for Review" },
+] as const;
 
 /** Create or edit a template, in Meta's three steps. */
 export function WhatsAppTemplateEditor({
@@ -77,7 +85,6 @@ export function WhatsAppTemplateEditor({
   // Follows Meta's decision while it is awaited.
   const sent = useWhatsAppTemplate(sentId);
   const remove = useDeleteWhatsAppTemplate();
-  const inMessage = useUseInMessage({ onNavigatePage, setNotice });
 
   const nameTaken = form.isNameTaken();
   const problems = useMemo(() => {
@@ -197,7 +204,16 @@ export function WhatsAppTemplateEditor({
             onNavigateBack={leave}
           />
           <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-            <StepLine step={step} onStep={step === 3 ? undefined : goTo} />
+            <StepLine<EditorStep>
+              current={step}
+              onStep={goTo}
+              steps={STEPS.map((item) => ({
+                ...item,
+                state: item.id < step || step === 3 ? "done" : "todo",
+                // Only back, and not after submitting.
+                open: item.id < step && step < 3,
+              }))}
+            />
             <div className="flex flex-wrap items-center gap-3">
               {form.isDraft && step === 2 ? (
                 <WorkshopSaveStatus status={form.status} error={form.error} />
@@ -347,8 +363,14 @@ export function WhatsAppTemplateEditor({
               {result?.status === "approved" ? (
                 <Button
                   variant="helper"
-                  disabled={inMessage.isPending}
-                  onClick={() => inMessage.start(result)}
+                  onClick={() =>
+                    onNavigatePage?.(
+                      newCampaignPath({
+                        channel: "whatsapp",
+                        templateId: result.id,
+                      }),
+                    )
+                  }
                 >
                   Use in a campaign
                 </Button>

@@ -22,9 +22,10 @@ import {
   useOpenMarketingAutomation,
 } from "../services/marketing";
 import { useAuthStore } from "../store/auth.store";
+import { EmailCampaignEditor } from "./campaign/EmailCampaignEditor";
+import { MarketingAutomationEditor } from "./MarketingAutomationEditor";
 import { MarketingAutomations } from "./MarketingAutomations";
 import { MarketingEmailCampaigns } from "./MarketingEmailCampaigns";
-import { MarketingEmailEditor } from "./MarketingEmailEditor";
 import { MarketingLeads } from "./MarketingLeads";
 import { MarketingSentEmail } from "./MarketingSentEmail";
 import {
@@ -33,11 +34,20 @@ import {
   type MarketingChannel,
 } from "./marketingHelpers";
 import { dividerClass } from "./marketingUi";
+import { EmailTemplateEditor } from "./templates/EmailTemplateEditor";
+import { EmailTemplatesList } from "./templates/EmailTemplatesList";
 import { WHATSAPP_PATH, whatsAppViewOf } from "./whatsapp/whatsappHelpers";
 
 const WhatsAppMarketing = lazy(() =>
   import("./whatsapp/WhatsAppMarketing").then((module) => ({
     default: module.WhatsAppMarketing,
+  })),
+);
+
+// It shows WhatsApp's templates too.
+const NewCampaign = lazy(() =>
+  import("./campaign/NewCampaign").then((module) => ({
+    default: module.NewCampaign,
   })),
 );
 
@@ -103,12 +113,9 @@ function EmailView({
     );
   }
   const email: MarketingEmail = query.data;
-  if (
-    email.kind === "broadcast" &&
-    (email.status === "draft" || email.status === "scheduled")
-  ) {
+  if (email.kind === "broadcast" && email.status === "draft") {
     return (
-      <MarketingEmailEditor
+      <EmailCampaignEditor
         key={email.id}
         email={email}
         onNavigatePage={onNavigatePage}
@@ -175,19 +182,27 @@ function AutomationView({
       />
     );
   return (
-    <MarketingEmailEditor
+    <MarketingAutomationEditor
       key={query.data.id}
       email={query.data}
+      automationKey={automationKey}
       onNavigatePage={onNavigatePage}
       setNotice={setNotice}
     />
   );
 }
 
+/** The address of a new campaign without its step, which changes in place. */
+function newCampaignKey(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("step");
+  return params.toString();
+}
+
 /**
- * Marketing, a tab per channel. Email: campaigns (`/marketing`), automations
- * and leads. WhatsApp (`/marketing/whatsapp`): campaigns, templates and
- * leads. One email, automation, campaign or template is a page of its own.
+ * Marketing, a tab per channel. Email: campaigns (`/marketing`), automations,
+ * templates and leads. WhatsApp (`/marketing/whatsapp`): campaigns, templates
+ * and leads. One campaign, automation or template is a page of its own.
  */
 export function MarketingPage({
   onNavigatePage,
@@ -237,6 +252,31 @@ export function MarketingPage({
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}
       />
+    );
+  }
+
+  if (view.kind === "template") {
+    return (
+      <EmailTemplateEditor
+        id={view.id}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    );
+  }
+  if (view.kind === "new-campaign") {
+    return (
+      <Suspense
+        fallback={
+          <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
+        }
+      >
+        {/* Another way in ("Follow up", a template) starts it over. */}
+        <NewCampaign
+          key={newCampaignKey(search)}
+          onNavigatePage={onNavigatePage}
+        />
+      </Suspense>
     );
   }
 
@@ -295,6 +335,8 @@ export function MarketingPage({
         whatsAppScreen
       ) : view.kind === "automations" ? (
         <MarketingAutomations {...screen} />
+      ) : view.kind === "templates" ? (
+        <EmailTemplatesList {...screen} />
       ) : (
         <MarketingEmailCampaigns {...screen} />
       )}
