@@ -77,10 +77,13 @@ const grid = "grid gap-2 @lg:grid-cols-2";
 export function EmailTemplateChoices({
   value,
   onChange,
+  onManage,
   className,
 }: {
   value: EmailTemplateChoice | null;
   onChange: (choice: EmailTemplateChoice) => void;
+  /** Opens the academy's own templates, to add, edit or delete one. */
+  onManage?: () => void;
   /** The scrolling part's size, in a dialog. */
   className?: string;
 }) {
@@ -103,9 +106,22 @@ export function EmailTemplateChoices({
         aria-label="Email templates"
         className={cn("@container grid min-w-0 content-start gap-3", className)}
       >
+        {own.length || (onManage && !search) ? (
+          <div className="flex min-h-6 items-center justify-between gap-3">
+            <h3 className={groupTitle}>Your templates</h3>
+            {onManage ? (
+              <button
+                type="button"
+                onClick={onManage}
+                className="cursor-pointer rounded border-none bg-transparent px-1 text-[13px] font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
+              >
+                {own.length ? "Add or edit" : "Create template"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {own.length ? (
           <>
-            <h3 className={groupTitle}>Your templates</h3>
             <div className={grid}>
               {own.map((template) => (
                 <Choice

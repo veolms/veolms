@@ -4,6 +4,8 @@ import { LayoutIcon as Layout } from "@phosphor-icons/react/Layout";
 import { useState } from "react";
 
 import { Button } from "../../components/Button";
+import type { NavigateTo } from "../../routing/navigation";
+import { EMAIL_TEMPLATES_PATH } from "../marketingHelpers";
 import { EmailTemplateDialog } from "./EmailTemplateDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 
@@ -13,12 +15,14 @@ export function EmailTemplateTools({
   emailName,
   onUse,
   beforeSave,
+  onNavigatePage,
   setNotice,
 }: {
   emailId: string;
   emailName: string;
   onUse: (content: MarketingEmailContent) => void;
   beforeSave: () => Promise<unknown>;
+  onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }) {
   const [open, setOpen] = useState<"use" | "save" | null>(null);
@@ -38,6 +42,11 @@ export function EmailTemplateTools({
           description="It replaces what is written now."
           confirmLabel="Use template"
           onClose={() => setOpen(null)}
+          onManage={() => {
+            setOpen(null);
+            // After the dialog's Back entry is gone.
+            window.setTimeout(() => onNavigatePage?.(EMAIL_TEMPLATES_PATH), 50);
+          }}
           onPick={(_choice, { subject, preheader, blocks, design }) => {
             onUse({ subject, preheader, blocks, design });
             setOpen(null);

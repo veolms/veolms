@@ -18,6 +18,7 @@ export function EmailTemplateDialog({
   confirmLabel,
   isPending = false,
   onClose,
+  onManage,
   onPick,
 }: {
   title: string;
@@ -25,6 +26,8 @@ export function EmailTemplateDialog({
   confirmLabel: string;
   isPending?: boolean;
   onClose: () => void;
+  /** Opens the academy's own templates. */
+  onManage?: () => void;
   onPick: (choice: EmailTemplateChoice, content: MarketingEmailContent) => void;
 }) {
   const [choice, setChoice] = useState<EmailTemplateChoice>(BLANK_TEMPLATE);
@@ -51,6 +54,7 @@ export function EmailTemplateDialog({
         <EmailTemplateChoices
           value={choice}
           onChange={setChoice}
+          onManage={onManage}
           className="max-h-[38dvh] overflow-y-auto overscroll-contain p-0.5 lg:max-h-[52dvh]"
         />
         {content ? (

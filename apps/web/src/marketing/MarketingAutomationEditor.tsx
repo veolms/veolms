@@ -180,6 +180,7 @@ export function MarketingAutomationEditor({
             emailName={meta.title}
             onUse={patch}
             beforeSave={() => autosync.flush()}
+            onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />
 
