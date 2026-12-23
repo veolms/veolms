@@ -69,13 +69,23 @@ function readJpegSize(data: Buffer): ImageSize | null {
 /** From the first chunk: extended (VP8X), lossy (VP8) or lossless (VP8L). */
 function readWebpSize(data: Buffer): ImageSize | null {
   if (
-    data.length < 30 ||
+    data.length < 25 ||
     data.toString("latin1", 0, 4) !== "RIFF" ||
     data.toString("latin1", 8, 12) !== "WEBP"
   ) {
     return null;
   }
   const chunk = data.toString("latin1", 12, 16);
+  if (chunk === "VP8L") {
+    if (data[20] !== 0x2f) return null;
+    const bits = data.readUInt32LE(21);
+    return {
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >>> 14) & 0x3fff) + 1,
+    };
+  }
+  // A VP8L picture of one colour can end before these do.
+  if (data.length < 30) return null;
   if (chunk === "VP8X") {
     return {
       width: data.readUIntLE(24, 3) + 1,
@@ -88,14 +98,6 @@ function readWebpSize(data: Buffer): ImageSize | null {
     return {
       width: data.readUInt16LE(26) & 0x3fff,
       height: data.readUInt16LE(28) & 0x3fff,
-    };
-  }
-  if (chunk === "VP8L") {
-    if (data[20] !== 0x2f) return null;
-    const bits = data.readUInt32LE(21);
-    return {
-      width: (bits & 0x3fff) + 1,
-      height: ((bits >>> 14) & 0x3fff) + 1,
     };
   }
   return null;

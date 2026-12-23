@@ -8,6 +8,7 @@
  * pipeline is not running, so the CDN copies of an uploaded picture are
  * answered here (as in 34-course-edit-undo).
  */
+import { randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import type { BrowserContext, Page, Response } from "@playwright/test";
 
@@ -224,6 +225,13 @@ const toldToApp = (page: Page) =>
     () => (window as unknown as { __nowPlaying: unknown[] }).__nowPlaying,
   );
 
+/** Goes there as a link in the app does: without loading the page anew. */
+const goInApp = (page: Page, path: string) =>
+  page.evaluate((to) => {
+    history.pushState(null, "", to);
+    dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  }, path);
+
 for (const place of ["browser", "app"] as const) {
   test(`in the ${place}, a playing lesson is shown with the course's picture until the player is closed`, async ({
     page,
@@ -384,13 +392,104 @@ test("going to a lesson of another course never clears the phone's controls", as
       await route.continue();
     },
   );
-  // As a link in the app does it: without loading the page anew.
-  await page.evaluate((path) => {
-    history.pushState(null, "", path);
-    dispatchEvent(new PopStateEvent("popstate", { state: null }));
-  }, `/learn/${second!.slug}/lecture-1`);
+  await goInApp(page, `/learn/${second!.slug}/lecture-1`);
   await expect.poll(lastTitle, { timeout: 30_000 }).toBe("Stretching");
   expect(await toldToApp(page)).not.toContain(null);
+});
+
+test("a lesson without a video clears the phone's controls only once that is certain", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const [first, second] = await Promise.all(
+    ["Breathing", "Stretching"].map((title) =>
+      academy.createCourse({
+        title: `${title} course`,
+        pricing: "free",
+        lessons: [{ title, preview: true }],
+      }),
+    ),
+  );
+  await academy.signedInLearner();
+  await installFakeApp(page);
+  await openLesson(page, first!, 1);
+  await expectVideoToPlay(page);
+  await expect.poll(async () => (await toldToApp(page)).length).toBe(1);
+
+  // The course is slow to load. Until it is there, "no video" can still mean
+  // an audio lesson, which plays.
+  let courseArrives = () => {};
+  const held = new Promise<void>((resolve) => (courseArrives = resolve));
+  const ofSecond = (url: URL) =>
+    url.pathname.includes(second!.slug) || url.pathname.includes(second!.id);
+  await context.route(
+    (url) => ofSecond(url) && /\/(?:overview|curriculum)$/u.test(url.pathname),
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await context.route(
+    (url) => ofSecond(url) && url.pathname.endsWith("/playback-bootstrap"),
+    (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: false,
+          statusCode: 404,
+          error: { code: "MEDIA_NOT_FOUND", message: "No video." },
+        }),
+      }),
+  );
+  const refused = page.waitForResponse(
+    (response) =>
+      response.url().includes("/playback-bootstrap") &&
+      response.status() === 404,
+  );
+  await goInApp(page, `/learn/${second!.slug}/lecture-1`);
+  await refused;
+  // Long enough to be cleared, had it been.
+  await page.waitForTimeout(1_500);
+  expect(await toldToApp(page)).not.toContain(null);
+
+  courseArrives();
+  await expect
+    .poll(async () => (await toldToApp(page)).at(-1), { timeout: 30_000 })
+    .toBeNull();
+});
+
+test("opening the lesson of a mini player brought back after a reload never clears the phone's controls", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Lock screen journey",
+    pricing: "free",
+    lessons: [{ title: "Breathing", preview: true }],
+  });
+  await academy.signedInLearner();
+  await installFakeApp(page);
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await page.getByRole("button", { name: /^Minimize/u }).click();
+  const miniPlayer = page.getByRole("complementary", {
+    name: "Mini player for Breathing",
+  });
+  await expect(miniPlayer).toBeVisible();
+  await page.reload();
+  await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => (await toldToApp(page)).length).toBe(1);
+
+  await goInApp(page, `/learn/${course.slug}/lecture-1`);
+  await expect(miniPlayer).toBeHidden();
+  await expectVideoToPlay(page);
+  const told = await toldToApp(page);
+  expect(told).not.toContain(null);
+  expect(told.at(-1)).toMatchObject({ title: "Breathing" });
 });
 
 test("a picture is not blamed when the crop dialog could not load, and choosing it again works", async ({
@@ -445,4 +544,54 @@ test("a lesson whose video is missing is not named", async ({
   await expect
     .poll(async () => (await mediaControls(page))?.title)
     .toBe("Breathing");
+});
+
+test("without its own picture, a course shows its thumbnail, unless that is a protected one", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Lock screen journey",
+    pricing: "free",
+    lessons: [{ title: "Breathing", preview: true }],
+  });
+  await academy.signedInLearner();
+  const folder = `${CDN}/public/thumbnails/${randomUUID()}`;
+  let thumbnail: object = {};
+  await context.route(
+    /\/courses\/[^/]+\/(?:curriculum|overview)(?:\?|$)/u,
+    async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as { data: { course: object } };
+      Object.assign(answer.data.course, thumbnail);
+      await route.fulfill({ response, json: answer });
+    },
+  );
+  const play = async () => {
+    await openLesson(page, course, 1);
+    await expectVideoToPlay(page);
+    await expect
+      .poll(async () => (await mediaControls(page))?.title)
+      .toBe("Breathing");
+    return (await mediaControls(page))?.picture;
+  };
+
+  thumbnail = {
+    thumbnailUrl: `${folder}/full.webp`,
+    thumbnailSrcSet: [480, 960].map((width) => ({
+      url: `${folder}/${width}.webp`,
+      width,
+      height: (width * 9) / 16,
+    })),
+  };
+  expect(await play()).toBe(`${folder}/960.webp`);
+
+  // Its address is good for a while only, and another one in every answer.
+  thumbnail = {
+    thumbnailUrl: `${CDN}/protected/thumbnails/one/original.png?t=token`,
+    thumbnailSrcSet: [],
+  };
+  expect(await play()).toBeNull();
 });

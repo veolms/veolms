@@ -75,9 +75,9 @@ export async function findMediaAssetSummaryById(
  * which makes it publicly deliverable.
  *
  * The asset's own type has to match the slot: only an image counts as a
- * thumbnail, banner or cover art and only a video as a trailer. Matching on the id alone meant
- * any asset that ended up in `thumbnail_media_id` — a paid lesson's source
- * file, a private document — was served to anonymous callers.
+ * thumbnail, banner or cover art and only a video as a trailer. Matching on
+ * the id alone meant any asset that ended up in `thumbnail_media_id` — a paid
+ * lesson's source file, a private document — was served to anonymous callers.
  */
 export async function isMediaAttachedToPublishedCourse(
   database: Kysely<Database>,

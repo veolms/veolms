@@ -884,11 +884,12 @@ export function LessonVideoPlayer({
     useLastingPlaybackFailure(mediaKey);
   // A lesson that cannot play here (locked, a reading, failed) names nothing.
   // One still being fetched, or whose course (and so its title) is, leaves the
-  // lesson before it named.
+  // lesson before it named: "no video" is not the end then, as it can still
+  // turn out to be an audio lesson.
   useNowPlaying(
     !courseTitle ||
       playbackAccessError ||
-      playbackUnavailableMessage ||
+      (playbackUnavailableMessage && !playbackBootstrapPending) ||
       videoFailed
       ? null
       : playbackBootstrapPending || !playbackMedia.src || !lessonTitle

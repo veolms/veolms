@@ -37,13 +37,14 @@ export function getCourseThumbnailCdnUrl(
 
 /**
  * The picture a phone's media controls show for a course's lessons: its
- * cover art, else its thumbnail (the phone crops that to a square).
+ * cover art, else its thumbnail (the phone crops that to a square). A
+ * protected thumbnail is left out: its address runs out and is another one
+ * in every answer. It is the one that lists no copies.
  */
 export function getCourseCoverArtUrl(
   course:
     | {
         coverArtUrl?: string;
-        thumbnailUrl?: string | null;
         thumbnailSrcSet?: readonly { url: string; width: number }[];
       }
     | null
@@ -56,9 +57,7 @@ export function getCourseCoverArtUrl(
     (widest, copy) => (copy.width > (widest?.width ?? 0) ? copy : widest),
     undefined,
   );
-  return (
-    course?.coverArtUrl || widestCopy?.url || course?.thumbnailUrl || undefined
-  );
+  return course?.coverArtUrl || widestCopy?.url;
 }
 
 export function getCourseThumbnailCdnSrcSet(

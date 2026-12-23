@@ -79,6 +79,21 @@ await test("a WebP's size is read from each of its three kinds", () => {
   }
 });
 
+await test("a WebP of one colour is smaller than other WebP headers", () => {
+  const body = Buffer.alloc(8);
+  body[0] = 0x2f;
+  body.writeUInt32LE(1399 | (1399 << 14), 1);
+  const file = webp("VP8L", body);
+  assert.equal(file.length, 28);
+  assert.deepEqual(readImageSize(file, "image/webp"), {
+    width: 1400,
+    height: 1400,
+  });
+  assert.equal(readImageSize(file.subarray(0, 24), "image/webp"), null);
+  assert.equal(readImageSize(webp("VP8X", body), "image/webp"), null);
+  assert.equal(readImageSize(webp("VP8 ", body), "image/webp"), null);
+});
+
 await test("a file that is not what it says has no size", () => {
   const text = Buffer.from("<html>".repeat(20));
   assert.equal(readImageSize(text, "image/png"), null);
