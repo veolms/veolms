@@ -16,9 +16,15 @@ export async function listLessonFlags(
   const ids = [...lessonIds];
   const [subtitles, notes, quizzes, labs] = await Promise.all([
     database
-      .selectFrom("lesson_subtitles")
-      .select("lesson_id")
-      .where("lesson_id", "in", ids)
+      .selectFrom("lesson_subtitles as s")
+      // Only subtitles made for the lesson's video as it is now.
+      .innerJoin("course_lessons as l", (join) =>
+        join
+          .onRef("l.id", "=", "s.lesson_id")
+          .onRef("l.content_media_id", "=", "s.media_asset_id"),
+      )
+      .select("s.lesson_id")
+      .where("s.lesson_id", "in", ids)
       .execute(),
     // A draft note counts: it is work a person already started.
     database

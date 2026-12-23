@@ -17,7 +17,7 @@ export interface LessonFlags {
 export interface ToolServices extends LectureContextDeps {
   courseService: LectureContextDeps["courseService"] &
     Pick<CourseService, "listMyCourses" | "findLessonById">;
-  confusion: Pick<ConfusionService, "summaryFor">;
+  confusion: Pick<ConfusionService, "summaryFor" | "storedFor">;
   quizAuthoring: Pick<
     QuizAuthoringService,
     "createQuizWithQuestions" | "publish" | "addQuestion"
@@ -37,6 +37,8 @@ export interface ToolServices extends LectureContextDeps {
   ) => Promise<void>;
   /** The quiz attached to the lecture, if any. */
   lessonQuizId: (courseId: string, lessonId: string) => Promise<string | null>;
+  /** Runs `work` while no other save on this lecture runs (two saves take turns). */
+  oneSaveAtATime: <T>(lessonId: string, work: () => Promise<T>) => Promise<T>;
 }
 
 /**

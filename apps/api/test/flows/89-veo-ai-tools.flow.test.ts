@@ -7,6 +7,7 @@
  * runs the quiz gate first and never touches what learners see.
  */
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
@@ -473,6 +474,105 @@ await test("calls sent all at once cannot pass the per-minute limit", async () =
   assert.equal(statuses.filter((status) => status === 200).length, 30);
   assert.equal(statuses.filter((status) => status === 429).length, 10);
   assert.equal((await auditOf(busy.userId)).length, 40);
+});
+
+await test("owning a course is not enough to save a quiz: the quiz permissions are needed too", async () => {
+  // A thumbnail editor may read courses but not make quizzes, even on a
+  // course they created.
+  const person = await signedUpLearner(flow, "toolthumb");
+  await grantPlatformRole(flow.database, {
+    userId: person.userId,
+    roleId: SYSTEM_ROLES.thumbnail_editor.id,
+  });
+  const own = await createCourse(flow, { title: "Thumbs course" });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: person.userId })
+    .where("id", "=", own.id)
+    .execute();
+  clearAllCaches();
+  const editor = flow.visitor();
+  await editor.signIn(person.learner.email);
+  const before = await flow.database
+    .selectFrom("quizzes")
+    .select("id")
+    .execute();
+  const saved = await call(editor, "save_quiz_draft", {
+    courseId: own.id,
+    lessonId: own.lessons[0]!.id,
+    questions: [question("What is a thumbnail?")],
+  });
+  assert.equal(saved.status, 403, JSON.stringify(saved.body));
+  const after = await flow.database
+    .selectFrom("quizzes")
+    .select("id")
+    .execute();
+  assert.equal(after.length, before.length, "no quiz was made");
+});
+
+await test("two saves on one lecture at the same moment leave one quiz", async () => {
+  const fresh = await createCourse(flow, { title: "Race course" });
+  const lessonId = fresh.lessons[0]!.id;
+  const answers = await Promise.all(
+    ["Why is a timer late?", "What runs first?"].map((prompt) =>
+      call<{ saved: boolean; quizId: string | null }>(
+        admin,
+        "save_quiz_draft",
+        {
+          courseId: fresh.id,
+          lessonId,
+          questions: [question(prompt)],
+        },
+      ),
+    ),
+  );
+  for (const answer of answers)
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  const attached = await flow.database
+    .selectFrom("quiz_assignments")
+    .select("quiz_id")
+    .where("lesson_id", "=", lessonId)
+    .where("deleted_at", "is", null)
+    .execute();
+  assert.equal(attached.length, 1, "one quiz on the lecture");
+  assert.deepEqual(
+    new Set(answers.map((answer) => answer.body.data!.quizId)),
+    new Set([attached[0]!.quiz_id]),
+    "both questions went to that quiz",
+  );
+});
+
+await test("subtitles made for an earlier video do not count", async () => {
+  const lesson = courseA.lessons[0]!;
+  assert.ok(lesson.mediaId, "the lecture has a video");
+  const other = await flow.database
+    .selectFrom("media_assets")
+    .select("id")
+    .where("id", "!=", lesson.mediaId)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("lesson_subtitles")
+    .values({
+      id: crypto.randomUUID(),
+      lesson_id: lesson.id,
+      media_asset_id: other.id,
+      language: "en",
+      label: "English",
+      kind: "subtitles",
+      storage_key: "flow/old.vtt",
+      source: "flow",
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+    .execute();
+  const outline = await call<{
+    sections: { lessons: { id: string; hasSubtitles: boolean }[] }[];
+  }>(admin, "get_course_outline", { courseId: courseA.id });
+  assert.equal(outline.status, 200, JSON.stringify(outline.body));
+  const row = outline.body
+    .data!.sections.flatMap((section) => section.lessons)
+    .find((item) => item.id === lesson.id)!;
+  assert.equal(row.hasSubtitles, false);
 });
 
 await flow.close();

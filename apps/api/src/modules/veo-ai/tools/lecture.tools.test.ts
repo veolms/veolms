@@ -54,7 +54,7 @@ await test("get_lecture_material is what buildLectureContext gives", async () =>
   assert.equal(getLectureMaterial.kind, "read");
 });
 
-await test("get_confusion_summary gives the stored summary and passes where the call came from", async () => {
+await test("get_confusion_summary gives the saved summary only and never asks for a new one (no AI call)", async () => {
   const asked: unknown[] = [];
   const summary = {
     concepts: [
@@ -70,7 +70,8 @@ await test("get_confusion_summary gives the stored summary and passes where the 
   const services = {
     courseService,
     confusion: {
-      summaryFor: async (...args: unknown[]) => {
+      summaryFor: async () => assert.fail("must not build a summary"),
+      storedFor: async (...args: unknown[]) => {
         asked.push(args);
         return summary;
       },
@@ -83,7 +84,7 @@ await test("get_confusion_summary gives the stored summary and passes where the 
     { via: "mcp" },
   );
   assert.deepEqual(output, summary);
-  assert.deepEqual(asked, [[actor, COURSE, LESSON, { via: "mcp" }]]);
+  assert.deepEqual(asked, [[LESSON]]);
 });
 
 await test("get_confusion_summary refuses a lesson of another course", async () => {

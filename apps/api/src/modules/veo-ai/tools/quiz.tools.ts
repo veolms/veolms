@@ -148,48 +148,51 @@ export const saveQuizDraft = defineTool({
       ...question,
       position: question.position ?? position,
     }));
-    const existing = await services.lessonQuizId(
-      input.courseId,
-      input.lessonId,
-    );
-    if (existing) {
-      for (const question of input.questions)
-        await services.quizAuthoring.addQuestion(actor, existing, {
-          ...question,
-          position: undefined,
-        });
-      return { saved: true, quizId: existing, check };
-    }
-
-    // Publish (hidden) and attach must both be allowed, or a lone quiz is left behind.
-    await services.assertCanManage(actor, input.courseId, "quiz.publish");
-    await services.assertCanManage(
-      actor,
-      input.courseId,
-      "quiz.settings.update",
-    );
-    const created = await services.quizAuthoring.createQuizWithQuestions(
-      actor,
-      {
-        title: input.title ?? `Quick check: ${lesson.title}`,
-        description: null,
-        instructions: null,
-        questions,
-      },
-    );
-    const frozen = await services.quizAuthoring.publish(
-      actor,
-      created.id,
-      "draft",
-    );
-    const version = frozen.versions.filter((item) => item.publishedAt).at(-1);
-    if (version)
-      await services.quizAssignments.assign(
-        actor,
+    // Two saves on one lecture take turns, so the second finds the first's quiz.
+    return await services.oneSaveAtATime(input.lessonId, async () => {
+      const existing = await services.lessonQuizId(
         input.courseId,
         input.lessonId,
-        { quizVersionId: version.id },
       );
-    return { saved: true, quizId: created.id, check };
+      if (existing) {
+        for (const question of input.questions)
+          await services.quizAuthoring.addQuestion(actor, existing, {
+            ...question,
+            position: undefined,
+          });
+        return { saved: true, quizId: existing, check };
+      }
+
+      // Publish (hidden) and attach must both be allowed, or a lone quiz is left behind.
+      await services.assertCanManage(actor, input.courseId, "quiz.publish");
+      await services.assertCanManage(
+        actor,
+        input.courseId,
+        "quiz.settings.update",
+      );
+      const created = await services.quizAuthoring.createQuizWithQuestions(
+        actor,
+        {
+          title: input.title ?? `Quick check: ${lesson.title}`,
+          description: null,
+          instructions: null,
+          questions,
+        },
+      );
+      const frozen = await services.quizAuthoring.publish(
+        actor,
+        created.id,
+        "draft",
+      );
+      const version = frozen.versions.filter((item) => item.publishedAt).at(-1);
+      if (version)
+        await services.quizAssignments.assign(
+          actor,
+          input.courseId,
+          input.lessonId,
+          { quizVersionId: version.id },
+        );
+      return { saved: true, quizId: created.id, check };
+    });
   },
 });

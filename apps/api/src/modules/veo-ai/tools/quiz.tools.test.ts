@@ -47,6 +47,8 @@ function fakes(over: { quizId?: string | null; denied?: string } = {}) {
     },
     livePrompts: async () => [LIVE],
     lessonQuizId: async () => over.quizId ?? null,
+    oneSaveAtATime: async (_lessonId: string, work: () => Promise<unknown>) =>
+      await work(),
     quizAuthoring: {
       createQuizWithQuestions: async (
         _actor: unknown,

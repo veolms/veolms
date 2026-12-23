@@ -1,6 +1,7 @@
 import type { Database } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
+import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
 import { getCourseOutline, listMyCourses } from "./courses.tools.ts";
 import { getConfusionSummary, getLectureMaterial } from "./lecture.tools.ts";
@@ -38,7 +39,11 @@ export function createToolRunnerDeps(
   database: Kysely<Database>,
   built: Omit<
     ToolServices,
-    "lessonFlags" | "livePrompts" | "lessonQuizId" | "assertCanManage"
+    | "lessonFlags"
+    | "livePrompts"
+    | "lessonQuizId"
+    | "assertCanManage"
+    | "oneSaveAtATime"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> {
   const services: ToolServices = {
@@ -58,7 +63,23 @@ export function createToolRunnerDeps(
       if (!course)
         throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
       await assertCanManageCourse(database, actor, course, permission);
+      // A course's creator passes the course check whatever their role, so
+      // the permission is also checked platform-wide, as the editors' routes do.
+      const decision = await createAuthorizationService(database).check({
+        userId: actor.id,
+        permission,
+      });
+      if (!decision.allowed)
+        throw new AppError(403, "FORBIDDEN", "You cannot do this.");
     },
+    oneSaveAtATime: (lessonId, work) =>
+      database.transaction().execute(async (trx) => {
+        // Held until the transaction ends; the work itself runs as usual.
+        await sql`select pg_advisory_xact_lock(hashtext(${`veo-ai-quiz-save:${lessonId}`}))`.execute(
+          trx,
+        );
+        return await work();
+      }),
   };
   // A new object of read methods only: the service objects behind them also write.
   const { courseService } = built;

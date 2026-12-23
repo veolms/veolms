@@ -53,5 +53,6 @@ await test("ownership checklist: every job that takes an id says where its check
       assert.equal(tool.courseOf(sample), "x-courseId", tool.name);
     }
   }
-  console.log(lines.join("\n"));
+  // The door map, printed for whoever reads the test output.
+  process.stdout.write(`${lines.join("\n")}\n`);
 });

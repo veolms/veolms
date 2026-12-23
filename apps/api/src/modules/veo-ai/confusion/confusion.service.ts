@@ -209,7 +209,21 @@ export function createConfusionService(options: ConfusionServiceOptions) {
     }
   }
 
-  return { summaryFor };
+  /**
+   * The summary as it was last saved: no AI call, never rebuilt. With the
+   * platform's comments switch off, one made from comments is not shown.
+   */
+  async function storedFor(lessonId: string): Promise<ConfusionSummary> {
+    const [found, useComments] = await Promise.all([
+      repo.findSummary(database, lessonId),
+      ai.usesLearnerComments(),
+    ]);
+    return stored(
+      useComments || found?.comment_count === 0 ? found : undefined,
+    );
+  }
+
+  return { summaryFor, storedFor };
 }
 
 export type ConfusionService = ReturnType<typeof createConfusionService>;

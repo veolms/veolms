@@ -50,13 +50,9 @@ export const getConfusionSummary = defineTool({
   output: getConfusionSummaryOutputSchema,
   permission: "course.read",
   courseOf: (input) => input.courseId,
-  run: async (services: ToolServices, actor, input, call) => {
+  // The saved summary only: a read never makes a paid AI call (design 3.3).
+  run: async (services: ToolServices, _actor, input) => {
     await requireLesson(services, input.courseId, input.lessonId);
-    return await services.confusion.summaryFor(
-      actor,
-      input.courseId,
-      input.lessonId,
-      { via: call.via },
-    );
+    return await services.confusion.storedFor(input.lessonId);
   },
 });

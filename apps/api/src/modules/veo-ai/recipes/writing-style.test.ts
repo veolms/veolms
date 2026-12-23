@@ -5,7 +5,7 @@ import { CODING_AI_SYSTEM } from "../../coding-practice/ai/coding-ai.prompt.ts";
 import { QUIZ_AI_SYSTEM } from "../../question-ai/quiz-ai.prompt.ts";
 import { WRITING_STYLE, withWritingStyle } from "./writing-style.ts";
 
-test("the writing style holds the five plain-writing rules", () => {
+await test("the writing style holds the five plain-writing rules", () => {
   for (const rule of [
     "answer first",
     "one idea",
@@ -16,13 +16,13 @@ test("the writing style holds the five plain-writing rules", () => {
     assert.match(WRITING_STYLE.toLowerCase(), new RegExp(rule));
 });
 
-test("the style goes after the instructions and leaves their start alone", () => {
+await test("the style goes after the instructions and leaves their start alone", () => {
   const joined = withWritingStyle("You write X.");
   assert.ok(joined.startsWith("You write X."));
   assert.ok(joined.endsWith(WRITING_STYLE));
 });
 
-test("quiz and coding writers both end with the shared style", () => {
+await test("quiz and coding writers both end with the shared style", () => {
   assert.ok(QUIZ_AI_SYSTEM.startsWith("You write quiz questions"));
   assert.ok(QUIZ_AI_SYSTEM.endsWith(WRITING_STYLE));
   assert.ok(CODING_AI_SYSTEM.startsWith("You write coding practice questions"));
