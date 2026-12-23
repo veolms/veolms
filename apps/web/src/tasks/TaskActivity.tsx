@@ -263,6 +263,7 @@ function CommentBox({ taskId }: { taskId: string }) {
         label="Comment"
         placeholder="Write a comment, add a screenshot or a video…"
         minHeightClassName="min-h-20"
+        onSend={send}
         actions={
           <button
             type="button"
