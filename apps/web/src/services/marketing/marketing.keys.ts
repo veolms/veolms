@@ -17,5 +17,9 @@ export const marketingKeys = {
       audience ? JSON.stringify(audience) : "none",
     ] as const,
   audienceOptions: () => [...marketingKeys.all, "audience-options"] as const,
+  overview: (channel: string, days: number) =>
+    [...marketingKeys.all, "overview", channel, days] as const,
+  leads: (channel: string, days: number) =>
+    [...marketingKeys.all, "leads", channel, days] as const,
   automations: () => [...marketingKeys.all, "automations"] as const,
 };

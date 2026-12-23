@@ -3,7 +3,7 @@ import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { useWhatsAppCampaign } from "../../../services/whatsapp-marketing";
 import { WHATSAPP_PATH } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
-import { LoadFailed } from "../whatsappUi";
+import { LoadFailed } from "../../marketingUi";
 import { WhatsAppMessageEditor } from "./WhatsAppMessageEditor";
 import { WhatsAppReport } from "./WhatsAppReport";
 

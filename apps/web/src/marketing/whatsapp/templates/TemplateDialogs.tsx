@@ -19,7 +19,7 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { LANGUAGE_OPTIONS, languageName } from "../whatsappHelpers";
-import { FieldLabel } from "../whatsappUi";
+import { FieldLabel } from "../../marketingUi";
 import { toTemplateName } from "../editor/templateDraft";
 
 export type TemplateDialog =

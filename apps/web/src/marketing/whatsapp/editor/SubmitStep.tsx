@@ -13,7 +13,7 @@ import {
   templateStatusLabel,
   templateStatusTone,
 } from "../whatsappHelpers";
-import { StatusChip } from "../whatsappUi";
+import { StatusChip } from "../../marketingUi";
 import { IdentityCard } from "./IdentityCard";
 
 const RESULTS = {

@@ -2,7 +2,7 @@ import type { WhatsAppMarketingStatusResponse } from "@veolms/contracts";
 
 import { cn } from "../../../lib/utils";
 import { formatCount } from "../whatsappHelpers";
-import { dividerClass } from "../whatsappUi";
+import { dividerClass } from "../../marketingUi";
 
 const QUALITY = {
   green: ["bg-emerald-500", "High quality"],

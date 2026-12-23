@@ -10,8 +10,14 @@ import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { cn } from "../../../lib/utils";
 import { useWhatsAppRecipients } from "../../../services/whatsapp-marketing";
 import { surfaceClass } from "../../../workshops/workshopHelpers";
-import { formatWhen, type ChipTone } from "../whatsappHelpers";
-import { CardHeader, LoadFailed, StatusChip, divideClass } from "../whatsappUi";
+import {
+  CardHeader,
+  LoadFailed,
+  StatusChip,
+  divideClass,
+  type ChipTone,
+} from "../../marketingUi";
+import { formatWhen } from "../whatsappHelpers";
 
 const STATUS: Record<WhatsAppRecipientStatus, readonly [string, ChipTone]> = {
   pending: ["Waiting", "plain"],

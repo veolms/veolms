@@ -6,7 +6,7 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { LANGUAGE_OPTIONS } from "../whatsappHelpers";
-import { EditorCard, FieldLabel } from "../whatsappUi";
+import { EditorCard, FieldLabel } from "../../marketingUi";
 import type { DraftCardProps } from "./ContentCard";
 import { CountedInput } from "./CountedInput";
 import { Field } from "./problems";

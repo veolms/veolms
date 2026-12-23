@@ -3,7 +3,7 @@ import { WHATSAPP_TEMPLATE_LIMITS as LIMITS } from "@veolms/contracts";
 import { Checkbox } from "../../../components/Checkbox";
 import { cn } from "../../../lib/utils";
 import { fieldClass } from "../../../workshops/workshopHelpers";
-import { EditorCard, FieldLabel, TextLink } from "../whatsappUi";
+import { EditorCard, FieldLabel, TextLink } from "../../marketingUi";
 import type { DraftCardProps } from "./ContentCard";
 import { Field } from "./problems";
 import { WHATSAPP_MANAGER_URL } from "./templateTypes";

@@ -17,7 +17,7 @@ import {
 } from "../../../components/ui/popover";
 import { cn } from "../../../lib/utils";
 import { inputClass } from "../../../workshops/workshopHelpers";
-import { FieldLabel } from "../whatsappUi";
+import { FieldLabel } from "../../marketingUi";
 import { InfoHint } from "./InfoHint";
 import { Field } from "./problems";
 import { insertVariable } from "./templateDraft";

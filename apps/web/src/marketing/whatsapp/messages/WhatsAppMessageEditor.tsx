@@ -38,7 +38,7 @@ import {
   FieldLabel,
   NoticeBanner,
   dividerClass,
-} from "../whatsappUi";
+} from "../../marketingUi";
 import {
   campaignVariablesOf,
   messageProblems,

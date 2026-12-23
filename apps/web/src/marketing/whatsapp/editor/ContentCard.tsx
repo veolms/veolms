@@ -14,7 +14,7 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { languageName } from "../whatsappHelpers";
-import { EditorCard, FieldLabel, TextLink } from "../whatsappUi";
+import { EditorCard, FieldLabel, TextLink } from "../../marketingUi";
 import { BodyField, addVariableClass } from "./BodyField";
 import { CountedInput } from "./CountedInput";
 import { HeaderMediaField } from "./HeaderMediaField";

@@ -1,7 +1,7 @@
 import { WHATSAPP_TEMPLATE_LIMITS as LIMITS } from "@veolms/contracts";
 
 import { ToggleSwitch } from "../../../components/ToggleSwitch";
-import { EditorCard, FieldLabel } from "../whatsappUi";
+import { EditorCard, FieldLabel } from "../../marketingUi";
 import type { DraftCardProps } from "./ContentCard";
 import { CountedInput } from "./CountedInput";
 import { Field } from "./problems";

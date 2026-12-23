@@ -8,12 +8,15 @@ import {
   type WhatsAppTemplateSummary,
 } from "@veolms/contracts";
 
+import type { ChipTone } from "../marketingUi";
+
 export const WHATSAPP_PATH = "/marketing/whatsapp";
 export const WHATSAPP_TEMPLATES_PATH = "/marketing/whatsapp/templates";
 export const WHATSAPP_NEW_TEMPLATE_PATH = `${WHATSAPP_TEMPLATES_PATH}/new`;
 
-export const whatsAppTemplatePath = (id: string) =>
-  `${WHATSAPP_TEMPLATES_PATH}/${encodeURIComponent(id)}`;
+/** `deleted` opens the record kept of a deleted one. */
+export const whatsAppTemplatePath = (id: string, deleted = false) =>
+  `${WHATSAPP_TEMPLATES_PATH}/${encodeURIComponent(id)}${deleted ? "?deleted=1" : ""}`;
 export const whatsAppTemplateEditPath = (id: string) =>
   `${whatsAppTemplatePath(id)}?edit=1`;
 export const whatsAppMessagePath = (id: string) =>
@@ -21,6 +24,7 @@ export const whatsAppMessagePath = (id: string) =>
 
 export type WhatsAppView =
   | { kind: "messages" }
+  | { kind: "leads" }
   | { kind: "message"; id: string }
   | { kind: "templates" }
   | { kind: "new-template" }
@@ -33,6 +37,7 @@ export function whatsAppViewOf(pathname: string): WhatsAppView {
     if (id === "new") return { kind: "new-template" };
     return { kind: "template", id: decodeURIComponent(id) };
   }
+  if (section === "leads") return { kind: "leads" };
   if (section === "messages" && id) {
     return { kind: "message", id: decodeURIComponent(id) };
   }
@@ -82,6 +87,12 @@ const QUALITY_WORDS: Record<WhatsAppTemplateQuality, string> = {
   red: "Low quality",
 };
 
+/** What the status filter offers: Meta's, and the ones deleted from here. */
+export const TEMPLATE_FILTER_WORDS = {
+  ...TEMPLATE_STATUS_WORDS,
+  deleted: "Deleted",
+};
+
 /** The status as Meta writes it, with the quality of an active template. */
 export function templateStatusLabel(
   status: WhatsAppTemplateStatus,
@@ -120,9 +131,10 @@ const CHANGEABLE: readonly WhatsAppTemplateStatus[] = [
 ];
 
 export const canEditTemplate = (template: WhatsAppTemplateSummary) =>
-  template.editable && !template.locked && CHANGEABLE.includes(template.status);
-
-export type ChipTone = "green" | "amber" | "red" | "plain" | "accent";
+  template.editable &&
+  !template.locked &&
+  !template.deletedAt &&
+  CHANGEABLE.includes(template.status);
 
 export function templateStatusTone(
   status: WhatsAppTemplateStatus,

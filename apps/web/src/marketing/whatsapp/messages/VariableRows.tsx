@@ -11,7 +11,7 @@ import {
   fieldClass,
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
-import { FieldLabel } from "../whatsappUi";
+import { FieldLabel } from "../../marketingUi";
 import {
   hasCopyCode,
   needsOfferEnd,

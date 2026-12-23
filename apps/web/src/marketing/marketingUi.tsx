@@ -1,9 +1,10 @@
 import type { ComponentType, ReactNode } from "react";
 
-import { Button } from "../../components/Button";
-import { cn } from "../../lib/utils";
-import { surfaceClass } from "../../workshops/workshopHelpers";
-import type { ChipTone } from "./whatsappHelpers";
+import { Button } from "../components/Button";
+import { cn } from "../lib/utils";
+import { surfaceClass } from "../workshops/workshopHelpers";
+
+export type ChipTone = "green" | "amber" | "red" | "plain" | "accent";
 
 export const dividerClass =
   "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";

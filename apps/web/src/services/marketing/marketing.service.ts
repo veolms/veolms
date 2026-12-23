@@ -1,4 +1,5 @@
 import type {
+  CreateMarketingEmailRequest,
   MarketingAudience,
   MarketingAudienceCountResponse,
   MarketingAudienceOptionsResponse,
@@ -9,12 +10,13 @@ import type {
   MarketingImageContentType,
   MarketingImagePresignResponse,
   MarketingEmailListResponse,
+  MarketingLeadsResponse,
+  MarketingOverview,
   MarketingPreviewRequest,
   MarketingPreviewResponse,
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
-  MarketingTemplateKey,
   UpdateMarketingEmailRequest,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
@@ -22,13 +24,36 @@ import { mediaService } from "../media/media.service";
 
 const emailPath = (id: string) => `/marketing/emails/${encodeURIComponent(id)}`;
 
+export type MarketingChannelKey = "email" | "whatsapp";
+const channelRoot: Record<MarketingChannelKey, string> = {
+  email: "/marketing",
+  whatsapp: "/marketing/whatsapp",
+};
+
 /** Email marketing (creator-features/34): broadcasts, automations, reports. */
 export const marketingService = {
+  overview(
+    channel: MarketingChannelKey,
+    days: number,
+  ): Promise<MarketingOverview> {
+    return api.get<MarketingOverview>(`${channelRoot[channel]}/overview`, {
+      params: { days },
+    });
+  },
+  leads(
+    channel: MarketingChannelKey,
+    days: number,
+    cursor: string | null,
+  ): Promise<MarketingLeadsResponse> {
+    return api.get<MarketingLeadsResponse>(`${channelRoot[channel]}/leads`, {
+      params: { days, ...(cursor ? { cursor } : {}) },
+    });
+  },
   list(): Promise<MarketingEmailListResponse> {
     return api.get<MarketingEmailListResponse>("/marketing/emails");
   },
-  create(template: MarketingTemplateKey): Promise<MarketingEmail> {
-    return api.post<MarketingEmail>("/marketing/emails", { template });
+  create(body: CreateMarketingEmailRequest): Promise<MarketingEmail> {
+    return api.post<MarketingEmail>("/marketing/emails", body);
   },
   get(id: string): Promise<MarketingEmail> {
     return api.get<MarketingEmail>(emailPath(id));

@@ -22,7 +22,7 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { languageName } from "../whatsappHelpers";
-import { EditorCard, FieldLabel } from "../whatsappUi";
+import { EditorCard, FieldLabel } from "../../marketingUi";
 import { BodyField } from "./BodyField";
 import { ButtonList, handleClass } from "./ButtonList";
 import type { DraftCardProps } from "./ContentCard";

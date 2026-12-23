@@ -13,6 +13,21 @@ import type {
 export const MARKETING_PATH = "/marketing";
 export const MARKETING_AUTOMATIONS_PATH = "/marketing/automations";
 
+export type MarketingChannel = "email" | "whatsapp";
+
+export const leadsPathOf = (channel: MarketingChannel) =>
+  channel === "email" ? "/marketing/leads" : "/marketing/whatsapp/leads";
+
+/** One campaign's page. */
+export const campaignPathOf = (channel: MarketingChannel, id: string) =>
+  channel === "email"
+    ? marketingEmailPath(id)
+    : `/marketing/whatsapp/messages/${encodeURIComponent(id)}`;
+
+/** The campaigns list, starting a new one to the leads of these days. */
+export const followUpPathOf = (channel: MarketingChannel, days: number) =>
+  `${channel === "email" ? MARKETING_PATH : "/marketing/whatsapp"}?leads=${days}`;
+
 export function marketingEmailPath(id: string): string {
   return `/marketing/emails/${id}`;
 }
@@ -25,6 +40,7 @@ export function marketingAutomationPath(key: MarketingAutomationKey): string {
 export type MarketingView =
   | { kind: "emails" }
   | { kind: "automations" }
+  | { kind: "leads" }
   | { kind: "email"; id: string }
   | { kind: "automation"; key: string }
   /** The WhatsApp screens read the rest of the path themselves. */
@@ -38,6 +54,7 @@ export function marketingViewOf(pathname: string): MarketingView {
     return { kind: "automation", key: parts[2] };
   }
   if (parts[1] === "automations") return { kind: "automations" };
+  if (parts[1] === "leads") return { kind: "leads" };
   return { kind: "emails" };
 }
 
@@ -156,7 +173,7 @@ export const SEGMENT_CHOICES: readonly {
   {
     type: "all",
     label: "All students",
-    hint: "Everyone who is a student and can get email.",
+    hint: "Everyone who is a student.",
   },
   {
     type: "bought",
@@ -166,7 +183,7 @@ export const SEGMENT_CHOICES: readonly {
   {
     type: "not_bought",
     label: "Haven't bought a course",
-    hint: "Students without the courses you pick: good for a launch.",
+    hint: "Students without the courses you pick.",
   },
   {
     type: "workshop",
@@ -183,6 +200,11 @@ export const SEGMENT_CHOICES: readonly {
     type: "not_started",
     label: "Bought but not started",
     hint: "Have a course but never opened a lesson in it.",
+  },
+  {
+    type: "leads",
+    label: "Leads",
+    hint: "Showed interest in a campaign and haven't bought since.",
   },
 ];
 
@@ -204,6 +226,8 @@ export function defaultSegment(
       return { type: "inactive", days: 14 };
     case "not_started":
       return { type: "not_started", courseIds: [] };
+    case "leads":
+      return { type: "leads", days: 30 };
     case "not_opened":
       return { type: "all" };
   }

@@ -6,7 +6,7 @@ import {
   fieldClass,
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
-import { EditorCard, FieldLabel } from "../whatsappUi";
+import { EditorCard, FieldLabel } from "../../marketingUi";
 import type { DraftCardProps } from "./ContentCard";
 import { InfoHint } from "./InfoHint";
 import { Field } from "./problems";

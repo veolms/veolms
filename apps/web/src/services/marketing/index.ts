@@ -6,6 +6,8 @@ export {
   useMarketingAutomations,
   useMarketingEmail,
   useMarketingEmails,
+  useMarketingLeads,
+  useMarketingOverview,
   useMarketingRecipients,
   useMarketingReport,
 } from "./marketing.queries";

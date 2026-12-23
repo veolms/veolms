@@ -10,8 +10,8 @@ import type { WhatsAppScreenProps } from "./whatsappTypes";
 
 /*
  * The Marketing page draws its heading and tabs around the two lists
- * ("messages" and "templates"); the other views are whole pages. It has
- * already checked the `marketing.manage` permission.
+ * ("messages" and "templates") and draws the leads itself; the other views
+ * are whole pages. It has already checked the `marketing.manage` permission.
  */
 export function WhatsAppMarketing(props: WhatsAppScreenProps) {
   const { pathname, search } = useLocation();
@@ -19,6 +19,8 @@ export function WhatsAppMarketing(props: WhatsAppScreenProps) {
   switch (view.kind) {
     case "messages":
       return <WhatsAppMessagesList {...props} />;
+    case "leads":
+      return null;
     case "templates":
       return <WhatsAppTemplatesList {...props} />;
     case "new-template":

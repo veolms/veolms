@@ -18,7 +18,20 @@ import {
   formatCount,
 } from "./marketingHelpers";
 
-const DAY_CHOICES: Record<"new" | "inactive", readonly [string, string][]> = {
+type DaysSegment = "new" | "inactive" | "leads";
+
+const DAYS_LABELS: Record<DaysSegment, string> = {
+  new: "Joined in",
+  inactive: "Inactive for",
+  leads: "Interested in",
+};
+
+const DAY_CHOICES: Record<DaysSegment, readonly [string, string][]> = {
+  leads: [
+    ["7", "Last 7 days"],
+    ["30", "Last 30 days"],
+    ["90", "Last 90 days"],
+  ],
   new: [
     ["3", "Last 3 days"],
     ["7", "Last 7 days"],
@@ -270,10 +283,12 @@ export function MarketingAudiencePicker({
         </div>
       ) : null}
 
-      {segment.type === "new" || segment.type === "inactive" ? (
+      {segment.type === "new" ||
+      segment.type === "inactive" ||
+      segment.type === "leads" ? (
         <div className="min-w-0 sm:max-w-xs">
           <p className="mb-1.5 text-[13px] font-medium text-(--text)">
-            {segment.type === "new" ? "Joined in" : "Inactive for"}
+            {DAYS_LABELS[segment.type]}
           </p>
           <div className={`${fieldClass} flex w-full items-center`}>
             <ThemedSelect
@@ -283,7 +298,7 @@ export function MarketingAudiencePicker({
               }
               options={DAY_CHOICES[segment.type]}
               disabled={disabled}
-              ariaLabel={segment.type === "new" ? "Joined in" : "Inactive for"}
+              ariaLabel={DAYS_LABELS[segment.type]}
               triggerClassName={selectTriggerClass}
             />
           </div>

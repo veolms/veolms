@@ -29,7 +29,7 @@ import {
   NoticeBanner,
   StatusChip,
   dividerClass,
-} from "../whatsappUi";
+} from "../../marketingUi";
 import { templatesListPath } from "./listAddress";
 import { TemplateDialogs, type TemplateDialog } from "./TemplateDialogs";
 import { useUseInMessage } from "./useUseInMessage";

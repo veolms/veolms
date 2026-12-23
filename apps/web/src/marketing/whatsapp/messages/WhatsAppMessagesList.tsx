@@ -48,14 +48,17 @@ import {
 } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
 import {
-  CardHeader,
   EmptyState,
   LoadFailed,
   NoticeBanner,
   StatusChip,
   divideClass,
-} from "../whatsappUi";
+} from "../../marketingUi";
+import { MarketingOverviewCard } from "../../MarketingOverviewCard";
+import { MarketingToolbar } from "../../MarketingToolbar";
+import { useFollowUp } from "../../useFollowUp";
 import { TemplatePickerDialog } from "./TemplatePickerDialog";
+import { WhatsAppEasyStart } from "./WhatsAppEasyStart";
 
 function whenOf(message: WhatsAppCampaign): string {
   if (message.status === "scheduled" && message.scheduledAt) {
@@ -81,6 +84,7 @@ function MessageRow({
     ["Sent", message.counts.sent],
     ["Delivered", message.counts.delivered],
     ["Read", message.counts.read],
+    ["Clicked", message.counts.clicked],
   ] as const;
   return (
     <li className="flex items-center gap-1 pr-2 sm:pr-4">
@@ -106,7 +110,7 @@ function MessageRow({
           </span>
         </span>
         {message.startedAt ? (
-          <span className="grid grid-cols-3 gap-5 @2xl:text-right">
+          <span className="grid grid-cols-4 gap-5 @2xl:text-right">
             {stats.map(([label, value]) => (
               <span key={label}>
                 <span className="block text-[11px] text-(--muted)">
@@ -150,7 +154,7 @@ function MessageRow({
 
 const FILTER_KEYS = ["q", "status"] as const;
 
-/** The "WhatsApp" tab: the academy's messages. */
+/** WhatsApp's first part: how it is going, and every campaign. */
 export function WhatsAppMessagesList({
   onNavigatePage,
   setNotice,
@@ -166,7 +170,13 @@ export function WhatsAppMessagesList({
   const create = useCreateWhatsAppCampaign();
   const duplicate = useDuplicateWhatsAppCampaign();
   const remove = useDeleteWhatsAppCampaign();
-  const [picking, setPicking] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const followUp = useFollowUp();
+  const picking = asking || followUp.days !== null;
+  const stopPicking = () => {
+    setAsking(false);
+    followUp.clear();
+  };
   const [deleting, setDeleting] = useState<WhatsAppCampaign | null>(null);
 
   useEffect(() => {
@@ -180,162 +190,170 @@ export function WhatsAppMessagesList({
   const notify = (error: unknown) => setNotice?.(getApiError(error).message);
   const open = (id: string) => onNavigatePage?.(whatsAppMessagePath(id));
 
+  const nothingYet = list.isSuccess && !messages.length && !filtered;
+
   return (
-    <section
-      aria-label="WhatsApp messages"
-      className={cn(surfaceClass, "@container min-w-0")}
-    >
-      <CardHeader
-        title="WhatsApp messages"
-        description="Send an approved template to the right students."
+    <>
+      <MarketingToolbar
+        channel="whatsapp"
+        section="campaigns"
+        onNavigatePage={onNavigatePage}
       >
-        <Button onClick={() => setPicking(true)}>
+        <Button onClick={() => setAsking(true)}>
           <Plus size={16} weight="bold" />
-          New message
+          New campaign
         </Button>
-      </CardHeader>
+      </MarketingToolbar>
       {status.data && !status.data.sendingEnabled ? (
-        <div className="px-4 pt-3 sm:px-7">
-          <NoticeBanner>
-            Sending is switched off. You can still write drafts and templates.
-          </NoticeBanner>
-        </div>
+        <NoticeBanner>
+          Sending is switched off. You can still write drafts.
+        </NoticeBanner>
       ) : null}
-      <FilterBar className="flex-row! gap-2 px-4 py-3 sm:px-7">
-        <label className={cn(filterControlClasses, "min-w-0 flex-1 gap-2")}>
-          <Search size={16} aria-hidden="true" className="text-(--muted)" />
-          <input
-            type="search"
-            value={search}
-            maxLength={100}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search messages"
-            aria-label="Search messages"
-            className="w-full min-w-0 border-none bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
-          />
-        </label>
-        <div className={cn(filterControlClasses, "w-32 shrink-0 sm:w-44")}>
-          <ThemedSelect
-            value={values.status}
-            onValueChange={(next) => setValues({ status: next })}
-            options={[
-              ["", "All statuses"],
-              ...WHATSAPP_CAMPAIGN_STATUSES.map(
-                (value) => [value, CAMPAIGN_STATUS_WORDS[value]] as const,
-              ),
-            ]}
-            ariaLabel="Status"
-            triggerClassName={`${filterSelectTriggerClasses} w-full`}
-          />
-        </div>
-      </FilterBar>
-
-      {list.isPending ? (
-        <CenteredLoadingSpinner
-          label="Loading messages"
-          className="min-h-40 py-16"
-        />
-      ) : list.isError ? (
-        <LoadFailed
-          text="The messages couldn’t load."
-          onRetry={() => void list.refetch()}
-        />
-      ) : messages.length === 0 ? (
-        filtered ? (
-          <EmptyState
-            icon={WhatsApp}
-            title="Nothing matches"
-            text="No message matches what you searched and chose."
-          >
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setSearch("");
-                setValues({ q: "", status: "" });
-              }}
-            >
-              Clear filters
-            </Button>
-          </EmptyState>
-        ) : (
-          <EmptyState
-            icon={WhatsApp}
-            title="Send your first WhatsApp message"
-            text="Pick an active template, choose who gets it, then send it now or later."
-          >
-            <Button onClick={() => setPicking(true)}>
-              <Plus size={16} weight="bold" />
-              New message
-            </Button>
-          </EmptyState>
-        )
-      ) : (
-        <>
-          <ul className={`m-0 list-none p-0 ${divideClass}`}>
-            {messages.map((message) => (
-              <MessageRow
-                key={message.id}
-                message={message}
-                onOpen={() => open(message.id)}
-                onDuplicate={() =>
-                  duplicate.mutate(message.id, {
-                    onSuccess: (copy) => open(copy.id),
-                    onError: notify,
-                  })
-                }
-                onDelete={() => setDeleting(message)}
+      {list.isSuccess && !nothingYet ? (
+        <MarketingOverviewCard channel="whatsapp" />
+      ) : null}
+      <section
+        aria-label="Campaigns"
+        className={cn(surfaceClass, "@container min-w-0")}
+      >
+        {nothingYet ? null : (
+          <FilterBar className="flex-row! gap-2 px-4 py-3 sm:px-7">
+            <label className={cn(filterControlClasses, "min-w-0 flex-1 gap-2")}>
+              <Search size={16} aria-hidden="true" className="text-(--muted)" />
+              <input
+                type="search"
+                value={search}
+                maxLength={100}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search campaigns"
+                aria-label="Search campaigns"
+                className="w-full min-w-0 border-none bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
               />
-            ))}
-          </ul>
-          <InfiniteListEnd
-            hasNextPage={list.hasNextPage}
-            isFetchingNextPage={list.isFetchingNextPage}
-            fetchNextPage={list.fetchNextPage}
-            label="messages"
-          />
-        </>
-      )}
+            </label>
+            <div className={cn(filterControlClasses, "w-32 shrink-0 sm:w-44")}>
+              <ThemedSelect
+                value={values.status}
+                onValueChange={(next) => setValues({ status: next })}
+                options={[
+                  ["", "All statuses"],
+                  ...WHATSAPP_CAMPAIGN_STATUSES.map(
+                    (value) => [value, CAMPAIGN_STATUS_WORDS[value]] as const,
+                  ),
+                ]}
+                ariaLabel="Status"
+                triggerClassName={`${filterSelectTriggerClasses} w-full`}
+              />
+            </div>
+          </FilterBar>
+        )}
 
-      {picking ? (
-        <TemplatePickerDialog
-          confirmLabel="Start message"
-          isPending={create.isPending}
-          onNavigatePage={onNavigatePage}
-          onClose={() => setPicking(false)}
-          onPick={(template) =>
-            create.mutate(
-              {
-                name: template.name.replaceAll("_", " ").slice(0, 120),
-                templateId: template.id,
-                variables: { values: {} },
-                audience: { segment: { type: "all" }, excludeCourseIds: [] },
-              },
-              {
-                onSuccess: (message) => {
-                  setPicking(false);
-                  window.setTimeout(() => open(message.id), 50);
+        {list.isPending ? (
+          <CenteredLoadingSpinner
+            label="Loading campaigns"
+            className="min-h-40 py-16"
+          />
+        ) : list.isError ? (
+          <LoadFailed
+            text="The campaigns couldn’t load."
+            onRetry={() => void list.refetch()}
+          />
+        ) : messages.length === 0 ? (
+          filtered ? (
+            <EmptyState
+              icon={WhatsApp}
+              title="Nothing matches"
+              text="Try other words or another status."
+            >
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setSearch("");
+                  setValues({ q: "", status: "" });
+                }}
+              >
+                Clear filters
+              </Button>
+            </EmptyState>
+          ) : (
+            <WhatsAppEasyStart
+              onStart={() => setAsking(true)}
+              onNavigatePage={onNavigatePage}
+            />
+          )
+        ) : (
+          <>
+            <ul className={`m-0 list-none p-0 ${divideClass}`}>
+              {messages.map((message) => (
+                <MessageRow
+                  key={message.id}
+                  message={message}
+                  onOpen={() => open(message.id)}
+                  onDuplicate={() =>
+                    duplicate.mutate(message.id, {
+                      onSuccess: (copy) => open(copy.id),
+                      onError: notify,
+                    })
+                  }
+                  onDelete={() => setDeleting(message)}
+                />
+              ))}
+            </ul>
+            <InfiniteListEnd
+              hasNextPage={list.hasNextPage}
+              isFetchingNextPage={list.isFetchingNextPage}
+              fetchNextPage={list.fetchNextPage}
+              label="campaigns"
+            />
+          </>
+        )}
+
+        {picking ? (
+          <TemplatePickerDialog
+            confirmLabel="Continue"
+            isPending={create.isPending}
+            onNavigatePage={onNavigatePage}
+            onClose={stopPicking}
+            onPick={(template) =>
+              create.mutate(
+                {
+                  name: template.name.replaceAll("_", " ").slice(0, 120),
+                  templateId: template.id,
+                  variables: { values: {} },
+                  audience: {
+                    segment:
+                      followUp.days === null
+                        ? { type: "all" }
+                        : { type: "leads", days: followUp.days },
+                    excludeCourseIds: [],
+                  },
                 },
-                onError: notify,
-              },
-            )
-          }
+                {
+                  onSuccess: (message) => {
+                    stopPicking();
+                    window.setTimeout(() => open(message.id), 50);
+                  },
+                  onError: notify,
+                },
+              )
+            }
+          />
+        ) : null}
+        <ConfirmDeleteModal
+          isOpen={deleting !== null}
+          title="Delete this campaign?"
+          message="Its draft or results are removed from this list."
+          onClose={() => setDeleting(null)}
+          onConfirm={() => {
+            const target = deleting;
+            setDeleting(null);
+            if (!target) return;
+            remove.mutate(target.id, {
+              onSuccess: () => setNotice?.(`Deleted “${target.name}”.`),
+              onError: notify,
+            });
+          }}
         />
-      ) : null}
-      <ConfirmDeleteModal
-        isOpen={deleting !== null}
-        title="Delete this message?"
-        message={"Its draft or results are removed from this list."}
-        onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          const target = deleting;
-          setDeleting(null);
-          if (!target) return;
-          remove.mutate(target.id, {
-            onSuccess: () => setNotice?.(`Deleted “${target.name}”.`),
-            onError: notify,
-          });
-        }}
-      />
-    </section>
+      </section>
+    </>
   );
 }

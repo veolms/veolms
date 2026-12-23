@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+  CreateMarketingEmailRequest,
   MarketingAutomationKey,
   MarketingCardFill,
   MarketingEmail,
-  MarketingTemplateKey,
   UpdateMarketingEmailRequest,
 } from "@veolms/contracts";
 
@@ -24,8 +24,8 @@ function useRefresh() {
 
 export function useCreateMarketingEmail() {
   const refresh = useRefresh();
-  return useMutation<MarketingEmail, ApiError, MarketingTemplateKey>({
-    mutationFn: (template) => marketingService.create(template),
+  return useMutation<MarketingEmail, ApiError, CreateMarketingEmailRequest>({
+    mutationFn: (body) => marketingService.create(body),
     onSuccess: refresh,
   });
 }

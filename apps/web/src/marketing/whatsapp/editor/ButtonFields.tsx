@@ -21,7 +21,7 @@ import {
   fieldClass,
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
-import { FieldLabel } from "../whatsappUi";
+import { FieldLabel } from "../../marketingUi";
 import { CountedInput } from "./CountedInput";
 import { InfoHint } from "./InfoHint";
 import { Field } from "./problems";

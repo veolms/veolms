@@ -32,7 +32,7 @@ import {
   ErrorBanner,
   NoticeBanner,
   dividerClass,
-} from "../whatsappUi";
+} from "../../marketingUi";
 import { AuthenticationCard } from "./AuthenticationCard";
 import { ButtonList } from "./ButtonList";
 import { CarouselCard } from "./CarouselCard";

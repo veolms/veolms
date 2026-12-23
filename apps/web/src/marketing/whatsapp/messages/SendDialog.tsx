@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
 import { ThemedDateTimePicker } from "../../../ThemedDateTimePicker";
 import { formatCount } from "../whatsappHelpers";
-import { FieldLabel } from "../whatsappUi";
+import { FieldLabel } from "../../marketingUi";
 import { toLocalValue } from "./VariableRows";
 
 /** Days a send takes when Meta's daily room is smaller than the list. */

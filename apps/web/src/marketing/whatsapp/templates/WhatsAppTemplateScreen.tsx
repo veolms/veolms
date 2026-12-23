@@ -8,7 +8,7 @@ import { useWhatsAppTemplate } from "../../../services/whatsapp-marketing";
 import { WhatsAppTemplateEditor } from "../editor/WhatsAppTemplateEditor";
 import { canEditTemplate } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
-import { LoadFailed } from "../whatsappUi";
+import { LoadFailed } from "../../marketingUi";
 import { templatesListPath } from "./listAddress";
 import { WhatsAppTemplateDetails } from "./WhatsAppTemplateDetails";
 

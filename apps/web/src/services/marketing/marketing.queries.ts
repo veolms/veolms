@@ -10,6 +10,7 @@ import type {
   MarketingAutomationListResponse,
   MarketingEmail,
   MarketingEmailListResponse,
+  MarketingOverview,
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
@@ -17,10 +18,16 @@ import type {
 
 import type { ApiError } from "../../lib/api-error";
 import { marketingKeys } from "./marketing.keys";
-import { marketingService } from "./marketing.service";
+import {
+  marketingService,
+  type MarketingChannelKey,
+} from "./marketing.service";
 
 /** While an email is sending, its numbers refresh on their own. */
 const SENDING_REFRESH_MS = 5_000;
+/** The numbers of a whole channel, while someone looks at them. */
+const OVERVIEW_REFRESH_MS = 30_000;
+const firstCursor: string | null = null;
 
 export function useMarketingEmails(options?: { enabled?: boolean }) {
   return useQuery<MarketingEmailListResponse, ApiError>({
@@ -111,6 +118,33 @@ export function useMarketingAudienceOptions(options?: { enabled?: boolean }) {
     queryFn: () => marketingService.audienceOptions(),
     enabled: options?.enabled ?? true,
     staleTime: 60_000,
+  });
+}
+
+/** How a channel did lately; the numbers go on changing after a send. */
+export function useMarketingOverview(
+  channel: MarketingChannelKey,
+  days: number,
+) {
+  return useQuery<MarketingOverview, ApiError>({
+    queryKey: marketingKeys.overview(channel, days),
+    queryFn: () => marketingService.overview(channel, days),
+    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
+    refetchInterval: OVERVIEW_REFRESH_MS,
+  });
+}
+
+/** People who clicked or replied and have not bought since. */
+export function useMarketingLeads(channel: MarketingChannelKey, days: number) {
+  return useInfiniteQuery({
+    queryKey: marketingKeys.leads(channel, days),
+    queryFn: ({ pageParam }) =>
+      marketingService.leads(channel, days, pageParam),
+    initialPageParam: firstCursor,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
   });
 }
 

@@ -10,7 +10,7 @@ import { Button } from "../../../components/Button";
 import { cn } from "../../../lib/utils";
 import { surfaceClass } from "../../../workshops/workshopHelpers";
 import { CATEGORY_LABELS } from "../whatsappHelpers";
-import { EditorCard, TextLink } from "../whatsappUi";
+import { EditorCard, TextLink } from "../../marketingUi";
 import { ExamplesDialog } from "./ExamplesDialog";
 import { withType } from "./templateDraft";
 import {

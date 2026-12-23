@@ -35,7 +35,7 @@ import {
   NoticeBanner,
   StatusChip,
   dividerClass,
-} from "../whatsappUi";
+} from "../../marketingUi";
 import { RecipientList } from "./RecipientList";
 import { SendDialog } from "./SendDialog";
 
