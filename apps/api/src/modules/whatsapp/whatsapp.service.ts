@@ -1,8 +1,13 @@
-import type { Database, WhatsAppMessageStatus } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  WhatsAppMessageStatus,
+} from "@veolms/database";
 import {
   type AppServices,
   authenticationTemplate,
   mapWhatsAppError,
+  WHATSAPP_OPT_OUT_PAYLOAD,
   type WhatsAppSendResult,
 } from "@veolms/services";
 import type { FastifyBaseLogger } from "fastify";
@@ -10,12 +15,46 @@ import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
 import * as whatsappRepository from "./whatsapp.repository.ts";
+import type { MarketingConsent } from "./whatsapp.repository.ts";
 import {
   isOptInText,
   isOptOutText,
+  readPreferences,
+  readTemplateEvents,
   readWebhookPayload,
+  type WebhookIncomingMessage,
+  type WebhookPreference,
   type WebhookStatus,
+  type WebhookTemplateEvent,
 } from "./whatsapp.webhook-payload.ts";
+
+/** Meta: the person turned marketing messages off. */
+const MARKETING_OPTED_OUT = 131050;
+
+/**
+ * What another module wants to hear of from Meta's deliveries. Each call is
+ * part of the delivery's own transaction.
+ */
+export interface WhatsAppEventListener {
+  messageStatuses(
+    executor: DatabaseExecutor,
+    statuses: readonly WebhookStatus[],
+  ): Promise<void>;
+  /** These people wrote or tapped a button. */
+  replied(
+    executor: DatabaseExecutor,
+    replies: readonly { phoneNo: string; at: Date }[],
+  ): Promise<void>;
+  /** These people asked for no more offers. */
+  stopped(
+    executor: DatabaseExecutor,
+    stops: readonly { phoneNo: string; at: Date }[],
+  ): Promise<void>;
+  templateEvent(
+    executor: DatabaseExecutor,
+    event: WebhookTemplateEvent,
+  ): Promise<void>;
+}
 
 /** How long Meta's raw webhook deliveries are kept. */
 export const WEBHOOK_EVENT_RETENTION_DAYS = 30;
@@ -35,6 +74,10 @@ export interface WhatsAppServiceOptions {
   templateLanguage?: string | undefined;
   /** Our sending number's ID; deliveries about other numbers are ignored. */
   phoneNumberId?: string | undefined;
+  /** Our messaging account; template events of others are ignored. */
+  businessAccountId?: string | undefined;
+  /** Given where deliveries are processed. */
+  listener?: WhatsAppEventListener | undefined;
 }
 
 export interface VerificationCodeMessage {
@@ -64,6 +107,8 @@ export function createWhatsAppService({
   templateName = config.WHATSAPP_OTP_TEMPLATE_NAME,
   templateLanguage = config.WHATSAPP_OTP_TEMPLATE_LANGUAGE,
   phoneNumberId = config.WHATSAPP_PHONE_NUMBER_ID,
+  businessAccountId = config.WHATSAPP_BUSINESS_ACCOUNT_ID,
+  listener,
 }: WhatsAppServiceOptions) {
   const log = logger?.child({ feature: "whatsapp" });
 
@@ -86,22 +131,24 @@ export function createWhatsAppService({
       authenticationTemplate(templateName, templateLanguage, message.code),
     );
     try {
-      await whatsappRepository.insertOutgoingMessage(database, {
-        waMessageId: result.status === "sent" ? result.messageId : null,
-        phoneNo: message.phoneNo,
-        userId: message.userId,
-        kind: "otp",
-        purpose: message.purpose,
-        templateName,
-        status: result.status === "failed" ? "failed" : "accepted",
-        ...(result.status === "failed"
-          ? {
-              errorCode: result.code,
-              errorMetaCode: result.metaCode,
-              errorMessage: result.message.slice(0, 500),
-            }
-          : {}),
-      });
+      await whatsappRepository.insertOutgoingMessages(database, [
+        {
+          waMessageId: result.status === "sent" ? result.messageId : null,
+          phoneNo: message.phoneNo,
+          userId: message.userId,
+          kind: "otp",
+          purpose: message.purpose,
+          templateName,
+          status: result.status === "failed" ? "failed" : "accepted",
+          ...(result.status === "failed"
+            ? {
+                errorCode: result.code,
+                errorMetaCode: result.metaCode,
+                errorMessage: result.message.slice(0, 500),
+              }
+            : {}),
+        },
+      ]);
     } catch (error) {
       // The code went out; a missing log line must not fail the learner.
       log?.warn({ err: error }, "Could not record a WhatsApp code message");
@@ -133,85 +180,171 @@ export function createWhatsAppService({
       : null;
   }
 
-  /** Stores a (signature-checked) webhook delivery; returns its id. */
-  async function storeWebhookEvent(
-    payload: Record<string, unknown>,
-  ): Promise<string> {
-    return await whatsappRepository.insertWebhookEvent(database, payload);
+  /** Stores (signature-checked) webhook deliveries; returns their ids. */
+  async function storeWebhookEvents(
+    payloads: readonly Record<string, unknown>[],
+  ): Promise<string[]> {
+    return await whatsappRepository.insertWebhookEvents(database, payloads);
   }
 
-  async function applyStatus(
-    executor: Parameters<typeof whatsappRepository.applyStatus>[0],
-    status: WebhookStatus,
+  /** Applies stored events, oldest first, with one write per kind of news. */
+  async function applyEvents(
+    executor: DatabaseExecutor,
+    payloads: readonly Record<string, unknown>[],
   ) {
-    await whatsappRepository.applyStatus(executor, {
-      waMessageId: status.waMessageId,
-      status: status.status,
-      at: status.at,
-      ...(status.status === "failed"
-        ? {
-            errorCode: mapWhatsAppError(status.errorMetaCode),
-            errorMetaCode: status.errorMetaCode,
-            errorMessage: status.errorMessage?.slice(0, 500),
-          }
-        : {}),
-    });
-  }
+    const ours = <T extends { phoneNumberId: string | null }>(items: T[]) =>
+      items.filter(
+        (item) => !phoneNumberId || item.phoneNumberId === phoneNumberId,
+      );
+    const changes = ours(payloads.flatMap(readWebhookPayload));
+    const statuses = changes.flatMap((change) => change.statuses);
+    // The listener first: a campaign's sender saves its own record of a
+    // message and the message log together, so once the first is there the
+    // second is too.
+    await listener?.messageStatuses(executor, statuses);
+    await whatsappRepository.applyStatuses(
+      executor,
+      statuses.map((status) => ({
+        waMessageId: status.waMessageId,
+        status: status.status,
+        at: status.at,
+        errorCode: mapWhatsAppError(status.errorMetaCode),
+        errorMetaCode: status.errorMetaCode,
+        errorMessage: status.errorMessage?.slice(0, 500),
+      })),
+    );
 
-  /** Applies one stored event: delivery statuses, then incoming messages. */
-  async function applyEvent(
-    executor: Parameters<typeof whatsappRepository.applyStatus>[0],
-    payload: Record<string, unknown>,
-  ) {
-    const read = readWebhookPayload(payload);
-    for (const change of read) {
-      if (phoneNumberId && change.phoneNumberId !== phoneNumberId) continue;
-      for (const status of change.statuses) {
-        await applyStatus(executor, status);
-      }
-      for (const incoming of change.messages) {
-        const inserted = await whatsappRepository.insertIncomingMessage(
-          executor,
-          incoming,
-        );
-        if (!inserted) continue;
-        await whatsappRepository.touchContact(executor, {
-          phoneNo: incoming.phoneNo,
-          profileName: change.profileNames.get(incoming.phoneNo) ?? null,
-          incomingAt: incoming.at,
-          optOut: isOptOutText(incoming.body),
-          optIn: isOptInText(incoming.body),
-        });
+    const incoming = changes.flatMap((change) =>
+      change.messages.map((message) => ({
+        ...message,
+        profileName: change.profileNames.get(message.phoneNo) ?? null,
+      })),
+    );
+    const added = await whatsappRepository.insertIncomingMessages(
+      executor,
+      incoming,
+    );
+    const fresh = incoming.filter(
+      // A message delivered twice in one go counts once.
+      (message) => added.delete(message.waMessageId),
+    );
+    await whatsappRepository.touchContacts(
+      executor,
+      fresh.map(({ phoneNo, profileName, at }) => ({
+        phoneNo,
+        profileName,
+        incomingAt: at,
+      })),
+    );
+    await listener?.replied(executor, fresh);
+
+    await applyChoices(executor, statuses, fresh, [
+      ...ours(payloads.flatMap(readPreferences)),
+    ]);
+    for (const event of payloads.flatMap(readTemplateEvents)) {
+      if (businessAccountId && event.businessAccountId === businessAccountId) {
+        await listener?.templateEvent(executor, event);
       }
     }
   }
 
+  /** Who wants no more offers, and who wants them again. */
+  async function applyChoices(
+    executor: DatabaseExecutor,
+    statuses: readonly WebhookStatus[],
+    messages: readonly WebhookIncomingMessage[],
+    preferences: readonly WebhookPreference[],
+  ) {
+    const refused = statuses.filter(
+      (status) => status.errorMetaCode === MARKETING_OPTED_OUT,
+    );
+    const phones = await whatsappRepository.findMessagePhones(
+      executor,
+      refused.map((status) => status.waMessageId),
+    );
+    const stops = [
+      ...refused.flatMap((status) => {
+        const phoneNo = phones.get(status.waMessageId) ?? status.phoneNo;
+        return phoneNo ? [{ phoneNo, at: status.at }] : [];
+      }),
+      ...messages.filter(
+        (message) =>
+          message.buttonPayload === WHATSAPP_OPT_OUT_PAYLOAD ||
+          isOptOutText(message.body),
+      ),
+      ...preferences.filter((preference) => preference.value === "stop"),
+    ].map(({ phoneNo, at }) => ({ phoneNo, at, agreed: false }));
+    const starts = messages
+      .filter((message) => isOptInText(message.body))
+      .map(({ phoneNo, at }) => ({ phoneNo, at, agreed: true }));
+
+    const decided = new Map<string, MarketingConsent>();
+    const decide = (choice: MarketingConsent) => {
+      const known = decided.get(choice.phoneNo);
+      if (!known || known.at <= choice.at) decided.set(choice.phoneNo, choice);
+    };
+    stops.forEach(decide);
+    starts.forEach(decide);
+    // Turning offers back on in WhatsApp only undoes a stop: it is not a
+    // person's first yes.
+    const resumed: { phoneNo: string; at: Date }[] = [];
+    for (const { phoneNo, at, value } of preferences) {
+      if (value !== "resume") continue;
+      if (decided.get(phoneNo)?.agreed === false) {
+        decide({ phoneNo, at, agreed: true });
+      } else {
+        resumed.push({ phoneNo, at });
+      }
+    }
+    await whatsappRepository.setMarketingConsents(executor, [
+      ...decided.values(),
+    ]);
+    await whatsappRepository.resumeMarketing(executor, resumed);
+    await listener?.stopped(executor, stops);
+  }
+
   /**
-   * Processes one stored event, unless another server already has it.
-   * Returns whether it was processed now.
+   * Processes stored events together, leaving out those another server has.
+   * When that fails, each is tried alone, so one that can't be processed does
+   * not hold up the rest. Returns how many were processed now.
    */
-  async function processWebhookEvent(id: string): Promise<boolean> {
+  async function processWebhookEvents(ids: readonly string[]): Promise<number> {
+    if (!ids.length) return 0;
     try {
       return await database.transaction().execute(async (transaction) => {
-        const event = await whatsappRepository.lockWebhookEvent(
+        const events = await whatsappRepository.lockWebhookEvents(
           transaction,
-          id,
+          ids,
         );
-        if (!event) return false;
-        await applyEvent(transaction, event.payload);
-        await whatsappRepository.markWebhookEventProcessed(transaction, id);
-        return true;
+        if (!events.length) return 0;
+        await applyEvents(
+          transaction,
+          events.map((event) => event.payload),
+        );
+        await whatsappRepository.markWebhookEventsProcessed(
+          transaction,
+          events.map((event) => event.id),
+        );
+        return events.length;
       });
     } catch (error) {
-      log?.warn({ err: error, eventId: id }, "WhatsApp webhook event failed");
+      log?.warn(
+        { err: error, events: ids.length, eventId: ids[0] },
+        "WhatsApp webhook events failed",
+      );
+      if (ids.length > 1) {
+        let processed = 0;
+        for (const id of ids) processed += await processWebhookEvents([id]);
+        return processed;
+      }
       await whatsappRepository
         .markWebhookEventFailed(
           database,
-          id,
+          ids[0]!,
           error instanceof Error ? error.message : String(error),
         )
         .catch(() => undefined);
-      return false;
+      return 0;
     }
   }
 
@@ -232,11 +365,7 @@ export function createWhatsAppService({
         })
       ).map((event) => event.id),
     );
-    let processed = 0;
-    for (const id of ids) {
-      if (await processWebhookEvent(id)) processed += 1;
-    }
-    return processed;
+    return await processWebhookEvents(ids);
   }
 
   /**
@@ -262,8 +391,8 @@ export function createWhatsAppService({
   return {
     sendVerificationCode,
     latestCodeStatus,
-    storeWebhookEvent,
-    processWebhookEvent,
+    storeWebhookEvents,
+    processWebhookEvents,
     processPendingEvents,
     purgeOldEvents,
   };
