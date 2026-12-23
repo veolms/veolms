@@ -17,18 +17,28 @@ const REASON_MAX = 200;
 
 /**
  * "Expected 5, got 0." says it all: the error's own name in front only scares a beginner.
- * A file or package the check cannot see says why: Run may have worked with it a moment ago.
+ * A file, package or command the check cannot find says why: Run may have worked with it a moment ago.
  */
 export function plainWords(message: string): string {
+  // What a check expected is never rewritten, whatever words are in it.
+  if (/^(AssertionError: )?Expected\b/.test(message))
+    return message.replace(/^AssertionError: /, "");
+  if (
+    /spawn node ENOENT|\bnode: (command )?not found|'node' is not recognized/.test(
+      message,
+    )
+  )
+    return "This code starts the node command, which needs Node.js on your computer. Install it from nodejs.org, then close and reopen VS Code.";
   const missing = /Cannot find (?:module|package) '([^']+)'/.exec(message)?.[1];
   if (missing) {
     // Imported files are named by their full path in the checker's own folder.
-    const name = /^(?:[a-z]:)?[\\/]/i.test(missing)
-      ? missing.split(/[\\/]/).at(-1)
-      : missing;
-    return `Cannot find '${name}'. Checks see only this lab's own files, not files you add or npm packages.`;
+    const full = /^(?:[a-z]:)?[\\/]/i.test(missing);
+    const name = full ? missing.split(/[\\/]/).at(-1) : missing;
+    return full || missing.startsWith(".")
+      ? `Cannot find '${name}'. Check its name. Checks see only this lab's own files, not files you add.`
+      : `Cannot find '${name}'. Checks see only this lab's own files, not npm packages.`;
   }
-  return message.replace(/^AssertionError: (?=Expected\b)/, "");
+  return message;
 }
 
 /** Why it failed, as one short line. */

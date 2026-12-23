@@ -367,6 +367,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const terminal = createLazyTerminal(() =>
     createCheckTerminal(FLAVOUR.displayName, undefined, terminalIcon),
   );
+  const fileTerminal = createLazyTerminal(() =>
+    createCheckTerminal(FLAVOUR.displayName, undefined, terminalIcon),
+  );
+  context.subscriptions.push(fileTerminal);
   // The learner's own server, started from the strip's "Send a request" box; it runs in the same terminal.
   const server = (myServer = createMyServer({
     terminal,
@@ -499,6 +503,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     log: (line) => output.appendLine(line),
     terminalIcon,
     nodeFor,
+    fileTerminal,
     openRunTests: (args) => panel.open(args),
     // A lab on screen ends a quiz: the strip is the lab's again.
     enterFocus: (lab) => {

@@ -66,7 +66,7 @@ export function versionLine(
   theirs?: string | null,
 ): string | undefined {
   if (!mine || !theirs || major(mine) === major(theirs)) return undefined;
-  return `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(theirs)}).`;
+  return `Node.js ${vOf(mine)} on your computer gave a different result from ${name}'s (${vOf(theirs)}).`;
 }
 
 /** What the server's answer means for the learner, as terminal lines (the Copy table's texts). */

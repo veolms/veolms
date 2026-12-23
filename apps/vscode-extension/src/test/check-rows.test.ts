@@ -153,21 +153,23 @@ describe("check rows", () => {
   });
 });
 
-describe("a file or package the check cannot see", () => {
-  const why =
-    "Checks see only this lab's own files, not files you add or npm packages.";
-  it("is named, with why it works in Run and not here", () => {
+describe("a file, package or command the check cannot find", () => {
+  it("a package: says checks do not see npm packages", () => {
+    for (const message of [
+      "Cannot find package 'express' imported from /tmp/x/index.mjs",
+      "Your server stopped before it started listening. Cannot find module 'express'",
+    ])
+      assert.equal(
+        plainWords(message),
+        "Cannot find 'express'. Checks see only this lab's own files, not npm packages.",
+      );
+  });
+  it("a file: says to check its name, and that added files are not seen", () => {
     for (const [message, name] of [
       [
-        "Cannot find module './helper'\nRequire stack:\n- /tmp/x/index.js",
+        "Cannot find module './helper'\nRequire stack:\n- /tmp/index.js",
         "./helper",
       ],
-      [
-        "Cannot find package 'express' imported from /tmp/x/index.mjs",
-        "express",
-      ],
-      // A server that stopped: the error sits in its last output.
-      ["Your server stopped. Error: Cannot find module 'express'", "express"],
       [
         "Cannot find module '/tmp/veo-check-1/helper.js' imported from /tmp",
         "helper.js",
@@ -177,6 +179,24 @@ describe("a file or package the check cannot see", () => {
         "helper.js",
       ],
     ] as const)
-      assert.equal(plainWords(message), `Cannot find '${name}'. ${why}`);
+      assert.equal(
+        plainWords(message),
+        `Cannot find '${name}'. Check its name. Checks see only this lab's own files, not files you add.`,
+      );
   });
+  it("the node command: says it needs Node.js", () => {
+    for (const message of [
+      "Error: spawn node ENOENT",
+      "/bin/sh: node: not found",
+      "'node' is not recognized as an internal or external command",
+    ])
+      assert.match(plainWords(message), /needs Node\.js on your computer/);
+  });
+  it("what a check expected keeps its own words", () =>
+    assert.equal(
+      plainWords(
+        "AssertionError: Expected 'Not found', got 'Cannot find package 'P1''.",
+      ),
+      "Expected 'Not found', got 'Cannot find package 'P1''.",
+    ));
 });

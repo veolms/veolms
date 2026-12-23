@@ -980,7 +980,7 @@ describe("the server's verdict", () => {
       );
       assert.equal(
         t.written.includes(
-          `Your Node version (v22.1.0) gave a different result from ProCodrr's (${server}).`,
+          `Node.js v22.1.0 on your computer gave a different result from ProCodrr's (${server}).`,
         ),
         expected,
       );

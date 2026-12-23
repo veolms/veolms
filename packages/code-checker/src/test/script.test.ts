@@ -288,3 +288,17 @@ test("VS Code's own program is started as node, down to the learner's program", 
     delete (process.versions as Record<string, unknown>).electron;
   }
 });
+
+test("a server that needs a missing package names it", async () => {
+  const report = await run(
+    lab(
+      [file("index.js", `require("express")().listen(process.env.PORT);`)],
+      `test("up", async () => { await server(); });`,
+      [{ id: "up", name: "up" }],
+    ),
+  );
+  assert.match(
+    report.results[0]?.message ?? "",
+    /Cannot find module 'express'$/,
+  );
+});

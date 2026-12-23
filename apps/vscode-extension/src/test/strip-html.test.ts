@@ -290,7 +290,7 @@ describe("strip html", () => {
     const out = html(model({ state }));
     assert.match(
       out,
-      /Your Node version \(v24\.0\.0\) gave a different result from ProCodrr&#39;s \(v22\.1\.0\)\./,
+      /Node\.js v24\.0\.0 on your computer gave a different result from ProCodrr&#39;s \(v22\.1\.0\)\./,
     );
     // The rows carry the server's checks: no terminal checklist in the panel.
     assert.doesNotMatch(out, /\u001b|Attempt 7 ·/);

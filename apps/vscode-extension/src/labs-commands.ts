@@ -4,6 +4,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import * as vscode from "vscode";
 
 import { ApiError, wayOut, type Api } from "./api.ts";
+import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { LastOpened } from "./last-opened.ts";
@@ -65,6 +66,8 @@ export interface LabsDeps {
   openRunTests(args: OpenArgs): Promise<void>;
   /** The Node.js that starts a file. */
   nodeFor(file: string): Promise<NodeCheck>;
+  /** Where Run with Node goes when that is VS Code's copy: not the checks' terminal, so neither gets in the other's way. */
+  fileTerminal: Pick<CheckTerminal, "show" | "clear" | "runProgram">;
   /** What Run & check needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
   /** Focus mode: hide the clutter once the lab's file is open. */
@@ -509,7 +512,7 @@ export function createLabs(deps: LabsDeps) {
     for (const [folder, terminal] of terminals)
       if (terminal === closed) terminals.delete(folder);
   });
-  // A file run with VS Code's own Node.js: it has no `node` command to type, so our terminal starts it.
+  // A file run with VS Code's own Node.js: it has no `node` command to type, so a terminal of ours starts it.
   let ownRun: AbortController | undefined;
 
   async function runIn(folder: string, file: string): Promise<void> {
@@ -517,12 +520,10 @@ export function createLabs(deps: LabsDeps) {
     if (!command) return showError(UNSAFE_NAME);
     const check = await deps.nodeFor(file);
     if (check.ok && check.node !== "node") {
-      const { terminal, beforeProgram } = deps.check;
+      const terminal = deps.fileTerminal;
       ownRun?.abort();
       const { signal } = (ownRun = new AbortController());
-      beforeProgram?.();
       terminal.show();
-      terminal.begin?.(folder);
       terminal.clear();
       const port = await freePort();
       if (signal.aborted) return;
@@ -669,7 +670,6 @@ export function createLabs(deps: LabsDeps) {
       currentEntry = join(lab.folder, state.entry);
       if (!folderOf(currentEntry, [lab.folder]))
         return showError("This lab's entry file is outside its folder.");
-      ownRun?.abort(); // its output would run through the check's
       await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);

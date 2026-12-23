@@ -174,7 +174,7 @@ describe("verdictLines", () => {
     });
     assert.equal(
       other.at(-1),
-      "Your Node version (v22.3.0) gave a different result from ProCodrr's (v20.1.0).",
+      "Node.js v22.3.0 on your computer gave a different result from ProCodrr's (v20.1.0).",
     );
     const same = verdictLines({
       ...base,

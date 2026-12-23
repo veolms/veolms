@@ -123,7 +123,7 @@
           {
             "id": "node",
             "title": "Check that Node.js is ready",
-            "description": "Labs run without it, with the copy inside VS Code. You need your own to use the node and npm commands.\n[Check now](command:veolms.checkNode)\n[Download Node.js](https://nodejs.org)",
+            "description": "Most labs run without it, with the copy inside VS Code. You need your own to use the node and npm commands.\n[Check now](command:veolms.checkNode)\n[Download Node.js](https://nodejs.org)",
             "media": {
               "svg": "media/walkthrough/node.svg",
               "altText": "A terminal running a file with Node.js."
