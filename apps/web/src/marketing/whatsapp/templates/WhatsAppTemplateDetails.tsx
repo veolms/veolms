@@ -14,9 +14,11 @@ import { previewDraftOf } from "../editor/templateDraft";
 import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import {
   CATEGORY_LABELS,
+  canEditTemplate,
   KIND_LABELS,
   formatWhen,
   languageName,
+  rejectionText,
   templateStatusLabel,
   templateStatusTone,
   whatsAppTemplateEditPath,
@@ -74,12 +76,15 @@ export function WhatsAppTemplateDetails({
             {templateStatusLabel(template.status, template.quality)}
           </StatusChip>
           {template.rejectionReason ? (
-            <ErrorBanner>
-              Meta rejected this template. {template.rejectionReason}
-            </ErrorBanner>
+            <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
           ) : null}
           {template.statusDetail ? (
             <NoticeBanner>{template.statusDetail}</NoticeBanner>
+          ) : null}
+          {template.status === "pending" ? (
+            <NoticeBanner>
+              Meta is checking this template. You can edit it after that.
+            </NoticeBanner>
           ) : null}
           {template.locked ? (
             <NoticeBanner>
@@ -111,17 +116,19 @@ export function WhatsAppTemplateDetails({
                 Use in a message
               </Button>
             ) : null}
+            {canEditTemplate(template) ? (
+              <Button
+                variant="helper"
+                onClick={() =>
+                  onNavigatePage?.(whatsAppTemplateEditPath(template.id))
+                }
+              >
+                <Pencil size={16} />
+                Edit
+              </Button>
+            ) : null}
             {changeable ? (
               <>
-                <Button
-                  variant="helper"
-                  onClick={() =>
-                    onNavigatePage?.(whatsAppTemplateEditPath(template.id))
-                  }
-                >
-                  <Pencil size={16} />
-                  Edit
-                </Button>
                 <Button
                   variant="quiet"
                   onClick={() => setDialog({ kind: "duplicate", template })}

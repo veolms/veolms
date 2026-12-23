@@ -15,6 +15,7 @@ import {
 } from "../../../components/ui/dropdown-menu";
 import {
   CATEGORY_LABELS,
+  canEditTemplate,
   formatWhen,
   languageName,
   templateStatusLabel,
@@ -50,12 +51,14 @@ function RowMenu({
         <Dots size={20} weight="bold" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
+        {canEditTemplate(template) ? (
+          <DropdownMenuItem dismissBeforeClick onClick={onEdit}>
+            <Pencil />
+            Edit
+          </DropdownMenuItem>
+        ) : null}
         {template.editable ? (
           <>
-            <DropdownMenuItem dismissBeforeClick onClick={onEdit}>
-              <Pencil />
-              Edit
-            </DropdownMenuItem>
             <DropdownMenuItem
               dismissBeforeClick
               onClick={() => onDialog({ kind: "duplicate", template })}
@@ -123,7 +126,7 @@ export function TemplateRow({ onOpen, ...props }: TemplateRowProps) {
           <span className="sr-only">Language: </span>
           {languageName(template.language)}
         </span>
-        <span className="min-w-0">
+        <span className="flex min-w-0">
           <StatusChip
             tone={templateStatusTone(template.status, template.quality)}
           >

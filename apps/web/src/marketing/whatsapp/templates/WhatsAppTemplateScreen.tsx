@@ -6,6 +6,7 @@ import { Button } from "../../../components/Button";
 import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { useWhatsAppTemplate } from "../../../services/whatsapp-marketing";
 import { WhatsAppTemplateEditor } from "../editor/WhatsAppTemplateEditor";
+import { canEditTemplate } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
 import { LoadFailed } from "../whatsappUi";
 import { templatesListPath } from "./listAddress";
@@ -22,10 +23,7 @@ function Loaded({
 }) {
   // Decided once, so submitting a draft doesn't swap the page under it.
   const [editing] = useState(
-    () =>
-      template.editable &&
-      !template.locked &&
-      (edit || template.status === "draft"),
+    () => canEditTemplate(template) && (edit || template.status === "draft"),
   );
   return editing ? (
     <WhatsAppTemplateEditor template={template} {...props} />
@@ -39,18 +37,25 @@ export function WhatsAppTemplateScreen({
   ...props
 }: WhatsAppScreenProps & { id: string }) {
   const { search } = useLocation();
+  const edit = new URLSearchParams(search).has("edit");
   const query = useWhatsAppTemplate(id);
-  if (query.data) {
+  // Writing starts from the current copy, not one kept from an earlier visit.
+  const current = query.isFetchedAfterMount;
+  const opensEditor =
+    query.data &&
+    canEditTemplate(query.data) &&
+    (edit || query.data.status === "draft");
+  if (query.data && (current || !opensEditor)) {
     return (
       <Loaded
         key={`${id}${search}`}
         template={query.data}
-        edit={new URLSearchParams(search).has("edit")}
+        edit={edit}
         {...props}
       />
     );
   }
-  if (query.isPending) {
+  if (query.isPending || query.data) {
     return (
       <CenteredLoadingSpinner
         label="Loading template"

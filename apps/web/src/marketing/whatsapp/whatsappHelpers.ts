@@ -5,6 +5,7 @@ import {
   type WhatsAppTemplateKind,
   type WhatsAppTemplateQuality,
   type WhatsAppTemplateStatus,
+  type WhatsAppTemplateSummary,
 } from "@veolms/contracts";
 
 export const WHATSAPP_PATH = "/marketing/whatsapp";
@@ -90,6 +91,36 @@ export function templateStatusLabel(
     ? `Active – ${QUALITY_WORDS[quality]}`
     : TEMPLATE_STATUS_WORDS[status];
 }
+
+/** What Meta means by the reasons it gives, and what to do about them. */
+const REJECTIONS: Record<string, string> = {
+  ABUSIVE_CONTENT: "It reads as threatening or insulting. Reword the message.",
+  CATEGORY_NOT_AVAILABLE: "This category can’t be used here. Choose another.",
+  INCORRECT_CATEGORY:
+    "The message doesn’t fit its category. Choose another category or reword it.",
+  INVALID_FORMAT:
+    "Something is written in a way Meta doesn’t accept. Check the variables, links and buttons.",
+  PROMOTIONAL:
+    "It promotes something, so it belongs in the Marketing category.",
+  SCAM: "Meta thinks it could mislead people. Make clear who it is from and what it is for.",
+  TAG_CONTENT_MISMATCH:
+    "The words don’t match the language or category chosen.",
+};
+
+/** Meta’s reason in plain words, or as Meta wrote it if we don’t know it. */
+export const rejectionText = (reason: string) =>
+  `Meta rejected this template. ${REJECTIONS[reason] ?? reason}`.trim();
+
+/** Meta takes changes only in these statuses, never while it is checking. */
+const CHANGEABLE: readonly WhatsAppTemplateStatus[] = [
+  "draft",
+  "approved",
+  "rejected",
+  "paused",
+];
+
+export const canEditTemplate = (template: WhatsAppTemplateSummary) =>
+  template.editable && !template.locked && CHANGEABLE.includes(template.status);
 
 export type ChipTone = "green" | "amber" | "red" | "plain" | "accent";
 

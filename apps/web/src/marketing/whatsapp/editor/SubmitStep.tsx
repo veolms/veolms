@@ -1,7 +1,12 @@
 import type { WhatsAppTemplateDraft } from "@veolms/contracts";
 
 import { WhatsAppPreview } from "../preview/WhatsAppPreview";
-import { CATEGORY_LABELS, KIND_LABELS, languageName } from "../whatsappHelpers";
+import {
+  CATEGORY_LABELS,
+  KIND_LABELS,
+  languageName,
+  rejectionText,
+} from "../whatsappHelpers";
 import { EditorCard, ErrorBanner } from "../whatsappUi";
 
 export function SubmitStep({
@@ -24,8 +29,10 @@ export function SubmitStep({
     <EditorCard title="Submit for review">
       {rejection !== null ? (
         <ErrorBanner>
-          Meta refused this template.{" "}
-          {rejection || "Meta gave no reason. Check the wording and try again."}
+          {rejectionText(
+            rejection ||
+              "Meta gave no reason. Check the wording and try again.",
+          )}
         </ErrorBanner>
       ) : null}
       <dl className="m-0 grid gap-3 sm:grid-cols-3">

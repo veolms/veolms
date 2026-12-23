@@ -13,6 +13,7 @@ import { WorkshopSaveStatus } from "../../../workshops/WorkshopSaveStatus";
 import { PreviewSheet } from "../preview/PreviewSheet";
 import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import { templatesListPath } from "../templates/listAddress";
+import { rejectionText } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
 import {
   EditorCard,
@@ -172,9 +173,7 @@ export function WhatsAppTemplateEditor({
           </NoticeBanner>
         ) : null}
         {template?.status === "rejected" && template.rejectionReason ? (
-          <ErrorBanner>
-            Meta rejected this template. {template.rejectionReason}
-          </ErrorBanner>
+          <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
         ) : null}
 
         <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.6fr)]">
