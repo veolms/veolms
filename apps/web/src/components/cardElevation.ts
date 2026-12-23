@@ -22,6 +22,8 @@
  *   white by day. With elevated surfaces off the fill itself
  *   (`--card-surface`) is that white instead: an image would cover the
  *   card's hover colour, which is then all that answers the pointer.
+ *   With no shadow either, `--card-border` draws a thin line round it: most
+ *   palettes' own border is transparent, and white barely stands off the page.
  *
  * The sidebar's resting light shadow is not used: it is tuned for the
  * sidebar's surface and vanishes on the page.
@@ -46,6 +48,7 @@ const dayElevation = [
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-shadow:var(--sidebar-menu-active-shadow)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-image:linear-gradient(var(--surface),var(--surface))]",
   "[:root[data-theme=light][data-elevated-surfaces=false]_&]:[--card-surface:var(--surface)]",
+  "[:root[data-theme=light][data-elevated-surfaces=false]_&]:[--card-border:color-mix(in_srgb,var(--text)_10%,transparent)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-border:transparent]",
 ].join(" ");
 
