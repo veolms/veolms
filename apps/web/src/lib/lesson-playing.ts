@@ -18,9 +18,9 @@
  * move.
  */
 
-const LESSON_PLAYERS = "[data-learning-persistent-player]";
+export const LESSON_PLAYERS = "[data-learning-persistent-player]";
 
-export function lessonVideoPlaying(): boolean {
+function lessonVideoPlaying(): boolean {
   for (const video of document.querySelectorAll<HTMLVideoElement>(
     `${LESSON_PLAYERS} video`,
   )) {

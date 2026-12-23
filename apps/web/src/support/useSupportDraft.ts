@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
 import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -105,6 +107,9 @@ export function useSupportDraft(
   );
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
+  // Files attached and not yet sent: the app does not reload itself.
+  const attached = attachments.length > 0;
+  useEffect(() => (attached ? holdPageReload() : undefined), [attached]);
 
   const patch = useCallback(
     (id: string, change: Partial<SupportDraftAttachment>) =>

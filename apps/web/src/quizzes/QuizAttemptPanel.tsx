@@ -63,6 +63,7 @@ import {
   type QuizAttemptDraft,
 } from "./quizDraft";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
+import { holdPageReload } from "../lib/chunk-reload";
 
 /**
  * An error as a learner should read it. A request the server could not
@@ -153,6 +154,8 @@ export function QuizAttemptPanel({
   onPassed,
   lessonBadge,
 }: QuizAttemptPanelProps) {
+  // Answers being chosen: the page is not reloaded under a quiz.
+  useEffect(() => holdPageReload(), []);
   const [attemptId, setAttemptId] = useState(activeAttemptId);
   const [result, setResult] = useState<QuizResult | null>(null);
   // A first attempt starts as the quiz opens. Once the student has attempted
