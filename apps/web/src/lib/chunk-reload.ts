@@ -16,6 +16,7 @@ import {
   hasActiveLessonVideoUpload,
   noteNewBuildWaiting,
 } from "../store/lessonVideoUploads";
+import { lessonVideoPlaying } from "./lesson-playing";
 
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
 const RELOAD_WINDOW_MS = 60_000;
@@ -55,6 +56,9 @@ export function reloadOnceForNewBuild(): boolean {
 /** Vite reports a failed preload of a lazy chunk with this event. */
 export function installChunkReloadHandler(): () => void {
   const onPreloadError = (event: Event) => {
+    // Most of these are files fetched ahead of need: never cut off a lesson
+    // for one. A screen really opened still fails into the error screen.
+    if (lessonVideoPlaying()) return;
     if (reloadOnceForNewBuild()) event.preventDefault();
   };
   window.addEventListener("vite:preloadError", onPreloadError);
