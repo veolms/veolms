@@ -7,6 +7,7 @@ export {
   useEmailTemplate,
   useEmailTemplates,
   useMarketingAudienceOptions,
+  useMarketingAnalytics,
   useMarketingAudiencePreview,
   useMarketingAutomations,
   useMarketingEmail,

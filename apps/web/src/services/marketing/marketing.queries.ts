@@ -4,6 +4,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type {
+  MarketingAnalytics,
   MarketingAudienceOptionsResponse,
   MarketingAudiencePreviewRequest,
   MarketingAutomationListResponse,
@@ -173,6 +174,16 @@ export function useMarketingOverview(
     placeholderData: keepPreviousData,
     refetchOnMount: "always",
     refetchInterval: OVERVIEW_REFRESH_MS,
+  });
+}
+
+/** Email and WhatsApp side by side, by the viewer's days. */
+export function useMarketingAnalytics(days: number) {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return useQuery<MarketingAnalytics, ApiError>({
+    queryKey: marketingKeys.analytics(days, timeZone),
+    queryFn: () => marketingService.analytics(days, timeZone),
+    placeholderData: keepPreviousData,
   });
 }
 

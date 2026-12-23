@@ -51,6 +51,13 @@ const NewCampaign = lazy(() =>
   })),
 );
 
+// The charts are a big download.
+const MarketingAnalytics = lazy(() =>
+  import("./MarketingAnalytics").then((module) => ({
+    default: module.MarketingAnalytics,
+  })),
+);
+
 const CHANNEL_PATHS: Record<MarketingChannel, string> = {
   email: MARKETING_PATH,
   whatsapp: WHATSAPP_PATH,
@@ -262,6 +269,17 @@ export function MarketingPage({
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}
       />
+    );
+  }
+  if (view.kind === "analytics") {
+    return (
+      <Suspense
+        fallback={
+          <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
+        }
+      >
+        <MarketingAnalytics onNavigatePage={onNavigatePage} />
+      </Suspense>
     );
   }
   if (view.kind === "new-campaign") {

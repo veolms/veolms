@@ -1,4 +1,5 @@
 import type {
+  MarketingAnalytics,
   AddMarketingListPeopleRequest,
   CheckMarketingPeopleRequest,
   CheckMarketingPeopleResponse,
@@ -72,6 +73,11 @@ export const marketingService = {
   ): Promise<MarketingOverview> {
     return api.get<MarketingOverview>(`${channelRoot[channel]}/overview`, {
       params: { days },
+    });
+  },
+  analytics(days: number, timeZone: string): Promise<MarketingAnalytics> {
+    return api.get<MarketingAnalytics>("/marketing/analytics", {
+      params: { days, timeZone },
     });
   },
   leads(

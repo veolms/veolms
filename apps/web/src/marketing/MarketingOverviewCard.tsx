@@ -4,15 +4,18 @@ import {
   type MarketingOverview,
   type MarketingPeriod,
 } from "@veolms/contracts";
+import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
 import { useState } from "react";
 import { Link } from "react-router";
 
+import { buttonClassName } from "../components/Button";
 import { cn } from "../lib/utils";
 import { formatCurrency } from "../orders/orderHelpers";
 import { useMarketingOverview } from "../services/marketing";
 import { ThemedSelect } from "../ThemedSelect";
 import { surfaceClass } from "../workshops/workshopHelpers";
 import {
+  MARKETING_ANALYTICS_PATH,
   formatCount,
   leadsPathOf,
   type MarketingChannel,
@@ -84,9 +87,19 @@ export function MarketingOverviewCard({
       className={cn(surfaceClass, "@container min-w-0 p-4 sm:px-7 sm:py-5")}
     >
       <div className="flex items-center justify-between gap-3">
-        <h2 className="m-0 text-base font-bold tracking-tight text-(--text)">
+        <h2 className="m-0 mr-auto text-base font-bold tracking-tight text-(--text)">
           Results
         </h2>
+        <Link
+          to={`${MARKETING_ANALYTICS_PATH}?days=${days}`}
+          className={buttonClassName({
+            variant: "quiet",
+            className: "h-9 px-3 text-[13px]",
+          })}
+        >
+          <ChartBar size={16} aria-hidden="true" />
+          <span className="max-sm:sr-only">Analytics</span>
+        </Link>
         <div className="w-36 shrink-0">
           <ThemedSelect
             value={String(days)}
