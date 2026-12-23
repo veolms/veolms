@@ -648,5 +648,82 @@ await test("an image header is uploaded, checked and given to Meta; edits are li
   assert.equal((await admin.get(url)).status, 404);
 });
 
+await test("a campaign that lost its template is paused and the others still send", async () => {
+  await forgetConsent();
+  const goneId = await approvedTemplate("gone_news");
+  const keptId = await approvedTemplate("kept_news");
+  const person = await learner();
+  const first = await campaign(goneId);
+  const second = await campaign(keptId);
+  assert.equal((await action(first.id, "send")).status, 200);
+  assert.equal((await action(second.id, "send")).status, 200);
+
+  // Meta still lists only the second template.
+  const kept = await flow.database
+    .selectFrom("whatsapp_templates")
+    .select(["meta_template_id", "name", "components"])
+    .where("id", "=", keptId)
+    .executeTakeFirstOrThrow();
+  graph.listed = [
+    {
+      id: kept.meta_template_id,
+      name: kept.name,
+      language: "en",
+      status: "APPROVED",
+      category: "MARKETING",
+      parameter_format: "NAMED",
+      components: kept.components,
+    },
+  ];
+  const synced = await admin.post(`${BASE}/templates/sync`);
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  graph.sends.length = 0;
+  assert.equal(await sender.runOnce(), 1);
+  const paused = await read(first.id);
+  assert.equal(paused.status, "paused");
+  assert.match(paused.pauseReason!, /no longer available/u);
+  assert.equal(paused.counts.pending, 1);
+  assert.equal(paused.counts.failed, 0);
+  assert.deepEqual(
+    graph.sends.map((send) => send.to),
+    [person.phoneNo],
+  );
+  assert.equal((await read(second.id)).status, "sent");
+
+  // However the template went, the sender does the same by itself: for a
+  // campaign already sending and for a scheduled one whose time has come.
+  const lostId = await approvedTemplate("lost_news");
+  const stillId = await approvedTemplate("still_news");
+  const sending = await campaign(lostId);
+  const scheduled = await campaign(lostId);
+  const other = await campaign(stillId);
+  assert.equal((await action(sending.id, "send")).status, 200);
+  const later = new Date(Date.now() + 3_600_000);
+  assert.equal(
+    (
+      await action(scheduled.id, "schedule", {
+        scheduledAt: later.toISOString(),
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await action(other.id, "send")).status, 200);
+  await flow.database
+    .updateTable("whatsapp_templates")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", lostId)
+    .execute();
+  graph.sends.length = 0;
+  assert.equal(await sender.runOnce(new Date(later.getTime() + 1000)), 1);
+  for (const id of [sending.id, scheduled.id]) {
+    const held = await read(id);
+    assert.equal(held.status, "paused");
+    assert.match(held.pauseReason!, /no longer available/u);
+    assert.equal(held.counts.failed, 0);
+  }
+  assert.equal((await read(sending.id)).counts.pending, 1);
+  assert.equal((await read(other.id)).status, "sent");
+});
+
 await flow.close();
 server.close();
