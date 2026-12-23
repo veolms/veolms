@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import {
   MARKETING_AUTOMATIONS,
@@ -15,8 +15,10 @@ import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { LightningIcon as Lightning } from "@phosphor-icons/react/Lightning";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
+import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
@@ -56,6 +58,24 @@ import {
   marketingViewOf,
   rateOf,
 } from "./marketingHelpers";
+import {
+  WHATSAPP_PATH,
+  WHATSAPP_TEMPLATES_PATH,
+  whatsAppViewOf,
+} from "./whatsapp/whatsappHelpers";
+
+const WhatsAppMarketing = lazy(() =>
+  import("./whatsapp/WhatsAppMarketing").then((module) => ({
+    default: module.WhatsAppMarketing,
+  })),
+);
+
+const TAB_PATHS = {
+  emails: MARKETING_PATH,
+  automations: MARKETING_AUTOMATIONS_PATH,
+  messages: WHATSAPP_PATH,
+  templates: WHATSAPP_TEMPLATES_PATH,
+} as const;
 
 export interface MarketingPageProps {
   onNavigatePage?: NavigateTo;
@@ -108,7 +128,7 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
         Marketing is for the academy’s admins
       </h1>
       <p className="mt-2 mb-0 text-sm leading-6 text-(--muted)">
-        Ask an admin for the “Send marketing emails” permission if you need it.
+        Ask an admin for the marketing permission if you need it.
       </p>
       <div className="mt-5">
         <Button variant="quiet" onClick={() => onNavigatePage?.("/")}>
@@ -618,8 +638,9 @@ function AutomationView({
 
 /**
  * Marketing: the academy's emails (`/marketing`), the ready automations
- * (`/marketing/automations`), one email (`/marketing/emails/:id`) and one
- * automation (`/marketing/automations/:key`).
+ * (`/marketing/automations`), one email (`/marketing/emails/:id`), one
+ * automation (`/marketing/automations/:key`), and WhatsApp messages and
+ * templates (`/marketing/whatsapp...`).
  */
 export function MarketingPage({
   onNavigatePage,
@@ -672,35 +693,73 @@ export function MarketingPage({
     );
   }
 
+  const whatsApp = view.kind === "whatsapp" ? whatsAppViewOf(pathname) : null;
+  const whatsAppScreen = whatsApp ? (
+    <Suspense
+      fallback={
+        <CenteredLoadingSpinner
+          label="Loading WhatsApp"
+          className="min-h-52 py-24"
+        />
+      }
+    >
+      <WhatsAppMarketing
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </Suspense>
+  ) : null;
+  // One message or template is a page of its own, without the tabs.
+  if (
+    whatsApp &&
+    whatsApp.kind !== "messages" &&
+    whatsApp.kind !== "templates"
+  ) {
+    return whatsAppScreen;
+  }
+  const tab: keyof typeof TAB_PATHS =
+    whatsApp?.kind === "messages" || whatsApp?.kind === "templates"
+      ? whatsApp.kind
+      : view.kind === "automations"
+        ? "automations"
+        : "emails";
+
   return (
     <main
       className="mx-auto grid w-full max-w-[1800px] gap-6"
       aria-labelledby="marketing-page-title"
     >
       <header
-        className={`flex flex-col gap-4 border-b ${dividerClass} pt-2 pb-4.5 sm:pt-0 sm:pb-6 lg:flex-row lg:items-end lg:justify-between`}
+        className={`flex flex-col gap-4 border-b ${dividerClass} pt-2 pb-4.5 sm:pt-0 sm:pb-6 xl:flex-row xl:items-end xl:justify-between`}
       >
         <PageHeading
           id="marketing-page-title"
           title="Marketing"
-          description="Email your students: announcements, offers and automatic follow-ups, with the sales each email brings."
+          description="Reach your students by email and WhatsApp: announcements, offers and automatic follow-ups."
           copyClassName="min-w-0 max-w-2xl"
         />
-        <PageTabs
-          label="Marketing"
-          value={view.kind}
-          tabs={[
-            { value: "emails", label: "Emails", Icon: EnvelopeSimple },
-            { value: "automations", label: "Automations", Icon: Lightning },
-          ]}
-          onChange={(tab) =>
-            onNavigatePage?.(
-              tab === "emails" ? MARKETING_PATH : MARKETING_AUTOMATIONS_PATH,
-            )
-          }
-        />
+        {/* The heading gives way first, so no tab is cut off. */}
+        <div className="min-w-0 xl:shrink-0">
+          <PageTabs
+            label="Marketing"
+            value={tab}
+            tabs={[
+              { value: "emails", label: "Emails", Icon: EnvelopeSimple },
+              { value: "automations", label: "Automations", Icon: Lightning },
+              { value: "messages", label: "WhatsApp", Icon: WhatsappLogo },
+              {
+                value: "templates",
+                label: "WhatsApp templates",
+                Icon: NotePencil,
+              },
+            ]}
+            onChange={(next) => onNavigatePage?.(TAB_PATHS[next])}
+          />
+        </div>
       </header>
-      {view.kind === "automations" ? (
+      {whatsAppScreen ? (
+        whatsAppScreen
+      ) : view.kind === "automations" ? (
         <AutomationsTab onNavigatePage={onNavigatePage} setNotice={setNotice} />
       ) : (
         <EmailsTab onNavigatePage={onNavigatePage} setNotice={setNotice} />

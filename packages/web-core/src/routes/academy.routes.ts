@@ -98,7 +98,8 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "tasks",
       caseSensitive: true,
     }),
-    // Email marketing: the lists, one email, one automation.
+    // Marketing: emails and automations, then WhatsApp messages and their
+    // templates.
     route("marketing", marker, { id: "marketing", caseSensitive: true }),
     route("marketing/automations", marker, {
       id: "marketing-automations",
@@ -110,6 +111,26 @@ export function getAcademyRoutes(): RouteConfigEntry {
     }),
     route("marketing/automations/:automationKey", marker, {
       id: "marketing-automation",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp", marker, {
+      id: "marketing-whatsapp",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/messages/:campaignId", marker, {
+      id: "marketing-whatsapp-message",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates", marker, {
+      id: "marketing-whatsapp-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/new", marker, {
+      id: "marketing-whatsapp-template-new",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/:templateId", marker, {
+      id: "marketing-whatsapp-template",
       caseSensitive: true,
     }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {

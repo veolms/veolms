@@ -26,10 +26,13 @@ export type MarketingView =
   | { kind: "emails" }
   | { kind: "automations" }
   | { kind: "email"; id: string }
-  | { kind: "automation"; key: string };
+  | { kind: "automation"; key: string }
+  /** The WhatsApp screens read the rest of the path themselves. */
+  | { kind: "whatsapp" };
 
 export function marketingViewOf(pathname: string): MarketingView {
   const parts = pathname.split(/[?#]/u, 1)[0]!.split("/").filter(Boolean);
+  if (parts[1] === "whatsapp") return { kind: "whatsapp" };
   if (parts[1] === "emails" && parts[2]) return { kind: "email", id: parts[2] };
   if (parts[1] === "automations" && parts[2]) {
     return { kind: "automation", key: parts[2] };

@@ -613,7 +613,7 @@ export const routeDescriptors = {
     section: "Marketing",
     title: "Marketing",
     description:
-      "Email your students: announcements, offers and automatic follow-ups.",
+      "Reach your students by email and WhatsApp: announcements, offers and automatic follow-ups.",
   },
   "marketing-automations": {
     kind: "shell",
@@ -635,6 +635,41 @@ export const routeDescriptors = {
     section: "Marketing",
     title: "Automation",
     description: "One automatic email: its words, timing and results.",
+  },
+  "marketing-whatsapp": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp messages",
+    description: "Send offers and updates to students on WhatsApp.",
+  },
+  "marketing-whatsapp-message": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp message",
+    description: "Write, send and follow one WhatsApp message.",
+  },
+  "marketing-whatsapp-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp templates",
+    description: "The message templates Meta has checked, and their status.",
+  },
+  "marketing-whatsapp-template-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create a WhatsApp template",
+    description: "Write a message template and send it to Meta to be checked.",
+  },
+  "marketing-whatsapp-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp template",
+    description: "One message template: its words, status and quality.",
   },
   "support-inbox": {
     kind: "shell",
@@ -681,6 +716,11 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "marketing-automations": "/marketing/automations",
   "marketing-email": "/marketing/emails/:emailId",
   "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -757,6 +797,11 @@ const canonicalPathsByRouteId = {
   "marketing-automations": "/marketing/automations",
   "marketing-email": "/marketing/emails/:emailId",
   "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -952,6 +997,22 @@ export const getEffectiveRouteId = (
 
   if (routeId === "marketing-email") {
     return /^\/marketing\/emails\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-message") {
+    return /^\/marketing\/whatsapp\/messages\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-template") {
+    return /^\/marketing\/whatsapp\/templates\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }
