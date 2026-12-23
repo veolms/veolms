@@ -117,7 +117,11 @@ export function useNotificationsFilter(
         onError: () =>
           setNotice?.("Couldn't mark this as read. Please try again."),
       }),
-    deleteNotification: (id) => archiveMutation.mutate(id),
+    deleteNotification: (id) =>
+      archiveMutation.mutate(id, {
+        onError: () =>
+          setNotice?.("Couldn't delete this notification. Please try again."),
+      }),
     markAsUnread: (id) =>
       markUnreadMutation.mutate(id, {
         onError: () =>
