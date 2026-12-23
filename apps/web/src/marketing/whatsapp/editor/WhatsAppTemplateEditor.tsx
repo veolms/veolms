@@ -78,7 +78,8 @@ export function WhatsAppTemplateEditor({
   function goTo(next: EditorStep) {
     setStep(next);
     setFailure("");
-    window.scrollTo({ top: 0 });
+    // The page scrolls inside its frame, not the window.
+    document.getElementById("courses-main-scrollport")?.scrollTo({ top: 0 });
     // The draft is made as soon as step 2 opens.
     if (next === 2) requestAnimationFrame(() => void form.flush());
   }
@@ -250,7 +251,7 @@ export function WhatsAppTemplateEditor({
         {failure ? <ErrorBanner>{failure}</ErrorBanner> : null}
         <footer
           className={cn(
-            "sticky bottom-(--app-inset-bottom) z-10 flex items-center justify-between gap-3 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
+            "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex items-center justify-between gap-3 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
             dividerClass,
           )}
         >
