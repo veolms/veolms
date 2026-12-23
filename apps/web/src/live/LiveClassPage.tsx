@@ -31,6 +31,7 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import { getApiError } from "../lib/api-error";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { buildLoginPath } from "../routing/routeAccess";
 import { ToastNotification } from "../ToastNotification";
 import { useCurrentUser } from "../services/auth";
@@ -474,6 +475,16 @@ export function LiveClassPage() {
   );
 
   const closeDialog = useCallback(() => setDialog(null), []);
+
+  // Back (a phone's button or swipe, or the browser's) never walks out of a
+  // call. An open panel or menu closes first, as each holds its own history
+  // entry; then a dialog; and with nothing open it asks before leaving.
+  useBackDismiss({
+    open: phase === "call",
+    keepOnBack: true,
+    onDismiss: () =>
+      setDialog((current) => (current ? null : { kind: "leave" })),
+  });
 
   if (!sessionId || !workshopSlug) return null;
 
