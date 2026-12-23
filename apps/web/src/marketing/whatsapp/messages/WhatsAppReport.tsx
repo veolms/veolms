@@ -1,4 +1,6 @@
 import type { WhatsAppCampaign } from "@veolms/contracts";
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
+import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
@@ -9,8 +11,11 @@ import { PageHeading } from "../../../components/PageHeading";
 import { getApiError } from "../../../lib/api-error";
 import { cn } from "../../../lib/utils";
 import {
+  useScheduleWhatsAppCampaign,
+  useWhatsAppAudienceCount,
   useWhatsAppCampaignAction,
   useWhatsAppReport,
+  useWhatsAppStatus,
   type WhatsAppCampaignAction,
 } from "../../../services/whatsapp-marketing";
 import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
@@ -32,13 +37,22 @@ import {
   dividerClass,
 } from "../whatsappUi";
 import { RecipientList } from "./RecipientList";
+import { SendDialog } from "./SendDialog";
 
-/** A message once it has started: numbers, controls and each person. */
+/** A message that is no longer a draft: controls, numbers and people. */
 export function WhatsAppReport({
   message,
   onNavigatePage,
 }: WhatsAppScreenProps & { message: WhatsAppCampaign }) {
   const sending = message.status === "sending";
+  const scheduled = message.status === "scheduled";
+  const schedule = useScheduleWhatsAppCampaign();
+  const status = useWhatsAppStatus().data;
+  const audience = useWhatsAppAudienceCount(
+    scheduled ? message.audience : null,
+  );
+  const [confirm, setConfirm] = useState<"now" | "later" | null>(null);
+  const sendingOff = status ? !status.sendingEnabled : false;
   const report = useWhatsAppReport(message.id, sending);
   const action = useWhatsAppCampaignAction();
   const [cancelling, setCancelling] = useState(false);
@@ -68,6 +82,20 @@ export function WhatsAppReport({
     );
   }
 
+  async function send(sendAt: string | null) {
+    setError("");
+    try {
+      if (sendAt) {
+        await schedule.mutateAsync({ id: message.id, scheduledAt: sendAt });
+      } else {
+        await action.mutateAsync({ id: message.id, action: "send" });
+      }
+    } catch (failure) {
+      setError(getApiError(failure).message);
+    }
+    setConfirm(null);
+  }
+
   return (
     <main
       className="mx-auto grid w-full max-w-[1800px] gap-5"
@@ -91,6 +119,25 @@ export function WhatsAppReport({
             </span>
           ) : null}
           <span className="ml-auto flex flex-wrap gap-2">
+            {scheduled ? (
+              <>
+                <Button
+                  variant="quiet"
+                  disabled={sendingOff || !audience.data}
+                  onClick={() => setConfirm("later")}
+                >
+                  <CalendarBlank size={16} />
+                  Change time
+                </Button>
+                <Button
+                  disabled={sendingOff || !audience.data}
+                  onClick={() => setConfirm("now")}
+                >
+                  <Send size={16} weight="bold" />
+                  Send now
+                </Button>
+              </>
+            ) : null}
             {sending ? (
               <Button
                 variant="quiet"
@@ -107,7 +154,7 @@ export function WhatsAppReport({
                 Resume
               </Button>
             ) : null}
-            {sending || message.status === "paused" ? (
+            {sending || scheduled || message.status === "paused" ? (
               <Button
                 variant="dangerOutline"
                 disabled={action.isPending}
@@ -126,70 +173,91 @@ export function WhatsAppReport({
           <strong>Paused.</strong>{" "}
           {message.pauseReason ??
             "Nothing more is sent until you press Resume."}
-          {message.pauseReason ? " Fix that, then press Resume." : ""}
+        </NoticeBanner>
+      ) : null}
+      {scheduled && message.scheduledAt ? (
+        <NoticeBanner>
+          Scheduled for <strong>{formatWhen(message.scheduledAt)}</strong>. To
+          change what it says or who gets it, cancel it and duplicate it.
         </NoticeBanner>
       ) : null}
       {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
-      <section aria-label="Results" className={cn(surfaceClass, "min-w-0")}>
-        <CardHeader
-          title="Results"
-          description={`${formatCount(counts.total)} on the list. Read counts only people who share read receipts.`}
-        />
-        {sending && counts.total > 0 ? (
-          <div className="grid gap-1 px-4 pt-4 sm:px-7">
-            <progress
-              value={done}
-              max={counts.total}
-              aria-label="Sending progress"
-              className="h-2 w-full accent-(--accent)"
+      {scheduled ? null : (
+        <>
+          <section aria-label="Results" className={cn(surfaceClass, "min-w-0")}>
+            <CardHeader
+              title="Results"
+              description={`${formatCount(counts.total)} on the list. Read counts only people who share read receipts.`}
             />
-            <p className="m-0 text-[12px] text-(--muted)">
-              {formatCount(done)} of {formatCount(counts.total)} done
-            </p>
-          </div>
-        ) : null}
-        <dl className="m-0 grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:px-7 lg:grid-cols-6">
-          {stats.map(([label, value]) => (
-            <div
-              key={label}
-              className={cn(
-                "min-w-0 rounded-xl border bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] px-4 py-3",
-                dividerClass,
-              )}
-            >
-              <dt className="text-[12px] font-medium text-(--muted)">
-                {label}
-              </dt>
-              <dd className="m-0 mt-0.5 text-xl font-bold tracking-tight text-(--text)">
-                {formatCount(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {report.data?.problems.length ? (
-          <div className="px-4 pb-4 sm:px-7">
-            <h3 className="m-0 text-[13px] font-semibold text-(--text)">
-              Why some weren’t sent
-            </h3>
-            <ul className="m-0 mt-1 grid list-none gap-1 p-0 text-[13px] text-(--muted)">
-              {report.data.problems.map((problem) => (
-                <li
-                  key={`${problem.status}:${problem.reason}`}
-                  className="flex justify-between gap-3"
+            {sending && counts.total > 0 ? (
+              <div className="grid gap-1 px-4 pt-4 sm:px-7">
+                <progress
+                  value={done}
+                  max={counts.total}
+                  aria-label="Sending progress"
+                  className="h-2 w-full accent-(--accent)"
+                />
+                <p className="m-0 text-[12px] text-(--muted)">
+                  {formatCount(done)} of {formatCount(counts.total)} done
+                </p>
+              </div>
+            ) : null}
+            <dl className="m-0 grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:px-7 lg:grid-cols-6">
+              {stats.map(([label, value]) => (
+                <div
+                  key={label}
+                  className={cn(
+                    "min-w-0 rounded-xl border bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] px-4 py-3",
+                    dividerClass,
+                  )}
                 >
-                  <span className="min-w-0">{problem.reason}</span>
-                  <span className="font-semibold text-(--text)">
-                    {formatCount(problem.count)}
-                  </span>
-                </li>
+                  <dt className="text-[12px] font-medium text-(--muted)">
+                    {label}
+                  </dt>
+                  <dd className="m-0 mt-0.5 text-xl font-bold tracking-tight text-(--text)">
+                    {formatCount(value)}
+                  </dd>
+                </div>
               ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
+            </dl>
+            {report.data?.problems.length ? (
+              <div className="px-4 pb-4 sm:px-7">
+                <h3 className="m-0 text-[13px] font-semibold text-(--text)">
+                  Why some weren’t sent
+                </h3>
+                <ul className="m-0 mt-1 grid list-none gap-1 p-0 text-[13px] text-(--muted)">
+                  {report.data.problems.map((problem) => (
+                    <li
+                      key={`${problem.status}:${problem.reason}`}
+                      className="flex justify-between gap-3"
+                    >
+                      <span className="min-w-0">{problem.reason}</span>
+                      <span className="font-semibold text-(--text)">
+                        {formatCount(problem.count)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
 
-      <RecipientList id={message.id} live={sending} />
+          <RecipientList id={message.id} live={sending} />
+        </>
+      )}
+
+      {confirm && audience.data ? (
+        <SendDialog
+          later={confirm === "later"}
+          count={audience.data.canGetIt}
+          status={status}
+          isPending={schedule.isPending || action.isPending}
+          error=""
+          onClose={() => setConfirm(null)}
+          onConfirm={(sendAt) => void send(sendAt)}
+        />
+      ) : null}
 
       <ConfirmActionModal
         id="whatsapp-cancel"

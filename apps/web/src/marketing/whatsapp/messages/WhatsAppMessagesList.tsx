@@ -132,7 +132,7 @@ function MessageRow({
             <Copy />
             Duplicate
           </DropdownMenuItem>
-          {message.status === "sending" ? null : (
+          {["draft", "sent", "cancelled"].includes(message.status) ? (
             <DropdownMenuItem
               dismissBeforeClick
               onClick={onDelete}
@@ -141,7 +141,7 @@ function MessageRow({
               <Trash />
               Delete
             </DropdownMenuItem>
-          )}
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </li>
@@ -324,11 +324,7 @@ export function WhatsAppMessagesList({
       <ConfirmDeleteModal
         isOpen={deleting !== null}
         title="Delete this message?"
-        message={
-          deleting?.status === "scheduled"
-            ? "It is scheduled; deleting it means it won't be sent."
-            : "Its draft or results are removed from this list."
-        }
+        message={"Its draft or results are removed from this list."}
         onClose={() => setDeleting(null)}
         onConfirm={() => {
           const target = deleting;

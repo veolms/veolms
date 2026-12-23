@@ -14,7 +14,7 @@ export function WhatsAppMessageScreen({
   const query = useWhatsAppCampaign(id);
   const message = query.data;
   if (message) {
-    return message.status === "draft" || message.status === "scheduled" ? (
+    return message.status === "draft" ? (
       <WhatsAppMessageEditor key={message.id} message={message} {...props} />
     ) : (
       <WhatsAppReport key={message.id} message={message} {...props} />

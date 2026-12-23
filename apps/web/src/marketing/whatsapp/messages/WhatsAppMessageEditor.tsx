@@ -89,7 +89,7 @@ function withSuggestions(
   return { ...typed, values };
 }
 
-/** A draft or scheduled message. */
+/** A draft; nothing else can be changed. */
 export function WhatsAppMessageEditor({
   message,
   onNavigatePage,
@@ -150,7 +150,6 @@ export function WhatsAppMessageEditor({
   ];
   const sendingOff = status ? !status.sendingEnabled : false;
   const ready = Boolean(templateActive && count.data) && !problems.length;
-  const scheduled = message.status === "scheduled";
 
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
@@ -226,32 +225,14 @@ export function WhatsAppMessageEditor({
           >
             {test.isPending ? "Sending test…" : "Send me a test"}
           </Button>
-          {scheduled ? (
-            <Button
-              variant="quiet"
-              disabled={action.isPending}
-              onClick={() =>
-                action.mutate(
-                  { id: message.id, action: "cancel" },
-                  {
-                    onError: (error) =>
-                      setSendError(getApiError(error).message),
-                  },
-                )
-              }
-            >
-              Cancel schedule
-            </Button>
-          ) : (
-            <Button
-              variant="quiet"
-              disabled={!ready || sendingOff}
-              onClick={() => setConfirm("later")}
-            >
-              <CalendarBlank size={16} />
-              Schedule
-            </Button>
-          )}
+          <Button
+            variant="quiet"
+            disabled={!ready || sendingOff}
+            onClick={() => setConfirm("later")}
+          >
+            <CalendarBlank size={16} />
+            Schedule
+          </Button>
           <Button
             disabled={!ready || sendingOff}
             onClick={() => setConfirm("now")}
@@ -273,11 +254,6 @@ export function WhatsAppMessageEditor({
       {sendingOff ? (
         <NoticeBanner>
           Sending is switched off. You can still write this draft.
-        </NoticeBanner>
-      ) : null}
-      {scheduled && message.scheduledAt ? (
-        <NoticeBanner>
-          Scheduled for <strong>{formatWhen(message.scheduledAt)}</strong>.
         </NoticeBanner>
       ) : null}
       {sendError && !confirm ? <ErrorBanner>{sendError}</ErrorBanner> : null}
