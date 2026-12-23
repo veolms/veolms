@@ -7,8 +7,7 @@ import {
 } from "../../routing/prerenderedBodies";
 import {
   loadCourseCatalogueModule,
-  loadProfileMenuModule,
-  loadMobileMenuDrawerModule,
+  loadMobileSheetModules,
 } from "../academyLazyPages";
 import { SETTINGS_ENTRY_SELECTOR } from "../academyShellConstants";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
@@ -113,7 +112,10 @@ export function useShellWarmUpEffects({
   useEffect(() => {
     // The catalogue module is behind a route-body lazy(); warm it once the
     // shell is idle so navigating to /courses never shows its fallback.
-    return scheduleWarmUp(() => void loadCourseCatalogueModule(), 5000);
+    return scheduleWarmUp(
+      () => void loadCourseCatalogueModule().catch(() => undefined),
+      5000,
+    );
   }, []);
 
   useEffect(() => {
@@ -126,10 +128,13 @@ export function useShellWarmUpEffects({
     // Warm the sheet while the main thread is idle so the first tap on the
     // "You" button opens it without waiting for the drawer chunk. The sheet
     // body renders the profile identity/menu, so warm that module with it.
+    // Mounted only once both are here: drawn without them, a release that
+    // took them reloaded the page.
     const mount = () => {
-      void loadMobileMenuDrawerModule();
-      void loadProfileMenuModule();
-      setMobileNavigationSheetMounted(true);
+      void loadMobileSheetModules().then(
+        () => setMobileNavigationSheetMounted(true),
+        () => undefined,
+      );
     };
     return scheduleWarmUp(mount, 3000);
   }, [
