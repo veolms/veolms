@@ -190,7 +190,7 @@ async function connectVeoMedia(
     );
   if (!services.includes("videos") && !(await mediaInUse(read)).videos)
     console.log(
-      `\n  ${bold("Video streaming with VeoLMS Media is not connected.")}\n  Uploaded videos are stored, but VeoLMS Media does not convert them for streaming.\n  To add it later, run this and choose video streaming: ${laterCommand}`,
+      `\n  ${bold("Video streaming with VeoLMS Media is not connected.")}\n  Lesson videos you upload will not play until you connect it too: only video streaming\n  converts them. To add it later, run this and choose video streaming: ${laterCommand}`,
     );
   try {
     for (;;) {
