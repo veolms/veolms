@@ -54,3 +54,9 @@ export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
   every setting, restarts the API, tests storage and rebuilds the website.
   Choosing your own bucket there disconnects VeoLMS Media, after asking.
   Set `VEO_MEDIA_CONNECT_URL` to try it against another Veo Media.
+
+## Without Docker
+
+An academy that runs from source (`pnpm start:api`, pm2 or systemd) connects
+VeoLMS Media with `pnpm connect:media`; see
+[docs/operations.md](../docs/operations.md#connecting-veolms-media-without-docker).

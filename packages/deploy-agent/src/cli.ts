@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
@@ -16,6 +18,7 @@ import {
   connectFinish,
   connectStart,
   FEATURES,
+  STORAGE_TEST,
   type ConnectLink,
   type Feature,
   type FeatureId,
@@ -23,6 +26,7 @@ import {
 } from "./settings.ts";
 import { redact } from "./redact.ts";
 import { LocalShell, type Shell } from "./shell.ts";
+import { finishSource, readEnv, saveSource, sourceOrigin } from "./source.ts";
 import {
   DEFAULT_INSTALL_COMMAND,
   DEPLOY_TOOLS,
@@ -37,6 +41,7 @@ const HELP = `VeoLMS on-server setup helper (started by helper.sh or ./veolms).
   server ai [--fix]          AI installs (or repairs) VeoLMS and sets up extras
   server extras              Asks which extras to set up, without AI
   server settings <feature>  Set up one feature (email, google_sign_in, storage, payments, cloudflare_dns)
+  source                     Connects VeoLMS Media to an academy that runs without Docker (pnpm connect:media)
 
 Your AI key can come from ANTHROPIC_API_KEY, OPENAI_API_KEY,
 GEMINI_API_KEY or XAI_API_KEY. Nothing is sent to VeoLMS: the key goes
@@ -167,36 +172,32 @@ const isSkip = (answer: string) =>
 
 /** Connects VeoLMS Media: a link to approve in the browser, then a 6-digit code. */
 async function connectVeoMedia(
-  shell: Shell,
-  domain: string,
-): Promise<CollectedSettings | null> {
-  const publicUrl = await envValue(shell, "PUBLIC_URL");
-  const origin = URL.canParse(publicUrl)
-    ? new URL(publicUrl).origin
-    : `https://${domain}`;
+  origin: string,
+  read: (key: string) => Promise<string>,
+  laterCommand: string,
+): Promise<{ values: Record<string, string>; link: ConnectLink } | null> {
   try {
     for (;;) {
       const link = await connectStart(origin);
       console.log(
         `\n  ${bold("Connect VeoLMS Media")}\n\n  1. Open this link in your browser:\n\n     ${bold(cyan(link.url))}\n\n  2. Sign in and approve the connection for ${origin}\n  3. Copy the 6-digit code it shows and paste it here\n`,
       );
-      const values = await askConnectCode(shell, link);
-      if (values !== "expired")
-        return values && { feature: "storage", values, link };
+      const values = await askConnectCode(read, link);
+      if (values !== "expired") return values && { values, link };
       console.log("  This link has expired or was already used.");
       if (!(await confirm("Make a new link?", false))) return null;
     }
   } catch (error) {
     if (!(error instanceof ConnectError)) throw error;
     console.log(
-      `\n  ${error.message}\n  Nothing was changed. You can connect it later with: cd /opt/veolms && ./veolms settings storage`,
+      `\n  ${error.message}\n  Nothing was changed. You can connect it later with: ${laterCommand}`,
     );
     return null;
   }
 }
 
 async function askConnectCode(
-  shell: Shell,
+  read: (key: string) => Promise<string>,
   link: ConnectLink,
 ): Promise<Record<string, string> | "expired" | null> {
   for (;;) {
@@ -230,7 +231,7 @@ async function askConnectCode(
     console.log(
       `  ${green("✓")} Connected to VeoLMS Media${connected.project ? ` (${connected.project})` : ""}.`,
     );
-    const current = await envValue(shell, "STORAGE_BUCKET");
+    const current = await read("STORAGE_BUCKET");
     if (current && current !== connected.values.STORAGE_BUCKET) {
       console.log(
         `\n  ${bold("Your academy already uses another storage")} (${current}).\n  Files already uploaded stay there: they are not moved, and may stop showing in the academy.`,
@@ -242,7 +243,6 @@ async function askConnectCode(
         return null;
       }
     }
-    console.log(dim("  Saving, restarting and testing (about a minute) ..."));
     return connected.values;
   }
 }
@@ -280,7 +280,17 @@ async function promptFeature(
     if (chosen.id !== feature.id)
       return promptFeature(shell, FEATURES[chosen.id], domain);
   }
-  if (feature.id === "storage") return connectVeoMedia(shell, domain);
+  if (feature.id === "storage") {
+    const publicUrl = await envValue(shell, "PUBLIC_URL");
+    const connected = await connectVeoMedia(
+      URL.canParse(publicUrl) ? new URL(publicUrl).origin : `https://${domain}`,
+      (key) => envValue(shell, key),
+      "cd /opt/veolms && ./veolms settings storage",
+    );
+    if (!connected) return null;
+    console.log(dim("  Saving, restarting and testing (about a minute) ..."));
+    return { feature: "storage", ...connected };
+  }
   const disconnectVeoMedia =
     feature.id === "storage_own" &&
     Boolean(await envValue(shell, "VEO_MEDIA_API_URL"));
@@ -431,6 +441,7 @@ async function main() {
   if (values["show-version"]) return console.log(pkg.version);
   if (positionals[0] === "server")
     return serverMain(positionals.slice(1), values);
+  if (positionals[0] === "source") return sourceMain();
   throw new Error(
     "See --help. Run this via helper.sh or ./veolms on the server.",
   );
@@ -680,6 +691,37 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
 
   throw new Error("Use: server ai | server extras | server settings <feature>");
 }
+
+/** Connects VeoLMS Media to a source checkout, which has no Docker and no ./veolms. */
+async function sourceMain(): Promise<void> {
+  const root = resolve(import.meta.dirname, "../../..");
+  const file = resolve(root, ".env");
+  const env = readEnv(file);
+  if (!process.stdin.isTTY)
+    throw new Error("Run this in a terminal: it asks for a 6-digit code.");
+  const connected = await connectVeoMedia(
+    sourceOrigin(env),
+    async (key) => env[key] ?? "",
+    "pnpm connect:media",
+  );
+  if (!connected) return;
+  const { values, link } = connected;
+  const saved = await saveSource(file, values, link);
+  if (!(await finishSource(saved, link, ask))) return;
+  const test = spawnSync(process.execPath, ["-e", STORAGE_TEST], {
+    cwd: resolve(root, "packages/storage"),
+    env: { ...process.env, ...values },
+    encoding: "utf8",
+    timeout: 90_000,
+  });
+  console.log(
+    `  Storage test: ${forPerson(redact(test.stdout ?? "").trim()) || "could not run here. Upload a file in your academy to check it."}`,
+  );
+  console.log(
+    `\n  ${bold("Last step:")} rebuild and publish the website as you normally do (pnpm build:web).\n  The media address is part of its files. If you build it on another computer, set\n  VITE_CDN_URL=${values.CDN_URL} there first.\n`,
+  );
+}
+
 main().catch((error: Error) => {
   console.error(`\n  ${(error as Error).message}\n`);
   process.exit(1);

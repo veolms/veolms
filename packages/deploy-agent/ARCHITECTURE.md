@@ -61,6 +61,11 @@ the academy is back up (Veo Media turns off its older keys), no when the earlier
 settings were restored or the creator declined (it turns off the new ones), and
 nothing when the restore is not certain. A failed confirm never fails the setup.
 
+Without Docker, `pnpm connect:media` (`cli.ts source`, `src/source.ts`) uses the
+same link and code, and writes the repository's `.env`. The owner restarts the
+API; a signed webhook about no video then makes the API answer with a hash of
+its API key, and only the new key's hash leads to the yes above.
+
 Choosing an own bucket (`storage_own`) while Veo Media is connected first asks
 the creator to confirm (default no). The same save then deletes the Veo Media
 lines from .env, makes a new `CDN_SIGNING_SECRET`, and the website is rebuilt.
@@ -97,13 +102,14 @@ lines from .env, makes a new `CDN_SIGNING_SECRET`, and the website is rebuilt.
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `src/shell.ts`                                       | The Shell interface; LocalShell runs on the server itself (nsenter in the helper container) |
 | `src/settings.ts`                                    | Feature keys: questions, saving into .env with rollback, real tests, Cloudflare DNS         |
+| `src/source.ts`                                      | `pnpm connect:media`: VeoLMS Media for an academy without Docker                            |
 | `src/redact.ts`                                      | Hides secrets in text                                                                       |
 | `src/tools.ts`                                       | The deploy tools: name, description, input schema, read-only or change, run                 |
 | `src/agent/model.ts`                                 | The provider interface and picking a provider from a key                                    |
 | `src/agent/anthropic.ts` / `openai.ts` / `gemini.ts` | One adapter per provider                                                                    |
 | `src/agent/prompt.ts`                                | What the AI is told                                                                         |
 | `src/agent/run.ts`                                   | The loop: ask the model, run tools, ask for approval, repeat                                |
-| `src/cli.ts`                                         | `server ai`, `server extras`, and `server settings` (on the server)                         |
+| `src/cli.ts`                                         | `server ai`, `server extras`, and `server settings` (on the server); `source`               |
 
 ## Shipping
 

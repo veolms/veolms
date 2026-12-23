@@ -11,6 +11,7 @@ import {
   rebuildWebsite,
   EMAIL_FEATURES,
   restoreSettings,
+  retireOldKeys,
   saveSettings,
   testFeature,
   type ConnectLink,
@@ -579,11 +580,7 @@ const configureFeature = defineTool({
       if (link && saved.restored) await connectConfirm(link, false);
       return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
     }
-    let oldKeysOff = true;
-    if (link && !(await connectConfirm(link, true))) {
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
-      oldKeysOff = await connectConfirm(link, true);
-    }
+    const oldKeys = link ? await retireOldKeys(link) : "";
     const test = await testFeature(ssh, feature, values);
     const lines = [
       // Nothing in the 15 connected settings is for a person to read.
@@ -591,10 +588,7 @@ const configureFeature = defineTool({
         ? "Connected to VeoLMS Media.\nThe academy restarted and is answering."
         : `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
-    if (!oldKeysOff)
-      lines.push(
-        "Older keys for this academy could not be turned off. You can remove them under Connected academies on the Storage page of the VeoLMS Media dashboard.",
-      );
+    if (oldKeys) lines.push(oldKeys);
     if (test) lines.push(`Test: ${test}`);
     if (feature.startsWith("storage") && !test.includes("TEST_OK"))
       lines.push(

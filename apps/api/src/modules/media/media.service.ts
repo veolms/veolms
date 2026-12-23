@@ -3429,7 +3429,7 @@ export function createMediaService({
     rawBody?: Buffer;
     body: VeoMediaWebhookPayload;
     logger?: FastifyBaseLogger;
-  }): Promise<{ success: boolean; status: string }> {
+  }): Promise<{ success: boolean; status: string; keyCheck?: string }> {
     const secret = services.config?.VEO_MEDIA_WEBHOOK_SECRET;
     const signature = headers["veolms-signature"];
     if (
@@ -3456,7 +3456,19 @@ export function createMediaService({
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
       );
-      return { success: true, status: "ignored" };
+      const apiKey = services.config.VEO_MEDIA_API_KEY;
+      return {
+        success: true,
+        status: "ignored",
+        // Tells `pnpm connect:media` which API key this process runs with: a
+        // reconnected project keeps its webhook secret, so that proves nothing.
+        ...(apiKey && {
+          keyCheck: crypto
+            .createHmac("sha256", secret)
+            .update(apiKey)
+            .digest("hex"),
+        }),
+      };
     }
 
     const result = await database.transaction().execute(async (trx) => {

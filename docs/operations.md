@@ -11,6 +11,29 @@ them). Everything here applies to `apps/api`.
 | `GET /v1/health` | Liveness only — process accepts requests. Does **not** touch the database.                                                                                                                                                          |
 | `GET /v1/ready`  | Readiness — pings PostgreSQL (`503` when unreachable). Use this for load-balancer readiness and the deploy health check (`API_HEALTHCHECK_URL`), since `/health` reports ok even while every request is stuck on an exhausted pool. |
 
+## Connecting VeoLMS Media without Docker
+
+For an academy that runs from source (`pnpm start:api`, pm2 or systemd). In
+the checkout on the server, as the user that owns `.env`:
+
+```bash
+pnpm connect:media
+```
+
+1. `WEB_URL` in `.env` must already be the academy's public https address.
+2. Open the link it prints, approve the connection, paste the 6-digit code. It
+   saves the settings in `.env` (readable only by its owner) and keeps the
+   earlier file as `.env.before-settings`.
+3. Restart the API and any other VeoLMS process yourself, then press Enter. It
+   checks that the running API has the new settings before it turns off older
+   keys. Type `undo` instead to put the earlier `.env` back.
+4. Rebuild and publish the website (`pnpm build:web`): the media address is
+   part of its files.
+
+If `API_PUBLIC_URL` is not set, it is set to the address the website calls the
+API at, because VeoLMS Media reports finished videos to
+`<API_PUBLIC_URL>/v1/webhooks/veo-media`.
+
 ## Database pool (per process)
 
 Defaults are safe for one API instance against a small database. Size

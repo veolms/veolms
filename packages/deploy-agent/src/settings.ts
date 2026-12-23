@@ -515,6 +515,14 @@ export async function connectConfirm(
   }
 }
 
+/** Turns off the older keys, trying twice. Returns the line to show when that failed. */
+export async function retireOldKeys(link: ConnectLink): Promise<string> {
+  if (await connectConfirm(link, true)) return "";
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  if (await connectConfirm(link, true)) return "";
+  return "Older keys for this academy could not be turned off. You can remove them under Connected academies on the Storage page of the VeoLMS Media dashboard.";
+}
+
 /** Non-secret values, for the AI's summary. */
 export function publicSummary(
   feature: Feature,
@@ -656,6 +664,19 @@ async function inApi(
   return redact(result.output).trim();
 }
 
+/** Writes and deletes a file in the bucket. Needs packages/storage as its folder. */
+export const STORAGE_TEST = `
+const s3 = require("@aws-sdk/client-s3");
+const client = new s3.S3Client({ endpoint: process.env.STORAGE_ENDPOINT, region: process.env.STORAGE_REGION || "auto", forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true", credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY_ID, secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY } });
+const Key = "veolms-check/" + Date.now() + ".txt";
+(async () => {
+  try {
+    await client.send(new s3.PutObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key, Body: "ok" }));
+    await client.send(new s3.DeleteObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key }));
+    console.log("TEST_OK wrote and deleted a test file in the bucket");
+  } catch (e) { console.log("TEST_FAILED the bucket refused a test file: " + (e.name || "") + " " + e.message); }
+})();`;
+
 /** Proves the saved settings work. Returns a line for the AI. */
 export async function testFeature(
   ssh: Shell,
@@ -683,20 +704,8 @@ const mail = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, sec
       });
     }
     case "storage":
-    case "storage_own": {
-      const script = `
-const s3 = require("@aws-sdk/client-s3");
-const client = new s3.S3Client({ endpoint: process.env.STORAGE_ENDPOINT, region: process.env.STORAGE_REGION || "auto", forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true", credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY_ID, secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY } });
-const Key = "veolms-check/" + Date.now() + ".txt";
-(async () => {
-  try {
-    await client.send(new s3.PutObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key, Body: "ok" }));
-    await client.send(new s3.DeleteObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key }));
-    console.log("TEST_OK wrote and deleted a test file in the bucket");
-  } catch (e) { console.log("TEST_FAILED the bucket refused a test file: " + (e.name || "") + " " + e.message); }
-})();`;
-      return inApi(ssh, script, { workdir: "/app/packages/storage" });
-    }
+    case "storage_own":
+      return inApi(ssh, STORAGE_TEST, { workdir: "/app/packages/storage" });
     case "payments": {
       const script = `
 const auth = Buffer.from(process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET).toString("base64");
