@@ -197,6 +197,9 @@ export async function encodePhoto(
   };
 }
 
+/** The video boxes every device opens; a MOV or MKV goes into an MP4. */
+const OPENS_EVERYWHERE = /^video\/(mp4|webm)$/;
+
 /**
  * The video as it will be sent, or null to send the original.
  *
@@ -207,10 +210,74 @@ export async function encodePhoto(
  * - An H.264 video in Standard becomes a 720p copy when that is clearly
  *   smaller; in HD it goes as it is.
  *
+ * A MOV or MKV that would go as it is is put into an MP4 (rewrapAsMp4).
+ *
  * A browser that can't read or write the picture sends the original (its
  * receivers then see what their own device can do with it).
  */
 export async function prepareVideo(
+  file: Blob,
+  name: string,
+  quality: SendQuality,
+  onProgress: (fraction: number) => void,
+): Promise<Prepared | null> {
+  const written = await rewriteVideo(file, name, quality, onProgress);
+  if (written || OPENS_EVERYWHERE.test(file.type)) return written;
+  return rewrapAsMp4(file, name, onProgress);
+}
+
+/**
+ * The same H.264 picture and its sound in an MP4, copied without being
+ * encoded again, so it is quick and loses nothing: some devices can't open a
+ * MOV or an MKV at all. Null when something in it can't come along.
+ */
+async function rewrapAsMp4(
+  file: Blob,
+  name: string,
+  onProgress: (fraction: number) => void,
+): Promise<Prepared | null> {
+  const mb = await import("mediabunny");
+  const input = new mb.Input({
+    formats: mb.ALL_FORMATS,
+    source: new mb.BlobSource(file),
+  });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track || !playsEverywhere(track)) return null;
+    const output = new mb.Output({
+      format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
+      target: new mb.BufferTarget(),
+    });
+    const conversion = await mb.Conversion.init({
+      input,
+      output,
+      showWarnings: false,
+    });
+    const lost = conversion.discardedTracks.some(
+      ({ track }) => track.isVideoTrack() || track.isAudioTrack(),
+    );
+    if (!conversion.isValid || lost) return null;
+    conversion.onProgress = (fraction) => onProgress(fraction);
+    await conversion.execute();
+    const buffer = output.target.buffer;
+    if (!buffer) return null;
+    return {
+      file: new Blob([buffer], { type: "video/mp4" }),
+      mimeType: "video/mp4",
+      name: renamed(name, ".mp4"),
+      width: track.displayWidth,
+      height: track.displayHeight,
+      durationMs: Math.round((await input.computeDuration()) * 1000),
+    };
+  } catch {
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
+
+/** A video written again (smaller, or as H.264), or null when it isn't. */
+async function rewriteVideo(
   file: Blob,
   name: string,
   quality: SendQuality,

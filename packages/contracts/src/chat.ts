@@ -131,7 +131,7 @@ export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
 /** Types a browser may upload, by kind. No SVG/HTML: they can run script. */
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
-  video: ["video/mp4", "video/webm", "video/quicktime"],
+  video: ["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"],
   audio: [
     "audio/webm",
     "audio/ogg",
