@@ -18,6 +18,7 @@ export function CampaignControls({
   note,
   isPending,
   sendingOff = false,
+  cancelMakesDraft = false,
   onEdit,
   onSend,
   onPause,
@@ -32,6 +33,8 @@ export function CampaignControls({
   note?: ReactNode;
   isPending: boolean;
   sendingOff?: boolean;
+  /** Cancelling one that is scheduled makes it a draft, not a cancelled one. */
+  cancelMakesDraft?: boolean;
   /** Makes a scheduled one a draft again. */
   onEdit: () => void;
   /** At a new time, or now (null). */
@@ -115,7 +118,9 @@ export function CampaignControls({
         title="Cancel this campaign?"
         description={
           scheduled
-            ? "Nobody gets it. You can duplicate it later."
+            ? cancelMakesDraft
+              ? "Nobody gets it. It goes back to your drafts."
+              : "Nobody gets it. You can duplicate it later."
             : "People still waiting won’t get it. Messages already sent stay sent."
         }
         cancelLabel="Keep it"

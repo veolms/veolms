@@ -190,7 +190,7 @@ export function CampaignList<Status extends string>({
             value={search}
             onSearch={(q) => onFilter({ q })}
           />
-          <div className={cn(filterControlClasses, "w-32 shrink-0 sm:w-44")}>
+          <div className={cn(filterControlClasses, "w-36 shrink-0 sm:w-44")}>
             <ThemedSelect
               value={status}
               onValueChange={(next) => onFilter({ status: next })}

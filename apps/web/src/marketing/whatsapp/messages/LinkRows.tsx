@@ -3,6 +3,7 @@ import {
   type WhatsAppTemplateDraft,
 } from "@veolms/contracts";
 
+import { Checkbox } from "../../../components/Checkbox";
 import { useMarketingAudienceOptions } from "../../../services/marketing";
 import { ThemedSelect } from "../../../ThemedSelect";
 import {
@@ -82,17 +83,12 @@ function LinkRow({
         </div>
       )}
       {course ? (
-        <label className="flex min-h-9 w-fit cursor-pointer items-center gap-2.5 text-[13px] text-(--text) sm:col-span-2">
-          <input
-            type="checkbox"
-            checked={link.checkout}
-            onChange={(event) =>
-              onChange({ ...link, checkout: event.target.checked })
-            }
-            className="size-4 accent-(--accent)"
-          />
-          Go straight to payment
-        </label>
+        <Checkbox
+          checked={link.checkout}
+          onCheckedChange={(checkout) => onChange({ ...link, checkout })}
+          label="Go straight to payment"
+          className="-ml-2.5 w-fit sm:col-span-2"
+        />
       ) : null}
     </div>
   );

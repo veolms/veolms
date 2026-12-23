@@ -109,7 +109,7 @@ export function MarketingSentEmail({
             isPending={
               cancel.isPending || pause.isPending || schedule.isPending
             }
-            // Cancelling a scheduled one makes it a draft again.
+            cancelMakesDraft
             onEdit={() => void run(() => cancel.mutateAsync(email.id))}
             onSend={(sendAt) =>
               run(() => schedule.mutateAsync({ id: email.id, sendAt }))
