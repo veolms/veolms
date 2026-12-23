@@ -2,7 +2,9 @@ import type { WhatsAppCampaign } from "@veolms/contracts";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/PencilSimple";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
+import { UserFocusIcon as UserFocus } from "@phosphor-icons/react/UserFocus";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import { useState } from "react";
 
@@ -10,12 +12,15 @@ import { Button } from "../../../components/Button";
 import { PageHeading } from "../../../components/PageHeading";
 import { getApiError } from "../../../lib/api-error";
 import { cn } from "../../../lib/utils";
+import { formatCurrency } from "../../../orders/orderHelpers";
 import {
+  campaignRefreshMs,
   useScheduleWhatsAppCampaign,
   useWhatsAppAudienceCount,
   useWhatsAppCampaignAction,
   useWhatsAppReport,
   useWhatsAppStatus,
+  useWhatsAppTemplate,
   type WhatsAppCampaignAction,
 } from "../../../services/whatsapp-marketing";
 import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
@@ -36,10 +41,11 @@ import {
   StatusChip,
   dividerClass,
 } from "../../marketingUi";
+import { leadsPathOf } from "../../marketingHelpers";
 import { RecipientList } from "./RecipientList";
 import { SendDialog } from "./SendDialog";
 
-/** A message that is no longer a draft: controls, numbers and people. */
+/** A campaign that is no longer a draft: controls, numbers and people. */
 export function WhatsAppReport({
   message,
   onNavigatePage,
@@ -53,19 +59,34 @@ export function WhatsAppReport({
   );
   const [confirm, setConfirm] = useState<"now" | "later" | null>(null);
   const sendingOff = status ? !status.sendingEnabled : false;
-  const report = useWhatsAppReport(message.id, sending);
+  const refreshMs = campaignRefreshMs(message);
+  const report = useWhatsAppReport(message.id, refreshMs);
+  const template = useWhatsAppTemplate(
+    sending || scheduled ? message.templateId : null,
+  );
   const action = useWhatsAppCampaignAction();
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const counts = report.data?.campaign.counts ?? message.counts;
   const done = counts.total - counts.pending;
+  const sales = report.data?.sales;
+  const ofSent = (value: number) =>
+    counts.sent ? `${Math.round((value / counts.sent) * 100)}%` : "";
   const stats = [
-    ["Sent", counts.sent],
-    ["Delivered", counts.delivered],
-    ["Read", counts.read],
-    ["Replied", counts.replied],
-    ["Failed", counts.failed],
-    ["Stopped", counts.stopped],
+    ["Sent", formatCount(counts.sent), `of ${formatCount(counts.total)}`],
+    ["Delivered", formatCount(counts.delivered), ofSent(counts.delivered)],
+    ["Read", formatCount(counts.read), ofSent(counts.read)],
+    ["Clicked", formatCount(counts.clicked), ofSent(counts.clicked)],
+    ["Replied", formatCount(counts.replied), ofSent(counts.replied)],
+    ["Stopped offers", formatCount(counts.stopped), ofSent(counts.stopped)],
+    ["Not sent", formatCount(counts.failed + counts.skipped), ""],
+    [
+      "Sales",
+      sales ? formatCurrency(sales.amount, sales.currency) : "–",
+      sales
+        ? `${formatCount(sales.orders)} ${sales.orders === 1 ? "order" : "orders"}`
+        : "",
+    ],
   ] as const;
 
   function run(next: WhatsAppCampaignAction) {
@@ -123,6 +144,14 @@ export function WhatsAppReport({
               <>
                 <Button
                   variant="quiet"
+                  disabled={action.isPending}
+                  onClick={() => run("unschedule")}
+                >
+                  <Pencil size={16} />
+                  Edit
+                </Button>
+                <Button
+                  variant="quiet"
                   disabled={sendingOff || !audience.data}
                   onClick={() => setConfirm("later")}
                 >
@@ -164,6 +193,15 @@ export function WhatsAppReport({
                 Cancel
               </Button>
             ) : null}
+            {counts.clicked + counts.replied > 0 ? (
+              <Button
+                variant="quiet"
+                onClick={() => onNavigatePage?.(leadsPathOf("whatsapp"))}
+              >
+                <UserFocus size={16} />
+                See leads
+              </Button>
+            ) : null}
           </span>
         </div>
       </header>
@@ -177,8 +215,13 @@ export function WhatsAppReport({
       ) : null}
       {scheduled && message.scheduledAt ? (
         <NoticeBanner>
-          Scheduled for <strong>{formatWhen(message.scheduledAt)}</strong>. To
-          change what it says or who gets it, cancel it and duplicate it.
+          Scheduled for <strong>{formatWhen(message.scheduledAt)}</strong>.
+        </NoticeBanner>
+      ) : null}
+      {template.data?.status === "pending" ? (
+        <NoticeBanner>
+          Waiting: Meta is checking a change to the template. It goes on by
+          itself.
         </NoticeBanner>
       ) : null}
       {error ? <ErrorBanner>{error}</ErrorBanner> : null}
@@ -188,7 +231,7 @@ export function WhatsAppReport({
           <section aria-label="Results" className={cn(surfaceClass, "min-w-0")}>
             <CardHeader
               title="Results"
-              description={`${formatCount(counts.total)} on the list. Read counts only people who share read receipts.`}
+              description="Some people hide when they read. Sales are orders within 7 days of a click."
             />
             {sending && counts.total > 0 ? (
               <div className="grid gap-1 px-4 pt-4 sm:px-7">
@@ -199,12 +242,14 @@ export function WhatsAppReport({
                   className="h-2 w-full accent-(--accent)"
                 />
                 <p className="m-0 text-[12px] text-(--muted)">
-                  {formatCount(done)} of {formatCount(counts.total)} done
+                  {done
+                    ? `${formatCount(done)} of ${formatCount(counts.total)} done`
+                    : "Starts within a minute."}
                 </p>
               </div>
             ) : null}
-            <dl className="m-0 grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:px-7 lg:grid-cols-6">
-              {stats.map(([label, value]) => (
+            <dl className="m-0 grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-7">
+              {stats.map(([label, value, detail]) => (
                 <div
                   key={label}
                   className={cn(
@@ -215,8 +260,13 @@ export function WhatsAppReport({
                   <dt className="text-[12px] font-medium text-(--muted)">
                     {label}
                   </dt>
-                  <dd className="m-0 mt-0.5 text-xl font-bold tracking-tight text-(--text)">
-                    {formatCount(value)}
+                  <dd className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xl font-bold tracking-tight text-(--text)">
+                    {value}
+                    {detail ? (
+                      <span className="text-xs font-medium tracking-normal text-(--muted)">
+                        {detail}
+                      </span>
+                    ) : null}
                   </dd>
                 </div>
               ))}
@@ -243,7 +293,7 @@ export function WhatsAppReport({
             ) : null}
           </section>
 
-          <RecipientList id={message.id} live={sending} />
+          <RecipientList id={message.id} refreshMs={refreshMs} />
         </>
       )}
 
@@ -267,10 +317,10 @@ export function WhatsAppReport({
         onConfirm={() => run("cancel")}
         icon={XCircle}
         tone="danger"
-        title="Cancel this message?"
+        title="Cancel this campaign?"
         description="People still waiting won't get it. Messages already sent stay sent."
-        cancelLabel="Keep sending"
-        confirmLabel="Cancel message"
+        cancelLabel="Keep it"
+        confirmLabel="Cancel campaign"
         pendingLabel="Cancelling…"
       />
     </main>

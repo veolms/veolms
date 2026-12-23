@@ -50,7 +50,8 @@ export type WhatsAppRecipientFilters = Omit<
   WhatsAppRecipientListQuery,
   "cursor" | "limit"
 >;
-export type WhatsAppCampaignAction = "send" | "pause" | "resume" | "cancel";
+export type WhatsAppCampaignAction =
+  "send" | "pause" | "resume" | "cancel" | "unschedule";
 
 function listParams(filters: object, cursor: string | null) {
   return Object.fromEntries(
@@ -73,8 +74,11 @@ export const whatsAppMarketingService = {
       params: listParams(filters, cursor),
     });
   },
-  template(id: string): Promise<WhatsAppTemplateDetail> {
-    return api.get<WhatsAppTemplateDetail>(templatePath(id));
+  /** `deleted` also finds the record kept of a deleted one. */
+  template(id: string, deleted = false): Promise<WhatsAppTemplateDetail> {
+    return api.get<WhatsAppTemplateDetail>(templatePath(id), {
+      params: deleted ? { deleted: "true" } : {},
+    });
   },
   createTemplate(
     draft: WhatsAppTemplateDraft,

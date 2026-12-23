@@ -32,6 +32,7 @@ interface Figure {
 function figuresOf(
   overview: MarketingOverview | undefined,
   channel: MarketingChannel,
+  days: MarketingPeriod,
 ): Figure[] {
   const count = (label: string, value: number | null | undefined): Figure => ({
     label,
@@ -54,7 +55,7 @@ function figuresOf(
     {
       label: "Leads",
       value: overview ? formatCount(overview.leads) : "–",
-      to: leadsPathOf(channel),
+      to: `${leadsPathOf(channel)}?days=${days}`,
     },
     {
       label: "Sales",
@@ -76,7 +77,7 @@ export function MarketingOverviewCard({
 }) {
   const [days, setDays] = useState<MarketingPeriod>(DEFAULT_MARKETING_PERIOD);
   const overview = useMarketingOverview(channel, days);
-  const figures = figuresOf(overview.data, channel);
+  const figures = figuresOf(overview.data, channel, days);
   return (
     <section
       aria-label="Results"
@@ -86,13 +87,15 @@ export function MarketingOverviewCard({
         <h2 className="m-0 text-base font-bold tracking-tight text-(--text)">
           Results
         </h2>
-        <ThemedSelect
-          value={String(days)}
-          onValueChange={(next) => setDays(Number(next) as MarketingPeriod)}
-          options={PERIOD_OPTIONS}
-          ariaLabel="Period"
-          triggerClassName="h-9 w-36 rounded-lg px-3 text-[13px]"
-        />
+        <div className="w-36 shrink-0">
+          <ThemedSelect
+            value={String(days)}
+            onValueChange={(next) => setDays(Number(next) as MarketingPeriod)}
+            options={PERIOD_OPTIONS}
+            ariaLabel="Period"
+            triggerClassName="h-9 w-full rounded-lg px-3 text-[13px]"
+          />
+        </div>
       </div>
       {overview.isError ? (
         <p role="alert" className="m-0 mt-3 text-[13px] text-(--muted)">

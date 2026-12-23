@@ -23,7 +23,7 @@ export function WhatsAppMessageScreen({
   if (query.isPending) {
     return (
       <CenteredLoadingSpinner
-        label="Loading message"
+        label="Loading campaign"
         className="min-h-52 py-24"
       />
     );
@@ -32,11 +32,11 @@ export function WhatsAppMessageScreen({
     <main className="grid justify-items-center gap-2 py-10">
       {query.error.status === 404 ? (
         <p className="m-0 text-sm text-(--muted)">
-          This message was not found. It may have been deleted.
+          This campaign was not found. It may have been deleted.
         </p>
       ) : (
         <LoadFailed
-          text="The message couldn’t load."
+          text="The campaign couldn’t load."
           onRetry={() => void query.refetch()}
         />
       )}
@@ -44,7 +44,7 @@ export function WhatsAppMessageScreen({
         variant="quiet"
         onClick={() => props.onNavigatePage?.(WHATSAPP_PATH)}
       >
-        Back to messages
+        Back to campaigns
       </Button>
     </main>
   );

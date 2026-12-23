@@ -56,7 +56,7 @@ export function SendDialog({
       onClose={onClose}
       onConfirm={() => onConfirm(later ? new Date(sendAt).toISOString() : null)}
       icon={Send}
-      title={later ? "Schedule this message?" : "Send this message now?"}
+      title={later ? "Schedule this campaign?" : "Send this campaign now?"}
       description={`It goes to ${formatCount(count)} ${count === 1 ? "person" : "people"}. Meta charges for each delivered message.`}
       cancelLabel="Cancel"
       confirmLabel={later ? "Schedule" : "Send now"}

@@ -165,7 +165,7 @@ export function useScheduleWhatsAppCampaign() {
   });
 }
 
-/** Send now, pause, resume or cancel. */
+/** Send now, pause, resume, cancel, or back to a draft. */
 export function useWhatsAppCampaignAction() {
   const refresh = useRefreshCampaigns();
   return useMutation<

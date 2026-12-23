@@ -4,6 +4,7 @@ import type {
   WhatsAppAudience,
   WhatsAppCampaignCounts,
   WhatsAppCampaignListQuery,
+  WhatsAppRecipientFilter,
   WhatsAppRecipientListQuery,
 } from "@veolms/contracts";
 import type {
@@ -18,7 +19,9 @@ import {
   sql,
   type Insertable,
   type Kysely,
+  type RawBuilder,
   type Selectable,
+  type SqlBool,
   type Updateable,
 } from "kysely";
 
@@ -235,7 +238,7 @@ export async function countRecipients(
       count(*) as total,
       count(*) filter (where status in ('pending', 'sending')) as pending,
       count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
-      count(*) filter (where status in ('delivered', 'read')) as delivered,
+      count(*) filter (where status in ('delivered', 'read') or clicked_at is not null) as delivered,
       count(*) filter (where status = 'read' or clicked_at is not null) as read,
       count(clicked_at) as clicked,
       count(*) filter (where replied_at is not null) as replied,
@@ -290,7 +293,7 @@ export async function overview(
       >
     >`
       select count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
-        count(*) filter (where status in ('delivered', 'read')) as delivered,
+        count(*) filter (where status in ('delivered', 'read') or clicked_at is not null) as delivered,
         count(*) filter (where status = 'read' or clicked_at is not null) as opened,
         count(clicked_at) as clicked,
         count(replied_at) as replied,
@@ -376,6 +379,20 @@ export async function listProblems(database: Executor, campaignId: string) {
   }));
 }
 
+/** Each filter counts who the report's number of that name counts. */
+const RECIPIENT_FILTERS: Record<
+  Exclude<WhatsAppRecipientFilter, "all">,
+  RawBuilder<SqlBool>
+> = {
+  delivered: sql`(r.status in ('delivered', 'read') or r.clicked_at is not null)`,
+  read: sql`(r.status = 'read' or r.clicked_at is not null)`,
+  clicked: sql`r.clicked_at is not null`,
+  replied: sql`r.replied_at is not null`,
+  stopped: sql`r.stopped_at is not null`,
+  unsent: sql`r.status in ('failed', 'skipped')`,
+  waiting: sql`r.status in ('pending', 'sending')`,
+};
+
 export function listRecipients(
   database: Executor,
   campaignId: string,
@@ -390,7 +407,9 @@ export function listRecipients(
     .where("r.campaign_id", "=", campaignId)
     .orderBy("r.id")
     .limit(query.limit + 1);
-  if (query.status) statement = statement.where("r.status", "=", query.status);
+  if (query.filter !== "all") {
+    statement = statement.where(RECIPIENT_FILTERS[query.filter]);
+  }
   if (afterId) statement = statement.where("r.id", ">", afterId);
   return statement.execute();
 }

@@ -22,8 +22,24 @@ import {
   type WhatsAppTemplateFilters,
 } from "./whatsapp-marketing.service";
 
-/** While a message is sending, its numbers refresh on their own. */
+/** While a campaign is sending, its numbers refresh on their own. */
 const SENDING_REFRESH_MS = 5_000;
+/** For a day after it, people still open, tap and reply. */
+const ANSWERS_REFRESH_MS = 20_000;
+const ANSWERS_FOR_MS = 24 * 60 * 60 * 1_000;
+/** A list scrolled further than this is not read again and again. */
+const LIVE_PAGES = 4;
+
+/** How often a campaign's numbers change by themselves. */
+export function campaignRefreshMs(
+  campaign: Pick<WhatsAppCampaign, "status" | "startedAt" | "finishedAt">,
+): number | false {
+  if (campaign.status === "sending") return SENDING_REFRESH_MS;
+  const last = campaign.finishedAt ?? campaign.startedAt;
+  return last && Date.now() - new Date(last).getTime() < ANSWERS_FOR_MS
+    ? ANSWERS_REFRESH_MS
+    : false;
+}
 /** While Meta is checking a template, its result shows without a reload. */
 const REVIEW_REFRESH_MS = 10_000;
 /**
@@ -66,11 +82,11 @@ export function useWhatsAppTemplates(
   });
 }
 
-export function useWhatsAppTemplate(id: string | null) {
+export function useWhatsAppTemplate(id: string | null, deleted = false) {
   return useQuery<WhatsAppTemplateDetail, ApiError>({
     ...freshOnEveryVisit,
-    queryKey: keys.template(id ?? ""),
-    queryFn: () => service.template(id!),
+    queryKey: keys.template(id ?? "", deleted),
+    queryFn: () => service.template(id!, deleted),
     enabled: Boolean(id),
     refetchInterval: (query) =>
       query.state.data?.status === "pending" ? REVIEW_REFRESH_MS : false,
@@ -85,12 +101,14 @@ export function useWhatsAppCampaigns(filters: WhatsAppCampaignFilters) {
     initialPageParam: firstCursor,
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.campaigns.some((campaign) => campaign.status === "sending"),
-      )
-        ? SENDING_REFRESH_MS
-        : false,
+    refetchInterval: (query) => {
+      const pages = query.state.data?.pages ?? [];
+      if (pages.length > LIVE_PAGES) return false;
+      const waits = pages
+        .flatMap((page) => page.campaigns.map(campaignRefreshMs))
+        .filter((wait) => wait !== false);
+      return waits.length ? Math.min(...waits) : false;
+    },
   });
 }
 
@@ -112,19 +130,19 @@ export function useWhatsAppCampaign(id: string) {
   });
 }
 
-export function useWhatsAppReport(id: string, live: boolean) {
+export function useWhatsAppReport(id: string, refreshMs: number | false) {
   return useQuery<WhatsAppCampaignReportResponse, ApiError>({
     ...freshOnEveryVisit,
     queryKey: keys.report(id),
     queryFn: () => service.report(id),
-    refetchInterval: live ? SENDING_REFRESH_MS : false,
+    refetchInterval: refreshMs,
   });
 }
 
 export function useWhatsAppRecipients(
   id: string,
   filters: WhatsAppRecipientFilters,
-  live: boolean,
+  refreshMs: number | false,
 ) {
   return useInfiniteQuery({
     ...freshOnEveryVisit,
@@ -133,7 +151,8 @@ export function useWhatsAppRecipients(
     initialPageParam: firstCursor,
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
-    refetchInterval: live ? SENDING_REFRESH_MS : false,
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 0) > LIVE_PAGES ? false : refreshMs,
   });
 }
 

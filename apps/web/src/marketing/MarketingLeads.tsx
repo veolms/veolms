@@ -43,7 +43,7 @@ function LeadRow({
   channel: MarketingChannel;
 }) {
   return (
-    <li className="grid gap-x-6 gap-y-1.5 px-4 py-3.5 sm:px-7 @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] @2xl:items-center">
+    <li className="grid gap-x-6 gap-y-1.5 px-4 py-3.5 sm:px-7 @2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_18rem] @2xl:items-center">
       <div className="min-w-0">
         <p className="m-0 text-sm font-semibold break-words text-(--text)">
           {lead.username ? (

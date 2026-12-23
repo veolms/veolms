@@ -1294,7 +1294,7 @@ export type WhatsAppLinkTarget = z.infer<typeof whatsAppLinkTargetSchema>;
 export const whatsAppCampaignVariablesSchema = z.object({
   /**
    * By variable key (see `whatsAppVariables`). An offer code is
-   * `WHATSAPP_COPY_CODE_KEY`; without it the template's example is sent.
+   * `WHATSAPP_COPY_CODE_KEY`, needed before a template with one is sent.
    */
   values: z
     .record(z.string().max(100), whatsAppVariableValueSchema)
@@ -1424,10 +1424,24 @@ export type WhatsAppCampaignReportResponse = z.infer<
   typeof whatsAppCampaignReportResponseSchema
 >;
 
+/** The same groups as the report's numbers. */
+export const WHATSAPP_RECIPIENT_FILTERS = [
+  "all",
+  "delivered",
+  "read",
+  "clicked",
+  "replied",
+  "stopped",
+  "unsent",
+  "waiting",
+] as const;
+export type WhatsAppRecipientFilter =
+  (typeof WHATSAPP_RECIPIENT_FILTERS)[number];
+
 export const whatsAppRecipientListQuerySchema = z.object({
   cursor,
   limit,
-  status: z.enum(WHATSAPP_RECIPIENT_STATUSES).optional(),
+  filter: z.enum(WHATSAPP_RECIPIENT_FILTERS).default("all"),
 });
 export type WhatsAppRecipientListQuery = z.infer<
   typeof whatsAppRecipientListQuerySchema

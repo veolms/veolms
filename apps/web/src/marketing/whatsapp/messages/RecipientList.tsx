@@ -1,6 +1,8 @@
-import type {
-  WhatsAppRecipient,
-  WhatsAppRecipientStatus,
+import {
+  WHATSAPP_RECIPIENT_FILTERS,
+  type WhatsAppRecipient,
+  type WhatsAppRecipientFilter,
+  type WhatsAppRecipientStatus,
 } from "@veolms/contracts";
 import { useState } from "react";
 
@@ -29,21 +31,21 @@ const STATUS: Record<WhatsAppRecipientStatus, readonly [string, ChipTone]> = {
   skipped: ["Not sent", "amber"],
 };
 
-type Filter = WhatsAppRecipientStatus | "all";
-
-const FILTERS = [
-  "all",
-  "sent",
-  "delivered",
-  "read",
-  "failed",
-  "skipped",
-  "pending",
-] as const;
+const FILTERS: Record<WhatsAppRecipientFilter, string> = {
+  all: "Everyone",
+  delivered: "Delivered",
+  read: "Read",
+  clicked: "Clicked",
+  replied: "Replied",
+  stopped: "Stopped offers",
+  unsent: "Not sent",
+  waiting: "Waiting",
+};
 
 function Row({ person }: { person: WhatsAppRecipient }) {
   const [label, tone] = STATUS[person.status];
   const extra = [
+    person.clickedAt ? "Clicked" : "",
     person.repliedAt ? "Replied" : "",
     person.stoppedAt ? "Stopped offers" : "",
   ].filter(Boolean);
@@ -68,13 +70,15 @@ function Row({ person }: { person: WhatsAppRecipient }) {
   );
 }
 
-export function RecipientList({ id, live }: { id: string; live: boolean }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  const list = useWhatsAppRecipients(
-    id,
-    filter === "all" ? {} : { status: filter },
-    live,
-  );
+export function RecipientList({
+  id,
+  refreshMs,
+}: {
+  id: string;
+  refreshMs: number | false;
+}) {
+  const [filter, setFilter] = useState<WhatsAppRecipientFilter>("all");
+  const list = useWhatsAppRecipients(id, { filter }, refreshMs);
   const people = list.data?.pages.flatMap((page) => page.recipients) ?? [];
   return (
     <section aria-label="People" className={cn(surfaceClass, "min-w-0")}>
@@ -84,9 +88,9 @@ export function RecipientList({ id, live }: { id: string; live: boolean }) {
         className="px-4 py-3 sm:px-7"
         value={filter}
         onChange={setFilter}
-        items={FILTERS.map((value) => ({
+        items={WHATSAPP_RECIPIENT_FILTERS.map((value) => ({
           id: value,
-          label: value === "all" ? "Everyone" : STATUS[value][0],
+          label: FILTERS[value],
         }))}
       />
       {list.isPending ? (

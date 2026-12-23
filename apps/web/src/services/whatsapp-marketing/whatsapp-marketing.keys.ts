@@ -11,8 +11,13 @@ export const whatsAppMarketingKeys = {
   templates: () => [...whatsAppMarketingKeys.all, "templates"] as const,
   templateList: (filters: WhatsAppTemplateFilters) =>
     [...whatsAppMarketingKeys.templates(), filters] as const,
-  template: (id: string) =>
-    [...whatsAppMarketingKeys.all, "template", id] as const,
+  template: (id: string, deleted = false) =>
+    [
+      ...whatsAppMarketingKeys.all,
+      "template",
+      id,
+      ...(deleted ? ["deleted"] : []),
+    ] as const,
   campaigns: () => [...whatsAppMarketingKeys.all, "campaigns"] as const,
   campaignList: (filters: WhatsAppCampaignFilters) =>
     [...whatsAppMarketingKeys.campaigns(), filters] as const,
