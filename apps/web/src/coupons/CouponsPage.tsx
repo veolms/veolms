@@ -1,8 +1,9 @@
+import { useNavigate } from "react-router";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { Button } from "../components/Button";
+import { LoadError } from "../components/LoadError";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { useCurrentUser } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
@@ -14,15 +15,25 @@ import { CouponSummaryCards } from "./CouponSummaryCards";
 import { CouponFiltersBar } from "./CouponFiltersBar";
 import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
+import { SidePanel } from "../components/SidePanel";
+import { withKeepScroll } from "../shell/applicationScroll";
+import { CouponForm } from "./CouponForm";
 import { useCouponsFilter } from "./useCouponsFilter";
 import { surfaceClass } from "./couponHelpers";
 
 export interface CouponsPageProps {
+  /** The coupon open in the panel, "create" for a new one; none when closed. */
+  openCoupon?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
-export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
+export function CouponsPage({
+  openCoupon = null,
+  onNavigatePage,
+  setNotice,
+}: CouponsPageProps) {
+  const navigate = useNavigate();
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((s) => s.user);
   const isAuthReady = Boolean(storeUser) || authUserFetched;
@@ -34,22 +45,21 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
 
   const {
     coupons,
-    counts,
-    summaryMetrics,
-    activeTab,
-    setActiveTab,
+    summary,
+    matchingCount,
     searchQuery,
     setSearchQuery,
-    sortBy,
-    setSortBy,
-    discountTypeFilter,
-    setDiscountTypeFilter,
+    filters,
+    setFilters,
+    clearAll,
     isLoading,
     isError,
     error,
     refetch,
+    isFetching,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
   } = useCouponsFilter({ enabled: isAuthorized });
 
@@ -57,12 +67,17 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
 
   usePageSearchShortcut("coupons-search-input");
 
-  const handleOpenCreate = () => {
-    onNavigatePage?.("/coupons/create");
-  };
-
-  const handleOpenEdit = (coupon: CouponListItem) => {
-    onNavigatePage?.(`/coupons/${coupon.id}`);
+  // Opening adds a step for Back; moving on and closing replace it.
+  const showCoupon = (id: string | null) =>
+    void navigate(id ? `/coupons/${id}` : "/coupons", {
+      replace: openCoupon !== null,
+      state: withKeepScroll(null),
+    });
+  const handleOpenCreate = () => showCoupon("create");
+  const openIndex = coupons.findIndex((coupon) => coupon.id === openCoupon);
+  const stepTo = (index: number) => {
+    const coupon = coupons[index];
+    if (coupon) showCoupon(coupon.id);
   };
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
@@ -99,10 +114,10 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
   return (
     <main
       data-coupon-surface=""
-      className="mx-auto grid w-full max-w-[1800px] gap-6"
+      className="@container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3.5 min-[781px]:gap-4.5"
       aria-labelledby="coupons-page-title"
     >
-      <header className="flex flex-col gap-3.5 border-b border-(--border) pt-2 pb-4.5 sm:gap-5 sm:pt-0 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-3.5 pt-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:pt-0">
         <div>
           <h1
             id="coupons-page-title"
@@ -116,7 +131,7 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
           </p>
         </div>
         {managesCoupons ? (
-          <div className="shrink-0 pt-2 pb-0.5 sm:py-0">
+          <div className="shrink-0">
             <Button onClick={handleOpenCreate}>
               <Plus size={16} weight="bold" />
               Create coupon
@@ -125,81 +140,75 @@ export function CouponsPage({ onNavigatePage, setNotice }: CouponsPageProps) {
         ) : null}
       </header>
 
-      <CouponSummaryCards
-        metrics={summaryMetrics}
-        activeTab={activeTab}
-        onFilterTab={setActiveTab}
+      <CouponSummaryCards summary={summary} />
+
+      <CouponFiltersBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        filters={filters}
+        onChange={setFilters}
+        matchingCount={matchingCount}
+        totalCount={summary?.totalCount}
       />
 
-      <section className={surfaceClass} aria-label="Coupon library">
-        <div className="flex items-start justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2.5 sm:p-7">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-(--text) sm:text-lg">
-              Coupon library
-            </h2>
-            <p className="mt-0.5 text-xs text-(--muted)">
-              {managesCoupons
-                ? "Search, filter, and open any coupon to edit it."
-                : "Search and filter the academy's coupons."}
-            </p>
-          </div>
-          {managesCoupons ? (
-            <Button
-              className="hidden sm:inline-flex"
-              onClick={handleOpenCreate}
-            >
-              <Plus size={16} weight="bold" />
-              New coupon
-            </Button>
-          ) : null}
-        </div>
-
-        <CouponFiltersBar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          counts={counts}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
-          discountTypeFilter={discountTypeFilter}
-          onDiscountTypeFilterChange={setDiscountTypeFilter}
-        />
-
+      <section data-fixed-radius className={surfaceClass} aria-label="Coupons">
         {isError ? (
-          <div className="grid place-items-center p-6 sm:p-12 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-500">
-              <Tag size={22} weight="bold" />
-            </span>
-            <h3 className="mt-3 text-sm font-semibold">
-              Could not load coupons
-            </h3>
-            <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
-              {error?.message || "Try again in a moment."}
-            </p>
-            <div className="mt-4">
-              <Button onClick={() => refetch()}>Retry</Button>
-            </div>
-          </div>
+          <LoadError
+            subject="the coupons"
+            error={error}
+            onRetry={() => void refetch()}
+            retrying={isFetching}
+          />
         ) : (
           <CouponsTable
             coupons={coupons}
             isLoading={isLoading}
+            isFiltered={(summary?.totalCount ?? 0) > 0}
+            onClearFilters={clearAll}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
             fetchNextPage={fetchNextPage}
-            autoLoadMore={
-              activeTab === "all" &&
-              discountTypeFilter === "all" &&
-              !searchQuery.trim()
+            openCouponId={openCoupon}
+            onEditCoupon={
+              managesCoupons ? (coupon) => showCoupon(coupon.id) : undefined
             }
-            onEditCoupon={managesCoupons ? handleOpenEdit : undefined}
             onToggleStatus={managesCoupons ? handleToggleStatus : undefined}
             onCreateNew={managesCoupons ? handleOpenCreate : undefined}
             setNotice={setNotice}
           />
         )}
       </section>
+
+      {managesCoupons ? (
+        <SidePanel
+          itemId={openCoupon}
+          noun="coupon"
+          storageKey="veolms-coupon-panel-width"
+          onClose={() => showCoupon(null)}
+          onReopen={showCoupon}
+          wideList
+          step={
+            openCoupon === "create"
+              ? undefined
+              : {
+                  hasPrev: openIndex > 0,
+                  hasNext: openIndex >= 0 && openIndex < coupons.length - 1,
+                  onPrev: () => stepTo(openIndex - 1),
+                  onNext: () => stepTo(openIndex + 1),
+                }
+          }
+        >
+          {openCoupon ? (
+            <CouponForm
+              key={openCoupon}
+              couponId={openCoupon}
+              onDone={() => showCoupon(null)}
+              setNotice={setNotice}
+            />
+          ) : null}
+        </SidePanel>
+      ) : null}
     </main>
   );
 }

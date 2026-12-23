@@ -1,102 +1,259 @@
+import { useEffect, useState } from "react";
+import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { ThemedSelect } from "../ThemedSelect";
+
+import { FilterBar, filterControlClasses } from "../components/FilterBar";
+import { filterTriggerClasses } from "../components/FilterDropdown";
+import {
+  MultiSelectFilter,
+  type MultiSelectValue,
+} from "../components/MultiSelectFilter";
+import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../searchShortcut";
 import {
-  inputClass,
-  type CouponSortOption,
-  type CouponTabFilter,
+  couponStatusDotClass,
+  couponStatusOptions,
+  couponTypeOptions,
 } from "./couponHelpers";
+import { CouponSortFilter } from "./CouponSortFilter";
+import {
+  couponFiltersInUse,
+  DEFAULT_COUPON_FILTERS,
+  NO_SELECTION,
+  type CouponFilters,
+} from "./useCouponsFilter";
 
-export interface CouponFiltersBarProps {
-  activeTab: CouponTabFilter;
-  onTabChange: (tab: CouponTabFilter) => void;
-  counts: {
-    all: number;
-    active: number;
-    scheduled: number;
-    expired: number;
-    draft: number;
-  };
-  searchQuery: string;
-  onSearchChange: (query: string) => void;
-  sortBy: CouponSortOption;
-  onSortChange: (sort: CouponSortOption) => void;
-  discountTypeFilter: "all" | "percentage" | "fixed";
-  onDiscountTypeFilterChange: (type: "all" | "percentage" | "fixed") => void;
-}
-
-const sortOptions: readonly [CouponSortOption, string][] = [
-  ["newest", "Newest"],
-  ["oldest", "Oldest"],
-  ["discount_high", "Highest discount"],
-  ["expiring_soon", "Expiring soon"],
+const statusGroups = [
+  {
+    id: "status",
+    options: couponStatusOptions.map(([id, label]) => ({
+      id,
+      label,
+      leading: (
+        <span
+          aria-hidden="true"
+          className={`size-2 shrink-0 rounded-full ${couponStatusDotClass[id]}`}
+        />
+      ),
+    })),
+  },
+];
+const typeGroups = [
+  {
+    id: "type",
+    options: couponTypeOptions.map(([id, label]) => ({ id, label })),
+  },
 ];
 
-const discountTypeOptions: readonly ["all" | "percentage" | "fixed", string][] =
-  [
-    ["all", "All types"],
-    ["percentage", "Percentage"],
-    ["fixed", "Fixed amount"],
-  ];
+/** "All statuses", "Active", "2 statuses", "All except Active". */
+function selectionLabel(
+  { selected, mode }: MultiSelectValue,
+  options: readonly (readonly [string, string])[],
+  noun: string,
+) {
+  if (selected.length === 0) return `All ${noun}`;
+  const chosen =
+    selected.length === 1
+      ? options.find(([id]) => id === selected[0])![1]
+      : `${selected.length} ${noun}`;
+  return mode === "exclude" ? `All except ${chosen}` : chosen;
+}
 
-export function CouponFiltersBar({
-  activeTab,
-  onTabChange,
-  counts,
-  searchQuery,
-  onSearchChange,
-  sortBy,
-  onSortChange,
-  discountTypeFilter,
-  onDiscountTypeFilterChange,
-}: CouponFiltersBarProps) {
-  const tabs: { id: CouponTabFilter; label: string; count: number }[] = [
-    { id: "all", label: "All", count: counts.all },
-    { id: "active", label: "Active", count: counts.active },
-    { id: "scheduled", label: "Scheduled", count: counts.scheduled },
-    { id: "expired", label: "Expired", count: counts.expired },
-    { id: "draft", label: "Inactive", count: counts.draft },
-  ];
+/** On a phone each filter is a line of the window: its name, its choice, ›. */
+const lineClass =
+  "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg]:ml-0! [&>svg]:-rotate-90 last:border-b-0!";
+const lineName = (name: string) => (
+  <span className="shrink-0 font-semibold">{name}</span>
+);
+
+const narrowButton =
+  "min-w-29 max-w-56 text-sm! font-medium! @min-[60rem]/coupons:min-w-34";
+
+function CouponFilterControls({
+  filters,
+  onChange,
+  asLines = false,
+}: {
+  filters: CouponFilters;
+  onChange: (filters: CouponFilters) => void;
+  asLines?: boolean;
+}) {
+  return (
+    <>
+      <MultiSelectFilter
+        name="Status"
+        buttonLabel={selectionLabel(
+          filters.status,
+          couponStatusOptions,
+          "statuses",
+        )}
+        buttonLeading={asLines ? lineName("Status") : undefined}
+        noun="statuses"
+        groups={statusGroups}
+        value={filters.status}
+        defaultValue={NO_SELECTION}
+        onChange={(status) => onChange({ ...filters, status })}
+        triggerClassName={
+          asLines
+            ? lineClass
+            : "min-w-33 max-w-56 text-sm! font-medium! @min-[60rem]/coupons:min-w-37.5"
+        }
+      />
+      <MultiSelectFilter
+        name="Type"
+        buttonLabel={selectionLabel(filters.type, couponTypeOptions, "types")}
+        buttonLeading={asLines ? lineName("Type") : undefined}
+        noun="types"
+        groups={typeGroups}
+        value={filters.type}
+        defaultValue={NO_SELECTION}
+        onChange={(type) => onChange({ ...filters, type })}
+        triggerClassName={asLines ? lineClass : narrowButton}
+      />
+      <CouponSortFilter
+        value={filters}
+        onChange={(sort) => onChange({ ...filters, ...sort })}
+        buttonLeading={asLines ? lineName("Sort by") : undefined}
+        triggerClassName={asLines ? lineClass : narrowButton}
+        contentClassName="w-[22rem]"
+      />
+    </>
+  );
+}
+
+/** The phone's one filter button and the window it opens. */
+function CouponFilterWindow({
+  filters,
+  onChange,
+  matchingCount,
+  totalCount,
+}: {
+  filters: CouponFilters;
+  onChange: (filters: CouponFilters) => void;
+  matchingCount?: number;
+  totalCount?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const inUse = couponFiltersInUse(filters);
+
+  // A tap outside puts everything away. The tap itself closes (and applies)
+  // the menu on top; the window under it follows once that has happened.
+  useEffect(() => {
+    if (!open) return undefined;
+    let timer = 0;
+    const closeFromOutside = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-slot=drawer-popup]")
+      )
+        return;
+      timer = window.setTimeout(() => setOpen(false), 0);
+    };
+    window.addEventListener("click", closeFromOutside, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("click", closeFromOutside, true);
+    };
+  }, [open]);
 
   return (
-    <div className="flex flex-col gap-3 px-3 pb-3 mt-4 sm:px-7 sm:pb-5">
-      <div
-        className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-[10px] sm:rounded-[12px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_80%,var(--surface))] p-1 shadow-[inset_0_1px_2px_color-mix(in_srgb,black_10%,transparent)]"
-        role="tablist"
-        aria-label="Coupon status"
+    <>
+      <button
+        type="button"
+        aria-label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-open={open ? "" : undefined}
+        onClick={() => setOpen(true)}
+        className={`${filterTriggerClasses} relative w-11 shrink-0 justify-center px-0!`}
       >
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onTabChange(tab.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md sm:rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                isActive
-                  ? "bg-(--card-surface,var(--surface)) text-(--text) shadow-(--card-compact-shadow)"
-                  : "text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)]"
-              }`}
+        <Funnel size={19} aria-hidden="true" />
+        {inUse > 0 ? (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
+          >
+            {inUse}
+          </span>
+        ) : null}
+      </button>
+      <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+        <DrawerContent aria-label="Filter coupons" className="bg-(--surface)">
+          <DrawerTitle className="sr-only">Filter coupons</DrawerTitle>
+          <div className="flex min-h-0 flex-1 flex-col pb-(--app-inset-bottom)">
+            <p
+              aria-live="polite"
+              className="m-0 min-h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs text-(--muted)"
             >
-              <span>{tab.label}</span>
-              <span className="text-[0.68rem] opacity-70">{tab.count}</span>
-            </button>
-          );
-        })}
-      </div>
+              {matchingCount === undefined || totalCount === undefined
+                ? null
+                : matchingCount === totalCount
+                  ? `Showing all ${totalCount} coupons`
+                  : `Showing ${matchingCount} of ${totalCount} coupons`}
+            </p>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <CouponFilterControls
+                filters={filters}
+                onChange={onChange}
+                asLines
+              />
+            </div>
+            <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
+              <span
+                className="mr-auto text-xs text-(--muted)"
+                aria-live="polite"
+              >
+                {inUse} of 3 in use
+              </span>
+              <button
+                type="button"
+                onClick={() => onChange(DEFAULT_COUPON_FILTERS)}
+                className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="h-9 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </DrawerContent>
+      </Drawer>
+    </>
+  );
+}
 
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+export function CouponFiltersBar({
+  searchQuery,
+  onSearchChange,
+  ...filterProps
+}: {
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  filters: CouponFilters;
+  onChange: (filters: CouponFilters) => void;
+  /** How many coupons match, and how many there are. */
+  matchingCount?: number;
+  totalCount?: number;
+}) {
+  const phone = useSidePanelVariant() === "phone";
+  return (
+    <FilterBar>
+      <div className="flex items-center gap-2.5 min-[781px]:flex-wrap min-[781px]:gap-3">
         <label
-          className={`${inputClass} flex min-h-10 min-w-0 flex-1 items-center gap-2.5 cursor-text`}
+          className={`${filterControlClasses} min-w-0 flex-1 cursor-text gap-2.5 min-[781px]:min-w-56`}
         >
           <MagnifyingGlass
-            size={16}
+            size={17}
             className="shrink-0 text-(--muted)"
             aria-hidden="true"
           />
@@ -105,55 +262,30 @@ export function CouponFiltersBar({
             type="text"
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Search by code or description"
+            placeholder="Search coupons"
             aria-label="Search coupons"
             aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
             data-search-shortcut-target
-            className="w-full border-0 bg-transparent p-0 text-xs sm:text-sm text-(--text) placeholder:text-(--muted) outline-none"
+            className="w-full min-w-0 border-0 bg-transparent p-0 text-base! text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm!"
           />
-          <SearchShortcutHint />
+          {phone ? null : <SearchShortcutHint />}
           {searchQuery ? (
             <button
               type="button"
               onClick={() => onSearchChange("")}
               aria-label="Clear search"
-              className="text-(--muted) hover:text-(--text) cursor-pointer"
+              className="relative cursor-pointer text-(--muted) after:absolute after:-inset-3 hover:text-(--text)"
             >
               <X size={14} />
             </button>
           ) : null}
         </label>
-
-        <div
-          className={`${inputClass} flex min-h-10 w-full items-center sm:w-44`}
-        >
-          <ThemedSelect
-            id="coupons-type-filter"
-            value={discountTypeFilter}
-            onValueChange={(value) =>
-              onDiscountTypeFilterChange(
-                value as "all" | "percentage" | "fixed",
-              )
-            }
-            options={discountTypeOptions}
-            ariaLabel="Filter by discount type"
-            triggerClassName="h-10! p-0! bg-transparent! shadow-none! border-0! text-xs font-semibold text-(--text) hover:bg-transparent! focus:outline-none! flex w-full items-center justify-between"
-          />
-        </div>
-
-        <div
-          className={`${inputClass} flex min-h-10 w-full items-center sm:w-40`}
-        >
-          <ThemedSelect
-            id="coupons-sort-filter"
-            value={sortBy}
-            onValueChange={(value) => onSortChange(value as CouponSortOption)}
-            options={sortOptions}
-            ariaLabel="Sort coupons"
-            triggerClassName="h-10! p-0! bg-transparent! shadow-none! border-0! text-xs font-semibold text-(--text) hover:bg-transparent! focus:outline-none! flex w-full items-center justify-between"
-          />
-        </div>
+        {phone ? (
+          <CouponFilterWindow {...filterProps} />
+        ) : (
+          <CouponFilterControls {...filterProps} />
+        )}
       </div>
-    </div>
+    </FilterBar>
   );
 }

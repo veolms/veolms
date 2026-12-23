@@ -1,0 +1,142 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+
+import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { lockPageScroll } from "./pageScrollLock";
+
+interface ModalLayer {
+  element: HTMLElement;
+  close: (() => void) | null;
+}
+
+/** Open pop-ups, the newest last: only that one answers the keyboard. */
+const layers: ModalLayer[] = [];
+
+const FOCUSABLE =
+  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
+
+function handleKeyDown(event: KeyboardEvent) {
+  const top = layers[layers.length - 1];
+  if (!top || event.defaultPrevented) return;
+
+  if (event.key === "Escape") {
+    const target = event.target instanceof Element ? event.target : null;
+    // A menu inside it, or a native dialog over it, closes first.
+    if (!top.close || target?.closest("[role=menu], [role=listbox]")) return;
+    const nativeDialog = document.querySelector("dialog[open]");
+    if (nativeDialog && !nativeDialog.contains(top.element)) return;
+    // A pop-up opened over it has its own Escape.
+    const covered = [...document.querySelectorAll("[aria-modal=true]")].some(
+      (popUp) =>
+        !top.element.contains(popUp) &&
+        top.element.compareDocumentPosition(popUp) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    if (covered) return;
+    event.preventDefault();
+    // Whatever is under this pop-up must not take the same press.
+    event.stopImmediatePropagation();
+    top.close();
+    return;
+  }
+
+  if (event.key !== "Tab") return;
+  const active = document.activeElement;
+  // In a menu of its own, drawn elsewhere on the page: left to that menu.
+  if (active && active !== document.body && !top.element.contains(active))
+    return;
+  const items = [
+    ...top.element.querySelectorAll<HTMLElement>(FOCUSABLE),
+  ].filter((item) => item.getClientRects().length > 0);
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) {
+    event.preventDefault();
+    return;
+  }
+  const atEdge =
+    active === (event.shiftKey ? first : last) ||
+    active === top.element ||
+    active === document.body;
+  if (!atEdge) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
+}
+
+/**
+ * How every pop-up over the page behaves while it is on screen: the page
+ * behind stays still, the keyboard stays inside and goes back to where it
+ * was afterwards, and Escape and the phone's Back close the top one only.
+ *
+ * The tablet's side panel uses it. Without `onClose` the pop-up keeps its own
+ * ways to close.
+ *
+ * Returns a function that closes it and then does something else, such as
+ * opening another page: Back from there returns to the page, not to a closed
+ * pop-up.
+ */
+export function useModalLayer(
+  ref: RefObject<HTMLElement | null>,
+  /** `false`: it stays open (it asks first). */
+  onClose?: () => unknown,
+) {
+  // Read before the pop-up is on the page: a field in it may take the focus
+  // as it appears.
+  const [openedFrom] = useState(() =>
+    typeof document === "undefined" ? null : document.activeElement,
+  );
+  // The last close given: `dismissThen` still closes a pop-up whose caller
+  // has withheld `onClose` while it saves.
+  const onCloseRef = useRef(onClose);
+  const canClose = Boolean(onClose);
+  const canCloseRef = useRef(canClose);
+  useLayoutEffect(() => {
+    if (onClose) onCloseRef.current = onClose;
+    canCloseRef.current = Boolean(onClose);
+  });
+  const restorePendingRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    restorePendingRef.current = false;
+    // Read at the press, so that saving does not take the pop-up off the
+    // stack and put it back (which moved the focus out and in again).
+    const layer: ModalLayer = {
+      element,
+      get close() {
+        return canCloseRef.current ? () => onCloseRef.current?.() : null;
+      },
+    };
+    if (layers.push(layer) === 1)
+      window.addEventListener("keydown", handleKeyDown);
+    const releaseScroll = lockPageScroll();
+    if (!element.contains(document.activeElement))
+      element.focus({ preventScroll: true });
+
+    return () => {
+      layers.splice(layers.indexOf(layer), 1);
+      if (layers.length === 0)
+        window.removeEventListener("keydown", handleKeyDown);
+      releaseScroll();
+      // A moment later: React's development mode takes effects down and puts
+      // them straight back, and that must not throw the focus out.
+      restorePendingRef.current = true;
+      queueMicrotask(() => {
+        if (!restorePendingRef.current) return;
+        const active = document.activeElement;
+        if (
+          openedFrom instanceof HTMLElement &&
+          openedFrom.isConnected &&
+          (!active || active === document.body || element.contains(active))
+        )
+          openedFrom.focus({ preventScroll: true });
+      });
+    };
+  }, [openedFrom, ref]);
+
+  return useBackDismiss({
+    enabled: canClose,
+    open: true,
+    onDismiss: () => onCloseRef.current?.(),
+  });
+}
