@@ -59,7 +59,7 @@ import { LiveReactionsOverlay } from "./LiveReactionsOverlay";
 import { LiveInitials } from "./LiveTile";
 import { LiveRoomController, type LiveLeaveReason } from "./liveRoomController";
 import { LiveStage, type LiveLayout } from "./LiveStage";
-import { LiveStreamPlayer } from "./LiveStreamPlayer";
+import { loadLiveStreamPlayer, LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
@@ -221,6 +221,12 @@ export function LiveClassPage() {
       // No WebRTC here; joining says so.
     }
   }, [warmUrl]);
+
+  // A release while people wait must not take the player before they join.
+  const waiting = Boolean(peek.data);
+  useEffect(() => {
+    if (waiting) void loadLiveStreamPlayer().catch(() => undefined);
+  }, [waiting]);
 
   useEffect(
     () => () => {
@@ -692,6 +698,10 @@ export function LiveClassPage() {
       // home indicator (max of their own padding and the inset).
       insets="sides"
       className="bg-(--canvas)"
+      // No reload for a missing file while on the call (chunk-reload.ts).
+      data-live-class={
+        phase === "call" || phase === "rejoining" ? "" : undefined
+      }
     >
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
