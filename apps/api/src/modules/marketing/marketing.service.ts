@@ -9,6 +9,7 @@ import {
   marketingAutomationSettingsSchema,
   marketingBlocksSchema,
   marketingEmailProblems,
+  type MarketingAnalyticsQuery,
   type MarketingAudience,
   type MarketingAutomation,
   type MarketingAutomationKey,
@@ -37,6 +38,7 @@ import {
 } from "./checkout-reminder-schedule.ts";
 import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
 import { findTemplate } from "./email-templates.repository.ts";
+import { marketingAnalytics } from "./marketing-analytics.ts";
 import { EMAIL, previewAudience } from "./marketing-audience.ts";
 import { listLeads } from "./marketing-leads.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
@@ -691,6 +693,10 @@ export function createMarketingService({
 
     async overview(days: number) {
       return await repository.overview(database, days);
+    },
+
+    async analytics(query: MarketingAnalyticsQuery) {
+      return await marketingAnalytics(database, query);
     },
 
     async leads(query: MarketingLeadsQuery) {

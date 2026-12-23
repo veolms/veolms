@@ -40,6 +40,13 @@ export type CampaignRow = Selectable<WhatsAppCampaignTable> & {
 };
 export type RecipientRow = Selectable<WhatsAppCampaignRecipientTable>;
 
+/** How far a message to `r` got. */
+export const SENT = sql<SqlBool>`r.status in ('sent', 'delivered', 'read')`;
+/** A tap shows it was read, also by someone who hides that they read. */
+export const READ = sql<SqlBool>`(r.status = 'read'
+  or (${SENT} and r.clicked_at is not null))`;
+const DELIVERED = sql<SqlBool>`(r.status = 'delivered' or ${READ})`;
+
 const campaigns = (database: Executor) =>
   database
     .selectFrom("whatsapp_campaigns as c")
@@ -223,15 +230,15 @@ export async function countRecipients(
     select campaign_id,
       count(*) as total,
       count(*) filter (where status in ('pending', 'sending')) as pending,
-      count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
-      count(*) filter (where status in ('delivered', 'read') or clicked_at is not null) as delivered,
-      count(*) filter (where status = 'read' or clicked_at is not null) as read,
+      count(*) filter (where ${SENT}) as sent,
+      count(*) filter (where ${DELIVERED}) as delivered,
+      count(*) filter (where ${READ}) as read,
       count(clicked_at) as clicked,
       count(*) filter (where replied_at is not null) as replied,
       count(*) filter (where status = 'failed') as failed,
       count(*) filter (where status = 'skipped') as skipped,
       count(*) filter (where stopped_at is not null) as stopped
-    from whatsapp_campaign_recipients
+    from whatsapp_campaign_recipients r
     where campaign_id = any(${sql.val(campaignIds)}::uuid[])
     group by campaign_id
   `.execute(database);
@@ -275,15 +282,15 @@ export async function overview(
         string
       >
     >`
-      select count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
-        count(*) filter (where status in ('delivered', 'read') or clicked_at is not null) as delivered,
-        count(*) filter (where status = 'read' or clicked_at is not null) as opened,
+      select count(*) filter (where ${SENT}) as sent,
+        count(*) filter (where ${DELIVERED}) as delivered,
+        count(*) filter (where ${READ}) as opened,
         count(clicked_at) as clicked,
         count(replied_at) as replied,
         count(stopped_at) as stopped,
         (select count(*) from whatsapp_campaign_recipients f
           where f.status = 'failed' and f.due_at >= ${since}) as failed
-      from whatsapp_campaign_recipients
+      from whatsapp_campaign_recipients r
       where sent_at >= ${since}
     `.execute(database),
     countLeads(database, WHATSAPP, days),
@@ -371,8 +378,8 @@ const RECIPIENT_FILTERS: Record<
   Exclude<WhatsAppRecipientFilter, "all">,
   RawBuilder<SqlBool>
 > = {
-  delivered: sql`(r.status in ('delivered', 'read') or r.clicked_at is not null)`,
-  read: sql`(r.status = 'read' or r.clicked_at is not null)`,
+  delivered: DELIVERED,
+  read: READ,
   clicked: sql`r.clicked_at is not null`,
   replied: sql`r.replied_at is not null`,
   stopped: sql`r.stopped_at is not null`,

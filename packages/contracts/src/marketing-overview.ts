@@ -81,3 +81,55 @@ export const marketingLeadsResponseSchema = z.object({
 export type MarketingLeadsResponse = z.infer<
   typeof marketingLeadsResponseSchema
 >;
+
+export const marketingAnalyticsQuerySchema = z.object({
+  days,
+  /** Whose midnight splits the days: "Asia/Kolkata". */
+  timeZone: z
+    .string()
+    .max(64)
+    .regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/u)
+    .refine((zone) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Unknown time zone")
+    .default("UTC"),
+});
+export type MarketingAnalyticsQuery = z.infer<
+  typeof marketingAnalyticsQuerySchema
+>;
+
+const dayCounts = z.object({
+  sent: z.number().int(),
+  opened: z.number().int(),
+  clicked: z.number().int(),
+});
+export type MarketingDayCounts = z.infer<typeof dayCounts>;
+
+/** Email and WhatsApp side by side. */
+export const marketingAnalyticsSchema = z.object({
+  email: marketingOverviewSchema,
+  whatsapp: marketingOverviewSchema,
+  /** By the day a message was sent; a day without any has zeros. */
+  days: z.array(
+    z.object({ day: z.iso.date(), email: dayCounts, whatsapp: dayCounts }),
+  ),
+  /** What was sent in the period, most clicked first. */
+  best: z.array(
+    dayCounts.extend({
+      channel: z.enum(["email", "whatsapp"]),
+      id: z.uuid(),
+      name: z.string(),
+      /** Set when it is an automation's email. */
+      automationKey: z.string().nullable(),
+      sentAt: dateTime,
+      sales: marketingSalesSchema,
+    }),
+  ),
+});
+export type MarketingAnalytics = z.infer<typeof marketingAnalyticsSchema>;
+export type MarketingBestCampaign = MarketingAnalytics["best"][number];

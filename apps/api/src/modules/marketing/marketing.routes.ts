@@ -1,5 +1,7 @@
 import {
   createMarketingEmailRequestSchema,
+  marketingAnalyticsQuerySchema,
+  marketingAnalyticsSchema,
   marketingAudienceCountRequestSchema,
   marketingAudienceCountResponseSchema,
   marketingAudienceOptionsResponseSchema,
@@ -418,6 +420,24 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
       },
     },
     async (request) => await service.overview(request.query.days),
+  );
+
+  app.get(
+    "/marketing/analytics",
+    {
+      preHandler: withLatest,
+      schema: {
+        operationId: "getMarketingAnalytics",
+        tags,
+        summary: "Email and WhatsApp side by side",
+        querystring: marketingAnalyticsQuerySchema,
+        response: {
+          200: jsonResponse("The numbers.", marketingAnalyticsSchema),
+          ...denied,
+        },
+      },
+    },
+    async (request) => await service.analytics(request.query),
   );
 
   app.get(
