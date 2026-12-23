@@ -1,6 +1,5 @@
 import { FilterChips } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { cn } from "../../lib/utils";
 import { surfaceClass } from "../../workshops/workshopHelpers";
 import { formatWhen } from "../marketingHelpers";
@@ -11,6 +10,7 @@ import {
   divideClass,
   type ChipTone,
 } from "../marketingUi";
+import { MoreRowsSkeleton, RowsSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 
 /** Someone a campaign went to, whichever way. */
@@ -70,10 +70,7 @@ export function SentPeople<Filter extends string>({
         />
       </div>
       {query.isPending ? (
-        <CenteredLoadingSpinner
-          label="Loading people"
-          className="min-h-40 py-10"
-        />
+        <RowsSkeleton label="Loading people" />
       ) : query.isError ? (
         <LoadFailed
           text="The people couldn’t load."
@@ -121,6 +118,7 @@ export function SentPeople<Filter extends string>({
             isFetchingNextPage={query.isFetchingNextPage}
             fetchNextPage={query.fetchNextPage}
             label="people"
+            loading={<MoreRowsSkeleton label="Loading more people" />}
           />
         </>
       )}

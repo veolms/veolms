@@ -34,7 +34,6 @@ import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { FilterChips } from "../components/FilterChips";
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
 import { cn } from "../lib/utils";
 import { formatCurrency } from "../orders/orderHelpers";
@@ -53,6 +52,7 @@ import {
   type MarketingChannel,
 } from "./marketingHelpers";
 import { PERIOD_OPTIONS } from "./MarketingOverviewCard";
+import { NumbersSkeleton } from "./MarketingSkeletons";
 import {
   CardHeader,
   EmptyState,
@@ -439,10 +439,7 @@ export function MarketingAnalytics({
           />
         </section>
       ) : (
-        <CenteredLoadingSpinner
-          label="Loading numbers"
-          className="min-h-52 py-24"
-        />
+        <NumbersSkeleton />
       )}
     </main>
   );
