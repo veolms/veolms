@@ -35,6 +35,8 @@ export function createCampaignsController(service: CampaignsService) {
     schedule: async (request: WithId<ScheduleWhatsAppCampaignRequest>) =>
       await service.schedule(request.params.id, request.body.scheduledAt),
     send: async (request: WithId) => await service.sendNow(request.params.id),
+    unschedule: async (request: WithId) =>
+      await service.unschedule(request.params.id),
     pause: async (request: WithId) => await service.pause(request.params.id),
     resume: async (request: WithId) => await service.resume(request.params.id),
     cancel: async (request: WithId) => await service.cancel(request.params.id),

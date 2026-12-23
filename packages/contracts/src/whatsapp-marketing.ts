@@ -212,6 +212,11 @@ export const whatsAppButtonSchema = z.discriminatedUnion("type", [
     url: looseText,
     /** An example of the variable's value. */
     sample: looseText.optional(),
+    /**
+     * Where it goes is chosen for each message, and clicks are counted. The
+     * server writes the address: our own page that sends the person on.
+     */
+    tracked: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("phone"),
@@ -312,7 +317,7 @@ export function whatsAppVariables(
   };
   const addUrls = (prefix: string, buttons: readonly WhatsAppButton[]) => {
     buttons.forEach((button, index) => {
-      if (button.type !== "url") return;
+      if (button.type !== "url" || button.tracked) return;
       const name = whatsAppVariableNames(button.url)[0];
       if (name === undefined) return;
       const key = `${prefix}button.${index}`;
@@ -328,6 +333,31 @@ export function whatsAppVariables(
     addUrls(`card.${index}.`, card.buttons);
   });
   return [...found.values()];
+}
+
+export interface WhatsAppTrackedLink {
+  /** The button's place, as in `whatsAppVariables`: "button.0", "card.1.button.0". */
+  key: string;
+  /** The button's words. */
+  text: string;
+}
+
+/** The website buttons whose page is chosen for each message. */
+export function whatsAppTrackedLinks(
+  draft: WhatsAppTemplateDraft,
+): WhatsAppTrackedLink[] {
+  const inside = (prefix: string, buttons: readonly WhatsAppButton[]) =>
+    buttons.flatMap((button, index) =>
+      button.type === "url" && button.tracked
+        ? [{ key: `${prefix}button.${index}`, text: button.text }]
+        : [],
+    );
+  return [
+    ...inside("", draft.buttons),
+    ...draft.cards.flatMap((card, index) =>
+      inside(`card.${index}.`, card.buttons),
+    ),
+  ];
 }
 
 /**
@@ -404,6 +434,10 @@ function checkBody(
   checkVariables(value, field, draft, error);
 }
 
+function isSecureAddress(value: string): boolean {
+  return value.startsWith("https://") && isWebAddress(value);
+}
+
 function isWebAddress(value: string): boolean {
   try {
     const url = new URL(value);
@@ -468,7 +502,7 @@ function checkButtons(
         );
       }
     }
-    if (button.type === "url") {
+    if (button.type === "url" && !button.tracked) {
       const names = whatsAppVariableNames(button.url);
       if (button.url.length > L.buttonUrl) {
         error(
@@ -487,7 +521,10 @@ function checkButtons(
             "Put the variable at the very end of the address.",
           );
         }
-        checkVariables(button.url, `${at}.url`, draft, error);
+        // Meta numbers it even when the message's variables have names.
+        if (names[0] !== "1") {
+          error(`${at}.url`, "Write the variable in an address as {{1}}.");
+        }
         if (!button.sample?.trim()) {
           error(`${at}.sample`, "Add an example for the address variable.");
         }
@@ -975,6 +1012,11 @@ export const whatsAppTemplateSummarySchema = z.object({
   /** False for one made in Meta with parts we can't edit: view only. */
   editable: z.boolean(),
   updatedAt: dateTime,
+  /** Set once it was deleted; only our record of it is left. */
+  deletedAt: dateTime.nullable(),
+  /** Messages sent with it from here, and how many were opened. */
+  sent: z.number().int(),
+  read: z.number().int(),
 });
 export type WhatsAppTemplateSummary = z.infer<
   typeof whatsAppTemplateSummarySchema
@@ -988,6 +1030,8 @@ export const whatsAppTemplateDetailSchema =
     editsLeft: z
       .object({ today: z.number().int(), month: z.number().int() })
       .nullable(),
+    /** Messages scheduled, sending or paused with it now. */
+    inUse: z.number().int(),
     /** Meta's components as last seen. */
     components: z.array(z.record(z.string(), z.unknown())),
     headerMediaUrl: z.string().nullable(),
@@ -1008,7 +1052,8 @@ export const whatsAppTemplateListQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   category: z.enum(WHATSAPP_TEMPLATE_CATEGORIES).optional(),
   language: z.string().max(10).optional(),
-  status: z.enum(WHATSAPP_TEMPLATE_STATUSES).optional(),
+  /** "deleted" lists the ones that are gone, which no other status does. */
+  status: z.enum([...WHATSAPP_TEMPLATE_STATUSES, "deleted"]).optional(),
 });
 export type WhatsAppTemplateListQuery = z.infer<
   typeof whatsAppTemplateListQuerySchema
@@ -1032,6 +1077,14 @@ export const duplicateWhatsAppTemplateRequestSchema = z
   });
 export type DuplicateWhatsAppTemplateRequest = z.infer<
   typeof duplicateWhatsAppTemplateRequestSchema
+>;
+
+export const getWhatsAppTemplateQuerySchema = z.object({
+  /** Finds one that was deleted too: our record of it stays. */
+  deleted: z.enum(["true", "false"]).default("false"),
+});
+export type GetWhatsAppTemplateQuery = z.infer<
+  typeof getWhatsAppTemplateQuerySchema
 >;
 
 export const deleteWhatsAppTemplateQuerySchema = z.object({
@@ -1209,6 +1262,26 @@ export type WhatsAppVariableValue = z.infer<typeof whatsAppVariableValueSchema>;
 /** The key of the offer code in a campaign's values. */
 export const WHATSAPP_COPY_CODE_KEY = "copy_code";
 
+/** Where a tracked button takes people. */
+export const whatsAppLinkTargetSchema = z.discriminatedUnion("to", [
+  z.object({
+    to: z.literal("course"),
+    courseId: z.uuid(),
+    /** Opens it ready to buy, with the message's offer code applied. */
+    checkout: z.boolean().default(false),
+  }),
+  z.object({ to: z.literal("workshop"), workshopId: z.uuid() }),
+  z.object({
+    to: z.literal("address"),
+    url: z
+      .string()
+      .trim()
+      .max(WHATSAPP_TEMPLATE_LIMITS.buttonUrl)
+      .refine(isSecureAddress, "Use a full web address starting with https://"),
+  }),
+]);
+export type WhatsAppLinkTarget = z.infer<typeof whatsAppLinkTargetSchema>;
+
 export const whatsAppCampaignVariablesSchema = z.object({
   /**
    * By variable key (see `whatsAppVariables`). An offer code is
@@ -1217,6 +1290,8 @@ export const whatsAppCampaignVariablesSchema = z.object({
   values: z
     .record(z.string().max(100), whatsAppVariableValueSchema)
     .default({}),
+  /** Where each tracked button goes, by key (see `whatsAppTrackedLinks`). */
+  links: z.record(z.string().max(100), whatsAppLinkTargetSchema).optional(),
   /** A file for the header in place of the template's own. */
   headerMediaId: z.uuid().optional(),
   location: z
@@ -1269,6 +1344,7 @@ export const whatsAppCampaignCountsSchema = z.object({
   sent: z.number().int(),
   delivered: z.number().int(),
   read: z.number().int(),
+  clicked: z.number().int(),
   replied: z.number().int(),
   failed: z.number().int(),
   skipped: z.number().int(),
@@ -1324,6 +1400,12 @@ export type WhatsAppCampaignTestResponse = z.infer<
 
 export const whatsAppCampaignReportResponseSchema = z.object({
   campaign: whatsAppCampaignSchema,
+  /** Paid orders within 7 days after a tap on one of its links. */
+  sales: z.object({
+    orders: z.number().int(),
+    amount: z.number(),
+    currency: z.string(),
+  }),
   /** Why messages failed or were not sent, most common first. */
   problems: z.array(
     z.object({
@@ -1356,6 +1438,7 @@ export const whatsAppRecipientSchema = z.object({
   sentAt: dateTime.nullable(),
   deliveredAt: dateTime.nullable(),
   readAt: dateTime.nullable(),
+  clickedAt: dateTime.nullable(),
   repliedAt: dateTime.nullable(),
   stoppedAt: dateTime.nullable(),
 });

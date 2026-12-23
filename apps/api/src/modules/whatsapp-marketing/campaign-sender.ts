@@ -20,6 +20,7 @@ import {
   campaignProblem,
   type CampaignTemplate,
 } from "./campaign-message.ts";
+import { createLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
 import type { CampaignRow, RecipientRow } from "./campaigns.repository.ts";
 import { loadCampaignTemplate } from "./campaigns.service.ts";
@@ -196,6 +197,11 @@ export function createWhatsAppCampaignSender(
     const loaded = await load(campaign);
     if (!loaded) return await hold(TEMPLATE_GONE);
     const { template, headerFile, variables } = loaded;
+    if (template.status === "pending") {
+      // Its review began since this person was claimed: they wait for it.
+      await putBack(row, row.attempt_count - 1);
+      return "skipped";
+    }
     const problem = campaignProblem(template, variables, headerFile);
     if (problem) return await hold(problem);
 
@@ -234,6 +240,7 @@ export function createWhatsAppCampaignSender(
         variables,
         headerFile,
         values,
+        (place) => createLinkToken({ kind: "recipient", id: row.id, place }),
       );
     } catch (error) {
       logger.warn(

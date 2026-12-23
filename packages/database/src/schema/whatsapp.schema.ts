@@ -84,7 +84,14 @@ export interface WhatsAppTemplateTable {
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** The row stays as our record once Meta has deleted the template. */
   deleted_at: Date | null;
+  /** Null when it was deleted in Meta, not from here. */
+  deleted_by: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
 }
 
 export type WhatsAppTemplateRowStatus =
@@ -137,6 +144,9 @@ export interface WhatsAppCampaignRecipientTable {
   sent_at: Date | null;
   delivered_at: Date | null;
   read_at: Date | null;
+  /** The first tap on one of its tracked links. */
+  clicked_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  click_count: Generated<number>;
   replied_at: Date | null;
   stopped_at: Date | null;
   error_code: string | null;

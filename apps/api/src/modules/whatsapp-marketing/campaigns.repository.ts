@@ -139,11 +139,15 @@ export async function pauseCampaigns(
 }
 
 export function listDueCampaigns(database: Executor, now: Date) {
-  return campaigns(database)
-    .where("c.status", "=", "scheduled")
-    .where("c.scheduled_at", "<=", now)
-    .orderBy("c.scheduled_at")
-    .execute();
+  return (
+    campaigns(database)
+      .where("c.status", "=", "scheduled")
+      .where("c.scheduled_at", "<=", now)
+      // Waits while Meta reviews a change to its template.
+      .where("t.status", "<>", "pending")
+      .orderBy("c.scheduled_at")
+      .execute()
+  );
 }
 
 /** Marks sending campaigns with nobody left as sent. */
@@ -224,7 +228,8 @@ export async function countRecipients(
       count(*) filter (where status in ('pending', 'sending')) as pending,
       count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
       count(*) filter (where status in ('delivered', 'read')) as delivered,
-      count(*) filter (where status = 'read') as read,
+      count(*) filter (where status = 'read' or clicked_at is not null) as read,
+      count(clicked_at) as clicked,
       count(*) filter (where replied_at is not null) as replied,
       count(*) filter (where status = 'failed') as failed,
       count(*) filter (where status = 'skipped') as skipped,
@@ -241,6 +246,70 @@ export async function countRecipients(
       ) as WhatsAppCampaignCounts,
     ]),
   );
+}
+
+/** Paid orders within 7 days after a tap on one of the message's links. */
+export async function salesFor(
+  database: Executor,
+  campaignId: string,
+): Promise<{ orders: number; amount: number; currency: string }> {
+  const result = await sql<{
+    orders: string;
+    amount: string;
+    currency: string | null;
+  }>`
+    select count(distinct o.id) as orders,
+      coalesce(sum(o.total_amount), 0) as amount,
+      min(o.currency) as currency
+    from whatsapp_campaign_recipients r
+    join orders o on o.user_id = r.user_id
+    where r.campaign_id = ${campaignId}
+      and o.status in ('paid', 'partially_refunded')
+      and o.paid_at >= r.clicked_at
+      and o.paid_at < r.clicked_at + interval '7 days'
+  `.execute(database);
+  const row = result.rows[0];
+  return {
+    orders: Number(row?.orders ?? 0),
+    amount: Number(row?.amount ?? 0),
+    currency: row?.currency ?? "INR",
+  };
+}
+
+/** What a tapped link needs: its campaign's choices and template. */
+export function findLinkCampaign(
+  database: Executor,
+  by: { recipientId: string } | { campaignId: string },
+) {
+  const query = database
+    .selectFrom("whatsapp_campaigns as c")
+    .innerJoin("whatsapp_templates as t", "t.id", "c.template_id")
+    .select(["c.variables", "t.draft"]);
+  return (
+    "campaignId" in by
+      ? query.where("c.id", "=", by.campaignId)
+      : query
+          .innerJoin(
+            "whatsapp_campaign_recipients as r",
+            "r.campaign_id",
+            "c.id",
+          )
+          .where("r.id", "=", by.recipientId)
+  ).executeTakeFirst();
+}
+
+export async function recordClick(
+  database: Executor,
+  recipientId: string,
+): Promise<void> {
+  await database
+    .updateTable("whatsapp_campaign_recipients")
+    .set((eb) => ({
+      clicked_at: sql<Date>`coalesce(clicked_at, current_timestamp)`,
+      click_count: eb("click_count", "+", 1),
+    }))
+    .where("id", "=", recipientId)
+    .execute();
 }
 
 export async function listProblems(database: Executor, campaignId: string) {
@@ -357,8 +426,10 @@ export async function claimRecipient(
     where id = (
       select r.id from whatsapp_campaign_recipients r
       join whatsapp_campaigns c on c.id = r.campaign_id
+      join whatsapp_templates t on t.id = c.template_id
       where r.status = 'pending' and r.due_at <= ${now}
         and c.status = 'sending' and c.deleted_at is null
+        and t.status <> 'pending'
       order by r.due_at, r.id
       limit 1
       for update of r skip locked

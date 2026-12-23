@@ -4,12 +4,15 @@
  */
 import {
   WHATSAPP_COPY_CODE_KEY,
+  whatsAppTrackedLinks,
   whatsAppVariables,
   type WhatsAppCampaignVariables,
   type WhatsAppTemplateDraft,
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
 import { toSendComponents, type WhatsAppTemplate } from "@veolms/services";
+
+import { linkPlace } from "./campaign-links.ts";
 
 /** A header file chosen for this campaign in place of the template's. */
 export interface HeaderFile {
@@ -40,6 +43,9 @@ export function campaignProblem(
   if (template.category === "authentication" || !draft) {
     return "This template can't be used for a campaign.";
   }
+  if (template.status === "rejected") {
+    return "Meta did not approve this template.";
+  }
   if (template.status !== "approved") {
     return "The template is not active yet.";
   }
@@ -47,6 +53,10 @@ export function campaignProblem(
     (variable) => !variables.values[variable.key],
   );
   if (missing) return `Fill in {{${missing.name}}}.`;
+  const loose = whatsAppTrackedLinks(draft).find(
+    (link) => !variables.links?.[link.key],
+  );
+  if (loose) return `Choose where “${loose.text}” goes.`;
   if (isMedia(draft.header.type)) {
     if (variables.headerMediaId && headerFile?.kind !== draft.header.type) {
       return "Upload the header file again.";
@@ -95,6 +105,8 @@ export function campaignMessage(
   variables: WhatsAppCampaignVariables,
   headerFile: HeaderFile | null,
   person: { name: string; academyName: string },
+  /** The end of a tracked button's address, for this person. */
+  linkToken: (place: number) => string,
 ): WhatsAppTemplate {
   const { draft } = template;
   const values = Object.fromEntries(
@@ -103,6 +115,9 @@ export function campaignMessage(
       fill(value, person),
     ]),
   );
+  for (const link of whatsAppTrackedLinks(draft)) {
+    values[link.key] = linkToken(linkPlace(link.key));
+  }
   const own = "mediaId" in draft.header ? draft.header : null;
   return {
     name: template.name,

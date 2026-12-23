@@ -170,6 +170,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   const actions = [
     ["duplicate", "duplicateWhatsAppCampaign", "Copy to a new draft"],
     ["send", "sendWhatsAppCampaign", "Send now"],
+    ["unschedule", "unscheduleWhatsAppCampaign", "Back to a draft, to edit"],
     ["pause", "pauseWhatsAppCampaign", "Pause"],
     ["resume", "resumeWhatsAppCampaign", "Resume"],
     ["cancel", "cancelWhatsAppCampaign", "Cancel"],

@@ -32,6 +32,7 @@ import {
   type CampaignTemplate,
   type HeaderFile,
 } from "./campaign-message.ts";
+import { createLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
 import type { CampaignRow } from "./campaigns.repository.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
@@ -50,6 +51,7 @@ const NO_COUNTS: WhatsAppCampaignCounts = {
   sent: 0,
   delivered: 0,
   read: 0,
+  clicked: 0,
   replied: 0,
   failed: 0,
   skipped: 0,
@@ -326,6 +328,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
         name: person.display_name ?? "",
         academyName: await repository.findAcademyName(database),
       },
+      (place) => createLinkToken({ kind: "test", id, place }),
     );
     const result = await context.services.whatsapp.sendTemplate(
       person.phone_no,
@@ -405,6 +408,17 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     return await get(id);
   }
 
+  /** Back to a draft, to change what it says or who gets it. */
+  async function unschedule(id: string) {
+    const row = await required(id);
+    await change(id, row.started_at ? ["scheduled"] : ["scheduled", "paused"], {
+      status: "draft",
+      scheduled_at: null,
+      pause_reason: null,
+    });
+    return await get(id);
+  }
+
   async function pause(id: string) {
     await required(id);
     await change(id, ["scheduled", "sending"], {
@@ -447,6 +461,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
   async function report(id: string): Promise<WhatsAppCampaignReportResponse> {
     return {
       campaign: await get(id),
+      sales: await repository.salesFor(database, id),
       problems: await repository.listProblems(database, id),
     };
   }
@@ -474,7 +489,8 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
         reason: row.last_error,
         sentAt: iso(row.sent_at),
         deliveredAt: iso(row.delivered_at),
-        readAt: iso(row.read_at),
+        readAt: iso(row.read_at ?? row.clicked_at),
+        clickedAt: iso(row.clicked_at),
         repliedAt: iso(row.replied_at),
         stoppedAt: iso(row.stopped_at),
       })),
@@ -509,6 +525,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     test,
     schedule,
     sendNow,
+    unschedule,
     pause,
     resume,
     cancel,
