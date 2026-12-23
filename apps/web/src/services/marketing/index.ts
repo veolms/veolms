@@ -5,6 +5,7 @@ export {
   useMarketingAudienceOptions,
   useMarketingAutomations,
   useMarketingEmail,
+  emailRefreshMs,
   useMarketingEmails,
   useMarketingLeads,
   useMarketingOverview,

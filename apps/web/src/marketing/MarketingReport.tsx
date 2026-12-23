@@ -6,6 +6,7 @@ import {
 } from "@veolms/contracts";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import {
+  emailRefreshMs,
   useMarketingRecipients,
   useMarketingReport,
 } from "../services/marketing";
@@ -73,10 +74,10 @@ export function MarketingReport({
   /** "Resend to people who didn't open", beside the heading. */
   action?: React.ReactNode;
 }) {
-  const live = email.status === "sending" || email.status === "active";
-  const report = useMarketingReport(email.id, { live });
+  const refreshMs = emailRefreshMs(email);
+  const report = useMarketingReport(email.id, { refreshMs });
   const [filter, setFilter] = useState<MarketingRecipientFilter>("all");
-  const recipients = useMarketingRecipients(email.id, filter, { live });
+  const recipients = useMarketingRecipients(email.id, filter, { refreshMs });
   const people =
     recipients.data?.pages.flatMap((page) => page.recipients) ?? [];
   const stats = report.data?.stats ?? email.stats;

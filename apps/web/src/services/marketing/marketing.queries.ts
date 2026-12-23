@@ -67,15 +67,32 @@ export function useMarketingEmail(
   });
 }
 
+/** For a day after an email, people still open it and click. */
+const ANSWERS_REFRESH_MS = 20_000;
+const ANSWERS_FOR_MS = 24 * 60 * 60 * 1_000;
+
+/** How often an email's numbers change by themselves. */
+export function emailRefreshMs(
+  email: Pick<MarketingEmail, "status" | "startedAt" | "finishedAt">,
+): number | false {
+  if (email.status === "sending" || email.status === "active") {
+    return SENDING_REFRESH_MS;
+  }
+  const last = email.finishedAt ?? email.startedAt;
+  return last && Date.now() - new Date(last).getTime() < ANSWERS_FOR_MS
+    ? ANSWERS_REFRESH_MS
+    : false;
+}
+
 export function useMarketingReport(
   id: string | null,
-  options?: { enabled?: boolean; live?: boolean },
+  options?: { enabled?: boolean; refreshMs?: number | false },
 ) {
   return useQuery<MarketingReport, ApiError>({
     queryKey: marketingKeys.report(id ?? ""),
     queryFn: () => marketingService.report(id!),
     enabled: Boolean(id) && (options?.enabled ?? true),
-    refetchInterval: options?.live ? SENDING_REFRESH_MS : false,
+    refetchInterval: options?.refreshMs ?? false,
   });
 }
 
@@ -83,7 +100,7 @@ export function useMarketingReport(
 export function useMarketingRecipients(
   id: string | null,
   filter: MarketingRecipientFilter,
-  options?: { enabled?: boolean; live?: boolean },
+  options?: { enabled?: boolean; refreshMs?: number | false },
 ) {
   return useInfiniteQuery({
     queryKey: marketingKeys.recipients(id ?? "", filter),
@@ -94,7 +111,11 @@ export function useMarketingRecipients(
       pages.length * last.pageSize < last.total ? pages.length + 1 : undefined,
     enabled: Boolean(id) && (options?.enabled ?? true),
     placeholderData: keepPreviousData,
-    refetchInterval: options?.live ? SENDING_REFRESH_MS : false,
+    // A list scrolled far is not read again and again.
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 0) > 4
+        ? false
+        : (options?.refreshMs ?? false),
   });
 }
 
