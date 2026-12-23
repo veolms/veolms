@@ -18,6 +18,7 @@ import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/ful
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
+import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
 import { createMediaService } from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
@@ -798,6 +799,12 @@ function startInlineNotificationLoop(
     email: services.email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email: services.email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,

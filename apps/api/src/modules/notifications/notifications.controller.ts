@@ -21,6 +21,11 @@ import {
   unsubscribeGroupLabel,
 } from "./email-unsubscribe.ts";
 import type { NotificationService } from "./notifications.service.ts";
+import type { DatabaseExecutor } from "@veolms/database";
+import {
+  recordUnsubscribe as recordMarketingUnsubscribeRow,
+  type RecipientRef,
+} from "../marketing/marketing.repository.ts";
 
 /**
  * The quiet-hours state belongs to one account. The web sends the account
@@ -48,8 +53,11 @@ function assertQuietHoursAccount(request: FastifyRequest): void {
 export function createNotificationController({
   service,
   stream,
+  database,
 }: {
   service: NotificationService;
+  /** For counting a marketing email's unsubscribes; absent, they are not counted. */
+  database?: DatabaseExecutor;
   stream: {
     hub: NotificationStreamHub;
     enabled: boolean;
@@ -58,6 +66,14 @@ export function createNotificationController({
   };
 }) {
   const streamHandler = createNotificationStreamHandler(stream);
+
+  async function recordMarketingUnsubscribe(
+    executor: DatabaseExecutor | undefined,
+    ref: RecipientRef,
+    userId: string,
+  ) {
+    if (executor) await recordMarketingUnsubscribeRow(executor, ref, userId);
+  }
 
   async function streamChanges(request: FastifyRequest, reply: FastifyReply) {
     await streamHandler(request, reply);
@@ -162,10 +178,27 @@ export function createNotificationController({
   }
 
   async function unsubscribe(
-    request: FastifyRequest<{ Params: EmailUnsubscribeParams }>,
+    request: FastifyRequest<{
+      Params: EmailUnsubscribeParams;
+      Querystring: { m?: string | undefined; r?: string | undefined };
+    }>,
     reply: FastifyReply,
   ) {
     const result = await service.unsubscribeByToken(request.params.token);
+    // From a marketing email: its report counts the unsubscribe.
+    const claims = result ? readUnsubscribeToken(request.params.token) : null;
+    const { m, r } = request.query;
+    const ref: RecipientRef | null = r
+      ? { recipientId: r }
+      : m
+        ? { emailId: m, userId: claims?.userId ?? "" }
+        : null;
+    if (claims && result?.group === "marketing" && ref) {
+      await recordMarketingUnsubscribe(database, ref, claims.userId).catch(
+        (error: unknown) =>
+          request.log.warn({ err: error }, "Marketing unsubscribe not counted"),
+      );
+    }
     if ((request.headers.accept ?? "").includes("text/html")) {
       // The page's own button: back to the page, which now confirms (or,
       // for a bad link, says so).
