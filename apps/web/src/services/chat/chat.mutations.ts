@@ -96,6 +96,28 @@ export function usePinMessage() {
 export function useReactToMessage() {
   const client = useQueryClient();
   const apply = useMessageResult();
+  /** Takes your `from` off the message in the open chat and puts `to` on it. */
+  const swap = (
+    v: { roomId: string; seq: number },
+    from: string | null,
+    to: string | null,
+  ) =>
+    client.setQueryData<ChatThread>(chatKeys.messages(v.roomId), (thread) => {
+      if (!thread) return thread;
+      return {
+        ...thread,
+        messages: thread.messages.map((m) => {
+          if (m.seq !== v.seq) return m;
+          const reactions = { ...m.reactions };
+          if (from) {
+            reactions[from] = (reactions[from] ?? 1) - 1;
+            if (reactions[from]! <= 0) delete reactions[from];
+          }
+          if (to) reactions[to] = (reactions[to] ?? 0) + 1;
+          return { ...m, reactions };
+        }),
+      };
+    });
   return useMutation({
     mutationFn: (v: {
       roomId: string;
@@ -105,22 +127,11 @@ export function useReactToMessage() {
     }) => chatService.react(v.roomId, v.seq, v.emoji),
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
-      client.setQueryData<ChatThread>(chatKeys.messages(v.roomId), (thread) => {
-        if (!thread) return thread;
-        return {
-          ...thread,
-          messages: thread.messages.map((m) => {
-            if (m.seq !== v.seq) return m;
-            const reactions = { ...m.reactions };
-            if (v.previous) {
-              reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
-              if (reactions[v.previous]! <= 0) delete reactions[v.previous];
-            }
-            if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
-            return { ...m, reactions };
-          }),
-        };
-      });
+      swap(v, v.previous, v.emoji);
+    },
+    // Refused (muted, offline): it did not happen, so it must not stay.
+    onError: (_error, v) => {
+      swap(v, v.emoji, v.previous);
     },
     onSuccess: ({ message }) => {
       apply(message);

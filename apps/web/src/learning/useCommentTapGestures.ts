@@ -11,7 +11,12 @@ const TAP_SLOP_PX = 24;
  * button itself), a menu, a field, the editor or a picture is not a like.
  */
 const INTERACTIVE =
-  "a, button, input, textarea, select, summary, label, video, audio, img, [role=button], [role=menuitem], [role=link], [role=tab], [role=checkbox], [role=radio], [role=switch], [contenteditable=true], .cm-editor, [data-no-tap-gesture]";
+  "a, button, input, textarea, select, summary, label, video, audio, img, [role=button], [role=menuitem], [role=link], [role=tab], [role=checkbox], [role=radio], [role=switch], [role=slider], [contenteditable=true], .cm-editor, [data-no-tap-gesture]";
+
+export interface TapPoint {
+  x: number;
+  y: number;
+}
 
 /** Marks the element a gesture belongs to, so a reply inside a comment is its own. */
 export const TAP_GESTURE_ATTRIBUTE = "data-tap-gesture";
@@ -27,11 +32,17 @@ export const TAP_GESTURE_ATTRIBUTE = "data-tap-gesture";
  * A double tap waits a moment for a third, so a triple tap does not like
  * the comment on the way. The page does not zoom on a double tap
  * (`touch-action: manipulation`), and a double-click does not select a word.
+ *
+ * A chat message gives `onDoubleTap` instead: it acts at the second tap,
+ * with no third to wait for.
  */
 export function useCommentTapGestures({
   onOpenThread,
+  onDoubleTap,
   enabled = true,
 }: {
+  /** What a double tap does in place of pressing the comment's like button. */
+  onDoubleTap?: (point: TapPoint) => void;
   /** What a triple tap does; without it a triple tap does nothing. */
   onOpenThread?: () => void;
   enabled?: boolean;
@@ -85,6 +96,11 @@ export function useCommentTapGestures({
     if (count === 2) {
       const container = event.currentTarget;
       const point = { x: event.clientX, y: event.clientY };
+      if (onDoubleTap) {
+        taps.current.count = 0;
+        onDoubleTap(point);
+        return;
+      }
       window.clearTimeout(likeTimer.current);
       likeTimer.current = window.setTimeout(
         () => pressLike(container, point),
@@ -131,7 +147,12 @@ function pressLike(container: HTMLElement, point: { x: number; y: number }) {
 
 function popLike(button: HTMLElement, point: { x: number; y: number }) {
   const icon = button.querySelector("svg");
-  if (!icon || prefersReducedMotion()) return;
+  if (icon) popLikeIcon(icon, point);
+}
+
+/** A copy of `icon` pops up at the tap and fades. */
+export function popLikeIcon(icon: SVGElement, point: TapPoint) {
+  if (prefersReducedMotion()) return;
   const burst = icon.cloneNode(true) as SVGElement;
   const size = 44;
   burst.setAttribute("width", String(size));
