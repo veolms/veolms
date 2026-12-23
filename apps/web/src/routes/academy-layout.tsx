@@ -30,6 +30,7 @@ import { getStudentCatalogueEnrollmentFilterFromPath } from "../courses/catalogu
 import { authKeys, useCurrentUser, useSignOut } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
 import { queryClient } from "../lib/query-client";
+import { takeWaitingBuild } from "../lib/chunk-reload";
 import type { LearningCourse } from "../StudentPages";
 import {
   getLearningReturnLocation,
@@ -1389,6 +1390,12 @@ export default function AcademyLayout() {
       closedLessonPathRef.current = active.lessonPath;
     }
     dropPersistentPlayer();
+    // No lesson is open now: a build that was waiting for that is taken
+    // here, once the player has left the page. Without this a learner who
+    // goes from lesson to lesson keeps the old player for days.
+    if (!isLearningRoutePath(renderedLocationPathRef.current)) {
+      window.setTimeout(takeWaitingBuild, 0);
+    }
   }, [dropPersistentPlayer]);
 
   /**

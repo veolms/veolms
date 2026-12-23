@@ -4,14 +4,21 @@
  * back through a black screen. A lesson that was left, and anything typed,
  * now stays as it is.
  *
- * A lesson opened and not played yet (from a mention, say) stays too.
+ * A lesson opened and not played yet (from a mention, say) stays too. The
+ * build that had to wait is taken once the small player is closed.
  *
  * As in 72, the page dispatches what the browser reports for a missing file.
  */
 import type { Page } from "@playwright/test";
 
 import { PORTS } from "./support/ports";
-import { expect, expectVideoToPlay, openLesson, test } from "./support/test";
+import {
+  expect,
+  expectVideoToPlay,
+  openCoursePage,
+  openLesson,
+  test,
+} from "./support/test";
 
 const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
@@ -128,4 +135,32 @@ test("a comment being written is not lost to a release", async ({
 
   expect(await isSameDocument(page)).toBe(true);
   await expect(editor).toContainText("Half a sentence");
+});
+
+test("the new build is taken once the small player is closed", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("updater");
+  await academy.giveCourse(learner, course);
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Start Learning" }).first().click();
+  await expectVideoToPlay(page);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await setOutOfSight(page, true);
+  await setOutOfSight(page, false);
+  // Refused while the lesson is open: the build waits.
+  await loseAFile(page);
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.locator("[data-learning-mini-player]");
+  await expect(small).toBeVisible();
+  expect(await isSameDocument(page)).toBe(true);
+
+  const reloaded = page.waitForEvent("load");
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+
+  await reloaded;
+  expect(await isSameDocument(page)).toBe(false);
 });
