@@ -6,6 +6,7 @@ import {
   optionalNotificationGroupOf,
   type OptionalNotificationGroup,
 } from "@veolms/contracts";
+import { siteApiUrl } from "@veolms/config";
 import { escapeHtml, type EmailContent } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
@@ -94,10 +95,8 @@ function unsubscribeSecret(): string {
 }
 
 /** Where the API answers, for links that must reach the API itself. */
-function apiBaseUrl(): string {
-  const base =
-    config.EMAIL_API_URL ?? new URL("/api", config.WEB_URL).toString();
-  return base.replace(/\/+$/, "");
+export function apiBaseUrl(): string {
+  return siteApiUrl(config);
 }
 
 /**
