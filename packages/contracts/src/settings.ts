@@ -90,6 +90,63 @@ export type SettingsJsonSchemaResponse = z.infer<
 let cached: Record<string, unknown> | undefined;
 
 /** The settings.json schema, generated from the schema used to parse it. */
+export const settingsRevisionSummarySchema = z.strictObject({
+  id: z.string().uuid(),
+  sequence: z.number().int().positive(),
+  displayName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  themeName: z.string(),
+  availableModes: z.array(z.enum(["light", "dark"])).min(1),
+});
+
+export const settingsRevisionParamsSchema = z.strictObject({
+  id: z.string().uuid(),
+});
+
+export type SettingsRevisionParams = z.infer<
+  typeof settingsRevisionParamsSchema
+>;
+
+export const renameSettingsRevisionRequestSchema = z.strictObject({
+  name: z.string().max(80),
+});
+
+export type RenameSettingsRevisionRequest = z.infer<
+  typeof renameSettingsRevisionRequestSchema
+>;
+
+export type SettingsRevisionSummary = z.infer<
+  typeof settingsRevisionSummarySchema
+>;
+
+export const settingsRevisionRecordSchema = z.strictObject({
+  id: z.string().uuid(),
+  sequence: z.number().int().positive(),
+  settings: settingsDocumentSchema,
+  settingsVersion: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+});
+
+export type SettingsRevisionRecord = z.infer<
+  typeof settingsRevisionRecordSchema
+>;
+
+export const settingsRevisionListResponseSchema = z.strictObject({
+  revisions: z.array(settingsRevisionSummarySchema),
+});
+
+export type SettingsRevisionListResponse = z.infer<
+  typeof settingsRevisionListResponseSchema
+>;
+
+export const settingsRevisionDetailResponseSchema = z.strictObject({
+  revision: settingsRevisionRecordSchema,
+});
+
+export type SettingsRevisionDetailResponse = z.infer<
+  typeof settingsRevisionDetailResponseSchema
+>;
+
 export function getSettingsJsonSchema(): Record<string, unknown> {
   if (cached) return cached;
   const generated = z.toJSONSchema(settingsDocumentSchema, {

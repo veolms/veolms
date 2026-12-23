@@ -3,6 +3,7 @@ import type {
   CreateSettingsRequest,
   SettingsRecord,
   SettingsResponse,
+  SettingsRevisionSummary,
   UpdateSettingsRequest,
 } from "@veolms/contracts";
 
@@ -70,6 +71,58 @@ export function useCreateSettings() {
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
       publishSettingsRecord(queryClient, variables.accountId, record);
+    },
+  });
+}
+
+/** Applies settings.json and records a revision when the effective theme changes. */
+export function useApplySettings() {
+  const queryClient = useQueryClient();
+  return useMutation<SettingsRecord, ApiError, UpdateSettingsVariables>({
+    mutationFn: async ({ accountId, revision, settings }) => {
+      if (!accountId || activeAccountId() !== accountId) {
+        throw new Error(
+          "The active account changed before settings.json was saved.",
+        );
+      }
+      return settingsService.apply(accountId, revision, settings);
+    },
+    onSuccess: (record, variables) => {
+      if (activeAccountId() !== variables.accountId) return;
+      publishSettingsRecord(queryClient, variables.accountId, record);
+      queryClient.invalidateQueries({
+        queryKey: settingsKeys.revisions(variables.accountId),
+      });
+    },
+  });
+}
+
+interface RenameSettingsRevisionVariables {
+  accountId: string | null;
+  revisionId: string;
+  name: string;
+}
+
+export function useRenameSettingsRevision() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    SettingsRevisionSummary,
+    ApiError,
+    RenameSettingsRevisionVariables
+  >({
+    mutationFn: async ({ accountId, revisionId, name }) => {
+      if (!accountId || activeAccountId() !== accountId) {
+        throw new Error(
+          "The active account changed before the revision was renamed.",
+        );
+      }
+      return settingsService.renameRevision(accountId, revisionId, name);
+    },
+    onSuccess: (_result, variables) => {
+      if (activeAccountId() !== variables.accountId) return;
+      queryClient.invalidateQueries({
+        queryKey: settingsKeys.revisions(variables.accountId),
+      });
     },
   });
 }

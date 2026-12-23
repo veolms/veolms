@@ -7,6 +7,9 @@ import {
   type SettingsDocument,
   type SettingsRecord,
   type SettingsResponse,
+  type SettingsRevisionDetailResponse,
+  type SettingsRevisionListResponse,
+  type SettingsRevisionSummary,
   type ValidationIssue,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
@@ -236,6 +239,24 @@ export interface SettingsServiceOptions {
 }
 
 /**
+ * Converts a value to JSON with every object key in a stable order. JSONB
+ * does not preserve the key order a document was written with, so comparing
+ * serialized documents without this would treat an equal palette as changed.
+ */
+function canonicalJson(value: unknown): string {
+  function normalize(current: unknown): unknown {
+    if (Array.isArray(current)) return current.map(normalize);
+    if (current === null || typeof current !== "object") return current;
+    return Object.fromEntries(
+      Object.entries(current)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, child]) => [key, normalize(child)]),
+    );
+  }
+  return JSON.stringify(normalize(value));
+}
+
+/**
  * A learner's settings.json. Every operation takes the owner's id from the
  * session, and the repository's queries include it, so one learner's file
  * can never be read or changed by another.
@@ -246,16 +267,33 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
     return { settings: row ? toSettingsRecord(row) : null };
   }
 
+  function effectiveThemeConfig(settings: SettingsDocument): string {
+    const theme = settings.methods.theme;
+    return canonicalJson({
+      modes: Object.keys(theme.tokens).sort(),
+      tokens: theme.tokens,
+    });
+  }
+
   async function create(
     ownerId: string,
     input: unknown,
   ): Promise<SettingsRecord> {
     const settings = parseSettingsDocument(input);
     try {
-      const row = await repository.insertSettings(database, {
-        ownerId,
-        settings,
-        settingsVersion: settings.settingsVersion,
+      const row = await database.transaction().execute(async (trx) => {
+        const inserted = await repository.insertSettings(trx, {
+          ownerId,
+          settings,
+          settingsVersion: settings.settingsVersion,
+        });
+        await repository.insertSettingsRevision(trx, {
+          ownerId,
+          sequence: 1,
+          settings,
+          settingsVersion: settings.settingsVersion,
+        });
+        return inserted;
       });
       return toSettingsRecord(row);
     } catch (error) {
@@ -263,6 +301,133 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
       if (isCheckViolation(error)) throw invalidStoredDocument();
       throw error;
     }
+  }
+
+  async function apply(
+    ownerId: string,
+    expectedRevision: number,
+    input: unknown,
+  ): Promise<SettingsRecord> {
+    const settings = parseSettingsDocument(input);
+    try {
+      const row = await database.transaction().execute(async (trx) => {
+        const locked = await repository.lockSettings(trx, ownerId);
+        if (!locked) throw settingsNotFound();
+        if (locked.revision !== expectedRevision) throw revisionConflict();
+
+        const effectiveChanged =
+          effectiveThemeConfig(locked.settings as SettingsDocument) !==
+          effectiveThemeConfig(settings);
+
+        const updated = await repository.updateSettings(trx, {
+          ownerId,
+          expectedRevision,
+          settings,
+          settingsVersion: settings.settingsVersion,
+        });
+        if (!updated) {
+          const stillThere = await repository.findSettings(trx, ownerId);
+          if (!stillThere) throw settingsNotFound();
+          throw revisionConflict();
+        }
+
+        if (effectiveChanged) {
+          const sequence = await repository.findNextSettingsRevisionSequence(
+            trx,
+            ownerId,
+          );
+          await repository.insertSettingsRevision(trx, {
+            ownerId,
+            sequence,
+            settings,
+            settingsVersion: settings.settingsVersion,
+          });
+        }
+        return updated;
+      });
+      return toSettingsRecord(row);
+    } catch (error) {
+      if (isCheckViolation(error)) throw invalidStoredDocument();
+      throw error;
+    }
+  }
+
+  async function listSettingsRevisions(
+    ownerId: string,
+  ): Promise<SettingsRevisionListResponse> {
+    const rows = await repository.listSettingsRevisions(database, ownerId);
+    return {
+      revisions: rows.map((row) => {
+        const settings = row.settings as SettingsDocument;
+        const theme = settings.methods.theme;
+        return {
+          id: row.id,
+          sequence: row.sequence,
+          displayName: row.display_name,
+          createdAt: row.created_at.toISOString(),
+          themeName: theme.name,
+          availableModes: Object.keys(theme.tokens) as Array<"light" | "dark">,
+        };
+      }),
+    };
+  }
+
+  async function renameSettingsRevision(
+    ownerId: string,
+    revisionId: string,
+    name: string,
+  ): Promise<SettingsRevisionSummary> {
+    const trimmed = name.trim();
+    const displayName = trimmed.length === 0 ? null : trimmed;
+    const row = await repository.renameSettingsRevision(database, {
+      ownerId,
+      revisionId,
+      displayName,
+    });
+    if (!row) {
+      throw new AppError(
+        404,
+        "SETTINGS_REVISION_NOT_FOUND",
+        "That settings revision does not exist for this account.",
+      );
+    }
+    const settings = row.settings as SettingsDocument;
+    const theme = settings.methods.theme;
+    return {
+      id: row.id,
+      sequence: row.sequence,
+      displayName: row.display_name,
+      createdAt: row.created_at.toISOString(),
+      themeName: theme.name,
+      availableModes: Object.keys(theme.tokens) as Array<"light" | "dark">,
+    };
+  }
+
+  async function getSettingsRevision(
+    ownerId: string,
+    revisionId: string,
+  ): Promise<SettingsRevisionDetailResponse> {
+    const row = await repository.findSettingsRevision(
+      database,
+      ownerId,
+      revisionId,
+    );
+    if (!row) {
+      throw new AppError(
+        404,
+        "SETTINGS_REVISION_NOT_FOUND",
+        "That settings revision does not exist for this account.",
+      );
+    }
+    return {
+      revision: {
+        id: row.id,
+        sequence: row.sequence,
+        settings: row.settings as SettingsDocument,
+        settingsVersion: row.settings_version,
+        createdAt: row.created_at.toISOString(),
+      },
+    };
   }
 
   async function update(
@@ -299,7 +464,15 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
     return toSettingsRecord(row);
   }
 
-  return { get, create, update };
+  return {
+    get,
+    create,
+    update,
+    apply,
+    listSettingsRevisions,
+    getSettingsRevision,
+    renameSettingsRevision,
+  };
 }
 
 export type SettingsService = ReturnType<typeof createSettingsService>;

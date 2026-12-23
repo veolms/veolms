@@ -13,6 +13,7 @@ import type { ChangeEvent, DragEvent, MouseEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BracketsCurlyIcon as BracketsCurly } from "@phosphor-icons/react/BracketsCurly";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockCounterClockwiseIcon as HistoryIcon } from "@phosphor-icons/react/ClockCounterClockwise";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -26,14 +27,18 @@ import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { formatExactTime } from "../lib/timeAgo";
 import {
   claimSettingsWriteIntent,
   settingsKeys,
   shouldPublishSettingsRecord,
+  useApplySettings,
   useCreateSettings,
+  useRenameSettingsRevision,
   useSettings,
   useSettingsAccountId,
-  useUpdateSettings,
+  useSettingsRevision,
+  useSettingsRevisions,
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
@@ -68,6 +73,18 @@ const SETTINGS_THEME_NAME = "My theme";
 
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
+
+interface RevertRequest {
+  id: number;
+  accountId: string | null;
+  revisionId: string;
+  draftGeneration: number;
+}
+
+interface RenameEdit {
+  id: number;
+  accountId: string | null;
+}
 
 function activeAccountId(): string | null {
   return authStore.getState().user?.id ?? null;
@@ -113,9 +130,27 @@ export default function SettingsJsonEditor({
   const activeTheme = useActiveCustomTheme();
   const queryClient = useQueryClient();
   const record = settingsQuery.data?.settings ?? null;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(
+    null,
+  );
+  const [editingRevisionId, setEditingRevisionId] = useState<string | null>(
+    null,
+  );
+  const [editingName, setEditingName] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [revertingRevisionId, setRevertingRevisionId] = useState<string | null>(
+    null,
+  );
+  const revisionsQuery = useSettingsRevisions(historyOpen);
+  const revisionDetailQuery = useSettingsRevision(
+    selectedRevisionId,
+    Boolean(selectedRevisionId),
+  );
 
   const createSettings = useCreateSettings();
-  const updateSettings = useUpdateSettings();
+  const applySettings = useApplySettings();
+  const renameSettingsRevision = useRenameSettingsRevision();
 
   const [text, setText] = useState("");
   const [savedText, setSavedText] = useState("");
@@ -156,6 +191,10 @@ export default function SettingsJsonEditor({
   // Bumped by every draft change (typing, import, load) so an async file read
   // that finishes later cannot replace a newer document.
   const draftGenerationRef = useRef(0);
+  const revertRequestRef = useRef<RevertRequest | null>(null);
+  const revertRequestIdRef = useRef(0);
+  const renameEditRef = useRef<RenameEdit | null>(null);
+  const renameEditIdRef = useRef(0);
   // The latest values, for async callbacks that must not compare against the
   // render that started them (a save can finish after more typing).
   const textRef = useRef(text);
@@ -169,6 +208,31 @@ export default function SettingsJsonEditor({
     return (
       activeAccountId() === forAccount && accountIdRef.current === forAccount
     );
+  }, []);
+
+  const clearRevertRequest = useCallback((request?: RevertRequest) => {
+    if (request && revertRequestRef.current?.id !== request.id) return;
+    revertRequestRef.current = null;
+    setSelectedRevisionId(null);
+    setRevertingRevisionId(null);
+  }, []);
+
+  const invalidateRevertRequest = useCallback(() => {
+    const request = revertRequestRef.current;
+    if (request) {
+      void queryClient.cancelQueries({
+        queryKey: settingsKeys.revision(request.accountId, request.revisionId),
+      });
+    }
+    clearRevertRequest();
+  }, [clearRevertRequest, queryClient]);
+
+  const clearRenameEdit = useCallback(() => {
+    renameEditIdRef.current += 1;
+    renameEditRef.current = null;
+    setEditingRevisionId(null);
+    setEditingName("");
+    setRenameError(null);
   }, []);
 
   const loadThemeDocument = useCallback(
@@ -234,20 +298,41 @@ export default function SettingsJsonEditor({
     textRef.current = "";
     savedTextRef.current = "";
     loadedKeyRef.current = null;
+    invalidateRevertRequest();
     replaceExternalText("");
     setSavedText("");
     setLoadedKey(null);
     setBaseRevision(null);
     setNotice(null);
     setActionError(null);
+    setSelectedRevisionId(null);
+    clearRenameEdit();
+    setRevertingRevisionId(null);
     setBaseLoading(false);
     setBaseError(null);
     setBaseAttempt(0);
     setRevealRequest(0);
     setDragActive(false);
     createSettings.reset();
-    updateSettings.reset();
-  }, [accountScopeToken, createSettings, replaceExternalText, updateSettings]);
+    applySettings.reset();
+    renameSettingsRevision.reset();
+  }, [
+    accountScopeToken,
+    applySettings,
+    clearRenameEdit,
+    createSettings,
+    invalidateRevertRequest,
+    renameSettingsRevision,
+    replaceExternalText,
+  ]);
+
+  // Closing history cancels a revision request that is still in flight, so
+  // its late answer cannot replace a draft made after the panel closed.
+  useEffect(() => {
+    if (historyOpen) return;
+    invalidateRevertRequest();
+    clearRenameEdit();
+  }, [clearRenameEdit, historyOpen, invalidateRevertRequest]);
 
   // A saved document arrives after the first read. Load it once per account;
   // a background revision change must not discard what is being typed.
@@ -363,7 +448,72 @@ export default function SettingsJsonEditor({
   const dirty = loadedForAccount && text !== savedText;
   const isValid = parse?.status === "valid";
   const isActive = Boolean(record && activeTheme);
-  const isSaving = createSettings.isPending || updateSettings.isPending;
+  const isSaving = createSettings.isPending || applySettings.isPending;
+
+  const loadHistoricalRevision = useCallback(
+    (document: ThemeDocument, sequence: number) => {
+      const next = serializeSettingsDraft(themeToDraft(document));
+      draftGenerationRef.current += 1;
+      textRef.current = next;
+      replaceExternalText(next);
+      setNotice(
+        `Revision ${sequence} loaded. Review the theme and click Apply to restore it.`,
+      );
+      setActionError(null);
+    },
+    [replaceExternalText],
+  );
+
+  useEffect(() => {
+    if (!selectedRevisionId) return;
+    const request = revertRequestRef.current;
+    if (!request || request.revisionId !== selectedRevisionId) return;
+    const detail = revisionDetailQuery.data?.revision;
+    if (!detail || detail.id !== request.revisionId) return;
+    const sameRequest =
+      revertRequestRef.current?.id === request.id &&
+      isCurrentAccount(request.accountId) &&
+      draftGenerationRef.current === request.draftGeneration;
+    clearRevertRequest(request);
+    if (!sameRequest) return;
+    loadHistoricalRevision(detail.settings.methods.theme, detail.sequence);
+  }, [
+    clearRevertRequest,
+    isCurrentAccount,
+    loadHistoricalRevision,
+    revisionDetailQuery.data,
+    selectedRevisionId,
+  ]);
+
+  useEffect(() => {
+    if (
+      !selectedRevisionId ||
+      !revisionDetailQuery.isError ||
+      revisionDetailQuery.isFetching
+    ) {
+      return;
+    }
+    const request = revertRequestRef.current;
+    if (!request || request.revisionId !== selectedRevisionId) return;
+    const sameRequest =
+      revertRequestRef.current?.id === request.id &&
+      isCurrentAccount(request.accountId) &&
+      draftGenerationRef.current === request.draftGeneration;
+    if (sameRequest) {
+      setActionError(
+        revisionDetailQuery.error?.message ??
+          "Could not restore that revision.",
+      );
+    }
+    clearRevertRequest(request);
+  }, [
+    clearRevertRequest,
+    isCurrentAccount,
+    revisionDetailQuery.error,
+    revisionDetailQuery.isError,
+    revisionDetailQuery.isFetching,
+    selectedRevisionId,
+  ]);
   const problemCount = parse?.status === "invalid" ? parse.issues.length : 0;
 
   const reloadLatest = async () => {
@@ -481,12 +631,9 @@ export default function SettingsJsonEditor({
     };
 
     if (record) {
-      updateSettings.mutate(
+      applySettings.mutate(
         {
           accountId: initiatingAccount,
-          // The revision the loaded draft was based on, not whatever a
-          // background read has since brought in: a newer server revision
-          // must answer 409 instead of being overwritten.
           revision: baseRevision ?? record.revision,
           settings: document,
         },
@@ -634,6 +781,50 @@ export default function SettingsJsonEditor({
     if (file) void loadSettingsFile(file);
   };
 
+  const beginRevisionRename = (
+    revisionId: string,
+    displayName: string | null,
+    sequence: number,
+  ) => {
+    renameEditIdRef.current += 1;
+    renameEditRef.current = {
+      id: renameEditIdRef.current,
+      accountId: accountIdRef.current,
+    };
+    setEditingRevisionId(revisionId);
+    setEditingName(displayName ?? `Revision ${sequence}`);
+    setRenameError(null);
+  };
+
+  const submitRevisionRename = (revisionId: string) => {
+    if (renameSettingsRevision.isPending) return;
+    const edit = renameEditRef.current;
+    const requestAccount = accountIdRef.current;
+    if (
+      !edit ||
+      edit.accountId !== requestAccount ||
+      editingRevisionId !== revisionId
+    ) {
+      return;
+    }
+    setRenameError(null);
+    renameSettingsRevision.mutate(
+      { accountId: requestAccount, revisionId, name: editingName },
+      {
+        onSuccess: () => {
+          if (renameEditRef.current?.id !== edit.id) return;
+          if (!isCurrentAccount(edit.accountId)) return;
+          clearRenameEdit();
+        },
+        onError: (error) => {
+          if (renameEditRef.current?.id !== edit.id) return;
+          if (!isCurrentAccount(edit.accountId)) return;
+          setRenameError(error.message);
+        },
+      },
+    );
+  };
+
   if (settingsQuery.isPending) {
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
@@ -748,6 +939,14 @@ export default function SettingsJsonEditor({
               Export
             </Button>
             <Button
+              variant="quiet"
+              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              onClick={() => setHistoryOpen(true)}
+            >
+              <HistoryIcon size={13} weight="bold" aria-hidden="true" />
+              History
+            </Button>
+            <Button
               variant="primary"
               className="h-8! px-3! text-[0.72rem]!"
               disabled={!isValid || isSaving}
@@ -820,6 +1019,143 @@ export default function SettingsJsonEditor({
           ) : null}
         </div>
       </section>
+      {historyOpen ? (
+        <aside
+          aria-label="Theme revision history"
+          className="fixed right-4 top-20 z-30 w-full max-w-md rounded-2xl border border-(--border-strong) bg-(--card-surface) p-4 shadow-(--card-shadow)"
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="m-0 text-sm font-bold text-(--text)">
+              Theme history
+            </h3>
+            <Button
+              variant="quiet"
+              className="h-7! px-2! text-[0.66rem]!"
+              onClick={() => {
+                setHistoryOpen(false);
+                invalidateRevertRequest();
+                clearRenameEdit();
+              }}
+            >
+              Close
+            </Button>
+          </div>
+          {revisionsQuery.isPending ? (
+            <p className="text-sm text-(--muted)">Loading history…</p>
+          ) : null}
+          {revisionsQuery.isError ? (
+            <p className="text-sm text-(--danger)">
+              {revisionsQuery.error.message}
+            </p>
+          ) : null}
+          {revisionsQuery.data?.revisions.length === 0 ? (
+            <p className="text-sm text-(--muted)">No revisions yet.</p>
+          ) : null}
+          <ul className="m-0 flex max-h-96 flex-col gap-2 overflow-auto p-0">
+            {(revisionsQuery.data?.revisions ?? []).map((revision) => (
+              <li key={revision.id} className="list-none">
+                <div className="rounded-xl border border-(--border) bg-(--surface-strong) p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    {editingRevisionId === revision.id ? (
+                      <input
+                        autoFocus
+                        value={editingName}
+                        onChange={(event) => setEditingName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            submitRevisionRename(revision.id);
+                          }
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            clearRenameEdit();
+                          }
+                        }}
+                        onBlur={() => {
+                          if (editingRevisionId !== revision.id) return;
+                          submitRevisionRename(revision.id);
+                        }}
+                        className="min-w-0 flex-1 rounded border border-(--border) bg-(--surface) px-2 py-1 text-sm font-bold text-(--text)"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 text-left text-sm font-bold text-(--text)"
+                        onClick={(event) => {
+                          if (event.detail !== 0) return;
+                          beginRevisionRename(
+                            revision.id,
+                            revision.displayName,
+                            revision.sequence,
+                          );
+                        }}
+                        onDoubleClick={() =>
+                          beginRevisionRename(
+                            revision.id,
+                            revision.displayName,
+                            revision.sequence,
+                          )
+                        }
+                      >
+                        {revision.displayName ??
+                          `Revision ${revision.sequence}`}
+                      </button>
+                    )}
+                    <span className="text-xs text-(--muted)">
+                      {revision.availableModes.join(", ")}
+                    </span>
+                  </div>
+                  {editingRevisionId === revision.id && renameError ? (
+                    <p
+                      role="alert"
+                      className="m-0 mt-2 text-xs font-semibold text-(--danger)"
+                    >
+                      {renameError}
+                    </p>
+                  ) : null}
+                  <p className="m-0 mt-1 text-xs text-(--muted)">
+                    {revision.themeName} · {formatExactTime(revision.createdAt)}
+                  </p>
+                  <div className="mt-3 flex justify-end">
+                    <Button
+                      variant="quiet"
+                      className="h-7! px-2! text-[0.66rem]!"
+                      disabled={revertingRevisionId === revision.id}
+                      onClick={() => {
+                        const requestAccount = accountIdRef.current;
+                        if (!requestAccount) return;
+                        if (
+                          dirty &&
+                          !window.confirm("Replace unsaved changes?")
+                        ) {
+                          return;
+                        }
+                        const request: RevertRequest = {
+                          id: ++revertRequestIdRef.current,
+                          accountId: requestAccount,
+                          revisionId: revision.id,
+                          draftGeneration: draftGenerationRef.current,
+                        };
+                        revertRequestRef.current = request;
+                        setActionError(null);
+                        setRevertingRevisionId(revision.id);
+                        setSelectedRevisionId(revision.id);
+                      }}
+                    >
+                      Revert
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {selectedRevisionId && revisionDetailQuery.isFetching ? (
+            <p className="mt-3 text-xs text-(--muted)">
+              Loading selected revision…
+            </p>
+          ) : null}
+        </aside>
+      ) : null}
     </div>
   );
 }

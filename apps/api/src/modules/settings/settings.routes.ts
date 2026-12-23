@@ -4,6 +4,11 @@ import {
   settingsJsonSchemaResponseSchema,
   settingsRecordSchema,
   settingsResponseSchema,
+  settingsRevisionDetailResponseSchema,
+  settingsRevisionListResponseSchema,
+  settingsRevisionParamsSchema,
+  settingsRevisionSummarySchema,
+  renameSettingsRevisionRequestSchema,
   themeJsonSchemaResponseSchema,
   updateSettingsRequestSchema,
 } from "@veolms/contracts";
@@ -127,6 +132,104 @@ const settingsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.update,
+  );
+
+  app.post(
+    "/settings/apply",
+    {
+      bodyLimit: SETTINGS_REQUEST_BODY_LIMIT,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      preHandler: requireAuthenticated,
+      schema: {
+        operationId: "applySettings",
+        tags: ["Settings"],
+        summary:
+          "Apply the signed-in learner's settings.json and record a revision",
+        body: updateSettingsRequestSchema,
+        response: {
+          200: jsonResponse("The applied settings.json.", settingsRecordSchema),
+          400: errorResponse("Invalid settings document"),
+          401: errorResponse("Authentication required"),
+          404: errorResponse("settings.json has not been saved"),
+          409: errorResponse("Revision conflict or account mismatch"),
+          413: errorResponse("Document too large"),
+          429: errorResponse("Too many requests"),
+        },
+      },
+    },
+    controller.apply,
+  );
+
+  app.get(
+    "/settings/revisions",
+    {
+      preHandler: requireAuthenticated,
+      schema: {
+        operationId: "listSettingsRevisions",
+        tags: ["Settings"],
+        summary: "List the signed-in learner's settings revisions",
+        response: {
+          200: jsonResponse(
+            "Revision summaries, newest first.",
+            settingsRevisionListResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          409: errorResponse("Account mismatch"),
+        },
+      },
+    },
+    controller.listRevisions,
+  );
+
+  app.get(
+    "/settings/revisions/:id",
+    {
+      preHandler: requireAuthenticated,
+      schema: {
+        operationId: "getSettingsRevision",
+        tags: ["Settings"],
+        summary: "Read one of the signed-in learner's settings revisions",
+        params: settingsRevisionParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The complete historical settings snapshot.",
+            settingsRevisionDetailResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          404: errorResponse("Revision not found"),
+          409: errorResponse("Account mismatch"),
+        },
+      },
+    },
+    controller.getRevision,
+  );
+
+  app.patch(
+    "/settings/revisions/:id",
+    {
+      bodyLimit: SETTINGS_REQUEST_BODY_LIMIT,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      preHandler: requireAuthenticated,
+      schema: {
+        operationId: "renameSettingsRevision",
+        tags: ["Settings"],
+        summary: "Rename a settings revision",
+        params: settingsRevisionParamsSchema,
+        body: renameSettingsRevisionRequestSchema,
+        response: {
+          200: jsonResponse(
+            "The renamed revision summary.",
+            settingsRevisionSummarySchema,
+          ),
+          400: errorResponse("Invalid revision name"),
+          401: errorResponse("Authentication required"),
+          404: errorResponse("Revision not found"),
+          409: errorResponse("Account mismatch"),
+          429: errorResponse("Too many requests"),
+        },
+      },
+    },
+    controller.renameRevision,
   );
 
   // Public and immutable: an editor can fetch these before signing in, and
