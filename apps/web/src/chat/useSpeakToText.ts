@@ -144,6 +144,7 @@ export function useSpeakToText({
       : recorder.state === "recording"
         ? ("recording" as const)
         : ("idle" as const),
+    starting: recorder.starting,
     elapsedMs: recorder.elapsedMs,
     levels: recorder.levels,
     start,

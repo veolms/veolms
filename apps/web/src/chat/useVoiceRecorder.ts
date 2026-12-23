@@ -58,6 +58,36 @@ function createAudioContext(): AudioContext | null {
   }
 }
 
+/** Longest wait for a microphone's first sound before recording anyway. */
+const SOUND_WAIT_MS = 1_500;
+/**
+ * Left out after it: microphones fade in, and the browser's noise
+ * suppression takes this long to learn the room. Speech it hears before
+ * that comes out about 12 dB quieter for the first half second.
+ */
+const SOUND_SETTLE_MS = 500;
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Resolves once the microphone delivers sound. A waking one sends exact
+ * zeros first, up to a second on a computer, then fades in: recorded, every
+ * voice message began silent and quiet, and the first word was lost
+ * (23 Dec 2026). A microphone that stays silent is not waited for long.
+ */
+async function soundFlows(analyser: AnalyserNode): Promise<void> {
+  const data = new Float32Array(analyser.fftSize);
+  const until = Date.now() + SOUND_WAIT_MS;
+  for (;;) {
+    analyser.getFloatTimeDomainData(data);
+    if (data.some((value) => Math.abs(value) > 0.0001)) break;
+    if (Date.now() >= until) return;
+    await pause(20);
+  }
+  await pause(SOUND_SETTLE_MS);
+}
+
 /**
  * Whether a recording starts the way its kind of file must (WebM's EBML
  * header, MP4's `ftyp` box, Ogg's `OggS`). A file that does not is never
@@ -115,6 +145,8 @@ export function useVoiceRecorder({
   const onLimitRef = useRef(onLimit);
   onLimitRef.current = onLimit;
   const [state, setState] = useState<"idle" | "recording" | "error">("idle");
+  /** The microphone was asked for and is not recording yet. */
+  const [starting, setStarting] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -200,6 +232,7 @@ export function useVoiceRecorder({
     // line for a waveform (22 Nov 2026).
     const context = createAudioContext();
     contextRef.current = context;
+    setStarting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (unmountedRef.current) {
@@ -208,6 +241,29 @@ export function useVoiceRecorder({
         return null;
       }
       streamRef.current = stream;
+      // Running for sure, and wired through to the output (silently):
+      // WebKit only processes an analyser that leads somewhere.
+      let analyser: AnalyserNode | null = null;
+      if (context) {
+        if (context.state !== "running") {
+          await context.resume().catch(() => undefined);
+        }
+        analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        const mute = context.createGain();
+        mute.gain.value = 0;
+        context.createMediaStreamSource(stream).connect(analyser);
+        analyser.connect(mute);
+        mute.connect(context.destination);
+        // "Recording" is shown, and recorded, only from here on.
+        if (context.state === "running") await soundFlows(analyser);
+      }
+      // Left, or cancelled, while it was waking: the microphone is let go.
+      if (streamRef.current !== stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (!busyRef.current) setStarting(false);
+        return null;
+      }
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(
         stream,
@@ -271,21 +327,6 @@ export function useVoiceRecorder({
         resolveRef.current = null;
       };
 
-      // Running for sure, and wired through to the output (silently):
-      // WebKit only processes an analyser that leads somewhere.
-      let analyser: AnalyserNode | null = null;
-      if (context) {
-        if (context.state !== "running") {
-          await context.resume().catch(() => undefined);
-        }
-        analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        const mute = context.createGain();
-        mute.gain.value = 0;
-        context.createMediaStreamSource(stream).connect(analyser);
-        analyser.connect(mute);
-        mute.connect(context.destination);
-      }
       const data = new Uint8Array(analyser?.fftSize ?? 512).fill(128);
       let lastSample = 0;
       let limitMet = false;
@@ -322,6 +363,7 @@ export function useVoiceRecorder({
       recorder.start(250);
       // A tab in the background draws no frames: the limit has its own timer.
       limitTimerRef.current = window.setTimeout(meetLimit, maxSeconds * 1000);
+      setStarting(false);
       setState("recording");
       frameRef.current = requestAnimationFrame(tick);
       return null;
@@ -329,6 +371,7 @@ export function useVoiceRecorder({
       cleanup();
       busyRef.current = false;
       const message = "Allow the microphone to record a voice message.";
+      setStarting(false);
       setError(message);
       setState("error");
       return message;
@@ -377,11 +420,13 @@ export function useVoiceRecorder({
     else {
       cleanup();
       busyRef.current = false;
+      setStarting(false);
     }
   }, [cleanup, release]);
 
   return {
     state,
+    starting,
     elapsedMs,
     levels,
     error,
