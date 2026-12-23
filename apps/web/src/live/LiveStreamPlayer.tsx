@@ -23,9 +23,23 @@ function secondsOf(iso: string | null): number | undefined {
 }
 
 /**
+ * The streaming engine and what feeds it, Shaka included (the engine would
+ * only fetch that on its first load).
+ */
+export async function loadLiveStreamPlayer() {
+  const [engine, source] = await Promise.all([
+    import("@veolms/video-player/shaka"),
+    import("../learning/player/lessonVideoSource"),
+  ]);
+  await engine.defaultShakaRuntimeLoader();
+  return { ...engine, ...source };
+}
+
+/**
  * The class stream for people watching (a few seconds behind the call), or
  * the replay once the class has ended. The pieces need a short-lived token
- * that is renewed while it plays. The streaming engine loads only here.
+ * that is renewed while it plays. The streaming engine loads on the class
+ * page only (see `loadLiveStreamPlayer`).
  */
 export function LiveStreamPlayer({
   stream,
@@ -75,11 +89,8 @@ export function LiveStreamPlayer({
     const load = async () => {
       setState((current) => (current === "playing" ? current : "loading"));
       try {
-        const [{ ShakaVideoEngine }, { createLearningLessonVideoSource }] =
-          await Promise.all([
-            import("@veolms/video-player/shaka"),
-            import("../learning/player/lessonVideoSource"),
-          ]);
+        const { ShakaVideoEngine, createLearningLessonVideoSource } =
+          await loadLiveStreamPlayer();
         if (cancelled) return;
         const next = new ShakaVideoEngine();
         await next.attach(video);
