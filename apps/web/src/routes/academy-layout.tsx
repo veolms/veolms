@@ -1374,6 +1374,21 @@ export default function AcademyLayout() {
   }, [persistentPlayer, playerPresentation]);
 
   /**
+   * Drops the player the shell keeps, and its "small" presentation with it.
+   * Left "small" after a close, the next lesson opened was taken for that
+   * small player expanding, and its title and discussion slid up from below.
+   */
+  const dropPersistentPlayer = useCallback(() => {
+    persistentRegistrationTokenRef.current = null;
+    persistentPlayerRef.current = null;
+    setPersistentPlayer(null);
+    restoringPlayerRef.current = false;
+    playerPresentationRef.current = "full";
+    setPlayerPresentation("full");
+    closeLearningMiniPlayerSession();
+  }, []);
+
+  /**
    * Closes the small player for good. Minimizing steps back through the
    * history, which lands a moment later (long, on a slow phone): a close in
    * that moment, with the lesson page still up, must not bring the lesson
@@ -1388,17 +1403,14 @@ export default function AcademyLayout() {
     ) {
       closedLessonPathRef.current = active.lessonPath;
     }
-    persistentRegistrationTokenRef.current = null;
-    persistentPlayerRef.current = null;
-    setPersistentPlayer(null);
-    closeLearningMiniPlayerSession();
+    dropPersistentPlayer();
     // No lesson is open now: a build that was waiting for that is taken
     // here, once the player has left the page. Without this a learner who
     // goes from lesson to lesson keeps the old player for days.
     if (!isLearningRoutePath(renderedLocationPathRef.current)) {
       window.setTimeout(takeWaitingBuild, 0);
     }
-  }, []);
+  }, [dropPersistentPlayer]);
 
   /**
    * A lesson page opened from the small player has its picture: the small
@@ -1439,16 +1451,13 @@ export default function AcademyLayout() {
   const openCourseToUnlock = useCallback(
     (courseSlug: string) => {
       if (playerPresentationRef.current === "mini") {
-        persistentRegistrationTokenRef.current = null;
-        persistentPlayerRef.current = null;
-        setPersistentPlayer(null);
-        closeLearningMiniPlayerSession();
+        dropPersistentPlayer();
       } else if (persistentPlayerRef.current) {
         closePlayerOnLeaveRef.current = true;
       }
       navigateTo(`/courses/${encodeURIComponent(courseSlug)}/overview`);
     },
-    [navigateTo],
+    [dropPersistentPlayer, navigateTo],
   );
 
   const unlockPersistentPlayerCourse = useCallback(() => {
