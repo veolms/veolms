@@ -249,8 +249,17 @@ export interface CouponCursor {
   expiresAt?: Date;
 }
 
+/**
+ * Coupons made for checkout reminders belong to one person's email and are
+ * kept out of the academy's own lists and totals.
+ */
+const NOT_A_REMINDER_COUPON = sql<boolean>`not exists (
+  select 1 from marketing_email_recipients mr where mr.coupon_id = coupons.id
+)`;
+
+/** Where every list, search, filter and total of coupons starts. */
 function scopedCoupons(database: Executor, scope: CouponScope) {
-  let query = database.selectFrom("coupons");
+  let query = database.selectFrom("coupons").where(NOT_A_REMINDER_COUPON);
   if (scope.createdBy) {
     query = query.where("created_by", "=", scope.createdBy);
   }

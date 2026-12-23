@@ -2,7 +2,6 @@ import { secureCompare, verifyWhatsAppSignature } from "@veolms/services";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { AppError } from "../../lib/errors.ts";
-import type { WhatsAppService } from "./whatsapp.service.ts";
 
 export interface WebhookVerifyQuery {
   "hub.mode"?: string | undefined;
@@ -11,11 +10,12 @@ export interface WebhookVerifyQuery {
 }
 
 export function createWhatsAppController({
-  service,
+  storeDelivery,
   appSecret,
   verifyToken,
 }: {
-  service: WhatsAppService;
+  /** Settles once the delivery is stored; it is processed afterwards. */
+  storeDelivery: (payload: Record<string, unknown>) => Promise<void>;
   appSecret: string | undefined;
   verifyToken: string | undefined;
 }) {
@@ -44,7 +44,8 @@ export function createWhatsAppController({
   /**
    * A delivery from Meta: statuses for messages we sent, and messages people
    * sent us. Checked, stored, answered at once (Meta retries slow or failed
-   * answers), then processed in the background.
+   * answers), then processed in the background; the background sweep picks it
+   * up if this server stops first.
    */
   async function receiveWebhook(request: FastifyRequest, reply: FastifyReply) {
     const signature = request.headers["x-hub-signature-256"];
@@ -69,14 +70,7 @@ export function createWhatsAppController({
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
       throw new AppError(400, "INVALID_PAYLOAD", "Invalid payload.");
     }
-    const eventId = await service.storeWebhookEvent(
-      body as Record<string, unknown>,
-    );
-    // Processed after the answer is sent; the background sweep picks it up
-    // if this server stops first.
-    setImmediate(() => {
-      void service.processWebhookEvent(eventId);
-    });
+    await storeDelivery(body as Record<string, unknown>);
     return reply.code(200).send({ received: true });
   }
 

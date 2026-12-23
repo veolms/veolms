@@ -12,7 +12,7 @@ import { CouponTicketStub } from "./CouponTicket";
 import {
   couponStatusDotClass,
   couponStatusLabel,
-  formatCouponAmount,
+  formatCouponDiscount,
   formatCouponDate,
   getCouponStatus,
 } from "./couponHelpers";
@@ -140,7 +140,7 @@ export function CouponsTable({
         {coupons.map((coupon) => {
           const status = getCouponStatus(coupon);
           const open = coupon.id === openCouponId;
-          const discount = `${formatCouponAmount(coupon)} off`;
+          const discount = formatCouponDiscount(coupon);
           return (
             <li
               key={coupon.id}

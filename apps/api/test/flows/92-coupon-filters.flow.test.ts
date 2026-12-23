@@ -1,7 +1,8 @@
 /**
  * The Coupons page's filters: several statuses or types at once, everything
- * but them, each sort turned round, and how many coupons end soon. And
- * what a save that leaves a field out keeps.
+ * but them, each sort turned round, and how many coupons end soon. That a
+ * checkout reminder's one-person coupon is in none of it. And what a save
+ * that leaves a field out keeps.
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -13,7 +14,11 @@ import {
   type CouponListResponse,
 } from "@veolms/contracts";
 
-import { signedInAdmin, startFlowApp } from "./setup/flow-app.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
 
 const flow = await startFlowApp();
 const db = flow.database;
@@ -159,6 +164,117 @@ test("ending soon counts active coupons that end within two weeks, whatever is f
   // Not the one that is switched off, has not started, or has ended.
   assert.equal(page!.summary!.endingSoonCount, before.endingSoonCount + 1);
   assert.equal(page!.summary!.totalCount, before.totalCount + made.length);
+});
+
+test("a coupon made for a checkout reminder is in no list, search, filter or total", async () => {
+  const reminders = [
+    { status: "active", starts: -DAY, expires: DAY, isActive: true },
+    { status: "scheduled", starts: DAY, expires: 2 * DAY, isActive: true },
+    { status: "expired", starts: -2 * DAY, expires: -DAY, isActive: true },
+    { status: "draft", starts: -DAY, expires: DAY, isActive: false },
+  ].map((each) => ({
+    ...each,
+    id: crypto.randomUUID(),
+    code: code(`REMIND${each.status.toUpperCase()}`),
+  }));
+  const codes = reminders.map((each) => each.code);
+  const listedReminders = async (query: Record<string, string>) =>
+    (await codesOf(query)).filter((each) => codes.includes(each)).sort();
+  const summaryBefore = await summaryNow();
+
+  const { userId } = await signedUpLearner(flow, "reminded");
+  await db
+    .insertInto("coupons")
+    .values(
+      reminders.map((each) => ({
+        id: each.id,
+        code: each.code,
+        description: `Lot ${MARK}`,
+        discount_type: "percentage" as const,
+        discount_value: 20,
+        starts_at: new Date(now + each.starts),
+        expires_at: new Date(now + each.expires),
+        is_active: each.isActive,
+      })),
+    )
+    .execute();
+  const orderId = crypto.randomUUID();
+  await db
+    .insertInto("orders")
+    .values({
+      id: orderId,
+      order_number: `RC-${orderId.slice(0, 8)}`,
+      user_id: userId,
+      status: "paid",
+      currency: "INR",
+      subtotal_amount: 1000,
+      total_amount: 800,
+      expires_at: new Date(),
+      paid_at: new Date(),
+    } as never)
+    .execute();
+  await db
+    .insertInto("coupon_redemptions")
+    .values({
+      id: crypto.randomUUID(),
+      coupon_id: reminders[0]!.id,
+      user_id: userId,
+      order_id: orderId,
+      discount_amount: 200,
+    })
+    .execute();
+
+  // Until an email carries them they are ordinary coupons, seen and counted.
+  assert.deepEqual(await listedReminders({}), codes.toSorted());
+  const counted = await summaryNow();
+  for (const total of [
+    "activeCount",
+    "scheduledCount",
+    "expiredCount",
+    "inactiveCount",
+    "endingSoonCount",
+    "totalRedemptions",
+  ] as const) {
+    assert.equal(counted[total], summaryBefore[total] + 1, total);
+  }
+
+  for (const { id } of reminders) {
+    const email = await db
+      .insertInto("marketing_emails")
+      .values({ kind: "broadcast", name: "Reminder", status: "sent" } as never)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("marketing_email_recipients")
+      .values({
+        email_id: email.id,
+        user_id: userId,
+        email: "reminded@example.com",
+        coupon_id: id,
+        status: "sent",
+      } as never)
+      .execute();
+  }
+
+  assert.deepEqual(await summaryNow(), summaryBefore);
+  await assertHas({}, everyName);
+  for (const each of reminders) {
+    assert.deepEqual(await listedReminders({ search: each.code }), []);
+    const filters: Record<string, string>[] = [
+      { status: each.status },
+      { statuses: each.status },
+      { statuses: each.status, statusMode: "exclude" },
+    ];
+    for (const query of filters) {
+      const [first] = await pagesOf(query);
+      assert.deepEqual(await listedReminders(query), [], JSON.stringify(query));
+      assert.equal(first!.matchingCount, (await codesOf(query)).length);
+    }
+  }
+  for (const sortBy of ["newest", "oldest", "discount_high", "expiring_soon"]) {
+    const query = { sortBy, discountTypes: "percentage" };
+    assert.deepEqual(await listedReminders(query), [], sortBy);
+  }
 });
 
 test("switching and saving a coupon keep its words, its bundle and what else is left out", async () => {

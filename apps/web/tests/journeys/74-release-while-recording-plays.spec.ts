@@ -177,3 +177,92 @@ test("a recording still opens after a release", async ({ page, academy }) => {
   await expect.poll(() => playingAt(page)).toBeGreaterThan(1);
   expect(await isSameDocument(page)).toBe(true);
 });
+
+/**
+ * Holds back one of the app's own files, to be lost when the test says: the
+ * release then comes while the recording plays, whenever the file was asked
+ * for.
+ */
+async function holdFile(page: Page, file: RegExp) {
+  let lose = () => {};
+  const lost = new Promise<void>((resolve) => {
+    lose = resolve;
+  });
+  let asked = 0;
+  await page.route(
+    (url) => url.origin === WEB_URL && file.test(url.pathname),
+    async (route) => {
+      asked += 1;
+      await lost;
+      await route.fulfill({ status: 404 });
+    },
+  );
+  return { asked: () => asked, lose: () => lose() };
+}
+
+/**
+ * The shell gets its closed menus ready once the page has settled. A file
+ * one of them needs is gone: the recording plays on in the same page.
+ */
+async function lostMenuFileLeavesItPlaying(
+  page: Page,
+  academy: Academy,
+  file: RegExp,
+) {
+  const held = await holdFile(page, file);
+  const live = await recordedWorkshop(page, academy);
+  await page.goto(`/workshops/${live.workshopSlug}`);
+  await page.getByRole("button", { name: "Watch the recording" }).click();
+  await expect.poll(() => playingAt(page)).toBeGreaterThan(0);
+  // The test video is short: keep it going while the page settles.
+  await page.evaluate(() => {
+    for (const video of document.querySelectorAll("video")) video.loop = true;
+  });
+  await expect.poll(held.asked).toBeGreaterThan(0);
+
+  await markDocument(page);
+  // Past every warm-up, the latest of which comes a few seconds after load.
+  const reloaded = page.waitForEvent("load", { timeout: 8_000 }).then(
+    () => true,
+    () => false,
+  );
+  held.lose();
+
+  expect(await reloaded).toBe(false);
+  expect(await isSameDocument(page)).toBe(true);
+  const before = await playingAt(page);
+  expect(before).toBeGreaterThanOrEqual(0);
+  // Still going, and not merely stopped (-1): the time moves, or wraps around.
+  await expect
+    .poll(async () => {
+      const at = await playingAt(page);
+      return at >= 0 && at !== before;
+    })
+    .toBe(true);
+}
+
+test("a release that takes the profile menu does not close a recording", async ({
+  page,
+  academy,
+}) => {
+  await lostMenuFileLeavesItPlaying(page, academy, /\/shell\/ProfileMenu\./u);
+});
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('a release that takes the "You" sheet does not close a recording', async ({
+    page,
+    academy,
+  }) => {
+    await lostMenuFileLeavesItPlaying(
+      page,
+      academy,
+      /\/components\/ui\/drawer\./u,
+    );
+  });
+});

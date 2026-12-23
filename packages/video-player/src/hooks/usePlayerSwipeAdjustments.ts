@@ -11,6 +11,12 @@ import { MIN_PLAYER_BRIGHTNESS } from "../react/playerState";
 
 /** Horizontal edge share reserved for left brightness / right volume swipes. */
 export const SWIPE_EDGE_ZONE_RATIO = 0.3;
+/**
+ * The most an edge zone reaches in: about a thumb's reach from the screen's
+ * side (roughly 2 cm), so a swipe anywhere nearer the middle is not taken
+ * for a volume or brightness one. On a narrow player the ratio is smaller.
+ */
+export const SWIPE_EDGE_ZONE_MAX_PX = 88;
 const DIRECTION_LOCK_DISTANCE_PX = 12;
 const DIRECTION_DOMINANCE = 1.15;
 const POINTER_TOUCH_DEDUPE_MS = 90;
@@ -68,16 +74,21 @@ export function canAdjustElementVolume(): boolean {
 
 /**
  * Determines which edge adjustment owns horizontal position `x` inside `rect`:
- * left 30% -> "brightness", right 30% -> "volume", center -> null.
+ * a thumb's width (at most 30%) from the left -> "brightness", the same from
+ * the right -> "volume", the rest -> null.
  */
 export function resolveSwipeAdjustmentZone(
   x: number,
   rect: { left: number; width: number },
 ): SwipeAdjustmentKind | null {
   if (!(rect.width > 0) || !Number.isFinite(x)) return null;
-  const fraction = (x - rect.left) / rect.width;
-  if (fraction < SWIPE_EDGE_ZONE_RATIO) return "brightness";
-  if (fraction > 1 - SWIPE_EDGE_ZONE_RATIO) return "volume";
+  const zone = Math.min(
+    rect.width * SWIPE_EDGE_ZONE_RATIO,
+    SWIPE_EDGE_ZONE_MAX_PX,
+  );
+  const fromLeft = x - rect.left;
+  if (fromLeft < zone) return "brightness";
+  if (fromLeft > rect.width - zone) return "volume";
   return null;
 }
 

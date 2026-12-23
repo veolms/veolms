@@ -34,7 +34,7 @@ const SEGMENT_GAP_PX = 3;
 // scaled track stretches its rounded ends into flat ovals, a taller one
 // keeps them fully round.
 const TRACK_CLASS =
-  "absolute top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/30 transition-[height,scale] duration-150 group-hover/timeline:h-1.5 group-focus-within/timeline:h-1.5 group-data-[scrubbing=true]/timeline:h-1.5";
+  "absolute top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/30 transition-[height,scale] duration-150 [@media(hover:hover)]:group-hover/timeline:h-1.5 group-has-[:focus-visible]/timeline:h-1.5 group-data-[scrubbing=true]/timeline:h-1.5";
 
 /**
  * Dragged back to where it started, the thumb offers to cancel the drag
@@ -419,7 +419,7 @@ export function Timeline({
           <span
             aria-hidden="true"
             data-timeline-thumb=""
-            className="absolute top-1/2 z-80 size-3 scale-100 rounded-full bg-[var(--video-player-accent,#ff7a1a)] opacity-0 shadow-[0_2px_6px_rgb(0_0_0_/_0.4)] transition-[scale,opacity] duration-200 ease-out group-data-[controls-visible=true]/timeline:opacity-100 group-hover/timeline:scale-[1.5] max-sm:group-hover/timeline:scale-[1.25] group-hover/timeline:opacity-100 group-focus-within/timeline:scale-[1.5] max-sm:group-focus-within/timeline:scale-[1.25] group-focus-within/timeline:opacity-100 group-data-[scrubbing=true]/timeline:scale-[1.5] max-sm:group-data-[scrubbing=true]/timeline:scale-[1.25] group-data-[scrubbing=true]/timeline:opacity-100"
+            className="absolute top-1/2 z-80 size-3 scale-100 rounded-full bg-[var(--video-player-accent,#ff7a1a)] opacity-0 shadow-[0_2px_6px_rgb(0_0_0_/_0.4)] transition-[scale,opacity] duration-200 ease-out group-data-[controls-visible=true]/timeline:opacity-100 [@media(hover:hover)]:group-hover/timeline:scale-[1.5] group-hover/timeline:opacity-100 group-has-[:focus-visible]/timeline:scale-[1.5] group-focus-within/timeline:opacity-100 group-data-[scrubbing=true]/timeline:scale-[1.5] max-sm:group-data-[scrubbing=true]/timeline:scale-[1.25] group-data-[scrubbing=true]/timeline:opacity-100"
             style={{
               left: `${progress}%`,
               transformOrigin: `${progress}% 50%`,

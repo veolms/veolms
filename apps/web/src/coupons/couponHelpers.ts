@@ -69,6 +69,13 @@ export function formatCouponAmount(coupon: {
     : formatRupees(coupon.discountValue);
 }
 
+/** "25% off" or "₹750 off". */
+export function formatCouponDiscount(
+  coupon: Parameters<typeof formatCouponAmount>[0],
+) {
+  return `${formatCouponAmount(coupon)} off`;
+}
+
 /** The dot before a status word; a coupon still to start has a ring. */
 export const couponStatusDotClass: Record<CouponStatus, string> = {
   active: "bg-emerald-500",

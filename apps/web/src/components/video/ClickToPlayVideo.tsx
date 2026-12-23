@@ -30,7 +30,7 @@ export function ClickToPlayVideo({
           aria-label={`Play video ${player.title}`}
           onClick={() => setPlaying(true)}
         >
-          <span className="grid size-14 place-items-center rounded-full bg-white/15 backdrop-blur-xs">
+          <span className="grid size-14 place-items-center rounded-full bg-white/15">
             <Play size={28} weight="fill" />
           </span>
           <span className="max-w-[80%] truncate text-sm font-semibold">
