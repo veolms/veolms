@@ -6,6 +6,7 @@ import { TextItalicIcon as Italic } from "@phosphor-icons/react/TextItalic";
 import { TextStrikethroughIcon as Strike } from "@phosphor-icons/react/TextStrikethrough";
 import type { WhatsAppParameterFormat } from "@veolms/contracts";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { CHAT_THEME } from "../../../chat/chatTheme";
 import { EmojiPanel } from "../../../chat/EmojiPanel";
@@ -56,11 +57,13 @@ export function BodyField({
 
   /** Changes the text and puts the selection back where it belongs. */
   function apply(next: string, start: number, end: number) {
-    onChange(next);
-    requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(start, end);
-    });
+    // At once, so the next key typed lands after what was added.
+    flushSync(() => onChange(next));
+    select(start, end);
+  }
+  function select(start: number, end: number) {
+    box.current?.focus();
+    box.current?.setSelectionRange(start, end);
   }
   const selection = () => [
     box.current?.selectionStart ?? value.length,
@@ -122,12 +125,15 @@ export function BodyField({
                     height="min(20rem, calc(var(--available-height, 20rem) - 2px))"
                     onPick={(picked) => {
                       const [start, end] = selection() as [number, number];
+                      const after = start + picked.length;
                       setEmoji(false);
                       apply(
                         `${value.slice(0, start)}${picked}${value.slice(end)}`,
-                        start + picked.length,
-                        start + picked.length,
+                        after,
+                        after,
                       );
+                      // The closing panel gives focus back to its button.
+                      requestAnimationFrame(() => select(after, after));
                     }}
                   />
                 </PopoverContent>
