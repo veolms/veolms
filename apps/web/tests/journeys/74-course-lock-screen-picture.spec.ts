@@ -116,9 +116,15 @@ async function addPicture(page: Page): Promise<string> {
   return sent.coverArtMediaId;
 }
 
+/** The page's next read of this course. */
+const courseRead = (page: Page, courseId: string) =>
+  page.waitForResponse((response) =>
+    response.url().endsWith(`/courses/${courseId}/editor`),
+  );
+
 /** Someone else changed the course: back on the page, it is read again. */
-async function readCourseAgain(page: Page) {
-  const read = page.waitForResponse(/\/courses\/[^/]+\/editor$/u);
+async function readCourseAgain(page: Page, courseId: string) {
+  const read = courseRead(page, courseId);
   await page.evaluate(() => dispatchEvent(new Event("visibilitychange")));
   await (await read).finished();
 }
@@ -143,6 +149,17 @@ async function removePicture(page: Page) {
   await page
     .getByRole("menuitem", { name: "Remove lock screen picture" })
     .click();
+}
+
+/**
+ * Waits until the page, its Undo wait over, has asked the course which
+ * picture it has now; a removal would be sent right after. Nothing else may
+ * be reading this course when it is called.
+ */
+async function removalLookedUp(page: Page, courseId: string) {
+  const answer = await courseRead(page, courseId);
+  await answer.finished();
+  await page.waitForTimeout(1_000);
 }
 
 /** Goes there as a link in the app does: without loading the page anew. */
@@ -281,7 +298,7 @@ test("a removal leaves the picture someone else added in the meantime", async ({
   await removePicture(page);
   await expect(addButton(page)).toBeVisible();
   await addPicture(colleague);
-  await readCourseAgain(page);
+  await readCourseAgain(page, course.id);
   await expect(rowMenu(page)).toBeVisible();
   await page.waitForTimeout(9_000);
   expect(removals).toEqual([]);
@@ -290,7 +307,7 @@ test("a removal leaves the picture someone else added in the meantime", async ({
   // Undo shows the picture the course has now, not the one removed.
   await removePicture(page);
   const third = await addPicture(colleague);
-  await readCourseAgain(page);
+  await readCourseAgain(page, course.id);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(`img[src*="${third}"]`)).toBeVisible();
 
@@ -299,8 +316,9 @@ test("a removal leaves the picture someone else added in the meantime", async ({
   await removePicture(page);
   await goInApp(page, `/courses/${other.id}/edit/basics`);
   await expect(addButton(page)).toBeVisible();
+  const lookedUp = removalLookedUp(page, course.id);
   await addPicture(colleague);
-  await page.waitForTimeout(9_000);
+  await lookedUp;
   expect(removals).toEqual([]);
 
   // And once it has come back to the course before the removal is sent.
@@ -312,12 +330,22 @@ test("a removal leaves the picture someone else added in the meantime", async ({
   await expect(addButton(page)).toBeVisible();
   const replaced = pictureSaved(colleague, false);
   letThrough();
-  expect((await replaced).status()).toBe(200);
+  const replacement = await replaced;
+  expect(replacement.status()).toBe(200);
+  const { coverArtMediaId: newest } = replacement.request().postDataJSON() as {
+    coverArtMediaId: string;
+  };
   await goInApp(page, `/courses/${course.id}/edit/basics`);
   await expect(rowMenu(page)).toBeVisible();
-  await page.waitForTimeout(9_000);
+  await readCourseAgain(page, course.id);
+  await expect(page.locator(`img[src*="${newest}"]`)).toBeVisible();
+  // The removal is decided once its message ends.
+  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden({
+    timeout: 20_000,
+  });
+  await page.waitForTimeout(2_000);
   expect(removals).toEqual([]);
-  await expect(rowMenu(page)).toBeVisible();
+  await expect(page.locator(`img[src*="${newest}"]`)).toBeVisible();
 
   // One this page has not heard of yet is shown instead.
   await removePicture(page);
@@ -384,7 +412,7 @@ test("a cancelled replacement leaves Undo working and shows the picture the cour
   await expect(rowMenu(colleague)).toBeVisible({ timeout: 60_000 });
   const letSecondThrough = await startSlowUpload(page);
   const theirs = await addPicture(colleague);
-  await readCourseAgain(page);
+  await readCourseAgain(page, course.id);
   await cancel.click();
   await expect(page.locator(`img[src*="${theirs}"]`)).toBeVisible();
   letSecondThrough();
@@ -465,7 +493,10 @@ test("a thumbnail waiting for the banner is saved after another course is opened
   const ready = page.waitForResponse(`${CDN}/public/thumbnails/**`);
   await page.getByRole("button", { name: "Use picture" }).click();
   await ready;
-  await page.waitForTimeout(1_000);
+  // It can no longer be cancelled once it waits for its turn to be saved.
+  await expect(
+    page.getByRole("button", { name: "Cancel upload" }),
+  ).toBeHidden();
 
   await goInApp(page, `/courses/${next!.id}/edit/basics`);
   await expect(addButton(page)).toBeVisible();
