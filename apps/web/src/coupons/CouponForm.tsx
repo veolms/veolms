@@ -389,7 +389,8 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
         // No minOrderAmount: this form does not edit it, so the stored
         // value must be left as it is.
         const payload: UpdateCouponRequest = {
-          description: packedDescription,
+          // Left out, the saved words would stay.
+          description: packedDescription ?? "",
           discountType,
           discountValue: money.discountValue,
           startsAt: startDateObj.toISOString(),

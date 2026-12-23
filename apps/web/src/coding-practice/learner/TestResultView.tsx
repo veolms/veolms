@@ -192,7 +192,7 @@ export function TestResultView({
   report: RunReport | null;
   kind: "function" | "web" | "react" | "node";
   showHiddenDetails: boolean;
-  onGoToLine: (file: string, line: number) => void;
+  onGoToLine?: (file: string, line: number) => void;
   /** The caller shows the verdict itself (a note's lab shows the server's). */
   hideVerdict?: boolean;
 }) {

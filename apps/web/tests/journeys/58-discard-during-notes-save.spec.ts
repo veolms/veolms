@@ -156,6 +156,11 @@ test("Discarded words never come back, not even after a Save", async ({
   const { lessonId } = await notesRestored(page, academy);
 
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(notes(page)).not.toContainText(ADDED.trim());
   await expect(notes(page)).toContainText(SAVED);
 

@@ -218,6 +218,8 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   const isMessaging = messagingStudentId === student.id;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The row's own buttons keep their keys.
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onNavigateStudent(student.username);

@@ -5,6 +5,17 @@ import { Button } from "../../components/Button";
 import { useEditorDrafts } from "./EditorDraftsProvider";
 import { keptTime } from "./keptTime";
 import type { KeptRecord } from "./types";
+import { askFirst } from "../../shell/askFirst";
+
+const askThrowAway = (throwAway: () => void) =>
+  askFirst(
+    {
+      title: "Discard your unsaved changes?",
+      description: "They can't be brought back.",
+      confirmLabel: "Discard",
+    },
+    throwAway,
+  );
 
 const BAR =
   "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm text-(--text)";
@@ -120,7 +131,7 @@ export function KeptWorkNotice({
             className="h-8 px-3"
             variant="quiet"
             elevation="flat"
-            onClick={drafts.discard}
+            onClick={() => askThrowAway(drafts.discard)}
           >
             Discard
           </Button>
@@ -145,7 +156,7 @@ export function KeptWorkNotice({
             className="h-8 px-3"
             variant="quiet"
             elevation="flat"
-            onClick={drafts.keepTheirs}
+            onClick={() => askThrowAway(drafts.keepTheirs)}
           >
             Keep theirs
           </Button>
@@ -178,7 +189,7 @@ export function KeptWorkNotice({
                   className="h-8 px-3"
                   variant="quiet"
                   elevation="flat"
-                  onClick={() => drafts.forget(records)}
+                  onClick={() => askThrowAway(() => drafts.forget(records))}
                 >
                   Discard
                 </Button>

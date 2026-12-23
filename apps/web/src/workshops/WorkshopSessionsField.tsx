@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type {
   LiveStreamMode,
   WorkshopSessionAdmin,
@@ -20,6 +21,7 @@ import {
   timeZoneOptions,
   wallValueToInstant,
 } from "./workshopHelpers";
+import { askFirst } from "../shell/askFirst";
 
 /** A session as the form holds it: a wall-clock start in its own zone. */
 export interface SessionDraft {
@@ -168,6 +170,11 @@ export function WorkshopSessionsField({
 }) {
   const zones = timeZoneOptions();
 
+  // Read after a question, when the list may have changed.
+  const latest = useRef(sessions);
+  latest.current = sessions;
+  const remove = (key: string) =>
+    onChange(latest.current.filter((session) => session.key !== key));
   const update = (key: string, patch: Partial<SessionDraft>) =>
     onChange(
       sessions.map((session) =>
@@ -215,11 +222,20 @@ export function WorkshopSessionsField({
                   ) : null}
                   <button
                     type="button"
-                    onClick={() =>
-                      onChange(
-                        sessions.filter((item) => item.key !== session.key),
-                      )
-                    }
+                    onClick={() => {
+                      // Not saved yet: nothing anyone could lose.
+                      if (!session.id) remove(session.key);
+                      else
+                        askFirst(
+                          {
+                            title: `Remove ${session.title.trim() || `Day ${index + 1}`}?`,
+                            description:
+                              "The session goes from the workshop, with its recording if it has one.",
+                            confirmLabel: "Remove session",
+                          },
+                          () => remove(session.key),
+                        );
+                    }}
                     disabled={disabled}
                     aria-label={`Remove session ${index + 1}`}
                     className="inline-flex size-9 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer disabled:opacity-50"

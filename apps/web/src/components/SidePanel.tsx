@@ -151,6 +151,11 @@ export function SidePanel(props: SidePanelProps) {
   );
   const variant =
     size === "desktop" && props.wideList && !roomForWideList ? "tablet" : size;
+  // Stepping with the arrows can reach a row outside the screen.
+  useEffect(() => {
+    const frame = requestAnimationFrame(revealOpenRow);
+    return () => cancelAnimationFrame(frame);
+  }, [props.itemId]);
   if (variant === "desktop") return <DesktopPanel {...props} />;
   if (!props.itemId) return null;
   // Over the page the panel has a Back entry of its own: the address changes
@@ -170,6 +175,18 @@ export function SidePanel(props: SidePanelProps) {
   ) : (
     <PhonePanel {...over} />
   );
+}
+
+function revealOpenRow() {
+  // A list can draw its rows twice, for a table and for a phone.
+  const row = [
+    ...document.querySelectorAll<HTMLElement>(".item-look[data-open]"),
+  ].find((element) => element.getClientRects().length > 0);
+  if (!row) return;
+  const { top, bottom } = row.getBoundingClientRect();
+  // The page's pinned heading or tabs can lie over the first of it.
+  if (top < 120 || bottom > window.innerHeight)
+    row.scrollIntoView({ block: "center" });
 }
 
 /**

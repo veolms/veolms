@@ -3,6 +3,7 @@ import type { AcademyBrandResponse } from "@veolms/contracts";
 import { useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { LeaveGuard } from "../editing/LeaveGuard";
 import {
   useAcademyBrand,
   useRemoveAcademyLogo,
@@ -114,6 +115,14 @@ function AcademyNameForm({
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
+      {isDirty || updateBrand.isPending ? (
+        <LeaveGuard
+          id="academy-name-unsaved"
+          active
+          title="Leave without saving?"
+          description="What you changed here is not saved yet. If you leave, it is lost."
+        />
+      ) : null}
       <TextField
         id="academy-brand-name"
         label="Academy name"

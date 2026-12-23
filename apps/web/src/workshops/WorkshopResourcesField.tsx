@@ -1,9 +1,11 @@
+import { useRef } from "react";
 import type { WorkshopResource } from "@veolms/contracts";
 import { LinkIcon as Link } from "@phosphor-icons/react/Link";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { Button } from "../components/Button";
 import { fieldClass } from "./workshopHelpers";
+import { askFirst } from "../shell/askFirst";
 
 export interface ResourceDraft extends WorkshopResource {
   key: string;
@@ -23,6 +25,11 @@ export function WorkshopResourcesField({
   onChange: (resources: ResourceDraft[]) => void;
   disabled?: boolean;
 }) {
+  // Read after a question, when the list may have changed.
+  const latest = useRef(resources);
+  latest.current = resources;
+  const remove = (key: string) =>
+    onChange(latest.current.filter((item) => item.key !== key));
   const update = (key: string, patch: Partial<WorkshopResource>) =>
     onChange(
       resources.map((resource) =>
@@ -72,9 +79,18 @@ export function WorkshopResourcesField({
           </div>
           <button
             type="button"
-            onClick={() =>
-              onChange(resources.filter((item) => item.key !== resource.key))
-            }
+            onClick={() => {
+              if (!resource.url.trim()) remove(resource.key);
+              else
+                askFirst(
+                  {
+                    title: `Remove ${resource.title.trim() || "this link"}?`,
+                    description: "Learners will no longer see it.",
+                    confirmLabel: "Remove link",
+                  },
+                  () => remove(resource.key),
+                );
+            }}
             disabled={disabled}
             aria-label="Remove resource"
             className="inline-flex h-11 w-11 items-center justify-center justify-self-end rounded-xl text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer disabled:opacity-50"

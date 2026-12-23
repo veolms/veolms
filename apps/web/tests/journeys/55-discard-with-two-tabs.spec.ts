@@ -70,6 +70,11 @@ test("Discard also removes the text another closed tab left in the same box", as
   await expect(restoredNotice(again)).toBeVisible({ timeout: 90_000 });
   await expect(description(again)).toContainText(SECOND);
   await again.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await again
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(restoredNotice(again)).toHaveCount(0);
   await expect(description(again)).not.toContainText("Words typed");
   // Both stored texts are deleted: the second tab's and the older first one.

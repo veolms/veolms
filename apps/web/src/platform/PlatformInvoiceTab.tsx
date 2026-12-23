@@ -18,6 +18,7 @@ import {
 } from "../services/platform";
 import { InvoiceLogoField } from "./InvoiceLogoField";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { LeaveGuard } from "../editing/LeaveGuard";
 
 /** The logo is saved by its own upload, not with the form. */
 type Field = Exclude<keyof PlatformInvoiceSettings, "logoUrl">;
@@ -159,6 +160,14 @@ function InvoiceForm({
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
+      {isDirty || update.isPending ? (
+        <LeaveGuard
+          id="invoice-unsaved"
+          active
+          title="Leave without saving?"
+          description="What you changed here is not saved yet. If you leave, it is lost."
+        />
+      ) : null}
       <SettingsSection
         id="platform-invoice-company-heading"
         title="Company details"

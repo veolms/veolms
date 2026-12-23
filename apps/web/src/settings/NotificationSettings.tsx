@@ -27,6 +27,7 @@ import { ChatChannelRow } from "./ChatChannelRow";
 import { CalendarInvitesRow } from "./CalendarInvitesRow";
 import DailyQuietHoursCard from "./DailyQuietHoursCard";
 import { useQuietHoursSettings } from "./useQuietHoursSettings";
+import { LoadError } from "../components/LoadError";
 
 // The type names come from the list the API sends from, so a toggle here
 // always controls notifications that actually exist.
@@ -133,6 +134,14 @@ export function NotificationSettings({
                     : "Saved automatically"}
         </span>
       </header>
+      {query.isError && !query.data ? (
+        <LoadError
+          compact
+          subject="your notification settings"
+          retrying={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
 
       <section className="settings-section" aria-labelledby="delivery-heading">
         <header className="settings-section__heading">
@@ -154,7 +163,7 @@ export function NotificationSettings({
                 save(optionalNotificationTypes, ["in_app"], enabled)
               }
               label="In-app notifications"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -168,7 +177,7 @@ export function NotificationSettings({
                 save(optionalNotificationTypes, ["email"], enabled)
               }
               label="Email notifications"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           {isAuthenticated ? <ChatChannelRow /> : null}
@@ -196,7 +205,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(courseUpdateTypes)}
               onChange={(enabled) => save(courseUpdateTypes, channels, enabled)}
               label="Course updates"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -208,7 +217,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(discussionTypes)}
               onChange={(enabled) => save(discussionTypes, channels, enabled)}
               label="Discussion replies"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -220,7 +229,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(reminderTypes)}
               onChange={(enabled) => save(reminderTypes, channels, enabled)}
               label="Learning reminders"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -232,7 +241,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(achievementTypes)}
               onChange={(enabled) => save(achievementTypes, channels, enabled)}
               label="Milestones and achievements"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -244,7 +253,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(purchaseTypes)}
               onChange={(enabled) => save(purchaseTypes, channels, enabled)}
               label="Purchases and refunds"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
         </div>

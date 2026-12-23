@@ -53,6 +53,7 @@ import {
   CHAT_TEXT_SIZES,
   CHAT_WALLPAPERS,
 } from "./chatWallpapers";
+import { LoadError } from "../components/LoadError";
 
 type Page =
   | "root"
@@ -188,6 +189,18 @@ export function ChatSettingsPanel({
   );
 
   if (page === "privacy") {
+    // Switches drawn without the saved choices would show, and save, guesses.
+    if (profile.isError && !profile.data)
+      return panel(
+        "Privacy",
+        "root",
+        <LoadError
+          compact
+          subject="your privacy settings"
+          retrying={profile.isFetching}
+          onRetry={() => void profile.refetch()}
+        />,
+      );
     return panel(
       "Privacy",
       "root",

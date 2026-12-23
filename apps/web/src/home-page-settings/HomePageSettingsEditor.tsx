@@ -11,7 +11,7 @@ import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getFestiveTheme } from "../festive/festiveThemes";
 import { comingYear } from "../festive/newYear";
-import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { LeaveGuard } from "../editing/LeaveGuard";
 import { getApiError } from "../lib/api-error";
 import {
   useHomePageSettings,
@@ -127,8 +127,6 @@ function HomePageSettingsForm({
       ? `The laptop video could not be saved: ${getApiError(saveHeroVideo.error).message} Save changes to try again.`
       : null;
 
-  useBeforeUnloadWarning(isDirty || saving);
-
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
     value: HomePageSettings[Key],
@@ -176,6 +174,14 @@ function HomePageSettingsForm({
 
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
+      {isDirty || saving ? (
+        <LeaveGuard
+          id="home-page-unsaved"
+          active
+          title="Leave without saving?"
+          description="What you changed here is not saved yet. If you leave, it is lost."
+        />
+      ) : null}
       <SettingsSection
         id="home-page-hero-heading"
         title="Hero"

@@ -35,6 +35,7 @@ import {
   isMobileSession,
 } from "./sessionDisplay";
 import { SettingsModalOverlay } from "./SettingsModalOverlay";
+import { askFirst } from "../shell/askFirst";
 
 function ActiveSessionsVerificationDialog({
   userId,
@@ -319,12 +320,26 @@ export function ActiveSessionsSection({
 
   const handleRevokeSession = (id: string) => {
     if (!isAuthenticated) return;
-    revokeSession.mutate(id);
+    askFirst(
+      {
+        title: "Sign out this device?",
+        description: "Whoever uses it has to sign in again.",
+        confirmLabel: "Sign out",
+      },
+      () => revokeSession.mutate(id),
+    );
   };
 
   const handleRevokeAll = () => {
     if (!isAuthenticated) return;
-    revokeAll.mutate();
+    askFirst(
+      {
+        title: "Sign out all other devices?",
+        description: "Every device but this one has to sign in again.",
+        confirmLabel: "Sign out all",
+      },
+      () => revokeAll.mutate(),
+    );
   };
 
   return (

@@ -158,6 +158,16 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     submitter,
   ]);
 
+  const [starting, setStarting] = useState(false);
+  const run = () => {
+    setStarting(true);
+    setNote(null);
+    void editor
+      .runLab(assignmentId)
+      .catch(() => setNote("The lab could not be run. Try again."))
+      .finally(() => setStarting(false));
+  };
+
   const outcome = submitter.outcome;
   const busy = checking;
 
@@ -186,7 +196,6 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
-          onGoToLine={() => {}}
           hideVerdict={report !== null}
         />
       </>
@@ -218,7 +227,8 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           <Button
             variant="quiet"
             elevation="flat"
-            onClick={() => void editor.runLab(assignmentId).catch(() => {})}
+            disabled={starting}
+            onClick={run}
           >
             <Play size={16} weight="fill" aria-hidden="true" />
             Run

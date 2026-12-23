@@ -4,6 +4,7 @@ import type { VideoEngine } from "@veolms/video-player";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { Button } from "../components/Button";
 import { isChunkLoadError, reloadOnceForNewBuild } from "../lib/chunk-reload";
 
 const RETRY_MS = 5_000;
@@ -61,6 +62,7 @@ export function LiveStreamPlayer({
     "loading" | "playing" | "waiting" | "unavailable"
   >("loading");
   const [muted, setMuted] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const refreshRef = useRef(refreshToken);
   refreshRef.current = refreshToken;
   const reportRef = useRef(onReport);
@@ -203,7 +205,7 @@ export function LiveStreamPlayer({
       for (const stop of unsubscribe) stop();
       void engine?.destroy().catch(() => undefined);
     };
-  }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run]);
+  }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run, attempt]);
 
   return (
     <div className="relative size-full overflow-hidden rounded-xl bg-black">
@@ -221,6 +223,13 @@ export function LiveStreamPlayer({
           <p className="m-0 text-[13px]">
             It will be on the workshop page once it&apos;s ready.
           </p>
+          <Button
+            elevation="flat"
+            className="mt-3"
+            onClick={() => setAttempt((count) => count + 1)}
+          >
+            Try again
+          </Button>
         </div>
       ) : state !== "playing" ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">

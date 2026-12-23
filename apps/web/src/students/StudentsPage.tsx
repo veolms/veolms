@@ -207,6 +207,12 @@ export function StudentsPage({
   const stepTo = (index: number) => {
     const student = students[index];
     if (student) showStudent(student.username);
+    else if (index === students.length && !isFetchingNextPage)
+      // Past the last loaded one: the next page first.
+      void fetchNextPage().then(({ data: loaded }) => {
+        const next = loaded?.pages.flatMap((page) => page.students)[index];
+        if (next) showStudent(next.username);
+      });
   };
 
   return (
@@ -437,7 +443,9 @@ export function StudentsPage({
             ? undefined
             : {
                 hasPrev: openIndex > 0,
-                hasNext: openIndex >= 0 && openIndex < students.length - 1,
+                hasNext:
+                  openIndex >= 0 &&
+                  (openIndex < students.length - 1 || hasNextPage),
                 onPrev: () => stepTo(openIndex - 1),
                 onNext: () => stepTo(openIndex + 1),
               }

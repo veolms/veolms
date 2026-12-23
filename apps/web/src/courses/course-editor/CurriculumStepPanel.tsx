@@ -110,6 +110,7 @@ import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 import type { CourseToast } from "./courseToast";
 import { useKeptValue } from "../../editing/drafts";
 import { sectionTitlePath } from "./KeptCurriculum";
+import { askFirst } from "../../shell/askFirst";
 
 /**
  * The open lesson card's Save and Cancel: the Edit lesson page's "Save
@@ -890,12 +891,13 @@ export function CurriculumStepPanel({
                   });
                 }
               } : undefined}
-              onDeleteResource={editsSections ? async (resId) => {
+              onDeleteResource={editsSections ? (resId) => {
+                const resItem = activeLesson.resources.find(
+                  (r) => r.id === resId,
+                );
+                const remove = async () => {
                 try {
                   await handleDeleteLessonResource(resId);
-                  const resItem = activeLesson.resources.find(
-                    (r) => r.id === resId,
-                  );
                   if (resItem) {
                     handleLessonResourceRemoved(
                       activeSection.id,
@@ -914,6 +916,15 @@ export function CurriculumStepPanel({
                     type: "error",
                   });
                 }
+                };
+                askFirst(
+                  {
+                    title: `Remove ${resItem?.name ?? "this file"}?`,
+                    description: "Learners can no longer open it in this lesson.",
+                    confirmLabel: "Remove file",
+                  },
+                  () => void remove(),
+                );
               } : undefined}
               descriptionSection={
                 <div className="flex flex-col gap-2">

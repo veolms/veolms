@@ -16,6 +16,7 @@ import {
   useRemoveCertificateImage,
   useUploadCertificateImage,
 } from "../../services/certificates";
+import { askFirst } from "../../shell/askFirst";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg"];
 
@@ -214,9 +215,18 @@ export function CertificateImageRow({
               disabled={remove.isPending || upload.isPending}
               aria-label={`Remove the uploaded ${rules.label}`}
               onClick={() =>
-                remove.mutate(undefined, {
-                  onSuccess: () => setNotice?.(copy.removed),
-                })
+                askFirst(
+                  {
+                    title: `Remove the ${rules.label}?`,
+                    description:
+                      "New certificates will no longer use it. To get it back you have to upload it again.",
+                    confirmLabel: "Remove",
+                  },
+                  () =>
+                    remove.mutate(undefined, {
+                      onSuccess: () => setNotice?.(copy.removed),
+                    }),
+                )
               }
             >
               <Trash size={15} aria-hidden="true" />

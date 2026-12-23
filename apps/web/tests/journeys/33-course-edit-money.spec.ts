@@ -89,6 +89,11 @@ test("a new price on a published course waits for Save price", async ({
     page.getByText(/Restored your unsaved changes from/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
@@ -116,6 +121,11 @@ test("a wrong price says why and is not saved", async ({ page, academy }) => {
     page.getByText(/Restored your unsaved changes from/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("4999");

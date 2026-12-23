@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  useEffect,
 } from "react";
 
 import { Button } from "../../components/Button";
@@ -30,6 +31,7 @@ import {
 } from "../../services/certificates";
 import { certificateInputClass } from "../certificateUi";
 import { useDesignImage } from "./useDesignImage";
+import { LeaveGuard } from "../../editing/LeaveGuard";
 
 type TextKey = "name" | "course" | "date" | "code" | "verifyText";
 type FieldKey = TextKey | "qr" | "signature";
@@ -96,10 +98,12 @@ const round = (value: number) => Math.round(value * 10000) / 10000;
 export function CertificateDesignEditor({
   design,
   onClose,
+  onDirtyChange,
   setNotice,
 }: {
   design: CertificateDesign;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
   setNotice?: (message: string) => void;
 }) {
   const sheet = useDesignImage(design);
@@ -124,6 +128,13 @@ export function CertificateDesignEditor({
   } | null>(null);
   const dirty =
     JSON.stringify(layout) !== JSON.stringify(editable(design.layout));
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
+  // It opens above the designs, which can be far up the page.
+  const editorRef = useRef<HTMLElement>(null);
+  useEffect(() => editorRef.current?.scrollIntoView({ block: "start" }), []);
 
   const patch = (key: FieldKey, values: Record<string, unknown>) =>
     setLayout((current) => ({
@@ -205,9 +216,18 @@ export function CertificateDesignEditor({
 
   return (
     <section
+      ref={editorRef}
       className="flex flex-col gap-4 rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-4 shadow-(--card-shadow) sm:p-5"
       aria-label={`Place details on ${design.name}`}
     >
+      {dirty ? (
+        <LeaveGuard
+          id="certificate-design-unsaved"
+          active
+          title="Leave without saving?"
+          description="What you changed here is not saved yet. If you leave, it is lost."
+        />
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-[1.05rem] font-bold text-(--text)">

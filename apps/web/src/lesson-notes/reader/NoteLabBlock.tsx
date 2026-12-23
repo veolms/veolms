@@ -9,6 +9,7 @@ import { getApiError } from "../../lib/api-error";
 import { useCodingPractice } from "../../services/coding-practice";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
 import { useNearViewport } from "./useNearViewport";
+import { Button } from "../../components/Button";
 
 // The editor, runner and result views load only when a lab opens inline.
 const NoteLabPanel = lazy(() =>
@@ -112,9 +113,18 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   let body;
   if (practice.error) {
     body = (
-      <p className="p-4 text-sm text-(--text-secondary)">
-        This lab could not be opened here.
-      </p>
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <p className="m-0 min-w-0 flex-1 text-sm text-(--text-secondary)">
+          This lab could not be opened here.
+        </p>
+        <Button
+          variant="quiet"
+          disabled={practice.isFetching}
+          onClick={() => void practice.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
     );
   } else if (!lesson || !exercise) {
     body = (
