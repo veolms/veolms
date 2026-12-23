@@ -241,3 +241,22 @@ test("a release that takes the profile menu does not close a recording", async (
 }) => {
   await lostMenuFileLeavesItPlaying(page, academy, /\/shell\/ProfileMenu\./u);
 });
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('a release that takes the "You" sheet does not close a recording', async ({
+    page,
+    academy,
+  }) => {
+    await lostMenuFileLeavesItPlaying(
+      page,
+      academy,
+      /\/components\/ui\/drawer\./u,
+    );
+  });
+});
