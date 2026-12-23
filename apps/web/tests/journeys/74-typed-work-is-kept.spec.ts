@@ -81,7 +81,17 @@ test("unsaved text of a legal page is asked about first", async ({
   await heading.fill("A heading nobody saved");
 
   const pick = async () => {
-    await page.getByRole("combobox", { name: "Page to edit" }).click();
+    const box = page.getByRole("button", { name: /^Page to edit/u });
+    // The list closes when the page scrolls. The robot scrolls and clicks
+    // within one frame, which a person can't: the scroll ends first.
+    await box.scrollIntoViewIfNeeded();
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+    await box.click();
     await page.getByRole("option", { name: /Privacy/u }).click();
   };
   const question = page.getByRole("dialog", {
