@@ -64,8 +64,8 @@ export function primeRouteStylesheets(
   });
 }
 
-interface RouteManifest {
-  routes?: Record<string, { css?: string[] } | undefined>;
+export interface RouteManifest {
+  routes?: Record<string, { css?: string[]; module?: string } | undefined>;
 }
 
 function findStylesheet(href: string) {
