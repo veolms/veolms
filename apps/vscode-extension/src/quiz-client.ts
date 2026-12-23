@@ -132,7 +132,8 @@ export function createQuizController(deps: QuizDeps) {
 
   /** Still the same quiz, for the same account, as when the call began. */
   const fresh = async (st: State) =>
-    s === st && (await deps.who(st.args.site)) === st.account;
+    // `s` is read after the wait: a quiz left meanwhile must not be drawn back.
+    (await deps.who(st.args.site)) === st.account && s === st;
 
   const frame = (title: string) => ({
     title,
@@ -487,10 +488,10 @@ export function createQuizController(deps: QuizDeps) {
   async function handle(m: QuizStripMessage) {
     const st = s;
     if (!st) return;
-    // An answer is kept and its save queued at once: "All lessons" right behind it closes this quiz before an
-    // account check could answer (the save itself goes out only as this account). Moving stays in step with it.
-    const local = ["pick", "text", "next", "back"].includes(m.type);
-    if (!local && !(await fresh(st))) return;
+    // An answer and a submit are queued at once: "All lessons" right behind them closes this quiz before an account
+    // check could answer (they go out only as this account). Moving stays in step with them.
+    const atOnce = ["pick", "text", "next", "back", "submit"].includes(m.type);
+    if (!atOnce && !(await fresh(st))) return;
     const session = st.session;
     try {
       switch (m.type) {

@@ -1028,6 +1028,36 @@ describe("an answer is never dropped", () => {
     assert.equal(puts[0]!.account, "asha");
   });
 
+  it("a quiz that was left is not drawn back by a late redraw", async () => {
+    const t = setup();
+    await t.open();
+    t.state.slowWho = true;
+    const picked = t.controller.handle({ type: "pick", n: 1 });
+    t.controller.close();
+    const drawn = t.rendered.length;
+    await picked;
+    assert.equal(t.rendered.length, drawn);
+    assert.equal(t.count(PUT), 1); // and the pick is still saved
+  });
+
+  it("Submit pressed right before leaving still submits, with the answer before it", async () => {
+    const t = setup({
+      [`POST /quiz-assignments/${ASSIGNMENT}/attempts`]: written,
+    });
+    await t.open();
+    t.state.slowWho = true;
+    const sent = Promise.all([
+      t.controller.handle({ type: "text", value: "my idea" }),
+      t.controller.handle({ type: "submit" }),
+    ]);
+    t.controller.close();
+    await sent;
+    assert.deepEqual(
+      t.calls.slice(-2).map((c) => c.key),
+      [PUT, `POST /quiz-attempts/${ATTEMPT}/submit`],
+    );
+  });
+
   it("a pick right after Next is for the next question", async () => {
     const t = setup();
     await t.open();
