@@ -69,6 +69,7 @@ import {
   type SendQuality,
 } from "./mediaQuality";
 import { formatDuration, plainPreview } from "./chatFormat";
+import { CancelRecordingDialog } from "./ChatDialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
 import {
@@ -474,17 +475,36 @@ export const Composer = forwardRef<
   const cancelSpeechRef = useRef(speech.cancel);
   cancelSpeechRef.current = speech.cancel;
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
-  // A recording lives only here: leaving the chat would lose it, so Back
-  // keeps the person in it until it is sent or deleted.
-  useBackDismiss({
-    open:
-      room.me.canPost &&
-      (recorder.state === "recording" || speech.phase !== "idle"),
+  // Back while recording asks first: the recording goes on, and only
+  // "Cancel recording" goes back. A courtesy only: a browser's second Back
+  // in a row gets past it, and the recorder then keeps a voice message as
+  // the chat's draft.
+  const recording = recorder.state === "recording" || speech.phase !== "idle";
+  const [askCancel, setAskCancel] = useState(false);
+  const cancellingRef = useRef(false);
+  const leaveRecording = useBackDismiss({
+    open: room.me.canPost && recording,
+    // Back again closes the question, and the recording goes on.
     onDismiss: () => {
-      onError("Send or delete the recording first");
+      if (!cancellingRef.current) setAskCancel((asked) => !asked);
       return false;
     },
   });
+  const keepRecording = useCallback(() => setAskCancel(false), []);
+  useEffect(() => {
+    if (!recording) setAskCancel(false);
+  }, [recording, room.id]);
+  function cancelRecordingAndGoBack() {
+    setAskCancel(false);
+    cancellingRef.current = true;
+    if (speech.phase !== "idle") speech.cancel();
+    else recorder.cancel();
+    // The box's own step first, then the one Back was pressed for.
+    leaveRecording(() => {
+      cancellingRef.current = false;
+      window.history.back();
+    });
+  }
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
@@ -1740,6 +1760,13 @@ export const Composer = forwardRef<
 
       {staged ? null : lengthNote}
       {staged ? null : slowNote}
+
+      {askCancel && recording ? (
+        <CancelRecordingDialog
+          onClose={keepRecording}
+          onCancelRecording={cancelRecordingAndGoBack}
+        />
+      ) : null}
 
       <input
         ref={mediaInputRef}
