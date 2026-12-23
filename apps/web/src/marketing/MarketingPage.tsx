@@ -89,6 +89,28 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   );
 }
 
+function NotFound({
+  text,
+  onNavigatePage,
+}: {
+  text: string;
+  onNavigatePage?: NavigateTo;
+}) {
+  return (
+    <main className="grid place-items-center py-20 text-center">
+      <p className="m-0 text-sm text-(--muted)">{text}</p>
+      <div className="mt-4">
+        <Button
+          variant="quiet"
+          onClick={() => onNavigatePage?.(MARKETING_PATH)}
+        >
+          Back to campaigns
+        </Button>
+      </div>
+    </main>
+  );
+}
+
 function EmailView({
   id,
   onNavigatePage,
@@ -104,19 +126,10 @@ function EmailView({
     );
   if (!query.data) {
     return (
-      <main className="grid place-items-center py-20 text-center">
-        <p className="m-0 text-sm text-(--muted)">
-          This email was not found. It may have been deleted.
-        </p>
-        <div className="mt-4">
-          <Button
-            variant="quiet"
-            onClick={() => onNavigatePage?.(MARKETING_PATH)}
-          >
-            Back to campaigns
-          </Button>
-        </div>
-      </main>
+      <NotFound
+        text="This email was not found. It may have been deleted."
+        onNavigatePage={onNavigatePage}
+      />
     );
   }
   const email: MarketingEmail = query.data;
@@ -246,7 +259,14 @@ export function MarketingPage({
   }
   if (view.kind === "automation") {
     const key = marketingAutomationKeySchema.safeParse(view.key);
-    if (!key.success) return <AccessDenied onNavigatePage={onNavigatePage} />;
+    if (!key.success) {
+      return (
+        <NotFound
+          text="This automation was not found."
+          onNavigatePage={onNavigatePage}
+        />
+      );
+    }
     return (
       <AutomationView
         automationKey={key.data}
