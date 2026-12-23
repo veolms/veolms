@@ -1017,3 +1017,64 @@ describe("quiz strip picture words", () => {
     );
   });
 });
+
+describe("typing while an earlier save ends", () => {
+  it("a redraw keeps the newer words and the caret; a sent answer leaves nothing behind", () => {
+    const q = question(1, "short_answer");
+    const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
+      html(asked(session([q]))),
+    )![1]!;
+    const posted: unknown[] = [];
+    const vs = api(posted);
+    /** The page drawn again, its box holding what the site was last sent. */
+    const draw = (id: string, defaultValue: string) => {
+      const handlers: Record<string, (e: unknown) => void> = {};
+      const box = {
+        id: "answer",
+        tagName: "TEXTAREA",
+        dataset: { q: id },
+        defaultValue,
+        value: defaultValue,
+        selectionStart: 0,
+        selectionEnd: 0,
+        focused: false,
+        focus: () => void (box.focused = true),
+        setSelectionRange: (s: number, e: number) => {
+          box.selectionStart = s;
+          box.selectionEnd = e;
+        },
+        closest: () => null,
+      };
+      runInNewContext(script, {
+        acquireVsCodeApi: () => vs,
+        document: {
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          getElementById: () => box,
+          addEventListener: (name: string, fn: (e: unknown) => void) => {
+            handlers[name] = fn;
+          },
+        },
+      });
+      return { box, handlers };
+    };
+    const first = draw(q.id, "my");
+    first.box.value = "my idea";
+    first.box.selectionStart = first.box.selectionEnd = 5;
+    first.handlers.input!({ target: first.box });
+
+    const second = draw(q.id, "my");
+    assert.equal(second.box.value, "my idea");
+    assert.equal(second.box.selectionStart, 5);
+    assert.ok(second.box.focused);
+    assert.equal(draw(uid(2), "other").box.value, "other");
+
+    second.handlers.change!({ target: second.box });
+    assert.deepEqual(JSON.parse(JSON.stringify(posted)), [
+      { type: "text", value: "my idea" },
+    ]);
+    const third = draw(q.id, "my idea, changed on the website");
+    assert.equal(third.box.value, "my idea, changed on the website");
+    assert.ok(!third.box.focused);
+  });
+});

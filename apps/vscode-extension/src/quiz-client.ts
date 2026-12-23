@@ -52,8 +52,13 @@ export interface QuizOpenArgs {
 }
 
 const NOT_SAVED = "Not saved yet. Check your internet.";
+const SUBMITTED =
+  "This quiz was already submitted. Open it again to see the result.";
 const OFFLINE =
   "Quizzes need the internet. Your saved answers are kept on ProCodrr.";
+/** The attempt was submitted somewhere else: the website, or another window. */
+const isClosed = (e: unknown) =>
+  e instanceof ApiError && e.status === 409 && e.code === "ATTEMPT_NOT_ACTIVE";
 /** A message before it gets the panel's title line. */
 type Message = {
   kind: "message";
@@ -294,14 +299,35 @@ export function createQuizController(deps: QuizDeps) {
       );
       st.unsaved.delete(questionId);
     } catch (e) {
-      if (e instanceof WrongAccountError) throw e;
+      if (e instanceof WrongAccountError || isClosed(e)) throw e;
       st.unsaved.add(questionId);
     }
     st.notice = st.unsaved.size ? NOT_SAVED : undefined;
     return !st.unsaved.has(questionId);
   }
 
+  /** The attempt was submitted elsewhere: its result takes the question's place. */
+  async function showClosed(st: State, attemptId: string) {
+    if (st.activeId !== attemptId) return; // another save already got here
+    st.activeId = undefined;
+    try {
+      const result = await readResult(st, attemptId);
+      if (!(await fresh(st))) return;
+      st.unsaved.clear();
+      st.confirming = false;
+      st.notice = undefined;
+      showResult(st, result);
+      await loadHistory(st);
+    } catch (e) {
+      if (e instanceof WrongAccountError) return;
+      st.activeId = attemptId;
+      st.notice = SUBMITTED;
+    }
+    await paint(st);
+  }
+
   async function save(st: State, questionId: string) {
+    const { attemptId } = st.session!;
     st.saving++;
     st.saved = false;
     let ok = false;
@@ -314,6 +340,7 @@ export function createQuizController(deps: QuizDeps) {
       ]);
     } catch (e) {
       if (e instanceof WrongAccountError) return; // nothing to show
+      if (isClosed(e)) return await showClosed(st, attemptId);
       throw e;
     } finally {
       st.saving--;
@@ -328,7 +355,8 @@ export function createQuizController(deps: QuizDeps) {
       let saved = false;
       try {
         saved = await putAnswer(st, id);
-      } catch {
+      } catch (e) {
+        if (isClosed(e)) await showClosed(st, session.attemptId);
         return;
       }
       if (!saved) return await paint(st); // never grade an answer we lack
@@ -458,7 +486,11 @@ export function createQuizController(deps: QuizDeps) {
 
   async function handle(m: QuizStripMessage) {
     const st = s;
-    if (!st || !(await fresh(st))) return;
+    if (!st) return;
+    // An answer is kept and its save queued at once: "All lessons" right behind it closes this quiz before an
+    // account check could answer (the save itself goes out only as this account). Moving stays in step with it.
+    const local = ["pick", "text", "next", "back"].includes(m.type);
+    if (!local && !(await fresh(st))) return;
     const session = st.session;
     try {
       switch (m.type) {
@@ -529,8 +561,15 @@ export function createQuizController(deps: QuizDeps) {
     } catch (e) {
       if (e instanceof WrongAccountError || !(await fresh(st))) return;
       const text = failure(e);
-      if (text) {
-        st.text = text;
+      const offline = e instanceof ApiError && e.status === 0;
+      if (offline && st.screen === "question") {
+        // The question stays, with an answer that may not be saved yet.
+        st.notice = st.unsaved.size
+          ? NOT_SAVED
+          : "Past attempts need the internet.";
+        await paint(st);
+      } else if (text) {
+        st.text = offline && st.result ? { ...text, refresh: true } : text;
         st.screen = "message";
         await paint(st);
       }

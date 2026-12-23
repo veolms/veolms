@@ -44,6 +44,8 @@ import {
 import type { TipId, Tips } from "./tips.ts";
 
 export interface StripDeps {
+  /** Saves the lab folder's unsaved files, as Run & check does first. */
+  saveFiles(folder: string): Promise<void>;
   nonce(): string;
   /** The lab a file belongs to, if any. */
   labForFile(
@@ -438,13 +440,11 @@ export function createStripView(deps: StripDeps) {
         // The entry comes from the server: it must lie inside the lab folder, as for Run & check.
         if (
           folderOf(join(current.folder, current.state.entry), [current.folder])
-        )
-          requests.start({
-            labKey: current.labKey,
-            folder: current.folder,
-            entry: current.state.entry,
-          });
-        else {
+        ) {
+          const { labKey, folder, state } = current;
+          await deps.saveFiles(folder);
+          requests.start({ labKey, folder, entry: state.entry });
+        } else {
           note.set(
             current.labKey,
             await deps.attempts.who(current.labKey),

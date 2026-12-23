@@ -1004,3 +1004,103 @@ describe("quiz controller: closing", () => {
     assert.equal(t.rendered.length, 0);
   });
 });
+
+describe("an answer is never dropped", () => {
+  const PUT = `PUT /quiz-attempts/${ATTEMPT}/answers`;
+  const written = attempt({
+    questions: [
+      { ...question(Q1, 1), questionType: "short_answer", options: [] },
+    ],
+  });
+
+  it("text sent right before the quiz is closed still reaches the site", async () => {
+    const t = setup({
+      [`POST /quiz-assignments/${ASSIGNMENT}/attempts`]: written,
+    });
+    await t.open();
+    t.state.slowWho = true;
+    const sent = t.controller.handle({ type: "text", value: "my idea" });
+    t.controller.close(); // "All lessons", handled before the account check ends
+    await sent;
+    const puts = t.calls.filter((c) => c.key === PUT);
+    assert.equal(puts.length, 1);
+    assert.match(JSON.stringify(puts[0]!.body), /my idea/);
+    assert.equal(puts[0]!.account, "asha");
+  });
+
+  it("a pick right after Next is for the next question", async () => {
+    const t = setup();
+    await t.open();
+    t.state.slowWho = true;
+    await Promise.all([
+      t.controller.handle({ type: "next" }),
+      t.controller.handle({ type: "pick", n: 1 }),
+    ]);
+    const { answers } = t.lastQuestion().session;
+    assert.deepEqual(Object.keys(answers), [Q2]);
+  });
+
+  it("submitted somewhere else: a pick, or Submit, shows the result", async () => {
+    const closed = () => {
+      throw new ApiError(
+        409,
+        "This Quiz attempt is no longer active.",
+        "ATTEMPT_NOT_ACTIVE",
+      );
+    };
+    for (const submit of [false, true]) {
+      const t = setup({
+        [`GET /quiz-attempts/${ATTEMPT}/result`]: result(),
+      });
+      await t.open();
+      if (submit) {
+        t.table.set(PUT, () => {
+          throw new ApiError(0, "Could not reach");
+        });
+        await t.controller.handle({ type: "pick", n: 1 });
+      }
+      t.table.set(PUT, closed);
+      await t.controller.handle(
+        submit ? { type: "submit" } : { type: "pick", n: 1 },
+      );
+      assert.equal(t.last().kind, "result");
+    }
+  });
+
+  it("submitted somewhere else and the result cannot be read: says so, without blaming the internet", async () => {
+    const t = setup({
+      [PUT]: () => {
+        throw new ApiError(409, "closed", "ATTEMPT_NOT_ACTIVE");
+      },
+      [`GET /quiz-attempts/${ATTEMPT}/result`]: () => {
+        throw new ApiError(500, "down");
+      },
+    });
+    await t.open();
+    await t.controller.handle({ type: "pick", n: 1 });
+    assert.equal(
+      t.lastQuestion().notice,
+      "This quiz was already submitted. Open it again to see the result.",
+    );
+  });
+
+  it("offline, a past attempt does not take the question away", async () => {
+    const past = uid(40);
+    const offline = () => {
+      throw new ApiError(0, "Could not reach");
+    };
+    const t = setup({
+      [HISTORY]: [historyEntry()],
+      [`GET /quiz-attempts/${past}/result`]: offline,
+    });
+    await t.open();
+    await t.controller.handle({ type: "view", attemptId: past });
+    assert.equal(t.lastQuestion().notice, "Past attempts need the internet.");
+    t.table.set(PUT, offline);
+    await t.controller.handle({ type: "pick", n: 1 });
+    await t.controller.handle({ type: "view", attemptId: past });
+    const m = t.lastQuestion();
+    assert.equal(m.notice, "Not saved yet. Check your internet.");
+    assert.deepEqual(m.session.answers[Q1]?.selectedOptionIds, [OPT(1, 1)]);
+  });
+});

@@ -450,3 +450,30 @@ test("children of a to-do item sit at its text column, so they are not code", ()
   assert.equal(out, "- [ ] Next\n\n  Child\n\n  - Sub\n- [x] Done\n");
   assert.doesNotMatch(out, /^ {4,}\S/m);
 });
+
+test("a | in a table cell's code, math or link does not end the cell", () => {
+  const row = md([
+    {
+      type: "table",
+      headerRow: true,
+      headerColumn: false,
+      rows: [
+        {
+          cells: [
+            { content: [text("a || b", [{ type: "code" }])] },
+            { content: [text("x", [{ type: "inlineMath", latex: "|x|" }])] },
+            {
+              content: [
+                text("link", [{ type: "link", href: "https://x.dev/?q=a|b" }]),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ]).split("\n")[0];
+  assert.equal(
+    row,
+    "| `a \\|\\| b` | $\\|x\\|$ | [link](<https://x.dev/?q=a%7Cb>) |",
+  );
+});

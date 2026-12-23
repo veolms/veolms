@@ -90,7 +90,10 @@ Promise.all([
               const { name, version } = readJson(`${dir}/package.json`);
               return `\n==== ${name} ${version} ====\n\n${readFileSync(`${dir}/LICENSE`, "utf8").trim()}\n`;
             })
-            .join(""),
+            .join("") +
+          // Shapes copied into the source, which the bundle's file list does not know of.
+          `\n==== Phosphor Icons ====\n\n${readFileSync("../web/node_modules/@phosphor-icons/react/LICENSE", "utf8").trim()}\n` +
+          "\n==== Visual Studio Code Codicons ====\n\nCopyright (c) Microsoft Corporation. Some icon shapes are used under the Creative Commons Attribution 4.0 International licence: https://creativecommons.org/licenses/by/4.0/\nSource: https://github.com/microsoft/vscode-codicons\n",
       );
     }
     // The panel tab's part tiles.

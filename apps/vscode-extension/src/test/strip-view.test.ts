@@ -50,7 +50,11 @@ registerHooks({
 });
 
 /** The Lab panel on screen for one lab. */
-async function panel(attempts: object[] = []) {
+async function panel(
+  attempts: object[] = [],
+  kind = "function",
+  over: object = {},
+) {
   const { createStripView } = await import("../strip-view.ts");
   const logged: string[] = [];
   let state: (e: unknown) => void = () => {};
@@ -70,7 +74,7 @@ async function panel(attempts: object[] = []) {
         courseId: "c",
         lessonId: "l",
         assignmentId: "a",
-        kind: "function",
+        kind,
         entry: "index.js",
         files: {},
       },
@@ -101,6 +105,7 @@ async function panel(attempts: object[] = []) {
       labOpened: async () => 1,
     },
     log: (line: string) => void logged.push(line),
+    ...over,
   } as unknown as StripDeps);
   strip.register();
   await provider.resolveWebviewView({ webview, onDidDispose() {} });
@@ -135,6 +140,27 @@ describe("the attempts button", () => {
     ]);
     await t.strip.pickAttempt();
     assert.equal(picking?.placeHolder, undefined);
+  });
+});
+
+describe("Start my server", () => {
+  it("saves the lab's files first, so the newest code runs", async () => {
+    const order: string[] = [];
+    const t = await panel([], "node", {
+      saveFiles: async (folder: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        order.push(`saved ${folder}`);
+      },
+      server: {
+        onChange: () => () => {},
+        stopOn: () => {},
+        state: () => ({ phase: "off" }),
+        start: (a: { entry: string }) => void order.push(`started ${a.entry}`),
+      },
+    });
+    t.press({ type: "serverStart" });
+    await settle();
+    assert.deepEqual(order, [`saved ${resolve("lab")}`, "started index.js"]);
   });
 });
 

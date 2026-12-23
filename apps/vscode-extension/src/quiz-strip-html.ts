@@ -92,7 +92,11 @@ const SCRIPT = `const vs=acquireVsCodeApi();let pressing=false,sent;
 ${KEEP_FOCUS}
 // Again on a resize: a panel that is only just opening measures as nothing.
 if(typeof window!=="undefined")(window.onresize=()=>vs.postMessage({type:"fit",height:window.innerHeight,need:document.querySelector(".nat").scrollHeight}))();
-const flush=()=>{const a=document.getElementById("answer");if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
+const draft=(vs.getState()||{}).d,box=draft&&document.getElementById("answer");
+// Typed since the last send: a redraw (an earlier save that ended) must not take it, or the caret.
+if(box&&draft.q===box.dataset.q&&draft.v!==box.value){box.value=draft.v;box.focus({preventScroll:true});box.setSelectionRange(draft.s,draft.e)}
+document.addEventListener("input",e=>{const t=e.target;if(t.id==="answer")set({d:{q:t.dataset.q,v:t.value,s:t.selectionStart,e:t.selectionEnd}})});
+const flush=()=>{const a=document.getElementById("answer");if(a)set({d:null});if(a&&a.value!==(sent??a.defaultValue)){sent=a.value;vs.postMessage({type:"text",value:a.value})}};
 document.addEventListener("mousedown",e=>{pressing=!!e.target.closest("[data-type]")});
 document.addEventListener("mouseup",()=>{if(pressing){pressing=false;flush()}});
 document.addEventListener("click",e=>{pressing=false;const b=e.target.closest("[data-type]");if(!b||b.disabled)return;flush();const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
@@ -140,7 +144,7 @@ function questionBody(m: Extract<QuizStripModel, { kind: "question" }>) {
     : `<p class="dim">${many ? "Pick all that apply" : "Pick one"}.</p>`;
   const input = written
     ? `<label class="dim" for="answer">Your answer</label>
-<textarea class="post answer" id="answer">${esc(answer?.textResponse ?? "")}</textarea>`
+<textarea class="post answer" id="answer" data-q="${esc(q.id)}">${esc(answer?.textResponse ?? "")}</textarea>`
     : `<div class="opts" role="${many ? "group" : "radiogroup"}" aria-label="Answers">${q.options
         .map((o, i) => {
           const on = answer?.selectedOptionIds.includes(o.id) ?? false;

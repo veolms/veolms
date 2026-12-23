@@ -16,7 +16,7 @@ You can start without [Node.js](https://nodejs.org): your code then runs with th
 
 **Labs.** The task sits under your code. More hints open as you try, and in many labs the answer opens after a few tries or once you pass. Every try is kept, so you can go back to older code. When you pass, ProCodrr runs your code once more and confirms it.
 
-**Quizzes.** Answer with the mouse or the number keys. If a question has code in it, you can run that code first.
+**Quizzes.** Answer with the mouse or the number keys. If a question has JavaScript code in it, you can run that code first.
 
 ![A quiz question under the editor](https://raw.githubusercontent.com/veolms/veolms/main/apps/vscode-extension/store/quiz.png)
 

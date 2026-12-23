@@ -486,6 +486,16 @@ describe("strip html", () => {
     );
   });
 
+  it("code in a task or hint keeps every character", () => {
+    assert.equal(
+      plainTask(
+        "Return `a * b` with **`sum_all(arr[0])`**, not MAX_SIZE or __dirname.\n```js\nif (a * b) {\n  _x(`hi`);\n}\n```\nSee [the _docs_](https://x.dev).",
+        Infinity,
+      ),
+      "Return a * b with sum_all(arr[0]), not MAX_SIZE or __dirname.\nif (a * b) {\n  _x(`hi`);\n}\nSee the docs.",
+    );
+  });
+
   it("an unknown or malformed number from the strip is ignored", () => {
     const known = [1, 2];
     assert.deepEqual(parseStripMessage({ type: "restore", n: 2 }, known, 0), {

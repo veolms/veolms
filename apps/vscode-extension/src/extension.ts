@@ -822,6 +822,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       }),
   });
   const strip = createStripView({
+    saveFiles: (folder) => labs.saveDirty(folder),
     nonce: () => randomBytes(16).toString("hex"),
     labForFile: labs.labForFile,
     suites,

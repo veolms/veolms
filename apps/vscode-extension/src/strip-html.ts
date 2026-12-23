@@ -77,17 +77,28 @@ export interface StripModel {
   };
 }
 
-/** The task's first two lines as plain text: markdown symbols removed. */
+/** Markdown's inline marks removed. What is inside `code` stays as it is: a learner may copy it. */
+const plainInline = (text: string): string =>
+  text.replace(
+    /(`+)(.+?)\1|!?\[([^\]]*)\]\([^)]*\)|(\*{1,3})(?=\S)(.+?)(?<=\S)\4|(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\6(?!\w)/g,
+    (_all, _tick, code, link, _star, strong, _line, em) =>
+      code ?? plainInline(link ?? strong ?? em ?? ""),
+  );
+
+/** The task's first two lines (or a whole hint) as plain text: markdown symbols removed, code untouched. */
 export function plainTask(statement: string, lines = 2): string {
+  let fenced = false;
   return statement
     .split(/\r?\n/)
-    .map((l) =>
-      l
-        .replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/(\*\*|__|`|\*|_)/g, "")
-        .trim(),
-    )
+    .map((l) => {
+      if (/^\s*(```|~~~)/.test(l)) {
+        fenced = !fenced;
+        return "";
+      }
+      return fenced
+        ? l.trimEnd()
+        : plainInline(l.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")).trim();
+    })
     .filter(Boolean)
     .slice(0, lines)
     .join("\n");

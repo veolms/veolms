@@ -26,7 +26,7 @@ function escapeText(text: string): string {
 /** An address safe inside `[text](<…>)`. `own` skips the website-link check for our own links. */
 function href(url: string, own = false): string | null {
   if (!own && !isAllowedNoteLink(url)) return null;
-  return `<${url.replace(/[<>\s]/g, (c) => encodeURIComponent(c))}>`;
+  return `<${url.replace(/[<>\s|]/g, (c) => encodeURIComponent(c))}>`;
 }
 
 /**
@@ -98,6 +98,20 @@ function inlineMarkdown(inline: NoteInline, flat: boolean): string {
   return target ? `[${out}](${target})` : out;
 }
 
+/** A bare `|` ends a table cell even inside code or math; plain text escapes its own. */
+const inCell = (inline: NoteInline): NoteInline => {
+  const bars = (text: string) => text.replace(/\|/g, "\\|");
+  return {
+    ...inline,
+    text: inline.marks?.some((mark) => mark.type === "code")
+      ? bars(inline.text)
+      : inline.text,
+    marks: inline.marks?.map((mark) =>
+      mark.type === "inlineMath" ? { ...mark, latex: bars(mark.latex) } : mark,
+    ),
+  };
+};
+
 /** `flat` turns line breaks into spaces, for places a break would end the block. */
 function inlines(content: readonly NoteInline[], flat = true): string {
   return content.map((inline) => inlineMarkdown(inline, flat)).join("");
@@ -149,7 +163,7 @@ function renderer(links: NoteMarkdownLinks) {
   const table = (b: Extract<NoteBlock, { type: "table" }>): string => {
     const width = Math.max(...b.rows.map((row) => row.cells.length));
     const lines = b.rows.map((row) => {
-      const cells = row.cells.map((cell) => inlines(cell.content));
+      const cells = row.cells.map((cell) => inlines(cell.content.map(inCell)));
       while (cells.length < width) cells.push("");
       return `| ${cells.join(" | ")} |`;
     });
