@@ -33,13 +33,13 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type { NavigateTo } from "../routing/navigation";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
+  coursesService,
   useCourseEditor,
   useCoursePreview,
   useCourseValidation,
   useCreateCourse,
   useUpdateCourseBasics,
 } from "../services/courses";
-import { coursesService } from "../services/courses/courses.service";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
 import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
 import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
