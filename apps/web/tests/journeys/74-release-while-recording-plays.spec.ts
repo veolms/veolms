@@ -232,7 +232,13 @@ async function lostMenuFileLeavesItPlaying(
   expect(await isSameDocument(page)).toBe(true);
   const before = await playingAt(page);
   expect(before).toBeGreaterThanOrEqual(0);
-  await expect.poll(() => playingAt(page)).not.toBe(before);
+  // Still going, and not merely stopped (-1): the time moves, or wraps around.
+  await expect
+    .poll(async () => {
+      const at = await playingAt(page);
+      return at >= 0 && at !== before;
+    })
+    .toBe(true);
 }
 
 test("a release that takes the profile menu does not close a recording", async ({
