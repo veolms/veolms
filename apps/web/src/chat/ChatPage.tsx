@@ -611,6 +611,14 @@ export function ChatPage() {
               <p className="m-0">{getApiError(room.error).message}</p>
               <button
                 type="button"
+                onClick={() => void room.refetch()}
+                disabled={room.isFetching}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
                 onClick={() => open(null)}
                 className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
               >

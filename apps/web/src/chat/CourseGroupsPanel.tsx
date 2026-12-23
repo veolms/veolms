@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatRoomSummary } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import { getApiError } from "../lib/api-error";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
@@ -209,6 +210,13 @@ export function CourseGroupsPanel({
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
         {courses.isLoading ? <ChatListSkeleton /> : null}
+        {courses.isError && !courses.data ? (
+          <LoadError
+            subject="your courses"
+            error={courses.error}
+            onRetry={() => void courses.refetch()}
+          />
+        ) : null}
         {on.length > 0 ? (
           <>
             <h3 className="m-0 px-3 pt-3 pb-1 text-[0.8rem] font-semibold text-(--accent-ink)">

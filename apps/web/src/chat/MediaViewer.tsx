@@ -530,7 +530,7 @@ function MediaStrip({
             className={cn(
               "relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-md border-0 bg-white/10 p-0 transition-opacity sm:size-16",
               current
-                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent) outline-solid"
+                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent-on-dark) outline-solid"
                 : "opacity-60 hover:opacity-100",
             )}
           >

@@ -41,7 +41,7 @@ import {
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { LinkPreviewCard } from "./LinkPreviewCard";
-import { MessageText } from "./MessageText";
+import { MessageText, closeCutCode } from "./MessageText";
 import { TaskChip } from "./TaskChip";
 import { readTask } from "./chatTasks";
 import {
@@ -220,7 +220,9 @@ export const MessageBubble = memo(function MessageBubble({
   const collapsed =
     !expanded && message.body.length > LONG_MESSAGE_CHARS + FOLD_SLACK;
   const shownBody = collapsed
-    ? message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, "")
+    ? closeCutCode(
+        message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, ""),
+      )
     : message.body;
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
@@ -513,7 +515,7 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? "bg-(--chat-out) text-(--text)"
+            ? "bg-(--chat-out) text-(--text) [--accent-ink:var(--chat-out-link)] [--chat-mention:var(--chat-out-mention)] [--muted:var(--chat-out-muted)]"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
@@ -804,6 +806,9 @@ export const MessageBubble = memo(function MessageBubble({
           <div
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              // Touch: holding the message selects it; the unseen arrow
+              // must not take taps meant for what is under it.
+              "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >

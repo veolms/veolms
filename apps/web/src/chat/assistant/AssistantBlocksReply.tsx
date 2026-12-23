@@ -30,7 +30,10 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
-import { useStopAssistantCard } from "../../services/assistant";
+import {
+  useAssistantName,
+  useStopAssistantCard,
+} from "../../services/assistant";
 import { MessageText } from "../MessageText";
 import { ReplyPictures } from "./ReplyPictures";
 
@@ -481,6 +484,7 @@ export function AssistantBlocksReply({
   pictures?: ReplyPictureSource;
 }) {
   const stop = useStopAssistantCard(card.roomId);
+  const name = useAssistantName();
   const finished = FINISHED.has(card.state);
   const working = !finished && card.state !== "waiting";
   const stopping = card.stopRequested && !finished;
@@ -528,7 +532,7 @@ export function AssistantBlocksReply({
 
   return (
     <section
-      aria-label={`Claude's reply: ${card.title}`}
+      aria-label={`${name}'s reply: ${card.title}`}
       className="flex w-full min-w-0 flex-col gap-1.5 py-0.5"
     >
       <div
@@ -601,7 +605,7 @@ export function AssistantBlocksReply({
               >
                 <p className="m-0 mb-1 flex items-center gap-1.5 text-[0.78rem] font-semibold text-(--accent-ink)">
                   <Question size={15} aria-hidden="true" />
-                  Claude asks
+                  {name} asks
                 </p>
                 <div className="text-(--text)">
                   <MessageText text={block.text} />
@@ -620,7 +624,7 @@ export function AssistantBlocksReply({
 
       {working && groups.length === 0 ? (
         <p className="m-0 animate-pulse text-[0.9rem] text-(--muted) motion-reduce:animate-none">
-          Claude is looking into it…
+          {name} is looking into it…
         </p>
       ) : null}
 

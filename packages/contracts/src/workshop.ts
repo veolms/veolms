@@ -397,6 +397,8 @@ export const workshopPublicListItemSchema = z.strictObject({
   /** The next session not yet ended, for a direct Join. */
   nextSessionId: z.uuid().nullable(),
   nextSessionEndsAt: z.iso.datetime().nullable(),
+  /** "live": held inside the site, so Join opens the class page. */
+  nextSessionDelivery: workshopSessionDeliverySchema.nullable(),
   /** A meeting: no waiting for the host, Join straight away. */
   kind: workshopKindSchema,
 });

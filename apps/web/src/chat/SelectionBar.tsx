@@ -8,6 +8,7 @@ import { CHAT_FORWARD_MAX_MESSAGES } from "@veolms/contracts";
 import { useEffect, type ReactNode } from "react";
 
 import { isModalOpen } from "../components/layers/useModalLayer";
+import { cn } from "../lib/utils";
 import { chatIconButton } from "./ChatControls";
 
 /**
@@ -71,6 +72,12 @@ export function SelectionBar({
             the room; the word stays for screen readers. */}
         {count}
         <span className="@max-[480px]/chat:sr-only"> selected</span>
+        {tooMany ? (
+          <span className="text-[0.8rem] font-normal text-(--muted)">
+            {" "}
+            (forward up to {CHAT_FORWARD_MAX_MESSAGES})
+          </span>
+        ) : null}
       </span>
       {single?.onReply ? (
         <button
@@ -106,7 +113,10 @@ export function SelectionBar({
       </button>
       <button
         type="button"
-        className={chatIconButton}
+        className={cn(
+          chatIconButton,
+          "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent",
+        )}
         aria-label="Forward"
         title={
           tooMany

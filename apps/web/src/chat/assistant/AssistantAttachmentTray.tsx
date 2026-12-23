@@ -2,6 +2,7 @@ import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { MusicNotesIcon as MusicNotes } from "@phosphor-icons/react/MusicNotes";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
+import { useAssistantName } from "../../services/assistant";
 import type { OutgoingFile } from "../../services/chat";
 
 /**
@@ -16,10 +17,11 @@ export function AssistantAttachmentTray({
   files: OutgoingFile[];
   onRemove: (localId: string) => void;
 }) {
+  const name = useAssistantName();
   if (files.length === 0) return null;
   return (
     <ul
-      aria-label="Files to send to Claude"
+      aria-label={`Files to send to ${name}`}
       className="m-0 mb-2 flex list-none gap-2 overflow-x-auto p-0 pt-1"
     >
       {files.map((file) => (

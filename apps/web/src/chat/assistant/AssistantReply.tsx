@@ -6,7 +6,10 @@ import type { AssistantCard as Card } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
-import { useStopAssistantCard } from "../../services/assistant";
+import {
+  useAssistantName,
+  useStopAssistantCard,
+} from "../../services/assistant";
 import { MessageText } from "../MessageText";
 import { KIND_LABELS, StepIcon, STEP_STATE_NAMES } from "./assistantCardParts";
 
@@ -49,6 +52,7 @@ export function AssistantReply({
   onError: (message: string) => void;
 }) {
   const stop = useStopAssistantCard(card.roomId);
+  const name = useAssistantName();
   const finished = FINISHED.has(card.state);
   const working = !finished && card.state !== "waiting";
   const stopping = card.stopRequested && !finished;
@@ -61,7 +65,7 @@ export function AssistantReply({
 
   return (
     <section
-      aria-label={`Claude's reply: ${card.title}`}
+      aria-label={`${name}'s reply: ${card.title}`}
       className="flex w-full min-w-[min(15rem,100%)] flex-col gap-2 py-0.5"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -98,7 +102,7 @@ export function AssistantReply({
         </div>
       ) : working ? (
         <p className="m-0 animate-pulse text-[0.9rem] text-(--muted) motion-reduce:animate-none">
-          {current ? `${current}…` : "Claude is looking into it…"}
+          {current ? `${current}…` : `${name} is looking into it…`}
         </p>
       ) : null}
 

@@ -15,6 +15,8 @@ import { useModalLayer } from "../components/layers/useModalLayer";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
 import { useBlockUser, useChatPersonCard } from "../services/chat";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion } from "./chatQuestions";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
@@ -305,20 +307,21 @@ export function PersonCard({
               <button
                 type="button"
                 disabled={block.isPending}
-                onClick={() =>
-                  block.mutate(
-                    { userId: person.id, blocked: !data.blockedByMe },
-                    {
-                      onSuccess: () =>
+                onClick={() => {
+                  const blocked = !data.blockedByMe;
+                  // mutateAsync: it still answers after the card has closed.
+                  const set = () =>
+                    void block.mutateAsync({ userId: person.id, blocked }).then(
+                      () =>
                         onToast(
-                          data.blockedByMe
-                            ? `${shown.name} unblocked`
-                            : `${shown.name} blocked`,
+                          `${shown.name} ${blocked ? "blocked" : "unblocked"}`,
                         ),
-                      onError: (error) => onToast(getApiError(error).message),
-                    },
-                  )
-                }
+                      (error) => onToast(getApiError(error).message),
+                    );
+                  if (!blocked) set();
+                  else
+                    dismissThen(() => askFirst(blockQuestion(shown.name), set));
+                }}
                 className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-5 py-3 text-left text-[0.86rem] text-red-500 hover:bg-(--chat-hover)"
               >
                 <Prohibit size={20} aria-hidden="true" />

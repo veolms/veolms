@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   CHAT_MAX_ATTACHMENTS_PER_MESSAGE,
+  CHAT_VOICE_MAX_SECONDS,
   CHAT_UPLOAD_MIME_TYPES,
   type ChatMessage,
   type ChatRoomDetail,
@@ -93,6 +94,7 @@ import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
+import { useAssistantName } from "../services/assistant";
 import {
   matchAssistantCommands,
   type AssistantCommand,
@@ -207,6 +209,7 @@ export const Composer = forwardRef<
   ref,
 ) {
   const client = useQueryClient();
+  const assistantName = useAssistantName(assistant);
   // A quote from another chat is a "Reply privately" (from a group).
   const privateQuote =
     replyTo && replyTo.roomId !== room.id
@@ -263,12 +266,24 @@ export const Composer = forwardRef<
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
+  useEffect(() => {
+    if (!recorder.limitReached) return;
+    onError(
+      `Recording stopped at the ${CHAT_VOICE_MAX_SECONDS / 60} minute limit. Press Send to send it.`,
+    );
+  }, [recorder.limitReached]); // eslint-disable-line react-hooks/exhaustive-deps
   const isGroup = room.kind !== "direct";
   /**
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.
    */
   const staged = files.length > 0 && mediaSlot !== null && !assistant;
+
+  /** A picked @name, kept with the chat's draft so it still notifies. */
+  function addMention(person: { id: string; name: string }) {
+    setMentions((current) => new Map(current).set(person.id, person.name));
+    drafts.addMention(room.id, person.id, person.name);
+  }
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -472,7 +487,7 @@ export const Composer = forwardRef<
     speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
     setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
-    setMentions(new Map());
+    setMentions(new Map(drafts.mentions(room.id)));
     mentionStartRef.current = null;
     setMentionQuery(null);
     clearEmojiQuery();
@@ -642,7 +657,7 @@ export const Composer = forwardRef<
       const caret = area?.selectionStart ?? text.length;
       const lead = text.slice(0, caret);
       const before = `${lead}${lead && !/\s$/.test(lead) ? " " : ""}@${person.name} `;
-      setMentions((current) => new Map(current).set(person.id, person.name));
+      addMention(person);
       updateText(before + text.slice(caret));
       requestAnimationFrame(() => {
         area?.focus({ preventScroll: true });
@@ -678,7 +693,7 @@ export const Composer = forwardRef<
     }
     const next = `${value.slice(0, active.start)}@${person.name} ${value.slice(active.end)}`;
     const afterMention = active.start + person.name.length + 2;
-    setMentions((current) => new Map(current).set(person.id, person.name));
+    addMention(person);
     clearMentionQuery();
     updateText(next);
     requestAnimationFrame(() => {
@@ -749,7 +764,9 @@ export const Composer = forwardRef<
     clearEmojiQuery();
     const body = text.trim();
     if (editing) {
-      if (!body || body === editing.body) {
+      // Nothing to save: the edit stays open (Cancel editing leaves it).
+      if (!body) return;
+      if (body === editing.body) {
         onDoneEditing();
         setText(draftBeforeEditRef.current);
         return;
@@ -1009,7 +1026,7 @@ export const Composer = forwardRef<
         <div
           id={commandListboxId}
           role="listbox"
-          aria-label="Claude commands"
+          aria-label={`${assistantName} commands`}
           className="absolute right-3 bottom-full left-3 z-40 mb-1 max-h-72 overflow-y-auto rounded-xl border border-(--chat-line) bg-(--chat-in) p-1 shadow-[0_18px_48px_rgb(0_0_0/0.3)]"
         >
           {commandOptions.map((command) => (
@@ -1037,7 +1054,7 @@ export const Composer = forwardRef<
                   {command.label}
                 </span>
                 <span className="block truncate text-[0.75rem] text-(--muted)">
-                  {command.hint}
+                  {command.hint.replace("Claude", assistantName)}
                 </span>
               </span>
             </button>
@@ -1142,7 +1159,7 @@ export const Composer = forwardRef<
           listening
             ? "Listening… speak now"
             : assistant
-              ? "Message Claude, or type / for commands"
+              ? `Message ${assistantName}, or type / for commands`
               : files.length > 0
                 ? "Add a caption"
                 : "Type a message"
@@ -1334,7 +1351,7 @@ export const Composer = forwardRef<
             speech.secondsLeft <= 0
               ? "You've used today's Speak to text minutes"
               : assistant
-                ? "Speak to text: speak, and the text is sent to Claude"
+                ? `Speak to text: speak, and the text is sent to ${assistantName}`
                 : "Speak to text: speak, then edit the text before sending"
           }
           className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
@@ -1380,7 +1397,7 @@ export const Composer = forwardRef<
     <button
       type="button"
       onClick={() => send()}
-      disabled={!canSend && !editing}
+      disabled={editing ? !text.trim() : !canSend}
       aria-label={
         editing
           ? "Save"
@@ -1497,7 +1514,10 @@ export const Composer = forwardRef<
             <Trash size={22} />
           </button>
           <span
-            className="size-2.5 animate-pulse rounded-full bg-red-500"
+            className={cn(
+              "size-2.5 rounded-full bg-red-500",
+              !recorder.limitReached && "animate-pulse",
+            )}
             aria-hidden="true"
           />
           <span

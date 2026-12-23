@@ -36,6 +36,7 @@ export interface WorkshopListRow extends WorkshopDetailRow {
   next_session_at: Date | null;
   next_session_id?: string | null;
   next_session_ends_at?: Date | null;
+  next_session_delivery?: WorkshopSessionDelivery | null;
   first_session_at: Date | null;
   last_session_ends_at: Date | null;
   /** A session's live room is running now. */
@@ -434,6 +435,11 @@ const listAggregates = (now: Date) => [
     where s.workshop_id = workshops.id and s.ends_at > ${now}
     order by s.starts_at asc limit 1
   )`.as("next_session_ends_at"),
+  sql<WorkshopSessionDelivery | null>`(
+    select s.delivery from workshop_sessions s
+    where s.workshop_id = workshops.id and s.ends_at > ${now}
+    order by s.starts_at asc limit 1
+  )`.as("next_session_delivery"),
   sql<number>`(
     select count(*)::int from workshop_sessions s where s.workshop_id = workshops.id
   )`.as("session_count"),

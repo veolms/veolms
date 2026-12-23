@@ -6,7 +6,7 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit.
+ * length limit, and is held until it is sent or thrown away.
  *
  * One recording at a time. A second tap on the microphone while the first
  * was still asking for it used to start a second recorder: both wrote into
@@ -99,7 +99,7 @@ export function useVoiceRecorder({
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
 }: {
-  /** Longest recording; at it the recording stops (or onLimit is called). */
+  /** Longest recording; at it the recording stops and is held (or onLimit is called). */
   maxSeconds?: number;
   /** Called once at the limit instead of stopping, so the caller can stop() and keep it. */
   onLimit?: () => void;
@@ -110,6 +110,9 @@ export function useVoiceRecorder({
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [limitReached, setLimitReached] = useState(false);
+  /** Stopped at the limit: waiting for stop() (send) or cancel(). */
+  const heldRef = useRef<VoiceRecording | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   /** A recording is starting (asking for the microphone) or running. */
@@ -187,6 +190,7 @@ export function useVoiceRecorder({
       recorderRef.current = recorder;
       // This recorder's own pieces: nothing else ever writes into them.
       const chunks: Blob[] = [];
+      let atLimit = false;
       samplesRef.current = [];
       cancelledRef.current = false;
       recorder.ondataavailable = (event) => {
@@ -211,6 +215,12 @@ export function useVoiceRecorder({
               };
         if (recorderRef.current === recorder || recorderRef.current === null) {
           cleanup();
+        }
+        // Nobody asked for it yet: kept, never dropped.
+        if (atLimit && result && !resolveRef.current) {
+          heldRef.current = result;
+          setLimitReached(true);
+          return;
         }
         busyRef.current = false;
         if (!unmountedRef.current) {
@@ -255,7 +265,10 @@ export function useVoiceRecorder({
         }
         if (now - startedAtRef.current >= maxSeconds * 1000) {
           if (onLimitRef.current) onLimitRef.current();
-          else recorder.stop();
+          else {
+            atLimit = true;
+            recorder.stop();
+          }
           return;
         }
         frameRef.current = requestAnimationFrame(tick);
@@ -275,10 +288,28 @@ export function useVoiceRecorder({
     }
   }, [cleanup, maxSeconds]);
 
+  /** Lets go of a recording held at the limit and returns it. */
+  const release = useCallback(() => {
+    const held = heldRef.current;
+    if (!held) return null;
+    heldRef.current = null;
+    busyRef.current = false;
+    setLimitReached(false);
+    setState("idle");
+    setElapsedMs(0);
+    setLevels([]);
+    return held;
+  }, []);
+
   /** Stops and returns the recording (null if cancelled or too short). */
   const stop = useCallback(
     () =>
       new Promise<VoiceRecording | null>((resolve) => {
+        const held = release();
+        if (held) {
+          resolve(held);
+          return;
+        }
         const recorder = recorderRef.current;
         if (!recorder || recorder.state === "inactive") {
           resolve(null);
@@ -287,10 +318,11 @@ export function useVoiceRecorder({
         resolveRef.current = resolve;
         recorder.stop();
       }),
-    [],
+    [release],
   );
 
   const cancel = useCallback(() => {
+    if (release()) return;
     cancelledRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -298,7 +330,16 @@ export function useVoiceRecorder({
       cleanup();
       busyRef.current = false;
     }
-  }, [cleanup]);
+  }, [cleanup, release]);
 
-  return { state, elapsedMs, levels, error, start, stop, cancel };
+  return {
+    state,
+    elapsedMs,
+    levels,
+    error,
+    limitReached,
+    start,
+    stop,
+    cancel,
+  };
 }

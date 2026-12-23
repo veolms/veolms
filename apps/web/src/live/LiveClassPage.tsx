@@ -481,8 +481,20 @@ export function LiveClassPage() {
   const meeting = peek.data?.meeting === true;
   const noun = meeting ? "meeting" : "class";
   let body: ReactNode;
-  if (workshop.isError || peek.isError) {
-    const error = getApiError(workshop.error ?? peek.error);
+  // A failed check never covers a running call, nor what is already shown
+  // when it only failed to get through (network, busy server).
+  const failed =
+    phase === "call" && controller
+      ? undefined
+      : [workshop, peek].find((query) => {
+          if (!query.isError) return false;
+          if (!query.data) return true;
+          const status = getApiError(query.error).status ?? 0;
+          const passing = status === 0 || status === 429 || status >= 500;
+          return phase !== "rejoining" && !passing;
+        });
+  if (failed) {
+    const error = getApiError(failed.error);
     const reason =
       error.status === 403
         ? {

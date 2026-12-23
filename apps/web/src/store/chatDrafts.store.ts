@@ -7,6 +7,8 @@ import { useSyncExternalStore } from "react";
  * (store/accountBrowserState.ts).
  */
 const STORAGE_KEY = "veolms.chat.drafts";
+/** Who was picked with "@" in a draft: chat id -> [person id, name]. */
+const MENTIONS_KEY = "veolms.chat.draftMentions";
 const MAX_DRAFTS = 50;
 export const CHAT_DRAFT_MAX_LENGTH = 4_000;
 const MAX_LENGTH = CHAT_DRAFT_MAX_LENGTH;
@@ -33,6 +35,23 @@ function load(): Map<string, string> {
   return drafts;
 }
 
+let mentioned: Map<string, [string, string][]> | null = null;
+
+function loadMentions(): Map<string, [string, string][]> {
+  if (mentioned) return mentioned;
+  mentioned = new Map();
+  if (typeof window === "undefined") return mentioned;
+  try {
+    const saved = JSON.parse(
+      window.localStorage.getItem(MENTIONS_KEY) ?? "{}",
+    ) as Record<string, [string, string][]>;
+    mentioned = new Map(Object.entries(saved));
+  } catch {
+    // Unreadable or blocked storage: kept for this visit.
+  }
+  return mentioned;
+}
+
 function save() {
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -40,6 +59,10 @@ function save() {
       window.localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify(Object.fromEntries(load())),
+      );
+      window.localStorage.setItem(
+        MENTIONS_KEY,
+        JSON.stringify(Object.fromEntries(loadMentions())),
       );
     } catch {
       // Private windows: kept for this visit only.
@@ -59,8 +82,8 @@ export const chatDrafts = {
   set(roomId: string, text: string) {
     const all = load();
     if (!text.trim()) {
-      if (!all.has(roomId)) return;
-      all.delete(roomId);
+      const hadMentions = loadMentions().delete(roomId);
+      if (!all.delete(roomId) && !hadMentions) return;
     } else {
       // Newest last; the oldest drafts go first past the limit.
       all.delete(roomId);
@@ -69,12 +92,22 @@ export const chatDrafts = {
         const oldest = all.keys().next().value;
         if (oldest === undefined) break;
         all.delete(oldest);
+        loadMentions().delete(oldest);
       }
     }
     changed();
   },
   delete(roomId: string) {
-    if (load().delete(roomId)) changed();
+    const hadMentions = loadMentions().delete(roomId);
+    if (load().delete(roomId) || hadMentions) changed();
+  },
+  mentions(roomId: string): [string, string][] {
+    return loadMentions().get(roomId) ?? [];
+  },
+  addMention(roomId: string, personId: string, name: string) {
+    const others = this.mentions(roomId).filter(([id]) => id !== personId);
+    loadMentions().set(roomId, [...others, [personId, name]]);
+    save();
   },
 };
 
@@ -98,8 +131,10 @@ export function forgetChatDrafts() {
   clearTimeout(timer);
   draftFiles.clear();
   drafts = new Map();
+  mentioned = new Map();
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(MENTIONS_KEY);
   } catch {
     // Nothing kept to forget.
   }

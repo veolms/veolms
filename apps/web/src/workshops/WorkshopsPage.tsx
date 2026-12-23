@@ -376,7 +376,7 @@ function LiveRow({
             joinable={{ sessionId: item.nextSessionId!, passcode: null }}
             size="sm"
             label={started ? "Join now" : "Join"}
-            {...(item.kind === "meeting"
+            {...(item.kind === "meeting" || item.nextSessionDelivery === "live"
               ? { liveHref: liveClassPath(item.slug, item.nextSessionId!) }
               : {})}
           />

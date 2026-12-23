@@ -1264,13 +1264,16 @@ export function Conversation({
           <div className="flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
-              onClick={() =>
-                room.peer &&
-                block.mutate(
-                  { userId: room.peer.id, blocked: true },
-                  { onSuccess: onBack, onError: fail },
-                )
-              }
+              onClick={() => {
+                const peer = room.peer;
+                if (!peer) return;
+                askFirst(blockQuestion(peer.name), () =>
+                  block.mutate(
+                    { userId: peer.id, blocked: true },
+                    { onSuccess: onBack, onError: fail },
+                  ),
+                );
+              }}
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-red-500/50 bg-transparent px-5 font-semibold text-red-500 hover:bg-(--chat-hover)"
             >
               <Prohibit size={18} /> Block
