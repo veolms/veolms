@@ -83,15 +83,16 @@ export interface Outbox {
   has(attemptId: string): Promise<boolean>;
 }
 
-/** Hard links are missing on some file systems (FAT, some network shares). */
-const NO_LINKS = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EACCES"]);
+/** A claim not touched for this long was left by a window that crashed while queuing. */
+const CLAIM_STALE_MS = 30_000;
 
 /**
  * Makes `file` with `text` unless it is there already: the copy that is queued first stays,
  * with its retry state and any server outcome kept in it, whichever window comes second.
- * The text is written whole to a temp name and then linked to the final name, which fails
- * if the name is taken, so nobody ever reads half of it.
- * shortcut: without hard links the check for an existing file and the rename are two steps, so two windows adding the same attempt in the same instant can still replace one another's copy.
+ * The text is written whole to a temp name first, so nobody ever reads half of it, then
+ * linked to the final name, which fails if the name is taken.
+ * Where linking fails (FAT and exFAT answer EISDIR, some shares EPERM or ENOTSUP) any error
+ * but EEXIST takes `claimed` instead.
  */
 async function createOnly(file: string, text: string): Promise<void> {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -100,22 +101,55 @@ async function createOnly(file: string, text: string): Promise<void> {
     try {
       await link(temp, file);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (code === "EEXIST") return; // already queued
-      if (!NO_LINKS.has(code)) throw error;
-      // The whole text arrives in one step, never half of it; the check and the rename are two steps.
-      if (
-        await stat(file).then(
-          () => true,
-          () => false,
-        )
-      )
-        return;
-      await rename(temp, file);
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return; // already queued
+      await claimed(file, temp);
     }
   } finally {
     await rm(temp, { force: true }).catch(() => {});
   }
+}
+
+/**
+ * Without hard links: of two windows, one makes `<id>.claim` (exclusive create), and only
+ * that one renames its whole temp file to the final name; the other finds the claim and
+ * says so. A crash leaves a claim, never half of a queue file; a claim not touched for 30 s
+ * is taken over by renaming it away, which only one taker wins.
+ */
+async function claimed(file: string, temp: string): Promise<void> {
+  const claim = file.replace(/\.json$/, ".claim");
+  for (let again = 0; again < 2; again++) {
+    try {
+      await (await open(claim, "wx")).close();
+      try {
+        // Another window may have finished (and the claim gone) between our link and our claim.
+        const there = await stat(file).then(
+          () => true,
+          () => false,
+        );
+        if (!there) await rename(temp, file);
+      } finally {
+        await rm(claim, { force: true });
+      }
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const touched = (await stat(claim).catch(() => undefined))?.mtimeMs;
+      if (touched === undefined) continue; // released a moment ago: try again
+      if (Date.now() - touched <= CLAIM_STALE_MS)
+        throw new Error(
+          "Another window is queuing this attempt (being queued).",
+        );
+      const aside = `${claim}.stale-${randomUUID()}`;
+      if (
+        await rename(claim, aside).then(
+          () => true,
+          () => false,
+        )
+      )
+        await rm(aside, { force: true });
+    }
+  }
+  throw new Error("Could not claim the attempt to queue it (being queued).");
 }
 
 /** Sealed attempts waiting to be sent: one file each, deleted once the server has answered. */

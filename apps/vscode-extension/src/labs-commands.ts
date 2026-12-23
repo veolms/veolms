@@ -625,8 +625,10 @@ export function createLabs(deps: LabsDeps) {
     accountChanged: runCheckNow.accountChanged,
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
     async reaskChecking(): Promise<void> {
+      // The labs the index already asked for: the folder loop below leaves them out.
+      const asked = new Set<string>();
       try {
-        await runCheckNow.reaskAll();
+        await runCheckNow.reaskAll(asked);
       } catch (error) {
         deps.log(`labs: could not re-ask the checks — ${reason(error)}`);
       }
@@ -635,8 +637,10 @@ export function createLabs(deps: LabsDeps) {
         const site = await deps.signedInSite();
         for (const folder of known.list()) {
           const state = await readLabState(folder);
-          if (state && state.site === site)
-            await runCheckNow.reask(`${state.site}|${state.assignmentId}`);
+          if (state && state.site === site) {
+            const labKey = `${state.site}|${state.assignmentId}`;
+            if (!asked.has(labKey)) await runCheckNow.reask(labKey);
+          }
         }
       } catch (error) {
         deps.log(`labs: could not re-ask the checks — ${reason(error)}`);

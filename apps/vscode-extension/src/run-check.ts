@@ -175,6 +175,7 @@ export function createRunCheck(deps: RunCheckDeps) {
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {
     const queued: Array<[string, string, string]> = [];
+    let failed: unknown;
     for (const id of [...unsealed.keys()]) {
       // Read again, not from the list taken above: another flush may have queued it meanwhile.
       const u = unsealed.get(id);
@@ -192,14 +193,20 @@ export function createRunCheck(deps: RunCheckDeps) {
           unsealed.delete(id);
           continue;
         }
-        await deps.outbox.add(
-          u.labKey,
-          u.site,
-          u.plain.assignmentId,
-          id,
-          sealAttempt(u.plain, key),
-          u.author,
-        );
+        try {
+          await deps.outbox.add(
+            u.labKey,
+            u.site,
+            u.plain.assignmentId,
+            id,
+            sealAttempt(u.plain, key),
+            u.author,
+          );
+        } catch (error) {
+          // Not queued (another window is queuing it, or the disk said no): it stays here for the next flush, the others go on, and the first failure is thrown at the end.
+          failed ??= error;
+          continue;
+        }
         unsealed.delete(id);
         queued.push([u.labKey, id, u.author]);
       } finally {
@@ -224,6 +231,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           if (unanswered.has(id)) poll(labKey, id);
         }
       }
+    if (failed) throw failed;
   }
 
   /** Shows what is known of a lab's newest attempt: course list, status bar, terminal, strip. */
@@ -678,11 +686,15 @@ export function createRunCheck(deps: RunCheckDeps) {
    */
   async function forEachOwnLab(
     work: (labKey: string, author: string) => Promise<void>,
+    /** Gets each lab key once its work succeeded; a lab in it is skipped. */
+    done = new Set<string>(),
   ): Promise<void> {
     let failed: unknown;
     for (const { labKey, author } of await ownWaitingLabs())
       try {
+        if (done.has(labKey)) continue;
         await work(labKey, author);
+        done.add(labKey);
       } catch (error) {
         failed ??= error;
       }
@@ -693,7 +705,8 @@ export function createRunCheck(deps: RunCheckDeps) {
   const rebuildAll = () => forEachOwnLab((labKey) => rebuild(labKey));
 
   /** `reask` for every lab the index names: an accepted attempt whose verdict was missed is found without its folder. */
-  const reaskAll = () => forEachOwnLab((labKey) => reask(labKey));
+  const reaskAll = (done?: Set<string>) =>
+    forEachOwnLab((labKey) => reask(labKey), done);
 
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no

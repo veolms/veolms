@@ -1497,6 +1497,49 @@ describe("one account at a time", () => {
     assert.equal(await rc.pending(), 0);
   });
 
+  it("an attempt the outbox cannot take yet stays for the next flush and does not stop the others", async () => {
+    const t = setup({
+      key: false,
+      results: [[result("a", true)], [result("a", true)]],
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    await rc.run(lab("function", OTHER), "/f");
+    const d = t.deps as any;
+    d.sealingKey = async () => KEY;
+    const add = d.outbox.add;
+    let busy = true;
+    d.outbox.add = async (...args: unknown[]) => {
+      if (busy && args[3] === t.attemptsAdded[0]!.attemptId)
+        throw new Error("another window is queuing it");
+      return add(...args);
+    };
+    await assert.rejects(rc.flush(), /another window/); // reported, after the others were queued
+    assert.deepEqual(
+      t.queued.map((q) => q.attemptId),
+      [t.attemptsAdded[1]!.attemptId],
+    );
+    assert.equal(await rc.pending(), 1); // the first is still ours to send
+    busy = false;
+    await rc.flush();
+    assert.equal(t.queued.length, 2);
+  });
+
+  it("asking again from the index leaves out the labs the caller has asked for already", async () => {
+    let answer: unknown = answerOf("x", { status: "checking" });
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.timers.splice(0);
+    const reloaded = createRunCheck(t.deps);
+    const done = new Set<string>();
+    await reloaded.reaskAll(done);
+    assert.deepEqual([...done], [keyOf(ID)]); // the folder loop skips this lab
+    const gets = t.gets.length;
+    await reloaded.reaskAll(done); // asked for once: not again
+    assert.equal(t.gets.length, gets);
+  });
+
   it("a verdict is asked for again from the index, without any lab folder", async () => {
     let answer: unknown = answerOf("x", { status: "checking" });
     const t = setup({ get: async () => answer });
