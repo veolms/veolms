@@ -4,11 +4,16 @@
  * back through a black screen. A lesson that was left, and anything typed,
  * now stays as it is.
  *
+ * A lesson opened and not played yet (from a mention, say) stays too.
+ *
  * As in 72, the page dispatches what the browser reports for a missing file.
  */
 import type { Page } from "@playwright/test";
 
+import { PORTS } from "./support/ports";
 import { expect, expectVideoToPlay, openLesson, test } from "./support/test";
+
+const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
 type Marked = Window & { sameDocument?: boolean };
 
@@ -62,6 +67,45 @@ test("a paused lesson that was left is not reloaded, and plays on from there", a
   expect(await videoTime(page)).toBe(leftAt);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => videoTime(page)).toBeGreaterThan(leftAt + 1);
+});
+
+test("a lesson opened and not yet played is not reloaded", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("mentioned");
+  await academy.giveCourse(learner, course);
+  const lessonId = course.lessons[0]!.id;
+  const created = await page.request.post(
+    `${API}/courses/${course.id}/lessons/${lessonId}/threads`,
+    {
+      data: {
+        courseId: course.id,
+        lessonId,
+        kind: "comment",
+        content: "Come and see this",
+      },
+    },
+  );
+  expect(created.ok(), await created.text()).toBe(true);
+  const { data } = (await created.json()) as { data: { id: string } };
+
+  // The link a mention carries: the lesson opens and waits, paused.
+  await page.goto(
+    `/learn/${course.slug}?lessonId=${lessonId}&thread=${data.id}&focus=comment`,
+  );
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+
+  await loseAFile(page);
+  await page.waitForTimeout(2_000);
+
+  expect(await isSameDocument(page)).toBe(true);
 });
 
 test("a comment being written is not lost to a release", async ({

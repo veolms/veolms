@@ -73,11 +73,29 @@ function typedTextWaiting(): boolean {
   return false;
 }
 
-/** A lesson that is open, playing or paused (the mini player counts). */
-function lessonOpen(): boolean {
+/** The videos of the lessons that are open (the mini player counts). */
+function openLessonVideos(): HTMLVideoElement[] {
   return [
     ...document.querySelectorAll<HTMLVideoElement>(`${LESSON_PLAYERS} video`),
-  ].some((video) => Boolean(video.currentSrc));
+  ].filter((video) => Boolean(video.currentSrc));
+}
+
+/** A lesson that is open, playing or paused. */
+function lessonOpen(): boolean {
+  return openLessonVideos().length > 0;
+}
+
+/**
+ * A lesson opened and not played yet: one reached by a link to a comment
+ * stays paused on purpose, and one still loading is being waited for. A
+ * reload there is a reload of the page just opened.
+ */
+function lessonNotPlayedYet(): boolean {
+  return openLessonVideos().some(
+    // Not the second element, which holds the next lesson in readiness.
+    (video) =>
+      !video.hasAttribute("data-player-standby") && video.played.length === 0,
+  );
 }
 
 /** Anything heard playing: a muted loop (the home page's hero) is decoration. */
@@ -116,8 +134,9 @@ function followTab(): void {
 
 /**
  * A paused lesson the learner left and is coming back to: it goes on where it
- * is. One paused this moment is still reloaded into a new build, so that the
- * screen asking for a missing file works.
+ * is. One played and paused this moment, on a tab still in sight, is still
+ * reloaded into a new build, so that the screen asking for a missing file
+ * works.
  */
 function lessonLeftPaused(): boolean {
   if (!lessonOpen()) return false;
@@ -135,6 +154,7 @@ export function isPageReloadSafe(): boolean {
     holds.size === 0 &&
     !hasActiveLessonVideoUpload() &&
     !lessonVideoPlaying() &&
+    !lessonNotPlayedYet() &&
     !lessonLeftPaused() &&
     !somethingHeard() &&
     !typedTextWaiting()
