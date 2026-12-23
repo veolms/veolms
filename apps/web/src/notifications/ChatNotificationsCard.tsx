@@ -1,4 +1,4 @@
-import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
+import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { useState } from "react";
 
 import { useCurrentUser } from "../services/auth";
@@ -16,7 +16,8 @@ function snoozed(): boolean {
 }
 
 /**
- * A one-line offer above the list to get notifications on this device.
+ * A short offer above the list to get notifications on this device. The
+ * words come first; on a narrow panel the buttons take a line of their own.
  * Shown only once there is something worth being told about, gone once they
  * are on, in the Android app (it has its own), and for 30 days after
  * "Not now".
@@ -53,33 +54,35 @@ export function ChatNotificationsCard({
     <div
       role="region"
       aria-label="Notifications on this device"
-      className="mx-4 mt-3 flex items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] py-2.5 pl-3 pr-2 sm:mx-5"
+      className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-(--accent-soft) p-3"
     >
-      <ChatsCircle
+      <Bell
         size={20}
         weight="fill"
-        className="shrink-0 text-(--accent)"
+        className="shrink-0 text-(--accent-ink)"
         aria-hidden="true"
       />
-      <p className="m-0 min-w-0 flex-1 text-[13px] leading-snug text-(--text-secondary)">
+      <p className="m-0 min-w-48 flex-1 text-[13px] leading-snug text-(--text)">
         Get replies and live classes on this device, even when ProCodrr is
         closed.
       </p>
-      <button
-        type="button"
-        onClick={notNow}
-        className="shrink-0 cursor-pointer rounded-full px-2.5 py-1.5 text-xs font-semibold text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-      >
-        Not now
-      </button>
-      <button
-        type="button"
-        onClick={() => void allow()}
-        disabled={chat.busy}
-        className="shrink-0 cursor-pointer rounded-full bg-(--accent) px-3 py-1.5 text-xs font-semibold text-(--on-accent,#ffffff) hover:opacity-90 disabled:cursor-default disabled:opacity-60"
-      >
-        Turn on
-      </button>
+      <div className="ml-auto flex gap-1">
+        <button
+          type="button"
+          onClick={notNow}
+          className="h-9 cursor-pointer rounded-full px-3.5 text-[13px]! font-semibold! text-(--text-secondary) hover:bg-(--hover)"
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          onClick={() => void allow()}
+          disabled={chat.busy}
+          className="h-9 cursor-pointer rounded-full bg-(--accent) px-4 text-[13px]! font-semibold! text-(--on-accent,#ffffff) hover:opacity-90 disabled:cursor-default disabled:opacity-60"
+        >
+          Turn on
+        </button>
+      </div>
     </div>
   );
 }

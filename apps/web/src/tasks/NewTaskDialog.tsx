@@ -8,6 +8,7 @@ import { useCreateTask, tasksService, useTaskTeam } from "../services/tasks";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
 import { SupportComposer } from "../support/SupportComposer";
 import { SupportSelect } from "../support/SupportSelect";
+import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { dayFromToday } from "./taskCatalog";
 import { TaskDialog } from "./TaskDialog";
@@ -151,13 +152,12 @@ export function NewTaskDialog({
             wrap
           />
           {due === "date" ? (
-            <input
-              type="date"
-              aria-label="Due date"
+            <ThemedDateTimePicker
+              dateOnly
+              ariaLabel="Due date"
               value={date}
               min={dayFromToday()}
-              onChange={(event) => setDate(event.target.value)}
-              className={taskFieldClasses}
+              onChange={setDate}
             />
           ) : null}
         </div>

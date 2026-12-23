@@ -74,6 +74,8 @@ export interface ConfirmActionModalProps {
    * a field confirms.
    */
   children?: ReactNode;
+  /** "wide": room for a list or a table between the words and the buttons. */
+  size?: "default" | "wide";
   /**
    * "loginCard": the login pop-up's look (see auth/LoginCardParts): a large
    * title over one quiet line, the confirming button full width with the
@@ -122,6 +124,7 @@ export function ConfirmActionModal({
   onConfirmStart,
   cancelOnly = false,
   children,
+  size = "default",
   appearance = "default",
   hideIcon = false,
   emphasizedActions = false,
@@ -392,7 +395,10 @@ export function ConfirmActionModal({
     >
       <div
         ref={dialogRef}
-        className="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6"
+        className={cn(
+          "relative max-h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6",
+          size === "wide" ? "max-w-4xl" : "max-w-md",
+        )}
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >

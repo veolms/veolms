@@ -3,7 +3,7 @@ import { PageBackButton } from "./PageBackButton";
 interface PageHeadingProps {
   id: string;
   title: string;
-  description: string;
+  description?: string;
   onNavigateBack?: () => void;
   copyClassName?: string;
 }
@@ -26,9 +26,11 @@ export function PageHeading({
           {title}
         </h1>
       </div>
-      <p className="mt-1.5 text-[0.88rem] leading-6 text-(--muted)">
-        {description}
-      </p>
+      {description ? (
+        <p className="mt-1.5 text-[0.88rem] leading-6 text-(--muted)">
+          {description}
+        </p>
+      ) : null}
     </div>
   );
 }

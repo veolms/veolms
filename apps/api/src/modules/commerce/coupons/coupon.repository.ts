@@ -227,6 +227,14 @@ export interface ListCouponsRepositoryOptions {
   limit?: number;
 }
 
+/**
+ * Coupons made for checkout reminders belong to one person's email and are
+ * kept out of the academy's own lists and totals.
+ */
+const NOT_A_REMINDER_COUPON = sql<boolean>`not exists (
+  select 1 from marketing_email_recipients mr where mr.coupon_id = coupons.id
+)`;
+
 export async function listCoupons(
   database: Executor,
   options?: ListCouponsRepositoryOptions,
@@ -235,6 +243,7 @@ export async function listCoupons(
   // by the single-coupon endpoints.
   let query = database
     .selectFrom("coupons")
+    .where(NOT_A_REMINDER_COUPON)
     .select([
       "id",
       "code",
@@ -330,7 +339,7 @@ export async function getCouponOverallSummary(
   options?: { courseId?: string; createdBy?: string },
 ) {
   function scopedCoupons() {
-    let query = database.selectFrom("coupons");
+    let query = database.selectFrom("coupons").where(NOT_A_REMINDER_COUPON);
     if (options?.createdBy) {
       query = query.where("created_by", "=", options.createdBy);
     }

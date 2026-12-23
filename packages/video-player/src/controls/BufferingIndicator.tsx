@@ -97,6 +97,9 @@ export function BufferingIndicator({
         // so, and a spinner turning over that message would say it is
         // still trying. (A play that was asked for before the failure
         // stays "in flight", which is what kept the spinner up.)
+        // A seek waits out the delay like any other pause, so a short one
+        // shows no loader; the play button is away for all of it when the
+        // place is not fetched yet (isLoaderUp), so the two never meet.
         waitingForMedia:
           snapshot.media.error === null &&
           !snapshot.ui.scrubbing &&

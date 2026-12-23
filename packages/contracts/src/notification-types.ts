@@ -56,6 +56,8 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
   // The tasks module: given or forwarded a task, a comment on one of yours,
   // a task you gave was finished, and the daily 10:00 note.
   tasks: ["task.assigned", "task.commented", "task.done", "task.reminder"],
+  // The academy's own emails: offers, launches, newsletters, automations.
+  marketing: ["marketing.email"],
 } as const;
 
 export type OptionalNotificationGroup =
@@ -121,5 +123,6 @@ export const OPTIONAL_NOTIFICATION_GROUP_LABELS: Readonly<
   purchases: "Purchase and payment emails",
   chat: "Chat",
   tasks: "Tasks",
+  marketing: "Offers and announcements",
   workshops: "Workshop invitations and reminders",
 };

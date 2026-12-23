@@ -72,6 +72,7 @@ import {
   InvitePage,
   CouponBuilderPage,
   CouponsAccessDenied,
+  MarketingPage,
   WorkshopBuilderPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
@@ -732,6 +733,17 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <WorkshopsHome
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "marketing" || isSectionPage("Marketing")) {
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
+      return (
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
+          <MarketingPage
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />

@@ -15,7 +15,7 @@ export interface NotificationsDrawerProps {
 
 /**
  * The bell's notifications, sliding in from the right over the page: the
- * whole screen on a phone, about 40% of a large one.
+ * whole screen on a phone, about 40% of a large one and at most 560px.
  */
 export function NotificationsDrawer({
   open,
@@ -62,7 +62,7 @@ export function NotificationsDrawer({
     <SlideOverFrame
       label="Notifications"
       onClose={onClose}
-      className="sm:max-w-115 lg:max-w-[max(40vw,460px)]"
+      className="sm:max-w-115 lg:max-w-[clamp(460px,40vw,560px)]"
       // No backdrop-filter: a full-screen blur is redrawn on every scroll step
       // of the list above it (measured: frames twice as long).
       backdropClassName="bg-black/55"

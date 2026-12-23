@@ -1,6 +1,7 @@
 import {
   isLoaderUp,
   useLoaderVisible,
+  usePlayerController,
   isPlaybackStalled,
   FullscreenButton,
   PlayerIconButton,
@@ -14,7 +15,6 @@ import {
   isPageFullscreenTurned,
   PAGE_FULLSCREEN_CHANGE_EVENT,
   useChapters,
-  usePlayerController,
   usePlayerMobileInteraction,
   usePlayerState,
   usePlayerTheme,

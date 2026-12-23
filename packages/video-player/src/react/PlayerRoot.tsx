@@ -268,7 +268,11 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
     // taking zoom (the lesson minimized into the mini player) must not keep it:
     // the small picture was left scaled and shifted out of its frame.
     useEffect(() => {
-      if (!zoomEnabled) controller.resetZoom();
+      if (zoomEnabled) return;
+      const { zoom } = controller.getSnapshot().ui;
+      if (zoom.scale !== 1 || zoom.panX !== 0 || zoom.panY !== 0) {
+        controller.resetZoom();
+      }
     }, [controller, zoomEnabled]);
     usePlayerSystemBrightness(controller, systemBrightness);
     useEffect(() => {

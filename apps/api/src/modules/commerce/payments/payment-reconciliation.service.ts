@@ -12,6 +12,7 @@ import {
 import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
+import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
@@ -513,6 +514,8 @@ export function createPaymentReconciliationService({
         })),
       );
 
+      // Reminders to finish this checkout stop with the payment.
+      await skipCheckoutRemindersForPaidOrder(trx, order.id);
       await outbox.publish(trx, {
         type: "payment.completed",
         version: 1,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -180,6 +180,41 @@ test("runs from a folder whose name has spaces and Devanagari letters", async ()
     if (prevTmp === undefined) delete process.env.TMP;
     else process.env.TMP = prevTmp;
     await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("runs from a temp folder behind a symlink, as on macOS (/var -> /private/var)", async () => {
+  const real = await mkdtemp(path.join(tmpdir(), "veo-real-"));
+  const link = `${real}-link`;
+  // "junction" lets Windows link a folder without admin rights; elsewhere it is ignored.
+  await symlink(real, link, "junction");
+  const previous = process.env.TMPDIR;
+  const prevTemp = process.env.TEMP;
+  const prevTmp = process.env.TMP;
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = link;
+  try {
+    const report = await run(
+      lab(
+        [
+          file(
+            "sum.ts",
+            "function add(a: number, b: number): number { return a + b; }",
+          ),
+        ],
+        [{ args: [1, 2], expected: 3 }],
+        { file: "sum.ts", name: "add" },
+      ),
+    );
+    assert.equal(report.results[0]!.passed, true, report.results[0]!.message);
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    if (prevTemp === undefined) delete process.env.TEMP;
+    else process.env.TEMP = prevTemp;
+    if (prevTmp === undefined) delete process.env.TMP;
+    else process.env.TMP = prevTmp;
+    await rm(link, { force: true });
+    await rm(real, { recursive: true, force: true });
   }
 });
 

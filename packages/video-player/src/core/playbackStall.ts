@@ -41,8 +41,8 @@ export function isPlaybackStalled(
 
 /**
  * A seek to a place not yet fetched: the picture there is still to come.
- * The play button in the middle steps aside for it at once; the loader
- * follows only if the seek is still going after its usual delay (Task #82).
+ * The play button in the middle is away for it from the moment the finger
+ * leaves the timeline; the loader follows if it takes longer than its delay.
  */
 export function isSeekAwaitingData(
   media: Pick<
