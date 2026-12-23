@@ -52,7 +52,8 @@ async function everyPage<T extends { nextCursor: string | null }>(
     const page = await firstPage<T>(client, path, { ...query, cursor });
     pages.push(page);
     cursor = page.nextCursor;
-    assert.ok(pages.length < 50, "the list ends");
+    // Only for a list that never ends: a full run leaves many coupons.
+    assert.ok(pages.length < 1000, "the list ends");
   }
   return pages;
 }
