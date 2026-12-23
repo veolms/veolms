@@ -613,6 +613,14 @@ export function createNotificationService({
   ): Promise<{ group: OptionalNotificationGroup } | null> {
     const claims = readUnsubscribeToken(token);
     if (!claims) return null;
+    if ("address" in claims) {
+      await database
+        .insertInto("marketing_email_optouts")
+        .values({ email: claims.address.toLowerCase() })
+        .onConflict((conflict) => conflict.column("email").doNothing())
+        .execute();
+      return { group: claims.group };
+    }
     const types = OPTIONAL_NOTIFICATION_GROUPS[claims.group];
     await database.transaction().execute(async (transaction) => {
       const current = await notificationRepository.getPreferences(
