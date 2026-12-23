@@ -38,6 +38,18 @@ const server = http.createServer((request, response) => {
         `<title>Router</title><meta property="og:image" content="http://192.168.1.1/a.png">`,
       ),
     );
+  } else if (path === "/image-elsewhere") {
+    html(
+      page(
+        `<title>Away</title><meta property="og:image" content="http://pictures.test/a.png">`,
+      ),
+    );
+  } else if (path === "/image-localhost") {
+    html(
+      page(
+        `<title>Own</title><meta property="og:image" content="http://x.localhost./a.png">`,
+      ),
+    );
   } else if (path === "/to-page") redirect("/page");
   else if (path === "/to-private") redirect("http://10.0.0.1/page");
   else if (path === "/to-metadata")
@@ -141,6 +153,17 @@ void test("gives no picture from a private address", async () => {
   assert.equal((await preview("/private-image"))?.imageUrl, null);
 });
 
+void test("gives no picture from a name for a private address", async () => {
+  // The page's name answers with a public address, the picture's does not.
+  const fake = network(["127.0.0.1", "10.0.0.1"]);
+  assert.equal((await preview("/image-elsewhere", fake))?.imageUrl, null);
+  assert.equal((await preview("/image-localhost"))?.imageUrl, null);
+  assert.equal(
+    (await preview("/image-elsewhere"))?.imageUrl,
+    "http://pictures.test/a.png",
+  );
+});
+
 void test("never asks for other schemes, ports or private hosts", async () => {
   asked = [];
   for (const url of [
@@ -148,6 +171,8 @@ void test("never asks for other schemes, ports or private hosts", async () => {
     "http://site.test:8080/page",
     "http://site.test:443/page",
     "http://localhost/page",
+    "http://localhost./page",
+    "http://x.localhost/page",
     "http://db.internal/page",
     "http://10.0.0.1/page",
     "http://[::1]/page",
