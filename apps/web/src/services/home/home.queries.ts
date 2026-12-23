@@ -220,7 +220,10 @@ export function prefetchLearnerHome(
     ...courses,
     queryFn: () =>
       loadHome().then(
-        (answer) => ({ courses: answer.courses }),
+        (answer) => ({
+          courses: answer.courses,
+          endedCourses: answer.endedCourses,
+        }),
         orFromItsOwnEndpoint(() => enrollmentsService.listEnrolledCourses()),
       ),
   });

@@ -30,7 +30,10 @@ export function createLearnerHomeService({
   learningProgressService,
   homeWorkshop,
 }: {
-  enrollmentService: Pick<EnrollmentService, "listEnrolledCourses">;
+  enrollmentService: Pick<
+    EnrollmentService,
+    "listEnrolledCourses" | "listEndedCourses"
+  >;
   learningProgressService: Pick<
     LearningProgressService,
     "getResumeContext" | "getSummary"
@@ -86,15 +89,17 @@ export function createLearnerHomeService({
     viewer: LearnerHomeViewer,
     pinnedCourseId?: string,
   ): Promise<LearnerHomeResponse> {
-    const [{ courses, resume }, summary, workshop] = await Promise.all([
-      listCoursesWithResume(viewer, pinnedCourseId),
-      learningProgressService.getSummary({
-        id: viewer.id,
-        roles: viewer.roles,
-      }),
-      homeWorkshop ? homeWorkshop(viewer.id, new Date()) : null,
-    ]);
-    return { courses, summary, resume, workshop };
+    const [{ courses, resume }, endedCourses, summary, workshop] =
+      await Promise.all([
+        listCoursesWithResume(viewer, pinnedCourseId),
+        enrollmentService.listEndedCourses(viewer.id),
+        learningProgressService.getSummary({
+          id: viewer.id,
+          roles: viewer.roles,
+        }),
+        homeWorkshop ? homeWorkshop(viewer.id, new Date()) : null,
+      ]);
+    return { courses, endedCourses, summary, resume, workshop };
   }
 
   return { getLearnerHome };
