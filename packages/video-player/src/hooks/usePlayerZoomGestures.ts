@@ -13,14 +13,11 @@ import {
   clampPlayerZoom,
   getPlayerFillZoom,
   getPlayerZoomGeometry,
+  getPlayerZoomRest,
   type PlayerZoomGeometry,
 } from "./playerZoomMath";
 
 const PAN_START_DISTANCE_PX = 6;
-/** A pinch let go this close to the fill zoom snaps to it. */
-const FILL_SNAP_DISTANCE = 0.06;
-/** A pinch counts as one once the fingers have changed the zoom this much. */
-const PINCH_SCALE_DELTA = 0.02;
 /** A tick as the pinch passes the fill zoom, and a firmer one as it snaps. */
 const FILL_PASS_VIBRATION_MS = 25;
 const SNAP_VIBRATION_MS = 45;
@@ -345,66 +342,71 @@ export function usePlayerZoomGestures(
     [controller],
   );
 
-  const finishGesture = useCallback(() => {
-    const pinch = pinchRef.current;
-    const zoom = controller.getSnapshot().ui.zoom;
-    let scale = zoom.scale;
-    let panX = zoom.panX;
-    let panY = zoom.panY;
-    let transitioning = false;
-    let snap: "fill" | "original" | null = null;
+  /**
+   * The gesture is over: the zoom comes to rest (getPlayerZoomRest).
+   * `wheelStartScale` is the zoom a wheel or trackpad gesture began at; a
+   * pinch knows its own.
+   */
+  const finishGesture = useCallback(
+    (wheelStartScale?: number) => {
+      const pinch = pinchRef.current;
+      const zoom = controller.getSnapshot().ui.zoom;
+      let scale = zoom.scale;
+      let panX = zoom.panX;
+      let panY = zoom.panY;
+      let transitioning = false;
+      let snap: "fill" | "original" | null = null;
 
-    // As YouTube's app does: a pinch out from below the fill zoom snaps the
-    // picture to fill the player, centred, however far or fast it went; a
-    // pinch from there zooms on freely. A pinch in below the fill zoom
-    // snaps back to the original size. One let go close to the fill zoom
-    // snaps to it.
-    const fill = pinch && pinch.fillScale > 1.01 ? pinch.fillScale : null;
-    const pinchedOut =
-      pinch !== null && scale >= pinch.startScale + PINCH_SCALE_DELTA;
-    const pinchedIn =
-      pinch !== null && scale <= pinch.startScale - PINCH_SCALE_DELTA;
-    if (pinch && fill && pinchedOut && pinch.startScale < fill - 0.01) {
-      snap = "fill";
-    } else if (
-      pinch &&
-      fill &&
-      (pinchedOut || pinchedIn) &&
-      Math.abs(scale - fill) <= FILL_SNAP_DISTANCE
-    ) {
-      snap = "fill";
-    } else if (pinch && fill && pinchedIn && scale < fill) {
-      snap = "original";
-    } else if (scale <= 1.01) {
-      if (pinch && pinch.startScale > 1.01) snap = "original";
-      scale = 1;
-      panX = 0;
-      panY = 0;
-      transitioning = zoom.scale !== 1 || zoom.panX !== 0 || zoom.panY !== 0;
-    }
-    if (snap) {
-      scale = snap === "fill" && fill ? fill : 1;
-      panX = 0;
-      panY = 0;
-      transitioning = true;
-      controller.haptic("tick", SNAP_VIBRATION_MS);
-    }
+      const startScale = pinch?.startScale ?? wheelStartScale ?? zoom.scale;
+      const fill = pinch ? pinch.fillScale : zoom.fillScale;
+      // A pan leaves the zoom as it was, and so has nothing to come to rest.
+      const rest =
+        pinch || wheelStartScale !== undefined
+          ? getPlayerZoomRest(startScale, scale, fill)
+          : null;
+      if (rest === "fill") {
+        snap = "fill";
+      } else if (rest === "original") {
+        // Said aloud when a zoomed picture is put back.
+        if ((pinch && startScale > 1.01) || (fill > 1.01 && scale > 1.01)) {
+          snap = "original";
+        }
+        transitioning = scale !== 1 || panX !== 0 || panY !== 0;
+        scale = 1;
+        panX = 0;
+        panY = 0;
+      } else if (scale <= 1.01) {
+        transitioning = scale !== 1 || panX !== 0 || panY !== 0;
+        scale = 1;
+        panX = 0;
+        panY = 0;
+      }
+      if (snap) {
+        scale = snap === "fill" ? fill : 1;
+        panX = 0;
+        panY = 0;
+        transitioning = true;
+        controller.haptic("tick", SNAP_VIBRATION_MS);
+      }
 
-    pinchRef.current = null;
-    panRef.current = null;
-    controller.setZoomState({
-      feedbackVisible: true,
-      gestureActive: false,
-      snap,
-      panX,
-      panY,
-      scale,
-      transitioning,
-    });
-    if (transitioning) scheduleTransitionEnd();
-    scheduleFeedbackHide();
-    suppressLegacyTouchUntilRef.current = Date.now() + POINTER_TOUCH_DEDUPE_MS;
-  }, [controller, scheduleFeedbackHide, scheduleTransitionEnd]);
+      pinchRef.current = null;
+      panRef.current = null;
+      controller.setZoomState({
+        feedbackVisible: true,
+        gestureActive: false,
+        snap,
+        panX,
+        panY,
+        scale,
+        transitioning,
+      });
+      if (transitioning) scheduleTransitionEnd();
+      scheduleFeedbackHide();
+      suppressLegacyTouchUntilRef.current =
+        Date.now() + POINTER_TOUCH_DEDUPE_MS;
+    },
+    [controller, scheduleFeedbackHide, scheduleTransitionEnd],
+  );
 
   useEffect(
     () => () => {
@@ -422,13 +424,16 @@ export function usePlayerZoomGestures(
   useEffect(() => {
     let controlHeld = false;
     let active = false;
+    // The zoom a zooming (not only panning) gesture began at.
+    let zoomStartScale: number | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const end = () => {
       if (idleTimer !== null) clearTimeout(idleTimer);
       idleTimer = null;
       if (!active) return;
       active = false;
-      finishGesture();
+      finishGesture(zoomStartScale);
+      zoomStartScale = undefined;
       controller.setControlsVisible(true);
     };
     const handleKey = (event: KeyboardEvent) => {
@@ -508,6 +513,7 @@ export function usePlayerZoomGestures(
       }
       // The point of the picture under the pointer stays under it.
       const zoom = controller.getSnapshot().ui.zoom;
+      zoomStartScale ??= zoom.scale;
       const geometry = getGeometry(surface);
       const local = getLocalPoint(surface, {
         x: event.clientX,
