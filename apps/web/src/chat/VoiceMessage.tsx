@@ -2,7 +2,11 @@ import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { setActiveVoice, setActiveVoiceVisible } from "./voicePlayback";
+import {
+  setActiveVoice,
+  setActiveVoiceVisible,
+  setActiveVoiceWhere,
+} from "./voicePlayback";
 
 import { whenNear } from "../lib/whenNear";
 import { cn } from "../lib/utils";
@@ -158,9 +162,16 @@ export function VoiceMessage({
     };
   }, [blank, near, readBlob, src]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // A message sent from this tab keeps playing this browser's copy: taking
+  // the server's address would start it over. Let go of when the copy fails
+  // (it is revoked a while after sending).
+  const [localSrc, setLocalSrc] = useState(() =>
+    src.startsWith("blob:") ? src : null,
+  );
+  const source = localSrc ?? src;
   // A CDN link that stopped working is read through the API instead.
   const [fallback, setFallback] = useState<{ for: string; url: string }>();
-  const audioSrc = fallback?.for === src ? fallback.url : src;
+  const audioSrc = fallback?.for === source ? fallback.url : source;
   // A file no browser can open (two recordings shuffled together, 1–2 Dec
   // 2026): said so, rather than a play button that silently does nothing,
   // and skipped when the one above ends.
@@ -294,10 +305,21 @@ export function VoiceMessage({
     );
   }
 
-  // The CDN link failed while a play was asked for: the API's address
-  // plays, without another tap.
+  // Played while it was still on its way: the row has its number now, so
+  // the chat's bar can lead back to it.
   useEffect(() => {
-    if (fallback?.for === src && wantRef.current) start(wantRef.current);
+    const audio = audioRef.current;
+    const row = rootRef.current?.closest<HTMLElement>('[id^="chat-message-"]');
+    const seq = Number(row?.id.slice("chat-message-".length));
+    if (audio && roomId && seq > 0) {
+      setActiveVoiceWhere(audio, { roomId, seq });
+    }
+  }, [roomId, src]);
+
+  // The address failed while a play was asked for: the next one (the API's,
+  // or the server's after this browser's copy) plays, without another tap.
+  useEffect(() => {
+    if (wantRef.current) start(wantRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on the new address only
   }, [audioSrc]);
 
@@ -353,10 +375,16 @@ export function VoiceMessage({
         src={audioSrc}
         preload={near ? "metadata" : "none"}
         onError={() => {
+          if (localSrc && localSrc !== src) {
+            setLocalSrc(null);
+            return;
+          }
           const url =
-            fallback?.for === src ? null : chatService.fileFallbackUrl(src);
+            fallback?.for === source
+              ? null
+              : chatService.fileFallbackUrl(source);
           if (url) {
-            setFallback({ for: src, url });
+            setFallback({ for: source, url });
             return;
           }
           // Neither address could be opened: nobody can play this file.

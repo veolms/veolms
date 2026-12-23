@@ -40,6 +40,14 @@ export function setActiveVoiceVisible(
   }
 }
 
+/** A message played while still on its way has its number only once sent. */
+export function setActiveVoiceWhere(
+  audio: HTMLAudioElement,
+  where: NonNullable<ActiveVoice["where"]>,
+) {
+  if (active?.audio === audio && !active.where) set({ ...active, where });
+}
+
 /** Stops the bar; pauses the voice message too unless `keepPlaying`. */
 export function clearActiveVoice(audio?: HTMLAudioElement) {
   if (!active || (audio && active.audio !== audio)) return;
