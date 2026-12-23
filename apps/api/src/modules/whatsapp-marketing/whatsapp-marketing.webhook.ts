@@ -105,7 +105,7 @@ export function createWhatsAppMarketingWebhookListener(): WhatsAppEventListener 
     },
     async templateEvent(executor, event) {
       const row = await templates.findTemplateForMeta(executor, event);
-      if (!row) return;
+      if (!row || row === "deleted") return;
       const values = changes(row, event);
       if (!values) return;
       await templates.updateTemplate(executor, row.id, values);

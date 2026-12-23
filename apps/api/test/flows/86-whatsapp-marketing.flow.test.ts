@@ -25,9 +25,18 @@ import type {
 /** What our Meta was asked, and how it answers the next sends. */
 const graph = {
   calls: [] as { method: string; path: string; body: unknown }[],
-  sends: [] as { to: string; id: string; template: { name: string } }[],
+  sends: [] as {
+    to: string;
+    id: string;
+    template: {
+      name: string;
+      components?: { type: string; parameters?: { text?: string }[] }[];
+    };
+  }[],
   /** Meta's error code for every send while set. */
   sendError: null as number | null,
+  /** Meta answers a delete with an error while set. */
+  deleteRefused: false,
   listed: [] as Record<string, unknown>[],
 };
 let ids = 1000;
@@ -62,7 +71,10 @@ const server = createServer((request, response) => {
           400,
         );
       }
-      const message = body as { to: string; template: { name: string } };
+      const message = body as {
+        to: string;
+        template: (typeof graph.sends)[number]["template"];
+      };
       const id = `wamid.wa.${process.pid}.${ids}`;
       graph.sends.push({
         to: `+${message.to}`,
@@ -86,7 +98,11 @@ const server = createServer((request, response) => {
       if (method === "POST") {
         return answer({ id: String(ids), status: "PENDING" });
       }
-      if (method === "DELETE") return answer({ success: true });
+      if (method === "DELETE") {
+        return graph.deleteRefused
+          ? answer({ error: { code: 100, message: "Not found" } }, 400)
+          : answer({ success: true });
+      }
       // Two pages, so the list is followed to its end.
       const second = url.searchParams.get("after") === "p2";
       return answer(
@@ -116,6 +132,7 @@ Object.assign(process.env, {
 
 const { signedInAdmin, signedUpLearner, startFlowApp } =
   await import("./setup/flow-app.ts");
+const { createCourse } = await import("./setup/flow-courses.ts");
 const { createWhatsAppClient, signWhatsAppBody } =
   await import("@veolms/services");
 const { config } = await import("../../src/config.ts");
@@ -226,16 +243,19 @@ const draft = (
 });
 
 /** Saves, submits and has Meta approve a template. */
-async function approvedTemplate(name: string): Promise<string> {
+async function approvedTemplate(
+  name: string,
+  extra: Partial<WhatsAppTemplateDraft> = {},
+): Promise<string> {
   const saved = await admin.post<WhatsAppTemplateDetail>(
     `${BASE}/templates`,
-    draft(name),
+    draft(name, extra),
   );
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   const id = saved.body.data!.id;
   const submitted = await admin.post<WhatsAppTemplateDetail>(
     `${BASE}/templates/${id}/submit`,
-    draft(name),
+    draft(name, extra),
   );
   assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
   assert.equal(submitted.body.data!.status, "pending");
@@ -723,6 +743,225 @@ await test("a campaign that lost its template is paused and the others still sen
   }
   assert.equal((await read(sending.id)).counts.pending, 1);
   assert.equal((await read(other.id)).status, "sent");
+});
+
+/** What a tapped link answers, without a session. */
+async function tap(token: string, method: "GET" | "HEAD" = "GET") {
+  const answer = await flow.app.inject({
+    method,
+    url: `/v1/whatsapp/c/${token}`,
+  });
+  assert.equal(answer.statusCode, 302);
+  return answer.headers.location!;
+}
+
+/** The end of the address the last message's button `index` opens. */
+const tokenOf = (index: number) =>
+  graph.sends
+    .at(-1)!
+    .template.components!.filter((part) => part.type === "button")[index]!
+    .parameters![0]!.text!;
+
+await test("a tracked button opens the chosen page, and taps and sales are counted", async () => {
+  await forgetConsent();
+  const course = await createCourse(flow, { pricing: "paid", price: 999 });
+  const website = (text: string) =>
+    ({ type: "url", text, url: "", tracked: true }) as const;
+  const templateId = await approvedTemplate("tracked_offer", {
+    buttons: [website("Buy now"), website("See all")],
+  });
+  const atMeta = graph.calls.findLast(
+    (call) => call.method === "POST" && call.path === "waba/message_templates",
+  )!.body as { components: { buttons?: { url: string }[] }[] };
+  assert.match(
+    atMeta.components.at(-1)!.buttons![0]!.url,
+    /^https?:\/\/.+\/v1\/whatsapp\/c\/\{\{1\}\}$/u,
+  );
+
+  const person = await learner();
+  const made = await campaign(templateId);
+  // Every tracked button needs a place to go.
+  const early = await action(made.id, "send");
+  assert.equal(early.status, 409, JSON.stringify(early.body));
+  const saved = await admin.patch<WhatsAppCampaign>(
+    `${BASE}/campaigns/${made.id}`,
+    {
+      variables: {
+        values: {
+          "body.first_name": { source: "first_name", fallback: "there" },
+        },
+        links: {
+          "button.0": { to: "course", courseId: course.id, checkout: true },
+          "button.1": { to: "address", url: "https://example.com/all" },
+        },
+      },
+    },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  // A test's taps open the same page and are not counted.
+  assert.equal((await action(made.id, "test")).status, 200);
+  assert.match(await tap(tokenOf(0)), /checkout=1/u);
+
+  graph.sends.length = 0;
+  assert.equal((await action(made.id, "send")).status, 200);
+  assert.equal(await sender.runOnce(), 1);
+  const report = async () =>
+    (
+      await admin.get<WhatsAppCampaignReportResponse>(
+        `${BASE}/campaigns/${made.id}/report`,
+      )
+    ).body.data!;
+  assert.equal((await report()).campaign.counts.clicked, 0);
+
+  // A link checker asks without opening.
+  await tap(tokenOf(0), "HEAD");
+  assert.equal((await report()).campaign.counts.clicked, 0);
+  assert.match(
+    await tap(tokenOf(0)),
+    new RegExp(`/courses/${course.slug}/overview\\?checkout=1$`, "u"),
+  );
+  assert.equal(await tap(tokenOf(1)), "https://example.com/all");
+  // A changed token opens the site and counts for nobody.
+  const forged = `${tokenOf(0).slice(0, -2)}AA`;
+  assert.doesNotMatch(await tap(forged), /courses/u);
+
+  const orderId = crypto.randomUUID();
+  await flow.database
+    .insertInto("orders")
+    .values({
+      id: orderId,
+      order_number: `WA-${orderId.slice(0, 8)}`,
+      user_id: person.userId,
+      status: "paid",
+      currency: "INR",
+      subtotal_amount: 99900,
+      total_amount: 99900,
+      expires_at: new Date(),
+      paid_at: new Date(),
+    } as never)
+    .execute();
+  const after = await report();
+  // One person, however many taps; a tap also means it was read.
+  assert.equal(after.campaign.counts.clicked, 1);
+  assert.equal(after.campaign.counts.read, 1);
+  assert.deepEqual(after.sales, { orders: 1, amount: 99900, currency: "INR" });
+  const { click_count } = await flow.database
+    .selectFrom("whatsapp_campaign_recipients")
+    .select("click_count")
+    .where("campaign_id", "=", made.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(click_count, 2);
+});
+
+await test("messages wait while Meta reviews a change to their template", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("edited_while_used");
+  await learner();
+  const { id } = await campaign(templateId);
+  assert.equal((await action(id, "send")).status, 200);
+  const edited = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates/${templateId}/submit`,
+    draft("edited_while_used", {
+      body: "Hi {{first_name}}, two new courses are open for you today.",
+    }),
+  );
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.data!.status, "pending");
+  assert.equal(edited.body.data!.inUse, 1);
+  assert.equal(await sender.runOnce(), 0);
+  assert.notEqual((await read(id)).status, "paused");
+
+  await webhook("message_template_status_update", {
+    event: "APPROVED",
+    message_template_id: Number(edited.body.data!.metaTemplateId),
+    message_template_name: "edited_while_used",
+    message_template_language: "en",
+    reason: "NONE",
+  });
+  assert.equal(await sender.runOnce(), 1);
+  assert.equal((await read(id)).status, "sent");
+});
+
+await test("a scheduled message goes back to a draft to be changed", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("changed_mind");
+  await learner();
+  const { id } = await campaign(templateId);
+  const scheduledAt = new Date(Date.now() + 3_600_000).toISOString();
+  assert.equal((await action(id, "schedule", { scheduledAt })).status, 200);
+  const back = await action(id, "unschedule");
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.data!.status, "draft");
+  assert.equal(back.body.data!.scheduledAt, null);
+  // One that has begun can only be paused or cancelled.
+  assert.equal((await action(id, "send")).status, 200);
+  assert.equal(await sender.runOnce(), 1);
+  assert.equal((await action(id, "unschedule")).status, 409);
+});
+
+await test("a deleted template is gone from Meta and stays in our records", async () => {
+  const name = "deleted_offer";
+  const id = await approvedTemplate(name);
+  const { metaTemplateId } = (
+    await admin.get<WhatsAppTemplateDetail>(`${BASE}/templates/${id}`)
+  ).body.data!;
+  const listed = async (query: string) =>
+    (
+      await admin.get<WhatsAppTemplateListResponse>(
+        `${BASE}/templates?search=${name}${query}`,
+      )
+    ).body.data!.templates;
+  graph.listed = [
+    {
+      id: metaTemplateId,
+      name,
+      language: "en",
+      status: "APPROVED",
+      category: "MARKETING",
+      components: [
+        { type: "BODY", text: "Hello there, a new course is open." },
+      ],
+    },
+  ];
+  // Meta refused, and it is still there: nothing is deleted here either.
+  graph.deleteRefused = true;
+  assert.notEqual((await admin.delete(`${BASE}/templates/${id}`)).status, 200);
+  assert.equal((await listed("")).length, 1);
+
+  graph.deleteRefused = false;
+  const removed = await admin.delete(`${BASE}/templates/${id}`);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.ok(
+    graph.calls.some(
+      (call) =>
+        call.method === "DELETE" && call.path === "waba/message_templates",
+    ),
+  );
+  assert.equal((await listed("")).length, 0);
+  const [record] = await listed("&status=deleted");
+  assert.equal(record!.id, id);
+  assert.ok(record!.deletedAt);
+  assert.equal((await admin.get(`${BASE}/templates/${id}`)).status, 404);
+  assert.equal(
+    (await admin.get(`${BASE}/templates/${id}?deleted=true`)).status,
+    200,
+  );
+
+  // Meta goes on listing it for a while: it does not come back.
+  const synced = await admin.post(`${BASE}/templates/sync`, {});
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  assert.equal((await listed("")).length, 0);
+
+  // Its words can be used again.
+  const copy = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates/${id}/duplicate`,
+    { name: "deleted_offer_again" },
+  );
+  assert.equal(copy.status, 200, JSON.stringify(copy.body));
+  assert.equal(copy.body.data!.status, "draft");
+  assert.equal(copy.body.data!.deletedAt, null);
+  graph.listed = [];
 });
 
 await flow.close();

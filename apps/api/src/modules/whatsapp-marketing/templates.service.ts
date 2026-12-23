@@ -14,6 +14,7 @@ import {
   type WhatsAppTemplateSummary,
   type WhatsAppTemplateSyncResponse,
 } from "@veolms/contracts";
+import type { DatabaseExecutor } from "@veolms/database";
 import {
   fromMetaTemplate,
   type MetaTemplate,
@@ -21,6 +22,7 @@ import {
 } from "@veolms/services";
 
 import { AppError } from "../../lib/errors.ts";
+import { hasTrackedUrl, withTrackedUrls } from "./campaign-links.ts";
 import { countCampaignsInUse, pauseCampaigns } from "./campaigns.repository.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import {
@@ -58,7 +60,12 @@ function editsLeft(row: TemplateRow, now = Date.now()) {
   };
 }
 
-function summary(row: TemplateRow): WhatsAppTemplateSummary {
+const NO_SENDS = { sent: 0, read: 0 };
+
+function summary(
+  row: TemplateRow,
+  sends: Map<string, { sent: number; read: number }>,
+): WhatsAppTemplateSummary {
   const locked = isLockedName(row.name);
   return {
     id: row.id,
@@ -73,12 +80,22 @@ function summary(row: TemplateRow): WhatsAppTemplateSummary {
     locked,
     editable: !locked && row.draft !== null,
     updatedAt: row.updated_at.toISOString(),
+    deletedAt: row.deleted_at?.toISOString() ?? null,
+    ...(sends.get(row.id) ?? NO_SENDS),
   };
 }
 
-function detail(row: TemplateRow): WhatsAppTemplateDetail {
+async function detail(
+  database: DatabaseExecutor,
+  row: TemplateRow,
+): Promise<WhatsAppTemplateDetail> {
+  const [sends, inUse] = await Promise.all([
+    repository.countSends(database, [row.id]),
+    countCampaignsInUse(database, [row.id]),
+  ]);
   return {
-    ...summary(row),
+    ...summary(row, sends),
+    inUse,
     metaTemplateId: row.meta_template_id,
     draft: readDraft(row.draft),
     editsLeft: editsLeft(row),
@@ -127,7 +144,11 @@ async function unlessTaken<T>(work: () => Promise<T>): Promise<T> {
  */
 function comparable(draft: WhatsAppTemplateDraft): string {
   return JSON.stringify(draft, (key, value: unknown) => {
-    if (["samples", "sample", "optOut", "validitySeconds"].includes(key)) {
+    if (
+      ["samples", "sample", "optOut", "tracked", "validitySeconds"].includes(
+        key,
+      )
+    ) {
       return undefined;
     }
     const header = value as { mediaId?: string; type?: string } | null;
@@ -176,6 +197,19 @@ export function createTemplatesService(
     return row;
   }
 
+  /** A deleted one too, to look at or make again. */
+  async function kept(id: string): Promise<TemplateRow> {
+    const row = await repository.findAnyTemplate(database, id);
+    if (!row) {
+      throw new AppError(404, "NOT_FOUND", "That template was not found.");
+    }
+    return row;
+  }
+
+  /** The files and addresses only the server knows, filled in. */
+  const resolved = async (input: WhatsAppTemplateDraft, atMeta = false) =>
+    withTrackedUrls(await media.resolveDraft(input), atMeta);
+
   async function list(
     query: WhatsAppTemplateListQuery,
   ): Promise<WhatsAppTemplateListResponse> {
@@ -186,8 +220,12 @@ export function createTemplatesService(
     );
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    const sends = await repository.countSends(
+      database,
+      page.map((row) => row.id),
+    );
     return {
-      templates: page.map(summary),
+      templates: page.map((row) => summary(row, sends)),
       nextCursor:
         rows.length > query.limit && last
           ? encodeCursor(last.updated_at, last.id)
@@ -195,8 +233,14 @@ export function createTemplatesService(
     };
   }
 
-  async function get(id: string): Promise<WhatsAppTemplateDetail> {
-    return detail(await required(id));
+  async function get(
+    id: string,
+    deleted: boolean,
+  ): Promise<WhatsAppTemplateDetail> {
+    return await detail(
+      database,
+      deleted ? await kept(id) : await required(id),
+    );
   }
 
   async function create(
@@ -204,7 +248,7 @@ export function createTemplatesService(
     userId: string,
   ): Promise<WhatsAppTemplateDetail> {
     assertUnlocked(input.name);
-    const draft = await media.resolveDraft(input);
+    const draft = await resolved(input);
     const row = await unlessTaken(() =>
       repository.insertTemplate(database, {
         ...draftColumns(draft),
@@ -217,7 +261,7 @@ export function createTemplatesService(
         created_by: userId,
       }),
     );
-    return detail(row);
+    return await detail(database, row);
   }
 
   async function update(
@@ -234,8 +278,9 @@ export function createTemplatesService(
         "This template is with Meta. Submit your changes for review instead.",
       );
     }
-    const draft = await media.resolveDraft(input);
-    return detail(
+    const draft = await resolved(input);
+    return await detail(
+      database,
       await unlessTaken(() =>
         repository.updateTemplate(database, id, draftColumns(draft)),
       ),
@@ -298,9 +343,10 @@ export function createTemplatesService(
     id: string,
     input: WhatsAppTemplateDraft,
   ): Promise<WhatsAppTemplateDetail> {
-    assertSubmittable(await required(id), input);
-    const draft = await media.resolveDraft(input);
-    return await askMeta(async () => {
+    const before = await required(id);
+    assertSubmittable(before, input);
+    const draft = await resolved(input, before.meta_template_id !== null);
+    const saved = await askMeta(async () => {
       const handles = {
         header: await media.sampleHandle(draft.header),
         cards: [] as (string | undefined)[],
@@ -345,7 +391,7 @@ export function createTemplatesService(
               ...(row.status === "approved" ? { category: undefined } : {}),
             });
           }
-          const saved = await repository.updateTemplate(transaction, id, {
+          return await repository.updateTemplate(transaction, id, {
             ...draftColumns({ ...draft, category }),
             meta_template_id: metaId,
             components: JSON.stringify(body.components),
@@ -364,10 +410,10 @@ export function createTemplatesService(
                 }
               : {}),
           });
-          return detail(saved);
         }),
       );
     });
+    return await detail(database, saved);
   }
 
   async function duplicate(
@@ -375,7 +421,7 @@ export function createTemplatesService(
     input: DuplicateWhatsAppTemplateRequest,
     userId: string,
   ): Promise<WhatsAppTemplateDetail> {
-    const draft = readDraft((await required(id)).draft);
+    const draft = readDraft((await kept(id)).draft);
     if (!draft) {
       throw new AppError(
         409,
@@ -393,7 +439,8 @@ export function createTemplatesService(
     );
   }
 
-  async function remove(id: string, allLanguages: boolean) {
+  /** Deletes it at Meta first; our row stays as the record of it. */
+  async function remove(id: string, allLanguages: boolean, userId: string) {
     const row = await required(id);
     assertUnlocked(row.name);
     const rows =
@@ -405,21 +452,28 @@ export function createTemplatesService(
       throw new AppError(
         409,
         "WHATSAPP_TEMPLATE_IN_USE",
-        "A campaign is using this template. Cancel it first.",
+        "A message is using this template. Cancel it first.",
       );
     }
-    const atMeta = rows.find((item) => item.meta_template_id);
-    if (atMeta) {
-      await askMeta(() =>
-        meta.deleteTemplate(
-          row.name,
-          allLanguages ? undefined : atMeta.meta_template_id!,
-        ),
-      );
+    const atMeta = rows.flatMap((item) => item.meta_template_id ?? []);
+    if (atMeta.length) {
+      await askMeta(async () => {
+        try {
+          await meta.deleteTemplate(
+            row.name,
+            allLanguages ? undefined : atMeta[0],
+          );
+        } catch (error) {
+          // Already deleted in Meta is as good as deleted now.
+          const listed = await meta.listTemplates();
+          if (listed.some((item) => atMeta.includes(item.id))) throw error;
+        }
+      });
     }
     for (const item of ids) {
       await repository.updateTemplate(database, item, {
         deleted_at: new Date(),
+        deleted_by: userId,
       });
     }
     return { deleted: true as const };
@@ -427,8 +481,8 @@ export function createTemplatesService(
 
   /** Columns read from one template of Meta's list. */
   function listedColumns(listed: MetaTemplate, row: TemplateRow | undefined) {
-    const converted = fromMetaTemplate(listed);
-    const draft = mergeDraft(readDraft(row?.draft), converted);
+    const read = fromMetaTemplate(listed);
+    const draft = mergeDraft(readDraft(row?.draft), read && asTracked(read));
     const listedCategory = listed.category.toLowerCase();
     const category: TemplateRow["category"] =
       listedCategory === "utility" || listedCategory === "authentication"
@@ -465,10 +519,16 @@ export function createTemplatesService(
           name: template.name,
           language: template.language,
         });
+        if (row === "deleted") continue;
+        // One we don't have, on its way out: nothing to add.
+        if (!row && fromMetaStatus(template.status) === "pending_deletion") {
+          continue;
+        }
         const values = listedColumns(template, row);
         if (row) {
           seen.add(row.id);
           const changed =
+            row.deleted_at !== null ||
             row.meta_template_id !== values.meta_template_id ||
             row.status !== values.status ||
             row.quality !== values.quality ||
@@ -478,6 +538,7 @@ export function createTemplatesService(
           if (changed) counts.updated += 1;
           await repository.updateTemplate(transaction, row.id, {
             ...values,
+            deleted_at: null,
             // An unchanged template keeps its place in the list.
             updated_at: changed ? new Date() : row.updated_at,
           });
@@ -524,5 +585,23 @@ const comparableJson = (value: unknown) => {
   const draft = readDraft(value);
   return draft ? JSON.stringify(draft) : "";
 };
+
+/** A website button that points to our own click page is a tracked one. */
+function asTracked(draft: WhatsAppTemplateDraft): WhatsAppTemplateDraft {
+  const mark = (buttons: WhatsAppTemplateDraft["buttons"]) =>
+    buttons.map((button) =>
+      button.type === "url" && hasTrackedUrl(button.url)
+        ? { ...button, tracked: true }
+        : button,
+    );
+  return {
+    ...draft,
+    buttons: mark(draft.buttons),
+    cards: draft.cards.map((card) => ({
+      ...card,
+      buttons: mark(card.buttons),
+    })),
+  };
+}
 
 export type TemplatesService = ReturnType<typeof createTemplatesService>;

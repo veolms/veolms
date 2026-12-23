@@ -1,6 +1,7 @@
 import type {
   DeleteWhatsAppTemplateQuery,
   DuplicateWhatsAppTemplateRequest,
+  GetWhatsAppTemplateQuery,
   WhatsAppMediaPresignRequest,
   WhatsAppTemplateDraft,
   WhatsAppTemplateListQuery,
@@ -20,7 +21,12 @@ export function createTemplatesController(
     list: async (
       request: FastifyRequest<{ Querystring: WhatsAppTemplateListQuery }>,
     ) => await service.list(request.query),
-    get: async (request: WithId) => await service.get(request.params.id),
+    get: async (
+      request: FastifyRequest<{
+        Params: { id: string };
+        Querystring: GetWhatsAppTemplateQuery;
+      }>,
+    ) => await service.get(request.params.id, request.query.deleted === "true"),
     create: async (request: FastifyRequest<{ Body: WhatsAppTemplateDraft }>) =>
       await service.create(request.body, request.user!.id),
     update: async (request: WithId<WhatsAppTemplateDraft>) =>
@@ -42,6 +48,7 @@ export function createTemplatesController(
       await service.remove(
         request.params.id,
         request.query.allLanguages === "true",
+        request.user!.id,
       ),
     sync: async () => await service.sync(),
     presignMedia: async (

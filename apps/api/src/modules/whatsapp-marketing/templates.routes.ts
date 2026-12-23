@@ -1,6 +1,7 @@
 import {
   deleteWhatsAppTemplateQuerySchema,
   duplicateWhatsAppTemplateRequestSchema,
+  getWhatsAppTemplateQuerySchema,
   whatsAppDeletedResponseSchema,
   whatsAppMediaPresignRequestSchema,
   whatsAppMediaPresignResponseSchema,
@@ -82,6 +83,7 @@ const templatesRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "Get a template",
         params,
+        querystring: getWhatsAppTemplateQuerySchema,
         response: { 200: detail, ...changeRefused },
       },
     },
