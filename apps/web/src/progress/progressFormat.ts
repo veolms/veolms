@@ -50,7 +50,7 @@ export const standingBarClasses: Record<DayStanding, string> = {
 /** A day's circle on the calendar once its goal is met. */
 export const standingDiscClasses: Record<"completed" | "beyond", string> = {
   completed: "bg-(--accent) text-(--on-accent)",
-  beyond: "bg-emerald-500 text-white",
+  beyond: "bg-emerald-700 text-white",
 };
 
 /** What a day is called. Praise for a goal passed; no blame for one missed. */

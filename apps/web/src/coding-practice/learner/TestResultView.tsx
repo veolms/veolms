@@ -188,6 +188,7 @@ export function TestResultView({
   showHiddenDetails,
   onGoToLine,
   hideVerdict = false,
+  emptyText = "You must run your code first. Press Run (Ctrl + ').",
 }: {
   report: RunReport | null;
   kind: "function" | "web" | "react" | "node";
@@ -195,13 +196,11 @@ export function TestResultView({
   onGoToLine?: (file: string, line: number) => void;
   /** The caller shows the verdict itself (a note's lab shows the server's). */
   hideVerdict?: boolean;
+  /** What to press for results, where there is no Run button. */
+  emptyText?: string;
 }) {
   if (!report)
-    return (
-      <p className="px-4 py-6 text-sm text-(--muted)">
-        You must run your code first. Press Run (Ctrl + &apos;).
-      </p>
-    );
+    return <p className="px-4 py-6 text-sm text-(--muted)">{emptyText}</p>;
   const verdict = verdictOf(report);
   return (
     <div>

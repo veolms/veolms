@@ -29,6 +29,7 @@ import type {
   DiscussionEntryKind,
   DiscussionVisibility,
 } from "./discussion-editor/types";
+import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -603,6 +604,7 @@ export const CommentCard = React.memo(function CommentCard({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackendEntity) {
       const reply = effectiveReplies.find(
@@ -629,7 +631,10 @@ export const CommentCard = React.memo(function CommentCard({
             },
           },
         });
-        void request.catch(() => onEditFailure());
+        void request.catch(() => {
+          onRefused?.();
+          onEditFailure();
+        });
         return true;
       } catch {
         return false;
@@ -1402,6 +1407,7 @@ interface ReplyCardProps {
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ) => Promise<boolean> | void;
   onDelete: (replyId: string | number) => Promise<boolean> | void;
   onLike: (
@@ -1457,10 +1463,8 @@ function ReplyCard({
     onError: (error) =>
       onCopyTextNotice?.(error.message || "That change could not be saved."),
   });
-  const [editing, setEditing] = useState(false);
-  const [editDraft, setEditDraft] = useState<DiscussionDraft>(
-    reply.content ?? createDiscussionDraft(reply.text),
-  );
+  const { editing, editDraft, editUnsaved, setEditText, putEditBack } =
+    useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
   const [localLiked, setLocalLiked] = useState<boolean | null>(null);
   const [localReaction, setLocalReaction] = useState<
@@ -1504,9 +1508,13 @@ function ReplyCard({
   const saveEdit = async () => {
     if (!hasDiscussionDraftContent(editDraft)) return;
     setEditError("");
-    const result = await onEdit(reply.id, editDraft);
+    const submitted = editDraft.markdown || editDraft.plainText.trim();
+    const result = await onEdit(reply.id, editDraft, () => {
+      putEditBack(submitted);
+      setEditError("Failed to update reply. Please try again.");
+    });
     if (result !== false) {
-      setEditing(false);
+      setEditText(null);
     } else {
       setEditError("Failed to update reply. Please try again.");
     }
@@ -1605,12 +1613,12 @@ function ReplyCard({
                     canParticipate &&
                     (!isBackendMode || Boolean(getServerEntityId(reply)))
                   }
-                  onEdit={() => {
-                    setEditDraft(
-                      reply.content ?? createDiscussionDraft(reply.text),
-                    );
-                    setEditing(true);
-                  }}
+                  onEdit={() =>
+                    setEditText(
+                      (current) =>
+                        current ?? reply.content?.markdown ?? reply.text,
+                    )
+                  }
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId,
@@ -1629,25 +1637,22 @@ function ReplyCard({
               </div>
 
               {editing && canParticipate ? (
-                <div>
+                <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
                     documentId={`reply-edit-${reply.id}`}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={setEditDraft}
+                    onChange={(value) => setEditText(value.markdown)}
                     onCancel={() => {
-                      setEditDraft(
-                        reply.content ?? createDiscussionDraft(reply.text),
-                      );
-                      setEditing(false);
+                      setEditText(null);
                       setEditError("");
                     }}
                     onSave={saveEdit}
                   />
                   {editError && (
-                    <p role="alert" className="mt-1 text-xs text-red-500">
+                    <p role="alert" className="mt-1 text-xs text-(--danger)">
                       {editError}
                     </p>
                   )}

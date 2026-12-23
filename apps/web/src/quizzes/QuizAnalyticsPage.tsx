@@ -1292,6 +1292,12 @@ function InstructorAnalytics() {
             courseAnalytics.isLoading ||
             assignments.isLoading ? (
             <LoadingRows />
+          ) : !readsResults ? (
+            <EmptyState
+              icon={<ChartBar size={22} />}
+              title="You can't see learner results"
+              message="Ask an admin of your academy to let you see them."
+            />
           ) : !analytics?.quizzes.length ? (
             <EmptyState
               icon={<ChartBar size={22} />}

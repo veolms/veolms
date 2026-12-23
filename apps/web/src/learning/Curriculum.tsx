@@ -1315,7 +1315,7 @@ export const Curriculum = memo(function Curriculum({
                           courseNavigationActionLabel ??
                           `View course overview for ${courseTitle}`
                         }
-                        title={courseNavigationActionLabel ?? "View course"}
+                        title={courseTitle}
                         onClick={() => onOpenCourseOverview?.()}
                       >
                         {courseTitle}

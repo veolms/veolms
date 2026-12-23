@@ -66,8 +66,7 @@ function LogoutWorkspace({
           {ready && (
             <p role="status">
               This clears the local workspace session and returns you to the
-              home screen. Server-side sign-out will follow when account
-              sessions are connected.
+              home screen.
             </p>
           )}
           <button

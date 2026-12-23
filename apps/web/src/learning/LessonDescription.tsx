@@ -28,8 +28,23 @@ function getDescriptionPreviewLines(markdown: string) {
     .split(/\r?\n/)
     .map((line) =>
       line
-        .replace(/^[#\s>*-]+/, "")
-        .replace(/[`*_[\]()]/g, "")
+        .replace(/^(?:[#\s>-]|\*(?=\s|[\s*]*$))+/, "")
+        // Only Markdown's own marks go. Code between backticks (the odd
+        // parts) stays as written.
+        .split(/`([^`]*)`/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : part
+                .replace(
+                  /!?\[([^\]]*)\]\([^()\s]*(?:\([^()\s]*\))?[^()]*\)/g,
+                  "$1",
+                )
+                .replace(/\*\*|~~/g, "")
+                // No lookbehind: Safari before iOS 16.4 rejects the script.
+                .replace(/(^|\W)([*_])(?=\S)(.*?\S)\2(?!\w)/g, "$1$3"),
+        )
+        .join("")
         .trim(),
     )
     .filter((line) => line.length > 0);

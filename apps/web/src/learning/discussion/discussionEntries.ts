@@ -1,9 +1,11 @@
 import type { Comment } from "../CommentCard";
 import {
   isDiscussionContent,
+  type DiscussionDraft,
   type DiscussionEntryKind,
   type DiscussionVisibility,
 } from "../discussion-editor/types";
+import type { EditingEntry } from "./discussionTypes";
 import {
   getClientEntityId,
   getServerEntityId,
@@ -187,3 +189,24 @@ export const isStoredEntries = (value: unknown): value is Comment[] =>
       (typeof (entry as Comment).isOwn === "undefined" ||
         typeof (entry as Comment).isOwn === "boolean"),
   );
+
+/** What counts as the words of a draft when asking whether an edit changed. */
+export const writtenText = (draft: DiscussionDraft): string =>
+  JSON.stringify(draft.noteDoc ?? draft.markdown);
+
+export const isStoredEdit = (value: unknown): value is EditingEntry => {
+  if (!value || typeof value !== "object") return false;
+  const edit = value as Partial<EditingEntry>;
+  return (
+    (typeof edit.id === "number" || typeof edit.id === "string") &&
+    typeof edit.original === "string" &&
+    typeof edit.entryKind === "string" &&
+    typeof edit.visibility === "string" &&
+    isDiscussionContent(edit.draft)
+  );
+};
+
+/** A kept edit may outlive the post's temporary id: the server id also counts. */
+export const isEditedEntry = (entry: Comment, edit: EditingEntry): boolean =>
+  getClientEntityId(entry) === String(edit.id) ||
+  (Boolean(edit.serverId) && getServerEntityId(entry) === edit.serverId);

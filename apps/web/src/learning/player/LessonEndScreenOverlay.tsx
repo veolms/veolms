@@ -12,6 +12,7 @@ import { ArrowElbowDownLeftIcon as ArrowElbowDownLeft } from "@phosphor-icons/re
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { usePlayerMobileInteraction } from "@veolms/video-player";
+import { UNSAVED_WRITING_SELECTOR } from "../keptWriting";
 
 export interface NextLessonInfo {
   id: number;
@@ -126,6 +127,13 @@ export function LessonEndScreenOverlay({
 
   useEffect(() => {
     if (!isCountdownActive || countdownHeld || minimized) {
+      return;
+    }
+
+    // Someone with unsaved words on the page is writing: the next lesson
+    // waits, as after a click on this screen.
+    if (document.querySelector(UNSAVED_WRITING_SELECTOR)) {
+      setCountdownHeld(true);
       return;
     }
 
@@ -836,7 +844,7 @@ function CountdownRing({
           strokeWidth="3"
           strokeDasharray={RING_LENGTH}
           strokeDashoffset={RING_LENGTH}
-          className="stroke-(--accent)"
+          className="stroke-(--accent-on-dark)"
         />
       </svg>
       <span className="text-xl font-semibold tabular-nums @4xl:text-3xl">

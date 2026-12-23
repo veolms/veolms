@@ -58,6 +58,12 @@ export interface AutosyncOptions<TValue, TServerValue = TValue> {
     serverValue: TServerValue,
     submittedValue: TValue,
   ) => TValue | undefined;
+  /**
+   * Asked when a kept copy is found as the editor opens: true holds it back
+   * (shown, not sent) until `saveHeldCopy` or `discard`. `base` is missing on
+   * copies kept before it was recorded.
+   */
+  isKeptCopyStale?: (base: TValue | undefined, server: TValue) => boolean;
 }
 
 export interface AutosyncResult<TValue> {
@@ -70,7 +76,12 @@ export interface AutosyncResult<TValue> {
   error: string;
   isDirty: boolean;
   isRestoring: boolean;
+  /** `value` is a kept copy of an older version, waiting to be chosen. */
+  isCopyHeld: boolean;
+  saveHeldCopy: () => void;
   flush: () => Promise<void>;
+  /** The server has confirmed what is on screen, and nothing is on its way. */
+  isSaved: () => boolean;
 }
 
 export class AutosyncSyncError extends Error {

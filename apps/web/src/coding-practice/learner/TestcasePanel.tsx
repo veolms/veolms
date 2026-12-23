@@ -76,7 +76,9 @@ export function TestcasePanel({
                   onChange(drafts.filter((_, other) => other !== at));
                   setActive(Math.max(0, at - 1));
                 }}
-                className={`absolute -top-1.5 -right-1.5 hidden size-4 cursor-pointer items-center justify-center rounded-full bg-(--surface) text-(--muted) shadow ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] group-hover:flex ${FOCUS_RING}`}
+                // Always on the chosen case: touch and keyboard have no
+                // hover. A finger gets 28px around the small mark.
+                className={`absolute -top-1.5 -right-1.5 size-4 cursor-pointer items-center justify-center rounded-full bg-(--surface) text-(--muted) shadow ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 ${at === index ? "flex" : "hidden group-hover:flex"} ${FOCUS_RING}`}
               >
                 <X size={9} weight="bold" aria-hidden="true" />
               </button>

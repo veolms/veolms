@@ -111,6 +111,8 @@ export interface DiscussionEditorProps {
   invalid?: boolean;
   autoFocus?: boolean;
   autoGrow?: boolean;
+  /** The words can be read and copied, not changed. */
+  readOnly?: boolean;
   /** Maximum editor height. Numbers are interpreted as CSS pixels. */
   maxHeight?: CSSProperties["maxHeight"];
   className?: string;
@@ -137,6 +139,7 @@ export function DiscussionEditorImpl({
   invalid = false,
   autoFocus = false,
   autoGrow = false,
+  readOnly = false,
   maxHeight,
   className = "",
   courseId,
@@ -346,6 +349,7 @@ export function DiscussionEditorImpl({
         editorHandleRef={atomicHandleRef}
         codeLanguages={DISCUSSION_CODE_LANGUAGES}
         extensions={extensions}
+        readOnly={readOnly}
         onMarkdownChange={(markdown) =>
           onChangeRef.current(createDiscussionDraft(markdown))
         }

@@ -4,6 +4,7 @@ import { useMyQuizAssignments } from "../services/quizzes";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import type { NavigateTo } from "../routing/navigation";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { LoadError } from "../components/LoadError";
 
 interface Props {
   assignmentId?: string;
@@ -26,6 +27,26 @@ export function QuizDirectAttemptPage({ assignmentId, onNavigatePage }: Props) {
       );
     }
   }, [assignment, onNavigatePage]);
+
+  // Not loaded is not "not yours": failed, or waiting for a connection.
+  if (
+    assignmentId &&
+    !assignments.data &&
+    (assignments.errorUpdateCount > 0 || assignments.isPaused)
+  ) {
+    return (
+      <main data-quiz-surface="" className="mx-auto w-full max-w-[1800px]">
+        <ElevatedCard className="p-3.5 sm:p-7 text-(--text)">
+          <LoadError
+            subject="this quiz"
+            error={assignments.error}
+            onRetry={() => void assignments.refetch()}
+            retrying={assignments.isFetching}
+          />
+        </ElevatedCard>
+      </main>
+    );
+  }
 
   if (!assignmentId || assignments.isLoading) {
     return (

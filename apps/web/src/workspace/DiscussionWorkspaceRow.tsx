@@ -447,7 +447,7 @@ export function DiscussionWorkspaceRow({
       </div>
 
       {menu && (
-        <div className="absolute top-4 right-[calc(var(--swipeable-tab-panel-inline-end,0px)-0.5rem)] opacity-60 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-data-course-menu-open:opacity-100">
+        <div className="absolute top-4 right-[calc(var(--swipeable-tab-panel-inline-end,0px)-0.5rem)] opacity-70 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-data-course-menu-open:opacity-100">
           {menu}
         </div>
       )}

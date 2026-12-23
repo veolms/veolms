@@ -91,6 +91,7 @@ import {
   adaptDiscussionWorkspaceItem,
   type DiscussionWorkspaceCard,
 } from "./discussions-workspace.adapter";
+import { onDiscussionPostDeleted } from "./discussionHiddenPosts";
 import {
   MultiSelectFilter,
   type MultiSelectGroup,
@@ -2662,6 +2663,14 @@ export function DiscussionsWorkspace({
     setOpenPanelCard(null);
     setIsEditingPanelCard(false);
   }, [setIsEditingPanelCard, setOpenPanelCard]);
+  // A deleted post leaves the panel too, whichever menu deleted it.
+  useEffect(
+    () =>
+      onDiscussionPostDeleted((id) => {
+        if (openPanelCard?.id === id) closePanel();
+      }),
+    [closePanel, openPanelCard],
+  );
   // Another tab is another list. The open discussion stays open: once the
   // new list is in, it stays selected if the list has it too (a Q&A opened
   // from All, then the Q&A tab), and otherwise the list's first item opens.

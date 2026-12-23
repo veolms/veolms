@@ -140,7 +140,7 @@ export default function UpgradeCourseDialog({
         <div className="mt-5 rounded-xl border border-(--border) p-4 text-sm">
           {preview.isError ? (
             <div className="flex flex-col items-start gap-3">
-              <p className="m-0 text-rose-500">
+              <p className="m-0 text-(--danger)">
                 {preview.error?.message ?? "The price could not be loaded."}
               </p>
               <Button
@@ -187,7 +187,7 @@ export default function UpgradeCourseDialog({
           </p>
         )}
         {purchase.error && (
-          <p className="mt-4 text-sm text-rose-500" role="alert">
+          <p className="mt-4 text-sm text-(--danger)" role="alert">
             {purchase.error}
           </p>
         )}

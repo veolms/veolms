@@ -8,16 +8,21 @@ import type { Comment } from "./CommentCard";
 import { CommentFormattingToolbar } from "./CommentFormattingToolbar";
 import { DiscussionAvatar } from "./DiscussionAvatar";
 import { AttachmentComposerPreview } from "./discussion-attachments";
+import { isKeptText, readKept, useAccountKey, writeKept } from "./keptWriting";
 import type { DiscussionFormattingState } from "./discussion-editor/commands";
 import {
   DiscussionEditor,
   type DiscussionEditorController,
 } from "./discussion-editor/DiscussionEditor";
 import {
+  createDiscussionDraft,
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
+
+const keptReply = (key: string) =>
+  createDiscussionDraft(readKept(key, isKeptText) ?? "");
 
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
@@ -55,7 +60,7 @@ export function ThreadReplyComposer({
   className = THREAD_REPLY_COMPOSER_CLASSES,
 }: {
   /** The post replied to: what the composer is reset and labelled by. */
-  entry: Pick<Comment, "id" | "clientId" | "name">;
+  entry: Pick<Comment, "id" | "clientId" | "serverId" | "name">;
   currentUser?: { name: string; avatar: string };
   focusRequest: number;
   editorReady: boolean;
@@ -74,14 +79,33 @@ export function ThreadReplyComposer({
   className?: string;
 }) {
   const [composerKey, setComposerKey] = useState(0);
-  const [draft, setDraft] = useState<DiscussionDraft>(
-    createEmptyDiscussionDraft,
-  );
-  const draftRef = useRef(draft);
-  // The editor reads its text only when it mounts, so a reply put back after
-  // a failed post is shown by giving the editor a fresh identity.
-  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
+  // The reply is kept per post for the tab, so closing the panel or opening
+  // another lesson does not lose it.
   const entryKey = entry.clientId ?? entry.id;
+  const storageKey = useAccountKey(
+    `veolms-reply-draft-${entry.serverId ?? entryKey}`,
+  );
+  // One reply box: this post, for this account. The post's server id may
+  // still arrive while a reply is being written.
+  const draftOwner = useAccountKey(String(entryKey));
+  const [draft, setDraft] = useState<DiscussionDraft>(() =>
+    keptReply(storageKey),
+  );
+  // Swapped while rendering: the editor for another post reads its text as
+  // it mounts.
+  const [shownOwner, setShownOwner] = useState(draftOwner);
+  // The editor reads its text only when it mounts, so text put in from here
+  // (a kept reply, a failed post) is shown by giving it a fresh identity.
+  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
+  if (shownOwner !== draftOwner) {
+    setShownOwner(draftOwner);
+    setDraft(keptReply(storageKey));
+    setDraftRestoreToken((current) => current + 1);
+  }
+  useEffect(() => {
+    writeKept(storageKey, draft.markdown || null);
+  }, [storageKey, draft]);
+  const draftRef = useRef(draft);
   const entryKeyRef = useRef(entryKey);
   const isMountedRef = useRef(false);
   const [replyAttachments, setReplyAttachments] = useState<
@@ -137,12 +161,10 @@ export function ThreadReplyComposer({
   );
 
   useEffect(() => {
-    setDraft(createEmptyDiscussionDraft());
     setReplyAttachments((current) => {
       current.forEach(revokeLocalAttachmentPreview);
       return [];
     });
-    setComposerKey(0);
     setSubmitError("");
   }, [entryKey]);
 
@@ -243,7 +265,15 @@ export function ThreadReplyComposer({
   );
 
   return (
-    <div data-thread-reply-composer className={className}>
+    <div
+      data-thread-reply-composer
+      data-unsaved-writing={
+        (!onGuestIntent &&
+          (hasDiscussionDraftContent(draft) || replyAttachments.length > 0)) ||
+        undefined
+      }
+      className={className}
+    >
       {editorMounted ? (
         <DiscussionEditor
           documentId={
@@ -284,7 +314,7 @@ export function ThreadReplyComposer({
         }}
       />
       {submitError && (
-        <p role="alert" className="px-3 pt-1 text-xs text-red-500">
+        <p role="alert" className="px-3 pt-1 text-xs text-(--danger)">
           {submitError}
         </p>
       )}

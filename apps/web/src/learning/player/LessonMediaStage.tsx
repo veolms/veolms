@@ -3,6 +3,12 @@ import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
 import { useCallback, useEffect, useState } from "react";
 import { coursesService } from "../../services/courses/courses.service";
 
+/** The button a refused viewer is given, as a locked video gives it. */
+export type RefusedPrompts = Record<
+  401 | 403,
+  { actionLabel: string; onAction?: () => void }
+>;
+
 /**
  * The address of the lesson's file: asked for when the lesson opens (it
  * works for a short while, and only for viewers who may open the lesson),
@@ -18,6 +24,7 @@ function useLessonMediaLink(
   const [failure, setFailure] = useState<{
     message: string;
     refused: boolean;
+    status?: 401 | 403;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -36,11 +43,12 @@ function useLessonMediaLink(
         setUrl(null);
         setFailure(
           status === 401
-            ? { message: "Sign in to open this lesson.", refused: true }
+            ? { message: "Sign in to open this lesson.", refused: true, status }
             : status === 403
               ? {
                   message: "Get the course to open this lesson.",
                   refused: true,
+                  status,
                 }
               : {
                   message: "This lesson's file could not be loaded.",
@@ -67,6 +75,7 @@ export function LessonMediaStage({
   lessonId,
   lessonTitle,
   picture = false,
+  refusedPrompts,
 }: {
   /** Only an image is drawn here; an audio lesson plays in the player. */
   kind: "audio" | "image";
@@ -76,6 +85,7 @@ export function LessonMediaStage({
   courseTitle?: string;
   /** A still for the mini player: nothing is fetched. */
   picture?: boolean;
+  refusedPrompts?: RefusedPrompts;
 }) {
   return (
     // Another lesson's picture starts afresh: no image of the last one, no
@@ -86,6 +96,7 @@ export function LessonMediaStage({
       lessonId={lessonId}
       lessonTitle={lessonTitle}
       picture={picture}
+      refusedPrompts={refusedPrompts}
     />
   );
 }
@@ -95,11 +106,13 @@ function LessonImageStage({
   lessonId,
   lessonTitle,
   picture,
+  refusedPrompts,
 }: {
   courseId: string;
   lessonId: string;
   lessonTitle?: string;
   picture: boolean;
+  refusedPrompts?: RefusedPrompts;
 }) {
   const link = useLessonMediaLink(courseId, lessonId, !picture);
   const [loaded, setLoaded] = useState(false);
@@ -114,6 +127,10 @@ function LessonImageStage({
     (broken
       ? { message: "This image could not be loaded.", refused: false }
       : null);
+  const prompt =
+    failure?.refused && failure.status
+      ? refusedPrompts?.[failure.status]
+      : undefined;
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-black">
@@ -145,6 +162,15 @@ function LessonImageStage({
               <p className="m-0 text-sm" role="status">
                 {failure.message}
               </p>
+              {prompt?.onAction ? (
+                <button
+                  type="button"
+                  onClick={prompt.onAction}
+                  className="inline-flex min-h-10 cursor-pointer items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  {prompt.actionLabel}
+                </button>
+              ) : null}
               {failure.refused ? null : (
                 <button
                   type="button"

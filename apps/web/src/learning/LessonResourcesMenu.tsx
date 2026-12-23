@@ -111,7 +111,7 @@ function ResourceDownloadGlyph({
       <WarningCircle
         size={17}
         weight="fill"
-        className={`${className} text-rose-400`}
+        className={`${className} text-(--danger)`}
         aria-hidden="true"
       />
     );

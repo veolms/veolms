@@ -1,3 +1,4 @@
+import { LoadError } from "../components/LoadError";
 import { useMemo, useState } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
@@ -104,6 +105,14 @@ export function QuizBuilderPage({ onNavigatePage }: Props) {
               label="Loading your courses"
               className="min-h-48"
               size={24}
+            />
+          ) : coursesQuery.isError && !coursesQuery.data ? (
+            <LoadError
+              compact
+              subject="your courses"
+              error={coursesQuery.error}
+              onRetry={() => void coursesQuery.refetch()}
+              retrying={coursesQuery.isFetching}
             />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center">

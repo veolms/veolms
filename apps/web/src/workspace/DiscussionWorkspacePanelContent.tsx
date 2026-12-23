@@ -49,6 +49,7 @@ import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useDiscussionTextScale } from "./discussionTextScale";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 import { useDiscussionWorkspaceCardActions } from "./useDiscussionWorkspaceCardActions";
+import { announceDiscussionPostDeleted } from "./discussionHiddenPosts";
 import { useDiscussionReplyFocus } from "./discussionReplyFocus";
 import { LoadError } from "../components/LoadError";
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
@@ -1219,6 +1220,7 @@ export function DiscussionPanelContent({
                             itemType: "reply",
                             id: targetReply.id,
                           });
+                          announceDiscussionPostDeleted(targetReply.id);
                           refreshAfterChange();
                         },
                         onBegin: () => {

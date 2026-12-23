@@ -50,10 +50,17 @@ export function CoursePracticePage() {
           <Link
             to={practicePath(courseSlug, next.assignmentId)}
             state={{ practiceFrom: location.pathname }}
-            className="ml-auto inline-flex h-10 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
+            className="ml-auto inline-flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
           >
-            {next.status === "started" ? "Continue" : "Start"}: {next.title}
-            <ArrowRight size={16} weight="bold" aria-hidden="true" />
+            <span className="truncate" title={next.title}>
+              {next.status === "started" ? "Continue" : "Start"}: {next.title}
+            </span>
+            <ArrowRight
+              size={16}
+              weight="bold"
+              className="shrink-0"
+              aria-hidden="true"
+            />
           </Link>
         ) : null}
       </div>

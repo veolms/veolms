@@ -1,3 +1,4 @@
+import { LoadError } from "../components/LoadError";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
@@ -139,6 +140,14 @@ export function SelectCourseForQuizModal({
               label="Loading your courses"
               className="min-h-[180px]"
               size={22}
+            />
+          ) : coursesQuery.isError && !coursesQuery.data ? (
+            <LoadError
+              compact
+              subject="your courses"
+              error={coursesQuery.error}
+              onRetry={() => void coursesQuery.refetch()}
+              retrying={coursesQuery.isFetching}
             />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 px-4 text-center">

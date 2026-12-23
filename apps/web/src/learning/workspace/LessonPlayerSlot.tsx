@@ -72,6 +72,10 @@ export interface LessonPlayerSlotProps {
   nextLessonId: number | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   quizAssignmentLoading: boolean;
+  /** The learner's own quiz list has answered: attempts are known. */
+  quizAssignmentsAnswered: boolean;
+  quizAssignmentsFailed: boolean;
+  onRetryQuizAssignments: (() => void) | undefined;
   courseQuizAssignments: ReturnType<typeof useCourseQuizAssignments>;
   isDedicatedQuizLesson: boolean;
   hasLessonQuiz: (lessonNumber: number) => boolean;
@@ -109,6 +113,9 @@ export function LessonPlayerSlot({
   nextLessonId,
   onSelectLesson,
   quizAssignmentLoading,
+  quizAssignmentsAnswered,
+  quizAssignmentsFailed,
+  onRetryQuizAssignments,
   courseQuizAssignments,
   isDedicatedQuizLesson,
   hasLessonQuiz,
@@ -138,6 +145,13 @@ export function LessonPlayerSlot({
     courseQuizAssignments.isError &&
     !courseQuizAssignments.data &&
     getApiError(courseQuizAssignments.error).status >= 500;
+  // The quiz is drawn only once the learner's own attempts are known. The
+  // course's list carries none, and the panel starts an attempt by itself
+  // when it is told there are none.
+  const quizLoading =
+    quizAssignmentLoading ||
+    courseQuizAssignments.isLoading ||
+    Boolean(currentQuizAssignment);
   // prettier-ignore
   return (
     <div
@@ -164,7 +178,7 @@ export function LessonPlayerSlot({
         // The quiz takes the video's place edge to edge, as the video
         // does. It used to sit in a padded box holding a second card.
         <div className="w-full min-w-0">
-          {currentQuizAssignment ? (
+          {currentQuizAssignment && quizAssignmentsAnswered ? (
             <Suspense
               // The screen the quiz shows first, so nothing loads twice.
               fallback={
@@ -210,7 +224,8 @@ export function LessonPlayerSlot({
                 }
               />
             </Suspense>
-          ) : quizFailed && !quizAssignmentLoading ? (
+          ) : quizAssignmentsFailed ||
+            (quizFailed && !quizAssignmentLoading) ? (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}
               onBackToVideo={
@@ -220,7 +235,11 @@ export function LessonPlayerSlot({
               <LoadError
                 subject="this quiz"
                 message="Your answers and scores are safe. Check your connection and try again."
-                onRetry={() => void courseQuizAssignments.refetch()}
+                onRetry={() => {
+                  if (quizAssignmentsFailed) onRetryQuizAssignments?.();
+                  if (courseQuizAssignments.isError)
+                    void courseQuizAssignments.refetch();
+                }}
               />
             </QuizStageMessage>
           ) : (
@@ -229,31 +248,20 @@ export function LessonPlayerSlot({
               onBackToVideo={
                 isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
               }
-              role={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? "status"
-                  : "alert"
-              }
-              label={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? "Loading quiz assignment"
-                  : undefined
-              }
+              role={quizLoading ? "status" : "alert"}
+              label={quizLoading ? "Loading quiz assignment" : undefined}
               visual={
-                quizAssignmentLoading ||
-                courseQuizAssignments.isLoading ? (
+                quizLoading ? (
                   <span className="text-(--muted)">
                     <LoadingSpinnerIcon size={26} />
                   </span>
                 ) : undefined
               }
               title={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? undefined
-                  : "This quiz is not available to you"
+                quizLoading ? undefined : "This quiz is not available to you"
               }
             >
-              {quizAssignmentLoading || courseQuizAssignments.isLoading
+              {quizLoading
                 ? null
                 : "It is not currently assigned to your course access."}
             </QuizStageMessage>

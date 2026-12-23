@@ -164,7 +164,7 @@ function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
                 aria-describedby={hintId}
                 className={`h-[2.375rem] min-w-0 flex-1 rounded-[9px] border bg-(--card-ground,var(--main-surface)) px-[11px] text-sm text-(--text) tabular-nums outline-none focus:border-(--accent) max-[780px]:h-11 ${
                   error
-                    ? "border-rose-400"
+                    ? "border-(--danger)"
                     : "border-[color-mix(in_srgb,var(--accent)_20%,transparent)]"
                 }`}
               />
@@ -179,7 +179,7 @@ function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
               id={hintId}
               role="status"
               className={`m-0 mt-[7px] text-[0.71875rem] ${
-                error ? "text-rose-400" : "text-(--muted)"
+                error ? "text-(--danger)" : "text-(--muted)"
               }`}
             >
               {error ?? `Any number from 1 to ${DISCUSSION_MAX_PER_PAGE}.`}
