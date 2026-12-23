@@ -262,7 +262,8 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       fullscreenSwipeActive,
       { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
-    const zoomGestures = usePlayerZoomGestures(controller);
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const zoomGestures = usePlayerZoomGestures(controller, rootRef);
     // Zoom is panned in pixels of the size the player had. A player that stops
     // taking zoom (the lesson minimized into the mini player) must not keep it:
     // the small picture was left scaled and shifted out of its frame.
@@ -317,6 +318,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
 
     const setContainer = useCallback(
       (container: HTMLDivElement | null) => {
+        rootRef.current = container;
         controller.setFocusTarget(container);
         if (!presentationContainerRef) {
           controller.setPresentationContainer(container);
