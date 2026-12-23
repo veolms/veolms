@@ -65,6 +65,7 @@ const EXTENSIONS: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
+  "video/x-matroska": ".mkv",
   "audio/webm": ".weba",
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
