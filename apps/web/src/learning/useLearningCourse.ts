@@ -173,7 +173,13 @@ export function useLearningCourse(
     return undefined;
   }, [canSelfEnroll, pricing, seed, whole]);
 
-  const data = usesPersonal && personal.data ? personal.data : fromCurriculum;
+  // The copy already read also stands when there is nothing else to show:
+  // offline, asking for the access answer again clears its error, and
+  // `usesPersonal` with it, which emptied the page over and over.
+  const data =
+    personal.data && (usesPersonal || !fromCurriculum)
+      ? personal.data
+      : fromCurriculum;
   const isComplete = data === personal.data ? Boolean(data) : Boolean(whole);
 
   const isLoading =
