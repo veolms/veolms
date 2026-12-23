@@ -46,6 +46,10 @@ function videoPlaybackFailureWords(error: unknown): {
   message: string;
 } {
   const failure = toVideoPlaybackBootstrapError(error);
+  // Kept on this device but not playable now (expired, say): its own words.
+  if (failure.code === "OFFLINE_LESSON_UNAVAILABLE") {
+    return { title: "This download can't play", message: failure.message };
+  }
   const offline =
     typeof navigator !== "undefined" && navigator.onLine === false;
   if (offline || failure.code === "NETWORK_UNAVAILABLE") {
