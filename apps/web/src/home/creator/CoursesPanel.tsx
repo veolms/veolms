@@ -158,8 +158,9 @@ export function CoursesPanel({
             <span>
               <strong>No courses yet</strong>
               <small>
-                Create your first course to start tracking students and
-                progress.
+                {canCreateCourse
+                  ? "Create your first course to start tracking students and progress."
+                  : "Courses you work on will show here."}
               </small>
               {canCreateCourse && (
                 <button

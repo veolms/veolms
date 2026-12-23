@@ -74,7 +74,7 @@ export interface UseSidebarControlsResult {
   sidebarToggleGesture: ReturnType<
     typeof useSecondPressHold<HTMLButtonElement>
   >;
-  sidebarLogoGesture: ReturnType<typeof useSecondPressHold<HTMLSpanElement>>;
+  sidebarLogoGesture: ReturnType<typeof useSecondPressHold<HTMLAnchorElement>>;
   handleSidebarBrandPress: (event: ReactPointerEvent<HTMLElement>) => void;
   preventSidebarBrandTextSelection: (
     event: ReactMouseEvent<HTMLElement>,
@@ -217,7 +217,7 @@ export function useSidebarControls({
   });
   // A click opens the home page; a click and then a press held floats the
   // sidebar (the hold's own click does not count as a press).
-  const sidebarLogoGesture = useSecondPressHold<HTMLSpanElement>({
+  const sidebarLogoGesture = useSecondPressHold<HTMLAnchorElement>({
     onPress: onLogoPress,
     onSecondPressHold: floatSidebar,
   });

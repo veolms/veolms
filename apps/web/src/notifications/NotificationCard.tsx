@@ -91,6 +91,12 @@ export function NotificationCard({
       ? onMarkUnread(notification.id)
       : onMarkRead(notification.id);
 
+  // Opens its page and marks it read; with no page, only marks it.
+  const open = () => {
+    if (!notification.isRead) onMarkRead(notification.id);
+    if (notification.actionUrl) onOpen?.(notification.actionUrl);
+  };
+
   const menuItem =
     "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-(--text) hover:bg-(--hover) cursor-pointer";
 
@@ -102,6 +108,13 @@ export function NotificationCard({
       id={notification.id}
       tabIndex={0}
       data-read={notification.isRead}
+      onKeyDown={(event) => {
+        // The row itself has the keyboard (Tab, J or K), not a button in it.
+        if (event.key !== "Enter" || event.target !== event.currentTarget)
+          return;
+        event.preventDefault();
+        open();
+      }}
       aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
       className={`group relative flex items-start gap-3 border-b border-[color-mix(in_srgb,var(--text)_7%,transparent)] py-3.5 pl-4 pr-2 outline-none hover:bg-(--hover) focus-visible:bg-(--hover) sm:pl-5 ${menuOpen ? "z-30" : ""}`}
     >
@@ -132,14 +145,10 @@ export function NotificationCard({
               : "font-semibold text-(--text)"
           }`}
         >
-          {/* Opens its page and marks it read; with no page, only marks it. */}
           {!notification.isRead || notification.actionUrl ? (
             <button
               type="button"
-              onClick={() => {
-                if (!notification.isRead) onMarkRead(notification.id);
-                if (notification.actionUrl) onOpen?.(notification.actionUrl);
-              }}
+              onClick={open}
               className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
             >
               {notification.title}
@@ -158,7 +167,18 @@ export function NotificationCard({
       )}
 
       {/* Time at the top right, the menu under it, as LinkedIn does. */}
-      <div className="relative z-10 flex shrink-0 flex-col items-end gap-0.5">
+      <div
+        className="relative z-10 flex shrink-0 flex-col items-end gap-0.5"
+        onKeyDown={(event) => {
+          // Escape closes this menu only, not the panel around it.
+          if (event.key !== "Escape" || !menuOpen) return;
+          event.preventDefault();
+          setMenuOpen(false);
+          event.currentTarget
+            .querySelector<HTMLElement>("[aria-expanded]")
+            ?.focus();
+        }}
+      >
         <time
           className={`whitespace-nowrap pr-2 pt-0.5 text-xs ${
             notification.isRead

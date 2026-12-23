@@ -485,7 +485,7 @@ export function ThemedDateTimePicker({
                   onChange("");
                 }
               }}
-              className="p-1 rounded-md hover:text-(--text) hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:text-(--text) hover:bg-(--hover) transition-colors cursor-pointer"
             >
               <X size={13} weight="bold" />
             </span>

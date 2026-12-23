@@ -212,35 +212,40 @@ export function getPublicNavigationItems(): readonly NavigationItem[] {
   return studentNavigation;
 }
 
+// Yellow and mint are too pale for a light sidebar: light themes hold them at
+// a lightness that reads (3:1), dark themes draw them as they are.
+const paleTone = (color: string) =>
+  `oklch(from ${color} clamp(var(--tone-min-l), l, max(var(--tone-max-l), 0.6)) c h)`;
+
 // Neighbouring menu items take colours from different parts of the spectrum,
 // so the multicolour sidebar does not read as shades of one hue.
 const navigationTones: Record<string, string> = {
   Home: "#5da9ff",
   Dashboard: "#5da9ff",
   Courses: "#f472b6",
-  Coupons: "#fbbf24",
+  Coupons: paleTone("#fbbf24"),
   Platform: "#38bdf8",
   Team: "#818cf8",
   Support: "#fb7185",
-  Students: "#2dd4bf",
-  Reviews: "#f1be4b",
+  Students: paleTone("#2dd4bf"),
+  Reviews: paleTone("#f1be4b"),
   "My Quiz": "#f87171",
   Quizzes: "#fb923c",
-  Discussions: "#4ade80",
+  Discussions: paleTone("#4ade80"),
   Progress: "#fb923c",
   Analytics: "#f09c4e",
   Orders: "#d68eea",
   "Purchase History": "#d68eea",
   Messages: "#63c8d5",
-  Chats: "#25d0a8",
+  Chats: paleTone("#25d0a8"),
   // Live: the red of an on-air light.
   Live: "#ef4444",
-  Notifications: "#f1be4b",
+  Notifications: paleTone("#f1be4b"),
   Settings: "#a16cff",
   // Dock controls that are not pages.
   // The colour theme button takes the theme's own primary colour.
   Appearance: "var(--accent)",
-  "Reading mode": "#34d399",
+  "Reading mode": paleTone("#34d399"),
   Fullscreen: "#ff8a55",
   Logout: "#8c9294",
 };

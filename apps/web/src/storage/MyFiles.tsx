@@ -619,6 +619,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
           onIndex={setPreviewing}
           onClose={() => setPreviewing(null)}
           onDelete={(file) => confirmDelete([file])}
+          paused={confirming !== null}
           formatWhen={(file) =>
             [file.place, dateFormat.format(new Date(file.createdAt))]
               .filter(Boolean)

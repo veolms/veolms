@@ -221,7 +221,7 @@ export function WriteReviewModal({
             <button
               type="button"
               onClick={close}
-              className="rounded-xl border border-(--border) px-4 py-2 text-xs md:text-sm font-medium text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
+              className="rounded-xl border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-4 py-2 text-xs md:text-sm font-medium text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
             >
               Cancel
             </button>

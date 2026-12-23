@@ -43,15 +43,17 @@ interface BackupCodesScreenProps {
 
 function BackupCodesScreen({ codes, onContinue }: BackupCodesScreenProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
   const copyAll = async () => {
     try {
       await navigator.clipboard.writeText(codes.join("\n"));
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      /* clipboard write error */
+      setCopyFailed(true);
     }
   };
 
@@ -88,7 +90,11 @@ function BackupCodesScreen({ codes, onContinue }: BackupCodesScreenProps) {
             type="button"
           >
             <Icon aria-hidden name="copy" size={16} />
-            {copied ? "Copied!" : "Copy all codes"}
+            {copied
+              ? "Copied!"
+              : copyFailed
+                ? "Couldn't copy"
+                : "Copy all codes"}
           </button>
 
           <button

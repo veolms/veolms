@@ -51,15 +51,17 @@ interface BackupCodesModalProps {
 
 function BackupCodesModal({ codes, onClose }: BackupCodesModalProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
   const copyAll = async () => {
     try {
       await navigator.clipboard.writeText(codes.join("\n"));
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      /* clipboard write error */
+      setCopyFailed(true);
     }
   };
 
@@ -108,7 +110,11 @@ function BackupCodesModal({ codes, onClose }: BackupCodesModalProps) {
               onClick={copyAll}
               type="button"
             >
-              {copied ? "Copied!" : "Copy all codes"}
+              {copied
+                ? "Copied!"
+                : copyFailed
+                  ? "Couldn't copy"
+                  : "Copy all codes"}
             </button>
             <button
               className="auth-mfa-setup__copy-button"

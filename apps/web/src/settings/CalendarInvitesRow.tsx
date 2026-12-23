@@ -20,7 +20,7 @@ export function CalendarInvitesRow() {
             <button
               type="button"
               onClick={() => void consent.refetch()}
-              className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+              className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink) hover:underline"
             >
               Try again
             </button>

@@ -202,10 +202,13 @@ export function SidebarSettings({
   const [sidebarWidthDraft, setSidebarWidthDraft] = useState(
     String(sidebarMaxWidth),
   );
+  // While the colour follows the theme, no swatch is the chosen one.
   const selectedPreset =
-    SIDEBAR_ICON_COLORS.find(
-      (item) => item.color.toLowerCase() === displayColor.toLowerCase(),
-    )?.id || (colorMode === "theme" ? "indigo" : "custom");
+    colorMode === "theme"
+      ? null
+      : SIDEBAR_ICON_COLORS.find(
+          (item) => item.color.toLowerCase() === displayColor.toLowerCase(),
+        )?.id || "custom";
   const update = (next: SidebarPreferences) =>
     onSidebarPreferencesChange?.({ ...preferences, ...next });
 

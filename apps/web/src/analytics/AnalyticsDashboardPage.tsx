@@ -208,10 +208,14 @@ function AnalyticsContent({
     }
   }, [requestedCourseId, myCourseRecords]);
 
-  const changeCourse = useCallback((nextCourseId: string) => {
-    setRequestedCourseId(null);
-    setCourseId(nextCourseId);
-  }, []);
+  const changeCourse = useCallback(
+    (nextCourseId: string) => {
+      setRequestedCourseId(null);
+      setCourseId(nextCourseId);
+      updateParams({ course: nextCourseId === "all" ? null : nextCourseId });
+    },
+    [updateParams],
+  );
 
   const filters: AnalyticsTabFilters = useMemo(
     () => ({

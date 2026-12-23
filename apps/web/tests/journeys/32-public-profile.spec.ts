@@ -32,9 +32,7 @@ test("a visitor sees a member's learning showcase", async ({
     await expect(weekStars.getByText(day, { exact: true })).toBeVisible();
   }
   await expect(page.getByText("Longest Streak", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("Best Study Hour", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Best Study Day", { exact: true })).toBeVisible();
   await expect(page.getByText("Total Learning", { exact: true })).toBeVisible();
 
   await expect(

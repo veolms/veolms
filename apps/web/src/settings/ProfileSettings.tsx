@@ -1277,9 +1277,14 @@ export function ProfileSettings({
                 <div>
                   <div className="settings-profile__title-line">
                     <h2 id="profile-photo-title">Your public profile</h2>
-                    <span className="settings-profile__public-ready">
-                      <CheckCircle size={14} weight="fill" /> Public-ready
-                    </span>
+                    {draftProfile.displayName.trim() &&
+                    draftProfile.username?.trim() &&
+                    draftProfile.bio.trim() &&
+                    (isEmailVerified || isMobileVerified) ? (
+                      <span className="settings-profile__public-ready">
+                        <CheckCircle size={14} weight="fill" /> Public-ready
+                      </span>
+                    ) : null}
                   </div>
                   <p>
                     {managedByAdmin
@@ -2102,7 +2107,7 @@ export function ProfileSettings({
               <p id="mobile-visibility-dialog-description">
                 Anyone who can view your profile will be able to see this
                 number. They may call you directly or message you on WhatsApp.
-                You can hide it again before saving your profile.
+                You can hide it again at any time.
               </p>
             </div>
             <label className="settings-profile__privacy-consent">
