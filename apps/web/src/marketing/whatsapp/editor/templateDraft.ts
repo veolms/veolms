@@ -1,0 +1,202 @@
+import {
+  WHATSAPP_TEMPLATE_LIMITS as LIMITS,
+  whatsAppVariableNames,
+  type WhatsAppButton,
+  type WhatsAppCard,
+  type WhatsAppHeader,
+  type WhatsAppParameterFormat,
+  type WhatsAppTemplateCategory,
+  type WhatsAppTemplateDetail,
+  type WhatsAppTemplateDraft,
+  type WhatsAppTemplateKind,
+} from "@veolms/contracts";
+
+/** A typed name as Meta takes it: a space becomes `_`, capitals small. */
+export function toTemplateName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\s/gu, "_")
+    .replace(/[^a-z0-9_]/gu, "")
+    .slice(0, LIMITS.name);
+}
+
+export function blankDraft(): WhatsAppTemplateDraft {
+  return {
+    name: "",
+    language: "en",
+    category: "marketing",
+    kind: "standard",
+    parameterFormat: "positional",
+    header: { type: "none" },
+    body: "",
+    samples: {},
+    footer: "",
+    buttons: [],
+    offer: null,
+    cards: [],
+    authentication: null,
+    validitySeconds: null,
+  };
+}
+
+export type MediaHeaderType = "image" | "video" | "document";
+
+export function emptyHeader(type: WhatsAppHeader["type"]): WhatsAppHeader {
+  switch (type) {
+    case "none":
+    case "location":
+      return { type };
+    case "text":
+      return { type, text: "" };
+    default:
+      return { type, mediaId: "", url: "", contentType: "", fileName: "" };
+  }
+}
+
+export const emptyCard = (like?: WhatsAppCard): WhatsAppCard => ({
+  header: emptyHeader(like?.header.type === "video" ? "video" : "image"),
+  body: "",
+  buttons: like
+    ? like.buttons.map((button) => newButton(button.type))
+    : [newButton("url")],
+});
+
+export function newButton(
+  type: WhatsAppButton["type"],
+  optOut = false,
+): WhatsAppButton {
+  switch (type) {
+    case "quick_reply":
+      return optOut
+        ? { type, text: "Stop promotions", optOut: true }
+        : { type, text: "" };
+    case "url":
+      return { type, text: "", url: "https://" };
+    case "phone":
+      return { type, text: "", phoneNumber: "" };
+    case "whatsapp_call":
+      return { type, text: "Call on WhatsApp" };
+    case "copy_code":
+      return { type, sample: "" };
+  }
+}
+
+/** Moves the draft to another category and type, keeping what still fits. */
+export function withType(
+  draft: WhatsAppTemplateDraft,
+  category: WhatsAppTemplateCategory,
+  kind: WhatsAppTemplateKind,
+): WhatsAppTemplateDraft {
+  const base: WhatsAppTemplateDraft = {
+    ...draft,
+    category,
+    kind,
+    offer: null,
+    cards: [],
+    authentication: null,
+    validitySeconds: category === draft.category ? draft.validitySeconds : null,
+  };
+  if (kind === "one_time_passcode") {
+    return {
+      ...base,
+      header: { type: "none" },
+      body: "",
+      footer: "",
+      buttons: [],
+      samples: {},
+      authentication: draft.authentication ?? {
+        securityRecommendation: true,
+        codeExpirationMinutes: 10,
+        buttonText: "Copy code",
+      },
+    };
+  }
+  if (kind === "carousel") {
+    const cards = draft.cards.length ? draft.cards : [emptyCard(), emptyCard()];
+    return {
+      ...base,
+      header: { type: "none" },
+      footer: "",
+      buttons: [],
+      cards,
+    };
+  }
+  if (kind === "limited_time_offer") {
+    const fits = ["none", "image", "video"].includes(draft.header.type);
+    const buttons = draft.buttons.filter(
+      (button) => button.type === "url" || button.type === "copy_code",
+    );
+    return {
+      ...base,
+      header: fits ? draft.header : { type: "none" },
+      footer: "",
+      buttons: buttons.some((button) => button.type === "url")
+        ? buttons
+        : [newButton("copy_code"), newButton("url")],
+      offer: draft.offer ?? { text: "", hasExpiration: true },
+    };
+  }
+  return base;
+}
+
+/** The text with `{{…}}` put at the cursor, and where to select after it. */
+export function insertVariable(
+  value: string,
+  start: number,
+  end: number,
+  format: WhatsAppParameterFormat,
+): { value: string; selection: [number, number] } {
+  const used = whatsAppVariableNames(value);
+  let name: string;
+  if (format === "positional") {
+    const numbers = used.map(Number).filter((number) => number > 0);
+    name = String(numbers.length ? Math.max(...numbers) + 1 : 1);
+  } else {
+    name = "first_name";
+    for (let index = 2; used.includes(name); index += 1) {
+      name = `variable_${index}`;
+    }
+  }
+  const next = `${value.slice(0, start)}{{${name}}}${value.slice(end)}`;
+  // A name is left selected, so it can be typed over.
+  return {
+    value: next,
+    selection:
+      format === "named"
+        ? [start + 2, start + 2 + name.length]
+        : [start + name.length + 4, start + name.length + 4],
+  };
+}
+
+/** A template with no draft (made in Meta): what its parts say, to show it. */
+export function previewDraftOf(
+  template: WhatsAppTemplateDetail,
+): WhatsAppTemplateDraft {
+  if (template.draft) return template.draft;
+  const part = (type: string) =>
+    template.components.find(
+      (component) => String(component["type"]).toUpperCase() === type,
+    );
+  const textOf = (type: string) => {
+    const text = part(type)?.["text"];
+    return typeof text === "string" ? text : "";
+  };
+  const buttons = part("BUTTONS")?.["buttons"];
+  return {
+    ...blankDraft(),
+    name: template.name,
+    language: template.language,
+    category: template.category,
+    header: textOf("HEADER")
+      ? { type: "text", text: textOf("HEADER") }
+      : { type: "none" },
+    body: textOf("BODY"),
+    footer: textOf("FOOTER"),
+    buttons: Array.isArray(buttons)
+      ? buttons.map((button: { text?: unknown }) => ({
+          type: "quick_reply" as const,
+          text: typeof button.text === "string" ? button.text : "",
+        }))
+      : [],
+  };
+}
