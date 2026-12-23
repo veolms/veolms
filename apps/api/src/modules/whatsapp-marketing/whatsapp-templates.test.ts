@@ -246,6 +246,47 @@ await test("a draft becomes Meta's components and comes back the same", () => {
   assert.deepEqual(fromMetaTemplate(meta), full);
 });
 
+await test("quick replies stay on the side of the first button", () => {
+  const order = (types: string[]) =>
+    regroupWhatsAppButtons(types.map((type) => ({ type }))).map(
+      ({ type }) => type,
+    );
+  assert.deepEqual(order(["url", "quick_reply", "phone"]), [
+    "url",
+    "phone",
+    "quick_reply",
+  ]);
+  assert.deepEqual(order(["quick_reply", "url", "quick_reply"]), [
+    "quick_reply",
+    "quick_reply",
+    "url",
+  ]);
+  assert.deepEqual(order(["url", "phone"]), ["url", "phone"]);
+});
+
+await test("a WhatsApp call button keeps how many days it works", () => {
+  const withCall = (days?: number) =>
+    draft({
+      buttons: [
+        {
+          type: "whatsapp_call",
+          text: "Call now",
+          ...(days ? { activeDays: days } : {}),
+        },
+      ],
+    });
+  const three = toMetaTemplate(withCall(3));
+  assert.deepEqual(three.components.at(-1)?.buttons, [
+    { type: "VOICE_CALL", text: "Call now", ttl_minutes: 4320 },
+  ]);
+  assert.deepEqual(fromMetaTemplate(three)?.buttons, withCall(3).buttons);
+  // Without a choice, Meta's own 7 days apply.
+  assert.deepEqual(toMetaTemplate(withCall()).components.at(-1)?.buttons, [
+    { type: "VOICE_CALL", text: "Call now" },
+  ]);
+  assert.throws(() => withCall(31));
+});
+
 await test("named variables, offers, carousels and passcodes round-trip", () => {
   for (const starter of WHATSAPP_STARTER_TEMPLATES) {
     assert.deepEqual(

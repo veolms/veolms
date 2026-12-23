@@ -36,6 +36,8 @@ export interface WhatsAppMetaTemplateBody {
   message_send_ttl_seconds?: number | undefined;
 }
 
+const MINUTES_A_DAY = 24 * 60;
+
 const byNumber = (a: string, b: string) => Number(a) - Number(b);
 
 /** A text's variables once each: by number when positional. */
@@ -118,7 +120,13 @@ function metaButton(button: WhatsAppButton): MetaObject {
         phone_number: button.phoneNumber,
       };
     case "whatsapp_call":
-      return { type: "VOICE_CALL", text: button.text };
+      return {
+        type: "VOICE_CALL",
+        text: button.text,
+        ...(button.activeDays
+          ? { ttl_minutes: button.activeDays * MINUTES_A_DAY }
+          : {}),
+      };
     case "copy_code":
       return { type: "COPY_CODE", example: button.sample };
   }
@@ -326,8 +334,14 @@ function readButton(button: MetaObject): WhatsAppButton {
         phoneNumber: phone && !phone.startsWith("+") ? `+${phone}` : phone,
       };
     }
-    case "VOICE_CALL":
-      return { type: "whatsapp_call", text };
+    case "VOICE_CALL": {
+      const days = Number(button.ttl_minutes) / MINUTES_A_DAY;
+      return {
+        type: "whatsapp_call",
+        text,
+        ...(Number.isInteger(days) && days > 0 ? { activeDays: days } : {}),
+      };
+    }
     case "COPY_CODE":
       return { type: "copy_code", sample: firstString(button.example) };
     default:

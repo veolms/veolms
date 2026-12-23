@@ -62,6 +62,8 @@ export const WHATSAPP_TEMPLATE_LIMITS = {
   urlButtons: 2,
   phoneButtons: 1,
   whatsappCallButtons: 1,
+  callActiveDaysMin: 1,
+  callActiveDaysMax: 30,
   copyCodeButtons: 1,
   buttonText: 40,
   cardButtonText: 25,
@@ -216,7 +218,17 @@ export const whatsAppButtonSchema = z.discriminatedUnion("type", [
     text: looseText,
     phoneNumber: text(64),
   }),
-  z.object({ type: z.literal("whatsapp_call"), text: looseText }),
+  z.object({
+    type: z.literal("whatsapp_call"),
+    text: looseText,
+    /** How long the button works after the message; Meta's 7 days if unset. */
+    activeDays: z
+      .number()
+      .int()
+      .min(WHATSAPP_TEMPLATE_LIMITS.callActiveDaysMin)
+      .max(WHATSAPP_TEMPLATE_LIMITS.callActiveDaysMax)
+      .optional(),
+  }),
   /** The offer code button; `sample` is an example code. */
   z.object({ type: z.literal("copy_code"), sample: text(128) }),
 ]);
@@ -318,15 +330,18 @@ export function whatsAppVariables(
   return [...found.values()];
 }
 
-/** The quick replies brought together, where the first of them is. */
+/**
+ * The quick replies brought together. Meta takes them all before or all
+ * after the other buttons, so they stay on the side the first button is on.
+ */
 export function regroupWhatsAppButtons<T extends { type: string }>(
   buttons: readonly T[],
 ): T[] {
-  const first = buttons.findIndex((button) => button.type === "quick_reply");
-  if (first < 0) return [...buttons];
   const quick = buttons.filter((button) => button.type === "quick_reply");
   const others = buttons.filter((button) => button.type !== "quick_reply");
-  return [...others.slice(0, first), ...quick, ...others.slice(first)];
+  return buttons[0]?.type === "quick_reply"
+    ? [...quick, ...others]
+    : [...others, ...quick];
 }
 
 // --- Rules ---
