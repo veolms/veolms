@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   type TouchEvent as ReactTouchEvent,
 } from "react";
 import { playerRectOf, toPlayerPoint } from "../react/pageFullscreen";
@@ -167,6 +168,8 @@ function getFirstTwoPoints(
 
 export function usePlayerZoomGestures(
   controller: PlayerController,
+  /** This player's own root: the wheel over another's picture is not its. */
+  rootRef: RefObject<HTMLElement | null>,
 ): ZoomGestureHandlers {
   const pointerPointsRef = useRef(new Map<number, GesturePoint>());
   const suppressedPointersRef = useRef(new Set<number>());
@@ -443,16 +446,12 @@ export function usePlayerZoomGestures(
         target instanceof Element
           ? target.closest<HTMLElement>("[data-player-zoom-surface]")
           : null;
-      if (!surface) return;
+      // Every player on the page listens here: each answers for its own.
+      const root = rootRef.current;
+      if (!surface || !root?.contains(surface)) return;
       // Where the player has its zoom switched off (the small window), the
       // wheel is the page's.
-      if (
-        surface
-          .closest("[data-video-player-root]")
-          ?.getAttribute("data-player-zoom-enabled") === "false"
-      ) {
-        return;
-      }
+      if (root.getAttribute("data-player-zoom-enabled") === "false") return;
       const unit =
         event.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? 16
@@ -557,7 +556,7 @@ export function usePlayerZoomGestures(
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("wheel", handleWheel, { capture: true });
     };
-  }, [beginVisualFeedback, controller, finishGesture]);
+  }, [beginVisualFeedback, controller, finishGesture, rootRef]);
 
   // Escape on a zoomed picture puts the picture back to its size, and is
   // not the player's to leave full screen with: it takes the key first
