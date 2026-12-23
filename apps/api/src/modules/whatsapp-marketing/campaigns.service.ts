@@ -6,12 +6,14 @@ import {
   whatsAppAudienceSchema,
   whatsAppCampaignVariablesSchema,
   type CreateWhatsAppCampaignRequest,
+  type MarketingAudiencePreviewResponse,
   type MarketingLeadsQuery,
   type MarketingLeadsResponse,
   type MarketingOverview,
   type UpdateWhatsAppCampaignRequest,
   type WhatsAppAudience,
   type WhatsAppAudienceCountResponse,
+  type WhatsAppAudiencePreviewRequest,
   type WhatsAppCampaign,
   type WhatsAppCampaignCounts,
   type WhatsAppCampaignListQuery,
@@ -28,6 +30,10 @@ import type { WhatsAppTemplate } from "@veolms/services";
 import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
+import {
+  countAudience as countPeople,
+  previewAudience as previewPeople,
+} from "../marketing/marketing-audience.ts";
 import { listLeads } from "../marketing/marketing-leads.ts";
 import { insertOutgoingMessages } from "../whatsapp/index.ts";
 import {
@@ -45,7 +51,7 @@ import { fromMetaQuality } from "./meta-status.ts";
 import * as templatesRepository from "./templates.repository.ts";
 import { readDraft } from "./templates.service.ts";
 import { isUsNumber } from "./us-numbers.ts";
-import { WHATSAPP_LEADS } from "./whatsapp-audience.ts";
+import { WHATSAPP } from "./whatsapp-audience.ts";
 import {
   isLockedName,
   type WhatsAppMarketingContext,
@@ -127,6 +133,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     return {
       id: row.id,
       name: row.name,
+      description: row.description,
       templateId: row.template_id,
       templateName: row.template_name,
       templateLanguage: row.template_language,
@@ -188,6 +195,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     await assertUsableTemplate(input.templateId);
     const id = await repository.insertCampaign(database, {
       name: input.name,
+      description: input.description ?? "",
       template_id: input.templateId,
       variables: JSON.stringify(input.variables),
       audience: JSON.stringify(input.audience),
@@ -223,6 +231,9 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     if (input.templateId) await assertUsableTemplate(input.templateId);
     await change(id, ["draft"], {
       ...(input.name ? { name: input.name } : {}),
+      ...(input.description !== undefined
+        ? { description: input.description }
+        : {}),
       ...(input.templateId ? { template_id: input.templateId } : {}),
       ...(input.variables
         ? { variables: JSON.stringify(input.variables) }
@@ -248,6 +259,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     return await create(
       {
         name: `${row.name.slice(0, 110)} (copy)`,
+        description: row.description,
         templateId: row.template_id,
         variables,
         audience: whatsAppAudienceSchema.parse(row.audience),
@@ -259,7 +271,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
   async function countAudience(
     audience: WhatsAppAudience,
   ): Promise<WhatsAppAudienceCountResponse> {
-    const counts = await repository.countAudience(database, audience);
+    const counts = await countPeople(database, WHATSAPP, audience);
     return {
       canGetIt: counts.get(null) ?? 0,
       leftOut: {
@@ -270,6 +282,11 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       },
     };
   }
+
+  const previewAudience = (
+    input: WhatsAppAudiencePreviewRequest,
+  ): Promise<MarketingAudiencePreviewResponse> =>
+    previewPeople(database, WHATSAPP, input);
 
   /** Everything a send of this campaign needs, or why it can't go. */
   async function ready(row: CampaignRow) {
@@ -304,7 +321,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
   /** Sends it to the signed-in staff member's own verified number. */
   async function test(id: string, userId: string) {
     const { template, headerFile, variables } = await ready(await required(id));
-    const [person] = await repository.findPeople(database, [userId]);
+    const person = await repository.findPerson(database, userId);
     if (!person?.phone_no || !person.phone_verified_at) {
       throw new AppError(
         409,
@@ -481,7 +498,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       recipients: page.map((row) => ({
         id: row.id,
         userId: row.user_id,
-        name: row.display_name ?? "",
+        name: row.name,
         phoneNo: row.phone_no,
         status: row.status,
         reason: row.last_error,
@@ -515,7 +532,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     repository.overview(database, days);
 
   const leads = (query: MarketingLeadsQuery): Promise<MarketingLeadsResponse> =>
-    listLeads(database, WHATSAPP_LEADS, query);
+    listLeads(database, WHATSAPP, query);
 
   return {
     status,
@@ -528,6 +545,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     remove,
     duplicate,
     countAudience,
+    previewAudience,
     test,
     schedule,
     sendNow,

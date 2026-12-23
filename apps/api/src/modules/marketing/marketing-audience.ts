@@ -1,17 +1,26 @@
-import type { MarketingAudience, MarketingSegment } from "@veolms/contracts";
+import type {
+  MarketingAudience,
+  MarketingAudiencePreviewResponse,
+  MarketingLeftOutReason,
+  MarketingSegment,
+} from "@veolms/contracts";
 import { scopeRowCondition } from "@veolms/api-core";
+import type { DatabaseExecutor } from "@veolms/database";
 import { sql, type RawBuilder } from "kysely";
 
-import { leadsQuery, type LeadSource } from "./marketing-leads.ts";
+import {
+  personMatches,
+  withReach,
+  type MarketingChannel,
+  type ReachedPerson,
+} from "./marketing-channel.ts";
+import { leadsQuery } from "./marketing-leads.ts";
 
 /**
- * Who a marketing email goes to, as SQL (creator-features/34 §2).
- *
- * Every audience is "people who can get marketing email" — an account that
- * is not deleted, has an address, is not on the bounce list and has not
- * turned marketing off — narrowed by one ready segment and, optionally,
- * without the buyers of some courses. The result is `(user_id, email)`,
- * once per person, so it can be counted or copied into the send queue.
+ * Who a campaign goes to, as SQL (creator-features/34 §2), for email and
+ * WhatsApp alike: one ready segment, students picked one by one and the
+ * people of saved lists, less whoever is left out. Everyone in it comes
+ * once, with the reason when the channel can't write to them.
  */
 
 /** A student: the student role in either role system, or any enrollment. */
@@ -53,23 +62,54 @@ export const canReceiveMarketing = () => sql`
       and p.channel = 'email'
       and p.enabled = false
   )
+  -- Nor unsubscribed before they had an account, unless they turned it on.
+  and (
+    not exists (
+      select 1 from marketing_email_optouts o where o.email = lower(u.email)
+    )
+    or exists (
+      select 1 from notification_preferences p
+      where p.user_id = u.id
+        and p.notification_type = 'marketing.email'
+        and p.channel = 'email'
+        and p.enabled
+    )
+  )
 `;
 
-export const EMAIL_LEADS: LeadSource = {
+/** The same rules for a campaign, with who was found in a list let in. */
+export const EMAIL: MarketingChannel = {
   recipients: "marketing_email_recipients",
   messages: "marketing_emails",
   messageId: "email_id",
   repliedAt: null,
   contact: "email",
-  reachable: canReceiveMarketing,
+  facts: sql`
+    left join email_suppressions s on s.email = lower(c.contact)
+    left join marketing_email_optouts o on o.email = lower(c.contact)
+    left join notification_preferences pref on pref.user_id = p.user_id
+      and pref.notification_type = 'marketing.email' and pref.channel = 'email'
+  `,
+  leftOut: sql`case
+    when c.contact is null then 'no_address'
+    when s.email is not null then 'bounced'
+    -- What they chose in their account counts over an earlier unsubscribe.
+    when not coalesce(pref.enabled, o.email is null) then 'unsubscribed'
+    when u.email_verified_at is null and p.person_id is null then 'not_confirmed'
+  end`,
 };
 
 function uuidArray(ids: readonly string[]): RawBuilder<unknown> {
   return sql`${sql.val(ids)}::uuid[]`;
 }
 
-function segmentCondition(segment: MarketingSegment): RawBuilder<unknown> {
+function segmentCondition(
+  segment: MarketingSegment,
+  channel: MarketingChannel,
+): RawBuilder<unknown> {
   switch (segment.type) {
+    case "none":
+      return sql`false`;
     case "all":
       return sql`u.id in ${studentIds}`;
     case "bought":
@@ -127,7 +167,7 @@ function segmentCondition(segment: MarketingSegment): RawBuilder<unknown> {
     }
     case "leads":
       return sql`u.id in (
-        select l.user_id from (${leadsQuery(EMAIL_LEADS, segment.days)}) l
+        select l.user_id from (${leadsQuery(channel, segment.days)}) l
       )`;
     case "not_opened":
       return sql`exists (
@@ -138,23 +178,184 @@ function segmentCondition(segment: MarketingSegment): RawBuilder<unknown> {
   }
 }
 
-/** `select u.id as user_id, u.email ...` for the audience. */
-export function audienceQuery(audience: MarketingAudience): RawBuilder<{
-  user_id: string;
-  email: string;
-}> {
-  const exclude = audience.excludeCourseIds.length
-    ? sql`and not exists (
-        select 1 from enrollments x
-        where x.user_id = u.id and x.course_id = any(${uuidArray(audience.excludeCourseIds)})
-          and ${activeEnrollment("x")}
-      )`
-    : sql``;
-  return sql<{ user_id: string; email: string }>`
-    select u.id as user_id, u.email as email
-    from users u
-    where ${canReceiveMarketing()}
-      and ${segmentCondition(audience.segment)}
-      ${exclude}
+/** People of lists a segment takes in, besides students; none for most. */
+function segmentOutsiders(
+  segment: MarketingSegment,
+  channel: MarketingChannel,
+): RawBuilder<unknown> | null {
+  if (segment.type === "leads") {
+    return sql`select l.person_id from (${leadsQuery(channel, segment.days)}) l`;
+  }
+  return segment.type === "not_opened"
+    ? sql`
+        select mr.person_id from marketing_email_recipients mr
+        where mr.email_id = ${segment.emailId} and mr.status = 'sent'
+          and mr.opened_at is null and mr.clicked_at is null
+      `
+    : null;
+}
+
+/** Everyone in the audience, once, and who of them can't be written to. */
+export function audienceQuery(
+  channel: MarketingChannel,
+  audience: MarketingAudience,
+): RawBuilder<ReachedPerson> {
+  const { segment, excludeCourseIds } = audience;
+  const picked = audience.userIds ?? [];
+  const lists = audience.listIds ?? [];
+  const notUsers = audience.excludeUserIds ?? [];
+  const notPeople = audience.excludePersonIds ?? [];
+  const contact = sql.ref(channel.contact);
+
+  const students = sql`
+    select u.id from users u
+    where u.is_deleted = false and ${scopeRowCondition("u")}
+      and ${segmentCondition(segment, channel)}
+    ${
+      picked.length
+        ? sql`union
+            select u.id from users u
+            where u.is_deleted = false and ${scopeRowCondition("u")}
+              and u.id = any(${uuidArray(picked)})`
+        : sql``
+    }
   `;
+  const outsiders = segmentOutsiders(segment, channel);
+  // A person of a list with an account here is that student.
+  const listed =
+    lists.length || outsiders
+      ? sql`
+          select distinct on (coalesce(u.id::text, l.${contact}))
+            u.id as user_id, l.id as person_id,
+            nullif(l.name, '') as person_name, l.${contact} as address
+          from marketing_list_people l
+          left join users u on u.is_deleted = false and ${scopeRowCondition("u")}
+            and ${channel.contact === "email" ? sql`lower(u.email)` : sql`u.phone_no`}
+              = l.${contact}
+          where l.${contact} is not null
+            and (l.list_id = any(${uuidArray(lists)})
+              ${outsiders ? sql`or l.id in (${outsiders})` : sql``})
+            ${
+              notPeople.length
+                ? sql`and l.${contact} not in (
+                    select n.${contact} from marketing_list_people n
+                    where n.id = any(${uuidArray(notPeople)})
+                      and n.${contact} is not null
+                  )`
+                : sql``
+            }
+          order by coalesce(u.id::text, l.${contact}), l.id
+        `
+      : sql`
+          select null::uuid as user_id, null::uuid as person_id,
+            null::text as person_name, null::text as address
+          where false
+        `;
+  const kept = [
+    ...(notUsers.length ? [sql`a.user_id <> all(${uuidArray(notUsers)})`] : []),
+    ...(excludeCourseIds.length
+      ? [
+          sql`a.user_id not in (
+            select x.user_id from enrollments x
+            where x.course_id = any(${uuidArray(excludeCourseIds)})
+              and ${activeEnrollment("x")}
+          )`,
+        ]
+      : []),
+  ];
+  return withReach(
+    channel,
+    sql`
+      select a.* from (
+        select coalesce(st.id, li.user_id) as user_id, li.person_id,
+          li.person_name, li.address
+        from (${students}) st
+        full join (${listed}) li on li.user_id = st.id
+      ) a
+      ${
+        kept.length
+          ? sql`where a.user_id is null or (${sql.join(kept, sql` and `)})`
+          : sql``
+      }
+    `,
+  );
+}
+
+/** How many get it, and how many don't for each reason. */
+export async function countAudience(
+  database: DatabaseExecutor,
+  channel: MarketingChannel,
+  audience: MarketingAudience,
+): Promise<Map<MarketingLeftOutReason | null, number>> {
+  const result = await sql<{
+    left_out: MarketingLeftOutReason | null;
+    count: string;
+  }>`
+    select left_out, count(*) as count
+    from (${audienceQuery(channel, audience)}) people
+    group by left_out
+  `.execute(database);
+  return new Map(result.rows.map((row) => [row.left_out, Number(row.count)]));
+}
+
+/** The people themselves, a page at a time, with the same numbers. */
+export async function previewAudience(
+  database: DatabaseExecutor,
+  channel: MarketingChannel,
+  {
+    audience,
+    show,
+    search,
+    offset,
+    limit,
+  }: {
+    audience: MarketingAudience;
+    show: "everyone" | "getting" | "left_out";
+    search?: string | undefined;
+    offset: number;
+    limit: number;
+  },
+): Promise<MarketingAudiencePreviewResponse> {
+  const shown =
+    show === "everyone"
+      ? sql`true`
+      : show === "getting"
+        ? sql`people.left_out is null`
+        : sql`people.left_out is not null`;
+  const result = await sql<{
+    counts: { left_out: MarketingLeftOutReason | null; count: number }[];
+    page: ReachedPerson[];
+  }>`
+    with people as materialized (${audienceQuery(channel, audience)})
+    select
+      (select coalesce(json_agg(n), '[]') from (
+        select left_out, count(*) as count from people
+        group by left_out order by count(*) desc
+      ) n) as counts,
+      (select coalesce(json_agg(m), '[]') from (
+        select user_id, person_id, name, contact, left_out from people
+        where ${shown} and ${personMatches(search, {
+          name: "people.name",
+          username: "people.username",
+          contact: "people.contact",
+        })}
+        order by left_out is not null, lower(name), coalesce(user_id, person_id)
+        limit ${limit + 1} offset ${offset}
+      ) m) as page
+  `.execute(database);
+  const { counts, page } = result.rows[0]!;
+  return {
+    canGetIt: counts.find((row) => row.left_out === null)?.count ?? 0,
+    leftOut: counts.flatMap((row) =>
+      row.left_out ? [{ reason: row.left_out, count: row.count }] : [],
+    ),
+    people: page.slice(0, limit).map((row) => ({
+      userId: row.user_id,
+      personId: row.person_id,
+      name: row.name,
+      contact: row.contact,
+      leftOut: row.left_out,
+    })),
+    nextOffset: page.length > limit ? offset + limit : null,
+  };
 }

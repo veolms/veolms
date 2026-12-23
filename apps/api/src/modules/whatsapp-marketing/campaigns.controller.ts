@@ -5,6 +5,7 @@ import type {
   ScheduleWhatsAppCampaignRequest,
   UpdateWhatsAppCampaignRequest,
   WhatsAppAudienceCountRequest,
+  WhatsAppAudiencePreviewRequest,
   WhatsAppCampaignListQuery,
   WhatsAppRecipientListQuery,
 } from "@veolms/contracts";
@@ -20,6 +21,9 @@ export function createCampaignsController(service: CampaignsService) {
     countAudience: async (
       request: FastifyRequest<{ Body: WhatsAppAudienceCountRequest }>,
     ) => await service.countAudience(request.body.audience),
+    previewAudience: async (
+      request: FastifyRequest<{ Body: WhatsAppAudiencePreviewRequest }>,
+    ) => await service.previewAudience(request.body),
     overview: async (
       request: FastifyRequest<{ Querystring: MarketingOverviewQuery }>,
     ) => await service.overview(request.query.days),

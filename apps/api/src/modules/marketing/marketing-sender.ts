@@ -4,6 +4,7 @@ import {
   marketingAudienceSchema,
   marketingAutomationKeySchema,
   marketingAutomationSettingsSchema,
+  type MarketingLeftOutReason,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { EmailService } from "@veolms/services/email";
@@ -21,6 +22,8 @@ import {
   type ReminderCoupon,
 } from "./checkout-reminder-coupon.ts";
 import { queueCheckoutReminders } from "./checkout-reminder-queue.ts";
+import { EMAIL } from "./marketing-audience.ts";
+import { reachNow } from "./marketing-channel.ts";
 import {
   checkCheckoutReminder,
   loadCheckoutReminderAutomation,
@@ -79,6 +82,16 @@ export interface MarketingSenderConfig {
 const MARK_EVERY = 10;
 
 const AUTOMATION_EVERY_MS = 5 * 60 * 1000;
+
+const SKIPPED: Partial<Record<MarketingLeftOutReason, string>> & {
+  removed: string;
+} = {
+  removed: "Taken off the list",
+  no_address: "No email address",
+  not_confirmed: "Has not confirmed the address",
+  bounced: "The address bounced before",
+  unsubscribed: "Unsubscribed",
+};
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -266,7 +279,7 @@ export function createMarketingSender({
     }
     const people = await repository.findPeople(
       database,
-      claimed.map((row) => row.user_id),
+      claimed.flatMap((row) => row.user_id ?? []),
     );
     const courses = await repository.findCourses(
       database,
@@ -276,14 +289,12 @@ export function createMarketingSender({
     let checkoutAutomation: CheckoutReminderAutomation | null | undefined;
     const cycle = newCheckoutReminderCycle();
     // Checked again as it is sent: the queue may be days old.
-    const allowed = await repository.whoCanStillReceive(
+    const reach = await reachNow(
       database,
-      claimed.flatMap((copy) => {
-        const email = people.get(copy.user_id)?.email;
-        return copy.order_id === null && email
-          ? [{ userId: copy.user_id, email }]
-          : [];
-      }),
+      EMAIL,
+      claimed.flatMap((copy) =>
+        copy.order_id === null ? [{ ...copy, address: copy.email }] : [],
+      ),
     );
     let sent: (repository.RecipientLease & { at: Date })[] = [];
     /** Emails are out: a busy database is asked again, not the mail server. */
@@ -333,7 +344,13 @@ export function createMarketingSender({
         { table: "marketing_emails", id: copy.email_id },
         async () => {
           const message = emails.get(copy.email_id);
-          const person = people.get(copy.user_id);
+          const person = copy.user_id
+            ? people.get(copy.user_id)
+            : {
+                display_name: copy.person_name,
+                email: copy.email,
+                is_deleted: false,
+              };
           if (!message || !person || person.is_deleted || !person.email) {
             await repository.markRecipient(database, key, {
               status: "skipped",
@@ -342,14 +359,18 @@ export function createMarketingSender({
             result.skipped += 1;
             return;
           }
-          if (copy.order_id !== null) {
+          if (copy.order_id !== null && copy.user_id !== null) {
             // A checkout reminder: the order is checked again (spec §5.3).
             if (checkoutAutomation === undefined) {
               checkoutAutomation =
                 await loadCheckoutReminderAutomation(database);
             }
             const outcome = await checkCheckoutReminder(database, {
-              copy: { ...copy, order_id: copy.order_id },
+              copy: {
+                ...copy,
+                order_id: copy.order_id,
+                user_id: copy.user_id,
+              },
               key,
               automation: checkoutAutomation,
               now,
@@ -364,10 +385,14 @@ export function createMarketingSender({
               return;
             }
           } else {
-            if (!allowed.has(copy.user_id)) {
+            const now = reach.get(copy.id);
+            if (!now || now.removed || now.left_out) {
               await repository.markRecipient(database, key, {
                 status: "skipped",
-                error: "Unsubscribed or address bounced",
+                error:
+                  (now && !now.removed && now.left_out
+                    ? SKIPPED[now.left_out]
+                    : null) ?? SKIPPED.removed,
               });
               result.skipped += 1;
               return;
@@ -378,7 +403,7 @@ export function createMarketingSender({
             const settings = marketingAutomationSettingsSchema.safeParse(
               message.settings,
             );
-            if (automationKey.success && settings.success) {
+            if (automationKey.success && settings.success && copy.user_id) {
               const check = stillQualifiesQuery(
                 automationKey.data,
                 settings.data,
@@ -399,7 +424,7 @@ export function createMarketingSender({
             }
           }
 
-          const unsubscribeUrl = `${unsubscribeUrlFor(copy.user_id, "marketing.email")!}?m=${copy.email_id}&r=${copy.id}`;
+          const unsubscribeUrl = `${unsubscribeUrlFor(copy.user_id ?? { address: copy.email }, "marketing.email")!}?m=${copy.email_id}&r=${copy.id}`;
           try {
             const course = copy.course_id
               ? (courses.get(copy.course_id) ?? null)
@@ -434,7 +459,10 @@ export function createMarketingSender({
               preheader: message.preheader,
               blocks: message.blocks,
               design: readMarketingDesign(message.design),
-              person: { displayName: person.display_name },
+              person: {
+                displayName: person.display_name,
+                outside: copy.user_id === null,
+              },
               course,
               generatedCoupon,
               tracking: {

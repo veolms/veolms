@@ -27,14 +27,12 @@ import {
 
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { containsPattern } from "../../lib/like-pattern.ts";
+import { audienceQuery } from "../marketing/marketing-audience.ts";
+import { personMatches } from "../marketing/marketing-channel.ts";
 import { countLeads } from "../marketing/marketing-leads.ts";
-import { salesAfter } from "../marketing/marketing-sales.ts";
+import { clicksQuery, salesAfter } from "../marketing/marketing-sales.ts";
 import { messagedPhonesSince } from "../whatsapp/index.ts";
-import {
-  audienceQuery,
-  WHATSAPP_LEADS,
-  type LeftOutReason,
-} from "./whatsapp-audience.ts";
+import { WHATSAPP } from "./whatsapp-audience.ts";
 
 export type CampaignRow = Selectable<WhatsAppCampaignTable> & {
   template_name: string;
@@ -180,31 +178,19 @@ export async function finishCampaigns(database: Executor): Promise<void> {
     .execute();
 }
 
-export async function countAudience(
-  database: Executor,
-  audience: WhatsAppAudience,
-): Promise<Map<LeftOutReason | null, number>> {
-  const result = await sql<{ left_out: LeftOutReason | null; count: string }>`
-    select left_out, count(*) as count
-    from (${audienceQuery(audience)}) audience
-    group by left_out
-  `.execute(database);
-  return new Map(result.rows.map((row) => [row.left_out, Number(row.count)]));
-}
-
-/** Everyone who can get it, once per number; returns how many. */
+/** Everyone who can get it; returns how many. */
 export async function insertRecipients(
   database: Executor,
   campaignId: string,
   audience: WhatsAppAudience,
 ): Promise<number> {
   const result = await sql`
-    insert into whatsapp_campaign_recipients (campaign_id, user_id, phone_no)
-    select distinct on (audience.phone_no)
-      ${campaignId}::uuid, audience.user_id, audience.phone_no
-    from (${audienceQuery(audience)}) audience
-    where audience.left_out is null
-    order by audience.phone_no, audience.user_id
+    insert into whatsapp_campaign_recipients
+      (campaign_id, user_id, person_id, person_name, phone_no)
+    select ${campaignId}::uuid, people.user_id, people.person_id,
+      case when people.person_id is not null then people.name end, people.contact
+    from (${audienceQuery(WHATSAPP, audience)}) people
+    where people.left_out is null
     on conflict do nothing
   `.execute(database);
   return Number(result.numAffectedRows ?? 0);
@@ -266,10 +252,7 @@ export async function salesFor(
 ): Promise<MarketingSales> {
   return await salesAfter(
     database,
-    sql`
-      select user_id, clicked_at from whatsapp_campaign_recipients
-      where campaign_id = ${campaignId} and clicked_at is not null
-    `,
+    clicksQuery(WHATSAPP, sql`r.campaign_id = ${campaignId}`),
   );
 }
 
@@ -303,14 +286,8 @@ export async function overview(
       from whatsapp_campaign_recipients
       where sent_at >= ${since}
     `.execute(database),
-    countLeads(database, WHATSAPP_LEADS, days),
-    salesAfter(
-      database,
-      sql`
-        select user_id, clicked_at from whatsapp_campaign_recipients
-        where clicked_at >= ${since}
-      `,
-    ),
+    countLeads(database, WHATSAPP, days),
+    salesAfter(database, clicksQuery(WHATSAPP, sql`r.clicked_at >= ${since}`)),
   ]);
   const row = counts.rows[0]!;
   return {
@@ -413,37 +390,40 @@ export function listRecipients(
     .selectFrom("whatsapp_campaign_recipients as r")
     .leftJoin("users as u", "u.id", "r.user_id")
     .selectAll("r")
-    .select("u.display_name")
+    .select((eb) =>
+      eb.fn
+        .coalesce("u.display_name", "r.person_name", sql<string>`''`)
+        .as("name"),
+    )
     .where("r.campaign_id", "=", campaignId)
     .orderBy("r.id")
     .limit(query.limit + 1);
   if (query.filter !== "all") {
     statement = statement.where(RECIPIENT_FILTERS[query.filter]);
   }
+  const { search } = query;
+  if (search) {
+    statement = statement.where((eb) =>
+      eb.or([
+        personMatches(search, {
+          name: "u.display_name",
+          username: "u.username",
+          contact: "r.phone_no",
+        }),
+        eb("r.person_name", "ilike", containsPattern(search)),
+      ]),
+    );
+  }
   if (afterId) statement = statement.where("r.id", ">", afterId);
   return statement.execute();
 }
 
-/** What a send needs to know about people, as it is now. */
-export async function findPeople(
-  database: Executor,
-  userIds: readonly string[],
-) {
-  if (!userIds.length) return [];
-  return await database
-    .selectFrom("users as u")
-    .leftJoin("whatsapp_contacts as c", "c.phone_no", "u.phone_no")
-    .select([
-      "u.id",
-      "u.display_name",
-      "u.phone_no",
-      "u.phone_verified_at",
-      "u.is_deleted",
-      "c.marketing_opted_in_at",
-      "c.marketing_opted_out_at",
-    ])
-    .where("u.id", "in", [...userIds])
-    .execute();
+export function findPerson(database: Executor, userId: string) {
+  return database
+    .selectFrom("users")
+    .select(["display_name", "phone_no", "phone_verified_at"])
+    .where("id", "=", userId)
+    .executeTakeFirst();
 }
 
 export async function findAcademyName(database: Executor): Promise<string> {

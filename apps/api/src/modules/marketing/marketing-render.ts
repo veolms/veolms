@@ -38,7 +38,7 @@ export async function renderMarketingEmail(
     preheader: string;
     blocks: readonly unknown[];
     design?: MarketingDesign;
-    person: { displayName: string | null };
+    person: { displayName: string | null; outside?: boolean };
     course: { title: string; slug: string } | null;
     /** Step 2's one-time code, shown above the first button. */
     generatedCoupon?: {
@@ -83,6 +83,8 @@ export async function renderMarketingEmail(
           unsubscribeUrl: tracking.unsubscribeUrl,
         }
       : {}),
-    reason: `You're getting this email because you're a student of ${brand.name}.`,
+    reason: input.person.outside
+      ? `You're getting this email because you agreed to hear from ${brand.name}.`
+      : `You're getting this email because you're a student of ${brand.name}.`,
   });
 }

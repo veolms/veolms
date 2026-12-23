@@ -13,7 +13,11 @@ import {
   type MarketingAutomation,
   type MarketingAutomationKey,
   type MarketingAutomationSettings,
+  type MarketingAudiencePreviewRequest,
+  type MarketingAudiencePreviewResponse,
   type MarketingEmail,
+  type MarketingEmailListQuery,
+  type MarketingEmailListResponse,
   type MarketingEmailSummary,
   type MarketingLeadsQuery,
   type MarketingPreviewRequest,
@@ -31,7 +35,9 @@ import {
   checkoutReminderPlan,
   withCheckoutReminderDefaults,
 } from "./checkout-reminder-schedule.ts";
-import { EMAIL_LEADS } from "./marketing-audience.ts";
+import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
+import { findTemplate } from "./email-templates.repository.ts";
+import { EMAIL, previewAudience } from "./marketing-audience.ts";
 import { listLeads } from "./marketing-leads.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
 import {
@@ -90,6 +96,7 @@ function toSummary(
     automationKey: key.success ? key.data : null,
     step: row.step,
     name: row.name,
+    description: row.description,
     subject: row.subject,
     status: row.status,
     scheduledAt: iso(row.scheduled_at),
@@ -275,24 +282,58 @@ export function createMarketingService({
   }
 
   return {
-    async listBroadcasts(): Promise<MarketingEmailSummary[]> {
-      const rows = await repository.listEmails(database, "broadcast");
+    async listBroadcasts(
+      query: MarketingEmailListQuery,
+    ): Promise<MarketingEmailListResponse> {
+      const rows = await repository.listBroadcasts(
+        database,
+        query,
+        decodeCursor(query.cursor),
+      );
+      const page = rows.slice(0, query.limit);
       const stats = await repository.statsFor(
         database,
-        rows.map((row) => row.id),
+        page.map((row) => row.id),
       );
-      return rows.map((row) => toSummary(row, stats.get(row.id)));
+      const last = page.at(-1);
+      return {
+        emails: page.map((row) => toSummary(row, stats.get(row.id))),
+        nextCursor:
+          rows.length > query.limit && last
+            ? encodeCursor(last.created_at, last.id)
+            : null,
+      };
     },
 
     async create(
-      { template, audience }: CreateMarketingEmailRequest,
+      {
+        name,
+        description,
+        template,
+        templateId,
+        audience,
+      }: CreateMarketingEmailRequest,
       userId: string | null,
     ) {
-      const start = broadcastTemplate(template, siteUrl());
+      const own = templateId ? await findTemplate(database, templateId) : null;
+      if (templateId && !own) {
+        throw new AppError(404, "NOT_FOUND", "This template was not found.");
+      }
+      const start = own
+        ? {
+            name: own.name,
+            subject: own.subject,
+            preheader: own.preheader,
+            blocks: own.blocks,
+            design: own.design,
+          }
+        : broadcastTemplate(template, siteUrl());
       const row = await repository.insertEmail(database, {
         kind: "broadcast",
         automationKey: null,
         ...start,
+        ...(name ? { name } : {}),
+        ...(description ? { description } : {}),
         audience: audience ?? DEFAULT_MARKETING_AUDIENCE,
         settings: null,
         status: "draft",
@@ -328,6 +369,9 @@ export function createMarketingService({
         id,
         {
           ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.description !== undefined
+            ? { description: patch.description }
+            : {}),
           ...(patch.subject !== undefined ? { subject: patch.subject } : {}),
           ...(patch.preheader !== undefined
             ? { preheader: patch.preheader }
@@ -381,6 +425,7 @@ export function createMarketingService({
         kind: "broadcast",
         automationKey: null,
         name: `${source.name} (copy)`.slice(0, 120),
+        description: source.description,
         subject: source.subject,
         preheader: source.preheader,
         blocks: source.blocks,
@@ -638,12 +683,18 @@ export function createMarketingService({
       return { count: await repository.countAudience(database, audience) };
     },
 
+    async previewAudience(
+      input: MarketingAudiencePreviewRequest,
+    ): Promise<MarketingAudiencePreviewResponse> {
+      return await previewAudience(database, EMAIL, input);
+    },
+
     async overview(days: number) {
       return await repository.overview(database, days);
     },
 
     async leads(query: MarketingLeadsQuery) {
-      return await listLeads(database, EMAIL_LEADS, query);
+      return await listLeads(database, EMAIL, query);
     },
 
     async audienceOptions() {
@@ -678,16 +729,21 @@ export function createMarketingService({
         database,
         id,
         query.filter,
+        query.search,
         query.page,
         MARKETING_RECIPIENTS_PAGE_SIZE,
       );
       return {
         recipients: rows.map((row) => ({
+          id: row.id,
           userId: row.user_id,
-          name: row.display_name,
+          name: row.name,
           email: row.email,
           status: row.status,
           sentAt: iso(row.sent_at),
+          deliveredAt: iso(row.delivered_at),
+          bouncedAt: iso(row.bounced_at),
+          complainedAt: iso(row.complained_at),
           openedAt: iso(row.opened_at ?? row.clicked_at),
           clickedAt: iso(row.clicked_at),
           unsubscribedAt: iso(row.unsubscribed_at),
@@ -700,7 +756,7 @@ export function createMarketingService({
     },
 
     async listAutomations(): Promise<MarketingAutomation[]> {
-      const rows = await repository.listEmails(database, "automation");
+      const rows = await repository.listAutomationEmails(database);
       const stats = await repository.statsFor(
         database,
         rows.map((row) => row.id),

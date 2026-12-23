@@ -5,6 +5,9 @@ import {
   marketingAudienceOptionsResponseSchema,
   marketingAutomationKeySchema,
   marketingAutomationListResponseSchema,
+  marketingAudiencePreviewRequestSchema,
+  marketingAudiencePreviewResponseSchema,
+  marketingEmailListQuerySchema,
   marketingEmailListResponseSchema,
   marketingEmailSchema,
   marketingCardFillSchema,
@@ -85,6 +88,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         operationId: "listMarketingEmails",
         tags,
         summary: "List the broadcasts, newest first",
+        querystring: marketingEmailListQuerySchema,
         response: {
           200: jsonResponse(
             "The broadcasts.",
@@ -94,7 +98,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         },
       },
     },
-    async () => ({ emails: await service.listBroadcasts() }),
+    async (request) => await service.listBroadcasts(request.query),
   );
 
   app.post(
@@ -355,6 +359,27 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
       },
     },
     async (request) => await service.countAudience(request.body.audience),
+  );
+
+  app.post(
+    "/marketing/audience/preview",
+    {
+      preHandler: withLatest,
+      schema: {
+        operationId: "previewMarketingAudience",
+        tags,
+        summary: "The people an audience reaches, and who is left out and why",
+        body: marketingAudiencePreviewRequestSchema,
+        response: {
+          200: jsonResponse(
+            "One page of people.",
+            marketingAudiencePreviewResponseSchema,
+          ),
+          ...denied,
+        },
+      },
+    },
+    async (request) => await service.previewAudience(request.body),
   );
 
   app.get(

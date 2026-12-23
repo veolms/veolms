@@ -433,6 +433,30 @@ export async function setMarketingConsents(
     .execute();
 }
 
+/**
+ * People the academy says agreed to offers. What they told us themselves
+ * stays: a stop is never undone by this.
+ */
+export async function addListConsents(
+  database: Executor,
+  phones: readonly string[],
+  at: Date,
+): Promise<void> {
+  if (!phones.length) return;
+  await sql`
+    insert into whatsapp_contacts (phone_no, user_id, marketing_opted_in_at)
+    select e.phone_no, u.id, ${at}::timestamptz
+    from unnest(${sql.val(phones)}::text[]) as e(phone_no)
+    left join users u on u.phone_no = e.phone_no
+    order by e.phone_no
+    on conflict (phone_no) do update
+    set marketing_opted_in_at = excluded.marketing_opted_in_at,
+      updated_at = now()
+    where whatsapp_contacts.marketing_opted_in_at is null
+      and whatsapp_contacts.marketing_opted_out_at is null
+  `.execute(database);
+}
+
 /** Offers wanted again, by people who had stopped them. */
 export async function resumeMarketing(
   database: Executor,

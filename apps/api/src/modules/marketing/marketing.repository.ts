@@ -1,7 +1,7 @@
-import { scopeRowCondition } from "@veolms/api-core";
 import type {
   CheckoutReminderSkipReason,
   MarketingAudience,
+  MarketingEmailListQuery,
   MarketingEmailStats,
   MarketingOverview,
   MarketingRecipientFilter,
@@ -12,12 +12,19 @@ import type {
   MarketingEmailKind,
   MarketingEmailStatus,
 } from "@veolms/database";
-import { sql } from "kysely";
+import { sql, type SqlBool } from "kysely";
 
-import { audienceQuery, EMAIL_LEADS } from "./marketing-audience.ts";
 import { config } from "../../config.ts";
+import { exactCursorTimestamp } from "../../lib/keyset.ts";
+import { containsPattern } from "../../lib/like-pattern.ts";
+import {
+  audienceQuery,
+  countAudience as countPeople,
+  EMAIL,
+} from "./marketing-audience.ts";
+import { personMatches } from "./marketing-channel.ts";
 import { countLeads } from "./marketing-leads.ts";
-import { salesAfter } from "./marketing-sales.ts";
+import { clicksQuery, salesAfter } from "./marketing-sales.ts";
 
 export interface MarketingEmailRow {
   id: string;
@@ -25,6 +32,7 @@ export interface MarketingEmailRow {
   automation_key: string | null;
   step: number;
   name: string;
+  description: string;
   subject: string;
   preheader: string;
   blocks: unknown[];
@@ -48,6 +56,7 @@ const emailColumns = [
   "automation_key",
   "step",
   "name",
+  "description",
   "subject",
   "preheader",
   "blocks",
@@ -85,18 +94,53 @@ export const EMPTY_STATS: MarketingEmailStats = {
 
 // --- Emails ---
 
-export async function listEmails(
+export async function listAutomationEmails(
   database: DatabaseExecutor,
-  kind: MarketingEmailKind,
 ): Promise<MarketingEmailRow[]> {
   return (await database
     .selectFrom("marketing_emails")
     .select(emailColumns)
-    .where("kind", "=", kind)
+    .where("kind", "=", "automation")
+    .where("deleted_at", "is", null)
+    .execute()) as MarketingEmailRow[];
+}
+
+/** Broadcasts, the newest first; one more than asked for shows there are more. */
+export async function listBroadcasts(
+  database: DatabaseExecutor,
+  query: MarketingEmailListQuery,
+  after: { at: Date; id: string } | null,
+): Promise<MarketingEmailRow[]> {
+  let statement = database
+    .selectFrom("marketing_emails")
+    .select(emailColumns)
+    .where("kind", "=", "broadcast")
     .where("deleted_at", "is", null)
     .orderBy("created_at", "desc")
-    .limit(500)
-    .execute()) as MarketingEmailRow[];
+    .orderBy("id", "desc")
+    .limit(query.limit + 1);
+  if (query.search) {
+    const pattern = containsPattern(query.search);
+    statement = statement.where((eb) =>
+      eb.or([eb("name", "ilike", pattern), eb("subject", "ilike", pattern)]),
+    );
+  }
+  if (query.status) statement = statement.where("status", "=", query.status);
+  if (after) {
+    const at = exactCursorTimestamp(
+      ["marketing_emails"],
+      "created_at",
+      after.id,
+      after.at,
+    );
+    statement = statement.where((eb) =>
+      eb.or([
+        eb("created_at", "<", at),
+        eb.and([eb("created_at", "=", at), eb("id", "<", after.id)]),
+      ]),
+    );
+  }
+  return (await statement.execute()) as MarketingEmailRow[];
 }
 
 export async function findEmail(
@@ -131,6 +175,7 @@ export interface NewMarketingEmail {
   /** The email of a sequence this is; 1 when not given. */
   step?: 1 | 2;
   name: string;
+  description?: string;
   subject: string;
   preheader: string;
   blocks: unknown[];
@@ -155,6 +200,7 @@ export async function insertEmail(
       automation_key: input.automationKey,
       step: input.step ?? 1,
       name: input.name,
+      description: input.description ?? "",
       subject: input.subject,
       preheader: input.preheader,
       blocks: JSON.stringify(input.blocks),
@@ -196,6 +242,7 @@ export async function insertAutomationEmailOnce(
 
 export interface MarketingEmailPatch {
   name?: string;
+  description?: string;
   subject?: string;
   preheader?: string;
   blocks?: unknown[];
@@ -281,10 +328,10 @@ export async function softDeleteEmail(
 // --- Numbers ---
 
 /** It arrived: the provider said so, or it was opened. */
-const deliveredRow = sql`(delivered_at is not null or opened_at is not null
+const deliveredRow = sql<SqlBool>`(delivered_at is not null or opened_at is not null
   or clicked_at is not null or complained_at is not null)`;
 /** It never arrived: turned away, and not accepted on a later try. */
-const bouncedRow = sql`(bounced_at is not null and not ${deliveredRow})`;
+const bouncedRow = sql<SqlBool>`(bounced_at is not null and not ${deliveredRow})`;
 
 export async function statsFor(
   database: DatabaseExecutor,
@@ -344,10 +391,7 @@ export async function countAudience(
   database: DatabaseExecutor,
   audience: MarketingAudience,
 ): Promise<number> {
-  const result = await sql<{ count: string }>`
-    select count(*) as count from (${audienceQuery(audience)}) people
-  `.execute(database);
-  return Number(result.rows[0]?.count ?? 0);
+  return (await countPeople(database, EMAIL, audience)).get(null) ?? 0;
 }
 
 /** Paid orders within 7 days after a recipient clicked the email. */
@@ -357,10 +401,7 @@ export async function revenueFor(
 ): Promise<MarketingSales> {
   return await salesAfter(
     database,
-    sql`
-      select user_id, clicked_at from marketing_email_recipients
-      where email_id = ${emailId} and clicked_at is not null
-    `,
+    clicksQuery(EMAIL, sql`r.email_id = ${emailId}`),
   );
 }
 
@@ -387,14 +428,8 @@ export async function overview(
       from marketing_email_recipients
       where sent_at >= ${since}
     `.execute(database),
-    countLeads(database, EMAIL_LEADS, days),
-    salesAfter(
-      database,
-      sql`
-        select user_id, clicked_at from marketing_email_recipients
-        where clicked_at >= ${since}
-      `,
-    ),
+    countLeads(database, EMAIL, days),
+    salesAfter(database, clicksQuery(EMAIL, sql`r.clicked_at >= ${since}`)),
   ]);
   const row = counts.rows[0]!;
   return {
@@ -508,14 +543,36 @@ export async function listRecipients(
   database: DatabaseExecutor,
   emailId: string,
   filter: MarketingRecipientFilter,
+  search: string | undefined,
   page: number,
   pageSize: number,
 ) {
   let query = database
     .selectFrom("marketing_email_recipients as r")
-    .innerJoin("users as u", "u.id", "r.user_id")
+    .leftJoin("users as u", "u.id", "r.user_id")
     .where("r.email_id", "=", emailId);
+  if (search) {
+    query = query.where((eb) =>
+      eb.or([
+        personMatches(search, {
+          name: "u.display_name",
+          username: "u.username",
+          contact: "r.email",
+        }),
+        eb("r.person_name", "ilike", containsPattern(search)),
+      ]),
+    );
+  }
   switch (filter) {
+    case "delivered":
+      query = query.where(deliveredRow);
+      break;
+    case "bounced":
+      query = query.where(bouncedRow);
+      break;
+    case "complained":
+      query = query.where("r.complained_at", "is not", null);
+      break;
     case "opened":
       query = query.where((eb) =>
         eb.or([
@@ -550,17 +607,22 @@ export async function listRecipients(
       .select([
         "r.id",
         "r.user_id",
-        "u.display_name",
+        (eb) =>
+          eb.fn
+            .coalesce("u.display_name", "r.person_name", sql<string>`''`)
+            .as("name"),
         "r.email",
         "r.status",
         "r.sent_at",
+        "r.delivered_at",
+        "r.bounced_at",
+        "r.complained_at",
         "r.opened_at",
         "r.clicked_at",
         "r.unsubscribed_at",
         "r.last_error",
       ])
       .orderBy("r.sent_at", (ob) => ob.desc().nullsLast())
-      .orderBy("r.user_id")
       .orderBy("r.id")
       .limit(pageSize)
       .offset((page - 1) * pageSize)
@@ -581,9 +643,12 @@ export async function queueAudience(
   audience: MarketingAudience,
 ): Promise<number> {
   const result = await sql`
-    insert into marketing_email_recipients (email_id, user_id, email)
-    select ${emailId}::uuid, people.user_id, people.email
-    from (${audienceQuery(audience)}) people
+    insert into marketing_email_recipients
+      (email_id, user_id, person_id, person_name, email)
+    select ${emailId}::uuid, people.user_id, people.person_id,
+      case when people.person_id is not null then people.name end, people.contact
+    from (${audienceQuery(EMAIL, audience)}) people
+    where people.left_out is null
     on conflict do nothing
   `.execute(database);
   return Number(result.numAffectedRows ?? 0);
@@ -645,7 +710,10 @@ export async function listActiveAutomations(
 export interface ClaimedRecipient {
   id: string;
   email_id: string;
-  user_id: string;
+  /** Null for someone from a list. */
+  user_id: string | null;
+  person_id: string | null;
+  person_name: string | null;
   email: string;
   course_id: string | null;
   order_id: string | null;
@@ -696,7 +764,8 @@ export async function claimDueRecipients(
     set locked_until = ${leaseUntil}, attempt_count = r.attempt_count + 1
     from due
     where r.id = due.id
-    returning r.id, r.email_id, r.user_id, r.email, r.course_id, r.order_id,
+    returning r.id, r.email_id, r.user_id, r.person_id, r.person_name,
+      r.email, r.course_id, r.order_id,
       r.step, r.created_at, r.coupon_id, r.attempt_count, r.locked_until
   `.execute(database);
   return result.rows;
@@ -919,31 +988,6 @@ export async function findCourses(
     .where("id", "in", [...courseIds])
     .execute();
   return new Map(rows.map((row) => [row.id, row]));
-}
-
-/** Which of these still take marketing email: not suppressed, not opted out. */
-export async function whoCanStillReceive(
-  database: DatabaseExecutor,
-  people: readonly { userId: string; email: string }[],
-): Promise<Set<string>> {
-  if (!people.length) return new Set();
-  const result = await sql<{ user_id: string }>`
-    select u.id as user_id
-    from unnest(
-      ${sql.val(people.map((person) => person.userId))}::uuid[],
-      ${sql.val(people.map((person) => person.email.toLowerCase()))}::text[]
-    ) as e(user_id, email)
-    join users u on u.id = e.user_id and ${scopeRowCondition("u")}
-    where not exists (
-        select 1 from email_suppressions s where s.email = e.email
-      )
-      and not exists (
-        select 1 from notification_preferences p
-        where p.user_id = u.id and p.notification_type = 'marketing.email'
-          and p.channel = 'email' and p.enabled = false
-      )
-  `.execute(database);
-  return new Set(result.rows.map((row) => row.user_id));
 }
 
 /** Courses and workshops, for the audience pickers. */

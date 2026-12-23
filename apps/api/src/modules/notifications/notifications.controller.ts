@@ -162,7 +162,7 @@ export function createNotificationController({
       academyName: config.ACADEMY_NAME,
       state: claims ? (request.query.done === "1" ? "done" : "ask") : "invalid",
       ...(claims ? { groupLabel: unsubscribeGroupLabel(claims.group) } : {}),
-      settingsUrl: settingsUrl(),
+      settingsUrl: claims && "address" in claims ? null : settingsUrl(),
     });
   }
 
@@ -176,18 +176,19 @@ export function createNotificationController({
     const result = await service.unsubscribeByToken(request.params.token);
     // From a marketing email: its report counts the unsubscribe.
     const claims = result ? readUnsubscribeToken(request.params.token) : null;
+    const by = claims && ("address" in claims ? claims.address : claims.userId);
     const { m, r } = request.query;
     const ref: RecipientRef | null = r
       ? { recipientId: r }
-      : m
-        ? { emailId: m, userId: claims?.userId ?? "" }
+      : m && claims && "userId" in claims
+        ? { emailId: m, userId: claims.userId }
         : null;
-    if (claims && result?.group === "marketing" && ref) {
+    if (by && result?.group === "marketing" && ref) {
       await recordEmailEvent?.({
         kind: "unsubscribe",
         ref,
         at: new Date(),
-        by: claims.userId,
+        by,
       }).catch((error: unknown) =>
         request.log.warn({ err: error }, "Marketing unsubscribe not counted"),
       );

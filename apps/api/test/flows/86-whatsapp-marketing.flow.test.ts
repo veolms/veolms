@@ -15,6 +15,7 @@ import { sql } from "kysely";
 import "./setup/flow-env.ts";
 
 import type {
+  MarketingAudiencePreviewResponse,
   MarketingLeadsResponse,
   MarketingOverview,
   WhatsAppAudienceCountResponse,
@@ -22,6 +23,7 @@ import type {
   WhatsAppCampaignReportResponse,
   WhatsAppMarketingStatusResponse,
   WhatsAppMediaPresignResponse,
+  WhatsAppRecipientListResponse,
   WhatsAppTemplateDetail,
   WhatsAppTemplateDraft,
   WhatsAppTemplateListResponse,
@@ -1230,6 +1232,72 @@ await test("a deleted template is gone from Meta and stays in our records", asyn
   assert.equal(copy.body.data!.status, "draft");
   assert.equal(copy.body.data!.deletedAt, null);
   graph.listed = [];
+});
+
+await test("someone from an imported list gets the offer, a stop is never undone by a list", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("outside_offer");
+  const nina = indianNumber();
+  const stopped = indianNumber();
+  await webhook("user_preferences", {
+    metadata,
+    user_preferences: [
+      {
+        wa_id: stopped.slice(1),
+        category: "marketing_messages",
+        value: "stop",
+        timestamp: now(),
+      },
+    ],
+  });
+  const list = await admin.post<{ id: string }>("/v1/marketing/lists", {
+    name: "Fair visitors",
+    source: "csv",
+    agreed: true,
+    people: [
+      { name: "Nina Rao", phone: nina.slice(3) },
+      { name: "Stopped", phone: stopped },
+    ],
+  });
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const audience = {
+    segment: { type: "none" },
+    excludeCourseIds: [],
+    listIds: [list.body.data!.id],
+  };
+  const preview = await admin.post<MarketingAudiencePreviewResponse>(
+    `${BASE}/audience/preview`,
+    { audience },
+  );
+  assert.equal(preview.body.data!.canGetIt, 1);
+  assert.deepEqual(preview.body.data!.leftOut, [
+    { reason: "stopped", count: 1 },
+  ]);
+
+  const { id } = await campaign(templateId);
+  const saved = await admin.patch(`${BASE}/campaigns/${id}`, {
+    description: "After the fair",
+    audience,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  graph.sends = [];
+  assert.equal((await action(id, "send")).status, 200);
+  await sender.runOnce();
+  assert.deepEqual(
+    graph.sends.map((send) => send.to),
+    [nina],
+  );
+  assert.match(JSON.stringify(graph.sends[0]!.template), /Nina/u);
+  const found = await admin.get<WhatsAppRecipientListResponse>(
+    `${BASE}/campaigns/${id}/recipients?search=${encodeURIComponent(nina.slice(3, 8) + " " + nina.slice(8))}`,
+  );
+  assert.equal(found.body.data!.recipients.length, 1);
+  assert.equal(found.body.data!.recipients[0]!.name, "Nina Rao");
+  assert.equal(found.body.data!.recipients[0]!.userId, null);
+  const none = await admin.get<WhatsAppRecipientListResponse>(
+    `${BASE}/campaigns/${id}/recipients?search=omar`,
+  );
+  assert.equal(none.body.data!.recipients.length, 0);
 });
 
 await flow.close();

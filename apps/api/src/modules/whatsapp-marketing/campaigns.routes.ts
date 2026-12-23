@@ -1,5 +1,6 @@
 import {
   createWhatsAppCampaignRequestSchema,
+  marketingAudiencePreviewResponseSchema,
   marketingLeadsQuerySchema,
   marketingLeadsResponseSchema,
   marketingOverviewQuerySchema,
@@ -8,6 +9,7 @@ import {
   updateWhatsAppCampaignRequestSchema,
   whatsAppAudienceCountRequestSchema,
   whatsAppAudienceCountResponseSchema,
+  whatsAppAudiencePreviewRequestSchema,
   whatsAppCampaignListQuerySchema,
   whatsAppCampaignListResponseSchema,
   whatsAppCampaignReportResponseSchema,
@@ -93,6 +95,26 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.countAudience,
+  );
+  app.post(
+    `${BASE}/audience/preview`,
+    {
+      preHandler: withLatest,
+      schema: {
+        operationId: "previewWhatsAppAudience",
+        tags,
+        summary: "The people an audience reaches, and who is left out and why",
+        body: whatsAppAudiencePreviewRequestSchema,
+        response: {
+          200: jsonResponse(
+            "One page of people.",
+            marketingAudiencePreviewResponseSchema,
+          ),
+          ...refused,
+        },
+      },
+    },
+    controller.previewAudience,
   );
   app.get(
     `${BASE}/overview`,

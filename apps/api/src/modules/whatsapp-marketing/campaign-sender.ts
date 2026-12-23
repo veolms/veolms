@@ -13,6 +13,7 @@ import { ZodError } from "zod";
 import { config } from "../../config.ts";
 import { mapWithConcurrency } from "../../lib/concurrency.ts";
 import { AppError } from "../../lib/errors.ts";
+import { reachNow } from "../marketing/marketing-channel.ts";
 import {
   insertOutgoingMessages,
   setMarketingConsents,
@@ -31,7 +32,7 @@ import type {
   RecipientRow,
 } from "./campaigns.repository.ts";
 import { loadCampaignTemplate } from "./campaigns.service.ts";
-import { isUsNumber } from "./us-numbers.ts";
+import { WHATSAPP } from "./whatsapp-audience.ts";
 import {
   TEMPLATE_GONE,
   type WhatsAppMarketingContext,
@@ -62,7 +63,8 @@ const PAUSE_REASONS: Partial<Record<string, string>> = {
 };
 
 const SKIPPED = {
-  no_number: "No verified number",
+  removed: "Taken off the list",
+  no_verified_number: "No verified number",
   not_agreed: "Has not agreed to offers",
   stopped: "Stopped offers",
   us_number: "US number: Meta does not deliver offers there",
@@ -171,13 +173,19 @@ export function createWhatsAppCampaignSender(
       }
     }
     // Checked again as they are sent to: the list may be days old.
-    const people = await repository.findPeople(
+    // Someone from a list is written to on the number the list has.
+    const people = await reachNow(
       database,
-      rows.flatMap((row) => row.user_id ?? []),
+      WHATSAPP,
+      rows.map((row) => ({
+        ...row,
+        user_id: row.person_id ? null : row.user_id,
+        address: row.phone_no,
+      })),
     );
     return {
       campaigns,
-      people: new Map(people.map((person) => [person.id, person])),
+      people,
       academyName: await repository.findAcademyName(database),
       /** Campaigns to pause, with the reason. */
       paused: new Map<string, string>(),
@@ -189,20 +197,11 @@ export function createWhatsAppCampaignSender(
     row: RecipientRow,
     { people }: Group,
   ): keyof typeof SKIPPED | null => {
-    const person = row.user_id ? people.get(row.user_id) : undefined;
-    if (
-      !person ||
-      person.is_deleted ||
-      person.phone_no !== row.phone_no ||
-      !person.phone_verified_at
-    ) {
-      return "no_number";
-    }
-    const optedIn = person.marketing_opted_in_at;
-    const optedOut = person.marketing_opted_out_at;
-    if (optedOut && (!optedIn || optedOut >= optedIn)) return "stopped";
-    if (!optedIn) return "not_agreed";
-    return isUsNumber(row.phone_no) ? "us_number" : null;
+    const person = people.get(row.id);
+    if (!person || person.removed) return "removed";
+    // Changed since the campaign began.
+    if (person.contact !== row.phone_no) return "no_verified_number";
+    return person.left_out as keyof typeof SKIPPED | null;
   };
 
   /**
@@ -253,7 +252,7 @@ export function createWhatsAppCampaignSender(
         variables,
         headerFile,
         {
-          name: group.people.get(row.user_id!)?.display_name ?? "",
+          name: group.people.get(row.id)?.name ?? "",
           academyName: group.academyName,
         },
         (place) => createLinkToken({ kind: "recipient", id: row.id, place }),

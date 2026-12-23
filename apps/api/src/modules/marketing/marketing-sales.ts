@@ -2,6 +2,23 @@ import type { MarketingSales } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql, type RawBuilder } from "kysely";
 
+import type { MarketingChannel } from "./marketing-channel.ts";
+
+/**
+ * `(user_id, clicked_at)` of the clicks `where` picks (`r` is the
+ * recipient). Someone from outside who made an account since is that person.
+ */
+export const clicksQuery = (
+  channel: MarketingChannel,
+  where: RawBuilder<unknown>,
+) => sql`
+  select coalesce(r.user_id, a.id) as user_id, r.clicked_at
+  from ${sql.table(channel.recipients)} r
+  left join users a on r.user_id is null
+    and a.${sql.ref(channel.contact)} = r.${sql.ref(channel.contact)}
+  where r.clicked_at is not null and ${where}
+`;
+
 /**
  * Paid orders within 7 days after a click. `clicks` selects
  * `(user_id, clicked_at)`. An order counts once, however many messages led
