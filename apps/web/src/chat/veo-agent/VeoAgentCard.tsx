@@ -167,10 +167,16 @@ function EditForm({
 
   const categoryOptions = isTask
     ? taskCategories.map((one) => [one, titleCase(one)] as const)
-    : (draft.ticketKind === "feedback"
-        ? FEEDBACK_CATEGORY_ORDER
-        : PROBLEM_CATEGORY_ORDER
-      ).map((one) => [one, SUPPORT_CATEGORIES[one].label] as const);
+    : // Every type, problems first: picking one of the other kind turns a
+      // report into feedback, or back.
+      [...PROBLEM_CATEGORY_ORDER, ...FEEDBACK_CATEGORY_ORDER].map(
+        (one) => [one, SUPPORT_CATEGORIES[one].label] as const,
+      );
+  // Feedback has no priority.
+  const showPriority =
+    draft.priority !== null &&
+    (isTask ||
+      (PROBLEM_CATEGORY_ORDER as readonly string[]).includes(category));
 
   const save = () => {
     const body: VeoAgentEditRequest = {};
@@ -180,8 +186,7 @@ function EditForm({
     if (description !== text) body.description = description;
     if (category !== draft.category)
       body.category = category as VeoAgentEditRequest["category"];
-    if (draft.priority !== null && priority !== draft.priority)
-      body.priority = priority;
+    if (showPriority && priority !== draft.priority) body.priority = priority;
     if (isTask) {
       const was = draft.assignee?.id ?? NOBODY;
       if (assignee !== was)
@@ -234,7 +239,7 @@ function EditForm({
             ariaLabel="Type"
           />
         </div>
-        {draft.priority !== null ? (
+        {showPriority ? (
           <div className="flex flex-col gap-1">
             <span className={taskLabelClasses}>Priority</span>
             <SupportSelect

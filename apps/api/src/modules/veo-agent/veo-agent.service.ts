@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import {
   VEO_AGENT_LIMITS,
-  supportCategoryFitsKind,
+  supportFeedbackCategories,
+  supportTicketCategorySchema,
   taskCategories,
   type ChatAttachment,
   type ChatMessage,
@@ -1331,19 +1332,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         next.title = makeTitle(next.content) || next.title;
       }
       if (body.category !== undefined) {
-        if (
-          !supportCategoryFitsKind(
-            next.ticketKind,
-            body.category as SupportTicketCategory,
-          )
-        ) {
+        // The type says which it is: a report or feedback.
+        const category = supportTicketCategorySchema.safeParse(body.category);
+        if (!category.success) {
           throw httpError(
             400,
             "SUPPORT_CATEGORY_INVALID",
             "That category does not fit.",
           );
         }
-        next.category = body.category as SupportTicketCategory;
+        next.category = category.data;
+        next.ticketKind = (
+          supportFeedbackCategories as readonly string[]
+        ).includes(category.data)
+          ? "feedback"
+          : "problem";
+        // A report has a priority; feedback's is not used.
+        next.priority ??= "medium";
       }
       if (body.priority !== undefined) next.priority = body.priority;
       next.unsure = next.unsure.filter(

@@ -142,9 +142,15 @@ export function presentCard(
       title: draft.title,
       content: draft.content,
       attachmentCount: draft.attachmentCount,
-      unsure: draft.unsure.filter((one) => viewer.isTeam || one !== "priority"),
+      unsure: draft.unsure.filter(
+        (one) =>
+          one !== "priority" ||
+          (viewer.isTeam && draft.ticketKind === "problem"),
+      ),
       duplicate: draft.duplicate,
-      priority: viewer.isTeam ? draft.priority : null,
+      // Feedback has no priority.
+      priority:
+        viewer.isTeam && draft.ticketKind === "problem" ? draft.priority : null,
       routing: viewer.isTeam ? draft.routing : null,
     };
   }
