@@ -136,11 +136,9 @@ export function fullRelevantTestSet({
       addAreaCoverage(file);
 
       if (file.startsWith("apps/api/")) {
-        // Import resolution can lead from API code to API unit tests, flow
-        // tests and tests in packages/web code too.
-        addAll("apiUnit");
-        addAll("packageUnit");
-        addAll("flows");
+        // API behavior also reaches browser journeys through HTTP, not only
+        // imports, so the oracle includes every group alongside API tests.
+        addEveryGroup();
       } else if (file.startsWith("packages/")) {
         // A package can be imported by API unit tests, other packages' tests,
         // flows and journeys, so none of those groups is safe to leave out.

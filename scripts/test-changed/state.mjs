@@ -4,7 +4,6 @@ import path from "node:path";
 
 const LOCK_RETRY_MS = 50;
 const LOCK_TIMEOUT_MS = 10_000;
-const STALE_LOCK_MS = 60_000;
 const MAX_RANDOM_ATTEMPTS = 100;
 
 export class RunnerError extends Error {
@@ -98,6 +97,62 @@ export function writeFileAtomic(file, content, { encoding = "utf8" } = {}) {
   }
 }
 
+// Creates a fully written file at `file` without ever exposing partial content:
+// the metadata is written to a private temporary file and linked into place
+// atomically. Returns false when the destination already exists.
+function publishFileExclusive(file, content, what) {
+  const dir = path.dirname(file);
+  ensureDir(dir, `${what} directory`);
+  let temp;
+  let fd;
+  try {
+    for (let attempt = 0; attempt < MAX_RANDOM_ATTEMPTS; attempt += 1) {
+      const suffix = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      temp = path.join(dir, `.${path.basename(file)}.${suffix}.tmp`);
+      try {
+        fd = fs.openSync(temp, "wx", 0o600);
+        break;
+      } catch (error) {
+        if (errorCode(error) !== "EEXIST") throw error;
+        temp = undefined;
+      }
+    }
+    if (fd === undefined) throw new Error("could not reserve a temporary file");
+    fs.writeFileSync(fd, content, { encoding: "utf8" });
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    try {
+      fs.linkSync(temp, file);
+      return true;
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") return false;
+      throw error;
+    }
+  } catch (error) {
+    throw describeFsError(`initialize ${what}`, file, error);
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // The initialization error is the one worth reporting.
+      }
+    }
+    if (temp !== undefined) {
+      try {
+        fs.unlinkSync(temp);
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") {
+          console.warn(
+            `test:changed: warning: could not remove temporary file ${temp}: ${error.message}`,
+          );
+        }
+      }
+    }
+  }
+}
+
 // Reads persisted JSON without throwing on missing, cut-off or corrupted state.
 // Returns { value, error } so callers can report corruption explicitly.
 export function readJsonState(file, { fallback = null } = {}) {
@@ -156,56 +211,88 @@ function readLockInfo(lockPath) {
   }
 }
 
-function lockIsStale(lock, now, staleMs) {
-  if (!lock) return false;
-  if (lock.readError) {
-    // The owner creates the lock file and writes its info immediately. Give a
-    // fresh but still-empty/corrupted file a short grace period so two starters
-    // do not delete each other's live lock.
-    return now - lock.mtimeMs > Math.min(staleMs, 5_000);
-  }
-  if (!lock.info || typeof lock.info !== "object") {
-    return now - lock.mtimeMs > Math.min(staleMs, 5_000);
-  }
-  if (!Number.isInteger(lock.info.pid) || lock.info.pid <= 0) {
-    return now - lock.mtimeMs > Math.min(staleMs, 5_000);
-  }
-  // A live owner always keeps its lock. A crashed run leaves a dead pid, which
-  // is cleaned up immediately; a live but wedged run gives an actionable
-  // timeout error instead of risking two writers to last.json.
+function lockIsStale(lock) {
+  if (!lock || lock.readError) return false;
+  if (!lock.info || typeof lock.info !== "object") return false;
+  if (!Number.isInteger(lock.info.pid) || lock.info.pid <= 0) return false;
+  // A live owner always keeps its lock. A crashed run leaves a confirmed dead
+  // pid, which can be recovered immediately. Unreadable locks are never
+  // reclaimed by age because their owner may still be alive.
   return !processIsAlive(lock.info.pid);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Serializes stale-lock removal so an observation made before another runner
-// replaced the lock can never unlink that runner's replacement.
-function recoverStaleLock({
-  lockPath,
-  recoveryPath,
-  staleMs,
-  token,
-  onWarning,
-}) {
-  let fd;
+function lockInfo(token) {
+  return JSON.stringify({
+    pid: process.pid,
+    token,
+    startedAt: new Date().toISOString(),
+  });
+}
+
+function releaseOwnedFile(file, token, onWarning, label) {
   try {
-    fd = fs.openSync(recoveryPath, "wx", 0o600);
+    const current = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (current?.token === token) fs.unlinkSync(file);
   } catch (error) {
-    if (errorCode(error) !== "EEXIST") {
-      throw describeFsError("create recovery lock", recoveryPath, error);
+    if (errorCode(error) !== "ENOENT") {
+      onWarning(`could not release ${label} ${file}: ${error.message}`);
     }
+  }
+}
+
+// Serializes stale-lock removal so an observation made before another runner
+// replaced the lock can never unlink that runner's replacement. Every file is
+// published atomically with its owner metadata, so a conflicting path always
+// has an inspectable owner.
+function recoverStaleLock({ lockPath, recoveryPath, token, onWarning }) {
+  if (!publishFileExclusive(recoveryPath, lockInfo(token), "recovery lock")) {
     const guard = readLockInfo(recoveryPath);
-    if (guard && lockIsStale(guard, Date.now(), staleMs)) {
-      const latestGuard = readLockInfo(recoveryPath);
-      if (latestGuard && lockIsStale(latestGuard, Date.now(), staleMs)) {
-        try {
-          fs.unlinkSync(recoveryPath);
-        } catch (unlinkError) {
-          if (errorCode(unlinkError) !== "ENOENT") {
-            throw describeFsError(
-              "remove stale recovery lock",
-              recoveryPath,
-              unlinkError,
+    if (guard && lockIsStale(guard)) {
+      const staleToken =
+        typeof guard.info?.token === "string" &&
+        /^[A-Za-z0-9._-]{1,128}$/.test(guard.info.token)
+          ? guard.info.token
+          : null;
+      if (staleToken) {
+        // Cleanup is keyed to the stale guard token and serialized by its own
+        // atomic claim. The claim is revalidated after acquisition so a stale
+        // observer can never delete a replacement guard.
+        const cleanupPath = `${recoveryPath}.cleanup.${staleToken}`;
+        const cleanupToken = `${token}-cleanup`;
+        if (
+          publishFileExclusive(
+            cleanupPath,
+            lockInfo(cleanupToken),
+            "recovery cleanup lock",
+          )
+        ) {
+          try {
+            const latest = readLockInfo(recoveryPath);
+            if (
+              latest &&
+              lockIsStale(latest) &&
+              latest.info?.token === staleToken
+            ) {
+              try {
+                fs.unlinkSync(recoveryPath);
+              } catch (unlinkError) {
+                if (errorCode(unlinkError) !== "ENOENT") {
+                  throw describeFsError(
+                    "remove stale recovery lock",
+                    recoveryPath,
+                    unlinkError,
+                  );
+                }
+              }
+            }
+          } finally {
+            releaseOwnedFile(
+              cleanupPath,
+              cleanupToken,
+              onWarning,
+              "recovery cleanup lock",
             );
           }
         }
@@ -214,26 +301,9 @@ function recoverStaleLock({
     return false;
   }
 
-  let guardWritten = false;
   try {
-    try {
-      fs.writeFileSync(
-        fd,
-        JSON.stringify({
-          pid: process.pid,
-          token,
-          startedAt: new Date().toISOString(),
-        }),
-      );
-      fs.closeSync(fd);
-      fd = undefined;
-      guardWritten = true;
-    } catch (error) {
-      throw describeFsError("initialize recovery lock", recoveryPath, error);
-    }
-
     const latest = readLockInfo(lockPath);
-    if (latest && lockIsStale(latest, Date.now(), staleMs)) {
+    if (latest && lockIsStale(latest)) {
       try {
         fs.unlinkSync(lockPath);
       } catch (unlinkError) {
@@ -244,35 +314,7 @@ function recoverStaleLock({
     }
     return true;
   } finally {
-    if (fd !== undefined) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // The original lock error is more useful than a close failure.
-      }
-    }
-    if (guardWritten) {
-      try {
-        const current = JSON.parse(fs.readFileSync(recoveryPath, "utf8"));
-        if (current?.token === token) fs.unlinkSync(recoveryPath);
-      } catch (error) {
-        if (errorCode(error) !== "ENOENT") {
-          onWarning(
-            `could not release recovery lock ${recoveryPath}: ${error.message}`,
-          );
-        }
-      }
-    } else {
-      try {
-        fs.unlinkSync(recoveryPath);
-      } catch (error) {
-        if (errorCode(error) !== "ENOENT") {
-          onWarning(
-            `could not clean up recovery lock ${recoveryPath}: ${error.message}`,
-          );
-        }
-      }
-    }
+    releaseOwnedFile(recoveryPath, token, onWarning, "recovery lock");
   }
 }
 
@@ -280,91 +322,38 @@ function recoverStaleLock({
 // The lock is only held for the metadata update, never while tests run.
 export async function withFileLock(lockPath, fn, options = {}) {
   const timeoutMs = options.timeoutMs ?? LOCK_TIMEOUT_MS;
-  const staleMs = options.staleMs ?? STALE_LOCK_MS;
   const onWarning =
     options.onWarning ??
     ((message) => console.warn(`test:changed: warning: ${message}`));
-  ensureDir(path.dirname(lockPath), "lock directory");
   const token = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const info = lockInfo(token);
   const deadline = Date.now() + timeoutMs;
   const recoveryPath = `${lockPath}.recovery`;
 
   while (true) {
-    let fd;
-    try {
-      fd = fs.openSync(lockPath, "wx", 0o600);
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST") {
-        throw describeFsError("create lock", lockPath, error);
+    if (publishFileExclusive(lockPath, info, "lock")) break;
+    const lock = readLockInfo(lockPath);
+    if (lock === null) continue;
+    if (lockIsStale(lock)) {
+      if (recoverStaleLock({ lockPath, recoveryPath, token, onWarning })) {
+        continue;
       }
-      const lock = readLockInfo(lockPath);
-      if (lock === null) continue;
-      if (lockIsStale(lock, Date.now(), staleMs)) {
-        if (
-          recoverStaleLock({
-            lockPath,
-            recoveryPath,
-            staleMs,
-            token,
-            onWarning,
-          })
-        ) {
-          continue;
-        }
-      }
-      if (Date.now() >= deadline) {
-        const owner = lock.info
-          ? `pid ${lock.info.pid}, started ${lock.info.startedAt ?? "unknown"}`
-          : "unknown owner";
-        throw new RunnerError(
-          `test:changed could not acquire ${lockPath} within ${timeoutMs} ms (${owner}). Remove it only if that process is no longer running.`,
-        );
-      }
-      await sleep(LOCK_RETRY_MS);
-      continue;
     }
-
-    try {
-      fs.writeFileSync(
-        fd,
-        JSON.stringify({
-          pid: process.pid,
-          token,
-          startedAt: new Date().toISOString(),
-        }),
+    if (Date.now() >= deadline) {
+      const owner = lock.info
+        ? `pid ${lock.info.pid}, started ${lock.info.startedAt ?? "unknown"}`
+        : "unknown owner";
+      throw new RunnerError(
+        `test:changed could not acquire ${lockPath} within ${timeoutMs} ms (${owner}). Remove it only if that process is no longer running.`,
       );
-      fs.closeSync(fd);
-      fd = undefined;
-    } catch (error) {
-      // Close before removing so cleanup also works on Windows.
-      if (fd !== undefined) {
-        try {
-          fs.closeSync(fd);
-        } catch {
-          // The initialization error is the one worth reporting.
-        }
-        fd = undefined;
-      }
-      try {
-        fs.unlinkSync(lockPath);
-      } catch {
-        // Best effort: the original lock write error is what matters.
-      }
-      throw describeFsError("initialize lock", lockPath, error);
     }
+    await sleep(LOCK_RETRY_MS);
+  }
 
-    try {
-      return await fn();
-    } finally {
-      try {
-        const current = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-        if (current?.token === token) fs.unlinkSync(lockPath);
-      } catch (error) {
-        if (errorCode(error) !== "ENOENT") {
-          onWarning(`could not release lock ${lockPath}: ${error.message}`);
-        }
-      }
-    }
+  try {
+    return await fn();
+  } finally {
+    releaseOwnedFile(lockPath, token, onWarning, "lock");
   }
 }
 

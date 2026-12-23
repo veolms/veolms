@@ -124,36 +124,41 @@ function stopTree(child) {
 async function clearFamily(child) {
   const record = families.get(child);
   if (!record) return;
-  families.delete(child);
   if (record.forceTimer) clearTimeout(record.forceTimer);
-  if (record.windows || IS_WINDOWS) {
-    // taskkill /T /F already ran while the child was known to be live. Do not
-    // reuse its pid after close: Windows may already have assigned it elsewhere.
-    return;
-  }
-  const left = () => aliveMembers(record);
-  for (const member of left()) signalProcess(member.pid, "SIGINT");
-  const end = Date.now() + LEFTOVER_MS;
-  while (left().length > 0 && Date.now() < end) await sleep(200);
-  for (const member of left()) signalProcess(member.pid, "SIGKILL");
-  const current = listProcesses();
-  for (const member of aliveMembers(record, current))
-    signalProcess(member.pid, "SIGKILL");
-  // Signal the whole group when the recorded leader's start time matches or it
-  // is gone without a replacement. If process inspection is unavailable, still
-  // fall back to signaling the group we started; kill(-pid) is harmless once
-  // the group no longer exists, and a reused PID with a live replacement is
-  // never mistaken for our leader.
-  const currentLeader = current.find((entry) => entry.pid === child.pid);
-  const sameLeader =
-    !currentLeader ||
-    Boolean(
-      record.leader?.started &&
-      currentLeader.started &&
-      record.leader.started === currentLeader.started,
-    );
-  if (current.length === 0 || sameLeader) {
-    signalProcessGroup(child.pid, "SIGKILL");
+  try {
+    if (record.windows || IS_WINDOWS) {
+      // taskkill /T /F already ran while the child was known to be live. Do not
+      // reuse its pid after close: Windows may already have assigned it elsewhere.
+      return;
+    }
+    const left = () => aliveMembers(record);
+    for (const member of left()) signalProcess(member.pid, "SIGINT");
+    const end = Date.now() + LEFTOVER_MS;
+    while (left().length > 0 && Date.now() < end) await sleep(200);
+    for (const member of left()) signalProcess(member.pid, "SIGKILL");
+    const current = listProcesses();
+    for (const member of aliveMembers(record, current))
+      signalProcess(member.pid, "SIGKILL");
+    // Signal the whole group when the recorded leader's start time matches or it
+    // is gone without a replacement. If process inspection is unavailable, still
+    // fall back to signaling the group we started; kill(-pid) is harmless once
+    // the group no longer exists, and a reused PID with a live replacement is
+    // never mistaken for our leader.
+    const currentLeader = current.find((entry) => entry.pid === child.pid);
+    const sameLeader =
+      !currentLeader ||
+      Boolean(
+        record.leader?.started &&
+        currentLeader.started &&
+        record.leader.started === currentLeader.started,
+      );
+    if (current.length === 0 || sameLeader) {
+      signalProcessGroup(child.pid, "SIGKILL");
+    }
+  } finally {
+    // Keep the family visible until cleanup finishes so a second signal can
+    // still force-kill descendants after the leader has exited.
+    families.delete(child);
   }
 }
 
