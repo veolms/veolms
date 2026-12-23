@@ -30,7 +30,7 @@ export function SegmentedChoice<Value extends string>({
 }) {
   const labelId = useId();
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="relative flex min-w-0 items-center gap-2">
       <span
         id={labelId}
         className={

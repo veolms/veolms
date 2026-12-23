@@ -28,6 +28,7 @@ export function MarketingPreview({
   testPending = false,
   testDisabled = false,
   testMessage,
+  compact = false,
 }: {
   subject: string;
   preheader: string;
@@ -38,6 +39,8 @@ export function MarketingPreview({
   testPending?: boolean;
   testDisabled?: boolean;
   testMessage?: string | null;
+  /** In a dialog, beside a list. */
+  compact?: boolean;
 }) {
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [input, setInput] = useState({
@@ -79,9 +82,6 @@ export function MarketingPreview({
           <h2 className="m-0 text-[15px] font-bold tracking-tight text-(--text)">
             Preview
           </h2>
-          <p className="m-0 text-[12px] text-(--muted)">
-            Exactly what students get.
-          </p>
         </div>
         <div
           role="tablist"
@@ -136,10 +136,12 @@ export function MarketingPreview({
               title="Email preview"
               srcDoc={preview.data.html}
               sandbox=""
-              className={`block w-full border-0 ${device === "phone" ? "h-[620px]" : "h-[640px]"}`}
+              className={`block w-full border-0 ${compact ? "h-[38dvh]" : "h-[640px]"}`}
             />
           ) : (
-            <div className="grid h-[420px] place-items-center text-[13px] text-(--muted)">
+            <div
+              className={`grid place-items-center text-[13px] text-(--muted) ${compact ? "h-[38dvh]" : "h-[640px]"}`}
+            >
               {preview.isError
                 ? "The preview couldn't load. It will try again."
                 : "Loading preview…"}

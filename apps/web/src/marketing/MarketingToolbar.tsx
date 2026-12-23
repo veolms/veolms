@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { FilterChips } from "../components/FilterChips";
 import type { NavigateTo } from "../routing/navigation";
 import {
+  EMAIL_TEMPLATES_PATH,
   MARKETING_AUTOMATIONS_PATH,
   MARKETING_PATH,
   leadsPathOf,
@@ -27,6 +28,7 @@ const SECTIONS: Record<
       label: "Automations",
       path: MARKETING_AUTOMATIONS_PATH,
     },
+    { id: "templates", label: "Templates", path: EMAIL_TEMPLATES_PATH },
     { id: "leads", label: "Leads", path: leadsPathOf("email") },
   ],
   whatsapp: [
