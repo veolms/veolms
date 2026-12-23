@@ -4,6 +4,13 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { isChunkLoadError, reloadOnceForNewBuild } from "../lib/chunk-reload";
 
+/** The recording's engine, Shaka included (otherwise fetched on first load). */
+export async function loadRecordingPlayer() {
+  const engine = await import("./workshopRecordingEngine");
+  await engine.defaultShakaRuntimeLoader();
+  return engine;
+}
+
 /**
  * A session's recording, playing in a 16:9 frame above the session list.
  * The stream and its tokens come from the workshop's own playback routes,
@@ -30,7 +37,7 @@ export function WorkshopRecordingPlayer({
 
     let engine: VideoEngine | undefined;
     let cancelled = false;
-    void import("./workshopRecordingEngine")
+    void loadRecordingPlayer()
       // Closed already: loading now would put a second engine on the video.
       .then(({ loadWorkshopRecording }) =>
         cancelled
