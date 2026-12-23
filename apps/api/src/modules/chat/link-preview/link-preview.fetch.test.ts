@@ -52,6 +52,10 @@ const server = http.createServer((request, response) => {
     html(" ".repeat(256 * 1024) + page("<title>Too far</title>"));
   } else if (path === "/hostile") {
     html("<meta ".repeat(40_000) + "<title".repeat(1_000) + ">");
+  } else if (path === "/switch") {
+    // Takes the socket to another protocol nobody asked for.
+    response.writeHead(101, { connection: "Upgrade", upgrade: "other" });
+    response.end();
   } else if (path !== "/silent") {
     response.writeHead(404);
     response.end();
@@ -187,6 +191,14 @@ void test("a hostile page is parsed in one pass", async () => {
   assert.equal(await preview("/hostile"), null);
   assert.ok(performance.now() - started < 2_000);
 });
+
+void test(
+  "a server that switches protocols is given up on",
+  { timeout: 8_000 },
+  async () => {
+    assert.equal(await preview("/switch"), null);
+  },
+);
 
 void test("a server that never answers is given up on", async () => {
   const started = performance.now();
