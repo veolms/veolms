@@ -24,6 +24,8 @@ import {
 
 /** While a message is sending, its numbers refresh on their own. */
 const SENDING_REFRESH_MS = 5_000;
+/** While Meta is checking a template, its result shows without a reload. */
+const REVIEW_REFRESH_MS = 10_000;
 const firstCursor: string | null = null;
 
 export function useWhatsAppStatus() {
@@ -45,6 +47,12 @@ export function useWhatsAppTemplates(
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.templates.some((template) => template.status === "pending"),
+      )
+        ? REVIEW_REFRESH_MS
+        : false,
   });
 }
 
@@ -53,6 +61,8 @@ export function useWhatsAppTemplate(id: string | null) {
     queryKey: keys.template(id ?? ""),
     queryFn: () => service.template(id!),
     enabled: Boolean(id),
+    refetchInterval: (query) =>
+      query.state.data?.status === "pending" ? REVIEW_REFRESH_MS : false,
   });
 }
 
