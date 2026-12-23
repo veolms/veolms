@@ -83,7 +83,10 @@ test("a quiz whose own attempts did not load starts no new try", async ({
 
   await page.unroute(ownList);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(result(page)).toBeVisible();
+  // The first try is there again, and the second waits for the learner.
+  await expect(
+    page.getByRole("button", { name: "Start attempt 2" }),
+  ).toBeVisible();
   expect(starts).toEqual([]);
 });
 

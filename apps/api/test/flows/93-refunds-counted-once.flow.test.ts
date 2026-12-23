@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { clearAllCaches } from "@veolms/api-core";
+
 import {
   type FlowClient,
   signedInAdmin,
@@ -61,6 +63,8 @@ interface RevenueAnswer {
 
 /** What staff read as kept and refunded, on Home and on Analytics. */
 async function totals() {
+  // Analytics answers are kept for 30 seconds.
+  clearAllCaches();
   const home = await read<{ revenue: { value: number } }>(
     admin,
     "/v1/analytics/dashboard",
