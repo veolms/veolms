@@ -151,7 +151,6 @@ function CardFields({
         <ButtonList
           onCard
           kind={draft.kind}
-          format={draft.parameterFormat}
           path={`cards.${index}.buttons`}
           buttons={card.buttons}
           onChange={(buttons) =>

@@ -2,7 +2,6 @@ import {
   WHATSAPP_TEMPLATE_LIMITS as LIMITS,
   whatsAppVariableNames,
   type WhatsAppButton,
-  type WhatsAppParameterFormat,
 } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 
@@ -161,7 +160,6 @@ export function ButtonFields({
   path,
   labelMax,
   codeMax,
-  format,
   kindLabel,
   kindValue,
   kindOptions,
@@ -173,7 +171,6 @@ export function ButtonFields({
   path: string;
   labelMax: number;
   codeMax: number;
-  format: WhatsAppParameterFormat;
   /** "Type" of a quick reply, "Type of action" of the others. */
   kindLabel: string;
   kindValue: string;
@@ -183,7 +180,9 @@ export function ButtonFields({
 }) {
   const id = `whatsapp-${path}`;
   const url = button.type === "url" ? button : null;
-  const dynamic = url ? whatsAppVariableNames(url.url).length > 0 : false;
+  const dynamic = url
+    ? !url.tracked && whatsAppVariableNames(url.url).length > 0
+    : false;
   return (
     <div className="@container min-w-0">
       <div className="flex min-w-0 flex-wrap items-start gap-2.5">
@@ -262,7 +261,7 @@ export function ButtonFields({
                 info={
                   <InfoHint
                     about="the URL type"
-                    text="Static opens the same page every time. Dynamic ends in a variable you fill in when you send."
+                    text="Tracked opens the page you choose when you send, and counts the clicks. Static opens the same page every time. Dynamic ends in a variable you fill in when you send."
                   />
                 }
               >
@@ -271,42 +270,52 @@ export function ButtonFields({
               <Select
                 id={`${id}-url-type`}
                 label="URL type"
-                value={dynamic ? "dynamic" : "static"}
+                value={url.tracked ? "tracked" : dynamic ? "dynamic" : "static"}
                 options={[
+                  ["tracked", "Tracked"],
                   ["static", "Static"],
                   ["dynamic", "Dynamic"],
                 ]}
                 onChange={(next) => {
-                  const base = url.url.replace(/\{\{[^{}]*\}\}/gu, "");
-                  const variable = format === "named" ? "{{link}}" : "{{1}}";
+                  const base = url.tracked
+                    ? ""
+                    : url.url.replace(/\{\{[^{}]*\}\}/gu, "");
                   onChange({
                     ...url,
-                    url: next === "dynamic" ? `${base}${variable}` : base,
+                    tracked: next === "tracked" || undefined,
+                    // Meta numbers a link's variable, also with names.
+                    url: next === "dynamic" ? `${base}{{1}}` : base,
                     sample: next === "dynamic" ? url.sample : undefined,
                   });
                 }}
               />
             </div>
-            <Cell
-              path={`${path}.url`}
-              id={`${id}-url`}
-              label="Website URL"
-              className={`${cellClass} grow-2 @lg:min-w-56`}
-            >
-              {(aria) => (
-                <CountedInput
-                  {...aria}
-                  id={`${id}-url`}
-                  type="url"
-                  value={url.url}
-                  max={LIMITS.buttonUrl}
-                  placeholder="https://www.example.com"
-                  onChange={(event) =>
-                    onChange({ ...url, url: event.target.value })
-                  }
-                />
-              )}
-            </Cell>
+            {url.tracked ? (
+              <p className="m-0 min-w-0 basis-full text-[13px] text-(--muted)">
+                You choose the page when you send. Clicks are counted.
+              </p>
+            ) : (
+              <Cell
+                path={`${path}.url`}
+                id={`${id}-url`}
+                label="Website URL"
+                className={`${cellClass} grow-2 @lg:min-w-56`}
+              >
+                {(aria) => (
+                  <CountedInput
+                    {...aria}
+                    id={`${id}-url`}
+                    type="url"
+                    value={url.url}
+                    max={LIMITS.buttonUrl}
+                    placeholder="https://www.example.com"
+                    onChange={(event) =>
+                      onChange({ ...url, url: event.target.value })
+                    }
+                  />
+                )}
+              </Cell>
+            )}
             {dynamic ? (
               <Cell
                 path={`${path}.sample`}

@@ -4,6 +4,7 @@ import type {
 } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
+import { getApiError } from "../../../lib/api-error";
 import { useAutosync } from "../../../lib/autosync";
 import {
   useCreateWhatsAppTemplate,
@@ -11,6 +12,9 @@ import {
   useUpdateWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
 import { blankDraft } from "./templateDraft";
+
+const nameKey = (draft: WhatsAppTemplateDraft) =>
+  `${draft.name} ${draft.language}`;
 
 interface FormValue {
   /** Null until a new template is first saved. */
@@ -32,8 +36,24 @@ export function useTemplateForm(
   const update = useUpdateWhatsAppTemplate();
   const submit = useSubmitWhatsAppTemplate();
   const savedId = useRef<string | null>(template?.id ?? null);
+  /** The name and language the server said another template has. */
+  const taken = useRef<string | null>(null);
   // What the server had on opening: its later copies never replace typing.
   const [serverDraft] = useState(() => template?.draft ?? blankDraft());
+
+  async function noticeTaken<T>(
+    draft: WhatsAppTemplateDraft,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (getApiError(error).code === "WHATSAPP_TEMPLATE_NAME_TAKEN") {
+        taken.current = nameKey(draft);
+      }
+      throw error;
+    }
+  }
 
   const autosync = useAutosync<FormValue, string>({
     key: {
@@ -48,9 +68,11 @@ export function useTemplateForm(
     validate: ({ id }) => ready || Boolean(id ?? savedId.current),
     sync: async ({ id, draft }) => {
       const known = id ?? savedId.current;
-      const saved = known
-        ? await update.mutateAsync({ id: known, draft })
-        : await create.mutateAsync(draft);
+      const saved = await noticeTaken(draft, () =>
+        known
+          ? update.mutateAsync({ id: known, draft })
+          : create.mutateAsync(draft),
+      );
       savedId.current = saved.id;
       return saved.id;
     },
@@ -78,7 +100,8 @@ export function useTemplateForm(
       id = (await create.mutateAsync(draft)).id;
       savedId.current = id;
     }
-    return submit.mutateAsync({ id, draft });
+    const known = id;
+    return noticeTaken(draft, () => submit.mutateAsync({ id: known, draft }));
   }
 
   return {
@@ -93,6 +116,8 @@ export function useTemplateForm(
     /** Forgets what was typed, for "Discard". */
     discard: autosync.discard,
     isSaved: savedId.current !== null,
+    /** Whether another template has this name in this language. */
+    isNameTaken: () => taken.current === nameKey(draft),
     /** The draft's id once it has one, also right after a save. */
     savedId: () => savedId.current,
   };

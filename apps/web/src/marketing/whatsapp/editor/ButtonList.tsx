@@ -2,7 +2,6 @@ import {
   WHATSAPP_TEMPLATE_LIMITS as LIMITS,
   regroupWhatsAppButtons,
   type WhatsAppButton,
-  type WhatsAppParameterFormat,
   type WhatsAppTemplateKind,
 } from "@veolms/contracts";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
@@ -34,7 +33,6 @@ export const removeClass =
 interface ButtonListProps {
   buttons: readonly WhatsAppButton[];
   kind: WhatsAppTemplateKind;
-  format: WhatsAppParameterFormat;
   /** "buttons" or "cards.1.buttons". */
   path: string;
   onCard?: boolean;
@@ -47,7 +45,6 @@ function ButtonGroup({
   places,
   buttons,
   kind,
-  format,
   path,
   onCard = false,
   onChange,
@@ -150,7 +147,6 @@ function ButtonGroup({
                 <ButtonFields
                   button={button}
                   path={`${path}.${place}`}
-                  format={format}
                   labelMax={onCard ? LIMITS.cardButtonText : LIMITS.buttonText}
                   codeMax={
                     kind === "limited_time_offer"

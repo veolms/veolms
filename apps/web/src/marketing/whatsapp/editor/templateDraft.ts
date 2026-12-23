@@ -71,7 +71,7 @@ export function newButton(
         ? { type, text: "Stop promotions", optOut: true }
         : { type, text: "Quick reply" };
     case "url":
-      return { type, text: "Visit website", url: "" };
+      return { type, text: "Visit website", url: "", tracked: true };
     case "phone":
       return { type, text: "Call phone number", phoneNumber: "" };
     case "whatsapp_call":
@@ -80,6 +80,16 @@ export function newButton(
       return { type, sample: "" };
   }
 }
+
+/** A ready example's links are chosen when a campaign is sent. */
+export const fromExample = (
+  example: WhatsAppTemplateDraft,
+): WhatsAppTemplateDraft => ({
+  ...example,
+  buttons: example.buttons.map((button) =>
+    button.type === "url" ? { ...button, url: "", tracked: true } : button,
+  ),
+});
 
 /** The same button as another type; words the creator wrote are kept. */
 export function changeButtonType(

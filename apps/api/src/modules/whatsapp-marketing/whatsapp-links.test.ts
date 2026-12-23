@@ -15,14 +15,14 @@ const claims: LinkClaims = {
   place: 2,
 };
 
-test("a link token names one person's row and button", () => {
+await test("a link token names one person's row and button", () => {
   const token = createLinkToken(claims, "secret");
   assert.equal(token.length, 40);
   assert.match(token, /^[\w-]+$/u);
   assert.deepEqual(readLinkToken(token, "secret"), claims);
 });
 
-test("a token that was changed or signed elsewhere is refused", () => {
+await test("a token that was changed or signed elsewhere is refused", () => {
   const token = createLinkToken(claims, "secret");
   assert.equal(readLinkToken(token, "another secret"), null);
   assert.equal(readLinkToken(`_${token.slice(1)}`, "secret"), null);
@@ -30,7 +30,7 @@ test("a token that was changed or signed elsewhere is refused", () => {
   assert.equal(readLinkToken("not a token", "secret"), null);
 });
 
-test("every button has its own place", () => {
+await test("every button has its own place", () => {
   assert.deepEqual(
     ["button.0", "button.9", "card.0.button.0", "card.9.button.1"].map((key) =>
       linkKey(linkPlace(key)),

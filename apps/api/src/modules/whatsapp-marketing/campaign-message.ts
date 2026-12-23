@@ -57,6 +57,13 @@ export function campaignProblem(
     (link) => !variables.links?.[link.key],
   );
   if (loose) return `Choose where “${loose.text}” goes.`;
+  // The template's own code is an example made for Meta's review.
+  if (
+    draft.buttons.some((button) => button.type === "copy_code") &&
+    !variables.values[WHATSAPP_COPY_CODE_KEY]
+  ) {
+    return "Choose the offer code.";
+  }
   if (isMedia(draft.header.type)) {
     if (variables.headerMediaId && headerFile?.kind !== draft.header.type) {
       return "Upload the header file again.";

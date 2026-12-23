@@ -44,6 +44,7 @@ import { ProblemsContext, focusField } from "./problems";
 import { SetUpStep } from "./SetUpStep";
 import { StepLine, type EditorStep } from "./StepLine";
 import { SubmitStep } from "./SubmitStep";
+import { fromExample } from "./templateDraft";
 import {
   TEMPLATE_TYPES,
   WHATSAPP_MANAGER_URL,
@@ -78,19 +79,33 @@ export function WhatsAppTemplateEditor({
   const remove = useDeleteWhatsAppTemplate();
   const inMessage = useUseInMessage({ onNavigatePage, setNotice });
 
-  const problems = useMemo(() => whatsAppTemplateProblems(draft), [draft]);
+  const nameTaken = form.isNameTaken();
+  const problems = useMemo(() => {
+    const found = whatsAppTemplateProblems(draft);
+    return nameTaken
+      ? [
+          ...found,
+          {
+            field: "name",
+            severity: "error" as const,
+            message: "Another template has this name in this language.",
+          },
+        ]
+      : found;
+  }, [draft, nameTaken]);
   const errors = problems.filter((problem) => problem.severity === "error");
   const context = useMemo(
     () => ({
       problems,
-      touched,
+      // Said at once: until it changes, nothing here can be saved.
+      touched: nameTaken ? new Set(touched).add("name") : touched,
       showAll,
       touch: (field: string) =>
         setTouched((current) =>
           current.has(field) ? current : new Set(current).add(field),
         ),
     }),
-    [problems, touched, showAll],
+    [problems, touched, showAll, nameTaken],
   );
 
   const patch = (changes: Partial<WhatsAppTemplateDraft>) =>
@@ -113,21 +128,17 @@ export function WhatsAppTemplateEditor({
     if (next === 2) requestAnimationFrame(() => void form.flush());
   }
 
-  function showFirstProblem() {
-    const first = errors[0];
-    if (!first) return;
+  function showProblem(field: string) {
     setShowAll(true);
-    const cardIndex = /^(?:cards|samples\.card)\.(\d+)/u.exec(first.field)?.[1];
+    const cardIndex = /^(?:cards|samples\.card)\.(\d+)/u.exec(field)?.[1];
     if (cardIndex) setCard(Number(cardIndex));
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => focusField(first.field)),
-    );
+    requestAnimationFrame(() => requestAnimationFrame(() => focusField(field)));
   }
 
   async function submit() {
     setFailure("");
-    if (errors.length) {
-      showFirstProblem();
+    if (errors[0]) {
+      showProblem(errors[0].field);
       return;
     }
     try {
@@ -135,7 +146,8 @@ export function WhatsAppTemplateEditor({
       setSentId(saved.id);
       goTo(3);
     } catch (error) {
-      setFailure(getApiError(error).message);
+      if (form.isNameTaken()) showProblem("name");
+      else setFailure(getApiError(error).message);
     }
   }
 
@@ -201,7 +213,10 @@ export function WhatsAppTemplateEditor({
           <NoticeBanner>
             {noEditsLeft
               ? "This template has no edits left for now. Meta allows 1 a day and 10 in 30 days."
-              : `Edits left: ${editsLeft.today} today, ${editsLeft.month} in these 30 days. Changes are sent only when you submit.`}
+              : `Edits left: ${editsLeft.today} today, ${editsLeft.month} in these 30 days.`}
+            {template?.inUse
+              ? ` ${template.inUse === 1 ? "1 campaign uses" : `${template.inUse} campaigns use`} it and will wait while Meta checks your changes.`
+              : ""}
           </NoticeBanner>
         ) : null}
         {step < 3 &&
@@ -222,7 +237,7 @@ export function WhatsAppTemplateEditor({
                 onType={(next) => setElsewhere(next.kind ? null : next)}
                 onExample={(example) => {
                   setDraft({
-                    ...example,
+                    ...fromExample(example),
                     name: draft.name || example.name,
                     language: draft.language,
                   });
@@ -260,7 +275,6 @@ export function WhatsAppTemplateEditor({
                       >
                         <ButtonList
                           kind={draft.kind}
-                          format={draft.parameterFormat}
                           path="buttons"
                           buttons={draft.buttons}
                           onChange={(buttons) => patch({ buttons })}
@@ -301,13 +315,18 @@ export function WhatsAppTemplateEditor({
           )}
         </div>
 
-        {failure ? <ErrorBanner>{failure}</ErrorBanner> : null}
         <footer
           className={cn(
             "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
             dividerClass,
           )}
         >
+          {/* In the bar, which covers the end of the page. */}
+          {failure ? (
+            <div className="basis-full">
+              <ErrorBanner>{failure}</ErrorBanner>
+            </div>
+          ) : null}
           {step === 3 ? (
             <>
               <Button
@@ -331,7 +350,7 @@ export function WhatsAppTemplateEditor({
                   disabled={inMessage.isPending}
                   onClick={() => inMessage.start(result)}
                 >
-                  Use in a message
+                  Use in a campaign
                 </Button>
               ) : null}
               <Button onClick={toList}>Done</Button>

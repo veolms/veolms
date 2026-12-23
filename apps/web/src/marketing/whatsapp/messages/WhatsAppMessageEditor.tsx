@@ -126,7 +126,7 @@ export function WhatsAppMessageEditor({
     validate: (draft) =>
       draft.name.trim()
         ? true
-        : { valid: false, message: "Name the message to save it" },
+        : { valid: false, message: "Name the campaign to save it" },
     sync: (draft) =>
       update.mutateAsync({ id: message.id, body: bodyOf(draft) }),
     onSynced: (_saved, submitted) => submitted,
@@ -157,7 +157,7 @@ export function WhatsAppMessageEditor({
 
   const templateActive = template.data?.status === "approved";
   const problems = [
-    ...(form.name.trim() ? [] : ["Name the message."]),
+    ...(form.name.trim() ? [] : ["Name the campaign."]),
     ...(template.data && !templateActive
       ? ["This template is not active. Choose another one."]
       : []),
@@ -216,7 +216,7 @@ export function WhatsAppMessageEditor({
       <header className={cn("grid gap-4 border-b pb-4", dividerClass)}>
         <PageHeading
           id="whatsapp-message-title"
-          title={form.name || "Untitled message"}
+          title={form.name || "Untitled campaign"}
           onNavigateBack={() => onNavigatePage?.(WHATSAPP_PATH)}
           copyClassName="min-w-0 break-words"
         />
@@ -280,7 +280,7 @@ export function WhatsAppMessageEditor({
 
       <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.6fr)]">
         <div className="grid min-w-0 gap-5">
-          <EditorCard title="Message">
+          <EditorCard title="Campaign">
             <div className="min-w-0">
               <FieldLabel
                 htmlFor="whatsapp-message-name"

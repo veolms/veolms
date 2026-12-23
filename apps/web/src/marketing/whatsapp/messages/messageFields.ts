@@ -1,8 +1,12 @@
 import {
   WHATSAPP_COPY_CODE_KEY,
+  whatsAppLinkTargetSchema,
+  whatsAppTrackedLinks,
   whatsAppVariables,
   type WhatsAppCampaignVariables,
+  type WhatsAppLinkTarget,
   type WhatsAppTemplateDraft,
+  type WhatsAppTrackedLink,
   type WhatsAppVariable,
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
@@ -16,9 +20,48 @@ export interface LocationFields {
   address: string;
 }
 
+/** Where a tracked button goes, finished or not. */
+export interface LinkFields {
+  to: WhatsAppLinkTarget["to"];
+  /** The course or live session. */
+  itemId: string;
+  checkout: boolean;
+  url: string;
+}
+
+export const NEW_LINK: LinkFields = {
+  to: "course",
+  itemId: "",
+  checkout: false,
+  url: "",
+};
+
+const linkFieldsFrom = (target: WhatsAppLinkTarget): LinkFields =>
+  target.to === "course"
+    ? { ...NEW_LINK, itemId: target.courseId, checkout: target.checkout }
+    : target.to === "workshop"
+      ? { ...NEW_LINK, to: "workshop", itemId: target.workshopId }
+      : { ...NEW_LINK, to: "address", url: target.url };
+
+/** The target the API takes, or undefined while something is missing. */
+export function linkTargetOf(
+  link: LinkFields | undefined,
+): WhatsAppLinkTarget | undefined {
+  if (!link) return undefined;
+  const target =
+    link.to === "course"
+      ? { to: link.to, courseId: link.itemId, checkout: link.checkout }
+      : link.to === "workshop"
+        ? { to: link.to, workshopId: link.itemId }
+        : { to: link.to, url: link.url };
+  return whatsAppLinkTargetSchema.safeParse(target).data;
+}
+
 /** What is typed for a message's template, finished or not. */
 export interface MessageValues {
   values: Record<string, WhatsAppVariableValue>;
+  /** By key, see `whatsAppTrackedLinks`. */
+  links: Record<string, LinkFields>;
   offerExpiresAt: string;
   location: LocationFields;
   headerMediaId: string | undefined;
@@ -30,6 +73,12 @@ export function messageValuesFrom(
   const location = variables.location;
   return {
     values: variables.values,
+    links: Object.fromEntries(
+      Object.entries(variables.links ?? {}).map(([key, target]) => [
+        key,
+        linkFieldsFrom(target),
+      ]),
+    ),
     offerExpiresAt: variables.offerExpiresAt ?? "",
     headerMediaId: variables.headerMediaId,
     location: {
@@ -77,21 +126,35 @@ export function campaignVariablesOf(
         isValueComplete(value),
       ),
     ),
+    links: Object.fromEntries(
+      Object.entries(typed.links).flatMap(([key, link]) => {
+        const target = linkTargetOf(link);
+        return target ? [[key, target]] : [];
+      }),
+    ),
     offerExpiresAt: typed.offerExpiresAt || undefined,
     location: locationOf(typed.location),
     headerMediaId: typed.headerMediaId,
   };
 }
 
+/** "Card 2 · " for a part of a card. */
+function cardPrefix(key: string): string {
+  const card = /^card\.(\d+)\./u.exec(key)?.[1];
+  return card ? `Card ${Number(card) + 1} · ` : "";
+}
+
+export const linkTitle = (link: WhatsAppTrackedLink) =>
+  `${cardPrefix(link.key)}“${link.text}” opens`;
+
 export function variableTitle(variable: WhatsAppVariable): string {
-  const card = /^card\.(\d+)\./u.exec(variable.key)?.[1];
   const place =
     variable.part === "header"
       ? "Header"
       : variable.part === "url"
         ? "Website button"
         : "Message";
-  return `${card ? `Card ${Number(card) + 1} · ` : ""}${place} {{${variable.name}}}`;
+  return `${cardPrefix(variable.key)}${place} {{${variable.name}}}`;
 }
 
 /** The obvious choice for a variable whose name says what it is. */
@@ -112,6 +175,17 @@ export function suggestedValue(
 export const hasCopyCode = (draft: WhatsAppTemplateDraft) =>
   draft.buttons.some((button) => button.type === "copy_code");
 
+/** A code is sent on its own button, or used by a link to the payment. */
+export const takesOfferCode = (
+  draft: WhatsAppTemplateDraft,
+  typed: MessageValues,
+) =>
+  hasCopyCode(draft) ||
+  whatsAppTrackedLinks(draft).some(({ key }) => {
+    const link = typed.links[key];
+    return link?.to === "course" && link.checkout;
+  });
+
 export const needsOfferEnd = (draft: WhatsAppTemplateDraft) =>
   draft.kind === "limited_time_offer" && Boolean(draft.offer?.hasExpiration);
 
@@ -124,6 +198,15 @@ export function messageProblems(
   const problems = whatsAppVariables(draft)
     .filter((variable) => !isValueComplete(typed.values[variable.key]))
     .map((variable) => `Fill in ${variableTitle(variable)}.`);
+  for (const link of whatsAppTrackedLinks(draft)) {
+    if (!linkTargetOf(typed.links[link.key])) {
+      problems.push(`Choose what ${cardPrefix(link.key)}“${link.text}” opens.`);
+    }
+  }
+  const code = typed.values[WHATSAPP_COPY_CODE_KEY];
+  if (hasCopyCode(draft) && !isValueComplete(code)) {
+    problems.push("Choose the offer code.");
+  }
   if (
     needsOfferEnd(draft) &&
     !(new Date(typed.offerExpiresAt).getTime() > now)

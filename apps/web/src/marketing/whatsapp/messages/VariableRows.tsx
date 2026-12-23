@@ -1,5 +1,6 @@
 import {
   WHATSAPP_COPY_CODE_KEY,
+  whatsAppTrackedLinks,
   whatsAppVariables,
   type WhatsAppTemplateDraft,
   type WhatsAppVariableValue,
@@ -12,9 +13,12 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { FieldLabel } from "../../marketingUi";
+import { LinkRows } from "./LinkRows";
+import { OfferCodeField } from "./OfferCodeField";
 import {
   hasCopyCode,
   needsOfferEnd,
+  takesOfferCode,
   variableTitle,
   type LocationFields,
   type MessageValues,
@@ -126,7 +130,13 @@ export function VariableRows({
     onChange({ values });
   }
 
-  if (!variables.length && !location && !offerEnd && !hasCopyCode(draft)) {
+  if (
+    !variables.length &&
+    !location &&
+    !offerEnd &&
+    !hasCopyCode(draft) &&
+    !whatsAppTrackedLinks(draft).length
+  ) {
     return (
       <p className="m-0 text-[13px] text-(--muted)">
         This template has nothing to fill in.
@@ -144,27 +154,29 @@ export function VariableRows({
           onChange={(value) => set(variable.key, value)}
         />
       ))}
-      {hasCopyCode(draft) ? (
-        <div className="min-w-0">
-          <FieldLabel htmlFor="whatsapp-offer-code" hint="Optional">
-            Offer code
-          </FieldLabel>
-          <input
-            id="whatsapp-offer-code"
-            value={code?.source === "text" ? code.value : ""}
-            maxLength={draft.kind === "limited_time_offer" ? 15 : 20}
-            onChange={(event) =>
-              set(
-                WHATSAPP_COPY_CODE_KEY,
-                event.target.value
-                  ? { source: "text", value: event.target.value }
-                  : undefined,
-              )
-            }
-            placeholder="Without one, the template's example is sent"
-            className={`${fieldClass} w-full`}
-          />
-        </div>
+      <LinkRows
+        draft={draft}
+        links={typed.links}
+        onChange={(links) => onChange({ links })}
+      />
+      {takesOfferCode(draft, typed) ? (
+        <OfferCodeField
+          value={code?.source === "text" ? code.value : ""}
+          max={
+            !hasCopyCode(draft)
+              ? 50
+              : draft.kind === "limited_time_offer"
+                ? 15
+                : 20
+          }
+          required={hasCopyCode(draft)}
+          onChange={(next) =>
+            set(
+              WHATSAPP_COPY_CODE_KEY,
+              next ? { source: "text", value: next } : undefined,
+            )
+          }
+        />
       ) : null}
       {offerEnd ? (
         <div className="min-w-0">
