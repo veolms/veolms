@@ -90,14 +90,20 @@ const publicNetwork: LinkNetwork = {
     ),
 };
 
+/** The host as it is compared: no brackets, and no dot closing the name. */
+function hostOf(url: URL): string {
+  return url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+}
+
 /** Whether the address as written may be fetched; names are checked later. */
 function isAllowedUrl(url: URL, network: LinkNetwork): boolean {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   // "" is the scheme's own port, the only one allowed.
   if (url.port !== "") return false;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const host = hostOf(url);
   if (
     host === "localhost" ||
+    host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal")
   ) {
@@ -214,26 +220,34 @@ function extractTitle(html: string): string | null {
   return decodeHtmlEntities(text.replace(/\s+/g, " ")) || null;
 }
 
-function resolveSafeImageUrl(
+async function resolveSafeImageUrl(
   rawImage: string | null,
   baseUrl: URL,
   network: LinkNetwork,
-): string | null {
+): Promise<string | null> {
   if (!rawImage) return null;
   try {
     // Each reader's browser loads it: held to the same rules as the page.
     const resolved = new URL(rawImage, baseUrl);
-    return isAllowedUrl(resolved, network) ? resolved.toString() : null;
+    if (!isAllowedUrl(resolved, network)) return null;
+    const host = hostOf(resolved);
+    // A name with a private address is not handed on either. The page's own
+    // was checked when it was connected to.
+    if (!isIP(host) && host !== hostOf(baseUrl)) {
+      const records = await network.resolve(host);
+      if (records.some((r) => network.isBlocked(r.address))) return null;
+    }
+    return resolved.toString();
   } catch {
     return null;
   }
 }
 
-function parsePreview(
+async function parsePreview(
   html: string,
   url: URL,
   network: LinkNetwork,
-): LinkPreviewData | null {
+): Promise<LinkPreviewData | null> {
   const tags = metaTags(html);
   const title =
     extractMeta(tags, ["og:title", "twitter:title"]) ?? extractTitle(html);
@@ -244,7 +258,7 @@ function parsePreview(
   ]);
   const siteName =
     extractMeta(tags, ["og:site_name"]) ?? url.hostname.replace(/^www\./i, "");
-  const imageUrl = resolveSafeImageUrl(
+  const imageUrl = await resolveSafeImageUrl(
     extractMeta(tags, ["og:image", "twitter:image", "twitter:image:src"]),
     url,
     network,
@@ -304,7 +318,7 @@ export async function fetchLinkPreview(
         response.destroy();
         return null;
       }
-      return parsePreview(await readLimitedText(response), url, network);
+      return await parsePreview(await readLimitedText(response), url, network);
     }
     return null;
   } catch {
