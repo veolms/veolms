@@ -17,6 +17,11 @@ export const codingKeys = {
       : ([...codingKeys.all, "solution", assignmentId] as const),
   submissions: (assignmentId: string) =>
     [...codingKeys.all, "submissions", assignmentId] as const,
+  /** One submit, read by its attempt id; `attempts` is the prefix for one lab. */
+  attempts: (assignmentId: string) =>
+    [...codingKeys.all, "attempt", assignmentId] as const,
+  attempt: (assignmentId: string, attemptId: string) =>
+    [...codingKeys.attempts(assignmentId), attemptId] as const,
   stats: (courseId: string | null) =>
     [...codingKeys.all, "stats", courseId ?? "all"] as const,
   practiceCourses: () => [...codingKeys.all, "practice-courses"] as const,

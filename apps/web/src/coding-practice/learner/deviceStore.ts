@@ -102,21 +102,62 @@ export function clearDeviceDraft(assignmentId: string) {
   writeIndex(readIndex().filter((entry) => entry.id !== assignmentId));
 }
 
-/** A submit the server has not confirmed; sent again when the lesson opens. */
-export function readPendingSubmit(assignmentId: string) {
-  return readJson<SubmitCodingRequest>(SUBMIT_PREFIX + assignmentId);
+/**
+ * A submit the server has not confirmed; sent again when the lesson opens.
+ * Kept per account, so on a shared computer one learner's code is never sent
+ * as another's. Nothing is read or kept without a known account.
+ */
+const submitKey = (userId: string, assignmentId: string) =>
+  `${SUBMIT_PREFIX}${userId}:${assignmentId}`;
+
+export function readPendingSubmit(
+  userId: string | null | undefined,
+  assignmentId: string,
+) {
+  return userId
+    ? readJson<SubmitCodingRequest>(submitKey(userId, assignmentId))
+    : null;
 }
 
 export function writePendingSubmit(
+  userId: string | null | undefined,
   assignmentId: string,
   payload: SubmitCodingRequest | null,
 ) {
+  if (!userId) return;
   try {
     if (payload)
-      storage()?.setItem(SUBMIT_PREFIX + assignmentId, JSON.stringify(payload));
-    else storage()?.removeItem(SUBMIT_PREFIX + assignmentId);
+      storage()?.setItem(
+        submitKey(userId, assignmentId),
+        JSON.stringify(payload),
+      );
+    else storage()?.removeItem(submitKey(userId, assignmentId));
   } catch {
     /* kept in memory only */
+  }
+}
+
+/**
+ * Whether two submits are the same one. By attempt id; a submit without an id
+ * (sent to an older server) is the same only when its content is identical,
+ * so an answer to one such submit never clears a newer one's saved copy.
+ */
+export function sameSubmit(a: SubmitCodingRequest, b: SubmitCodingRequest) {
+  return a.attemptId
+    ? a.attemptId === b.attemptId
+    : !b.attemptId && JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * A submit saved before submits were tied to an account: no one can be shown
+ * to own it, so it is dropped, never sent. The learner's code draft is a
+ * separate entry and is not touched; they submit again from it.
+ */
+export function dropUnownedPendingSubmit(assignmentId: string) {
+  try {
+    storage()?.removeItem(SUBMIT_PREFIX + assignmentId);
+  } catch {
+    /* nothing to drop */
   }
 }
 
