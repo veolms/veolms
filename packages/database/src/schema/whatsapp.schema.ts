@@ -113,6 +113,7 @@ export type WhatsAppCampaignRowStatus =
 export interface WhatsAppCampaignTable {
   id: Generated<string>;
   name: string;
+  description: Generated<string>;
   template_id: string;
   variables: ColumnType<unknown, string, string>;
   audience: ColumnType<unknown, string, string>;
@@ -133,7 +134,10 @@ export type WhatsAppRecipientRowStatus =
 export interface WhatsAppCampaignRecipientTable {
   id: Generated<string>;
   campaign_id: string;
+  /** Null for someone from a list; then `person_id` is their place in it. */
   user_id: string | null;
+  person_id: ColumnType<string | null, string | null | undefined, never>;
+  person_name: ColumnType<string | null, string | null | undefined, never>;
   phone_no: string;
   status: Generated<WhatsAppRecipientRowStatus>;
   wa_message_id: string | null;

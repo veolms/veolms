@@ -26,6 +26,7 @@ export interface MarketingEmailTable {
   /** Which email of an automation sequence this is (1 or 2). */
   step: Generated<number>;
   name: string;
+  description: Generated<string>;
   subject: Generated<string>;
   preheader: Generated<string>;
   blocks: JSONColumnType<unknown[], string | undefined, string>;
@@ -58,11 +59,56 @@ export interface MarketingEmailTable {
   deleted_at: Date | null;
 }
 
+/** The academy's own email templates; each use keeps a copy. */
+export interface MarketingEmailTemplateTable {
+  id: Generated<string>;
+  name: string;
+  subject: string;
+  preheader: string;
+  blocks: JSONColumnType<unknown[], string, string>;
+  design: JSONColumnType<Record<string, unknown>, string, string>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  deleted_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+}
+
+/** A saved list of people from outside the academy. */
+export interface MarketingListTable {
+  id: Generated<string>;
+  name: string;
+  source: "csv" | "json" | "manual";
+  /** Who confirmed that these people agreed to get messages. */
+  consent_confirmed_by: string | null;
+  consent_confirmed_at: Generated<Date>;
+  created_at: Generated<Date>;
+}
+
+export interface MarketingListPersonTable {
+  id: Generated<string>;
+  list_id: string;
+  name: Generated<string>;
+  /** Lower case. */
+  email: string | null;
+  /** E.164, with the "+". */
+  phone_no: string | null;
+  created_at: Generated<Date>;
+}
+
+/** Addresses outside any account that want no more marketing email. */
+export interface MarketingEmailOptoutTable {
+  email: string;
+  opted_out_at: Generated<Date>;
+}
+
 /** One person's copy of a marketing email: the send queue and the report. */
 export interface MarketingEmailRecipientTable {
   id: Generated<string>;
   email_id: string;
-  user_id: string;
+  /** Null for someone from a list; then `person_id` is their place in it. */
+  user_id: string | null;
+  person_id: ColumnType<string | null, string | null | undefined, never>;
+  person_name: ColumnType<string | null, string | null | undefined, never>;
   email: string;
   course_id: string | null;
   /** The unpaid order a checkout reminder is about; null for other rows. */

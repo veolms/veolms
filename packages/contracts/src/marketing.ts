@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  marketingAudiencePeopleShape,
+  marketingAudiencePreviewShape,
+} from "./marketing-people.ts";
+
 /**
  * Email marketing (creator-features/34-email-marketing-plan.md): broadcasts
  * written from blocks and sent to a ready audience, six ready automations,
@@ -7,6 +12,7 @@ import { z } from "zod";
  */
 
 export const MARKETING_NAME_MAX = 120;
+export const MARKETING_DESCRIPTION_MAX = 300;
 export const MARKETING_SUBJECT_MAX = 150;
 export const MARKETING_PREHEADER_MAX = 200;
 export const MARKETING_BLOCKS_MAX = 40;
@@ -438,6 +444,8 @@ const courseIds = z.array(z.uuid()).max(MARKETING_COURSES_MAX);
 /** The ready audiences (the plan's table). */
 export const marketingSegmentSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("all") }),
+  // Only the people added by hand or from lists.
+  z.object({ type: z.literal("none") }),
   z.object({
     type: z.literal("bought"),
     courseIds: courseIds.min(1, "Pick a course"),
@@ -476,6 +484,7 @@ export const marketingAudienceSchema = z.object({
   segment: marketingSegmentSchema,
   /** Leave out anyone who has any of these courses. */
   excludeCourseIds: courseIds.default([]),
+  ...marketingAudiencePeopleShape,
 });
 export type MarketingAudience = z.infer<typeof marketingAudienceSchema>;
 
@@ -664,6 +673,7 @@ export const marketingEmailSummarySchema = z.object({
   /** The email's place in its automation's sequence; 1 for everything else. */
   step: z.number().int(),
   name: z.string(),
+  description: z.string(),
   subject: z.string(),
   status: marketingEmailStatusSchema,
   scheduledAt: z.iso.datetime({ offset: true }).nullable(),
@@ -688,8 +698,19 @@ export const marketingEmailSchema = marketingEmailSummarySchema.extend({
 });
 export type MarketingEmail = z.infer<typeof marketingEmailSchema>;
 
+export const marketingEmailListQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  status: marketingEmailStatusSchema.optional(),
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+export type MarketingEmailListQuery = z.infer<
+  typeof marketingEmailListQuerySchema
+>;
+
 export const marketingEmailListResponseSchema = z.object({
   emails: z.array(marketingEmailSummarySchema),
+  nextCursor: z.string().nullable(),
 });
 export type MarketingEmailListResponse = z.infer<
   typeof marketingEmailListResponseSchema
@@ -705,8 +726,17 @@ export const MARKETING_TEMPLATE_KEYS = [
 ] as const;
 export type MarketingTemplateKey = (typeof MARKETING_TEMPLATE_KEYS)[number];
 
+const emailName = trimmed(MARKETING_NAME_MAX).min(1, "Name the email");
+const description = trimmed(MARKETING_DESCRIPTION_MAX);
+
 export const createMarketingEmailRequestSchema = z.object({
+  /** Left out: the template's. */
+  name: emailName.optional(),
+  description: description.optional(),
+  /** A ready-made template... */
   template: z.enum(MARKETING_TEMPLATE_KEYS).default("blank"),
+  /** ...or one of the academy's own. */
+  templateId: z.uuid().optional(),
   /** Who it is for, when that is known at the start. */
   audience: marketingAudienceSchema.optional(),
 });
@@ -716,7 +746,8 @@ export type CreateMarketingEmailRequest = z.infer<
 
 /** A draft's fields; any left out stay as they are. */
 export const updateMarketingEmailRequestSchema = z.object({
-  name: trimmed(MARKETING_NAME_MAX).min(1, "Name the email").optional(),
+  name: emailName.optional(),
+  description: description.optional(),
   subject: trimmed(MARKETING_SUBJECT_MAX).optional(),
   preheader: trimmed(MARKETING_PREHEADER_MAX).optional(),
   blocks: marketingBlocksSchema.optional(),
@@ -763,6 +794,14 @@ export type MarketingPreviewResponse = z.infer<
   typeof marketingPreviewResponseSchema
 >;
 
+export const marketingAudiencePreviewRequestSchema = z.object({
+  audience: marketingAudienceSchema,
+  ...marketingAudiencePreviewShape,
+});
+export type MarketingAudiencePreviewRequest = z.infer<
+  typeof marketingAudiencePreviewRequestSchema
+>;
+
 export const marketingAudienceCountRequestSchema = z.object({
   audience: marketingAudienceSchema,
 });
@@ -792,9 +831,12 @@ export type MarketingReport = z.infer<typeof marketingReportSchema>;
 
 export const MARKETING_RECIPIENT_FILTERS = [
   "all",
+  "delivered",
   "opened",
   "clicked",
   "not_opened",
+  "bounced",
+  "complained",
   "unsubscribed",
   "failed",
   "skipped",
@@ -805,17 +847,24 @@ export type MarketingRecipientFilter =
 export const marketingRecipientsQuerySchema = z.object({
   filter: z.enum(MARKETING_RECIPIENT_FILTERS).default("all"),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
+  /** A name, username or address. */
+  search: z.string().trim().max(100).optional(),
 });
 export type MarketingRecipientsQuery = z.infer<
   typeof marketingRecipientsQuerySchema
 >;
 
 export const marketingRecipientSchema = z.object({
-  userId: z.uuid(),
+  id: z.uuid(),
+  /** Null for someone from outside. */
+  userId: z.uuid().nullable(),
   name: z.string(),
   email: z.string(),
   status: z.enum(["pending", "sent", "failed", "skipped"]),
   sentAt: z.iso.datetime({ offset: true }).nullable(),
+  deliveredAt: z.iso.datetime({ offset: true }).nullable(),
+  bouncedAt: z.iso.datetime({ offset: true }).nullable(),
+  complainedAt: z.iso.datetime({ offset: true }).nullable(),
   openedAt: z.iso.datetime({ offset: true }).nullable(),
   clickedAt: z.iso.datetime({ offset: true }).nullable(),
   unsubscribedAt: z.iso.datetime({ offset: true }).nullable(),

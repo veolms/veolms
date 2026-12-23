@@ -48,6 +48,8 @@ export type MarketingOverview = z.infer<typeof marketingOverviewSchema>;
 
 export const marketingLeadsQuerySchema = z.object({
   days,
+  /** A name, username, address or number. */
+  search: z.string().trim().max(100).optional(),
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -55,9 +57,12 @@ export type MarketingLeadsQuery = z.infer<typeof marketingLeadsQuerySchema>;
 
 /** Someone who tapped a link or replied, and has bought nothing since. */
 export const marketingLeadSchema = z.object({
-  userId: z.uuid(),
+  /** Their account's id, or their place in a list. */
+  id: z.uuid(),
+  /** Null for someone from outside. */
+  userId: z.uuid().nullable(),
   name: z.string(),
-  username: z.string(),
+  username: z.string().nullable(),
   /** Their email address or WhatsApp number. */
   contact: z.string().nullable(),
   tapped: z.boolean(),

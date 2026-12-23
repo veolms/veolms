@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { marketingSalesSchema } from "./marketing-overview.ts";
+import {
+  marketingAudiencePeopleShape,
+  marketingAudiencePreviewShape,
+} from "./marketing-people.ts";
+import { MARKETING_DESCRIPTION_MAX } from "./marketing.ts";
 
 /**
  * WhatsApp marketing (MARKETING_PLAN.md §3 and §4): message templates that
@@ -1168,6 +1173,8 @@ const courseIds = z.array(z.uuid()).max(50);
 
 export const whatsAppSegmentSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("all") }),
+  // Only the people added by hand or from lists.
+  z.object({ type: z.literal("none") }),
   z.object({
     type: z.literal("bought"),
     courseIds: courseIds.min(1, "Pick a course"),
@@ -1204,6 +1211,7 @@ export const whatsAppAudienceSchema = z.object({
   segment: whatsAppSegmentSchema,
   /** Leave out anyone who has any of these courses. */
   excludeCourseIds: courseIds.default([]),
+  ...marketingAudiencePeopleShape,
 });
 export type WhatsAppAudience = z.infer<typeof whatsAppAudienceSchema>;
 
@@ -1211,6 +1219,14 @@ export const DEFAULT_WHATSAPP_AUDIENCE: WhatsAppAudience = {
   segment: { type: "all" },
   excludeCourseIds: [],
 };
+
+export const whatsAppAudiencePreviewRequestSchema = z.object({
+  audience: whatsAppAudienceSchema,
+  ...marketingAudiencePreviewShape,
+});
+export type WhatsAppAudiencePreviewRequest = z.infer<
+  typeof whatsAppAudiencePreviewRequestSchema
+>;
 
 export const whatsAppAudienceCountRequestSchema = z.object({
   audience: whatsAppAudienceSchema,
@@ -1318,9 +1334,11 @@ export type WhatsAppCampaignVariables = z.infer<
 >;
 
 const campaignName = z.string().trim().min(1, "Name the campaign").max(120);
+const campaignDescription = z.string().trim().max(MARKETING_DESCRIPTION_MAX);
 
 export const createWhatsAppCampaignRequestSchema = z.object({
   name: campaignName,
+  description: campaignDescription.optional(),
   templateId: z.uuid(),
   variables: whatsAppCampaignVariablesSchema.default({ values: {} }),
   audience: whatsAppAudienceSchema.default(DEFAULT_WHATSAPP_AUDIENCE),
@@ -1331,6 +1349,7 @@ export type CreateWhatsAppCampaignRequest = z.infer<
 
 export const updateWhatsAppCampaignRequestSchema = z.object({
   name: campaignName.optional(),
+  description: campaignDescription.optional(),
   templateId: z.uuid().optional(),
   variables: whatsAppCampaignVariablesSchema.optional(),
   audience: whatsAppAudienceSchema.optional(),
@@ -1366,6 +1385,7 @@ export type WhatsAppCampaignCounts = z.infer<
 export const whatsAppCampaignSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  description: z.string(),
   templateId: z.uuid(),
   templateName: z.string(),
   templateLanguage: z.string(),
@@ -1442,6 +1462,8 @@ export const whatsAppRecipientListQuerySchema = z.object({
   cursor,
   limit,
   filter: z.enum(WHATSAPP_RECIPIENT_FILTERS).default("all"),
+  /** A name, username or number. */
+  search: z.string().trim().max(100).optional(),
 });
 export type WhatsAppRecipientListQuery = z.infer<
   typeof whatsAppRecipientListQuerySchema

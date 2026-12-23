@@ -244,8 +244,12 @@ import type {
   WorkshopTable,
 } from "./workshops.schema.ts";
 import type {
+  MarketingEmailOptoutTable,
   MarketingEmailRecipientTable,
   MarketingEmailTable,
+  MarketingEmailTemplateTable,
+  MarketingListPersonTable,
+  MarketingListTable,
 } from "./marketing.schema.ts";
 import type { ImageUploadTable } from "./image-uploads.schema.ts";
 import type {
@@ -482,6 +486,11 @@ export interface Database {
   // Email marketing
   marketing_emails: MarketingEmailTable;
   marketing_email_recipients: MarketingEmailRecipientTable;
+  marketing_email_templates: MarketingEmailTemplateTable;
+  marketing_email_optouts: MarketingEmailOptoutTable;
+  // People from outside the academy, for email and WhatsApp campaigns
+  marketing_lists: MarketingListTable;
+  marketing_list_people: MarketingListPersonTable;
   image_uploads: ImageUploadTable;
   live_attendance: LiveAttendanceTable;
 
