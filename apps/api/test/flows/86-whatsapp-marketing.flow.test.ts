@@ -1,0 +1,652 @@
+/**
+ * WhatsApp offers: a template saved, submitted to Meta and approved by
+ * webhook; a campaign to learners, only those who agreed; delivery reports;
+ * the daily limit kept for sign-in codes; no message sent twice. Meta is a
+ * Graph server of our own on this machine: nothing leaves it.
+ */
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test } from "node:test";
+
+import "./setup/flow-env.ts";
+
+import type {
+  WhatsAppAudienceCountResponse,
+  WhatsAppCampaign,
+  WhatsAppCampaignReportResponse,
+  WhatsAppMarketingStatusResponse,
+  WhatsAppMediaPresignResponse,
+  WhatsAppTemplateDetail,
+  WhatsAppTemplateDraft,
+  WhatsAppTemplateListResponse,
+} from "@veolms/contracts";
+
+/** What our Meta was asked, and how it answers the next sends. */
+const graph = {
+  calls: [] as { method: string; path: string; body: unknown }[],
+  sends: [] as { to: string; id: string; template: { name: string } }[],
+  /** Meta's error code for every send while set. */
+  sendError: null as number | null,
+  listed: [] as Record<string, unknown>[],
+};
+let ids = 1000;
+
+async function readBody(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+const server = createServer((request, response) => {
+  void (async () => {
+    const url = new URL(request.url ?? "/", "http://graph");
+    const path = url.pathname.replace(/^\/v\d+\.\d+\//u, "");
+    const method = request.method ?? "GET";
+    const raw = await readBody(request);
+    const body: unknown = String(request.headers["content-type"]).includes(
+      "json",
+    )
+      ? JSON.parse(raw.toString("utf8"))
+      : raw;
+    graph.calls.push({ method, path, body });
+    const answer = (value: unknown, status = 200) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
+    ids += 1;
+    if (path === "flow/messages") {
+      if (graph.sendError) {
+        return answer(
+          { error: { code: graph.sendError, message: "Refused" } },
+          400,
+        );
+      }
+      const message = body as { to: string; template: { name: string } };
+      const id = `wamid.wa.${process.pid}.${ids}`;
+      graph.sends.push({
+        to: `+${message.to}`,
+        id,
+        template: message.template,
+      });
+      return answer({ messages: [{ id }] });
+    }
+    if (path === "flow") {
+      return answer({
+        display_phone_number: "+91 90000 00000",
+        verified_name: "Flow Academy",
+        quality_rating: "GREEN",
+        whatsapp_business_manager_messaging_limit: "TIER_250",
+      });
+    }
+    if (path === "app") return answer({ id: "app1" });
+    if (path === "app1/uploads") return answer({ id: "upload:abc" });
+    if (path === "upload:abc") return answer({ h: "handle-1" });
+    if (path === "waba/message_templates") {
+      if (method === "POST") {
+        return answer({ id: String(ids), status: "PENDING" });
+      }
+      if (method === "DELETE") return answer({ success: true });
+      // Two pages, so the list is followed to its end.
+      const second = url.searchParams.get("after") === "p2";
+      return answer(
+        second
+          ? { data: graph.listed.slice(1) }
+          : {
+              data: graph.listed.slice(0, 1),
+              paging: { cursors: { after: "p2" }, next: "ignored" },
+            },
+      );
+    }
+    return answer({ success: true });
+  })();
+});
+await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+const graphUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+Object.assign(process.env, {
+  WHATSAPP_GRAPH_BASE_URL: graphUrl,
+  WHATSAPP_PHONE_NUMBER_ID: "flow",
+  WHATSAPP_BUSINESS_ACCOUNT_ID: "waba",
+  WHATSAPP_ACCESS_TOKEN: "flow-token",
+  WHATSAPP_MARKETING_ENABLED: "true",
+  // Of Meta's 250 a day, offers may use 40.
+  WHATSAPP_CODES_RESERVE: "210",
+});
+
+const { signedInAdmin, signedUpLearner, startFlowApp } =
+  await import("./setup/flow-app.ts");
+const { createWhatsAppClient, signWhatsAppBody } =
+  await import("@veolms/services");
+const { config } = await import("../../src/config.ts");
+const { createWhatsAppCampaignSender, createWhatsAppMarketingContext } =
+  await import("../../src/modules/whatsapp-marketing/index.ts");
+
+const flow = await startFlowApp();
+flow.services.whatsapp = createWhatsAppClient({
+  logger: flow.app.log,
+  settings: {
+    phoneNumberId: "flow",
+    accessToken: "flow-token",
+    graphVersion: config.WHATSAPP_GRAPH_VERSION,
+    graphBaseUrl: graphUrl,
+  },
+});
+const sender = createWhatsAppCampaignSender(
+  createWhatsAppMarketingContext({
+    database: flow.database,
+    services: flow.services,
+    logger: flow.app.log,
+  }),
+);
+const admin = await signedInAdmin(flow);
+
+const BASE = "/v1/marketing/whatsapp";
+
+/** An Indian number no other test uses. */
+const indianNumber = () =>
+  `+918${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+
+async function eventually(check: () => Promise<boolean>) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail("the webhook delivery was not processed in time");
+}
+
+/** A delivery from Meta, signed; waits until it is processed. */
+async function webhook(field: string, value: object, entry = "waba") {
+  const body = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: entry, changes: [{ field, value }] }],
+  });
+  const answered = await flow
+    .visitor()
+    .request("POST", "/v1/webhooks/whatsapp", body, {
+      "x-hub-signature-256": signWhatsAppBody(
+        body,
+        "flow_test_whatsapp_app_secret",
+      ),
+    });
+  assert.equal(answered.status, 200, JSON.stringify(answered.body));
+  await eventually(async () => {
+    const waiting = await flow.database
+      .selectFrom("whatsapp_webhook_events")
+      .select("id")
+      .where("processed_at", "is", null)
+      .execute();
+    return waiting.length === 0;
+  });
+}
+
+const metadata = { phone_number_id: "flow" };
+const now = () => String(Math.floor(Date.now() / 1000));
+
+const statusOf = (id: string, status: string) =>
+  webhook("messages", {
+    metadata,
+    statuses: [{ id, status, timestamp: now() }],
+  });
+
+/** A learner with a verified number, who has agreed unless told otherwise. */
+async function learner(options: { agreed?: boolean } = {}) {
+  const made = await signedUpLearner(flow, "wa_offer");
+  const phoneNo = indianNumber();
+  await flow.database
+    .updateTable("users")
+    .set({ phone_no: phoneNo, phone_verified_at: new Date() })
+    .where("id", "=", made.userId)
+    .execute();
+  if (options.agreed !== false) {
+    const agreed = await made.client.put("/v1/notifications/whatsapp-offers", {
+      agreed: true,
+    });
+    assert.equal(agreed.status, 200, JSON.stringify(agreed.body));
+  }
+  return { ...made, phoneNo };
+}
+
+/** Earlier tests' learners stop counting. */
+const forgetConsent = () =>
+  flow.database.deleteFrom("whatsapp_contacts").execute();
+
+const draft = (
+  name: string,
+  extra: Partial<WhatsAppTemplateDraft> = {},
+): Record<string, unknown> => ({
+  name,
+  language: "en",
+  category: "marketing",
+  parameterFormat: "named",
+  body: "Hi {{first_name}}, a new course is open for you today.",
+  samples: { "body.first_name": "Asha" },
+  buttons: [{ type: "quick_reply", text: "Stop promotions", optOut: true }],
+  ...extra,
+});
+
+/** Saves, submits and has Meta approve a template. */
+async function approvedTemplate(name: string): Promise<string> {
+  const saved = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates`,
+    draft(name),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const id = saved.body.data!.id;
+  const submitted = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates/${id}/submit`,
+    draft(name),
+  );
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.data!.status, "pending");
+  await webhook("message_template_status_update", {
+    event: "APPROVED",
+    message_template_id: Number(submitted.body.data!.metaTemplateId),
+    message_template_name: name,
+    message_template_language: "en",
+    reason: "NONE",
+  });
+  const approved = await admin.get<WhatsAppTemplateDetail>(
+    `${BASE}/templates/${id}`,
+  );
+  assert.equal(approved.body.data!.status, "approved");
+  return id;
+}
+
+async function campaign(templateId: string): Promise<WhatsAppCampaign> {
+  const made = await admin.post<WhatsAppCampaign>(`${BASE}/campaigns`, {
+    name: "Launch",
+    templateId,
+    variables: {
+      values: {
+        "body.first_name": { source: "first_name", fallback: "there" },
+      },
+    },
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  return made.body.data!;
+}
+
+const read = async (id: string) =>
+  (await admin.get<WhatsAppCampaign>(`${BASE}/campaigns/${id}`)).body.data!;
+
+const action = (id: string, name: string, body: object = {}) =>
+  admin.post<WhatsAppCampaign>(`${BASE}/campaigns/${id}/${name}`, body);
+
+await test("only staff with marketing.manage reach the WhatsApp screens", async () => {
+  const { client } = await signedUpLearner(flow, "wa_noperm");
+  assert.equal((await client.get(`${BASE}/status`)).status, 403);
+  assert.equal((await client.get(`${BASE}/templates`)).status, 403);
+  assert.equal(
+    (await client.post(`${BASE}/campaigns`, {})).status === 200,
+    false,
+  );
+  assert.equal((await flow.visitor().get(`${BASE}/status`)).status, 401);
+});
+
+await test("a template is approved by webhook, sent to those who agreed, and reported", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("launch_news");
+  const created = graph.calls.find(
+    (call) => call.method === "POST" && call.path === "waba/message_templates",
+  )!.body as { category: string; parameter_format: string };
+  assert.equal(created.category, "MARKETING");
+  assert.equal(created.parameter_format, "NAMED");
+
+  const agreed = await learner();
+  await learner({ agreed: false });
+  const stopped = await learner();
+  await webhook("user_preferences", {
+    metadata,
+    user_preferences: [
+      {
+        wa_id: stopped.phoneNo.slice(1),
+        category: "marketing_messages",
+        value: "stop",
+        timestamp: Math.floor(Date.now() / 1000) + 1,
+      },
+    ],
+  });
+  assert.deepEqual(
+    (await stopped.client.get("/v1/notifications/whatsapp-offers")).body.data,
+    { agreed: false },
+  );
+
+  const count = await admin.post<WhatsAppAudienceCountResponse>(
+    `${BASE}/audience/count`,
+    { audience: { segment: { type: "new", days: 1 } } },
+  );
+  assert.equal(count.status, 200, JSON.stringify(count.body));
+  assert.equal(count.body.data!.canGetIt, 1);
+  assert.equal(count.body.data!.leftOut.stopped, 1);
+  assert.ok(count.body.data!.leftOut.notAgreed >= 1);
+
+  // A test goes to the staff member's own verified number only.
+  const { id } = await campaign(templateId);
+  assert.equal((await action(id, "test")).status, 409);
+  const staffPhone = indianNumber();
+  await flow.database
+    .updateTable("users")
+    .set({ phone_no: staffPhone, phone_verified_at: new Date() })
+    .where("id", "=", (await admin.whoAmI())!)
+    .execute();
+  const tried = await action(id, "test");
+  assert.equal(tried.status, 200, JSON.stringify(tried.body));
+  assert.deepEqual(
+    graph.sends.map((send) => send.to),
+    [staffPhone],
+  );
+
+  graph.sends.length = 0;
+  const started = await action(id, "send");
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.data!.counts.total, 1);
+  assert.equal(await sender.runOnce(), 1);
+  assert.deepEqual(
+    graph.sends.map((send) => send.to),
+    [agreed.phoneNo],
+  );
+  assert.equal((await read(id)).status, "sent");
+
+  const wamid = graph.sends[0]!.id;
+  await statusOf(wamid, "delivered");
+  await statusOf(wamid, "read");
+  // A late "sent" does not move it back.
+  await statusOf(wamid, "sent");
+  await webhook("messages", {
+    metadata,
+    messages: [
+      {
+        from: agreed.phoneNo.slice(1),
+        id: `wamid.reply.${process.pid}`,
+        timestamp: now(),
+        type: "button",
+        button: {
+          text: "Stop promotions",
+          payload: "veolms:stop_promotions",
+        },
+      },
+    ],
+  });
+  const report = await admin.get<WhatsAppCampaignReportResponse>(
+    `${BASE}/campaigns/${id}/report`,
+  );
+  const { counts } = report.body.data!.campaign;
+  assert.deepEqual(
+    [counts.sent, counts.delivered, counts.read, counts.replied],
+    [1, 1, 1, 1],
+  );
+  assert.equal(counts.stopped, 1);
+  assert.deepEqual(
+    (await agreed.client.get("/v1/notifications/whatsapp-offers")).body.data,
+    { agreed: false },
+  );
+  const logged = await flow.database
+    .selectFrom("whatsapp_messages")
+    .select(["kind", "status"])
+    .where("wa_message_id", "=", wamid)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(logged, { kind: "marketing", status: "read" });
+});
+
+await test("a send cut off by a crash is never sent again", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("crash_news");
+  const person = await learner();
+  const { id } = await campaign(templateId);
+  assert.equal((await action(id, "send")).status, 200);
+  // As left by a server that stopped during the call.
+  await flow.database
+    .updateTable("whatsapp_campaign_recipients")
+    .set({ status: "sending", locked_until: new Date(Date.now() - 1000) })
+    .where("campaign_id", "=", id)
+    .execute();
+  graph.sends.length = 0;
+  await sender.runOnce();
+  await sender.runOnce();
+  assert.ok(!graph.sends.some((send) => send.to === person.phoneNo));
+  const after = await read(id);
+  assert.equal(after.status, "sent");
+  assert.equal(after.counts.failed, 1);
+  const report = await admin.get<WhatsAppCampaignReportResponse>(
+    `${BASE}/campaigns/${id}/report`,
+  );
+  assert.equal(
+    report.body.data!.problems[0]!.reason,
+    "We can't tell if this went out",
+  );
+});
+
+await test("a payment problem pauses the campaign and burns nobody", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("payment_news");
+  await learner();
+  await learner();
+  const { id } = await campaign(templateId);
+  await action(id, "send");
+  graph.sendError = 131042;
+  await sender.runOnce();
+  graph.sendError = null;
+  const paused = await read(id);
+  assert.equal(paused.status, "paused");
+  assert.match(paused.pauseReason!, /payment/u);
+  assert.equal(paused.counts.pending, 2);
+  assert.equal(paused.counts.failed, 0);
+
+  // A paused template pauses its campaigns too.
+  assert.equal((await action(id, "resume")).status, 200);
+  await webhook("message_template_status_update", {
+    event: "PAUSED",
+    message_template_name: "payment_news",
+    message_template_language: "en",
+  });
+  assert.equal((await read(id)).status, "paused");
+  assert.equal((await action(id, "cancel")).body.data!.counts.skipped, 2);
+});
+
+await test("campaigns stop at the daily limit, leaving the reserve for codes", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("limit_news");
+  for (let index = 0; index < 3; index += 1) await learner();
+  const status = async () =>
+    (await admin.get<WhatsAppMarketingStatusResponse>(`${BASE}/status`)).body
+      .data!;
+  const before = await status();
+  assert.equal(before.dailyLimit, 250);
+  assert.equal(before.reservedForCodes, 210);
+  assert.ok(before.leftNow! > 1);
+  // Codes to other numbers use up all but one of what offers may take.
+  await flow.database
+    .insertInto("whatsapp_messages")
+    .values(
+      Array.from({ length: before.leftNow! - 1 }, () => ({
+        direction: "outgoing" as const,
+        phone_no: indianNumber(),
+        kind: "otp" as const,
+        status: "accepted" as const,
+      })),
+    )
+    .execute();
+
+  const { id } = await campaign(templateId);
+  await action(id, "send");
+  assert.equal(await sender.runOnce(), 1);
+  assert.equal(await sender.runOnce(), 0);
+  assert.equal((await status()).leftNow, 0);
+  const waiting = await read(id);
+  assert.equal(waiting.status, "sending");
+  assert.equal(waiting.counts.pending, 2);
+  assert.equal(waiting.counts.failed, 0);
+  await action(id, "cancel");
+  await flow.database.deleteFrom("whatsapp_messages").execute();
+});
+
+await test("with sending switched off nothing is sent, tested or scheduled", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("off_news");
+  await learner();
+  const { id } = await campaign(templateId);
+  const settings = config as { WHATSAPP_MARKETING_ENABLED: boolean };
+  settings.WHATSAPP_MARKETING_ENABLED = false;
+  try {
+    graph.sends.length = 0;
+    for (const [name, body] of [
+      ["send", {}],
+      ["test", {}],
+      [
+        "schedule",
+        { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() },
+      ],
+    ] as const) {
+      const refused = await action(id, name, body);
+      assert.equal(refused.status, 409, name);
+      assert.equal(refused.body.error?.code, "WHATSAPP_MARKETING_OFF");
+    }
+    assert.equal(await sender.runOnce(), 0);
+    assert.equal(graph.sends.length, 0);
+  } finally {
+    settings.WHATSAPP_MARKETING_ENABLED = true;
+  }
+});
+
+await test("the sign-in code template is locked", async () => {
+  const name = config.WHATSAPP_OTP_TEMPLATE_NAME;
+  graph.listed = [
+    {
+      id: "900001",
+      name,
+      language: "en",
+      status: "APPROVED",
+      category: "AUTHENTICATION",
+      components: [
+        { type: "BODY", add_security_recommendation: true },
+        {
+          type: "BUTTONS",
+          buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "Copy code" }],
+        },
+      ],
+    },
+    {
+      id: "900002",
+      name: "made_in_meta",
+      language: "en",
+      status: "APPROVED",
+      category: "MARKETING",
+      components: [
+        { type: "BODY", text: "Our shop is open." },
+        { type: "BUTTONS", buttons: [{ type: "CATALOG", text: "View" }] },
+      ],
+    },
+  ];
+  const synced = await admin.post(`${BASE}/templates/sync`);
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  const list = await admin.get<WhatsAppTemplateListResponse>(
+    `${BASE}/templates?limit=100`,
+  );
+  const code = list.body.data!.templates.find((item) => item.name === name)!;
+  assert.equal(code.locked, true);
+  assert.equal(code.editable, false);
+  const shop = list.body.data!.templates.find(
+    (item) => item.name === "made_in_meta",
+  )!;
+  assert.equal(shop.editable, false);
+
+  const url = `${BASE}/templates/${code.id}`;
+  const other = await approvedTemplate("not_the_code");
+  const refusals = [
+    await admin.patch(url, draft("anything")),
+    await admin.post(`${url}/submit`, draft(name)),
+    await admin.delete(url),
+    await admin.delete(`${url}?allLanguages=true`),
+    await admin.post(`${url}/duplicate`, { language: "hi" }),
+    await admin.post(`${BASE}/templates`, draft(name)),
+    await admin.post(`${BASE}/templates/${other}/duplicate`, { name }),
+  ];
+  for (const refused of refusals) {
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  }
+  assert.ok(!graph.calls.some((call) => call.method === "DELETE"));
+});
+
+await test("an image header is uploaded, checked and given to Meta; edits are limited", async () => {
+  const presign = async () => {
+    const answer = await admin.post<WhatsAppMediaPresignResponse>(
+      `${BASE}/media/presign`,
+      {
+        kind: "image",
+        contentType: "image/png",
+        size: 12,
+        fileName: "a.png",
+      },
+    );
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return answer.body.data!;
+  };
+  const wrong = await presign();
+  flow.storage.upload(wrong.uploadUrl, Buffer.from("not an image"));
+  const refused = await admin.post(`${BASE}/media/${wrong.mediaId}/complete`);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+
+  const good = await presign();
+  flow.storage.upload(
+    good.uploadUrl,
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0]),
+  );
+  const done = await admin.post<{ url: string }>(
+    `${BASE}/media/${good.mediaId}/complete`,
+  );
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.match(done.body.data!.url, /public\/marketing\/whatsapp\//u);
+
+  const withImage = draft("with_image", {
+    header: {
+      type: "image",
+      mediaId: good.mediaId,
+      url: "https://elsewhere.example/x.png",
+      contentType: "",
+      fileName: "",
+    },
+  });
+  const saved = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates`,
+    withImage,
+  );
+  // The address is our own record of the upload, not what the request says.
+  assert.equal(saved.body.data!.headerMediaUrl, done.body.data!.url);
+  const url = `${BASE}/templates/${saved.body.data!.id}`;
+  const submitted = await admin.post<WhatsAppTemplateDetail>(
+    `${url}/submit`,
+    withImage,
+  );
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.ok(
+    graph.calls.some((call) => JSON.stringify(call.body).includes("handle-1")),
+  );
+  await webhook("message_template_status_update", {
+    event: "APPROVED",
+    message_template_name: "with_image",
+    message_template_language: "en",
+  });
+  const first = await admin.post<WhatsAppTemplateDetail>(
+    `${url}/submit`,
+    withImage,
+  );
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  await webhook("message_template_status_update", {
+    event: "APPROVED",
+    message_template_name: "with_image",
+    message_template_language: "en",
+  });
+  const approved = await admin.get<WhatsAppTemplateDetail>(url);
+  assert.deepEqual(approved.body.data!.editsLeft, { today: 0, month: 9 });
+  const second = await admin.post(`${url}/submit`, withImage);
+  assert.equal(second.status, 409, JSON.stringify(second.body));
+  assert.equal(second.body.error?.code, "WHATSAPP_EDIT_LIMIT");
+
+  const deleted = await admin.delete(url);
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+  assert.equal((await admin.get(url)).status, 404);
+});
+
+await flow.close();
+server.close();
