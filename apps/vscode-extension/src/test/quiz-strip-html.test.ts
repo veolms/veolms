@@ -59,8 +59,6 @@ const result = (over: Partial<QuizResult> = {}): QuizResult => ({
   score: 1,
   maxScore: 2,
   percentage: 50,
-  passPercentage: 50,
-  previousAttempt: null,
   passed: false,
   status: "submitted",
   feedbackMode: "after_submit",
