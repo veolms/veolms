@@ -1,8 +1,9 @@
 /**
  * A course's cover art (the picture a phone's media controls show while a
  * lesson plays in the background), through the real API: staff set, replace
- * and remove it; learners and signed-out visitors get its address; and only
- * a square, large enough, public JPG, PNG or WebP can be one.
+ * and remove it; learners and signed-out visitors get its address; only a
+ * square, large enough, public JPG, PNG or WebP can be one; and a course
+ * deleted for good takes its picture along, unless another course uses it.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -21,6 +22,7 @@ import {
 import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
+import { createCourseDeletionService } from "../../src/modules/courses/lifecycle/course-deletion.service.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -140,11 +142,13 @@ await test("saving a course's other details keeps it", async () => {
 
   const { version } = await editorCourse(course);
   const saved = await admin.patch(`/v1/courses/${course.id}/basics`, {
-    subtitle: "Another line",
+    shortDescription: "Another line",
     version,
   });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.equal((await editorCourse(course)).coverArtMediaId, picture);
+  const after = await editorCourse(course);
+  assert.equal(after.shortDescription, "Another line");
+  assert.equal(after.coverArtMediaId, picture);
 });
 
 await test("one added by someone other than the course's creator is shown too", async () => {
@@ -195,6 +199,52 @@ await test("a picture the phone could not show well is refused", async () => {
     assert.equal(answer.body.error?.code, "INVALID_COVER_ART", why);
   }
   assert.equal((await editorCourse(course)).coverArtMediaId, kept);
+});
+
+await test("deleting a course for good takes its picture, not one another course uses", async () => {
+  const [deleted, kept] = await Promise.all([
+    createCourse(flow, { pricing: "free" }),
+    createCourse(flow, { pricing: "free" }),
+  ]);
+  const own = await uploadPicture(png(1400, 1400));
+  const shared = await uploadPicture(png(1400, 1400));
+  const fileOf = async (id: string) =>
+    (
+      await flow.database
+        .selectFrom("media_assets")
+        .select("storage_key")
+        .where("id", "=", id)
+        .executeTakeFirst()
+    )?.storage_key;
+
+  /** Deletes it, and runs the clean-up as if its 30 days were over. */
+  const deleteForGood = async (course: FlowCourse) => {
+    const answer = await admin.delete(`/v1/courses/${course.id}`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    await flow.database
+      .updateTable("course_deletion_jobs")
+      .set({ scheduled_for: new Date(Date.now() - 1_000) })
+      .where("course_id", "=", course.id)
+      .execute();
+    const { failed, storage } = await createCourseDeletionService({
+      database: flow.database,
+      storage: flow.services.storage,
+    }).purgeDueCourses();
+    assert.deepEqual([failed, storage.failed], [0, 0]);
+  };
+
+  assert.equal((await saveCoverArt(kept, shared)).status, 200);
+  assert.equal((await saveCoverArt(deleted, shared)).status, 200);
+  await deleteForGood(deleted);
+  assert.ok(flow.storage.has((await fileOf(shared))!), "still in storage");
+  assert.equal((await editorCourse(kept)).coverArtMediaId, shared);
+
+  assert.equal((await saveCoverArt(kept, own)).status, 200);
+  const file = (await fileOf(own))!;
+  assert.ok(flow.storage.has(file));
+  await deleteForGood(kept);
+  assert.equal(await fileOf(own), undefined);
+  assert.equal(flow.storage.has(file), false);
 });
 
 await test("a learner cannot change it", async () => {

@@ -154,6 +154,12 @@ test("staff add a lock screen picture, undo its removal, then remove it", async 
   await page.reload();
   await expect(rowMenu(page)).toBeVisible({ timeout: 60_000 });
 
+  let removalsSent = 0;
+  page.on("request", (request) => {
+    if (request.method() !== "PATCH") return;
+    const body = request.postDataJSON() as { coverArtMediaId?: string | null };
+    if (body.coverArtMediaId === null) removalsSent += 1;
+  });
   const undoMessage = page
     .getByRole("status")
     .filter({ hasText: "Lock screen picture removed" })
@@ -162,6 +168,9 @@ test("staff add a lock screen picture, undo its removal, then remove it", async 
   await expect(addButton(page)).toBeVisible();
   await undoMessage.getByRole("button", { name: "Undo" }).click();
   await expect(rowMenu(page)).toBeVisible();
+  // Longer than the message waits before it sends the removal.
+  await page.waitForTimeout(9_000);
+  expect(removalsSent).toBe(0);
 
   const removed = pictureSaved(page, true);
   await removePicture(page);
