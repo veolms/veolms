@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { describeFsError } from "./state.mjs";
 import { toRepoPath } from "./select.mjs";
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -23,17 +24,25 @@ const DEFAULT_ROOTS = [
   "packages",
 ];
 
-function listSources(dir, out = []) {
-  if (!fs.existsSync(dir)) return out;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+const byText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
+function* walkSources(dir) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw describeFsError("read source directory", dir, error);
+  }
+  entries.sort((left, right) => byText(left.name, right.name));
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) listSources(full, out);
+      if (!SKIP_DIRS.has(entry.name)) yield* walkSources(full);
     } else if (SOURCE.test(entry.name) && !entry.name.endsWith(".d.ts")) {
-      out.push(full);
+      yield full;
     }
   }
-  return out;
 }
 
 // The paths a relative import that no longer resolves could have meant. The file was deleted or
@@ -58,44 +67,65 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
   const cache = ts.createModuleResolutionCache(repoRoot, (s) => s, options);
   const root = path.resolve(repoRoot);
   const importers = new Map();
+  const realpathCache = new Map();
+  const realpath = (file) => {
+    if (realpathCache.has(file)) return realpathCache.get(file);
+    let resolved = file;
+    try {
+      resolved = fs.realpathSync(file);
+    } catch {
+      // The resolver just returned this path; fall back to it if it vanished.
+    }
+    realpathCache.set(file, resolved);
+    return resolved;
+  };
 
-  for (const file of roots.flatMap((r) => listSources(path.join(root, r)))) {
-    const from = toRepoPath(path.relative(root, file));
-    const link = (target) => {
-      const key = toRepoPath(target);
-      if (!importers.has(key)) importers.set(key, new Set());
-      importers.get(key).add(from);
-    };
-    const { importedFiles } = ts.preProcessFile(
-      fs.readFileSync(file, "utf8"),
-      true,
-      true,
-    );
-    for (const { fileName } of importedFiles) {
-      if (!OURS.test(fileName)) continue;
-      const resolved = ts.resolveModuleName(
-        fileName,
-        file,
-        options,
-        ts.sys,
-        cache,
-      ).resolvedModule;
-      if (!resolved) {
-        const wanted = fileName.startsWith("@/")
-          ? path.join(root, "apps/web/src", fileName.slice(2))
-          : fileName;
-        if (wanted !== fileName || fileName.startsWith("."))
-          for (const gone of gonePaths(file, wanted))
-            link(path.relative(root, gone));
-        continue;
+  for (const r of roots) {
+    for (const file of walkSources(path.join(root, r))) {
+      const from = toRepoPath(path.relative(root, file));
+      const link = (target) => {
+        const key = toRepoPath(target);
+        if (!importers.has(key)) importers.set(key, new Set());
+        importers.get(key).add(from);
+      };
+      let text;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch (error) {
+        throw describeFsError("read source file", file, error);
       }
-      // isExternalLibraryImport is true for pnpm workspace links too, so the path check below decides.
-      const target = path.relative(
-        root,
-        fs.realpathSync(resolved.resolvedFileName),
-      );
-      if (target.startsWith("..") || target.includes("node_modules")) continue;
-      link(target);
+      const { importedFiles } = ts.preProcessFile(text, true, true);
+      for (const { fileName } of importedFiles) {
+        if (!OURS.test(fileName)) continue;
+        const resolved = ts.resolveModuleName(
+          fileName,
+          file,
+          options,
+          ts.sys,
+          cache,
+        ).resolvedModule;
+        if (!resolved) {
+          const wanted = fileName.startsWith("@/")
+            ? path.join(root, "apps/web/src", fileName.slice(2))
+            : fileName;
+          if (wanted !== fileName || fileName.startsWith("."))
+            for (const gone of gonePaths(file, wanted)) {
+              const target = toRepoPath(path.relative(root, gone));
+              if (
+                target !== ".." &&
+                !target.startsWith("../") &&
+                !path.isAbsolute(target)
+              )
+                link(target);
+            }
+          continue;
+        }
+        // isExternalLibraryImport is true for pnpm workspace links too, so the path check below decides.
+        const target = path.relative(root, realpath(resolved.resolvedFileName));
+        if (target.startsWith("..") || target.includes("node_modules"))
+          continue;
+        link(target);
+      }
     }
   }
   return importers;
@@ -105,9 +135,10 @@ export function buildImportMap(repoRoot, roots = DEFAULT_ROOTS) {
 export const testsFor = (importers, isTest) => (changedFile) => {
   const parent = new Map([[changedFile, null]]);
   const queue = [changedFile];
+  let head = 0;
   const hits = [];
-  while (queue.length > 0) {
-    const file = queue.shift();
+  while (head < queue.length) {
+    const file = queue[head++];
     if (file !== changedFile && isTest(file)) {
       const chain = [];
       for (let f = file; f !== null; f = parent.get(f)) chain.unshift(f);
@@ -119,5 +150,5 @@ export const testsFor = (importers, isTest) => (changedFile) => {
       queue.push(user);
     }
   }
-  return hits.sort((a, b) => a.test.localeCompare(b.test));
+  return hits.sort((a, b) => byText(a.test, b.test));
 };

@@ -8,6 +8,7 @@
  * database already holds an academy and an administrator.
  */
 import { FLOW_DATABASE_URL, assertFlowDatabaseName } from "./setup/flow-env.ts";
+import { quoteDatabaseIdentifier } from "./setup/database-safety.ts";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,6 +30,7 @@ const SEED = {
 const databaseUrl = new URL(FLOW_DATABASE_URL);
 databaseUrl.pathname = `${databaseUrl.pathname}_seed_fresh`;
 const databaseName = assertFlowDatabaseName(databaseUrl.toString());
+const quotedDatabaseName = quoteDatabaseIdentifier(databaseName);
 const maintenanceUrl = new URL(FLOW_DATABASE_URL);
 maintenanceUrl.pathname = "/postgres";
 
@@ -42,8 +44,8 @@ async function maintenance(query: string): Promise<void> {
   }
 }
 
-await maintenance(`drop database if exists "${databaseName}" with (force)`);
-await maintenance(`create database "${databaseName}"`);
+await maintenance(`drop database if exists ${quotedDatabaseName} with (force)`);
+await maintenance(`create database ${quotedDatabaseName}`);
 const database: Kysely<Database> = createDatabase(databaseUrl.toString(), {
   statementTimeoutMillis: 0,
   applicationName: "veolms-seed-fresh-check",
@@ -117,5 +119,7 @@ try {
   });
 } finally {
   await database.destroy();
-  await maintenance(`drop database if exists "${databaseName}" with (force)`);
+  await maintenance(
+    `drop database if exists ${quotedDatabaseName} with (force)`,
+  );
 }

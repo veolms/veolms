@@ -7,6 +7,8 @@
  * they never point at the database the API is developed against.
  */
 
+import { assertSafeTestDatabaseUrl } from "./database-safety.ts";
+
 const DEFAULT_FLOW_DATABASE_URL =
   "postgresql://veolms:veolms@localhost:5433/veolms_flow_test";
 
@@ -15,16 +17,11 @@ export const FLOW_DATABASE_URL =
 
 /**
  * A guard against a mistyped FLOW_TEST_DATABASE_URL: the run drops and
- * recreates this database, so it must be one named for these tests.
+ * recreates this database, so it must be one named for these tests. This
+ * delegates to the shared guard used by every database preparation path.
  */
 export function assertFlowDatabaseName(databaseUrl: string): string {
-  const name = new URL(databaseUrl).pathname.replace(/^\//u, "");
-  if (!/test/iu.test(name)) {
-    throw new Error(
-      `The flow tests drop and recreate their database, so its name must contain "test" (got "${name}").`,
-    );
-  }
-  return name;
+  return assertSafeTestDatabaseUrl(databaseUrl, "The flow tests").databaseName;
 }
 
 assertFlowDatabaseName(FLOW_DATABASE_URL);
