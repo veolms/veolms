@@ -152,8 +152,13 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   });
   const labResults = createLabResults();
   const storageRoot = context.globalStorageUri.fsPath;
+  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   // Each signed-in account keeps its own attempts, so one learner's never show for another.
-  const attempts = createAttempts(storageRoot, (site) => tokens.account(site));
+  const attempts = createAttempts(
+    storageRoot,
+    (site) => tokens.account(site),
+    (line) => output.appendLine(line),
+  );
   const lastOpened = createLastOpened(context.globalState, Date.now);
   // Per computer, not per account.
   const tips = createTips(context.globalState);
@@ -336,7 +341,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   // Every refresh (start, sign in or out, site switch) can change who is shown.
   const stopDescription = model.onDidChange(syncDescription);
   syncDescription();
-  const output = vscode.window.createOutputChannel(FLAVOUR.displayName);
   const confirm = async (message: string) =>
     (await vscode.window.showWarningMessage(
       message,

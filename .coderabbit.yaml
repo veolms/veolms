@@ -42,6 +42,11 @@ reviews:
     - "!**/*.generated.*"
     - "!reports/**"
     - "!downloads/**"
+    # TEMPORARY, for the review of #776 only (over the 100 file limit): removed before it is merged.
+    - "!**/*.test.*"
+    - "!**/*.spec.*"
+    - "!**/test/**"
+    - "!**/tests/**"
 
   path_instructions:
     - path: "**"
