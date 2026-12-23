@@ -19,7 +19,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
-import { Button } from "../../components/Button";
+import { Button, buttonClassName } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
 import {
@@ -344,7 +344,8 @@ function useBefore(until: string | null): boolean {
 /**
  * The Veo Agent's answer to one message: what it understood as a card
  * (a task or a support ticket) to Confirm, Edit or Cancel, a question with
- * buttons, or what was made with a link and Undo. Nothing exists until
+ * buttons, or what was made: a task with a link and Undo, a support ticket
+ * with a button that opens it. Nothing exists until
  * Confirm; the agent only reads and proposes.
  */
 export function VeoAgentCard({
@@ -601,13 +602,24 @@ export function VeoAgentCard({
         </p>
       ) : null}
 
-      {card.state === "confirmed" && card.result ? (
+      {card.state === "confirmed" && card.result?.kind === "ticket" ? (
+        // A ticket the team already has is not taken back from here.
+        <div>
+          <Link
+            to={card.result.path}
+            className={buttonClassName({ elevation: "flat" })}
+          >
+            Open ticket
+            {card.result.number ? ` #${card.result.number}` : ""}
+          </Link>
+        </div>
+      ) : card.state === "confirmed" && card.result ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Link
             to={card.result.path}
             className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-(--accent-ink) hover:underline"
           >
-            {card.result.kind === "task" ? "Open task" : "Open ticket"}
+            Open task
             {card.result.number ? ` #${card.result.number}` : ""}
           </Link>
           {canUndo ? (
