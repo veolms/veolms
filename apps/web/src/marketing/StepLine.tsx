@@ -15,7 +15,10 @@ export interface Step<Id extends string | number> {
   open: boolean;
 }
 
-/** Meta's step line. On a phone only the current step shows its name. */
+/**
+ * Meta's step line, for a flex row. Without room for all the names, only the
+ * current step shows its own.
+ */
 export function StepLine<Id extends string | number>({
   steps,
   current,
@@ -26,7 +29,7 @@ export function StepLine<Id extends string | number>({
   onStep: (step: Id) => void;
 }) {
   return (
-    <nav aria-label="Steps" className="min-w-0">
+    <nav aria-label="Steps" className="@container min-w-0 flex-[1_1_16rem]">
       <ol className="m-0 flex list-none items-center gap-1 p-0">
         {steps.map(({ id, label, state, open }, index) => {
           const isCurrent = id === current;
@@ -77,7 +80,7 @@ export function StepLine<Id extends string | number>({
                   <span
                     className={cn(
                       "text-[15px] font-bold",
-                      !isCurrent && "hidden md:inline",
+                      !isCurrent && "hidden @xl:inline",
                     )}
                   >
                     {label}

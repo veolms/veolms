@@ -33,6 +33,7 @@ import {
   NoticeBanner,
   dividerClass,
 } from "../../marketingUi";
+import { StepBar } from "../../StepBar";
 import { StepLine } from "../../StepLine";
 import { AuthenticationCard } from "./AuthenticationCard";
 import { ButtonList } from "./ButtonList";
@@ -243,7 +244,7 @@ export function WhatsAppTemplateEditor({
 
         <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22.5rem] xl:gap-9">
           {/* The margins keep a focused field clear of the bottom bar. */}
-          <div className="grid min-w-0 gap-4 [&_:is(input,textarea,button)]:scroll-my-28">
+          <div className="grid min-w-0 gap-4 [&_:is(input,textarea,button)]:scroll-my-36">
             {step === 1 ? (
               <SetUpStep
                 draft={draft}
@@ -331,18 +332,7 @@ export function WhatsAppTemplateEditor({
           )}
         </div>
 
-        <footer
-          className={cn(
-            "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
-            dividerClass,
-          )}
-        >
-          {/* In the bar, which covers the end of the page. */}
-          {failure ? (
-            <div className="basis-full">
-              <ErrorBanner>{failure}</ErrorBanner>
-            </div>
-          ) : null}
+        <StepBar error={failure}>
           {step === 3 ? (
             <>
               <Button
@@ -418,7 +408,7 @@ export function WhatsAppTemplateEditor({
               )}
             </>
           )}
-        </footer>
+        </StepBar>
 
         <ConfirmActionModal
           id="whatsapp-template-discard"

@@ -6,7 +6,8 @@ import { useSearchParams } from "react-router";
 import { Button } from "../../components/Button";
 import { PageHeading } from "../../components/PageHeading";
 import { cn } from "../../lib/utils";
-import { ErrorBanner, dividerClass } from "../marketingUi";
+import { dividerClass } from "../marketingUi";
+import { StepBar } from "../StepBar";
 import { StepLine } from "../StepLine";
 
 export const CAMPAIGN_STEPS = [
@@ -127,21 +128,11 @@ export function CampaignFrame({
       </header>
 
       {/* The margins keep a focused field clear of the bottom bar. */}
-      <div className="min-w-0 [&_:is(input,textarea,button)]:scroll-my-28">
+      <div className="min-w-0 [&_:is(input,textarea,button)]:scroll-my-36">
         {children}
       </div>
 
-      <footer
-        className={cn(
-          "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
-          dividerClass,
-        )}
-      >
-        {error ? (
-          <div className="basis-full">
-            <ErrorBanner>{error}</ErrorBanner>
-          </div>
-        ) : null}
+      <StepBar error={error}>
         {before ? (
           <Button variant="quiet" onClick={() => onStep(before.id)}>
             <ArrowLeft size={16} weight="bold" />
@@ -161,7 +152,7 @@ export function CampaignFrame({
               </Button>
             ) : null)}
         </span>
-      </footer>
+      </StepBar>
     </main>
   );
 }
