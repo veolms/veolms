@@ -7,6 +7,8 @@ import { id } from "./flavour.ts";
 export interface TabsPort {
   open(): { path: string; dirty: boolean; active: boolean }[];
   close(paths: string[]): Promise<void>;
+  /** Closes the answer and attempt compare tabs whose right side is one of these files. */
+  closeCompares?(paths: string[]): Promise<void>;
   show(paths: string[], active?: string): Promise<void>;
 }
 
@@ -19,7 +21,7 @@ export interface FocusDeps {
   /** The workspace folders of this window. */
   folders(): string[];
   status: { show(): void; hide(): void };
-  /** Shows our terminal and the strip without taking focus from the editor. */
+  /** Shows the strip without taking focus from the editor. */
   reveal(): Promise<void>;
 }
 
@@ -40,7 +42,29 @@ export function normPath(p: string, platform = process.platform): string {
   return platform === "win32" || platform === "darwin" ? n.toLowerCase() : n;
 }
 
+/** The editor group that has this file in a tab, in front or behind: shown there, it is not opened twice. */
+export function columnOf<Column>(
+  file: string,
+  groups: readonly {
+    viewColumn: Column;
+    tabs: readonly { input: unknown }[];
+  }[],
+): Column | undefined {
+  const wanted = normPath(file);
+  return groups.find((g) =>
+    g.tabs.some((t) => {
+      // A compare has no single `uri`, and a git: copy has the file's path.
+      const uri = (
+        t.input as { uri?: { scheme: string; fsPath: string } } | undefined
+      )?.uri;
+      return uri?.scheme === "file" && normPath(uri.fsPath) === wanted;
+    }),
+  )?.viewColumn;
+}
+
 export function createFocusMode(deps: FocusDeps) {
+  /** The files the last entered item showed; only these are closed on a switch. */
+  let shownFiles: string[] = [];
   const run = (command: string, ...args: unknown[]) =>
     Promise.resolve(deps.commands.executeCommand(command, ...args));
   const sameWindow = (saved: Saved) => {
@@ -87,14 +111,43 @@ export function createFocusMode(deps: FocusDeps) {
     if (failure) throw failure;
   }
 
-  return {
+  const steps = {
     async enter(lab: { folder: string; files: string[] }): Promise<void> {
       const old = deps.state.get<Saved>(KEY);
       if (old && sameWindow(old)) {
-        // Already in focus: keep the first layout, only switch files.
+        // Already in focus: keep the first layout, close the old item's clean tabs, show the new files.
+        const keep = new Set(lab.files.map((f) => normPath(f)));
+        const oldFiles = new Set(shownFiles.map((f) => normPath(f)));
+        await deps.tabs.close(
+          deps.tabs
+            .open()
+            .filter(
+              (t) =>
+                !t.dirty &&
+                oldFiles.has(normPath(t.path)) &&
+                !keep.has(normPath(t.path)),
+            )
+            .map((t) => t.path),
+        );
+        await deps.tabs.closeCompares?.(
+          shownFiles.filter((f) => !keep.has(normPath(f))),
+        );
+        // The old lab's tabs are gone: leaving must land on this lab, not reopen the old one.
+        const active = old.activeTab && normPath(old.activeTab);
+        await deps.state.update(KEY, {
+          ...old,
+          activeTab:
+            active && oldFiles.has(active) && !keep.has(active)
+              ? lab.files[0]
+              : old.activeTab,
+        });
+        shownFiles = lab.files;
         await deps.tabs.show(lab.files, lab.files[0]);
+        // Another panel tab may be up (Terminal, Problems, the ended quiz's): a lab shows its own. A quiz shows its own.
+        if (lab.files.length) await deps.reveal();
         return;
       }
+      shownFiles = lab.files;
       const open = deps.tabs.open();
       const now = deps.activityBar.saved();
       const saved: Saved = {
@@ -140,5 +193,19 @@ export function createFocusMode(deps: FocusDeps) {
       const saved = deps.state.get<Saved>(KEY);
       if (saved) await put(saved, sameWindow(saved));
     },
+  };
+
+  // One at a time: a leave pressed while entering undoes all of it, not the half done so far.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = (step: () => Promise<void>) => {
+    const done = turn.then(step);
+    turn = done.catch(() => {});
+    return done;
+  };
+  return {
+    enter: (lab: { folder: string; files: string[] }) =>
+      inTurn(() => steps.enter(lab)),
+    leave: () => inTurn(steps.leave),
+    restoreIfLeftOpen: () => inTurn(steps.restoreIfLeftOpen),
   };
 }

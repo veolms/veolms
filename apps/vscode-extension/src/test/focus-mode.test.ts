@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createFocusMode, type TabsPort } from "../focus-mode.ts";
+import { columnOf, createFocusMode, type TabsPort } from "../focus-mode.ts";
 import { id } from "../flavour.ts";
 
 type Tab = { path: string; dirty: boolean; active: boolean };
@@ -19,6 +19,7 @@ function setup(
   const calls: string[] = [];
   const store = opts.store ?? new Map<string, unknown>();
   const shown: { paths: string[]; active?: string }[] = [];
+  const compares: string[][] = [];
   let open = [...tabs];
   let setting = opts.setting;
   const tabsPort: TabsPort = {
@@ -27,10 +28,14 @@ function setup(
       calls.push(`close:${paths.join(",")}`);
       open = open.filter((t) => !paths.includes(t.path));
     },
+    closeCompares: async (paths) => void compares.push(paths),
     show: async (paths, active) => {
       if (opts.failShow && paths.includes(opts.failShow))
         throw new Error("gone");
       shown.push({ paths, active });
+      for (const path of paths)
+        if (!open.some((t) => t.path === path))
+          open.push({ path, dirty: false, active: false });
     },
   };
   const mode = createFocusMode({
@@ -61,7 +66,15 @@ function setup(
     },
     reveal: async () => void calls.push("reveal"),
   });
-  return { mode, calls, store, shown, setting: () => setting };
+  return {
+    mode,
+    calls,
+    store,
+    shown,
+    compares,
+    tabs: tabsPort,
+    setting: () => setting,
+  };
 }
 
 const lab = { folder: "/w/lab", files: ["/w/lab/a.js"] };
@@ -149,6 +162,98 @@ describe("focus mode", () => {
     assert.equal(t.setting(), "top");
   });
 
+  it("a lab opened while focus is already on brings its panel up, a quiz does not", async () => {
+    const t = setup(tabs);
+    const reveals = () => t.calls.filter((c) => c === "reveal").length;
+    await t.mode.enter({ folder: "/w/quiz", files: [] });
+    t.calls.length = 0;
+    await t.mode.enter({ folder: "/w/quiz2", files: [] });
+    assert.equal(reveals(), 0);
+    await t.mode.enter(lab);
+    assert.equal(reveals(), 1);
+  });
+
+  it("leaving after a switch ends on the new lab's tab, not the first lab's", async () => {
+    const t = setup([
+      { path: "/w/lab/a.js", dirty: false, active: true },
+      { path: "/w/other.md", dirty: false, active: false },
+    ]);
+    await t.mode.enter(lab);
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    t.shown.length = 0;
+    await t.mode.leave();
+    assert.deepEqual(t.shown.at(-1), {
+      paths: ["/w/lab2/b.js"],
+      active: "/w/lab2/b.js",
+    });
+  });
+
+  it("a switch to another lab also closes the old lab's answer and attempt compare tabs, not the new lab's", async () => {
+    const t = setup([{ path: "/w/mine.txt", dirty: false, active: true }]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/b.js"],
+    });
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab1/b.js"] });
+    assert.deepEqual(t.compares, [["/w/lab1/a.js"]]);
+  });
+
+  const lastClose = (calls: string[]) =>
+    calls.filter((c) => c.startsWith("close:")).at(-1);
+
+  it("entering another lab while in focus closes the first lab's clean tabs and keeps unsaved ones", async () => {
+    const t = setup([
+      { path: "/w/lab1/a.js", dirty: false, active: false },
+      { path: "/w/lab1/notes.js", dirty: true, active: false },
+      { path: "/w/mine.txt", dirty: false, active: true },
+    ]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/notes.js"],
+    });
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
+    assert.deepEqual(t.shown.at(-1), {
+      paths: ["/w/lab2/b.js"],
+      active: "/w/lab2/b.js",
+    });
+  });
+
+  it("moving from a lab to a quiz closes the lab's clean tabs and keeps unsaved ones", async () => {
+    const t = setup([
+      { path: "/w/lab1/a.js", dirty: false, active: false },
+      { path: "/w/lab1/b.js", dirty: true, active: false },
+    ]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/lab1/a.js", "/w/lab1/b.js"],
+    });
+    await t.mode.enter({ folder: "/w/quiz", files: [] });
+    assert.equal(t.calls.at(-1), "close:/w/lab1/a.js");
+  });
+
+  it("a tab the learner opens after entering stays open when switching labs", async () => {
+    const t = setup([{ path: "/w/lab1/a.js", dirty: false, active: true }]);
+    await t.mode.enter({ folder: "/w/lab1", files: ["/w/lab1/a.js"] });
+    await t.tabs.show(["/w/mine.txt"]);
+    await t.mode.enter({ folder: "/w/lab2", files: ["/w/lab2/b.js"] });
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
+  });
+
+  it("labs sharing a file keep it open and close only the old-only clean file", async () => {
+    const t = setup([]);
+    await t.mode.enter({
+      folder: "/w/lab1",
+      files: ["/w/shared.js", "/w/lab1/a.js"],
+    });
+    await t.tabs.show(["/w/shared.js", "/w/lab1/a.js"]);
+    await t.mode.enter({
+      folder: "/w/lab2",
+      files: ["/w/shared.js", "/w/lab2/b.js"],
+    });
+    assert.equal(lastClose(t.calls), "close:/w/lab1/a.js");
+  });
+
   it("restoreIfLeftOpen restores a layout saved before VS Code closed", async () => {
     const first = setup(tabs, { setting: "side" });
     await first.mode.enter(lab);
@@ -209,6 +314,15 @@ describe("focus mode", () => {
     assert.ok(t.calls.includes("status:hide"));
   });
 
+  it("a leave pressed while entering waits, then undoes all of it", async () => {
+    const t = setup(tabs, { setting: "side" });
+    const entering = t.mode.enter(lab);
+    await Promise.all([entering, t.mode.leave()]);
+    assert.equal(t.setting(), "side");
+    assert.equal(t.store.has("focus:saved"), false);
+    assert.equal(t.calls.at(-1), "status:hide");
+  });
+
   it("a lab file reported with a lowercase drive letter is not closed", async (ctx) => {
     if (process.platform !== "win32" && process.platform !== "darwin")
       return ctx.skip();
@@ -224,5 +338,34 @@ describe("focus mode", () => {
       t.calls.filter((c) => c.startsWith("close:")),
       ["close:C:\\w\\x.md"],
     );
+  });
+});
+
+describe("columnOf", () => {
+  const tab = (fsPath: string, scheme = "file") => ({
+    input: { uri: { scheme, fsPath } },
+  });
+
+  it("finds the group holding the file, behind another tab too", () => {
+    const groups = [
+      { viewColumn: 1, tabs: [tab("/w/notes.md")] },
+      { viewColumn: 2, tabs: [tab("/w/other.js"), tab("/w/lab/a.js")] },
+    ];
+    assert.equal(columnOf("/w/lab/a.js", groups), 2);
+  });
+
+  it("takes only the file itself: not a compare, a webview or a git copy", () => {
+    const groups = [
+      {
+        viewColumn: 2,
+        tabs: [
+          { input: undefined },
+          { input: { viewType: "page" } },
+          { input: { modified: { scheme: "file", fsPath: "/w/lab/a.js" } } },
+          tab("/w/lab/a.js", "git"),
+        ],
+      },
+    ];
+    assert.equal(columnOf("/w/lab/a.js", groups), undefined);
   });
 });

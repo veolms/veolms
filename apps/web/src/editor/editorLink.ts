@@ -32,13 +32,30 @@ export function extensionStoreLinks(id: string): {
 }
 
 /** The editors that can take a sign-in: their address scheme. */
-export type EditorApp = "vscode" | "antigravity";
+export type EditorApp =
+  "vscode" | "vscode-insiders" | "cursor" | "antigravity-ide";
+
+type Editor = { app: EditorApp; name: string };
 
 /** The editors a lesson can be opened in, as the menus list them. */
-export const EDITORS: readonly { app: EditorApp; name: string }[] = [
+export const EDITORS: readonly Editor[] = [
   { app: "vscode", name: "VS Code" },
-  { app: "antigravity", name: "Antigravity" },
+  { app: "antigravity-ide", name: "Antigravity" },
 ];
+
+const KNOWN_EDITORS: readonly Editor[] = [
+  ...EDITORS,
+  { app: "vscode-insiders", name: "VS Code Insiders" },
+  { app: "cursor", name: "Cursor" },
+];
+
+/**
+ * The editor an address says the learner came from (`app=`), only if the site
+ * knows it: a link's scheme is never taken from the address itself.
+ */
+export function editorFor(app: string | null): Editor | undefined {
+  return KNOWN_EDITORS.find((editor) => editor.app === app);
+}
 
 /**
  * The link the extension handles to finish signing in: the website's own

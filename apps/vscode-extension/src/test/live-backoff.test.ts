@@ -2,12 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../api.ts";
-import {
-  createLive,
-  createSseParser,
-  describeStatus,
-  type LiveStatus,
-} from "../live.ts";
+import { homeItem } from "../home-item.ts";
+import { createLive, createSseParser, type LiveStatus } from "../live.ts";
 
 const A = "https://a.example.com";
 const settle = async () => {
@@ -95,15 +91,14 @@ describe("a site that has the live stream switched off (503)", () => {
     assert.equal(t.state(), "live");
   });
 
-  it("shows live updates off in the status bar", () => {
-    const view = describeStatus({
-      state: "unavailable",
-      site: A,
-      lastSync: undefined,
-    })!;
-    assert.equal(view.text, "● VeoLMS live updates off");
-    assert.ok(view.tooltip.includes(A));
-    assert.match(view.tooltip, /refresh/i);
+  it("says in the status bar hover to press Refresh", () => {
+    const view = homeItem({
+      icon: "$(veolms-logo)",
+      name: "VeoLMS",
+      userName: "Adarsh",
+      live: "unavailable",
+    });
+    assert.match(view.lines.at(-1)!, /Press Refresh in the course list/);
   });
 });
 

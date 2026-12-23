@@ -23,9 +23,15 @@ export const SUITE_TIMEOUT_MS = 10_000;
 const STOPPED = "Stopped: the tests ran out of time.";
 const NOT_RUN = "Not run: the tests ran out of time.";
 
+/** VS Code has no separate node inside it: its own program acts as one when this is set. */
+export const runAsNode = (node: string): Record<string, string> =>
+  process.versions.electron && node === process.execPath
+    ? { ELECTRON_RUN_AS_NODE: "1" }
+    : {};
+
 /** Only what node needs to start; the parent's secrets stay out. */
-function defaultEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
+function defaultEnv(node: string): Record<string, string> {
+  const env: Record<string, string> = runAsNode(node);
   for (const key of ["PATH", "SystemRoot", "TEMP", "TMP"]) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
@@ -182,7 +188,7 @@ function runCase(
     const child = spawn(options.node, args, {
       shell: false,
       cwd,
-      env: options.env ?? defaultEnv(),
+      env: options.env ?? defaultEnv(options.node),
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
