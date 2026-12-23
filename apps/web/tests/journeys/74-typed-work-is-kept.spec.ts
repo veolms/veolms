@@ -14,7 +14,7 @@ test("a half-written note waits with its own report", async ({
   context,
   academy,
 }) => {
-  await academy.signedInLearner("two-reports");
+  await academy.signedInLearner("two_reports");
   const tickets: { id: string; content: string }[] = [];
   for (const content of ["The first lesson is silent", "My name is wrong"]) {
     const reported = await context.request.post(`${API_URL}/support/tickets`, {
