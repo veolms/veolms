@@ -173,6 +173,12 @@ export function CoursePictureUpload({
     refuse(problem);
   }
 
+  function tryAgain(file: File) {
+    // It takes the place of a new pick still being read.
+    adjust.cancel();
+    void uploadFile(file);
+  }
+
   async function uploadFile(file: File) {
     if (busy) return;
     setFailedFile(null);
@@ -375,7 +381,7 @@ export function CoursePictureUpload({
               : null
           }
           error={error}
-          onRetry={failedFile ? () => void uploadFile(failedFile) : undefined}
+          onRetry={failedFile ? () => tryAgain(failedFile) : undefined}
           onChooseAnother={() => inputRef.current?.click()}
           disabled={locked}
           onDropFile={pickFile}

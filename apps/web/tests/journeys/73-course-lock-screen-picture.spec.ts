@@ -225,6 +225,10 @@ const toldToApp = (page: Page) =>
     () => (window as unknown as { __nowPlaying: unknown[] }).__nowPlaying,
   );
 
+const lastTitle = async (page: Page) =>
+  ((await toldToApp(page)).at(-1) as { title?: string } | null | undefined)
+    ?.title;
+
 /** Goes there as a link in the app does: without loading the page anew. */
 const goInApp = (page: Page, path: string) =>
   page.evaluate((to) => {
@@ -376,9 +380,7 @@ test("going to a lesson of another course never clears the phone's controls", as
   await installFakeApp(page);
   await openLesson(page, first!, 1);
   await expectVideoToPlay(page);
-  const lastTitle = async () =>
-    ((await toldToApp(page)).at(-1) as { title?: string } | null)?.title;
-  await expect.poll(lastTitle).toBe("Breathing");
+  await expect.poll(() => lastTitle(page)).toBe("Breathing");
 
   // The course is slow to load: the video is known before the lesson's name.
   await context.route(
@@ -393,7 +395,9 @@ test("going to a lesson of another course never clears the phone's controls", as
     },
   );
   await goInApp(page, `/learn/${second!.slug}/lecture-1`);
-  await expect.poll(lastTitle, { timeout: 30_000 }).toBe("Stretching");
+  await expect
+    .poll(() => lastTitle(page), { timeout: 30_000 })
+    .toBe("Stretching");
   expect(await toldToApp(page)).not.toContain(null);
 });
 
@@ -416,7 +420,7 @@ test("a lesson without a video clears the phone's controls only once that is cer
   await installFakeApp(page);
   await openLesson(page, first!, 1);
   await expectVideoToPlay(page);
-  await expect.poll(async () => (await toldToApp(page)).length).toBe(1);
+  await expect.poll(() => lastTitle(page)).toBe("Breathing");
 
   // The course is slow to load. Until it is there, "no video" can still mean
   // an audio lesson, which plays.
@@ -461,35 +465,62 @@ test("a lesson without a video clears the phone's controls only once that is cer
     .toBeNull();
 });
 
-test("opening the lesson of a mini player brought back after a reload never clears the phone's controls", async ({
+test("opening a lesson from a mini player brought back after a reload never clears the phone's controls", async ({
   page,
+  context,
   academy,
 }) => {
   test.setTimeout(240_000);
-  const course = await academy.createCourse({
-    title: "Lock screen journey",
-    pricing: "free",
-    lessons: [{ title: "Breathing", preview: true }],
-  });
+  const [course, other] = await Promise.all(
+    ["Breathing", "Stretching"].map((title) =>
+      academy.createCourse({
+        title: `${title} course`,
+        pricing: "free",
+        lessons: [{ title, preview: true }],
+      }),
+    ),
+  );
   await academy.signedInLearner();
   await installFakeApp(page);
-  await openLesson(page, course, 1);
+  await openLesson(page, course!, 1);
   await expectVideoToPlay(page);
-  await page.getByRole("button", { name: /^Minimize/u }).click();
   const miniPlayer = page.getByRole("complementary", {
     name: "Mini player for Breathing",
   });
-  await expect(miniPlayer).toBeVisible();
-  await page.reload();
-  await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
-  await expect.poll(async () => (await toldToApp(page)).length).toBe(1);
+  const bringBack = async () => {
+    await page.getByRole("button", { name: /^Minimize/u }).click();
+    await expect(miniPlayer).toBeVisible();
+    await page.reload();
+    await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => lastTitle(page)).toBe("Breathing");
+  };
 
-  await goInApp(page, `/learn/${course.slug}/lecture-1`);
+  // Its own lesson, known at once.
+  await bringBack();
+  await goInApp(page, `/learn/${course!.slug}/lecture-1`);
   await expect(miniPlayer).toBeHidden();
   await expectVideoToPlay(page);
   const told = await toldToApp(page);
   expect(told).not.toContain(null);
   expect(told.at(-1)).toMatchObject({ title: "Breathing" });
+
+  // Another one, still to be fetched when the mini player closes.
+  await bringBack();
+  await context.route(
+    (url) =>
+      url.pathname.includes(other!.slug) || url.pathname.includes(other!.id),
+    async (route) => {
+      if (route.request().resourceType() === "fetch") {
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+      }
+      await route.continue();
+    },
+  );
+  await goInApp(page, `/learn/${other!.slug}/lecture-1`);
+  await expect
+    .poll(async () => (await toldToApp(page)).at(-1), { timeout: 30_000 })
+    .toMatchObject({ title: "Stretching" });
+  expect(await toldToApp(page)).not.toContain(null);
 });
 
 test("a picture is not blamed when the crop dialog could not load, and choosing it again works", async ({

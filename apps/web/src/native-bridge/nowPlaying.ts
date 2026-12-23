@@ -62,6 +62,8 @@ const pageTarget: NowPlayingTarget = {
 // taken over must not clear the other's.
 let shown: { owner: object; target: NowPlayingTarget } | null = null;
 let closing: ReturnType<typeof setTimeout> | undefined;
+/** The player whose lesson is still being fetched. */
+let waitingOwner: object | null = null;
 
 function show(owner: object, target: NowPlayingTarget, info: NowPlaying) {
   clearTimeout(closing);
@@ -79,12 +81,17 @@ function clear(owner: object) {
 /**
  * For a player that closes. It waits a moment, so that a player taking over
  * (the lesson page's, from a mini player) keeps the controls from being
- * cleared, and hidden by the app, in between.
+ * cleared, and hidden by the app, in between. One still waiting for its
+ * lesson is given what is shown, to replace or clear once it knows.
  */
 function clearUnlessTakenOver(owner: object) {
   if (shown?.owner !== owner) return;
   clearTimeout(closing);
-  closing = setTimeout(() => clear(owner), 0);
+  closing = setTimeout(() => {
+    if (shown?.owner !== owner) return;
+    if (waitingOwner) shown.owner = waitingOwner;
+    else clear(owner);
+  }, 0);
 }
 
 function absoluteUrl(url: string | undefined): string | undefined {
@@ -118,7 +125,12 @@ export function useNowPlaying(info: NowPlaying | null | undefined): void {
   const subtitle = info?.subtitle;
   const artworkUrl = info?.artworkUrl;
   useEffect(() => {
-    if (waiting) return;
+    if (waiting) {
+      waitingOwner = owner;
+      return () => {
+        if (waitingOwner === owner) waitingOwner = null;
+      };
+    }
     if (!title) {
       clear(owner);
       return;
