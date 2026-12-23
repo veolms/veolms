@@ -91,6 +91,10 @@ export type WhatsAppMarketingContext = ReturnType<
   typeof createWhatsAppMarketingContext
 >;
 
+/** Why a campaign whose template can't be loaded is paused. */
+export const TEMPLATE_GONE =
+  "This campaign's template is no longer available. Create a new campaign with another template.";
+
 /** The sign-in code template: never changed or deleted from here. */
 export const isLockedName = (name: string) =>
   name === config.WHATSAPP_OTP_TEMPLATE_NAME;

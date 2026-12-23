@@ -6,9 +6,11 @@
  * up. Several API servers run this; an advisory lock lets one work at a time.
  */
 import { sql } from "kysely";
+import { ZodError } from "zod";
 import type { WhatsAppSendResult } from "@veolms/services";
 
 import { config } from "../../config.ts";
+import { AppError } from "../../lib/errors.ts";
 import {
   insertOutgoingMessage,
   setMarketingConsent,
@@ -22,7 +24,10 @@ import * as repository from "./campaigns.repository.ts";
 import type { CampaignRow, RecipientRow } from "./campaigns.repository.ts";
 import { loadCampaignTemplate } from "./campaigns.service.ts";
 import { isUsNumber } from "./us-numbers.ts";
-import type { WhatsAppMarketingContext } from "./whatsapp-marketing.context.ts";
+import {
+  TEMPLATE_GONE,
+  type WhatsAppMarketingContext,
+} from "./whatsapp-marketing.context.ts";
 import {
   whatsAppAudienceSchema,
   whatsAppCampaignVariablesSchema,
@@ -69,20 +74,44 @@ export function createWhatsAppCampaignSender(
     );
   }
 
+  /**
+   * A campaign's template and settings, or null when they can't be read: that
+   * campaign is then paused and the others carry on. Anything else, such as
+   * the database being unreachable, ends the pass.
+   */
   async function load(campaign: CampaignRow) {
-    const variables = whatsAppCampaignVariablesSchema.parse(campaign.variables);
-    const loaded = await loadCampaignTemplate(
-      context,
-      campaign.template_id,
-      variables,
-    );
-    return { ...loaded, variables };
+    try {
+      const variables = whatsAppCampaignVariablesSchema.parse(
+        campaign.variables,
+      );
+      const audience = whatsAppAudienceSchema.parse(campaign.audience);
+      const loaded = await loadCampaignTemplate(
+        context,
+        campaign.template_id,
+        variables,
+      );
+      return { ...loaded, variables, audience };
+    } catch (error) {
+      if (!(error instanceof AppError) && !(error instanceof ZodError)) {
+        throw error;
+      }
+      logger.warn(
+        { err: error, campaignId: campaign.id },
+        "WhatsApp campaign could not be loaded",
+      );
+      return null;
+    }
   }
 
   /** Lists the people of a campaign whose time has come. */
   async function startDue(now: Date) {
     for (const campaign of await repository.listDueCampaigns(database, now)) {
-      const { template, headerFile, variables } = await load(campaign);
+      const loaded = await load(campaign);
+      if (!loaded) {
+        await pause(campaign, TEMPLATE_GONE);
+        continue;
+      }
+      const { template, headerFile, variables, audience } = loaded;
       const problem = campaignProblem(template, variables, headerFile, now);
       if (problem) {
         await pause(campaign, problem);
@@ -96,11 +125,7 @@ export function createWhatsAppCampaignSender(
           { status: "sending", started_at: now },
         );
         if (!started) return;
-        await repository.insertRecipients(
-          transaction,
-          campaign.id,
-          whatsAppAudienceSchema.parse(campaign.audience),
-        );
+        await repository.insertRecipients(transaction, campaign.id, audience);
       });
     }
   }
@@ -162,13 +187,17 @@ export function createWhatsAppCampaignSender(
       await finish(row, "skipped", "CANCELLED", "The campaign was removed");
       return "skipped";
     }
-    const { template, headerFile, variables } = await load(campaign);
-    const problem = campaignProblem(template, variables, headerFile);
-    if (problem) {
+    /** Nothing was sent: the person keeps their attempt. */
+    const hold = async (reason: string) => {
       await putBack(row, row.attempt_count - 1);
-      await pause(campaign, problem);
-      return "skipped";
-    }
+      await pause(campaign, reason);
+      return "skipped" as const;
+    };
+    const loaded = await load(campaign);
+    if (!loaded) return await hold(TEMPLATE_GONE);
+    const { template, headerFile, variables } = loaded;
+    const problem = campaignProblem(template, variables, headerFile);
+    if (problem) return await hold(problem);
 
     // Checked again as it is sent: the list may be days old.
     const person = row.user_id
@@ -194,15 +223,25 @@ export function createWhatsAppCampaignSender(
     if (!optedIn) return await skip("not_agreed");
     if (isUsNumber(row.phone_no)) return await skip("us_number");
 
-    const message = campaignMessage(
-      { ...template, draft: template.draft! },
-      variables,
-      headerFile,
-      {
-        name: person.display_name ?? "",
-        academyName: await repository.findAcademyName(database),
-      },
-    );
+    const values = {
+      name: person.display_name ?? "",
+      academyName: await repository.findAcademyName(database),
+    };
+    let message;
+    try {
+      message = campaignMessage(
+        { ...template, draft: template.draft! },
+        variables,
+        headerFile,
+        values,
+      );
+    } catch (error) {
+      logger.warn(
+        { err: error, campaignId: campaign.id },
+        "WhatsApp message could not be built",
+      );
+      return await hold("This campaign's message can't be built.");
+    }
     const result = await context.services.whatsapp.sendTemplate(
       row.phone_no,
       message,

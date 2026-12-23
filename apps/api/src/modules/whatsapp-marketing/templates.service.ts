@@ -35,6 +35,7 @@ import {
   askMeta,
   assertUnlocked,
   isLockedName,
+  TEMPLATE_GONE,
   type WhatsAppMarketingContext,
 } from "./whatsapp-marketing.context.ts";
 
@@ -509,11 +510,7 @@ export function createTemplatesService(
         await repository.updateTemplate(transaction, row.id, {
           deleted_at: new Date(),
         });
-        await pauseCampaigns(
-          transaction,
-          row.id,
-          "The template was deleted in Meta.",
-        );
+        await pauseCampaigns(transaction, row.id, TEMPLATE_GONE);
         counts.removed += 1;
       }
     });
