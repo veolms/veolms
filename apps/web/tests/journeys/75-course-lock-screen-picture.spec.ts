@@ -275,6 +275,29 @@ test("a removal or an upload never reaches the course opened next", async ({
   expect(saves).toEqual([]);
 });
 
+test("going back and forth between two courses shows each picture row once", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const [one, two] = await Promise.all(
+    [1, 2].map(() => academy.createCourse({ status: "draft" })),
+  );
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${one!.id}/edit/basics`);
+  const title = page.getByRole("textbox", { name: /title/iu }).first();
+  await expect(title).toHaveValue(one!.title, { timeout: 90_000 });
+  // From the second visit on, a course opens at once, without loading.
+  for (const course of [two, one, two, one]) {
+    await goInApp(page, `/courses/${course!.id}/edit/basics`);
+    await expect(title).toHaveValue(course!.title);
+    await expect(addButton(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Add banner" })).toHaveCount(
+      1,
+    );
+  }
+});
+
 test("a removal leaves the picture someone else added in the meantime", async ({
   page,
   context,

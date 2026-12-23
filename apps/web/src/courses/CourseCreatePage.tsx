@@ -2057,7 +2057,7 @@ function CourseEditorPage({
         bannerUpload={
           <CourseBannerUpload
             // Another course's row starts anew.
-            key={currentCourseId}
+            key={`banner-${currentCourseId}`}
             courseId={currentCourseId}
             disabled={!isDownstreamUnlocked || isBasicsSaving}
             serverMediaId={editorData?.course.bannerMediaId}
@@ -2069,7 +2069,7 @@ function CourseEditorPage({
         }
         coverArtUpload={
           <CourseCoverArtUpload
-            key={currentCourseId}
+            key={`cover-art-${currentCourseId}`}
             courseId={currentCourseId}
             disabled={!isDownstreamUnlocked || isBasicsSaving}
             serverMediaId={editorData?.course.coverArtMediaId}
