@@ -43,9 +43,9 @@ export function WhatsAppTemplateEditor({
   /** Null for a new template. */
   template: WhatsAppTemplateDetail | null;
 }) {
-  const form = useTemplateForm(template);
-  const { draft, setDraft } = form;
   const [step, setStep] = useState<EditorStep>(template ? 2 : 1);
+  const form = useTemplateForm(template, step > 1);
+  const { draft, setDraft } = form;
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const [card, setCard] = useState(0);
@@ -124,10 +124,17 @@ export function WhatsAppTemplateEditor({
     }
   }
 
+  /** Saves what is still waiting before the editor goes. */
+  function leave() {
+    void form.flush().catch(() => undefined);
+    onNavigatePage?.(templatesListPath());
+  }
+
   function back() {
     if (step > 1) goTo((step - 1) as EditorStep);
+    else if (form.isSaved) leave();
     else {
-      if (!template) form.discard();
+      form.discard();
       onNavigatePage?.(templatesListPath());
     }
   }
@@ -143,7 +150,7 @@ export function WhatsAppTemplateEditor({
             id="whatsapp-editor-title"
             title={template ? "Edit template" : "Create template"}
             description="Write your message, then send it to Meta to be checked."
-            onNavigateBack={() => onNavigatePage?.(templatesListPath())}
+            onNavigateBack={leave}
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StepLine step={step} onStep={goTo} />
@@ -248,7 +255,7 @@ export function WhatsAppTemplateEditor({
           )}
         >
           <Button variant="quiet" onClick={back}>
-            {step > 1 ? "Back" : "Discard"}
+            {step > 1 || form.isSaved ? "Back" : "Discard"}
           </Button>
           {step === 3 ? (
             <Button

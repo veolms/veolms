@@ -106,13 +106,15 @@ export function WhatsAppMessageEditor({
   const [sendError, setSendError] = useState("");
   const [testMessage, setTestMessage] = useState("");
 
+  // What the server had on opening: its copies drop unfinished rows.
+  const [initial] = useState(() => formFrom(message));
   const autosync = useAutosync<FormState, WhatsAppCampaign>({
     key: {
       entity: "whatsapp-message",
       entityId: message.id,
       scope: "editor",
     },
-    initialValue: formFrom(message),
+    initialValue: initial,
     debounceMs: 1_200,
     maxWaitMs: 30_000,
     validate: (draft) =>

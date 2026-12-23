@@ -139,6 +139,26 @@ export function withType(
   return base;
 }
 
+/**
+ * Card examples are kept by the card's place; after cards move, `order` says
+ * which old card now stands at each place.
+ */
+export function samplesForCards(
+  samples: Readonly<Record<string, string>>,
+  order: readonly number[],
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(samples)) {
+    const match = /^card\.(\d+)\.(.*)$/u.exec(key);
+    if (!match) next[key] = value;
+    else {
+      const place = order.indexOf(Number(match[1]));
+      if (place >= 0) next[`card.${place}.${match[2]}`] = value;
+    }
+  }
+  return next;
+}
+
 /** The text with `{{…}}` put at the cursor, and where to select after it. */
 export function insertVariable(
   value: string,

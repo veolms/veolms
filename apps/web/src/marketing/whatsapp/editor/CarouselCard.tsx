@@ -21,7 +21,12 @@ import { ButtonList } from "./ButtonList";
 import type { DraftCardProps } from "./ContentCard";
 import { HeaderMediaField } from "./HeaderMediaField";
 import { Field } from "./problems";
-import { emptyCard, emptyHeader, newButton } from "./templateDraft";
+import {
+  emptyCard,
+  emptyHeader,
+  newButton,
+  samplesForCards,
+} from "./templateDraft";
 
 /** The same buttons, in the same order, on every card; words stay its own. */
 function alignButtons(
@@ -60,10 +65,19 @@ export function CarouselCard({
       ),
     );
 
+  /** Puts the cards in `order` (old places), with their examples. */
+  function arrange(order: number[]) {
+    onChange({
+      cards: order.map((place) => cards[place]!),
+      samples: samplesForCards(draft.samples, order),
+    });
+  }
+  const places = cards.map((_, place) => place);
+
   function move(to: number) {
-    const next = [...cards];
-    next.splice(to, 0, ...next.splice(index, 1));
-    setCards(next);
+    const order = [...places];
+    order.splice(to, 0, ...order.splice(index, 1));
+    arrange(order);
     onActive(to);
   }
 
@@ -116,7 +130,7 @@ export function CarouselCard({
             variant="quiet"
             disabled={cards.length <= LIMITS.cardsMin}
             onClick={() => {
-              setCards(cards.filter((_, other) => other !== index));
+              arrange(places.filter((place) => place !== index));
               onActive(Math.max(0, index - 1));
             }}
           >

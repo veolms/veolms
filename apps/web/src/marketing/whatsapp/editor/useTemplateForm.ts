@@ -22,13 +22,18 @@ interface FormValue {
  * The template being written. A draft saves by itself; one Meta already has
  * changes only when it is submitted.
  */
-export function useTemplateForm(template: WhatsAppTemplateDetail | null) {
+export function useTemplateForm(
+  template: WhatsAppTemplateDetail | null,
+  /** A new template is first saved once step 2 opens. */
+  ready: boolean,
+) {
   const isDraft = !template || template.status === "draft";
   const create = useCreateWhatsAppTemplate();
   const update = useUpdateWhatsAppTemplate();
   const submit = useSubmitWhatsAppTemplate();
   const savedId = useRef<string | null>(template?.id ?? null);
-  const serverDraft = template?.draft ?? blankDraft();
+  // What the server had on opening: its later copies never replace typing.
+  const [serverDraft] = useState(() => template?.draft ?? blankDraft());
 
   const autosync = useAutosync<FormValue, string>({
     key: {
@@ -40,6 +45,7 @@ export function useTemplateForm(template: WhatsAppTemplateDetail | null) {
     enabled: isDraft,
     debounceMs: 1_200,
     maxWaitMs: 30_000,
+    validate: ({ id }) => ready || Boolean(id ?? savedId.current),
     sync: async ({ id, draft }) => {
       const known = id ?? savedId.current;
       const saved = known
@@ -86,5 +92,6 @@ export function useTemplateForm(template: WhatsAppTemplateDetail | null) {
     isSending: submit.isPending || create.isPending,
     /** Forgets what was typed, for "Discard". */
     discard: autosync.discard,
+    isSaved: savedId.current !== null,
   };
 }
