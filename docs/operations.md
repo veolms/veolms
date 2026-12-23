@@ -21,16 +21,18 @@ pnpm connect:media
 ```
 
 1. `WEB_URL` in `.env` must already be the academy's public https address.
-2. Open the link it prints, approve the connection, paste the 6-digit code. It
+2. Choose what to connect: video streaming and file storage, or only one of
+   them. The settings of the other stay as they are.
+3. Open the link it prints, approve the connection, paste the 6-digit code. It
    saves the settings in `.env` (readable only by its owner) and keeps the
    earlier file as `.env.before-settings`.
-3. Restart the API and any other VeoLMS process yourself, then press Enter. It
+4. Restart the API and any other VeoLMS process yourself, then press Enter. It
    checks that the running API has the new settings before it turns off older
    keys. Type `undo` instead to put the earlier `.env` back.
-4. Rebuild and publish the website (`pnpm build:web`): the media address is
-   part of its files.
+5. After connecting file storage, rebuild and publish the website
+   (`pnpm build:web`): the media address is part of its files.
 
-If `API_PUBLIC_URL` is not set, it is set to the address the website calls the
+If `API_PUBLIC_URL` is not set, connecting video streaming sets it to the address the website calls the
 API at, because VeoLMS Media reports finished videos to
 `<API_PUBLIC_URL>/v1/webhooks/veo-media`.
 

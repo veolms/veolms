@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseEnv } from "node:util";
-import { FEATURES } from "./settings.ts";
+import { FEATURES, type MediaService } from "./settings.ts";
 import {
   finishSource,
   publicApiUrl,
@@ -25,7 +25,12 @@ import {
   withValues,
 } from "./source.ts";
 
-const LINK = { id: "c1", secret: "terminal", url: "https://media.test/c1" };
+const LINK = {
+  id: "c1",
+  secret: "terminal",
+  url: "https://media.test/c1",
+  services: ["videos", "files"] as MediaService[],
+};
 const CONNECTED = Object.fromEntries(
   FEATURES.storage.fields.map(({ key }) => [key, `new-${key}`]),
 );
@@ -40,9 +45,17 @@ function envFile(t: TestContext, text = OLD, mode = 0o640) {
   return { dir, file };
 }
 
-/** A pretend Veo Media and academy API; `apiKey` is what the API started with. */
-async function servers(t: TestContext, file: string) {
-  const state = { apiKey: "old-key", confirms: [] as string[] };
+/** A pretend Veo Media and academy API; the keys are what the API started with. */
+async function servers(
+  t: TestContext,
+  file: string,
+  secret = CONNECTED.VEO_MEDIA_WEBHOOK_SECRET!,
+) {
+  const state = {
+    apiKey: "old-key",
+    storageKey: "old-id",
+    confirms: [] as string[],
+  };
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
@@ -54,7 +67,6 @@ async function servers(t: TestContext, file: string) {
       return response.writeHead(204).end();
     }
     // The project's webhook secret is the same after a reconnect.
-    const secret = CONNECTED.VEO_MEDIA_WEBHOOK_SECRET!;
     const sign = (text: string) =>
       createHmac("sha256", secret).update(text).digest("hex");
     const [, time, given] = String(request.headers["veolms-signature"]).match(
@@ -63,7 +75,10 @@ async function servers(t: TestContext, file: string) {
     assert.equal(given, sign(`${time}.${body}`));
     response.end(
       JSON.stringify({
-        data: { status: "ignored", keyCheck: sign(state.apiKey) },
+        data: {
+          status: "ignored",
+          keyCheck: sign(`${state.apiKey}:${state.storageKey}`),
+        },
       }),
     );
   });
@@ -184,7 +199,10 @@ test("older keys are turned off only when the running API has the new one", asyn
     LINK,
     async () => {
       assert.deepEqual(state.confirms, []);
-      if (asked === 3) state.apiKey = CONNECTED.VEO_MEDIA_API_KEY!;
+      if (asked === 3) {
+        state.apiKey = CONNECTED.VEO_MEDIA_API_KEY!;
+        state.storageKey = CONNECTED.STORAGE_ACCESS_KEY_ID!;
+      }
       return answers[asked++]!;
     },
   );
@@ -208,4 +226,62 @@ test("undo puts .env back before it turns off the new keys", async (t) => {
   assert.equal(await finishSource(saved, LINK, async () => "Undo"), false);
   assert.deepEqual(state.confirms, ["false with old in .env, API on old-key"]);
   assert.equal(readFileSync(file, "utf8"), OLD);
+});
+
+test("one service alone is saved and proven without touching the other", async (t) => {
+  const video =
+    "VEO_MEDIA_API_URL=https://a.test\nVEO_MEDIA_API_KEY=kept-key\nVEO_MEDIA_WEBHOOK_SECRET=kept-hook\n";
+  const isFile = (key: string) => /^(STORAGE|CDN)_/.test(key);
+  for (const { service, extra, apiKey, secret } of [
+    { service: "files", extra: video, apiKey: "kept-key", secret: "kept-hook" },
+    { service: "files", extra: "", apiKey: "", secret: undefined },
+    { service: "videos", extra: "", apiKey: "old-key", secret: undefined },
+  ] as const) {
+    const videos = service === "videos";
+    const text = `${OLD}STORAGE_ACCESS_KEY_ID=old-id\n${extra}`;
+    const { file } = envFile(t, text);
+    const { state, lines, port } = await servers(t, file, secret);
+    state.apiKey = apiKey;
+    const values = Object.fromEntries(
+      Object.entries(CONNECTED).filter(([key]) =>
+        key === "VEO_MEDIA_WEBHOOK_SECRET" ? !extra : isFile(key) !== videos,
+      ),
+    );
+    const link = { ...LINK, services: [service] };
+    const saved = await saveSource(file, values, link);
+    assert.deepEqual(
+      { ...saved.env },
+      {
+        ...parseEnv(text),
+        ...values,
+        ...(videos
+          ? { API_PUBLIC_URL: "https://learn.test" }
+          : { VITE_CDN_URL: CONNECTED.CDN_URL }),
+      },
+    );
+    let asked = 0;
+    await finishSource(
+      {
+        ...saved,
+        env: {
+          ...saved.env,
+          API_PORT: port,
+          ...(videos && { API_PUBLIC_URL: "https://127.0.0.1:1" }),
+        },
+      },
+      link,
+      async () => {
+        assert.deepEqual(state.confirms, [], "not before the proof");
+        if (asked++ === 1) {
+          if (videos) state.apiKey = CONNECTED.VEO_MEDIA_API_KEY!;
+          else state.storageKey = CONNECTED.STORAGE_ACCESS_KEY_ID!;
+        }
+        return "";
+      },
+    );
+    assert.equal(asked, 2, "an API still on the old key is refused");
+    assert.equal(state.confirms.length, 1);
+    assert.equal(lines.join("\n").includes("Warning:"), videos);
+    t.mock.restoreAll();
+  }
 });

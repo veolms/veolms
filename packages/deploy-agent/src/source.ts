@@ -119,10 +119,9 @@ export async function saveSource(
       ...FEATURES.storage.fixed,
       ...connected,
       // The website build reads this one before CDN_URL.
-      VITE_CDN_URL: connected.CDN_URL!,
-      ...(before.API_PUBLIC_URL
-        ? {}
-        : { API_PUBLIC_URL: publicApiUrl(before) }),
+      ...(connected.CDN_URL && { VITE_CDN_URL: connected.CDN_URL }),
+      ...(link.services.includes("videos") &&
+        !before.API_PUBLIC_URL && { API_PUBLIC_URL: publicApiUrl(before) }),
     });
     replaceFile(`${file}.before-settings`, old, owner);
     replaceFile(target, next, owner);
@@ -141,7 +140,8 @@ export async function saveSource(
 
 /**
  * Which settings the API at `base` runs with: sends a signed event about no
- * video, which the API only answers. The answer names its API key, as a hash.
+ * video, which the API only answers. The answer names its video and storage
+ * keys, as a hash.
  */
 export async function probeApi(
   base: string,
@@ -173,7 +173,10 @@ export async function probeApi(
     if (response.status >= 500) return "down";
     const answer: any = await response.json().catch(() => null);
     return response.ok &&
-      answer?.data?.keyCheck === sign(env.VEO_MEDIA_API_KEY!)
+      answer?.data?.keyCheck ===
+        sign(
+          `${env.VEO_MEDIA_API_KEY ?? ""}:${env.STORAGE_ACCESS_KEY_ID ?? ""}`,
+        )
       ? "new"
       : "old";
   } catch {
@@ -239,6 +242,7 @@ export async function finishSource(
   const oldKeys = await retireOldKeys(link);
   console.log("  The API uses the new settings.");
   if (oldKeys) console.log(`  ${oldKeys}`);
+  if (!link.services.includes("videos")) return true;
   const base = env.API_PUBLIC_URL!.replace(/\/+$/, "");
   if (!base.startsWith("https://") || (await probeApi(base, env)) !== "new")
     console.log(

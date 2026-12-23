@@ -3456,18 +3456,16 @@ export function createMediaService({
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
       );
-      const apiKey = services.config.VEO_MEDIA_API_KEY;
+      const { VEO_MEDIA_API_KEY, STORAGE_ACCESS_KEY_ID } = services.config;
       return {
         success: true,
         status: "ignored",
-        // Tells `pnpm connect:media` which API key this process runs with: a
-        // reconnected project keeps its webhook secret, so that proves nothing.
-        ...(apiKey && {
-          keyCheck: crypto
-            .createHmac("sha256", secret)
-            .update(apiKey)
-            .digest("hex"),
-        }),
+        // Tells `pnpm connect:media` which video and storage keys this process
+        // runs with: the webhook secret can stay the same, so it proves nothing.
+        keyCheck: crypto
+          .createHmac("sha256", secret)
+          .update(`${VEO_MEDIA_API_KEY ?? ""}:${STORAGE_ACCESS_KEY_ID ?? ""}`)
+          .digest("hex"),
       };
     }
 

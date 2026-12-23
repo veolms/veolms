@@ -89,7 +89,8 @@ case "${1:-help}" in
     mark() { if [ -n "$2" ]; then printf '    %s✓%s %s\n' "$green" "$reset" "$1"; else printf '    %s·%s %s  %s%s%s\n' "$dim" "$reset" "$1" "$dim" "$3" "$reset"; fi; }
     printf '\n  %s%sThank you for choosing VeoLMS!%s\n\n' "$green" "$bold" "$reset"
     printf '  Your academy is live:  %s%s%s\n\n' "$bold" "$site" "$reset"
-    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage (connects VeoLMS Media with a link and a code)"
+    mark "Video streaming with VeoLMS Media" "$(env_value VEO_MEDIA_API_KEY)" "not set up: ./veolms settings storage (connects it with a link and a code)"
+    mark "File storage for pictures, PDFs and thumbnails" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage"
     mark "Email for sign-in codes" "$([ "$(env_value EMAIL_TRANSPORT)" = smtp ] && echo 1)" "not set up: ./veolms settings email"
     mark "Sign in with Google for learners" "$(env_value GOOGLE_CLIENT_ID)" "not set up: ./veolms settings google_sign_in"
     mark "Razorpay payments" "$(env_value RAZORPAY_KEY_ID)" "not set up: ./veolms settings payments"
@@ -162,7 +163,7 @@ VeoLMS commands (run from the deploy folder):
   ./veolms logs [svc]    Live logs (api, caddy, postgres, web-build). Ctrl+C to stop.
   ./veolms codes         Sign-in codes, while email is not set up yet
   ./veolms setup-key     The one-time admin setup link again
-  ./veolms settings     Set up email, Google sign-in, storage or payments (asks, tests)
+  ./veolms settings      Set up email, Google sign-in, video and file storage or payments (asks, tests)
   ./veolms ai            Let your AI check, repair or finish this install
   ./veolms restart       Apply changes you made in .env
   ./veolms start | stop  Start or stop VeoLMS

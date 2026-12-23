@@ -47,28 +47,35 @@ is installed on the server. Later: `./veolms settings [feature]` and `./veolms a
 
 ## Connecting VeoLMS Media
 
-`configure_feature storage` asks for no keys. `src/settings.ts` calls Veo
-Media's `POST /connect/v1/start` with the academy's address and prints the link
-it returns; the creator approves it in the browser and pastes a 6-digit code;
-`POST /connect/v1/finish` returns the 15 settings. Only those 15 names are
-accepted, all are required, and none may hold a line break or a quote. They are
-saved with the usual restart, rollback and storage test, then the website is
-rebuilt, because `CDN_URL` is part of its files. The AI never sees the code, the
+`configure_feature storage` asks for no keys, only what to connect: video
+streaming (`videos`), file storage (`files`) or both. `src/settings.ts` calls Veo
+Media's `POST /connect/v1/start` with the academy's address and those services
+and prints the link it returns; the creator approves it in the browser and pastes
+a 6-digit code; `POST /connect/v1/finish` returns the settings: 6 for videos, 9
+for files plus the webhook secret, 15 for both. Only the names of the chosen
+services are accepted, all are required, and none may hold a line break or a
+quote. Files alone never replace a webhook secret that is already set. They are
+saved with the usual restart and rollback, each service is tested, and the
+website is rebuilt when `CDN_URL` changed, because it is part of its files. The AI never sees the code, the
 connection secret or the secret settings.
 
 `POST /connect/v1/confirm` then says whether the settings were kept: yes once
-the academy is back up (Veo Media turns off its older keys), no when the earlier
+the academy is back up (Veo Media turns off its older keys for these services), no when the earlier
 settings were restored or the creator declined (it turns off the new ones), and
 nothing when the restore is not certain. A failed confirm never fails the setup.
 
 Without Docker, `pnpm connect:media` (`cli.ts source`, `src/source.ts`) uses the
 same link and code, and writes the repository's `.env`. The owner restarts the
 API; a signed webhook about no video then makes the API answer with a hash of
-its API key, and only the new key's hash leads to the yes above.
+its video and storage keys, and only the hash of those in .env leads to the yes
+above.
 
-Choosing an own bucket (`storage_own`) while Veo Media is connected first asks
-the creator to confirm (default no). The same save then deletes the Veo Media
-lines from .env, makes a new `CDN_SIGNING_SECRET`, and the website is rebuilt.
+Choosing an own bucket (`storage_own`) while Veo Media streams the videos first
+asks whether to keep that (default yes); anything disconnected needs a second
+confirmation (default no). A no to keeping deletes the `VEO_MEDIA_*` lines from
+.env. When the files are at Veo Media (`STORAGE_ENDPOINT` and `CDN_URL` tell),
+the same save deletes their `CDN_*` lines and makes a new `CDN_SIGNING_SECRET`,
+and the website is rebuilt; an owner's own `CDN_URL` stays.
 
 ## Safety
 

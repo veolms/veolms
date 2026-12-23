@@ -171,7 +171,7 @@ main() {
       say "    2. ${SUDO:+$SUDO }bash ./install.sh --image $IMAGE"
       say "       Asks your academy address and name, then starts VeoLMS (3 to 6 minutes)."
       say "    3. Open the setup link it prints, and create your admin account."
-      say "    4. Email, Google sign-in, video storage, payments: run ./veolms settings"
+      say "    4. Email, Google sign-in, video streaming, file storage, payments: run ./veolms settings"
       say "       (it asks for each key and tests it), or edit .env and run ./veolms restart."
       say ""
       say "    Guide for each step: https://veolms.org/docs/self-host/install"
@@ -197,7 +197,7 @@ main() {
         say "    The full output is in $DIR/install.log. Run this command again after fixing the cause."
         exit 1
       fi
-      # Video storage first, then the first administrator (terms and a Google link).
+      # Video streaming and file storage first, then the first administrator (terms and a Google link).
       if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras || true; fi
       run_tty "$SUDO bash ./admin.sh$ADMIN_PASS${YES:+ --yes}" || true
       # Then how learners sign in: Google and email (each can be skipped).

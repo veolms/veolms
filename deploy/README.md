@@ -49,14 +49,16 @@ export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
   media address (`CDN_URL`) changes, and keeps the old website if a build fails; `./veolms rebuild-web` forces a build after courses are published.
 - Protected video delivery (`/cdn`) is not part of this stack yet. Course
   video needs VeoLMS Media until a self-hosted delivery service is added.
-- `./veolms settings storage` connects VeoLMS Media: it prints a link, the
-  owner approves it in the browser and pastes a 6-digit code. It then saves
-  every setting, restarts the API, tests storage and rebuilds the website.
-  Choosing your own bucket there disconnects VeoLMS Media, after asking.
+- `./veolms settings storage` connects VeoLMS Media: video streaming and file
+  storage, or only one of them. It prints a link, the owner approves it in the
+  browser and pastes a 6-digit code. It then saves the settings of what was
+  chosen, restarts the API, tests them, and rebuilds the website if `CDN_URL`
+  changed. Choosing your own bucket there asks whether to keep video streaming
+  with VeoLMS Media, and confirms before it disconnects anything.
   Set `VEO_MEDIA_CONNECT_URL` to try it against another Veo Media.
 
 ## Without Docker
 
 An academy that runs from source (`pnpm start:api`, pm2 or systemd) connects
-VeoLMS Media with `pnpm connect:media`; see
+VeoLMS Media (both services or one) with `pnpm connect:media`; see
 [docs/operations.md](../docs/operations.md#connecting-veolms-media-without-docker).

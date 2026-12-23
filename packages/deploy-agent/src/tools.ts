@@ -10,14 +10,19 @@ import {
   publicSummary,
   rebuildWebsite,
   EMAIL_FEATURES,
+  envValue,
+  mediaInUse,
   restoreSettings,
   retireOldKeys,
   saveSettings,
+  serviceNames,
   testFeature,
+  testVideos,
   type ConnectLink,
   type Feature,
   type FeatureId,
-  VEO_MEDIA_ONLY_KEYS,
+  VEO_MEDIA_FILE_KEYS,
+  VEO_MEDIA_VIDEO_KEYS,
 } from "./settings.ts";
 import { shellQuote, type Shell } from "./shell.ts";
 
@@ -26,7 +31,7 @@ export interface CollectedSettings {
   /** The feature they picked: a menu can lead to another one. */
   feature: FeatureId;
   values: Record<string, string>;
-  /** They agreed to stop using VeoLMS Media. */
+  /** They agreed to stop using VeoLMS Media, video streaming included. */
   disconnectVeoMedia?: boolean;
   /** The approved Veo Media link. Holds a secret: never put it in a result. */
   link?: ConnectLink;
@@ -523,7 +528,7 @@ const configureFeature = defineTool({
   name: "configure_feature",
   title: "Set up a feature",
   description:
-    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files with VeoLMS Media, the recommended choice), storage_own (their own S3-compatible bucket, only if they decline VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; for storage they instead open a link, approve it in the browser and type a 6-digit code into that prompt. You never see the values or the code. If storage_own would disconnect VeoLMS Media, the creator is asked to confirm in that prompt. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
+    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (VeoLMS Media, the recommended choice: in the prompt the creator picks video streaming and file storage, or only one of them), storage_own (their own S3-compatible bucket for files; video streaming can stay with VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; for storage they instead open a link, approve it in the browser and type a 6-digit code into that prompt. You never see the values or the code. If VeoLMS Media is in use, storage_own asks the creator in that prompt whether to keep its video streaming, and to confirm anything it disconnects. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
   schema: z.object({
     feature: z.enum(FEATURE_IDS),
     domain: domainSchema
@@ -567,43 +572,67 @@ const configureFeature = defineTool({
     const webhookSecret = feature === "payments" ? newSecret() : null;
     if (webhookSecret) toSave.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
 
+    const oldCdnUrl = await envValue(ssh, "CDN_URL");
+    const filesLeave =
+      feature === "storage_own" &&
+      (await mediaInUse((key) => envValue(ssh, key))).files;
     // The old one belongs to Veo Media; compose refuses to start without any.
-    if (disconnectVeoMedia) toSave.CDN_SIGNING_SECRET = newSecret();
+    if (filesLeave) toSave.CDN_SIGNING_SECRET = newSecret();
 
-    const saved = await saveSettings(
-      ssh,
-      toSave,
-      disconnectVeoMedia ? VEO_MEDIA_ONLY_KEYS : [],
-    );
+    const saved = await saveSettings(ssh, toSave, [
+      ...(disconnectVeoMedia ? VEO_MEDIA_VIDEO_KEYS : []),
+      ...(filesLeave ? VEO_MEDIA_FILE_KEYS : []),
+    ]);
     if (!saved.ok) {
       // Restore not certain: the academy may be running on the new keys.
       if (link && saved.restored) await connectConfirm(link, false);
       return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
     }
     const oldKeys = link ? await retireOldKeys(link) : "";
-    const test = await testFeature(ssh, feature, values);
+    const services = link?.services ?? [];
+    const isStorage = feature.startsWith("storage");
+    const tests: Array<[string, string]> = [];
+    if (services.includes("videos"))
+      tests.push(["Video streaming", await testVideos(ssh)]);
+    if (feature !== "storage" || services.includes("files"))
+      tests.push([
+        isStorage ? "Storage" : "",
+        await testFeature(ssh, feature, values),
+      ]);
     const lines = [
-      // Nothing in the 15 connected settings is for a person to read.
+      // Nothing in the connected settings is for a person to read.
       feature === "storage"
-        ? "Connected to VeoLMS Media.\nThe academy restarted and is answering."
+        ? `Connected to VeoLMS Media: ${serviceNames(services)}.\nThe academy restarted and is answering.`
         : `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
     if (oldKeys) lines.push(oldKeys);
-    if (test) lines.push(`Test: ${test}`);
-    if (feature.startsWith("storage") && !test.includes("TEST_OK"))
+    for (const [name, result] of tests)
+      if (result) lines.push(`${name ? `${name} test` : "Test"}: ${result}`);
+    const failed = tests
+      .filter(([, result]) => isStorage && !result.includes("TEST_OK"))
+      .map(([name]) => name);
+    if (failed.length)
       lines.push(
-        `Storage did not pass its test, so uploads may not work yet. Your settings are saved. Set it up again with: ${context.settingsCommand(feature)}`,
+        `${failed.join(" and ")} did not pass the test, so uploads may not work yet. Your settings are saved. Set it up again with: ${context.settingsCommand(feature)}`,
       );
     // Email that cannot log in would stop sign-in codes arriving: put the old settings back.
-    if (EMAIL_FEATURES.includes(feature) && test?.includes("could not log in"))
+    if (
+      EMAIL_FEATURES.includes(feature) &&
+      tests.some(([, result]) => result.includes("could not log in"))
+    )
       return `${definition.title} was NOT kept: the server refused the login, so the earlier settings were put back (${await restoreSettings(ssh)}). Check the user name and password and try again.\n${lines.join("\n")}`;
     if (disconnectVeoMedia) {
       context.progress?.(
         "VeoLMS Media is disconnected. Its keys for this academy still work: to turn them off, open the Storage page of the VeoLMS Media dashboard and choose Disconnect under Connected academies.",
       );
       lines.push("VeoLMS Media was disconnected, as the creator confirmed.");
+    } else if (filesLeave) {
+      context.progress?.(
+        "Your files now go to your own bucket. The old file storage key still works: to turn it off, revoke it on the Storage page of the VeoLMS Media dashboard. Do not choose Disconnect under Connected academies if that entry lists video streaming too: it would stop both.",
+      );
+      lines.push("Video streaming stays with VeoLMS Media.");
     }
-    if (feature === "storage" || disconnectVeoMedia) {
+    if ((filesLeave ? "" : (toSave.CDN_URL ?? oldCdnUrl)) !== oldCdnUrl) {
       context.progress?.(
         "Now rebuilding the website with the new media address. This takes a few minutes; please keep this window open.",
       );

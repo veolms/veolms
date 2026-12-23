@@ -221,21 +221,22 @@ void test("an unsigned or tampered event is refused, and an unknown video is ans
       return query;
     },
   };
-  assert.deepEqual(await serviceFor(noVideo).handleVeoMediaWebhook(event), {
-    success: true,
-    status: "ignored",
-  });
-  // `pnpm connect:media` reads which API key is in use from this.
-  assert.deepEqual(
-    await serviceFor(noVideo, {
-      VEO_MEDIA_API_KEY: "key",
-    }).handleVeoMediaWebhook(event),
-    {
-      success: true,
-      status: "ignored",
-      keyCheck: createHmac("sha256", SECRET).update("key").digest("hex"),
-    },
-  );
+  // `pnpm connect:media` reads which video and storage keys are in use from
+  // this, also when only one service is connected.
+  for (const [config, keys] of [
+    [{ VEO_MEDIA_API_KEY: "key", STORAGE_ACCESS_KEY_ID: "id" }, "key:id"],
+    [{ VEO_MEDIA_API_KEY: "key" }, "key:"],
+    [{ STORAGE_ACCESS_KEY_ID: "id" }, ":id"],
+    [{}, ":"],
+  ] as const)
+    assert.deepEqual(
+      await serviceFor(noVideo, config).handleVeoMediaWebhook(event),
+      {
+        success: true,
+        status: "ignored",
+        keyCheck: createHmac("sha256", SECRET).update(keys).digest("hex"),
+      },
+    );
 });
 
 const FOLDER = "o/org_1/v/vid_abc/";

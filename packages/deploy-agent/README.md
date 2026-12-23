@@ -3,7 +3,7 @@
 On-server AI setup and interactive feature settings for self-hosted [VeoLMS](https://veolms.org).
 Bundled into `deploy/veolms-setup.mjs` at release time and started by `deploy/helper.sh` (`./veolms ai`, `./veolms settings`).
 
-An academy that runs without Docker connects VeoLMS Media with `pnpm connect:media` from the repository root (`src/source.ts`).
+An academy that runs without Docker connects VeoLMS Media (video streaming, file storage or both) with `pnpm connect:media` from the repository root (`src/source.ts`).
 
 Guide: https://veolms.org/docs/self-host/ai · How it works: [ARCHITECTURE.md](ARCHITECTURE.md)
 

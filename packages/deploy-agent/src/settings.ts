@@ -18,6 +18,9 @@ export type FeatureId =
   | "payments"
   | "cloudflare_dns";
 
+/** What VeoLMS Media can do for an academy; each can be connected on its own. */
+export type MediaService = "videos" | "files";
+
 export interface SettingField {
   key: string;
   label: string;
@@ -38,6 +41,8 @@ export interface MenuOption {
   recommended?: boolean;
   /** Shown beside it, and it can not be picked yet. */
   soon?: string;
+  /** What to connect at VeoLMS Media. */
+  services?: MediaService[];
 }
 
 export interface Menu {
@@ -266,10 +271,25 @@ export const FEATURES: Record<FeatureId, Feature> = {
     why: "Videos, PDFs and pictures are kept outside the server's disk. VeoLMS Media stores, encodes, protects and streams your course videos, and delivery is included in one monthly price. Building the same on your own costs days of work and per-gigabyte delivery fees.",
     guide: "https://veolms.org/docs/self-host/storage",
     menu: {
-      title: "Video and photo storage",
+      title: "Video streaming and file storage",
       default: 1,
       options: [
-        { id: "storage", label: "VeoLMS Media", recommended: true },
+        {
+          id: "storage",
+          label: "VeoLMS Media: video streaming and file storage",
+          recommended: true,
+          services: ["videos", "files"],
+        },
+        {
+          id: "storage",
+          label: "VeoLMS Media: video streaming only",
+          services: ["videos"],
+        },
+        {
+          id: "storage",
+          label: "VeoLMS Media: file storage only",
+          services: ["files"],
+        },
         {
           id: "storage_own",
           label:
@@ -420,7 +440,7 @@ export class ConnectError extends Error {
 
 async function connectCall(
   step: "start" | "finish" | "confirm",
-  body: Record<string, string | boolean>,
+  body: Record<string, string | boolean | string[]>,
 ): Promise<any> {
   const base = (
     process.env.VEO_MEDIA_CONNECT_URL || "https://media.veolms.org"
@@ -454,11 +474,23 @@ export interface ConnectLink {
   id: string;
   secret: string;
   url: string;
+  services: MediaService[];
+}
+
+/** Like "video streaming and file storage". */
+export function serviceNames(services: MediaService[]): string {
+  return services
+    .map((name) => (name === "videos" ? "video streaming" : "file storage"))
+    .join(" and ");
 }
 
 /** Asks Veo Media for a link the creator approves in the browser. */
-export async function connectStart(origin: string): Promise<ConnectLink> {
-  const { id, secret, url } = (await connectCall("start", { origin })) ?? {};
+export async function connectStart(
+  origin: string,
+  services: MediaService[],
+): Promise<ConnectLink> {
+  const { id, secret, url } =
+    (await connectCall("start", { origin, services })) ?? {};
   if (
     typeof id !== "string" ||
     typeof secret !== "string" ||
@@ -469,13 +501,25 @@ export async function connectStart(origin: string): Promise<ConnectLink> {
       "bad_answer",
       "VeoLMS Media did not send a usable link.",
     );
-  return { id, secret, url: new URL(url).href };
+  return { id, secret, url: new URL(url).href, services };
 }
 
-/** Swaps the approved link and its code for the academy's settings. */
+/** Whether a chosen service comes with this setting. */
+function isConnected(key: string, services: MediaService[]): boolean {
+  if (!key.startsWith("VEO_MEDIA_")) return services.includes("files");
+  // Files alone need it too: it signs the check that proves the API's keys.
+  return services.includes("videos") || key === "VEO_MEDIA_WEBHOOK_SECRET";
+}
+
+/**
+ * Swaps the approved link and its code for the settings of its services.
+ * Files alone leave a webhook secret that is already there: it may be another
+ * project's, which video streaming uses.
+ */
 export async function connectFinish(
   link: ConnectLink,
   code: string,
+  hasWebhookSecret: boolean,
 ): Promise<{ values: Record<string, string>; project: string }> {
   const answer = await connectCall("finish", {
     id: link.id,
@@ -484,6 +528,7 @@ export async function connectFinish(
   });
   const values: Record<string, string> = {};
   for (const field of FEATURES.storage.fields) {
+    if (!isConnected(field.key, link.services)) continue;
     const value: unknown = answer?.values?.[field.key];
     // Names the setting only: its value may be a secret.
     if (typeof value !== "string" || checkValue(field, value))
@@ -493,13 +538,15 @@ export async function connectFinish(
       );
     values[field.key] = value;
   }
+  if (hasWebhookSecret && !link.services.includes("videos"))
+    delete values.VEO_MEDIA_WEBHOOK_SECRET;
   const project = String(answer.project?.name ?? "").replace(/\p{Cc}/gu, "");
   return { values, project };
 }
 
 /**
  * Tells Veo Media whether the settings were kept: yes turns off this academy's
- * older keys, no turns off the ones just made. Never fails the setup: false
+ * older keys for the link's services, no turns off the ones just made. Never fails the setup: false
  * means Veo Media did not take it.
  */
 export async function connectConfirm(
@@ -537,18 +584,47 @@ export function publicSummary(
     .join(", ");
 }
 
-/** Lines only a connected Veo Media uses; the API refuses them empty, so they are deleted. */
-export const VEO_MEDIA_ONLY_KEYS = [
+/** Lines only Veo Media's video streaming uses; the API refuses them empty, so they are deleted. */
+export const VEO_MEDIA_VIDEO_KEYS = [
   "VEO_MEDIA_API_URL",
   "VEO_MEDIA_API_KEY",
   "VEO_MEDIA_WEBHOOK_SECRET",
   "VEO_MEDIA_DELIVERY_URL",
   "VEO_MEDIA_PLAYBACK_KEY_ID",
   "VEO_MEDIA_PLAYBACK_KEY_SECRET",
+];
+
+/** Lines an own bucket does not ask for, wrong once the files leave Veo Media. */
+export const VEO_MEDIA_FILE_KEYS = [
   "CDN_URL",
   "CDN_PUBLIC_FOLDERS",
   "STORAGE_FORCE_PATH_STYLE",
 ];
+
+/** Reads a value from /opt/veolms/.env on the server. */
+export async function envValue(shell: Shell, key: string): Promise<string> {
+  const found = await shell.execRoot(
+    `grep -E '^${key}=' ${VEOLMS_DIR}/.env 2>/dev/null | tail -1 | cut -d= -f2-`,
+    { timeoutMs: 15_000 },
+  );
+  return found.output.trim().replace(/^['"]|['"]$/g, "");
+}
+
+/** What the academy uses VeoLMS Media for now, from its settings. */
+export async function mediaInUse(
+  read: (key: string) => Promise<string>,
+): Promise<Record<MediaService, boolean>> {
+  const base = (await read("STORAGE_ENDPOINT")).match(/^(.+)\/s3\/*$/)?.[1];
+  const cdn = (await read("CDN_URL")).replace(/\/+$/, "");
+  return {
+    videos: Boolean(
+      (await read("VEO_MEDIA_API_URL")) && (await read("VEO_MEDIA_API_KEY")),
+    ),
+    // Not only a set CDN_URL: that may be the owner's own.
+    files:
+      base !== undefined && cdn === `${base}/f/${await read("STORAGE_BUCKET")}`,
+  };
+}
 
 const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
 
@@ -676,6 +752,16 @@ const Key = "veolms-check/" + Date.now() + ".txt";
     console.log("TEST_OK wrote and deleted a test file in the bucket");
   } catch (e) { console.log("TEST_FAILED the bucket refused a test file: " + (e.name || "") + " " + e.message); }
 })();`;
+
+/** Asks Veo Media whether it takes the API key in use. */
+export const VIDEO_TEST = `
+fetch(process.env.VEO_MEDIA_API_URL.replace(/[/]+$/, "") + "/v1/project", { headers: { authorization: "Bearer " + process.env.VEO_MEDIA_API_KEY }, signal: AbortSignal.timeout(20000) })
+  .then((r) => console.log(r.ok ? "TEST_OK VeoLMS Media accepted the API key" : "TEST_FAILED VeoLMS Media refused the API key (" + r.status + ")"))
+  .catch((e) => console.log("TEST_FAILED could not reach VeoLMS Media: " + e.message));`;
+
+export function testVideos(ssh: Shell): Promise<string> {
+  return inApi(ssh, VIDEO_TEST);
+}
 
 /** Proves the saved settings work. Returns a line for the AI. */
 export async function testFeature(

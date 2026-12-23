@@ -66,7 +66,7 @@ x-api-env: &api-env
   STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:-}
   STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-false}
   CDN_URL: ${CDN_URL:-/cdn}
-  # VeoLMS Media (./veolms settings storage fills these in). No value here means:
+  # VeoLMS Media (./veolms settings storage fills in those of what is connected). No value here means:
   # taken from .env, and left out when it is not there. The API refuses empty ones.
   CDN_PUBLIC_FOLDERS:
   VEO_MEDIA_API_URL:
