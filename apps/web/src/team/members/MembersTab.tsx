@@ -20,6 +20,7 @@ import {
   filterControlClasses,
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import {
   useRemoveTeamMember,
   useResendTeamInvitation,
@@ -596,7 +597,7 @@ export function MembersTab({
               <ManageTaPanel
                 key={panel.item.userId}
                 userId={panel.item.userId}
-                onClose={panel.close}
+                onClose={() => beneathBackEntry(panel.close)}
                 setNotice={setNotice}
               />
             ) : (

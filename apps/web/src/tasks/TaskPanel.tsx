@@ -69,23 +69,16 @@ export function TaskPanel({
     >
       {taskId === NEW_TASK ? (
         <NewTaskForm
-          onClose={onClose}
           onCreated={(id) => beneathBackEntry(() => onCreated(id))}
         />
       ) : (
-        taskId && <PanelContent taskId={taskId} onClose={onClose} />
+        taskId && <PanelContent taskId={taskId} />
       )}
     </SidePanel>
   );
 }
 
-function PanelContent({
-  taskId,
-  onClose,
-}: {
-  taskId: string;
-  onClose: () => void;
-}) {
+function PanelContent({ taskId }: { taskId: string }) {
   const task = useTask(taskId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
@@ -149,7 +142,7 @@ function PanelContent({
             onRetry={() => void task.refetch()}
           />
         ) : (
-          <TaskView detail={task.data} onDeleted={onClose} />
+          <TaskView detail={task.data} />
         )}
       </div>
     </div>
@@ -157,13 +150,7 @@ function PanelContent({
 }
 
 /** The task: its title and text, Properties, then Activity. */
-function TaskView({
-  detail,
-  onDeleted,
-}: {
-  detail: TaskDetailResponse;
-  onDeleted: () => void;
-}) {
+function TaskView({ detail }: { detail: TaskDetailResponse }) {
   const { task, canChange } = detail;
   const viewerId = useAuthStore((state) => state.user?.id);
   const remove = useDeleteTask();
@@ -197,7 +184,7 @@ function TaskView({
   const unchanged =
     title.trim() === task.title && description === detail.description;
   // Deleting the task closes it without asking about an edit of it.
-  const { allows, done } = useSavedPanel(onDeleted);
+  const { allows, done } = useSavedPanel();
 
   return (
     <div className="flex flex-col gap-5">

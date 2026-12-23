@@ -10,6 +10,7 @@ import { ElevatedCard } from "../../components/ElevatedCard";
 import { InPanelSlot } from "../../components/PanelSlot";
 import { SidePanel } from "../../components/SidePanel";
 import { usePanelItem } from "../../components/usePanelItem";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useTeamRoles } from "../../services/team";
 import type { ToastMessage } from "../../ToastNotification";
 import {
@@ -283,7 +284,9 @@ export function RolesTab({
               key={openId}
               target={target}
               customRolesEnabled={customRolesEnabled}
-              onDuplicate={(role) => panel.open(`${COPY}${role.id}`)}
+              onDuplicate={(role) =>
+                beneathBackEntry(() => panel.open(`${COPY}${role.id}`))
+              }
               setNotice={setNotice}
             />
           ) : null}

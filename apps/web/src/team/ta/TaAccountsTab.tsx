@@ -6,6 +6,7 @@ import type { TaAccount } from "@veolms/contracts";
 import { useDeferredValue, useState } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { FilterBar } from "../../components/FilterBar";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useTaAccounts } from "../../services/ta-accounts";
 import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive } from "../teamFormat";
@@ -212,7 +213,7 @@ export function TaAccountsTab({
               key={`${panel.item.userId}:${firstTab}`}
               userId={panel.item.userId}
               initialTab={firstTab}
-              onClose={panel.close}
+              onClose={() => beneathBackEntry(panel.close)}
               setNotice={setNotice}
             />
           ) : null}

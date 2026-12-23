@@ -12,6 +12,7 @@ import { InPanelSlot } from "../../components/PanelSlot";
 import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { usePanelItem } from "../../components/usePanelItem";
 import { getApiError } from "../../lib/api-error";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useCapabilities } from "../../services/authorization";
 import { useShortLinks } from "../../services/links";
 import { LinkDetailsPanel } from "./LinkDetailsPanel";
@@ -175,15 +176,17 @@ export function LinksSettings({
             <>
               <SidePanelHeader title="New link" />
               <LinkForm
-                onCancel={panel.close}
-                onSaved={(saved) => panel.open(saved.id)}
+                onCancel={() => beneathBackEntry(panel.close)}
+                onSaved={(saved) =>
+                  beneathBackEntry(() => panel.open(saved.id))
+                }
               />
             </>
           ) : panel.item ? (
             <LinkDetailsPanel
               key={panel.item.id}
               link={panel.item}
-              onClose={panel.close}
+              onClose={() => beneathBackEntry(panel.close)}
             />
           ) : null}
         </SidePanel>

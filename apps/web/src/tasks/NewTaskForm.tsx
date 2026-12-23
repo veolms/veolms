@@ -3,7 +3,11 @@ import { TASK_TITLE_MAX_CHARS, type TaskPriority } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
 import { FilterChips } from "../components/FilterChips";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import {
+  SidePanelHeader,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
 import { useAuthStore } from "../store/auth.store";
 import { useCreateTask, tasksService, useTaskTeam } from "../services/tasks";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
@@ -30,12 +34,11 @@ const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 
 /** Make a task, in the Tasks page's side panel: a title, what it is about (with files), who has it, when it is due. */
 export function NewTaskForm({
-  onClose,
   onCreated,
 }: {
-  onClose: () => void;
   onCreated: (taskId: string) => void;
 }) {
+  const { close } = useSidePanel();
   const viewerId = useAuthStore((state) => state.user?.id) ?? null;
   const team = useTaskTeam();
   const create = useCreateTask();
@@ -188,7 +191,7 @@ export function NewTaskForm({
           ) : null}
         </div>
         <div className="flex shrink-0 justify-end gap-2 border-t border-(--border) p-4">
-          <button type="button" className={taskQuietClasses} onClick={onClose}>
+          <button type="button" className={taskQuietClasses} onClick={close}>
             Cancel
           </button>
           <button type="submit" className={taskSendClasses} disabled={!canSend}>
