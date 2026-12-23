@@ -38,14 +38,14 @@ const media = (type: "image" | "video") => ({
   fileName: "a",
 });
 
-test("every starter template passes the rules", () => {
+await test("every starter template passes the rules", () => {
   assert.ok(WHATSAPP_STARTER_TEMPLATES.length >= 8);
   for (const starter of WHATSAPP_STARTER_TEMPLATES) {
     assert.deepEqual(whatsAppTemplateProblems(starter.draft), [], starter.id);
   }
 });
 
-test("names, lengths and variables are checked", () => {
+await test("names, lengths and variables are checked", () => {
   assert.deepEqual(fields(draft({ name: "" })), ["name"]);
   assert.deepEqual(fields(draft({ name: "New Offer" })), ["name"]);
   assert.deepEqual(fields(draft({ body: "" })), ["body"]);
@@ -83,7 +83,7 @@ test("names, lengths and variables are checked", () => {
   assert.deepEqual(fields(draft({ footer: "{{1}}" })), ["footer"]);
 });
 
-test("many variables for few words is only a warning", () => {
+await test("many variables for few words is only a warning", () => {
   const problems = whatsAppTemplateProblems(
     draft({
       body: "Hi {{1}} {{2}} bye",
@@ -96,7 +96,7 @@ test("many variables for few words is only a warning", () => {
   );
 });
 
-test("button counts, grouping and addresses", () => {
+await test("button counts, grouping and addresses", () => {
   const quick = (text: string) => ({ type: "quick_reply" as const, text });
   const url = (text: string, value = "https://example.com") => ({
     type: "url" as const,
@@ -124,7 +124,7 @@ test("button counts, grouping and addresses", () => {
   );
 });
 
-test("offer, carousel, passcode and validity rules", () => {
+await test("offer, carousel, passcode and validity rules", () => {
   const offer = {
     kind: "limited_time_offer",
     offer: { text: "Ends soon", hasExpiration: true },
@@ -208,7 +208,7 @@ const full = draft({
   ],
 });
 
-test("a draft becomes Meta's components and comes back the same", () => {
+await test("a draft becomes Meta's components and comes back the same", () => {
   const meta = toMetaTemplate(full);
   assert.equal(meta.category, "MARKETING");
   assert.deepEqual(meta.components, [
@@ -246,7 +246,7 @@ test("a draft becomes Meta's components and comes back the same", () => {
   assert.deepEqual(fromMetaTemplate(meta), full);
 });
 
-test("named variables, offers, carousels and passcodes round-trip", () => {
+await test("named variables, offers, carousels and passcodes round-trip", () => {
   for (const starter of WHATSAPP_STARTER_TEMPLATES) {
     assert.deepEqual(
       fromMetaTemplate(toMetaTemplate(starter.draft)),
@@ -298,7 +298,7 @@ test("named variables, offers, carousels and passcodes round-trip", () => {
   ]);
 });
 
-test("a template with parts we don't have is view only", () => {
+await test("a template with parts we don't have is view only", () => {
   assert.equal(
     fromMetaTemplate({
       name: "shop",
@@ -313,7 +313,7 @@ test("a template with parts we don't have is view only", () => {
   );
 });
 
-test("a send carries the person's values", () => {
+await test("a send carries the person's values", () => {
   assert.deepEqual(
     toSendComponents(full, {
       variables: {
