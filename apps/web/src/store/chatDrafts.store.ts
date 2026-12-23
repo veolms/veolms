@@ -94,9 +94,27 @@ export const chatDraftFiles = {
   },
 };
 
+/**
+ * A voice message recorded and not sent, for this visit: leaving its chat
+ * mid-recording keeps it. Taken back into the message box, so it is here
+ * only while no box holds it. Keyed by account and chat.
+ */
+const draftVoices = new Map<string, unknown>();
+export const chatDraftVoices = {
+  take<T>(key: string): T | undefined {
+    const voice = draftVoices.get(key) as T | undefined;
+    draftVoices.delete(key);
+    return voice;
+  },
+  put<T>(key: string, voice: T) {
+    draftVoices.set(key, voice);
+  },
+};
+
 export function forgetChatDrafts() {
   clearTimeout(timer);
   draftFiles.clear();
+  draftVoices.clear();
   drafts = new Map();
   try {
     window.localStorage.removeItem(STORAGE_KEY);

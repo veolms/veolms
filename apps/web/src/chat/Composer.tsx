@@ -265,7 +265,7 @@ export const Composer = forwardRef<
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lastTypingRef = useRef(0);
-  const recorder = useVoiceRecorder();
+  const recorder = useVoiceRecorder({ draftKey: `${viewerId}:${room.id}` });
   const isGroup = room.kind !== "direct";
   /**
    * Files are picked: the box is the send screen's caption. Not in
@@ -449,8 +449,9 @@ export const Composer = forwardRef<
   const cancelSpeechRef = useRef(speech.cancel);
   cancelSpeechRef.current = speech.cancel;
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
-  // A recording lives only here: leaving the chat would lose it, so Back
-  // keeps the person in it until it is sent or deleted.
+  // Back keeps the person in the chat until the recording is sent or
+  // deleted. A courtesy only: a browser's second Back in a row gets past it,
+  // and the recorder then keeps a voice message as the chat's draft.
   useBackDismiss({
     open:
       room.me.canPost &&

@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
 
+import { chatDraftVoices } from "../store/chatDrafts.store";
+
 /**
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
  * length limit, or when the microphone is taken (a call): what was recorded
  * is then held (`stopped`) until stop() takes it or cancel() drops it.
+ * The box going away (another chat, another page) stops the recording and
+ * keeps it under `draftKey`; the next box with that key holds it again.
  *
  * One recording at a time. A second tap on the microphone while the first
  * was still asking for it used to start a second recorder: both wrote into
@@ -97,9 +101,12 @@ function toWaveform(samples: number[]): number[] {
 }
 
 export function useVoiceRecorder({
+  draftKey,
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
 }: {
+  /** Whose unsent recording this is (account and chat). */
+  draftKey?: string;
   /** Longest recording; at it the recording stops (or onLimit is called). */
   maxSeconds?: number;
   /** Called once at the limit instead of stopping, so the caller can stop() and keep it. */
@@ -152,16 +159,40 @@ export function useVoiceRecorder({
 
   useEffect(() => {
     unmountedRef.current = false;
+    const kept = draftKey
+      ? chatDraftVoices.take<VoiceRecording>(draftKey)
+      : undefined;
+    if (kept) {
+      heldRef.current = kept;
+      busyRef.current = true;
+      setState("recording");
+      setStopped(true);
+      setElapsedMs(kept.durationMs);
+      setLevels(kept.waveform.slice(-48));
+    }
     return () => {
       unmountedRef.current = true;
       // Never left recording when the box goes away: stopped, not sent.
-      cancelledRef.current = true;
+      // With a draftKey it is kept (a running one by its onstop).
+      if (!draftKey) cancelledRef.current = true;
       const recorder = recorderRef.current;
       if (recorder && recorder.state !== "inactive") recorder.stop();
+      else if (heldRef.current && draftKey) {
+        chatDraftVoices.put(draftKey, heldRef.current);
+      }
+      heldRef.current = null;
       cleanup();
       busyRef.current = false;
     };
-  }, [cleanup]);
+  }, [cleanup, draftKey]);
+
+  // Reloading or closing the page would still lose it: the browser asks.
+  useEffect(() => {
+    if (state !== "recording") return undefined;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state]);
 
   /** Starts recording; answers why not, or null when it started. */
   const start = useCallback(async (): Promise<string | null> => {
@@ -228,7 +259,11 @@ export function useVoiceRecorder({
           cleanup();
         }
         // Nobody asked for it to stop: kept, never silently thrown away.
-        if (result && !resolveRef.current && !unmountedRef.current) {
+        if (result && !resolveRef.current) {
+          if (unmountedRef.current) {
+            if (draftKey) chatDraftVoices.put(draftKey, result);
+            return;
+          }
           heldRef.current = result;
           setElapsedMs(result.durationMs);
           setStopped(true);
@@ -290,7 +325,7 @@ export function useVoiceRecorder({
       setState("error");
       return message;
     }
-  }, [cleanup, maxSeconds, reset]);
+  }, [cleanup, draftKey, maxSeconds, reset]);
 
   /** Stops and returns the recording (null if cancelled or too short). */
   const stop = useCallback(
