@@ -26,6 +26,15 @@ import {
 const SENDING_REFRESH_MS = 5_000;
 /** While Meta is checking a template, its result shows without a reload. */
 const REVIEW_REFRESH_MS = 10_000;
+/**
+ * Meta and the sender change these on their own, so what is cached is shown
+ * at once and asked for again on each visit, and when the tab is returned to.
+ */
+const freshOnEveryVisit = {
+  staleTime: 0,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: true,
+} as const;
 const firstCursor: string | null = null;
 
 export function useWhatsAppStatus() {
@@ -41,6 +50,7 @@ export function useWhatsAppTemplates(
   options?: { enabled?: boolean },
 ) {
   return useInfiniteQuery({
+    ...freshOnEveryVisit,
     queryKey: keys.templateList(filters),
     queryFn: ({ pageParam }) => service.templates(filters, pageParam),
     initialPageParam: firstCursor,
@@ -58,6 +68,7 @@ export function useWhatsAppTemplates(
 
 export function useWhatsAppTemplate(id: string | null) {
   return useQuery<WhatsAppTemplateDetail, ApiError>({
+    ...freshOnEveryVisit,
     queryKey: keys.template(id ?? ""),
     queryFn: () => service.template(id!),
     enabled: Boolean(id),
@@ -68,6 +79,7 @@ export function useWhatsAppTemplate(id: string | null) {
 
 export function useWhatsAppCampaigns(filters: WhatsAppCampaignFilters) {
   return useInfiniteQuery({
+    ...freshOnEveryVisit,
     queryKey: keys.campaignList(filters),
     queryFn: ({ pageParam }) => service.campaigns(filters, pageParam),
     initialPageParam: firstCursor,
@@ -84,6 +96,7 @@ export function useWhatsAppCampaigns(filters: WhatsAppCampaignFilters) {
 
 export function useWhatsAppCampaign(id: string) {
   return useQuery<WhatsAppCampaign, ApiError>({
+    ...freshOnEveryVisit,
     queryKey: keys.campaign(id),
     queryFn: () => service.campaign(id),
     refetchInterval: (query) => {
@@ -101,6 +114,7 @@ export function useWhatsAppCampaign(id: string) {
 
 export function useWhatsAppReport(id: string, live: boolean) {
   return useQuery<WhatsAppCampaignReportResponse, ApiError>({
+    ...freshOnEveryVisit,
     queryKey: keys.report(id),
     queryFn: () => service.report(id),
     refetchInterval: live ? SENDING_REFRESH_MS : false,
@@ -113,6 +127,7 @@ export function useWhatsAppRecipients(
   live: boolean,
 ) {
   return useInfiniteQuery({
+    ...freshOnEveryVisit,
     queryKey: keys.recipients(id, filters),
     queryFn: ({ pageParam }) => service.recipients(id, filters, pageParam),
     initialPageParam: firstCursor,

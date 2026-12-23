@@ -24,6 +24,8 @@ const SENDING_REFRESH_MS = 5_000;
 
 export function useMarketingEmails(options?: { enabled?: boolean }) {
   return useQuery<MarketingEmailListResponse, ApiError>({
+    // Scheduled emails go out on their own: ask again on each visit.
+    refetchOnMount: "always",
     queryKey: marketingKeys.list(),
     queryFn: () => marketingService.list(),
     enabled: options?.enabled ?? true,
