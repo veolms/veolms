@@ -12,7 +12,10 @@ import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 
 import { sharedBatchWriter, type BatchWriter } from "../../lib/batch-writer.ts";
-import { addEmailSuppressions } from "../notifications/email-suppressions.repository.ts";
+import {
+  addEmailSuppressions,
+  type NewEmailSuppression,
+} from "../notifications/email-suppressions.repository.ts";
 import type { RecipientRef } from "./marketing.repository.ts";
 
 export type EmailEvent = { ref: RecipientRef; at: Date } & (
@@ -227,6 +230,24 @@ async function pauseHarmfulSends(
   return paused.rows;
 }
 
+/** The address a report says must not be mailed again. */
+function suppressionFor(event: EmailEvent): NewEmailSuppression[] {
+  const source = "webhook:ses";
+  if (event.kind === "complaint") {
+    return [{ email: event.address, reason: "complaint", source }];
+  }
+  return event.kind === "bounce" && event.hard
+    ? [
+        {
+          email: event.address,
+          reason: "hard_bounce",
+          source,
+          detail: event.detail,
+        },
+      ]
+    : [];
+}
+
 export async function applyEmailEvents(
   database: Kysely<Database>,
   events: readonly EmailEvent[],
@@ -241,32 +262,7 @@ export async function applyEmailEvents(
       await idsOfOldLinks(executor, events),
     );
     if (changes.length) await applyChanges(executor, changes);
-    await addEmailSuppressions(
-      executor,
-      events.flatMap((event) => {
-        const source = "webhook:ses";
-        if (event.kind === "complaint") {
-          return [
-            {
-              email: event.address,
-              reason: "complaint" as const,
-              source,
-              detail: null,
-            },
-          ];
-        }
-        return event.kind === "bounce" && event.hard
-          ? [
-              {
-                email: event.address,
-                reason: "hard_bounce" as const,
-                source,
-                detail: event.detail,
-              },
-            ]
-          : [];
-      }),
-    );
+    await addEmailSuppressions(executor, events.flatMap(suppressionFor));
     const harmed = changes.filter(
       (change) => change.bounce_type === "hard" || change.complained_at,
     );

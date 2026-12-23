@@ -97,6 +97,7 @@ function toSummary(
     finishedAt: iso(row.finished_at),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
+    pauseReason: row.pause_reason,
     stats,
   };
 }
@@ -487,14 +488,54 @@ export function createMarketingService({
           ? await repository.setStatus(database, id, ["scheduled"], "draft", {
               scheduled_at: null,
             })
-          : row.status === "sending"
-            ? await repository.setStatus(database, id, ["sending"], "cancelled")
-            : null;
+          : await repository.setStatus(
+              database,
+              id,
+              ["sending", "paused"],
+              "cancelled",
+            );
       if (!saved) {
         throw new AppError(
           409,
           "MARKETING_EMAIL_NOT_CANCELLABLE",
           "This email can't be stopped now.",
+        );
+      }
+      return await withStats(saved);
+    },
+
+    async pause(id: string) {
+      await requireBroadcast(id);
+      const saved = await repository.setStatus(
+        database,
+        id,
+        ["sending"],
+        "paused",
+      );
+      if (!saved) {
+        throw new AppError(
+          409,
+          "MARKETING_EMAIL_NOT_SENDING",
+          "Only an email that is sending can be paused.",
+        );
+      }
+      return await withStats(saved);
+    },
+
+    async resume(id: string) {
+      await requireBroadcast(id);
+      const saved = await repository.setStatus(
+        database,
+        id,
+        ["paused"],
+        "sending",
+        { pause_reason: null },
+      );
+      if (!saved) {
+        throw new AppError(
+          409,
+          "MARKETING_EMAIL_NOT_PAUSED",
+          "This email is not paused.",
         );
       }
       return await withStats(saved);

@@ -37,6 +37,7 @@ export interface MarketingEmailRow {
   finished_at: Date | null;
   enabled_at: Date | null;
   resend_of: string | null;
+  pause_reason: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -59,6 +60,7 @@ const emailColumns = [
   "finished_at",
   "enabled_at",
   "resend_of",
+  "pause_reason",
   "created_at",
   "updated_at",
 ] as const;
@@ -245,7 +247,11 @@ export async function setStatus(
   id: string,
   from: readonly MarketingEmailStatus[],
   to: MarketingEmailStatus,
-  extra: { scheduled_at?: Date | null; enabled_at?: Date | null } = {},
+  extra: {
+    scheduled_at?: Date | null;
+    enabled_at?: Date | null;
+    pause_reason?: string | null;
+  } = {},
 ): Promise<MarketingEmailRow | null> {
   return ((await database
     .updateTable("marketing_emails")
@@ -669,10 +675,10 @@ export async function claimDueRecipients(
   },
 ): Promise<ClaimedRecipient[]> {
   if (limit <= 0) return [];
+  // Materialized: as a plain subquery it may run again for each row, and
+  // every run would take `limit` more people.
   const result = await sql<ClaimedRecipient>`
-    update marketing_email_recipients r
-    set locked_until = ${leaseUntil}, attempt_count = r.attempt_count + 1
-    from (
+    with due as materialized (
       select q.id
       from marketing_email_recipients q
       join marketing_emails m on m.id = q.email_id
@@ -685,7 +691,10 @@ export async function claimDueRecipients(
       order by q.due_at
       limit ${limit}
       for update of q skip locked
-    ) due
+    )
+    update marketing_email_recipients r
+    set locked_until = ${leaseUntil}, attempt_count = r.attempt_count + 1
+    from due
     where r.id = due.id
     returning r.id, r.email_id, r.user_id, r.email, r.course_id, r.order_id,
       r.step, r.created_at, r.coupon_id, r.attempt_count, r.locked_until

@@ -671,6 +671,8 @@ export const marketingEmailSummarySchema = z.object({
   finishedAt: z.iso.datetime({ offset: true }).nullable(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
+  /** Why a send paused itself; null when a person paused it. */
+  pauseReason: z.string().nullable(),
   stats: marketingEmailStatsSchema,
 });
 export type MarketingEmailSummary = z.infer<typeof marketingEmailSummarySchema>;

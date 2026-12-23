@@ -245,6 +245,31 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
     async (request) => await service.cancel(request.params.emailId),
   );
 
+  for (const action of ["pause", "resume"] as const) {
+    app.post(
+      `/marketing/emails/:emailId/${action}`,
+      {
+        preHandler: manage,
+        schema: {
+          operationId: `${action}MarketingEmail`,
+          tags,
+          summary:
+            action === "pause"
+              ? "Hold a broadcast that is sending"
+              : "Carry on with a paused broadcast",
+          params: emailParams,
+          response: {
+            200: jsonResponse("The email.", marketingEmailSchema),
+            ...denied,
+            404: errorResponse("Not found"),
+            409: errorResponse("Not possible in its present state"),
+          },
+        },
+      },
+      async (request) => await service[action](request.params.emailId),
+    );
+  }
+
   app.post(
     "/marketing/emails/:emailId/resend",
     {
