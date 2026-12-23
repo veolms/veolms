@@ -1284,4 +1284,63 @@ await test("a voice message on a card reaches the ticket, and the team can open 
   assert.equal((opened.body as { raw?: string }).raw, bytes.toString());
 });
 
+await test("a card's type can turn an idea into a report, and a report into feedback", async () => {
+  const editor = await person("vaswitch", "Sita Switch");
+  await grantPlatformRole(flow.database, {
+    userId: editor.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const room = await openChat(editor.client);
+  const change = async (id: string, category: string) =>
+    ok<{ card: Card }>(
+      await editor.client.patch(`/v1/veo-agent/cards/${id}`, { category }),
+    ).card;
+  const kindOf = async (ticketId: string) =>
+    await flow.database
+      .selectFrom("support_tickets")
+      .select(["kind", "category", "priority"])
+      .where("id", "=", ticketId)
+      .executeTakeFirstOrThrow();
+
+  const [idea] = await turn(
+    editor.client,
+    room,
+    "I have an idea: add a sleep timer",
+  );
+  assert.equal(idea!.draft?.ticketKind, "feedback");
+  const asBug = await change(idea!.id, "bug");
+  assert.equal(asBug.draft?.ticketKind, "problem");
+  assert.equal(asBug.draft?.category, "bug");
+  assert.ok(asBug.draft?.priority, "a report has a priority");
+  const bug = ok<{ card: Card }>(
+    await post(editor.client, `${idea!.id}/confirm`),
+  ).card;
+  const filed = await kindOf(bug.result!.id);
+  assert.equal(filed.kind, "problem");
+  assert.equal(filed.category, "bug");
+  assert.ok(filed.priority);
+
+  const [problem] = await turn(
+    editor.client,
+    room,
+    "I have a problem: the video player volume",
+  );
+  assert.equal(problem!.draft?.ticketKind, "problem");
+  const asIdea = await change(problem!.id, "idea");
+  assert.equal(asIdea.draft?.ticketKind, "feedback");
+  assert.equal(asIdea.draft?.priority, null);
+  const made = ok<{ card: Card }>(
+    await post(editor.client, `${problem!.id}/confirm`),
+  ).card;
+  const feedback = await kindOf(made.result!.id);
+  assert.equal(feedback.kind, "feedback");
+  assert.equal(feedback.category, "idea");
+
+  const unknown = await editor.client.patch(
+    `/v1/veo-agent/cards/${problem!.id}`,
+    { category: "course" },
+  );
+  assert.notEqual(unknown.status, 200);
+});
+
 await flow.close();
