@@ -104,6 +104,8 @@ import {
   readLoginPurpose,
 } from "../routing/routeAccess";
 import { LoginDialogHost } from "../auth/LoginDialogHost";
+import { isModalOpen } from "../components/layers/useModalLayer";
+import { ShortcutsHost } from "../shortcuts/ShortcutsHost";
 import {
   getNavigationDestination,
   getRoleNavigationItems,
@@ -1079,6 +1081,7 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(
         getWorkspaceRoleStorageKey(activeUser?.id),
@@ -2158,6 +2161,7 @@ export default function AcademyLayout() {
             }
           />
           <LoginDialogHost />
+          <ShortcutsHost />
           <ProfilePreviewHost />
         </TabHistoryProvider>
       </ProfileNavigationProvider>
