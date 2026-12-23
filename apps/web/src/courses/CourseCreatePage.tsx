@@ -346,19 +346,8 @@ function CourseEditorPage({
     thumbnailRequestIdRef,
     thumbnailMountedRef,
     flushBasicsPersistence: () => flushBasicsPersistence(),
-    saveThumbnailMediaId: async (courseId, thumbnailMediaId) => {
-      // A thumbnail removal still in its Undo wait goes first, so it cannot
-      // clear the new thumbnail after it is saved.
-      await delayedRemoval.flush();
-      await afterOtherPictures(async () => {
-        const updated = await updateBasicsMutation.mutateAsync({
-          id: courseId,
-          payload: { thumbnailMediaId, version: courseVersionRef.current },
-        });
-        setCourseVersion(updated.version);
-        courseVersionRef.current = updated.version;
-      });
-    },
+    saveThumbnailMediaId: (courseId, mediaId) =>
+      savePictureMediaId("thumbnailMediaId", { courseId, mediaId }),
   });
 
   // Pictures are saved one after another: two that finish uploading together
@@ -371,7 +360,7 @@ function CourseEditorPage({
   }
 
   async function savePictureMediaId(
-    field: "bannerMediaId" | "coverArtMediaId",
+    field: "thumbnailMediaId" | "bannerMediaId" | "coverArtMediaId",
     { courseId, mediaId, removes }: CoursePictureSave,
   ): Promise<void> {
     // A removal still in its Undo wait goes first, so it cannot clear the
@@ -380,12 +369,16 @@ function CourseEditorPage({
     await afterOtherPictures(async () => {
       // This page stays while another course is opened in it, so by now it
       // may hold that course's version. The picture's own course is asked
-      // then; one it got in the meantime is not taken away.
+      // then. A removal always asks it: a picture it got in the meantime is
+      // not taken away.
       const isOpen = () => currentCourseIdRef.current === courseId;
       let version = courseVersionRef.current;
-      if (!isOpen()) {
+      if (removes || !isOpen()) {
         const { course } = await coursesService.getCourseEditor(courseId);
-        if (removes && course[field] !== removes) return;
+        if (removes && course[field] !== removes) {
+          if (isOpen()) await refetchEditor();
+          return;
+        }
         version = course.version;
       }
       const updated = await updateBasicsMutation.mutateAsync({

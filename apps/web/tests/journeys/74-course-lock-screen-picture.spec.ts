@@ -302,6 +302,30 @@ test("a removal leaves the picture someone else added in the meantime", async ({
   await addPicture(colleague);
   await page.waitForTimeout(9_000);
   expect(removals).toEqual([]);
+
+  // And once it has come back to the course before the removal is sent.
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(rowMenu(page)).toBeVisible({ timeout: 60_000 });
+  const letThrough = await startSlowUpload(colleague);
+  await removePicture(page);
+  await goInApp(page, `/courses/${other.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible();
+  const replaced = pictureSaved(colleague, false);
+  letThrough();
+  expect((await replaced).status()).toBe(200);
+  await goInApp(page, `/courses/${course.id}/edit/basics`);
+  await expect(rowMenu(page)).toBeVisible();
+  await page.waitForTimeout(9_000);
+  expect(removals).toEqual([]);
+  await expect(rowMenu(page)).toBeVisible();
+
+  // One this page has not heard of yet is shown instead.
+  await removePicture(page);
+  const unseen = await addPicture(colleague);
+  await expect(page.locator(`img[src*="${unseen}"]`)).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(removals).toEqual([]);
 });
 
 test("a picture removed right after it was added stays removed", async ({
@@ -399,6 +423,64 @@ test("a banner and a lock screen picture that finish together are both saved", a
   await expect(
     page.getByRole("button", { name: "Banner", exact: true }),
   ).toBeVisible();
+});
+
+test("a thumbnail waiting for the banner is saved after another course is opened", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const [edited, next] = await Promise.all(
+    [1, 2].map(() => academy.createCourse({ status: "draft" })),
+  );
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/courses/${edited!.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+
+  // The banner's save is held, so the thumbnail's waits behind it.
+  let letThrough = () => {};
+  const held = new Promise<void>((resolve) => (letThrough = resolve));
+  await page.route(/\/courses\/[^/]+\/basics$/u, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const answers: [string, number][] = [];
+  page.on("response", (response) => {
+    if (response.request().method() !== "PATCH") return;
+    const id = /courses\/([^/]+)/u.exec(response.url())![1]!;
+    answers.push([id, response.status()]);
+  });
+  const file = { name: "wide.png", mimeType: "image/png", buffer: PICTURE };
+  const bannerSent = page.waitForRequest((r) => r.method() === "PATCH");
+  await page.getByLabel("Upload banner").setInputFiles(file);
+  await page.getByRole("button", { name: "Use picture" }).click();
+  await bannerSent;
+
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: /Upload thumbnail/u }).click();
+  await (await chooser).setFiles(file);
+  const ready = page.waitForResponse(`${CDN}/public/thumbnails/**`);
+  await page.getByRole("button", { name: "Use picture" }).click();
+  await ready;
+  await page.waitForTimeout(1_000);
+
+  await goInApp(page, `/courses/${next!.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible();
+  letThrough();
+  await expect
+    .poll(() => answers)
+    .toEqual([
+      [edited!.id, 200],
+      [edited!.id, 200],
+    ]);
+  await page.goto(`/courses/${edited!.id}/edit/basics`);
+  await expect(
+    page.getByRole("button", { name: "Change thumbnail" }),
+  ).toBeVisible({ timeout: 60_000 });
 });
 
 /**

@@ -5,7 +5,7 @@ import type { CoursePictureKind } from "../../course-editor/CoursePictureUpload"
  * Everything staff read about a course's cover art, in one place: the name
  * "Lock screen picture" is not final. In code, the API and the native apps
  * it is always `coverArt`. The browser tests name it too
- * (`tests/journeys/73-course-lock-screen-picture.spec.ts`).
+ * (`tests/journeys/74-course-lock-screen-picture.spec.ts`).
  */
 export const LOCK_SCREEN_PICTURE: CoursePictureKind = {
   key: "cover-art",
