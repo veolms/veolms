@@ -19,13 +19,15 @@
  *   shadow alone marks the edge;
  * - `--raised-surface-image` paints the palette's white (`--surface`) over
  *   a card's fill, with `bg-(image:--raised-surface-image)`, so cards are
- *   white by day, with elevated surfaces on or off.
+ *   white by day. With elevated surfaces off the fill itself
+ *   (`--card-surface`) is that white instead: an image would cover the
+ *   card's hover colour, which is then all that answers the pointer.
  *
  * The sidebar's resting light shadow is not used: it is tuned for the
  * sidebar's surface and vanishes on the page.
  *
  * The "elevated surfaces" preference that turns shadows off still applies:
- * nothing is set when it is off, and the tokens fall back to none.
+ * no shadow is set when it is off, and the tokens fall back to none.
  *
  * Written out in full: Tailwind only generates classes it can read as
  * literals.
@@ -42,7 +44,8 @@ const dayElevation = [
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-hover-shadow:inset_0_1px_0_rgb(255_255_255/100%),0_4px_9px_rgb(25_32_45/14%),0_18px_36px_rgb(25_32_45/20%),0_5px_15px_color-mix(in_srgb,var(--accent-shadow)_24%,transparent)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-compact-shadow:var(--sidebar-menu-active-shadow)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-shadow:var(--sidebar-menu-active-shadow)]",
-  "[:root[data-theme=light]_&]:[--raised-surface-image:linear-gradient(var(--surface),var(--surface))]",
+  "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-image:linear-gradient(var(--surface),var(--surface))]",
+  "[:root[data-theme=light][data-elevated-surfaces=false]_&]:[--card-surface:var(--surface)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-border:transparent]",
 ].join(" ");
 
