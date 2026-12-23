@@ -1,19 +1,21 @@
 import { useState } from "react";
+import type { Icon } from "@phosphor-icons/react";
 import { AtIcon as At } from "@phosphor-icons/react/At";
-import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { ClipboardTextIcon as ClipboardText } from "@phosphor-icons/react/ClipboardText";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
-import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
+import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
+import { FireIcon as Fire } from "@phosphor-icons/react/Fire";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
-import type { NotificationItem } from "./notificationsData";
+import type { NotificationItem, NotificationTone } from "./notificationsData";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 
 export interface NotificationCardProps {
@@ -24,30 +26,31 @@ export interface NotificationCardProps {
   onOpen?: (destination: string) => void;
 }
 
-function NotificationIcon({ type }: { type: NotificationItem["iconType"] }) {
-  switch (type) {
-    case "graduation":
-      return <GraduationCap size={18} weight="duotone" />;
-    case "chat":
-      return <ChatTeardropText size={18} weight="duotone" />;
-    case "clipboard":
-      return <ClipboardText size={18} weight="duotone" />;
-    case "calendar":
-      return <CalendarBlank size={18} weight="duotone" />;
-    case "at":
-      return <At size={18} weight="duotone" />;
-    case "book":
-      return <BookOpen size={18} weight="duotone" />;
-    case "bell":
-      return <Bell size={18} weight="duotone" />;
-    case "trophy":
-      return <Trophy size={18} weight="duotone" />;
-    case "wallet":
-      return <Wallet size={18} weight="duotone" />;
-    case "shield":
-      return <ShieldCheck size={18} weight="duotone" />;
-  }
-}
+/* One hue per kind; the ink is mixed with the text colour, so it stays
+   readable on every palette, light and dark. */
+const TONE_CLASSES: Record<NotificationTone, string> = {
+  people: "[--tone:#22c55e]",
+  mention: "[--tone:#a855f7]",
+  live: "[--tone:#f43f5e]",
+  learn: "[--tone:#3b82f6]",
+  win: "[--tone:#eab308]",
+  money: "[--tone:#0ea5e9]",
+  quiet: "[--tone:#94a3b8]",
+};
+
+const ICONS: Record<NotificationItem["iconType"], Icon> = {
+  at: At,
+  calendar: CalendarBlank,
+  lifebuoy: Lifebuoy,
+  tasks: ListChecks,
+  exam: Exam,
+  trophy: Trophy,
+  fire: Fire,
+  book: BookOpen,
+  wallet: Wallet,
+  chat: ChatTeardropText,
+  shield: ShieldCheck,
+};
 
 /** The course or workshop picture on the right, like a video thumbnail. */
 function NotificationThumbnail({
@@ -79,6 +82,7 @@ export function NotificationCard({
   onOpen,
 }: NotificationCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const TypeIcon = ICONS[notification.iconType];
 
   useBackDismiss({ open: menuOpen, onDismiss: () => setMenuOpen(false) });
 
@@ -114,14 +118,10 @@ export function NotificationCard({
       )}
 
       <div
-        className="flex size-9 shrink-0 items-center justify-center rounded-full"
-        style={{
-          backgroundColor: notification.iconColor,
-          color: notification.iconTextColor,
-        }}
+        className={`flex size-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--tone)_16%,transparent)] text-[color-mix(in_srgb,var(--tone)_60%,var(--text))] ${TONE_CLASSES[notification.tone]}`}
         aria-hidden="true"
       >
-        <NotificationIcon type={notification.iconType} />
+        <TypeIcon size={19} weight="duotone" />
       </div>
 
       <div className="min-w-0 flex-1">

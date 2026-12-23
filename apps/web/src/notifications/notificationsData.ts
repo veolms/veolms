@@ -3,6 +3,10 @@ import { getCourseThumbnailCdnUrl } from "../courses/courseMedia";
 
 export type NotificationDateGroup = "today" | "week" | "earlier";
 
+/** The colour family of a notification's icon: one hue per kind. */
+export type NotificationTone =
+  "people" | "mention" | "live" | "learn" | "win" | "money" | "quiet";
+
 export interface NotificationItem {
   id: string;
   type: string;
@@ -16,18 +20,18 @@ export interface NotificationItem {
   fullTimestamp: string;
   isRead: boolean;
   iconType:
-    | "graduation"
-    | "chat"
-    | "clipboard"
-    | "calendar"
     | "at"
-    | "book"
-    | "bell"
+    | "calendar"
+    | "lifebuoy"
+    | "tasks"
+    | "exam"
     | "trophy"
+    | "fire"
+    | "book"
     | "wallet"
+    | "chat"
     | "shield";
-  iconColor: string;
-  iconTextColor: string;
+  tone: NotificationTone;
   actionUrl?: string;
   /** The linked course's or workshop's picture, shown like a video thumbnail. */
   thumbnail?: { src: string; srcSet?: string };
@@ -102,56 +106,25 @@ function thumbnailFor(notification: Notification) {
   return url ? { thumbnail: { src: url } } : {};
 }
 
-function visualFor(notification: Notification) {
-  if (notification.type === "user.mentioned") {
-    return {
-      iconType: "at" as const,
-      iconColor: "rgba(168, 85, 247, 0.16)",
-      iconTextColor: "#c084fc",
-    };
-  }
-  if (notification.type.startsWith("workshop.")) {
-    return {
-      iconType: "calendar" as const,
-      iconColor: "rgba(244, 63, 94, 0.16)",
-      iconTextColor: "#fb7185",
-    };
-  }
-  if (notification.type === "certificate.generated") {
-    return {
-      iconType: "trophy" as const,
-      iconColor: "rgba(234, 179, 8, 0.16)",
-      iconTextColor: "#facc15",
-    };
-  }
-  if (notification.category === "transactional") {
-    return {
-      iconType: "wallet" as const,
-      iconColor: "rgba(2, 132, 199, 0.16)",
-      iconTextColor: "#38bdf8",
-    };
-  }
-  if (notification.category === "social") {
-    return {
-      iconType: "chat" as const,
-      iconColor: "rgba(34, 197, 94, 0.16)",
-      iconTextColor: "#4ade80",
-    };
-  }
-  if (notification.category === "learning") {
-    return {
-      iconType: notification.type.includes("assignment")
-        ? ("clipboard" as const)
-        : ("graduation" as const),
-      iconColor: "rgba(139, 92, 246, 0.16)",
-      iconTextColor: "#a78bfa",
-    };
-  }
-  return {
-    iconType: "shield" as const,
-    iconColor: "rgba(148, 163, 184, 0.16)",
-    iconTextColor: "#94a3b8",
-  };
+/** The icon that says what a notification is about, and its hue. */
+function visualFor(type: string): Pick<NotificationItem, "iconType" | "tone"> {
+  if (type.endsWith(".mentioned")) return { iconType: "at", tone: "mention" };
+  if (type.startsWith("workshop."))
+    return { iconType: "calendar", tone: "live" };
+  if (type.startsWith("support."))
+    return { iconType: "lifebuoy", tone: "people" };
+  if (type.includes("task")) return { iconType: "tasks", tone: "learn" };
+  if (type.startsWith("quiz.")) return { iconType: "exam", tone: "learn" };
+  if (type === "certificate.generated")
+    return { iconType: "trophy", tone: "win" };
+  if (type.startsWith("learning.")) return { iconType: "fire", tone: "win" };
+  if (type.startsWith("course.") || type.startsWith("access."))
+    return { iconType: "book", tone: "learn" };
+  if (/^(purchase|payment|refund)\./u.test(type))
+    return { iconType: "wallet", tone: "money" };
+  if (type.startsWith("discussion."))
+    return { iconType: "chat", tone: "people" };
+  return { iconType: "shield", tone: "quiet" };
 }
 
 export function toNotificationItem(
@@ -169,7 +142,7 @@ export function toNotificationItem(
     timestamp: timestamp(createdAt, now),
     fullTimestamp: fullTimestampFormat.format(createdAt),
     isRead: notification.readAt !== null,
-    ...visualFor(notification),
+    ...visualFor(notification.type),
     ...(notification.deepLink ? { actionUrl: notification.deepLink } : {}),
     ...thumbnailFor(notification),
   };
