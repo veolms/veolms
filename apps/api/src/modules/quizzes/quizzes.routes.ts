@@ -15,6 +15,7 @@ import {
   quizAnswerSyncResponseSchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
+  quizHistoryQuerySchema,
   quizHistoryResponseSchema,
   quizPricingPreviewResponseSchema,
   quizResultSchema,
@@ -92,7 +93,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     options.database,
   );
   const can = (permission: Permission) => requires(permission, "platform");
-  const learner = auth.mfaVerified;
+  // The extension's token takes quizzes too.
+  const learner = [
+    auth.middleware.authenticate,
+    auth.middleware.requireUserOrEditor,
+  ];
   const errors = {
     400: errorResponse("Invalid request"),
     401: errorResponse("Authentication required"),
@@ -469,6 +474,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listMyQuizHistory",
         tags: ["Quizzes"],
+        querystring: quizHistoryQuerySchema,
         response: {
           200: jsonResponse("Quiz history", quizHistoryResponseSchema),
           ...errors,

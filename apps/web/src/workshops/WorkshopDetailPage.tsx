@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { calendarEndsAt } from "@veolms/contracts";
 import type {
   WorkshopPublic,
@@ -38,7 +38,10 @@ import { WorkshopHostAvatar } from "./WorkshopHostAvatar";
 import { liveClassPath } from "../live/liveClassLink";
 import { WorkshopJoinButton } from "./WorkshopJoinButton";
 import { WorkshopPayButton } from "./WorkshopPayButton";
-import { WorkshopRecordingPlayer } from "./WorkshopRecordingPlayer";
+import {
+  loadRecordingPlayer,
+  WorkshopRecordingPlayer,
+} from "./WorkshopRecordingPlayer";
 import { WorkshopStateCard } from "./WorkshopStateCard";
 import { AddToCalendarButton } from "./AddToCalendarButton";
 import { CalendarConsentPrompt } from "./CalendarConsentPrompt";
@@ -94,6 +97,17 @@ export function WorkshopDetailPage({
   const [recordingSessionId, setRecordingSessionId] = useState<string | null>(
     null,
   );
+  // A release must not take the player before "Watch" is pressed.
+  const playsRecordingHere =
+    Boolean(viewerQuery.data?.canWatchRecordings) &&
+    Boolean(
+      workshopQuery.data?.sessions.some(
+        (session) => session.hasRecording && !session.recordingLessonPath,
+      ),
+    );
+  useEffect(() => {
+    if (playsRecordingHere) void loadRecordingPlayer().catch(() => undefined);
+  }, [playsRecordingHere]);
 
   const workshop = workshopQuery.data;
   if (workshopQuery.isLoading) {
