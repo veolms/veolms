@@ -610,6 +610,55 @@ await test("another learner cannot read my attempt, and cannot send my attempt i
   assert.equal((await setup.read(attemptId)).status, 200);
 });
 
+await test("the website page reads its own submit by attempt id with its session, until the check ends; nobody else can", async () => {
+  const setup = await attemptSetup("websiteread");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const runner = countingRunner(() => gate);
+  setCheckInlineWaitMsForTests(50);
+  try {
+    await withRunner(runner, async () => {
+      const attemptId = crypto.randomUUID();
+      const first = await setup.website(PASSING_CODE, true, attemptId);
+      assert.equal(first.body.data!.check.status, "checking");
+      const path = `/v1/coding-assignments/${setup.lab.assignmentId}/attempts/${attemptId}`;
+      // The learner's own web session, not an extension token.
+      const pending = await setup.client.get<Answer>(path);
+      assert.equal(pending.status, 200, JSON.stringify(pending.body));
+      assert.equal(
+        pending.body.data!.submissionId,
+        first.body.data!.submissionId,
+      );
+      assert.equal(pending.body.data!.check.status, "checking");
+
+      const other = await signedUpLearner(flow, "websitereadother");
+      assert.equal(
+        (await enrollForFree(other.client, setup.course)).status,
+        200,
+      );
+      const peek = await other.client.get<Answer>(path);
+      assert.equal(peek.status, 404);
+      assert.equal(peek.body.error?.code, "CODING_ATTEMPT_NOT_FOUND");
+      const unknown = await setup.client.get<Answer>(
+        path.replace(attemptId, crypto.randomUUID()),
+      );
+      assert.equal(unknown.status, 404);
+
+      release();
+      let final = pending.body.data!;
+      for (let i = 0; i < 80 && final.check.status === "checking"; i += 1) {
+        await sleep(100);
+        final = (await setup.client.get<Answer>(path)).body.data!;
+      }
+      assert.equal(final.check.status, "checked");
+      assert.equal(final.passed, true);
+      assert.equal(final.state.attempts, 1);
+    });
+  } finally {
+    release(); // a failed assertion must not leave the checker waiting
+  }
+});
+
 await test("a check slower than the inline wait answers checking and finishes later; a pending check counts nowhere", async () => {
   const setup = await attemptSetup("slowcheck");
   const stream = await openStream(flow, bearer(setup.token));

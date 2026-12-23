@@ -19,6 +19,10 @@ import type {
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import {
+  readPendingSubmit,
+  writePendingSubmit,
+} from "../../coding-practice/learner/deviceStore";
 import { getApiError } from "../../lib/api-error";
 import { lessonNotesKeys } from "../lesson-notes";
 import { codingKeys } from "./coding-practice.keys";
@@ -196,15 +200,36 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
           ),
       );
     },
-    onSuccess: (data) => {
+    onSuccess: (data, payload) => {
       if (!lesson) return;
+      forgetPendingSubmit(lesson.assignment.id, payload);
       qc.setQueryData<CodingLesson>(
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
       refreshAfterAnswer(qc, lesson);
     },
+    // A final refusal (not a timeout) will not change on a retry.
+    onError: (error, payload) => {
+      const status = getApiError(error).status;
+      if (lesson && status >= 400 && status < 500 && status !== 408)
+        forgetPendingSubmit(lesson.assignment.id, payload);
+    },
   });
+}
+
+/**
+ * The submit kept on the device is dropped once the server has answered it.
+ * Done here, not only in the submit screen, because the answer can arrive
+ * after the screen is gone; only the answered submit is dropped, not a newer one.
+ */
+function forgetPendingSubmit(
+  assignmentId: string,
+  answered: SubmitCodingRequest,
+) {
+  const saved = readPendingSubmit(assignmentId);
+  if (saved && saved.attemptId === answered.attemptId)
+    writePendingSubmit(assignmentId, null);
 }
 
 /**

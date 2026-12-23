@@ -66,6 +66,9 @@ function refetchCodingCheck(event: Event) {
     void queryClient?.invalidateQueries({
       queryKey: codingKeys.submissions(assignmentId),
     });
+    void queryClient?.invalidateQueries({
+      queryKey: codingKeys.attempts(assignmentId),
+    });
   } catch {
     // Not JSON: nothing to read again. The page also looks every 10 seconds.
   }
