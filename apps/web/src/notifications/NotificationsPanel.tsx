@@ -42,7 +42,11 @@ const DATE_GROUPS: readonly [NotificationDateGroup, string][] = [
 ];
 
 const iconButton =
-  "flex size-9 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)";
+  "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)";
+
+/* Lines and field fills mixed from the text colour, so they show on every
+   palette (some have a transparent --border). */
+const fieldFill = "bg-[color-mix(in_srgb,var(--text)_8%,var(--card-surface))]";
 
 /**
  * The bell's drawer: one list of notifications, newest first, grouped by
@@ -100,14 +104,14 @@ export function NotificationsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center gap-1 border-b border-(--border) py-3 pl-4 pr-3 sm:pl-5">
+      <header className="flex h-14 shrink-0 items-center pr-2 pl-5 sm:pl-6">
         <h2
           id="notifications-panel-title"
-          className="m-0 flex flex-1 items-center gap-2 text-[17px] font-bold tracking-tight text-(--text)"
+          className="m-0 flex flex-1 items-center gap-2 text-lg font-bold tracking-tight text-(--text)"
         >
           Notifications
           {unreadCount > 0 && (
-            <span className="min-w-5 rounded-full bg-(--accent) px-1.5 text-center text-[11px] leading-5 font-bold text-(--on-accent,#ffffff)">
+            <span className="min-w-5 rounded-full bg-(--accent) px-1.5 text-center text-[0.72rem] leading-5 font-bold tabular-nums text-(--on-accent,#ffffff)">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
@@ -118,7 +122,7 @@ export function NotificationsPanel({
             aria-label="Notification options"
             title="More"
           >
-            <DotsThreeVertical size={20} weight="bold" />
+            <DotsThreeVertical size={22} weight="bold" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60 min-w-0">
             <DropdownMenuSwitchItem
@@ -148,7 +152,7 @@ export function NotificationsPanel({
             title="Close"
             className={iconButton}
           >
-            <X size={19} />
+            <X size={20} />
           </button>
         )}
       </header>
@@ -159,6 +163,19 @@ export function NotificationsPanel({
         course={course}
         onCourseChange={setCourse}
       />
+
+      {unreadOnly && (
+        <div className="flex shrink-0 items-center justify-between gap-3 bg-(--accent-soft) py-1.5 pr-3 pl-5 text-[13px] text-(--text) sm:pr-4 sm:pl-6">
+          Showing unread only
+          <button
+            type="button"
+            onClick={() => setUnreadOnly(false)}
+            className="cursor-pointer rounded-full px-2.5 py-1 text-[13px]! font-semibold! text-(--accent-ink) hover:bg-(--hover)"
+          >
+            Show all
+          </button>
+        </div>
+      )}
 
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-4 sm:px-2"
@@ -262,10 +279,12 @@ function NotificationFilters({
         ])),
   ];
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-(--border) px-4 py-2.5 sm:px-5">
-      <label className="flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-full bg-(--surface-strong) px-3 focus-within:ring-2 focus-within:ring-(--accent)">
+    <div className="flex shrink-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] px-5 pb-3 sm:px-6">
+      <label
+        className={`flex h-10 min-w-0 flex-1 cursor-text items-center gap-2.5 rounded-full px-3.5 ${fieldFill} focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)`}
+      >
         <MagnifyingGlass
-          size={16}
+          size={17}
           className="shrink-0 text-(--muted)"
           aria-hidden="true"
         />
@@ -273,9 +292,10 @@ function NotificationFilters({
           type="search"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search notifications"
+          placeholder="Search"
           aria-label="Search notifications"
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-(--text) placeholder-(--muted) outline-none [&::-webkit-search-cancel-button]:hidden"
+          // 16px on iPhones, so focusing it does not zoom the page.
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[0.9rem]! text-(--text) placeholder-(--muted) outline-none supports-[-webkit-touch-callout:none]:text-base! [&::-webkit-search-cancel-button]:hidden"
         />
         {searchQuery && (
           <button
@@ -284,7 +304,7 @@ function NotificationFilters({
             aria-label="Clear search"
             className="cursor-pointer text-(--muted) hover:text-(--text)"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         )}
       </label>
@@ -297,7 +317,13 @@ function NotificationFilters({
           ariaLabel="Filter by course"
           searchable={courseOptions.length > 8}
           searchPlaceholder="Search courses"
-          triggerClassName="h-9! min-h-9! w-40! shrink-0 sm:w-48! rounded-full! border-0! bg-(--surface-strong)! px-3! text-[13px]! font-medium text-(--text)!"
+          // As wide as the name, up to 55% of the row, then "…"; tinted
+          // while a course is chosen, so it shows that a filter is on.
+          triggerClassName={`[&>:first-child]:block! h-10! min-h-10! w-auto! max-w-[55%]! shrink-0 rounded-full! border-0! px-3.5! text-[0.86rem]! shadow-none! ${
+            course
+              ? "bg-(--accent-soft)! text-(--accent-ink)!"
+              : "bg-[color-mix(in_srgb,var(--text)_8%,var(--card-surface))]! text-(--text)!"
+          }`}
         />
       )}
     </div>
