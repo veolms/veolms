@@ -50,6 +50,7 @@ export * from "./support.ts";
 export * from "./tasks.ts";
 export * from "./workshop.ts";
 export * from "./live.ts";
+export * from "./marketing.ts";
 export * from "./meeting.ts";
 export * from "./chat.ts";
 export * from "./assistant.ts";
