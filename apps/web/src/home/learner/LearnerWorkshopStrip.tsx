@@ -55,10 +55,13 @@ function StatusPill({
   card,
   timeZone,
   now,
+  short,
 }: {
   card: WorkshopHomeCard;
   timeZone: string;
   now: number;
+  /** A phone: "Dec 24" instead of the whole date, room for the title. */
+  short: boolean;
 }) {
   if (card.state === "live") {
     return (
@@ -75,12 +78,19 @@ function StatusPill({
   const today =
     dayKey(card.startsAt, timeZone) ===
     dayKey(new Date(now).toISOString(), timeZone);
+  const day = short
+    ? new Date(card.startsAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        timeZone,
+      })
+    : formatSessionDay(card.startsAt, timeZone);
   const label =
     card.state === "join_open"
       ? `Starts ${formatCountdown(card.startsAt, now)}`
       : today
         ? `Today ${start}`
-        : `${formatSessionDay(card.startsAt, timeZone)}, ${start}`;
+        : `${day}, ${start}`;
   return (
     <span
       className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[12px] font-semibold whitespace-nowrap ${
@@ -216,14 +226,14 @@ export function LearnerWorkshopStrip({
         >
           <X size={15} weight="bold" />
         </button>
-        <StatusPill card={card} timeZone={timeZone} now={now} />
+        <StatusPill card={card} timeZone={timeZone} now={now} short={phone} />
         <a
           href={href}
           onClick={open}
           aria-live="polite"
           className="flex min-w-0 flex-1 items-center gap-2.5"
         >
-          <span className="truncate text-[15px] font-semibold text-(--text) hover:underline sm:text-base">
+          <span className="line-clamp-2 text-[13px] leading-tight font-semibold text-(--text) hover:underline sm:line-clamp-1 sm:text-base">
             {card.title}
           </span>
           <span className="hidden min-w-0 shrink items-center gap-1.5 text-[13px] text-(--muted) md:inline-flex">
