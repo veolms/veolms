@@ -598,8 +598,14 @@ export function createLabs(deps: LabsDeps) {
     runFile,
     runCheck,
     onCheckState: runCheckNow.onState,
-    /** Seals and sends the attempts that are waiting; first rebuilds any that a reload lost the sealed copy of. Never throws. */
+    /** Seals and sends the attempts that are waiting; first rebuilds any that a reload lost the sealed copy of, found by the store's index, not by opening folders. Never throws. */
     flushAttempts: async () => {
+      try {
+        await runCheckNow.rebuildAll();
+      } catch (error) {
+        deps.log(`labs: could not look for unsent attempts — ${reason(error)}`);
+      }
+      // Attempts made before the index existed are found by their lab folder.
       try {
         await scanned;
         const site = await deps.signedInSite();
@@ -619,13 +625,22 @@ export function createLabs(deps: LabsDeps) {
     accountChanged: runCheckNow.accountChanged,
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
     async reaskChecking(): Promise<void> {
+      // The labs the index already asked for: the folder loop below leaves them out.
+      const asked = new Set<string>();
+      try {
+        await runCheckNow.reaskAll(asked);
+      } catch (error) {
+        deps.log(`labs: could not re-ask the checks — ${reason(error)}`);
+      }
       try {
         await scanned;
         const site = await deps.signedInSite();
         for (const folder of known.list()) {
           const state = await readLabState(folder);
-          if (state && state.site === site)
-            await runCheckNow.reask(`${state.site}|${state.assignmentId}`);
+          if (state && state.site === site) {
+            const labKey = `${state.site}|${state.assignmentId}`;
+            if (!asked.has(labKey)) await runCheckNow.reask(labKey);
+          }
         }
       } catch (error) {
         deps.log(`labs: could not re-ask the checks — ${reason(error)}`);

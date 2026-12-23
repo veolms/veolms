@@ -288,7 +288,7 @@ export function LessonContentPart({
     const thumbnailUrl =
       customThumbnailUrl ??
       (processingThumbnailMediaId
-        ? mediaService.getVideoThumbnailUrl(processingThumbnailMediaId)
+        ? mediaService.getVideoThumbnailUrl(processingThumbnailMediaId, 1280)
         : null);
     if (!thumbnailUrl) return mediaInfo ?? null;
     return mediaInfo ? { ...mediaInfo, thumbnailUrl } : { thumbnailUrl };

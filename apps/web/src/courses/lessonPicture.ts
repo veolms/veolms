@@ -1,5 +1,8 @@
 import { mediaService } from "../services/media";
-import { getCourseThumbnailCdnUrl } from "./courseMedia";
+import {
+  getCourseThumbnailCdnUrl,
+  type CourseThumbnailWidth,
+} from "./courseMedia";
 
 /**
  * The picture shown for a lesson: the one staff chose, else the frame the
@@ -11,14 +14,18 @@ export function lessonPictureUrl({
   thumbnailMediaId,
   videoMediaId,
   fallback,
+  width = 1280,
 }: {
   thumbnailMediaId?: string | null;
   /** The lesson's video, when it is a video lesson. */
   videoMediaId?: string | null;
   fallback?: string;
+  width?: CourseThumbnailWidth;
 }): string | undefined {
   return (
-    getCourseThumbnailCdnUrl(thumbnailMediaId, 1280) ??
-    (videoMediaId ? mediaService.getVideoThumbnailUrl(videoMediaId) : fallback)
+    getCourseThumbnailCdnUrl(thumbnailMediaId, width) ??
+    (videoMediaId
+      ? mediaService.getVideoThumbnailUrl(videoMediaId, width)
+      : fallback)
   );
 }

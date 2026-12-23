@@ -22,6 +22,7 @@ import type {
   YoutubeImportRequest,
   YoutubeImportResponse,
 } from "@veolms/contracts";
+import type { CourseThumbnailWidth } from "../../courses/courseMedia";
 import { api, getApiBaseUrl } from "../../lib/api-client";
 
 export interface UploadProgress {
@@ -52,16 +53,20 @@ export const mediaService = {
   },
 
   /**
-   * Public CDN URL of the frame the transcoder captures for a video asset.
-   * The key mirrors the API's `thumbnailDestination`; the file exists once
-   * the transcode job has passed its thumbnail step.
+   * Public CDN URL of a resized copy of a video asset's captured frame. The
+   * CDN makes it from the `original.webp` beside it (the API's
+   * `thumbnailDestination`), which exists once the transcode job has passed
+   * its thumbnail step. Draw it with `showOriginalThumbnail` on error.
    */
-  getVideoThumbnailUrl(mediaAssetId: string): string {
+  getVideoThumbnailUrl(
+    mediaAssetId: string,
+    width: CourseThumbnailWidth,
+  ): string {
     const cdnBaseUrl = String(import.meta.env.VITE_CDN_URL || "/cdn").replace(
       /\/+$/,
       "",
     );
-    return `${cdnBaseUrl}/public/thumbnails/${encodeURIComponent(mediaAssetId)}/original.webp`;
+    return `${cdnBaseUrl}/public/thumbnails/${encodeURIComponent(mediaAssetId)}/${width}.webp`;
   },
 
   presignMediaUpload(
@@ -72,12 +77,13 @@ export const mediaService = {
 
   startMultipartVideoUpload(
     payload: Omit<MultipartUploadStartRequest, "type" | "visibility"> & {
+      type?: MultipartUploadStartRequest["type"];
       visibility?: MultipartUploadStartRequest["visibility"];
     },
   ): Promise<MultipartUploadStartResponse> {
     return api.post<MultipartUploadStartResponse>("/media/multipart/start", {
       ...payload,
-      type: "video",
+      type: payload.type ?? "video",
       visibility: payload.visibility ?? "protected",
     });
   },

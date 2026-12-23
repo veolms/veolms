@@ -108,6 +108,23 @@ function Row({
 
 const section = "border-b-8 border-solid border-(--chat-bg)";
 
+/** On a photo you may change: a camera, or how the saving goes. */
+function PhotoEditMark({ saving }: { saving: string | null }) {
+  return saving ? (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white">
+      <Camera size={24} aria-hidden="true" />
+      {saving}
+    </span>
+  ) : (
+    <span
+      aria-hidden="true"
+      className="absolute right-0 bottom-0 inline-flex size-9 items-center justify-center rounded-full border-2 border-solid border-(--chat-panel) bg-(--accent) text-(--on-accent) transition-colors group-hover/icon:bg-(--accent-hover)"
+    >
+      <Camera size={17} weight="fill" />
+    </span>
+  );
+}
+
 export function RoomInfoPanel({
   room,
   viewerId,
@@ -320,17 +337,13 @@ export function RoomInfoPanel({
                   group
                   size="xl"
                 />
-                <span
-                  className={cn(
-                    "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                    iconProgress === null ? "opacity-0" : "opacity-100",
-                  )}
-                >
-                  <Camera size={24} aria-hidden="true" />
-                  {iconProgress === null
-                    ? "Change icon"
-                    : `Saving… ${Math.round(iconProgress * 100)}%`}
-                </span>
+                <PhotoEditMark
+                  saving={
+                    iconProgress === null
+                      ? null
+                      : `Saving… ${Math.round(iconProgress * 100)}%`
+                  }
+                />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="w-52 min-w-0">
                 <DropdownMenuItem onClick={() => iconInputRef.current?.click()}>
@@ -367,15 +380,7 @@ export function RoomInfoPanel({
                     assistant
                     size="xl"
                   />
-                  <span
-                    className={cn(
-                      "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                      busy ? "opacity-100" : "opacity-0",
-                    )}
-                  >
-                    <Camera size={24} aria-hidden="true" />
-                    {busy ? "Saving…" : "Change photo"}
-                  </span>
+                  <PhotoEditMark saving={busy ? "Saving…" : null} />
                 </>
               )}
             </AssistantAvatarMenu>

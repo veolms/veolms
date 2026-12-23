@@ -3,6 +3,9 @@ import { courseSummarySchema, type CourseSummary } from "./course/course.ts";
 import {
   DEFAULT_HOME_PAGE_SETTINGS,
   HOME_PAGE_FESTIVE_ALIGNS,
+  HOME_PAGE_FESTIVE_MAX_YEAR,
+  HOME_PAGE_FESTIVE_MIN_YEAR,
+  HOME_PAGE_FESTIVE_THEMES,
   HOME_PAGE_HIGHLIGHT_COUNT,
   HOME_PAGE_MAX_HIDDEN_DISCUSSIONS,
   HOME_PAGE_MAX_PINNED_DISCUSSIONS,
@@ -114,6 +117,18 @@ const couponCodeSchema = z
 export const homePageFestiveSchema = z
   .strictObject({
     enabled: z.boolean(),
+    // Settings saved before there was a choice of festival are Diwali's.
+    theme: z
+      .enum(HOME_PAGE_FESTIVE_THEMES)
+      .default(DEFAULT_HOME_PAGE_SETTINGS.festive.theme),
+    // Settings saved before the year could be set follow the calendar.
+    year: z
+      .number()
+      .int()
+      .min(HOME_PAGE_FESTIVE_MIN_YEAR)
+      .max(HOME_PAGE_FESTIVE_MAX_YEAR)
+      .nullable()
+      .default(DEFAULT_HOME_PAGE_SETTINGS.festive.year),
     // Required only while it is shown: it can be prepared, or left, empty.
     greeting: z.string().trim().max(30),
     message: z.string().trim().max(120),

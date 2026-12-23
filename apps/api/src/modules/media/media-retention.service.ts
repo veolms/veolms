@@ -5,7 +5,8 @@ import * as mediaRepo from "./media.repository.ts";
 export interface MediaStorageObject {
   mediaId: string;
   storageKey: string;
-  deleteMode: "object" | "prefix";
+  /** "veo-media": storageKey is the Veo Media video id, deleted there. */
+  deleteMode: "object" | "prefix" | "veo-media";
 }
 
 /** Folders that hold many videos' files. */
@@ -63,6 +64,15 @@ export function createMediaRetentionService({
       storageKey: asset.storage_key,
       deleteMode: "object",
     }));
+    for (const asset of media) {
+      if (asset.veo_media_video_id) {
+        objects.push({
+          mediaId: asset.id,
+          storageKey: asset.veo_media_video_id,
+          deleteMode: "veo-media",
+        });
+      }
+    }
 
     for (const output of outputs) {
       const folder = output.master_playlist_path.slice(

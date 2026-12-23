@@ -188,7 +188,7 @@ export function LessonEditContentPart({
         : undefined,
       thumbnailUrl:
         kind === "video"
-          ? mediaService.getVideoThumbnailUrl(currentKindMediaId)
+          ? mediaService.getVideoThumbnailUrl(currentKindMediaId, 1280)
           : undefined,
     };
   })();

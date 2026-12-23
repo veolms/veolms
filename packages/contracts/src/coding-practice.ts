@@ -476,6 +476,12 @@ export const codingTestResultSchema = z.strictObject({
 });
 
 export const submitCodingRequestSchema = z.strictObject({
+  /**
+   * Made once per submit on the learner's computer and kept by every retry,
+   * so a submit whose answer was lost is stored once. Optional for pages
+   * that were loaded before this existed.
+   */
+  attemptId: uuid.optional(),
   versionId: uuid,
   suiteHash: z.string().min(1).max(128),
   files: codingFilesSchema,
