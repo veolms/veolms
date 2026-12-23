@@ -24,7 +24,7 @@ import {
 import { AppError } from "../../lib/errors.ts";
 import { hasTrackedUrl, withTrackedUrls } from "./campaign-links.ts";
 import { countCampaignsInUse, pauseCampaigns } from "./campaigns.repository.ts";
-import { decodeCursor, encodeCursor } from "./cursor.ts";
+import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
 import {
   fromMetaQuality,
   fromMetaReason,

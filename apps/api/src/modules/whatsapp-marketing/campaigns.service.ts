@@ -6,6 +6,9 @@ import {
   whatsAppAudienceSchema,
   whatsAppCampaignVariablesSchema,
   type CreateWhatsAppCampaignRequest,
+  type MarketingLeadsQuery,
+  type MarketingLeadsResponse,
+  type MarketingOverview,
   type UpdateWhatsAppCampaignRequest,
   type WhatsAppAudience,
   type WhatsAppAudienceCountResponse,
@@ -25,6 +28,7 @@ import type { WhatsAppTemplate } from "@veolms/services";
 import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
+import { listLeads } from "../marketing/marketing-leads.ts";
 import { insertOutgoingMessage } from "../whatsapp/index.ts";
 import {
   campaignMessage,
@@ -35,11 +39,12 @@ import {
 import { createLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
 import type { CampaignRow } from "./campaigns.repository.ts";
-import { decodeCursor, encodeCursor } from "./cursor.ts";
+import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
 import { fromMetaQuality } from "./meta-status.ts";
 import * as templatesRepository from "./templates.repository.ts";
 import { readDraft } from "./templates.service.ts";
 import { isUsNumber } from "./us-numbers.ts";
+import { WHATSAPP_LEADS } from "./whatsapp-audience.ts";
 import {
   isLockedName,
   type WhatsAppMarketingContext,
@@ -513,8 +518,16 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     };
   }
 
+  const overview = (days: number): Promise<MarketingOverview> =>
+    repository.overview(database, days);
+
+  const leads = (query: MarketingLeadsQuery): Promise<MarketingLeadsResponse> =>
+    listLeads(database, WHATSAPP_LEADS, query);
+
   return {
     status,
+    overview,
+    leads,
     list,
     get,
     create,

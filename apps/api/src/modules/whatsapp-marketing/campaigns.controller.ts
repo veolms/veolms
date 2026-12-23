@@ -1,5 +1,7 @@
 import type {
   CreateWhatsAppCampaignRequest,
+  MarketingLeadsQuery,
+  MarketingOverviewQuery,
   ScheduleWhatsAppCampaignRequest,
   UpdateWhatsAppCampaignRequest,
   WhatsAppAudienceCountRequest,
@@ -18,6 +20,12 @@ export function createCampaignsController(service: CampaignsService) {
     countAudience: async (
       request: FastifyRequest<{ Body: WhatsAppAudienceCountRequest }>,
     ) => await service.countAudience(request.body.audience),
+    overview: async (
+      request: FastifyRequest<{ Querystring: MarketingOverviewQuery }>,
+    ) => await service.overview(request.query.days),
+    leads: async (
+      request: FastifyRequest<{ Querystring: MarketingLeadsQuery }>,
+    ) => await service.leads(request.query),
     list: async (
       request: FastifyRequest<{ Querystring: WhatsAppCampaignListQuery }>,
     ) => await service.list(request.query),

@@ -461,6 +461,11 @@ export const marketingSegmentSchema = z.discriminatedUnion("type", [
     type: z.literal("not_started"),
     courseIds: courseIds.default([]),
   }),
+  // Clicked in an email and bought nothing since.
+  z.object({
+    type: z.literal("leads"),
+    days: z.number().int().min(1).max(365),
+  }),
   // Was sent an earlier email and did not open it ("Resend").
   z.object({ type: z.literal("not_opened"), emailId: z.uuid() }),
 ]);
@@ -695,6 +700,8 @@ export type MarketingTemplateKey = (typeof MARKETING_TEMPLATE_KEYS)[number];
 
 export const createMarketingEmailRequestSchema = z.object({
   template: z.enum(MARKETING_TEMPLATE_KEYS).default("blank"),
+  /** Who it is for, when that is known at the start. */
+  audience: marketingAudienceSchema.optional(),
 });
 export type CreateMarketingEmailRequest = z.infer<
   typeof createMarketingEmailRequestSchema

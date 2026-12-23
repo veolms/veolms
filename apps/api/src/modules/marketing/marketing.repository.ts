@@ -3,7 +3,9 @@ import type {
   CheckoutReminderSkipReason,
   MarketingAudience,
   MarketingEmailStats,
+  MarketingOverview,
   MarketingRecipientFilter,
+  MarketingSales,
 } from "@veolms/contracts";
 import type {
   DatabaseExecutor,
@@ -12,7 +14,9 @@ import type {
 } from "@veolms/database";
 import { sql } from "kysely";
 
-import { audienceQuery } from "./marketing-audience.ts";
+import { audienceQuery, EMAIL_LEADS } from "./marketing-audience.ts";
+import { countLeads } from "./marketing-leads.ts";
+import { salesAfter } from "./marketing-sales.ts";
 
 export interface MarketingEmailRow {
   id: string;
@@ -321,28 +325,53 @@ export async function countAudience(
 export async function revenueFor(
   database: DatabaseExecutor,
   emailId: string,
-): Promise<{ amount: number; currency: string; orders: number }> {
-  const result = await sql<{
-    amount: string | null;
-    orders: string;
-    currency: string | null;
-  }>`
-    select coalesce(sum(o.total_amount), 0) as amount,
-      count(distinct o.id) as orders,
-      min(o.currency) as currency
-    from marketing_email_recipients r
-    join orders o on o.user_id = r.user_id
-    where r.email_id = ${emailId}
-      and r.clicked_at is not null
-      and o.status in ('paid', 'partially_refunded')
-      and o.paid_at >= r.clicked_at
-      and o.paid_at < r.clicked_at + interval '7 days'
-  `.execute(database);
-  const row = result.rows[0];
+): Promise<MarketingSales> {
+  return await salesAfter(
+    database,
+    sql`
+      select user_id, clicked_at from marketing_email_recipients
+      where email_id = ${emailId} and clicked_at is not null
+    `,
+  );
+}
+
+/** What was emailed in the last `days` days, and what came of it. */
+export async function overview(
+  database: DatabaseExecutor,
+  days: number,
+): Promise<MarketingOverview> {
+  const since = sql`now() - make_interval(days => ${days})`;
+  const [counts, leads, sales] = await Promise.all([
+    sql<Record<"sent" | "opened" | "clicked" | "stopped" | "failed", string>>`
+      select count(*) filter (where status = 'sent') as sent,
+        count(*) filter (where opened_at is not null or clicked_at is not null) as opened,
+        count(clicked_at) as clicked,
+        count(unsubscribed_at) as stopped,
+        (select count(*) from marketing_email_recipients f
+          where f.status = 'failed' and f.due_at >= ${since}) as failed
+      from marketing_email_recipients
+      where sent_at >= ${since}
+    `.execute(database),
+    countLeads(database, EMAIL_LEADS, days),
+    salesAfter(
+      database,
+      sql`
+        select user_id, clicked_at from marketing_email_recipients
+        where clicked_at >= ${since}
+      `,
+    ),
+  ]);
+  const row = counts.rows[0]!;
   return {
-    amount: Number(row?.amount ?? 0),
-    currency: row?.currency ?? "INR",
-    orders: Number(row?.orders ?? 0),
+    sent: Number(row.sent),
+    delivered: null,
+    opened: Number(row.opened),
+    clicked: Number(row.clicked),
+    replied: null,
+    stopped: Number(row.stopped),
+    failed: Number(row.failed),
+    leads,
+    sales,
   };
 }
 

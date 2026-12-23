@@ -2,6 +2,8 @@ import type { MarketingAudience, MarketingSegment } from "@veolms/contracts";
 import { scopeRowCondition } from "@veolms/api-core";
 import { sql, type RawBuilder } from "kysely";
 
+import { leadsQuery, type LeadSource } from "./marketing-leads.ts";
+
 /**
  * Who a marketing email goes to, as SQL (creator-features/34 §2).
  *
@@ -52,6 +54,15 @@ export const canReceiveMarketing = () => sql`
       and p.enabled = false
   )
 `;
+
+export const EMAIL_LEADS: LeadSource = {
+  recipients: "marketing_email_recipients",
+  messages: "marketing_emails",
+  messageId: "email_id",
+  repliedAt: null,
+  contact: "email",
+  reachable: canReceiveMarketing,
+};
 
 function uuidArray(ids: readonly string[]): RawBuilder<unknown> {
   return sql`${sql.val(ids)}::uuid[]`;
@@ -114,6 +125,10 @@ function segmentCondition(segment: MarketingSegment): RawBuilder<unknown> {
           )
       )`;
     }
+    case "leads":
+      return sql`u.id in (
+        select l.user_id from (${leadsQuery(EMAIL_LEADS, segment.days)}) l
+      )`;
     case "not_opened":
       return sql`exists (
         select 1 from marketing_email_recipients mr

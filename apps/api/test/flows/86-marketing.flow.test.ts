@@ -14,6 +14,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type {
+  MarketingLeadsResponse,
+  MarketingOverview,
+} from "@veolms/contracts";
 import { grantPlatformRole } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 
@@ -661,4 +665,84 @@ test("an unsubscribe link naming the recipient counts on exactly that row", asyn
   const byId = new Map(rows.map((row) => [row.id, row.unsubscribed_at]));
   assert.ok(byId.get(ids.order), "the named copy counted");
   assert.equal(byId.get(ids.legacy), null, "the other copy did not");
+});
+
+test("someone who clicked and bought nothing since is a lead, until they buy", async () => {
+  const person = await signedUpLearner(flow, "emaillead");
+  const leads = async () =>
+    ok<MarketingLeadsResponse>(
+      await admin.get("/v1/marketing/leads?days=7&limit=100"),
+    ).leads;
+  const overview = async () =>
+    ok<MarketingOverview>(await admin.get("/v1/marketing/overview?days=7"));
+  const reach = async () =>
+    ok<{ count: number }>(
+      await admin.post("/v1/marketing/audience/count", {
+        audience: { segment: { type: "leads", days: 7 } },
+      }),
+    ).count;
+  const before = { numbers: await overview(), reach: await reach() };
+  await flow.database
+    .insertInto("marketing_email_recipients")
+    .values({
+      id: crypto.randomUUID(),
+      email_id: sentEmailId,
+      user_id: person.userId,
+      email: person.learner.email.toLowerCase(),
+      status: "sent",
+      sent_at: new Date(),
+      clicked_at: new Date(),
+    })
+    .execute();
+  const lead = (await leads()).find((row) => row.userId === person.userId)!;
+  assert.equal(lead.contact, person.learner.email.toLowerCase());
+  assert.deepEqual([lead.tapped, lead.replied], [true, false]);
+  assert.equal(lead.campaignId, sentEmailId);
+  const after = await overview();
+  assert.deepEqual(
+    [after.sent, after.opened, after.clicked, after.leads],
+    [
+      before.numbers.sent + 1,
+      before.numbers.opened + 1,
+      before.numbers.clicked + 1,
+      before.numbers.leads + 1,
+    ],
+  );
+  assert.deepEqual([after.delivered, after.replied], [null, null]);
+  assert.equal(await reach(), before.reach + 1);
+  // "Follow up" starts an email that is already for them.
+  const followUp = ok<{ audience: unknown }>(
+    await admin.post("/v1/marketing/emails", {
+      template: "blank",
+      audience: { segment: { type: "leads", days: 7 } },
+    }),
+  );
+  assert.deepEqual(followUp.audience, {
+    segment: { type: "leads", days: 7 },
+    excludeCourseIds: [],
+  });
+
+  const orderId = crypto.randomUUID();
+  await flow.database
+    .insertInto("orders")
+    .values({
+      id: orderId,
+      order_number: `EL-${orderId.slice(0, 8)}`,
+      user_id: person.userId,
+      status: "paid",
+      currency: "INR",
+      subtotal_amount: 50000,
+      total_amount: 50000,
+      expires_at: new Date(),
+      paid_at: new Date(),
+    } as never)
+    .execute();
+  assert.ok(!(await leads()).some((row) => row.userId === person.userId));
+  const sold = await overview();
+  assert.equal(sold.leads, before.numbers.leads);
+  assert.deepEqual(sold.sales, {
+    orders: before.numbers.sales.orders + 1,
+    amount: before.numbers.sales.amount + 50000,
+    currency: "INR",
+  });
 });

@@ -1,4 +1,4 @@
-import { isCursorUuid } from "../../lib/keyset.ts";
+import { isCursorUuid } from "./keyset.ts";
 
 /** A list's place: the last row's time and ID. */
 export function encodeCursor(at: Date, id: string): string {

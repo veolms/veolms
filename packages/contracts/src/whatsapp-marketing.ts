@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { marketingSalesSchema } from "./marketing-overview.ts";
+
 /**
  * WhatsApp marketing (MARKETING_PLAN.md §3 and §4): message templates that
  * Meta approves, written in our own shape, and campaigns that send them.
@@ -1187,6 +1189,11 @@ export const whatsAppSegmentSchema = z.discriminatedUnion("type", [
     type: z.literal("not_started"),
     courseIds: courseIds.default([]),
   }),
+  // Tapped a link or replied, and bought nothing since.
+  z.object({
+    type: z.literal("leads"),
+    days: z.number().int().min(1).max(365),
+  }),
 ]);
 export type WhatsAppSegment = z.infer<typeof whatsAppSegmentSchema>;
 export type WhatsAppSegmentType = WhatsAppSegment["type"];
@@ -1401,11 +1408,7 @@ export type WhatsAppCampaignTestResponse = z.infer<
 export const whatsAppCampaignReportResponseSchema = z.object({
   campaign: whatsAppCampaignSchema,
   /** Paid orders within 7 days after a tap on one of its links. */
-  sales: z.object({
-    orders: z.number().int(),
-    amount: z.number(),
-    currency: z.string(),
-  }),
+  sales: marketingSalesSchema,
   /** Why messages failed or were not sent, most common first. */
   problems: z.array(
     z.object({

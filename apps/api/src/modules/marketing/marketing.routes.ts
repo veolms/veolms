@@ -14,6 +14,10 @@ import {
   marketingImagePresignResponseSchema,
   type MarketingImageCompleteRequest,
   type MarketingImagePresignRequest,
+  marketingLeadsQuerySchema,
+  marketingLeadsResponseSchema,
+  marketingOverviewQuerySchema,
+  marketingOverviewSchema,
   marketingPreviewRequestSchema,
   openMarketingAutomationRequestSchema,
   marketingPreviewResponseSchema,
@@ -104,8 +108,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
         },
       },
     },
-    async (request) =>
-      await service.create(request.body.template, userIdOf(request)),
+    async (request) => await service.create(request.body, userIdOf(request)),
   );
 
   app.get(
@@ -343,6 +346,45 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
       },
     },
     async () => await service.audienceOptions(),
+  );
+
+  app.get(
+    "/marketing/overview",
+    {
+      preHandler: manage,
+      schema: {
+        operationId: "getMarketingOverview",
+        tags,
+        summary: "What was sent lately, and what came of it",
+        querystring: marketingOverviewQuerySchema,
+        response: {
+          200: jsonResponse("The numbers.", marketingOverviewSchema),
+          ...denied,
+        },
+      },
+    },
+    async (request) => await service.overview(request.query.days),
+  );
+
+  app.get(
+    "/marketing/leads",
+    {
+      preHandler: manage,
+      schema: {
+        operationId: "listMarketingLeads",
+        tags,
+        summary: "People who tapped or replied and have not bought since",
+        querystring: marketingLeadsQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Leads, the latest first.",
+            marketingLeadsResponseSchema,
+          ),
+          ...denied,
+        },
+      },
+    },
+    async (request) => await service.leads(request.query),
   );
 
   app.get(

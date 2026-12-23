@@ -1,4 +1,6 @@
 import type {
+  MarketingOverview,
+  MarketingSales,
   WhatsAppAudience,
   WhatsAppCampaignCounts,
   WhatsAppCampaignListQuery,
@@ -22,8 +24,14 @@ import {
 
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { containsPattern } from "../../lib/like-pattern.ts";
+import { countLeads } from "../marketing/marketing-leads.ts";
+import { salesAfter } from "../marketing/marketing-sales.ts";
 import { messagedPhonesSince } from "../whatsapp/index.ts";
-import { audienceQuery, type LeftOutReason } from "./whatsapp-audience.ts";
+import {
+  audienceQuery,
+  WHATSAPP_LEADS,
+  type LeftOutReason,
+} from "./whatsapp-audience.ts";
 
 export type CampaignRow = Selectable<WhatsAppCampaignTable> & {
   template_name: string;
@@ -252,27 +260,66 @@ export async function countRecipients(
 export async function salesFor(
   database: Executor,
   campaignId: string,
-): Promise<{ orders: number; amount: number; currency: string }> {
-  const result = await sql<{
-    orders: string;
-    amount: string;
-    currency: string | null;
-  }>`
-    select count(distinct o.id) as orders,
-      coalesce(sum(o.total_amount), 0) as amount,
-      min(o.currency) as currency
-    from whatsapp_campaign_recipients r
-    join orders o on o.user_id = r.user_id
-    where r.campaign_id = ${campaignId}
-      and o.status in ('paid', 'partially_refunded')
-      and o.paid_at >= r.clicked_at
-      and o.paid_at < r.clicked_at + interval '7 days'
-  `.execute(database);
-  const row = result.rows[0];
+): Promise<MarketingSales> {
+  return await salesAfter(
+    database,
+    sql`
+      select user_id, clicked_at from whatsapp_campaign_recipients
+      where campaign_id = ${campaignId} and clicked_at is not null
+    `,
+  );
+}
+
+/** What was sent in the last `days` days, and what came of it. */
+export async function overview(
+  database: Executor,
+  days: number,
+): Promise<MarketingOverview> {
+  const since = sql`now() - make_interval(days => ${days})`;
+  const [counts, leads, sales] = await Promise.all([
+    sql<
+      Record<
+        | "sent"
+        | "delivered"
+        | "opened"
+        | "clicked"
+        | "replied"
+        | "stopped"
+        | "failed",
+        string
+      >
+    >`
+      select count(*) filter (where status in ('sent', 'delivered', 'read')) as sent,
+        count(*) filter (where status in ('delivered', 'read')) as delivered,
+        count(*) filter (where status = 'read' or clicked_at is not null) as opened,
+        count(clicked_at) as clicked,
+        count(replied_at) as replied,
+        count(stopped_at) as stopped,
+        (select count(*) from whatsapp_campaign_recipients f
+          where f.status = 'failed' and f.due_at >= ${since}) as failed
+      from whatsapp_campaign_recipients
+      where sent_at >= ${since}
+    `.execute(database),
+    countLeads(database, WHATSAPP_LEADS, days),
+    salesAfter(
+      database,
+      sql`
+        select user_id, clicked_at from whatsapp_campaign_recipients
+        where clicked_at >= ${since}
+      `,
+    ),
+  ]);
+  const row = counts.rows[0]!;
   return {
-    orders: Number(row?.orders ?? 0),
-    amount: Number(row?.amount ?? 0),
-    currency: row?.currency ?? "INR",
+    sent: Number(row.sent),
+    delivered: Number(row.delivered),
+    opened: Number(row.opened),
+    clicked: Number(row.clicked),
+    replied: Number(row.replied),
+    stopped: Number(row.stopped),
+    failed: Number(row.failed),
+    leads,
+    sales,
   };
 }
 

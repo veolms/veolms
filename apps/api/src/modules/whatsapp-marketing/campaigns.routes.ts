@@ -1,5 +1,9 @@
 import {
   createWhatsAppCampaignRequestSchema,
+  marketingLeadsQuerySchema,
+  marketingLeadsResponseSchema,
+  marketingOverviewQuerySchema,
+  marketingOverviewSchema,
   scheduleWhatsAppCampaignRequestSchema,
   updateWhatsAppCampaignRequestSchema,
   whatsAppAudienceCountRequestSchema,
@@ -86,6 +90,45 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
     },
     controller.countAudience,
   );
+  app.get(
+    `${BASE}/overview`,
+    {
+      preHandler,
+      schema: {
+        operationId: "getWhatsAppMarketingOverview",
+        tags,
+        summary: "What was sent lately, and what came of it",
+        querystring: marketingOverviewQuerySchema,
+        response: {
+          200: jsonResponse("The numbers.", marketingOverviewSchema),
+          ...refused,
+        },
+      },
+    },
+    controller.overview,
+  );
+
+  app.get(
+    `${BASE}/leads`,
+    {
+      preHandler,
+      schema: {
+        operationId: "listWhatsAppMarketingLeads",
+        tags,
+        summary: "People who tapped or replied and have not bought since",
+        querystring: marketingLeadsQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Leads, the latest first.",
+            marketingLeadsResponseSchema,
+          ),
+          ...refused,
+        },
+      },
+    },
+    controller.leads,
+  );
+
   app.get(
     `${BASE}/campaigns`,
     {

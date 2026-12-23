@@ -12,6 +12,8 @@ import { test } from "node:test";
 import "./setup/flow-env.ts";
 
 import type {
+  MarketingLeadsResponse,
+  MarketingOverview,
   WhatsAppAudienceCountResponse,
   WhatsAppCampaign,
   WhatsAppCampaignReportResponse,
@@ -852,6 +854,127 @@ await test("a tracked button opens the chosen page, and taps and sales are count
     .where("campaign_id", "=", made.id)
     .executeTakeFirstOrThrow();
   assert.equal(click_count, 2);
+});
+
+await test("people who tapped or replied and bought nothing since are leads", async () => {
+  await forgetConsent();
+  await flow.database.deleteFrom("whatsapp_campaign_recipients").execute();
+  const templateId = await approvedTemplate("leads_offer", {
+    buttons: [{ type: "url", text: "See it", url: "", tracked: true }],
+  });
+  const tapped = await learner();
+  const bought = await learner();
+  const replied = await learner();
+  const quiet = await learner();
+  const made = await admin.post<WhatsAppCampaign>(`${BASE}/campaigns`, {
+    name: "Leads launch",
+    templateId,
+    variables: {
+      values: {
+        "body.first_name": { source: "first_name", fallback: "there" },
+      },
+      links: { "button.0": { to: "address", url: "https://example.com/a" } },
+    },
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  graph.sends.length = 0;
+  assert.equal((await action(made.body.data!.id, "send")).status, 200);
+  assert.equal(await sender.runOnce(), 4);
+  const sentTo = (person: { phoneNo: string }) =>
+    graph.sends.find((send) => send.to === person.phoneNo)!;
+  for (const person of [tapped, bought]) {
+    await tap(
+      sentTo(person).template.components!.find(
+        (part) => part.type === "button",
+      )!.parameters![0]!.text!,
+    );
+  }
+  await webhook("messages", {
+    metadata,
+    messages: [
+      {
+        from: replied.phoneNo.slice(1),
+        id: `wamid.lead.${process.pid}`,
+        timestamp: String(Math.floor(Date.now() / 1000) + 1),
+        type: "text",
+        text: { body: "Is there a discount?" },
+      },
+    ],
+  });
+  const orderId = crypto.randomUUID();
+  await flow.database
+    .insertInto("orders")
+    .values({
+      id: orderId,
+      order_number: `WA-${orderId.slice(0, 8)}`,
+      user_id: bought.userId,
+      status: "paid",
+      currency: "USD",
+      subtotal_amount: 1200,
+      total_amount: 1200,
+      settlement_amount: 100000,
+      settlement_currency: "INR",
+      expires_at: new Date(),
+      paid_at: new Date(),
+    } as never)
+    .execute();
+
+  const leads = async (query = "") =>
+    (await admin.get<MarketingLeadsResponse>(`${BASE}/leads?days=30${query}`))
+      .body.data!;
+  const all = await leads();
+  // The latest first; the buyer and the quiet one are not leads.
+  assert.deepEqual(
+    all.leads.map((lead) => lead.userId),
+    [replied.userId, tapped.userId],
+  );
+  assert.deepEqual(
+    all.leads.map((lead) => [lead.tapped, lead.replied, lead.campaignName]),
+    [
+      [false, true, "Leads launch"],
+      [true, false, "Leads launch"],
+    ],
+  );
+  const first = await leads("&limit=1");
+  const second = await leads(`&limit=1&cursor=${first.nextCursor}`);
+  assert.deepEqual(
+    [...first.leads, ...second.leads].map((lead) => lead.userId),
+    [replied.userId, tapped.userId],
+  );
+  assert.equal(second.nextCursor, null);
+
+  // They can be written to again.
+  const count = await admin.post<WhatsAppAudienceCountResponse>(
+    `${BASE}/audience/count`,
+    { audience: { segment: { type: "leads", days: 30 } } },
+  );
+  assert.equal(count.body.data!.canGetIt, 2, JSON.stringify(count.body));
+
+  const overview = (
+    await admin.get<MarketingOverview>(`${BASE}/overview?days=30`)
+  ).body.data!;
+  assert.deepEqual(overview, {
+    sent: 4,
+    delivered: 0,
+    opened: 2,
+    clicked: 2,
+    replied: 1,
+    stopped: 0,
+    failed: 0,
+    leads: 2,
+    // What it was settled for, not 12 dollars counted as rupees.
+    sales: { orders: 1, amount: 100000, currency: "INR" },
+  });
+  assert.ok(quiet.userId);
+
+  // One who stops offers is no longer a lead.
+  await tapped.client.put("/v1/notifications/whatsapp-offers", {
+    agreed: false,
+  });
+  assert.deepEqual(
+    (await leads()).leads.map((lead) => lead.userId),
+    [replied.userId],
+  );
 });
 
 await test("messages wait while Meta reviews a change to their template", async () => {

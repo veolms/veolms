@@ -15,9 +15,10 @@ import {
   type MarketingAutomationSettings,
   type MarketingEmail,
   type MarketingEmailSummary,
+  type MarketingLeadsQuery,
   type MarketingPreviewRequest,
   type MarketingRecipientsQuery,
-  type MarketingTemplateKey,
+  type CreateMarketingEmailRequest,
   type UpdateMarketingEmailRequest,
 } from "@veolms/contracts";
 import type { Database, MarketingEmailStatus } from "@veolms/database";
@@ -30,6 +31,8 @@ import {
   checkoutReminderPlan,
   withCheckoutReminderDefaults,
 } from "./checkout-reminder-schedule.ts";
+import { EMAIL_LEADS } from "./marketing-audience.ts";
+import { listLeads } from "./marketing-leads.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
 import {
   automationTemplate,
@@ -280,13 +283,16 @@ export function createMarketingService({
       return rows.map((row) => toSummary(row, stats.get(row.id)));
     },
 
-    async create(template: MarketingTemplateKey, userId: string | null) {
+    async create(
+      { template, audience }: CreateMarketingEmailRequest,
+      userId: string | null,
+    ) {
       const start = broadcastTemplate(template, siteUrl());
       const row = await repository.insertEmail(database, {
         kind: "broadcast",
         automationKey: null,
         ...start,
-        audience: DEFAULT_MARKETING_AUDIENCE,
+        audience: audience ?? DEFAULT_MARKETING_AUDIENCE,
         settings: null,
         status: "draft",
         createdBy: userId,
@@ -589,6 +595,14 @@ export function createMarketingService({
 
     async countAudience(audience: MarketingAudience) {
       return { count: await repository.countAudience(database, audience) };
+    },
+
+    async overview(days: number) {
+      return await repository.overview(database, days);
+    },
+
+    async leads(query: MarketingLeadsQuery) {
+      return await listLeads(database, EMAIL_LEADS, query);
     },
 
     async audienceOptions() {

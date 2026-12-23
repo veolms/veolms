@@ -7,6 +7,7 @@
 import type { WhatsAppAudience, WhatsAppSegment } from "@veolms/contracts";
 import { sql, type RawBuilder } from "kysely";
 
+import { leadsQuery, type LeadSource } from "../marketing/marketing-leads.ts";
 import { NON_US_AREA_CODES } from "./us-numbers.ts";
 
 /** A student: the student role in either role system, or any enrollment. */
@@ -23,6 +24,20 @@ const activeEnrollment = (alias: string) =>
   sql.raw(
     `${alias}.status = 'active' and (${alias}.access_expires_at is null or ${alias}.access_expires_at > now())`,
   );
+
+export const WHATSAPP_LEADS: LeadSource = {
+  recipients: "whatsapp_campaign_recipients",
+  messages: "whatsapp_campaigns",
+  messageId: "campaign_id",
+  repliedAt: "replied_at",
+  contact: "phone_no",
+  reachable: () => sql`u.is_deleted = false and not exists (
+    select 1 from whatsapp_contacts k
+    where k.phone_no = u.phone_no and k.marketing_opted_out_at is not null
+      and (k.marketing_opted_in_at is null
+        or k.marketing_opted_out_at >= k.marketing_opted_in_at)
+  )`,
+};
 
 const uuidArray = (ids: readonly string[]) => sql`${sql.val(ids)}::uuid[]`;
 
@@ -83,6 +98,10 @@ function segmentCondition(segment: WhatsAppSegment): RawBuilder<unknown> {
           )
       )`;
     }
+    case "leads":
+      return sql`u.id in (
+        select l.user_id from (${leadsQuery(WHATSAPP_LEADS, segment.days)}) l
+      )`;
   }
 }
 
