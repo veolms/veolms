@@ -30,8 +30,9 @@
   --on-button-primary: #ffffff;
 }
 
-:root:where(
-    :not([data-theme="light"])
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
+:root:not(
+    [data-theme="light"]
   )[data-high-contrast="true"][data-palette="signal"] {
   --text: #ffffff;
   --text-secondary: #ffe9ed;
