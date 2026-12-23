@@ -1114,6 +1114,27 @@ describe("an answer is never dropped", () => {
     );
   });
 
+  it("Look again on a result already shown does not list it in the terminal twice", async () => {
+    const past = uid(40);
+    const t = setup({
+      [HISTORY]: [historyEntry()],
+      [`GET /quiz-attempts/${ATTEMPT}/result`]: result(),
+      [`GET /quiz-attempts/${past}/result`]: () => {
+        throw new ApiError(0, "Could not reach");
+      },
+    });
+    await t.open();
+    await t.controller.handle({ type: "submit" });
+    await t.controller.handle({ type: "submit" }); // yes, with gaps
+    assert.equal(t.written.length, 1);
+    await t.controller.handle({ type: "view", attemptId: past });
+    const m = t.last();
+    assert.ok(m.kind === "message" && m.refresh);
+    await t.controller.handle({ type: "refresh" });
+    assert.equal(t.last().kind, "result");
+    assert.equal(t.written.length, 1);
+  });
+
   it("offline, a past attempt does not take the question away", async () => {
     const past = uid(40);
     const offline = () => {

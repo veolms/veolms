@@ -533,7 +533,9 @@ export function createQuizController(deps: QuizDeps) {
           if (!st.result) return;
           const result = await readResult(st, st.result.attemptId);
           if (!(await fresh(st))) return;
-          showResult(st, result);
+          // A result already shown is not written to the terminal again.
+          if (st.result.beingChecked) showResult(st, result);
+          else showPast(st, result);
           return await paint(st);
         }
         case "retry":

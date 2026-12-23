@@ -1019,7 +1019,7 @@ describe("quiz strip picture words", () => {
 });
 
 describe("typing while an earlier save ends", () => {
-  it("a redraw keeps the newer words and the caret; a sent answer leaves nothing behind", () => {
+  it("a redraw keeps the newer words and the caret, sends them when the box is left, then forgets them", () => {
     const q = question(1, "short_answer");
     const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(
       html(asked(session([q]))),
@@ -1058,22 +1058,26 @@ describe("typing while an earlier save ends", () => {
       });
       return { box, handlers };
     };
-    const first = draw(q.id, "my");
+    const here = `${uid(999)} ${q.id}`;
+    assert.ok(html(asked(session([q]))).includes(`data-q="${here}"`));
+    const first = draw(here, "my");
     first.box.value = "my idea";
     first.box.selectionStart = first.box.selectionEnd = 5;
     first.handlers.input!({ target: first.box });
 
-    const second = draw(q.id, "my");
+    const second = draw(here, "my");
     assert.equal(second.box.value, "my idea");
     assert.equal(second.box.selectionStart, 5);
     assert.ok(second.box.focused);
-    assert.equal(draw(uid(2), "other").box.value, "other");
+    assert.equal(draw(`${uid(998)} ${q.id}`, "other").box.value, "other");
 
-    second.handlers.change!({ target: second.box });
+    // Left without typing more: a browser fires no change event here.
+    second.handlers.focusout!({ target: second.box });
     assert.deepEqual(JSON.parse(JSON.stringify(posted)), [
       { type: "text", value: "my idea" },
     ]);
-    const third = draw(q.id, "my idea, changed on the website");
+    draw(here, "my idea"); // the site has it now
+    const third = draw(here, "my idea, changed on the website");
     assert.equal(third.box.value, "my idea, changed on the website");
     assert.ok(!third.box.focused);
   });

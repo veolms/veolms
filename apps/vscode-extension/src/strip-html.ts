@@ -91,7 +91,7 @@ export function plainTask(statement: string, lines = 2): string {
   return statement
     .split(/\r?\n/)
     .map((l) => {
-      if (/^\s*(```|~~~)/.test(l)) {
+      if (/^\s*(```[^`]*$|~~~)/.test(l)) {
         fenced = !fenced;
         return "";
       }

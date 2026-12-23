@@ -486,6 +486,13 @@ describe("strip html", () => {
     );
   });
 
+  it("a fence opened and closed on one line is code, not the start of a block", () => {
+    assert.equal(
+      plainTask("```npm install```\nThen **restart** it."),
+      "npm install\nThen restart it.",
+    );
+  });
+
   it("code in a task or hint keeps every character", () => {
     assert.equal(
       plainTask(
