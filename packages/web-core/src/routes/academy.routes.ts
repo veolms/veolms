@@ -101,6 +101,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
     // Marketing: emails and automations, then WhatsApp messages and their
     // templates.
     route("marketing", marker, { id: "marketing", caseSensitive: true }),
+    route("marketing/leads", marker, {
+      id: "marketing-leads",
+      caseSensitive: true,
+    }),
     route("marketing/automations", marker, {
       id: "marketing-automations",
       caseSensitive: true,
@@ -115,6 +119,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
     }),
     route("marketing/whatsapp", marker, {
       id: "marketing-whatsapp",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/leads", marker, {
+      id: "marketing-whatsapp-leads",
       caseSensitive: true,
     }),
     route("marketing/whatsapp/messages/:campaignId", marker, {
