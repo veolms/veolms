@@ -29,6 +29,7 @@ import {
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { fieldClass } from "../../workshops/workshopHelpers";
 import type { MarketingChannel } from "../marketingHelpers";
+import { RowsSkeleton } from "../MarketingSkeletons";
 import { FieldLabel, divideClass, dividerClass } from "../marketingUi";
 import { SearchField } from "../SearchField";
 import { AddPeopleDialog } from "./AddPeopleDialog";
@@ -213,6 +214,13 @@ export function PeopleLists({
                 isFetchingNextPage={query.isFetchingNextPage}
                 fetchNextPage={query.fetchNextPage}
                 label="lists"
+                loading={
+                  <RowsSkeleton
+                    label="Loading more lists"
+                    rows={2}
+                    rowClassName="px-3 py-2"
+                  />
+                }
               />
             </li>
           ) : null}

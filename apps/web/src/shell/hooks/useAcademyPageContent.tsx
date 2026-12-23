@@ -740,9 +740,9 @@ export function useAcademyPageContent({
       );
     }
     if (surfacePage === "marketing" || isSectionPage("Marketing")) {
-      if (!isAuthReady) return <AcademyPageFallback />;
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
       return (
-        <Suspense fallback={<AcademyPageFallback />}>
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
           <MarketingPage
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}

@@ -33,6 +33,7 @@ import { SendStep } from "../../campaign/SendStep";
 import { TemplateStep } from "../../campaign/TemplateStep";
 import { useSendTime } from "../../campaign/useSendTime";
 import { audienceIsComplete, audienceSummary } from "../../marketingHelpers";
+import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { EditorCard, NoticeBanner } from "../../marketingUi";
 import { AudienceStep } from "../../people/AudienceStep";
 import { peopleCount } from "../../people/peopleWords";
@@ -324,12 +325,12 @@ export function WhatsAppMessageEditor({
                     patch({ typed: { ...typed, ...changes } })
                   }
                 />
-              ) : (
-                <p role="status" className="m-0 text-[13px] text-(--muted)">
-                  {template.isError
-                    ? "The template couldn’t load."
-                    : "Loading the template…"}
+              ) : template.isError ? (
+                <p role="alert" className="m-0 text-[13px] text-(--muted)">
+                  The template couldn’t load.
                 </p>
+              ) : (
+                <FieldsSkeleton label="Loading the template" fields={2} />
               )}
             </EditorCard>
             <aside

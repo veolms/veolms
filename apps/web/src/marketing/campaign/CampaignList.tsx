@@ -11,7 +11,6 @@ import {
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +29,7 @@ import {
   divideClass,
   type ChipTone,
 } from "../marketingUi";
+import { MoreRowsSkeleton, RowsSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 
 /** A campaign in the list, whichever way it goes out. */
@@ -205,10 +205,7 @@ export function CampaignList<Status extends string>({
         </FilterBar>
       )}
       {query.isPending ? (
-        <CenteredLoadingSpinner
-          label="Loading campaigns"
-          className="min-h-40 py-16"
-        />
+        <RowsSkeleton label="Loading campaigns" lines={3} />
       ) : query.isError ? (
         <LoadFailed
           text="The campaigns couldn’t load."
@@ -249,6 +246,9 @@ export function CampaignList<Status extends string>({
             isFetchingNextPage={query.isFetchingNextPage}
             fetchNextPage={query.fetchNextPage}
             label="campaigns"
+            loading={
+              <MoreRowsSkeleton label="Loading more campaigns" lines={3} />
+            }
           />
         </>
       )}

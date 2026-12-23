@@ -1,10 +1,10 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 
 import { Button } from "../../../components/Button";
-import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { cn } from "../../../lib/utils";
 import type { NavigateTo } from "../../../routing/navigation";
 import { useWhatsAppTemplates } from "../../../services/whatsapp-marketing";
+import { Bone } from "../../MarketingSkeletons";
 import {
   WHATSAPP_NEW_TEMPLATE_PATH,
   WHATSAPP_TEMPLATES_PATH,
@@ -25,22 +25,17 @@ export function WhatsAppEasyStart({
   onNavigatePage?: NavigateTo;
 }) {
   const list = useWhatsAppTemplates({});
-  if (list.isPending) {
-    return (
-      <CenteredLoadingSpinner
-        label="Loading templates"
-        className="min-h-40 py-16"
-      />
-    );
-  }
   const own = (list.data?.pages.flatMap((page) => page.templates) ?? []).filter(
     (template) => !template.locked,
   );
-  const step = own.some((template) => template.status === "approved")
-    ? 2
-    : own.some((template) => template.status === "pending")
-      ? 1
-      : 0;
+  // -1: not known yet, so no step is marked.
+  const step = list.isPending
+    ? -1
+    : own.some((template) => template.status === "approved")
+      ? 2
+      : own.some((template) => template.status === "pending")
+        ? 1
+        : 0;
   const next = [
     own.length
       ? {
@@ -56,7 +51,7 @@ export function WhatsAppEasyStart({
       go: () => onNavigatePage?.(WHATSAPP_TEMPLATES_PATH),
     },
     { label: "New campaign", go: onStart },
-  ][step]!;
+  ][step];
   return (
     <div className="grid justify-items-center gap-6 px-4 py-10 sm:py-14">
       <h2 className="m-0 text-center text-base font-semibold text-(--text)">
@@ -101,7 +96,13 @@ export function WhatsAppEasyStart({
           </li>
         ))}
       </ol>
-      <Button onClick={next.go}>{next.label}</Button>
+      {next ? (
+        <Button onClick={next.go}>{next.label}</Button>
+      ) : (
+        <span role="status" aria-label="Loading">
+          <Bone className="h-10 w-40 rounded-xl" />
+        </span>
+      )}
     </div>
   );
 }

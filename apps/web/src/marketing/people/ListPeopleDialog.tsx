@@ -12,6 +12,7 @@ import {
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { cn } from "../../lib/utils";
 import { divideClass, dividerClass } from "../marketingUi";
+import { RowsSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 import { peopleCount } from "./peopleWords";
 
@@ -87,15 +88,22 @@ export function ListPeopleDialog({
               isFetchingNextPage={query.isFetchingNextPage}
               fetchNextPage={query.fetchNextPage}
               label="people"
+              loading={
+                <RowsSkeleton
+                  label="Loading more people"
+                  rows={2}
+                  rowClassName="px-3 py-2"
+                />
+              }
             />
+          </li>
+        ) : query.isPending ? (
+          <li>
+            <RowsSkeleton label="Loading people" rowClassName="px-3 py-2" />
           </li>
         ) : people.length === 0 ? (
           <li className="px-3 py-8 text-center text-[13px] text-(--muted)">
-            {query.isPending
-              ? "Loading…"
-              : query.isError
-                ? "The people couldn’t load."
-                : "Nobody here."}
+            {query.isError ? "The people couldn’t load." : "Nobody here."}
           </li>
         ) : null}
       </ul>
